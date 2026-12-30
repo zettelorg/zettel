@@ -21,7 +21,7 @@ const HTML = "<b>bold</b>";
 
 const diagram: PublicBlock = {
   indent: 0,
-  content: { type: "code", language: "mermaid", text: FLOW },
+  content: { type: "code", language: "mermaid", long_lines: "scroll", text: FLOW },
 };
 const html: PublicBlock = { indent: 0, content: { type: "html", height: null, text: HTML } };
 

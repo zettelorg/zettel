@@ -24,7 +24,12 @@ describe("the library that draws a diagram and could not be fetched", () => {
       [`GET ${S}`]: () =>
         shared({
           shows: "page",
-          blocks: [{ indent: 0, content: { type: "code", language: "mermaid", text: FLOW } }],
+          blocks: [
+            {
+              indent: 0,
+              content: { type: "code", language: "mermaid", long_lines: "scroll", text: FLOW },
+            },
+          ],
         }),
     });
     const { container } = open(`/shared/${secret}`);

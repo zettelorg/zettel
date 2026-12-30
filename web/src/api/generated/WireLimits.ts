@@ -15,7 +15,7 @@ export type WireLimits = {
   comment_range_units: 5000;
   database_columns: 100;
   database_views: 50;
-  doc_schema_version: 4;
+  doc_schema_version: 5;
   document_bytes: 16777216;
   file_name_chars: 255;
   filter_tests: 50;

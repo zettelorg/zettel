@@ -5,8 +5,10 @@ import type { FileId } from "./FileId";
 import type { HeadingLevel } from "./HeadingLevel";
 import type { HtmlHeight } from "./HtmlHeight";
 import type { Icon } from "./Icon";
+import type { ImageAlign } from "./ImageAlign";
 import type { ImageWidth } from "./ImageWidth";
 import type { Inline } from "./Inline";
+import type { LongLines } from "./LongLines";
 import type { PageId } from "./PageId";
 import type { TableRow } from "./TableRow";
 import type { TodoState } from "./TodoState";
@@ -15,7 +17,11 @@ export type BlockContent = { "type": "paragraph", text: Array<Inline>, } | { "ty
 /**
  * The number of this item. `null` goes on from the item before, or begins at 1.
  */
-start: number | null, text: Array<Inline>, } | { "type": "todo", state: TodoState, text: Array<Inline>, } | { "type": "toggle", text: Array<Inline>, } | { "type": "quote", text: Array<Inline>, } | { "type": "callout", icon: Icon | null, color: BlockColor, text: Array<Inline>, } | { "type": "code", language: CodeLanguage | null, text: string, } | { "type": "html", 
+start: number | null, text: Array<Inline>, } | { "type": "todo", state: TodoState, text: Array<Inline>, } | { "type": "toggle", text: Array<Inline>, } | { "type": "quote", text: Array<Inline>, } | { "type": "callout", icon: Icon | null, color: BlockColor, text: Array<Inline>, } | { "type": "code", language: CodeLanguage | null, 
+/**
+ * Left out, they scroll.
+ */
+long_lines: LongLines, text: string, } | { "type": "html", 
 /**
  * `null` is as high as what it shows, within limits.
  */
@@ -27,7 +33,11 @@ text: string, } | { "type": "divider" } | { "type": "image",
 /**
  * `null` while the picture is uploaded, or when it is lost.
  */
-file_id: FileId | null, alt: string, width: ImageWidth | null, } | { "type": "file", 
+file_id: FileId | null, alt: string, width: ImageWidth | null, 
+/**
+ * Left out, it is where the text begins.
+ */
+align: ImageAlign, } | { "type": "file", 
 /**
  * `null` while the file is uploaded, or when it is lost.
  */

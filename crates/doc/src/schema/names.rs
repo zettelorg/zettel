@@ -70,12 +70,16 @@ pub(crate) mod attribute {
     pub(crate) const COLOR: &str = "color";
     pub(crate) const START: &str = "start";
     pub(crate) const LANGUAGE: &str = "language";
+    /// What becomes of long lines of code.
+    pub(crate) const LONG_LINES: &str = "longLines";
     /// Whether code is shown as what it makes.
     pub(crate) const VIEW: &str = "view";
     pub(crate) const HEIGHT: &str = "height";
     pub(crate) const FILE_ID: &str = "fileId";
     pub(crate) const ALT: &str = "alt";
     pub(crate) const WIDTH: &str = "width";
+    /// Where on its line a picture is.
+    pub(crate) const ALIGN: &str = "align";
     /// How large a picture is in its own pixels, so that its place is known before it has loaded.
     pub(crate) const NATURAL_WIDTH: &str = "naturalWidth";
     pub(crate) const NATURAL_HEIGHT: &str = "naturalHeight";

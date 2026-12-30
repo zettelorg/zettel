@@ -1,6 +1,6 @@
 //! What the words behind a fence say about the code inside it.
 
-use zettel_api::{BlockContent, CodeLanguage, MarkdownLoss};
+use zettel_api::{BlockContent, CodeLanguage, LongLines, MarkdownLoss};
 
 use super::{HTML_BLOCK, Losses};
 
@@ -23,7 +23,11 @@ impl Fence {
 
     pub(super) fn around(self, text: String) -> BlockContent {
         match self {
-            Self::Code(language) => BlockContent::Code { language, text },
+            Self::Code(language) => BlockContent::Code {
+                language,
+                long_lines: LongLines::default(),
+                text,
+            },
             Self::Html => BlockContent::Html { height: None, text },
         }
     }

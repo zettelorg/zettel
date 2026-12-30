@@ -49,7 +49,7 @@ const everyBlock: PageCase = {
     text("j", { kind: "callout", icon: "💡", color: "amber" }, words("A callout")),
     {
       type: "codeBlock",
-      attrs: { id: "k", language: "rust" },
+      attrs: { id: "k", language: "rust", longLines: "wrap" },
       content: [words("fn main() {\n}\n")],
     },
     {
@@ -58,7 +58,10 @@ const everyBlock: PageCase = {
       content: [words("<h1>Trip</h1>\n")],
     },
     { type: "divider", attrs: { id: "l" } },
-    { type: "image", attrs: { id: "m", fileId: file, alt: "A lighthouse", width: 50 } },
+    {
+      type: "image",
+      attrs: { id: "m", fileId: file, alt: "A lighthouse", width: 50, align: "end" },
+    },
     { type: "file", attrs: { id: "n", fileId: file, name: "report.pdf" } },
     { type: "pageBlock", attrs: { id: "o", pageId: page } },
     {
@@ -92,10 +95,15 @@ const everyBlock: PageCase = {
     block("h", 0, { type: "toggle", text: [] }),
     block("i", 0, { type: "quote", text: plain("A quote") }),
     block("j", 0, { type: "callout", icon: "💡", color: "amber", text: plain("A callout") }),
-    block("k", 0, { type: "code", language: "rust", text: "fn main() {\n}\n" }),
+    block("k", 0, {
+      type: "code",
+      language: "rust",
+      long_lines: "wrap",
+      text: "fn main() {\n}\n",
+    }),
     block("q", 0, { type: "html", height: 240, text: "<h1>Trip</h1>\n" }),
     block("l", 0, { type: "divider" }),
-    block("m", 0, { type: "image", file_id: file, alt: "A lighthouse", width: 50 }),
+    block("m", 0, { type: "image", file_id: file, alt: "A lighthouse", width: 50, align: "end" }),
     block("n", 0, { type: "file", file_id: file, name: "report.pdf" }),
     block("o", 0, { type: "page_link", page_id: page }),
     block("p", 1, {

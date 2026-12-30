@@ -15,7 +15,10 @@ vi.mock("@/ui/shown/code/spawn", () => import("@/test/held-reader"));
 
 const RUST = 'fn main() {\n    let name = "Ana";\n}';
 
-const block: PublicBlock = { indent: 0, content: { type: "code", language: "rust", text: RUST } };
+const block: PublicBlock = {
+  indent: 0,
+  content: { type: "code", language: "rust", long_lines: "scroll", text: RUST },
+};
 
 const say = (said: FromWorker<Answer>) =>
   act(() => {

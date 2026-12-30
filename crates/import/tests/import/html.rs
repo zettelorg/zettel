@@ -3,8 +3,8 @@
 use anyhow::Result;
 use serde_json::json;
 use zettel_import::{
-    Block, CalloutTone, CellKind, Color, HeadingLevel, ImageSource, ImageWidth, Inline, Mark,
-    Marks, Numbering, TaskState, TextKind, Warning,
+    Block, CalloutTone, CellKind, Color, HeadingLevel, ImageAlign, ImageSource, ImageWidth, Inline,
+    Mark, Marks, Numbering, TaskState, TextKind, Warning,
 };
 
 use crate::support::{
@@ -301,6 +301,33 @@ fn an_image_splits_the_paragraph_around_it() -> Result<()> {
         anyhow::bail!("{figure:?}");
     };
     assert_eq!(file.entry.as_str(), "Top/Home_photo.png");
+    Ok(())
+}
+
+#[test]
+fn an_image_stands_on_the_side_that_was_chosen_for_it() -> Result<()> {
+    for (class, expected) in [
+        ("image", None),
+        ("image image-style-block-align-left", Some(ImageAlign::Left)),
+        ("image image-style-align-center", Some(ImageAlign::Center)),
+        (
+            "image image-style-block-align-right",
+            Some(ImageAlign::Right),
+        ),
+        ("image image-style-align-left", Some(ImageAlign::Left)),
+        ("image image-style-align-right", Some(ImageAlign::Right)),
+        ("image image-style-side", Some(ImageAlign::Right)),
+    ] {
+        let of_figure = format!("<figure class=\"{class}\"><img src=\"Home_photo.png\"></figure>");
+        let of_image = format!("<p><img class=\"{class}\" src=\"Home_photo.png\"></p>");
+        for html in [of_figure, of_image] {
+            let blocks = blocks(&html)?;
+            let [Block::Image(image)] = blocks.as_slice() else {
+                anyhow::bail!("{html}: {blocks:?}");
+            };
+            assert_eq!(image.align, expected, "{html}");
+        }
+    }
     Ok(())
 }
 

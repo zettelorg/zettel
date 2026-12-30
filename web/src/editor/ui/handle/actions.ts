@@ -1,7 +1,9 @@
 import type { Editor } from "@tiptap/core";
 import { type Command, type EditorState, TextSelection } from "@tiptap/pm/state";
 
-import type { BlockColor } from "@/api/types";
+import type { Node } from "@tiptap/pm/model";
+
+import type { BlockColor, ImageAlign } from "@/api/types";
 
 import { type FlatBlock, readBlocks, touchedRun } from "../../flat/model";
 import { blockSelection, isAmongChosen } from "../select/blockSelection";
@@ -14,6 +16,8 @@ import {
   runAsStep,
   type StepName,
 } from "../steps";
+import { hasLongLines, longLinesOf } from "../code/longLines";
+import { storedAlign } from "../files/align";
 import { openMenu } from "../suggest/suggest";
 
 /**
@@ -61,20 +65,32 @@ export function onBlock(
   view.focus();
 }
 
-/** Gives every chosen callout the colour. An attribute, so nobody's text is touched. */
-export const paint =
-  (color: BlockColor): Command =>
+/** Gives every chosen block of the kind an attribute. So nobody's text is touched. */
+const give =
+  (isKind: (node: Node) => boolean, name: string, value: string | null): Command =>
   (state, dispatch) => {
     const { from, to } = touchedRun(state);
-    const callouts = readBlocks(state.doc)
+    const chosen = readBlocks(state.doc)
       .slice(from, to)
-      .filter(({ node }) => node.attrs["kind"] === "callout" && node.attrs["color"] !== color);
-    if (callouts.length === 0) return false;
+      .filter(({ node }) => isKind(node) && node.attrs[name] !== value);
+    if (chosen.length === 0) return false;
     const { tr } = state;
-    for (const { pos } of callouts) tr.setNodeAttribute(pos, "color", color);
+    for (const { pos } of chosen) tr.setNodeAttribute(pos, name, value);
     dispatch?.(tr);
     return true;
   };
+
+/** Gives every chosen callout the colour. */
+export const paint = (color: BlockColor): Command =>
+  give(({ attrs }) => attrs["kind"] === "callout", "color", color);
+
+/** Breaks the long lines of every chosen block of code, or lets them scroll. */
+export const wrapLines = (wrapped: boolean): Command =>
+  give(hasLongLines, "longLines", longLinesOf(wrapped));
+
+/** Puts every chosen picture there on its line. */
+export const alignPictures = (align: ImageAlign): Command =>
+  give(({ type }) => type.name === "image", "align", storedAlign(align));
 
 /** An empty line below the block at `index` and its children, at its depth, with the caret in it. */
 const lineBelow =

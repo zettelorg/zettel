@@ -2,7 +2,7 @@
 
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, HtmlHeight, Icon,
-    ImageWidth, Inline, Mark, TableCell, TableRow, ThreadId, TodoState,
+    ImageAlign, ImageWidth, Inline, LongLines, Mark, TableCell, TableRow, ThreadId, TodoState,
 };
 use zettel_doc::blocks::read;
 use zettel_doc::engine::{AttrValue, Attributes, Element, MarkName, Node, Number, TextRun};
@@ -140,6 +140,13 @@ fn each_other_block() {
         file_id,
         alt: alt.to_owned(),
         width,
+        align: ImageAlign::Start,
+    };
+    let aligned = |align| BlockContent::Image {
+        file_id: None,
+        alt: String::new(),
+        width: None,
+        align,
     };
     let file = |file_id, name: &str| BlockContent::File {
         file_id,
@@ -162,6 +169,18 @@ fn each_other_block() {
                 .with_attribute("fileId", "../secret")
                 .with_attribute("width", 9),
             image(None, "", None),
+        ),
+        (
+            new("image").with_attribute("align", "center"),
+            aligned(ImageAlign::Center),
+        ),
+        (
+            new("image").with_attribute("align", "end"),
+            aligned(ImageAlign::End),
+        ),
+        (
+            new("image").with_attribute("align", "above"),
+            aligned(ImageAlign::Start),
         ),
         // One form for an id: without hyphens it is none.
         (
@@ -191,7 +210,7 @@ fn code_has_no_marks_and_keeps_its_lines() {
         .with_attribute("language", "Rust")
         .with_child(TextRun::new("a\r\n").with_mark(MarkName::plain("bold"), Attributes::new()))
         .with_child(TextRun::new("\tb\n"));
-    let BlockContent::Code { language, text } = read_one(code) else {
+    let BlockContent::Code { language, text, .. } = read_one(code) else {
         panic!("no code");
     };
     assert_eq!(language.unwrap().as_str(), "rust");
@@ -199,9 +218,29 @@ fn code_has_no_marks_and_keeps_its_lines() {
     let unknown = Element::new("codeBlock").with_attribute("language", "a b");
     let empty = BlockContent::Code {
         language: None,
+        long_lines: LongLines::default(),
         text: String::new(),
     };
     assert_eq!(read_one(unknown), empty);
+}
+
+#[test]
+fn long_lines_of_code_scroll_unless_it_says_that_they_are_broken() {
+    for (stored, expected) in [
+        (None, LongLines::Scroll),
+        (Some("wrap"), LongLines::Wrap),
+        (Some("fold"), LongLines::Scroll),
+    ] {
+        let code = Element::new("codeBlock").with_child(TextRun::new("a"));
+        let code = match stored {
+            Some(stored) => code.with_attribute("longLines", stored),
+            None => code,
+        };
+        let BlockContent::Code { long_lines, .. } = read_one(code) else {
+            panic!("no code");
+        };
+        assert_eq!(long_lines, expected, "{stored:?}");
+    }
 }
 
 #[test]

@@ -30,7 +30,12 @@ describe("a page as plain text", () => {
         block({ type: "todo", state: "done", text: [plain("Pay")] }),
         block({ type: "quote", text: [plain("So it goes")] }),
         block({ type: "divider" }),
-        block({ type: "code", language: null, text: "let a = 1;\nlet b = 2;" }),
+        block({
+          type: "code",
+          language: null,
+          long_lines: "scroll",
+          text: "let a = 1;\nlet b = 2;",
+        }),
         block({ type: "html", height: null, text: "<b>source</b>" }),
       ]),
     ).toBe(
@@ -84,8 +89,14 @@ describe("a page as plain text", () => {
   it("names a picture and a file, since their bytes are no text", () => {
     expect(
       asText([
-        block({ type: "image", file_id: null, alt: "The garden in May", width: null }),
-        block({ type: "image", file_id: null, alt: "", width: null }),
+        block({
+          type: "image",
+          file_id: null,
+          alt: "The garden in May",
+          width: null,
+          align: "start",
+        }),
+        block({ type: "image", file_id: null, alt: "", width: null, align: "start" }),
         block({ type: "file", file_id: null, name: "plan.pdf" }),
         block({ type: "page_link", page_id: plan }),
       ]),

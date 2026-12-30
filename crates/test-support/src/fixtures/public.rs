@@ -1,8 +1,8 @@
 //! Public links, and pages that they show.
 
 use zettel_api::{
-    Block, BlockContent, FileId, Inline, LinkHref, Mark, PageId, ParentRef, PublicLinkId,
-    PublicLinkSecret, PublicReach, WorkspaceId,
+    Block, BlockContent, FileId, ImageAlign, Inline, LinkHref, Mark, PageId, ParentRef,
+    PublicLinkId, PublicLinkSecret, PublicReach, WorkspaceId,
 };
 
 use super::people::{random_bytes, stored_hash};
@@ -158,6 +158,7 @@ impl PublicWorld {
                 file_id: Some(picture),
                 alt: "The house".to_owned(),
                 width: None,
+                align: ImageAlign::default(),
             }),
             line(vec![
                 word,

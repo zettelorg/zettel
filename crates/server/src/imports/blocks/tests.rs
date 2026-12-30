@@ -9,9 +9,10 @@ use zettel_api::{
 };
 use zettel_import::{
     Block as Source, CalloutTone, CellKind as Kind, CodeBlock, Color, Document, EmbeddedImage,
-    EntryPath, ExternalUrl, FileRef, FileSource, HeadingLevel as Level, ImageBlock, ImageSource,
-    ImageWidth as Width, Inline as Piece, LinkTarget, Mark as Look, Marks, NoteId, NoteLinkText,
-    Numbering, Table, TableCell, TableRow, TaskState, TextBlock, TextKind, TextRun,
+    EntryPath, ExternalUrl, FileRef, FileSource, HeadingLevel as Level, ImageAlign as Side,
+    ImageBlock, ImageSource, ImageWidth as Width, Inline as Piece, LinkTarget, Mark as Look, Marks,
+    NoteId, NoteLinkText, Numbering, Table, TableCell, TableRow, TaskState, TextBlock, TextKind,
+    TextRun,
 };
 
 use super::*;
@@ -66,6 +67,7 @@ fn image(source: ImageSource, alt: &str) -> ImageBlock {
         alt: alt.to_owned(),
         caption: Vec::new(),
         width: None,
+        align: None,
         link: None,
     }
 }

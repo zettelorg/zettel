@@ -21,14 +21,16 @@ interface CodeLeafProps extends LeafProps<"code"> {
 }
 
 /**
- * Code as it was typed, with its language above it. A line that is longer than the page is broken
- * where it ends, so nothing has to be scrolled sideways.
+ * Code as it was typed, with its language above it. A line that is longer than its block goes on, and
+ * the block scrolls sideways, unless whoever wrote the page chose to have such lines broken.
  */
 export function CodeLeaf({ content, code = content.text }: CodeLeafProps) {
+  const scrolls = content.long_lines !== "wrap";
   return (
     <div className="rb-code">
       {content.language !== null && <div className="rb-code-language">{content.language}</div>}
-      <pre dir="ltr">
+      <pre dir="ltr" data-scrolls={scrolls ? "" : undefined}>
+        {scrolls && <ScrollStop label="Code. The arrow keys scroll it." />}
         <code>{code}</code>
       </pre>
     </div>
@@ -56,7 +58,7 @@ function addressOfFile(
 }
 
 /**
- * A picture, as wide as its share of the line says. One that was never uploaded, that this reader
+ * A picture, as wide as its share of the line says, and where on the line it says. One that was never uploaded, that this reader
  * cannot have, or that does not load says so in its place.
  */
 export function ImageLeaf({ content, sources }: LeafProps<"image">) {
@@ -68,6 +70,7 @@ export function ImageLeaf({ content, sources }: LeafProps<"image">) {
     <figure
       className="rb-figure"
       data-sized={width === null ? undefined : ""}
+      data-align={content.align}
       style={width === null ? undefined : { inlineSize: `${width}%` }}
     >
       <img
@@ -89,7 +92,7 @@ export function FileLeaf({ content, sources }: LeafProps<"file">) {
   return (
     <a href={address} download={content.name} className="rb-file">
       <Icon icon={FileIcon} className="text-ink-muted" />
-      <bdi className="rb-file-name">{content.name}</bdi>
+      <bdi className="min-w-0 truncate font-medium">{content.name}</bdi>
     </a>
   );
 }
@@ -139,7 +142,7 @@ export function UnknownLeaf({ content }: LeafProps<"unsupported">) {
   const named = "name" in content ? ` (${content.name})` : "";
   return (
     <div className="rb-unknown">
-      <span className="rb-unknown-note">
+      <span className="block text-xs text-ink-muted">
         A block that this version of Zettel cannot show{named}. Its text:
       </span>
       {content.text}

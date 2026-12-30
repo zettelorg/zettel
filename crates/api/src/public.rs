@@ -12,8 +12,9 @@ use crate::body::decided;
 use crate::words::words;
 use crate::{
     BlockColor, CellKind, CellSpan, CodeLanguage, DisplayName, FileId, HeadingLevel, HtmlHeight,
-    Icon, ImageWidth, Indent, LinkHref, PageId, PageTitle, Person, PreviewDescription, PreviewHost,
-    PreviewTitle, PublicLinkId, SecretUrl, StoredFile, Timestamp, TodoState, WebLink,
+    Icon, ImageAlign, ImageWidth, Indent, LinkHref, LongLines, PageId, PageTitle, Person,
+    PreviewDescription, PreviewHost, PreviewTitle, PublicLinkId, SecretUrl, StoredFile, Timestamp,
+    TodoState, WebLink,
 };
 
 /// Which pages a public link shows. Of the pages below only those that are shared like the page, or with more
@@ -289,6 +290,7 @@ pub enum PublicContent {
     /// Code as it was typed. A visitor is shown it in the colours of its language, and a diagram as its picture.
     Code {
         language: Option<CodeLanguage>,
+        long_lines: LongLines,
         text: String,
     },
     /// HTML that somebody wrote, as they wrote it. A visitor is shown what it shows, in the frame of this server
@@ -305,6 +307,7 @@ pub enum PublicContent {
         file_id: Option<FileId>,
         alt: String,
         width: Option<ImageWidth>,
+        align: ImageAlign,
     },
     File {
         /// One of `files`. `null` when there is no file to give.

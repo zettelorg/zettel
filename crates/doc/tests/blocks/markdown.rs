@@ -1,7 +1,7 @@
 //! Markdown in both directions, row by row.
 
 use zettel_api::{
-    BlockColor, BlockContent, CellKind, HeadingLevel, Inline, Mark, TableRow, TodoState,
+    BlockColor, BlockContent, CellKind, HeadingLevel, ImageAlign, Inline, Mark, TableRow, TodoState,
 };
 use zettel_doc::markdown::{self, Names, Places, RelativeAddress, render, render_at};
 
@@ -177,6 +177,7 @@ fn images_files_and_pages() {
         file_id,
         alt: alt.to_owned(),
         width: None,
+        align: ImageAlign::default(),
     };
     let file = |file_id, name: &str| BlockContent::File {
         file_id,
@@ -381,6 +382,7 @@ fn a_page_and_a_file_are_written_where_they_are() {
                 file_id: Some(file_id()),
                 alt: "Map".to_owned(),
                 width: None,
+                align: ImageAlign::default(),
             },
         ),
         (

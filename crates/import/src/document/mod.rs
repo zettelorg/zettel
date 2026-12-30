@@ -208,6 +208,8 @@ pub struct ImageBlock {
     pub caption: Vec<Inline>,
     /// The display width, if the image was resized.
     pub width: Option<ImageWidth>,
+    /// Where it stands, if somebody chose a side for it.
+    pub align: Option<ImageAlign>,
     /// Where a click on the image leads.
     pub link: Option<Arc<LinkTarget>>,
 }
@@ -221,6 +223,14 @@ pub enum ImageSource {
     Remote(ExternalUrl),
     /// A picture written into the note itself.
     Embedded(EmbeddedImage),
+}
+
+/// Where on its line an image stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageAlign {
+    Left,
+    Center,
+    Right,
 }
 
 /// The display width of an image.

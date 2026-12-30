@@ -38,12 +38,62 @@
     border-radius: var(--radius-xs);
   }
 
+  /* A picture at the end of the line is pulled at its other side. */
+  .blk[data-align="end"] .blk-resize {
+    inset-inline: -0.5rem auto;
+  }
+
   @media (pointer: coarse) {
     .blk-resize {
       inset-inline-end: -1.25rem;
       inline-size: 2.5rem;
       opacity: 1;
     }
+
+    .blk[data-align="end"] .blk-resize {
+      inset-inline: -1.25rem auto;
+    }
+  }
+
+  /* The buttons that say where the picture is on its line. They are on it, and beside its handle when
+     the picture is narrower than they are: a length in `%` is the width of the picture, so the middle
+     one is either far too large or below the smallest. */
+  .blk-align {
+    --beside: calc(100% + 0.5rem);
+    --place: clamp(0.5rem, (8.5rem - 100%) * 999, var(--beside));
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline-start: var(--place);
+    display: none;
+    gap: 0.125rem;
+    padding: 0.125rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .blk[data-align="end"] .blk-align {
+    inset-inline: auto var(--place);
+  }
+
+  @media (pointer: coarse) {
+    .blk-align {
+      --beside: calc(100% + 1.25rem);
+    }
+  }
+
+  /* The buttons on a low picture reach over the block below it, which is drawn later. */
+  .ProseMirror
+    > .blk[data-block="image"]:is(:hover, :focus-within, .ProseMirror-selectednode, .is-selected) {
+    z-index: 1;
+  }
+
+  .blk-figure:hover > .blk-align,
+  .blk-align:focus-within,
+  .ProseMirror-selectednode .blk-align,
+  .is-selected .blk-align {
+    display: flex;
   }
 
   /* The description is for those who cannot see the picture; it is written when the block is chosen. */

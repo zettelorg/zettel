@@ -175,11 +175,23 @@ describe("a page of a public link", () => {
             },
             {
               indent: 0,
-              content: { type: "image", file_id: photo, alt: "The garden", width: null },
+              content: {
+                type: "image",
+                file_id: photo,
+                alt: "The garden",
+                width: null,
+                align: "start",
+              },
             },
             {
               indent: 0,
-              content: { type: "image", file_id: testId("FileId", 2), alt: "", width: null },
+              content: {
+                type: "image",
+                file_id: testId("FileId", 2),
+                alt: "",
+                width: null,
+                align: "start",
+              },
             },
           ],
           linked: [ref(costs, "Costs")],
@@ -212,7 +224,10 @@ describe("a page of a public link", () => {
         shared({
           shows: "page",
           blocks: [
-            { indent: 0, content: { type: "code", language: "mermaid", text: FLOW } },
+            {
+              indent: 0,
+              content: { type: "code", language: "mermaid", long_lines: "scroll", text: FLOW },
+            },
             { indent: 0, content: { type: "html", height: null, text: html } },
           ],
         }),

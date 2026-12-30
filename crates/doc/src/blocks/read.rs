@@ -96,6 +96,7 @@ fn content(element: &Element, attributes: Reader<'_>) -> Option<BlockContent> {
                 // An unknown way to show it, from a newer version, is still code.
                 Some(_) | None => BlockContent::Code {
                     language: attributes.parsed(attribute::LANGUAGE),
+                    long_lines: attributes.word(attribute::LONG_LINES).unwrap_or_default(),
                     text,
                 },
             });
@@ -109,6 +110,7 @@ fn content(element: &Element, attributes: Reader<'_>) -> Option<BlockContent> {
             file_id: attributes.id(attribute::FILE_ID),
             alt: attributes.line(attribute::ALT),
             width: attributes.small(attribute::WIDTH),
+            align: attributes.word(attribute::ALIGN).unwrap_or_default(),
         }),
         NodeKind::File => Some(BlockContent::File {
             file_id: attributes.id(attribute::FILE_ID),

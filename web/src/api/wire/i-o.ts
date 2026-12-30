@@ -2,6 +2,7 @@
 export type { KeptVersion } from "../generated/KeptVersion";
 export type { Loss } from "../generated/Loss";
 export type { Icon } from "../generated/Icon";
+export type { ImageAlign } from "../generated/ImageAlign";
 export type { ImageWidth } from "../generated/ImageWidth";
 export type { Import } from "../generated/Import";
 export type { ImportedNote } from "../generated/ImportedNote";
@@ -51,6 +52,7 @@ export type { LinkPreviewUse } from "../generated/LinkPreviewUse";
 export type { LinkState } from "../generated/LinkState";
 export type { LinkedPage } from "../generated/LinkedPage";
 export type { KnownTitles } from "../generated/KnownTitles";
+export type { LongLines } from "../generated/LongLines";
 export type { LoginRequest } from "../generated/LoginRequest";
 export type { Made } from "../generated/Made";
 export type { Mark } from "../generated/Mark";

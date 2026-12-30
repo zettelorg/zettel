@@ -19,7 +19,7 @@ vi.mock("@/features/blocks/shownParts", (original) => {
 const diagram = (text: string): Block => ({
   id: null,
   indent: 0,
-  content: { type: "code", language: "mermaid", text },
+  content: { type: "code", language: "mermaid", long_lines: "scroll", text },
 });
 
 const changes: BlockChange[] = [

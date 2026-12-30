@@ -19,7 +19,7 @@ vi.mock("@/features/blocks/shownParts", (original) => {
 const BLANK = "  \n";
 
 const blocks: PublicBlock[] = [
-  { indent: 0, content: { type: "code", language: "mermaid", text: BLANK } },
+  { indent: 0, content: { type: "code", language: "mermaid", long_lines: "scroll", text: BLANK } },
   { indent: 0, content: { type: "html", height: 300, text: BLANK } },
 ];
 

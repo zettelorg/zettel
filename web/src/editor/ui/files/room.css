@@ -11,9 +11,18 @@
     line-height: 1.4;
   }
 
-  /* The picture is as wide as its share of the line says, and begins where the text does. */
+  /* The picture is as wide as its share of the line says, and begins where the text does
+     unless its block says otherwise. */
   .blk-figure-room {
     display: flex;
+  }
+
+  .blk[data-align="center"] > .blk-part > .blk-figure-room {
+    justify-content: center;
+  }
+
+  .blk[data-align="end"] > .blk-part > .blk-figure-room {
+    justify-content: flex-end;
   }
 
   .blk-figure {

@@ -5,7 +5,7 @@ use super::dom::NodeId;
 use super::line::{Flow, Style, join_lines, text_block};
 use super::style::declarations;
 use crate::document::{
-    Block, EmbeddedImage, ImageBlock, ImageSource, ImageWidth, Inline, TextKind,
+    Block, EmbeddedImage, ImageAlign, ImageBlock, ImageSource, ImageWidth, Inline, TextKind,
 };
 use crate::links::{Address, Links, is_data};
 use crate::report::UnresolvedReason;
@@ -24,6 +24,7 @@ impl Converter<'_> {
                 alt: alt.to_owned(),
                 caption: Vec::new(),
                 width: width(self.dom.style(id)).or(style.figure_width),
+                align: self.align(id).or(style.figure_align),
                 link: style.link.clone(),
             })),
             // A picture of a drawing or diagram becomes a link to that note.
@@ -47,6 +48,25 @@ impl Converter<'_> {
         }
     }
 
+    /// The side that an image or its figure says by its class. One that has text beside it in Trilium stands on
+    /// that side here, without the text.
+    fn align(&self, id: NodeId) -> Option<ImageAlign> {
+        let is = |classes| self.dom.has_any_class(id, classes);
+        if is(&["image-style-align-left", "image-style-block-align-left"]) {
+            Some(ImageAlign::Left)
+        } else if is(&["image-style-align-center"]) {
+            Some(ImageAlign::Center)
+        } else if is(&[
+            "image-style-align-right",
+            "image-style-block-align-right",
+            "image-style-side",
+        ]) {
+            Some(ImageAlign::Right)
+        } else {
+            None
+        }
+    }
+
     fn missing_image(&mut self, address: &str) {
         self.warn(Warning::MissingImage {
             address: shorten(address),
@@ -58,6 +78,7 @@ impl Converter<'_> {
         let dom = self.dom;
         let style = &Style {
             figure_width: width(dom.style(id)),
+            figure_align: self.align(id),
             ..style.clone()
         };
         let mut content = Flow::default();

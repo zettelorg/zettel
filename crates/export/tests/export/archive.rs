@@ -1,6 +1,6 @@
 use zettel_api::{
-    Block, BlockContent, CellKind, CellSpan, DisplayName, ExportFormat, FileKind, FileName, Inline,
-    LinkHref, Mark, TableCell, TableRow,
+    Block, BlockContent, CellKind, CellSpan, DisplayName, ExportFormat, FileKind, FileName,
+    ImageAlign, Inline, LinkHref, Mark, TableCell, TableRow,
 };
 use zettel_export::{Exported, LeftFile, Manifest, PageContent, PageRecord, Why};
 
@@ -262,6 +262,7 @@ fn what_is_missing_is_named_in_the_archive() {
         file_id: Some(file_id(7)),
         alt: "A map".to_owned(),
         width: None,
+        align: ImageAlign::default(),
     });
     let mut trip = Sheet::new(1, None, "Trip", vec![picture, paragraph(vec![linked])]);
     trip.files = vec![

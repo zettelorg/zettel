@@ -1,5 +1,6 @@
 import { mergeAttributes, Node } from "@tiptap/core";
 
+import type { LongLines } from "@/api/types";
 import type { HTML_HEIGHT as SHOWN_HEIGHT } from "@/ui/shown/html/height";
 
 import { blockAttributes, choiceAttribute, numberAttribute, textAttribute } from "./attributes";
@@ -13,6 +14,9 @@ export const HTML_HEIGHT: typeof SHOWN_HEIGHT = { min: 40, max: 2000 };
 
 /** What the language and the `view` of an HTML block are: code that is shown as what it makes. */
 export const AS_HTML = "html";
+
+/** What `longLines` is of code whose long lines are broken. Without it they go on, and the code scrolls. */
+export const WRAP = "wrap" satisfies LongLines;
 
 /** The language of code that is shown as the diagram it describes: one word for whoever draws one. */
 export { MERMAID } from "@/ui/shown/diagram/language";
@@ -31,6 +35,7 @@ export const CodeBlock = Node.create({
   addAttributes: () => ({
     ...blockAttributes,
     language: textAttribute("language"),
+    longLines: choiceAttribute("longLines", [WRAP]),
     view: choiceAttribute("view", [AS_HTML]),
     height: numberAttribute("height", HTML_HEIGHT),
   }),
