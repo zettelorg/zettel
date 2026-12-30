@@ -25,6 +25,7 @@ export const keys = {
   info: ["info"],
   accountSignIn: ["account-sign-in"],
   pendingConnection: ["pending-connection"],
+  appQuestion: ["app-question"],
   /** What an invite link shows. Its token is not part of the key: keys are stored and logged. */
   invitePreview: ["invite-preview"],
   workspace: (w: WorkspaceId) => ["w", w] as const,

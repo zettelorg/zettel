@@ -134,6 +134,7 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "imports/over.rs: Machine",
         "previews/work.rs: Machine",
         "public/ends.rs: Machine",
+        "sso/app.rs: SigningIn",
         "sso/attempts.rs: SigningIn",
         "sso/invites.rs: SigningIn",
         "sso/issuer.rs: Machine",
@@ -233,6 +234,10 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         "public/opened.rs: add_opened",
         // No change: it asks whether Postgres is there.
         "lib.rs: ping",
+        // An answer about the desktop app counts once: the second one finds no question. A code that was refused is
+        // taken away.
+        "sso/app.rs: answer_app_sign_in",
+        "sso/app.rs: forget_code",
         // Takes a row away. The second one finds none.
         "sso/attempts.rs: take_sso_attempt",
         "sso/links.rs: drop_connection",

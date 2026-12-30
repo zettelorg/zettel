@@ -6,7 +6,8 @@ use std::marker::PhantomData;
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 use zettel_api::{
-    ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, SetupToken, is_hex_secret,
+    ApiTokenSecret, AppSignInCode, AppSignInVerifier, InviteToken, PublicLinkSecret, ResetToken,
+    SetupToken, is_hex_secret,
 };
 
 /// A secret that is stored as its hash.
@@ -27,6 +28,8 @@ macro_rules! secrets {
 
 secrets!(
     ApiTokenSecret,
+    AppSignInCode,
+    AppSignInVerifier,
     InviteToken,
     PublicLinkSecret,
     ResetToken,

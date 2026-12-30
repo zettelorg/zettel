@@ -92,6 +92,22 @@ const connect = createRoute({
   component: lazyRouteComponent(code.sso, "ConnectPage"),
 });
 
+/**
+ * What the desktop app opens in the browser of the system, to sign in there for the app, and the
+ * question before the app is let in. Who is signed in in the browser has nothing to do with it.
+ */
+const appSignIn = createRoute({
+  getParentRoute: () => root,
+  path: "/app-sign-in",
+  component: lazyRouteComponent(code.sso, "AppSignInPage"),
+});
+
+const appQuestion = createRoute({
+  getParentRoute: () => root,
+  path: "/app-sign-in/question",
+  component: lazyRouteComponent(code.sso, "AppQuestionPage"),
+});
+
 /** Everything below needs someone signed in, and gets them as `context.me`. */
 const signedIn = createRoute({
   getParentRoute: () => root,
@@ -359,6 +375,8 @@ export const routeTree = root.addChildren([
   reset,
   invite,
   connect,
+  appSignIn,
+  appQuestion,
   signedIn.addChildren([
     noWorkspace,
     quickNote,

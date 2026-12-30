@@ -5,8 +5,9 @@ import { Section } from "@/features/settings";
 import { AlertDialog, Badge, Button, FormError } from "@/ui";
 
 import { useSignInAddress } from "./address";
-import { FailureNotice } from "./failures";
+import { FailureNotice, failureWords } from "./failures";
 import { losses, ownerFirst } from "./gifts";
+import { GoOnInBrowser } from "./go-on";
 import { lastUsed } from "./last-used";
 import { LoadFailure } from "./parts";
 import {
@@ -122,6 +123,14 @@ function LinkedRow({ provider: { provider, name }, link, password }: LinkedRowPr
 
 function UnlinkedRow({ provider: { provider, name } }: { provider: ProviderLink }) {
   const sso = useStartSso();
+  const { inBrowser } = sso;
+  if (inBrowser.state === "waiting") {
+    return (
+      <li className="py-3">
+        <GoOnInBrowser trip={inBrowser} />
+      </li>
+    );
+  }
   return (
     <Row
       title={name}
@@ -139,6 +148,11 @@ function UnlinkedRow({ provider: { provider, name } }: { provider: ProviderLink 
       <FormError className="basis-full">
         {sso.refusal === "reauthenticate" ? proofFirst("Connect") : sso.failure}
       </FormError>
+      {inBrowser.state === "stopped" && (
+        <div className="basis-full">
+          <FailureNotice words={failureWords("cancelled")} provider={name} />
+        </div>
+      )}
     </Row>
   );
 }

@@ -56,7 +56,8 @@ impl<'a> ProviderLogout<'a> {
 
 impl Db {
     /// Ends the sessions that `ended` names. Also forgets what somebody who logged in there was about to
-    /// connect, because saying yes would begin such a session. Says how many there were of both.
+    /// connect, or to let the desktop app in with, because that would begin such a session. Says how many there
+    /// were of all of them.
     ///
     /// Only sessions that began before `issued_at`, give or take a minute: a token may arrive late, and
     /// authentik keeps the name of a session after its end.
@@ -87,6 +88,8 @@ impl Db {
     ) -> Result<u64, DbError> {
         let before = OffsetDateTime::from(issued_at) + CLOCK_SKEW;
         let mut tx = self.write(Unnamed::Machine).await?;
+        // Before the accounts: see `app.rs`.
+        let for_the_app = forget_app_sign_ins(tx.conn(), issuer, ended, before).await?;
         lock_accounts(tx.conn(), issuer, ended).await?;
         let sessions: Vec<Uuid> = sqlx::query_scalar(
             "DELETE FROM sessions s USING sso_sessions o
@@ -112,13 +115,40 @@ impl Db {
         .execute(tx.conn())
         .await?
         .rows_affected();
-        let count = questions.saturating_add(u64::try_from(sessions.len()).unwrap_or(u64::MAX));
+        let count = [
+            for_the_app,
+            questions,
+            u64::try_from(sessions.len()).unwrap_or(u64::MAX),
+        ]
+        .into_iter()
+        .fold(0, u64::saturating_add);
         for id in sessions {
             tx.signal(AccountSignal::SessionEnded(SessionId(id)));
         }
         tx.commit().await?;
         Ok(count)
     }
+}
+
+/// What the app has not taken yet. Whoever takes it at this moment is waited for, and has begun a session then.
+async fn forget_app_sign_ins(
+    conn: &mut PgConnection,
+    issuer: &str,
+    ended: ProviderLogout<'_>,
+    before: OffsetDateTime,
+) -> Result<u64, DbError> {
+    let forgotten = sqlx::query(
+        "DELETE FROM sso_app_sign_ins
+          WHERE issuer = $1 AND created_at < $4
+            AND (sid = $2 OR (subject = $3 AND (sid IS NULL OR $2 IS NULL)))",
+    )
+    .bind(issuer)
+    .bind(ended.sid())
+    .bind(ended.subject())
+    .bind(before)
+    .execute(conn)
+    .await?;
+    Ok(forgotten.rows_affected())
 }
 
 /// Locks every account that this may be about. A sign-in or a yes that is under way holds one of them

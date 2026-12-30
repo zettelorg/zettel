@@ -13,6 +13,7 @@
 //! session still there, is the password still the one that was checked?
 
 pub(crate) mod accounts;
+mod app;
 mod attempts;
 mod connection;
 mod invites;
@@ -25,6 +26,7 @@ mod rules;
 mod settle;
 mod sign_in;
 
+pub use app::{AppAttempt, AppClaim, AppClaimed, AppGets, AppPerson, AppWaits, HeldAppSignIn};
 pub use attempts::{AttemptState, NewPurpose, SsoAttempt, SsoPurpose};
 pub use links::{ConfirmedBy, HeldConnection, PendingSecret};
 pub use logout::ProviderLogout;

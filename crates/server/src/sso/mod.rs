@@ -5,6 +5,7 @@
 
 mod account;
 mod admin;
+mod app;
 mod callback;
 mod config;
 mod connect;
@@ -58,6 +59,8 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
             connect::confirm_connection,
             connect::drop_connection
         ))
+        .routes(routes!(app::get_app_sign_in, app::answer_app_sign_in))
+        .routes(routes!(app::claim_app_session))
         .routes(routes!(logout::end_provider_sessions))
         .routes(routes!(account::get_sign_in_settings))
         .routes(routes!(account::disconnect_provider))

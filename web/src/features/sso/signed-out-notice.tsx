@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import type { SsoProvider } from "@/api/types";
+import { desktopApp } from "@/lib/desktop";
 import { signedOutHere } from "@/lib/signed-out";
 import { Callout } from "@/ui";
 import { textLink } from "@/lib/auth-page";
@@ -12,6 +13,15 @@ import { useSignInMethods } from "./use-sign-in-methods";
 function signOutPage({ sign_out_url: address }: SsoProvider): string | null {
   return address === null ? null : (ProviderAddress.read(address)?.href ?? null);
 }
+
+/** The browser that the provider knows somebody in: from the desktop app it is that of the system. */
+const whichBrowser = () =>
+  desktopApp() === null
+    ? { knows: "This browser", where: "in this browser, and it" }
+    : {
+        knows: "The browser of this computer",
+        where: "in this app, and the browser of this computer",
+      };
 
 /**
  * For the sign-in page of somebody who has just signed out. Signing out of Zettel leaves the
@@ -28,8 +38,8 @@ export function SignedOutNotice() {
     return (
       <Callout key={key} tone="warn">
         <p className="text-pretty">
-          This browser may still be signed in to {name}. Until it is signed out there too, whoever
-          presses its button here next is signed in as you, without a password.{" "}
+          {whichBrowser().knows} may still be signed in to {name}. Until it is signed out there too,
+          whoever presses its button here next is signed in as you, without a password.{" "}
           {page === null ? (
             `Sign out on ${name}'s own page as well.`
           ) : (
@@ -73,7 +83,7 @@ export function LastUserWarning({ providers, verb, cost = "" }: LastUserWarningP
     return (
       <Callout key={key} tone="warn">
         <p className="text-pretty">
-          Somebody signed out of Zettel in this browser, and it may still be signed in to {name}. “
+          Somebody signed out of Zettel {whichBrowser().where} may still be signed in to {name}. “
           {verb} with {name}” would then {outcomes[verb]} as whoever used {name} here last{cost}. If
           that was not you,{" "}
           {page === null ? (

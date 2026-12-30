@@ -8,8 +8,9 @@ use utoipa::ToSchema;
 
 use crate::words::words;
 use crate::{
-    ConnectionId, DisplayName, EmailAddress, GroupName, InviteRole, InviteToken, PasswordInput,
-    ProviderKey, ProviderName, ReturnPath, Timestamp, UserId, WorkspaceName, WorkspaceSlug,
+    AppSignIn, ConnectionId, DisplayName, EmailAddress, GroupName, InviteRole, InviteToken,
+    PasswordInput, ProviderKey, ProviderName, ReturnPath, Timestamp, UserId, WorkspaceName,
+    WorkspaceSlug,
 };
 
 /// Whose password signs them in.
@@ -79,6 +80,10 @@ pub enum StartSso {
     PasswordLink {
         email: EmailAddress,
         password: PasswordInput,
+    },
+    /// For the desktop app on this computer, which waits for the answer. This browser is signed in to nothing by it.
+    App {
+        app: AppSignIn,
     },
 }
 
@@ -369,6 +374,9 @@ mod tests {
             json!({ "purpose": "invite", "token": token }),
             json!({ "purpose": "link" }),
             json!({ "purpose": "password_link", "email": "ana@example.org", "password": "x" }),
+            json!({ "purpose": "app", "app": {
+                "purpose": "sign_in", "challenge": token, "state": token, "port": 4000,
+            } }),
         ] {
             let start: StartSso = serde_json::from_value(good.clone()).unwrap();
             assert_eq!(serde_json::to_value(start).unwrap(), good);

@@ -118,7 +118,7 @@ pub(super) async fn account_of(
 
 /// Somebody who has an account with a password has to be told so, and not to ask for an invite. That the
 /// address is in use here is told to somebody who has it at the provider.
-async fn why_unknown(
+pub(super) async fn why_unknown(
     conn: &mut PgConnection,
     person: &ProviderPerson<'_>,
 ) -> Result<SsoFailure, DbError> {

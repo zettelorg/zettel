@@ -18,7 +18,7 @@ use crate::once::{By, Unnamed};
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAudit, Refusal, Secret, SecretHash, SessionPrincipal};
 
-/// What a browser holds while it is asked whether to connect. Like a session's secret, it travels only
+/// What a browser holds while it is asked whether to connect, or whether to let the desktop app in. Like a session's secret, it travels only
 /// in a cookie.
 #[derive(Clone)]
 pub struct PendingSecret(String);
@@ -122,31 +122,9 @@ impl Db {
         logged_in_at: SystemTime,
     ) -> Result<SsoOutcome, DbError> {
         let mut tx = self.write(Unnamed::SigningIn).await?;
-        if !connecting.still_holds(tx.conn()).await? {
-            return Ok(SsoOutcome::Refused(SsoFailure::Expired));
-        }
-        if is_connected(tx.conn(), connecting.user, person).await? {
-            return Ok(SsoOutcome::Refused(SsoFailure::AlreadyLinked));
-        }
-        sqlx::query(
-            "INSERT INTO sso_pending_links (id, secret_sha256, user_id, session_id, password_sha256,
-                                            issuer, subject, sid, email, auth_time, expires_at)
-             VALUES ($10, $1, $2, $3, $4, $5, $6, $7, $8, $9, now() + interval '10 minutes')",
-        )
-        .bind(secret.as_bytes())
-        .bind(connecting.user.0)
-        .bind(connecting.with.session())
-        .bind(connecting.with.password())
-        .bind(person.issuer)
-        .bind(person.subject)
-        .bind(person.sid)
-        .bind(person.email.map(EmailAddress::as_str))
-        .bind(OffsetDateTime::from(logged_in_at))
-        .bind(ConnectionId::generate().0)
-        .execute(tx.conn())
-        .await?;
+        let outcome = hold_on(tx.conn(), secret, connecting, person, logged_in_at).await?;
         tx.commit().await?;
-        Ok(SsoOutcome::Done(connecting.user))
+        Ok(outcome)
     }
 
     /// The question that waits for `secret`.
@@ -254,6 +232,40 @@ impl Db {
             .await?;
         Ok(())
     }
+}
+
+/// Keeps the question, in the transaction of whoever found out who it is. A refusal writes nothing.
+pub(super) async fn hold_on(
+    conn: &mut PgConnection,
+    secret: &SecretHash<PendingSecret>,
+    connecting: &Connecting,
+    person: &ProviderPerson<'_>,
+    logged_in_at: SystemTime,
+) -> Result<SsoOutcome, DbError> {
+    if !connecting.still_holds(conn).await? {
+        return Ok(SsoOutcome::Refused(SsoFailure::Expired));
+    }
+    if is_connected(conn, connecting.user, person).await? {
+        return Ok(SsoOutcome::Refused(SsoFailure::AlreadyLinked));
+    }
+    sqlx::query(
+        "INSERT INTO sso_pending_links (id, secret_sha256, user_id, session_id, password_sha256,
+                                        issuer, subject, sid, email, auth_time, expires_at)
+         VALUES ($10, $1, $2, $3, $4, $5, $6, $7, $8, $9, now() + interval '10 minutes')",
+    )
+    .bind(secret.as_bytes())
+    .bind(connecting.user.0)
+    .bind(connecting.with.session())
+    .bind(connecting.with.password())
+    .bind(person.issuer)
+    .bind(person.subject)
+    .bind(person.sid)
+    .bind(person.email.map(EmailAddress::as_str))
+    .bind(OffsetDateTime::from(logged_in_at))
+    .bind(ConnectionId::generate().0)
+    .execute(conn)
+    .await?;
+    Ok(SsoOutcome::Done(connecting.user))
 }
 
 /// Whether the account or the person at the provider is connected to somebody.

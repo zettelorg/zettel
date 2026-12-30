@@ -1,4 +1,6 @@
 export { SsoAdminPage } from "./admin-page";
+export { AppQuestionPage } from "./app-question";
+export { AppSignInPage } from "./app-page";
 export { ConnectPage } from "./connect-page";
 export { ConnectToContinue, type ConnectToContinueProps } from "./connect-to-continue";
 export { announceFailure } from "./failures";
