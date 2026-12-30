@@ -37,6 +37,12 @@ describe("where a page is, for the right of its row", () => {
     expect(pathOf(from, shared)).toEqual(["Shared with me"]);
   });
 
+  it("names the space of a page whose parent is not in the tree", () => {
+    // Page 2 can be opened, and is not here: the tree has no rows of a database, for one.
+    const below = aChild(3, 2);
+    expect(pathOf(sources(below), below)).toEqual(["Engineering"]);
+  });
+
   it("does not name a space the reader cannot open", () => {
     const elsewhere = aNode(1, { ...atTop(null), sort_key: null });
     expect(pathOf(sources(elsewhere), elsewhere)).toEqual(["Shared with me"]);

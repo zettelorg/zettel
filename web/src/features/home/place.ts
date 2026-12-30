@@ -16,7 +16,7 @@ export interface Sources {
 export function pathOf({ tree, spaces, me }: Sources, page: PageNode): string[] {
   const above = tree.ancestors(page.id);
   const top = above[0] ?? page;
-  const space = spaces.find(({ id }) => id === top.space_id);
+  const space = top.detached ? undefined : spaces.find(({ id }) => id === top.in_space_id);
   const place = space === undefined ? SHARED_WITH_ME : spaceLabel(space, me);
   return [place, ...above.map(({ title }) => (title === "" ? UNTITLED : title))];
 }
