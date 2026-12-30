@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use zettel_api::{CommentBody, CommentId, ThreadId, UserId};
 
 use crate::DbError;
-use crate::inbox::{Wrote, notify, recipients, retell};
+use crate::inbox::{Thinning, Wrote, notify, recipients, retell};
 use crate::tree::LivePage;
 use crate::write::WorkspaceTx;
 
@@ -14,6 +14,9 @@ use crate::write::WorkspaceTx;
 pub(super) enum Written<'a> {
     /// A new comment: the first of a new thread, or an answer.
     Said { says: &'a CommentBody },
+    /// The first comment of a thread that is not there yet. Whoever it is for is told as of any other, and
+    /// nothing else in their inbox changes before it is there.
+    SaidUnplaced { says: &'a CommentBody },
     /// It says something else than before. `before` is `None` if that could not be read: it mentioned
     /// nobody then, as far as anybody can tell, and nobody is told twice in any case.
     Changed {
@@ -37,14 +40,18 @@ pub(super) async fn tell_people(
 ) -> Result<u32, DbError> {
     page.belongs_to(tx)?;
     match written {
-        Written::Said { says } => {
+        Written::Said { says } | Written::SaidUnplaced { says } => {
             let mentions = says.named().people;
             let wrote = Wrote {
                 at,
                 mentions: &mentions,
             };
             let told = recipients(tx, page, wrote).await?;
-            notify(tx, page, &told).await
+            let thinning = match written {
+                Written::SaidUnplaced { .. } => Thinning::OnceThere,
+                Written::Said { .. } | Written::Changed { .. } => Thinning::Now,
+            };
+            notify(tx, page, &told, thinning).await
         }
         Written::Changed { before, says } => {
             let before = before.map(|before| before.named().people);
@@ -58,7 +65,7 @@ pub(super) async fn tell_people(
             let told = recipients(tx, page, wrote).await?;
             retell(tx, page, &told, &whose).await?;
             let new: BTreeSet<UserId> = now.difference(&before).copied().collect();
-            notify(tx, page, &told.only(&new)).await
+            notify(tx, page, &told.only(&new), Thinning::Now).await
         }
     }
 }

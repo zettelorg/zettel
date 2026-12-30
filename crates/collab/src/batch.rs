@@ -5,7 +5,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use zettel_api::{
-    ApiTokenId, AuditAction, AuditEntryId, PageId, TokenActivityId, TokenVia, UserId, WorkspaceId,
+    ApiTokenId, AuditAction, AuditEntryId, PageId, ThreadId, TokenActivityId, TokenVia, UserId,
+    WorkspaceId,
 };
 use zettel_doc::engine::ClientId;
 
@@ -82,6 +83,26 @@ pub struct LoggedEdit {
     pub account: UserId,
 }
 
+/// That an edit puts the mark of a comment thread on words of the page. Only [`Plan::mark`](crate::Plan::mark)
+/// makes one, for the plan that does exactly that. So whoever stores it with the rows of the edit knows that
+/// those rows are the mark of this thread, and nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ThreadMark {
+    thread: ThreadId,
+}
+
+impl ThreadMark {
+    pub(crate) fn of(thread: ThreadId) -> Self {
+        Self { thread }
+    }
+
+    /// The thread whose mark it is.
+    #[must_use]
+    pub fn thread(self) -> ThreadId {
+        self.thread
+    }
+}
+
 /// What is written down about an edit in the very transaction that stores it. So it is there exactly if the edit is,
 /// whatever becomes of the server or of whoever asked.
 #[derive(Debug, Default)]
@@ -94,6 +115,9 @@ pub struct Receipt {
     pub through: Option<Through>,
     /// Whoever asks for the same once more waits until this is dropped: then the edit is stored, or never will be.
     pub turn: Option<Box<dyn Debug + Send + Sync>>,
+    /// The thread whose mark the edit puts on. It is stored with the rows of the edit, and an edit that marks
+    /// nothing is refused, so it is there exactly if the mark is.
+    pub marks: Option<ThreadMark>,
 }
 
 impl Receipt {
@@ -205,6 +229,15 @@ impl Batch {
         self.groups
             .iter()
             .filter_map(|group| group.receipt.as_deref())
+    }
+
+    /// The marks of comment threads that this batch puts on, each with the entry that it is stored as: the last
+    /// row of its edit. Like the receipts, only for rows that are new.
+    pub fn marks(&self) -> impl Iterator<Item = (ThreadMark, LogSeq)> {
+        self.groups.iter().filter_map(|group| {
+            let marks = group.receipt.as_deref()?.marks?;
+            Some((marks, group.rows.last()?.seq))
+        })
     }
 
     /// What becomes of each note that this batch changes, once and in the end, whatever happened to it

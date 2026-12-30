@@ -21,7 +21,7 @@ pub(super) async fn in_time<T>(
     done.unwrap_or_else(|late| Err(DbError::Unavailable(late.into())))
 }
 
-pub(super) fn generation_column(generation: Generation) -> Result<i32, DbError> {
+pub(crate) fn generation_column(generation: Generation) -> Result<i32, DbError> {
     decode(generation.get())
 }
 
@@ -29,7 +29,7 @@ pub(super) fn generation(column: i32) -> Result<Generation, DbError> {
     Ok(Generation::new(decode(column)?))
 }
 
-pub(super) fn seq_column(seq: LogSeq) -> i64 {
+pub(crate) fn seq_column(seq: LogSeq) -> i64 {
     i64::from(seq.get())
 }
 

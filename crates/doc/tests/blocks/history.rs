@@ -2,7 +2,9 @@
 
 use proptest::prelude::*;
 use zettel_api::{Block, BlockChange, BlockContent, Inline, Mark, MarkdownLoss};
-use zettel_doc::blocks::{Extent, bring_back, compare, count_letters, read, replace};
+use zettel_doc::blocks::{
+    Extent, KnownThreads, bring_back, compare, count_letters, read, replace, replace_among,
+};
 use zettel_doc::engine::{DocEngine as _, Element};
 
 use crate::generate::any_page;
@@ -79,37 +81,59 @@ fn a_block_that_was_put_back_is_the_same() {
     assert_eq!(said(&compare(&older, &newer)), ["=Eggs", "=Milk"]);
 }
 
-/// What `page` becomes when it gets an older version back.
+/// What `page` becomes when it gets an older version back, and no thread of it is stored.
 fn brought_back(
     nodes: Vec<zettel_doc::engine::Node>,
     older: Vec<Block>,
 ) -> (Vec<Block>, Vec<MarkdownLoss>) {
+    brought_back_among(nodes, older, &KnownThreads::default())
+}
+
+/// The same for a page whose threads are `known`.
+fn brought_back_among(
+    nodes: Vec<zettel_doc::engine::Node>,
+    older: Vec<Block>,
+    known: &KnownThreads,
+) -> (Vec<Block>, Vec<MarkdownLoss>) {
     let mut page = page(nodes);
     let tree = page.tree().unwrap();
-    let (wanted, lost) = bring_back(&read(&tree), older);
-    make(&mut page, &replace(&tree, &wanted).unwrap());
+    let (wanted, lost) = bring_back(&read(&tree), older, known);
+    make(&mut page, &replace_among(&tree, &wanted, known).unwrap());
     let after = read(&page.tree().unwrap());
     (after, lost.into_iter().collect())
 }
 
+/// A comment is not part of a version. Its mark comes back with the words if its thread is still there, also
+/// when no word of the page carries it any more. The mark of a thread that was deleted stays out, whether or
+/// not the page still has it somewhere.
 #[test]
-fn a_comment_comes_back_only_if_the_page_still_has_it() {
+fn a_comment_comes_back_only_if_its_thread_is_still_there() {
     let thread_id = crate::support::thread("t");
     let comment = Mark::Comment { thread_id };
     let words = |marks: &[Mark]| BlockContent::Paragraph {
         text: vec![marked("Eggs", marks)],
     };
     let older = vec![block("a", 0, words(&[Mark::Bold, comment.clone()]))];
+    let known: KnownThreads = [thread_id].into_iter().collect();
+    let without = vec![block("a", 0, words(&[Mark::Bold]))];
 
-    let there = Element::new("textBlock")
-        .with_attribute("id", "b")
-        .with_child(commented("Milk", "t"));
-    let (after, lost) = brought_back(vec![there.into()], older.clone());
+    // The thread is there and lost its words: it is on them again.
+    let detached = || text_block("Milk").with_attribute("id", "b");
+    let (after, lost) = brought_back_among(vec![detached().into()], older.clone(), &known);
     assert_eq!((after, lost), (older.clone(), vec![]));
 
-    let gone = text_block("Milk").with_attribute("id", "b");
-    let (after, lost) = brought_back(vec![gone.into()], older);
-    let without = vec![block("a", 0, words(&[Mark::Bold]))];
+    // It was deleted since.
+    let (after, lost) = brought_back(vec![detached().into()], older.clone());
+    assert_eq!(
+        (after, lost),
+        (without.clone(), vec![MarkdownLoss::Comment])
+    );
+
+    // It was deleted, and its mark is still on other words of the page: that is the mark of no thread.
+    let left_over = Element::new("textBlock")
+        .with_attribute("id", "b")
+        .with_child(commented("Milk", "t"));
+    let (after, lost) = brought_back(vec![left_over.into()], older);
     assert_eq!((after, lost), (without, vec![MarkdownLoss::Comment]));
 }
 
@@ -181,13 +205,13 @@ fn a_page_with_an_id_twice_gets_its_own_version_back() {
     let older = read(&page(now()).tree().unwrap());
     let mut page = page(now());
     let tree = page.tree().unwrap();
-    let (wanted, lost) = bring_back(&older, older.clone());
+    let (wanted, lost) = bring_back(&older, older.clone(), &KnownThreads::default());
     assert_eq!(lost.into_iter().collect::<Vec<_>>(), []);
     assert_eq!(replace(&tree, &wanted).unwrap(), []);
 
     // The other way around, each of the two is found again.
     let turned: Vec<Block> = older.iter().rev().cloned().collect();
-    let (wanted, lost) = bring_back(&older, turned.clone());
+    let (wanted, lost) = bring_back(&older, turned.clone(), &KnownThreads::default());
     assert_eq!(lost.into_iter().collect::<Vec<_>>(), []);
     make(&mut page, &replace(&tree, &wanted).unwrap());
     assert_eq!(
@@ -205,7 +229,7 @@ proptest! {
         let older = read(&page(then).tree().unwrap());
         let mut page = page(now);
         let tree = page.tree().unwrap();
-        let (wanted, lost) = bring_back(&read(&tree), older.clone());
+        let (wanted, lost) = bring_back(&read(&tree), older.clone(), &KnownThreads::default());
         prop_assert!(!lost.is_empty() || without_ids(&wanted) == without_ids(&older));
         make(&mut page, &replace(&tree, &wanted).unwrap());
         let after = read(&page.tree().unwrap());

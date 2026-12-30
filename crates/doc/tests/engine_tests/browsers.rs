@@ -152,6 +152,7 @@ fn a_mark_covers_the_text_selected_in_the_browser() {
                 range: range.clone(),
                 mark,
                 most: COMMENT_RANGE,
+                beside: zettel_doc::engine::Beside::Every,
             };
             let without_breaks = |text: &str| text.replace('|', "");
             if text.is_empty() {
@@ -211,6 +212,7 @@ fn a_mark_over_all_of_a_browsers_page_is_on_its_lines_and_not_on_its_code() {
             texts: 1_000,
             ..COMMENT_RANGE
         },
+        beside: zettel_doc::engine::Beside::Every,
     };
     assert!(engine.edit(engine.revision(), &add).unwrap().is_some());
     let mut texts = Vec::new();

@@ -1,6 +1,9 @@
+use std::sync::Mutex;
+
 use anyhow::Result;
-use zettel_api::BlockContent;
+use zettel_api::{BlockContent, ThreadId};
 use zettel_db::body::Projection;
+use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::paragraph;
 
 use super::*;
@@ -24,7 +27,12 @@ impl Change for Becomes {
         0
     }
 
-    async fn make(&self, _: &Arc<Content>, _: &Claim) -> Result<(Wanted, ()), AppError> {
+    async fn make(
+        &self,
+        _: &Arc<Content>,
+        _: &KnownThreads,
+        _: &Claim,
+    ) -> Result<(Wanted, ()), AppError> {
         let blocks = self.0.clone();
         let new_bytes = held(&blocks);
         Ok((Wanted { blocks, new_bytes }, ()))
@@ -38,9 +46,49 @@ impl Change for TooSlow<'_> {
         0
     }
 
-    async fn make(&self, there: &Arc<Content>, claim: &Claim) -> Result<(Wanted, ()), AppError> {
+    async fn make(
+        &self,
+        there: &Arc<Content>,
+        known: &KnownThreads,
+        claim: &Claim,
+    ) -> Result<(Wanted, ()), AppError> {
         self.0.append(vec![paragraph("typed")]).await?;
-        OneLine.make(there, claim).await
+        OneLine.make(there, known, claim).await
+    }
+}
+
+/// One line, and at the first try a thread of the page is deleted before that is there, and somebody types.
+struct ThreadGoes<'a> {
+    page: &'a Writing<'a>,
+    test_db: &'a TestDb,
+    /// The threads that each try was told of.
+    told: Mutex<Vec<KnownThreads>>,
+}
+
+impl Change for ThreadGoes<'_> {
+    type Note = ();
+
+    fn takes(&self) -> usize {
+        0
+    }
+
+    async fn make(
+        &self,
+        there: &Arc<Content>,
+        known: &KnownThreads,
+        claim: &Claim,
+    ) -> Result<(Wanted, ()), AppError> {
+        let tries = {
+            let mut told = self.told.lock().unwrap();
+            told.push(known.clone());
+            told.len()
+        };
+        if tries == 1 {
+            let gone = self.test_db.run("DELETE FROM comment_threads", &[]);
+            gone.await.map_err(AppError::Internal)?;
+            self.page.append(vec![paragraph("typed")]).await?;
+        }
+        OneLine.make(there, known, claim).await
     }
 }
 
@@ -51,7 +99,12 @@ impl Change for OneLine {
         0
     }
 
-    async fn make(&self, _: &Arc<Content>, _: &Claim) -> Result<(Wanted, ()), AppError> {
+    async fn make(
+        &self,
+        _: &Arc<Content>,
+        _: &KnownThreads,
+        _: &Claim,
+    ) -> Result<(Wanted, ()), AppError> {
         let blocks = vec![paragraph("short")];
         let new_bytes = held(&blocks);
         Ok((Wanted { blocks, new_bytes }, ()))
@@ -82,6 +135,37 @@ async fn a_change_that_others_were_faster_than_costs_nothing() -> Result<()> {
     assert_eq!(causes(&stage).await?, []);
     page.replace(Expected::Any, &OneLine).await?;
     assert_eq!(causes(&stage).await?, [Some("before_replace".to_owned())]);
+
+    drop(page);
+    stage.close().await
+}
+
+/// A version that is restored while a thread is deleted would bring back the mark of that thread, which the room
+/// refuses: each try goes by the threads that the page has then.
+#[tokio::test]
+async fn each_try_knows_the_threads_that_the_page_has_then() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = Writing::begin(&stage.state, &stage.scope, stage.pages.root).await?;
+    page.append(vec![paragraph("a line")]).await?;
+    let thread = ThreadId::generate();
+    let stands = "INSERT INTO comment_threads
+                         (workspace_id, id, page_id, anchor, created_by, marked_generation, marked_seq)
+                  SELECT workspace_id, $1::uuid, id, 'text', $3::uuid, 1, 1 FROM pages WHERE id = $2::uuid";
+    let (at, by) = (stage.pages.root, stage.world.a.member.id);
+    let ids = [thread.0, at.0, by.0].map(|id| id.to_string());
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    stage.test_db.run(stands, &ids).await?;
+    let change = ThreadGoes {
+        page: &page,
+        test_db: &stage.test_db,
+        told: Mutex::default(),
+    };
+    page.replace(Expected::Any, &change).await?;
+    let told = change.told.into_inner().unwrap();
+    assert_eq!(
+        told,
+        [KnownThreads::from_iter([thread]), KnownThreads::default()]
+    );
 
     drop(page);
     stage.close().await

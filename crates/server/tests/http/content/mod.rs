@@ -3,6 +3,7 @@
 mod access;
 mod assistant;
 mod backlinks;
+mod comments;
 mod copies;
 mod editors;
 mod history;

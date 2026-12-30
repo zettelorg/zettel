@@ -14,6 +14,7 @@ use zettel_db::body::{
     Behind, BodyRef, DamagedBody, Kept, LogPage, NewBody, NewRevision, NewSnapshot, Opened,
     Projection, ReadBody, Recovery, Restart, SaveError, Writer,
 };
+use zettel_db::comments::MarkLeft;
 use zettel_db::{Db, DbError, Scope};
 use zettel_doc::engine::ClientId;
 
@@ -74,6 +75,21 @@ pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
     fn bodies_behind(&self, after: Option<PageId>, limit: u32) -> Stored<'_, Vec<Behind>>;
     fn clean_log(&self) -> Stored<'_, u64>;
     fn thin_versions(&self) -> Stored<'_, usize>;
+
+    /// The marks of deleted comment threads that are still on the words of their pages. A store that is no
+    /// database has none.
+    fn marks_left(&self, _after: Option<MarkLeft>, _limit: u32) -> Stored<'_, Vec<MarkLeft>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn mark_taken_off(&self, _left: MarkLeft) -> Stored<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Takes away the comment threads that are not there and that nobody is making, and says how many.
+    fn tidy_placings(&self) -> Stored<'_, u64, anyhow::Error> {
+        Box::pin(async { Ok(0) })
+    }
 }
 
 /// The database, with the right to write bodies in it.
@@ -197,5 +213,17 @@ impl BodyStore for WriterDb {
 
     fn thin_versions(&self) -> Stored<'_, usize> {
         Box::pin(self.db.thin_versions(&self.writer))
+    }
+
+    fn marks_left(&self, after: Option<MarkLeft>, limit: u32) -> Stored<'_, Vec<MarkLeft>> {
+        Box::pin(async move { self.db.marks_left(after.as_ref(), limit).await })
+    }
+
+    fn mark_taken_off(&self, left: MarkLeft) -> Stored<'_, ()> {
+        Box::pin(async move { self.db.mark_taken_off(&left).await })
+    }
+
+    fn tidy_placings(&self) -> Stored<'_, u64, anyhow::Error> {
+        Box::pin(self.db.tidy_placings(&self.writer))
     }
 }

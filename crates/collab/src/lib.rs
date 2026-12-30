@@ -72,7 +72,7 @@ mod update;
 
 pub use batch::{
     Batch, BatchOutcome, BodyId, ClientRow, EditName, EditTicket, LoggedEdit, PeerId, Receipt, Row,
-    SaveResult, Through, Unsaved,
+    SaveResult, ThreadMark, Through, Unsaved,
 };
 pub use catch_up::{CatchUp, History, LogView};
 pub use close::{AfterClose, CloseReason};

@@ -21,8 +21,11 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, AssistantWorld, Fixture, TestSpace, Tree};
 
 use super::assistant::{self, Hands, MODELS, Notes};
-use super::book::{Book, Change, Made, PICTURE, TagChange, line_of};
+use super::book::{Book, Change, Made, TagChange, line_of};
 use super::by_assistant;
+use super::picture::PICTURE;
+
+mod words;
 
 /// What became of a change that was not answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,6 +210,14 @@ impl Writer {
         Ok(fates)
     }
 
+    /// A comment that says `title` and mentions the one who only reads.
+    fn says(&self, title: &str) -> serde_json::Value {
+        json!([
+            { "type": "text", "text": title, "marks": [] },
+            { "type": "mention", "id": null, "user_id": self.reader },
+        ])
+    }
+
     /// Who asks the server for a change: the admin of the server for a connection to a provider, which is the
     /// server's, and they themselves for everything else, also through their assistant.
     fn asks_for(&self, change: Change) -> UserId {
@@ -322,15 +333,22 @@ impl Writer {
                 group.body(&GroupInput { name }).get::<Group>().await?;
             }
             Change::Comment(page) => {
-                let text = json!([
-                    { "type": "text", "text": title, "marks": [] },
-                    { "type": "mention", "id": null, "user_id": self.reader },
-                ]);
-                let new = json!({ "target": { "on": "page" }, "text": text });
+                let new = json!({ "target": { "on": "page" }, "text": self.says(&title) });
                 call("create_thread", page)
                     .body(&new)
                     .get::<Thread>()
                     .await?;
+            }
+            Change::CommentWords(page) => {
+                let target = json!({ "on": "text", "start": WORDS.0, "end": WORDS.1 });
+                let new = json!({ "target": target, "text": self.says(&title) });
+                let thread: Thread = call("create_thread", page).body(&new).get().await?;
+                return Ok(Some(Made::Thread(thread.id)));
+            }
+            Change::Uncomment(at) => {
+                let (page, thread) = self.book.thread(at);
+                let delete = self.member.call("delete_thread", &[&page, &thread]);
+                delete.done().await?;
             }
             Change::Tag(change) => return self.send_tag(change).await,
             Change::Assistant(change) => {
@@ -446,6 +464,9 @@ impl Writer {
         Ok(())
     }
 }
+
+/// The two places that all the text of a page lies between, whatever page it is: its beginning and its end.
+const WORDS: (&str, &str) = ("010764656661756c7441", "010764656661756c7400");
 
 /// The same numbers for the same `seed`.
 fn dice(seed: u64) -> TestRng {

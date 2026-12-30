@@ -34,7 +34,7 @@ async fn people_delete_their_own_comments_and_full_access_those_of_anybody() -> 
     }
     assert_eq!(logged(&stage).await?, []);
     let mut signals = db.signals();
-    db.delete_comment(&stage.guest, answer).await?;
+    let _ = db.delete_comment(&stage.guest, answer).await?;
     assert!(announced(&mut signals).is_ok());
     assert_eq!(logged(&stage).await?, [], "their own is nobody's business");
     let left = db
@@ -43,7 +43,7 @@ async fn people_delete_their_own_comments_and_full_access_those_of_anybody() -> 
     assert_eq!((left.thread.replies, left.comments.len()), (0, 1));
 
     // The owner has full access, and it is written down who took away the words of another.
-    db.delete_comment(&stage.owner, question).await?;
+    let _ = db.delete_comment(&stage.owner, question).await?;
     let removed = AuditAction::CommentRemoved.as_str().to_owned();
     assert_eq!(logged(&stage).await?, [Some(removed)]);
     let gone = db.thread(&stage.member, (page, comments.open), None).await;
@@ -83,7 +83,8 @@ async fn a_thread_has_a_comment_until_it_goes_with_its_last_one() -> Result<()> 
             let whole = db.thread(&stage.guest, (page, thread), None).await?;
             assert_eq!(whole.comments.len(), 3 - done, "{order:?}");
             assert_eq!(whole.thread.first, whole.comments[0]);
-            db.delete_comment(&stage.member, (page, thread, all[nth]))
+            let _ = db
+                .delete_comment(&stage.member, (page, thread, all[nth]))
                 .await?;
             assert_eq!(empty_threads(&stage).await?, 0, "{order:?}");
         }
@@ -99,8 +100,8 @@ async fn a_thread_has_a_comment_until_it_goes_with_its_last_one() -> Result<()> 
             db.delete_comment(&stage.member, (page, thread, first)),
             db.delete_comment(&stage.guest, (page, thread, second)),
         );
-        one?;
-        other?;
+        let _ = one?;
+        let _ = other?;
         assert_eq!(empty_threads(&stage).await?, 0);
         let left = "SELECT count(*)::text FROM comment_threads";
         assert_eq!(count(&stage, left).await?, 4, "those of the beginning");
@@ -120,7 +121,7 @@ async fn full_access_deletes_a_thread_with_all_that_was_said_in_it() -> Result<(
         assert_eq!(refused_as(deleted), Some(ApiErrorCode::Forbidden));
     }
     let mut signals = db.signals();
-    db.delete_thread(&stage.owner, at).await?;
+    let _ = db.delete_thread(&stage.owner, at).await?;
     assert!(announced(&mut signals).is_ok());
     let removed = AuditAction::ThreadRemoved.as_str().to_owned();
     assert_eq!(logged(&stage).await?, [Some(removed)]);

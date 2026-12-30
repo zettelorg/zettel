@@ -7,7 +7,7 @@ use axum::extract::State;
 use zettel_api::{
     AccessLevel, Block, PageBody, PageId, PageVersion, WorkspaceId, WriteBody, WrittenBody,
 };
-use zettel_doc::blocks::held;
+use zettel_doc::blocks::{KnownThreads, held};
 
 use super::incoming::PageText;
 use super::memory::{Claim, Size, Work, check_new};
@@ -122,7 +122,12 @@ impl Change for WholePage {
         Work::Blocks.takes(Size::of_blocks(&self.0))
     }
 
-    async fn make(&self, _: &Arc<Content>, _: &Claim) -> Result<(Wanted, ()), AppError> {
+    async fn make(
+        &self,
+        _: &Arc<Content>,
+        _: &KnownThreads,
+        _: &Claim,
+    ) -> Result<(Wanted, ()), AppError> {
         let blocks = self.0.clone();
         let new_bytes = held(&blocks);
         Ok((Wanted { blocks, new_bytes }, ()))

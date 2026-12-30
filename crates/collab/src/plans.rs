@@ -5,23 +5,80 @@
 
 use std::collections::HashSet;
 
-use zettel_api::{Block, BlockId, BodyPoint, WIRE_LIMITS};
-use zettel_doc::blocks::{WriteError, held, read, replace, write};
-use zettel_doc::engine::{Edit, NodePath, Tree};
+use std::sync::Arc;
 
-use crate::{EditRefused, Plan};
+use zettel_api::{Block, BlockId, BodyPoint, ThreadId, WIRE_LIMITS};
+use zettel_doc::blocks::{
+    COMMENT_RANGE, KnownThreads, WriteError, comment_mark, held, read, replace_among, write,
+};
+use zettel_doc::engine::{Beside, Edit, NodePath, TextRange, Tree};
+
+use crate::batch::ThreadMark;
+use crate::{EditRefused, Plan, Receipt};
 
 /// What a room has found out about a plan, beside what it answers. It is said before the answer, and not at all
 /// if the plan was never made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Planned {
-    /// The edits are made, and wait to be stored.
+    /// The room has come to make the plan. Its answer says whether the edits were made and stored.
     Made,
     /// A block of it can only be read. The answer is [`EditRefused::Changed`] then.
     Unwritable(WriteError),
 }
 
 impl Plan {
+    /// Puts the mark of a comment thread on the text between two places, wherever that text is by the time the
+    /// room makes the plan, and changes nothing else: not a letter, not a block, and no other mark.
+    ///
+    /// It is one edit, in the server's own name ([`Plan::as_server`]), with the limits of
+    /// [`COMMENT_RANGE`], and whoever asks chooses nothing of it but the two places. The room refuses it with
+    /// the engine's [`EditRefusal`](zettel_doc::engine::EditRefusal) for a place that the page does not have,
+    /// for a range without text that takes a mark, for more text than one thread may be about, and for words
+    /// that have as many threads as words may have. `receipt` is stored with the mark, and says that it is the
+    /// mark of `thread` ([`Receipt::marks`]): so the thread is marked exactly if that is stored. `tell` hears
+    /// that the room has come to make the plan: a room that ends before that has stored nothing of it.
+    ///
+    /// `beside` is asked at that moment for the threads of the page that are there, or on their way to be:
+    /// only their marks count as lying on the words already. The mark of no thread is nothing, and takes no
+    /// room from this one.
+    #[must_use]
+    pub fn mark(
+        thread: ThreadId,
+        range: TextRange,
+        beside: impl FnOnce() -> Vec<ThreadId> + Send + 'static,
+        receipt: Receipt,
+        tell: impl FnOnce(Planned) + Send + 'static,
+    ) -> Self {
+        let mark = comment_mark(thread);
+        let receipt = Receipt {
+            marks: Some(ThreadMark::of(thread)),
+            ..receipt
+        };
+        let most = COMMENT_RANGE;
+        let plan = Self::new(0, move |_, _| {
+            let beside = beside().into_iter().map(|other| comment_mark(other).name);
+            let beside = Beside::Only(beside.collect());
+            tell(Planned::Made);
+            Ok(vec![Edit::AddMark {
+                range,
+                mark,
+                most,
+                beside,
+            }])
+        });
+        plan.as_server().with(Arc::new(receipt))
+    }
+
+    /// Takes the mark of a comment thread off all the text of the page, in the server's own name. A page that
+    /// does not have it stays as it is.
+    #[must_use]
+    pub fn unmark(thread: ThreadId) -> Self {
+        let name = comment_mark(thread).name;
+        let range = TextRange::everything();
+        let plan = Self::new(0, move |_, _| Ok(vec![Edit::RemoveMark { range, name }]));
+        plan.as_server()
+    }
+
     /// Adds blocks at the end, whatever is there. One with an id that the page has already gets another.
     #[must_use]
     pub fn append(blocks: Vec<Block>, tell: impl FnOnce(Planned) + Send + 'static) -> Self {
@@ -34,10 +91,14 @@ impl Plan {
 
     /// Makes `wanted` all there is, if `read` is still the last version, and nothing waits to be stored. Then
     /// whoever has read that version knows all that goes. What did not change is left alone.
+    ///
+    /// `known` are the comment threads of the page. A comment that `wanted` has on words which do not carry it
+    /// yet is written if its thread is one of them, and makes the plan unwritable otherwise.
     #[must_use]
     pub fn replace(
         read: BodyPoint,
         wanted: Vec<Block>,
+        known: KnownThreads,
         tell: impl FnOnce(Planned) + Send + 'static,
     ) -> Self {
         Self::new(held(&wanted), move |tree, now| {
@@ -45,7 +106,7 @@ impl Plan {
                 return Err(EditRefused::Changed);
             }
             check_blocks(tree.children.len(), wanted.len())?;
-            told(replace(tree, &wanted), tell)
+            told(replace_among(tree, &wanted, &known), tell)
         })
     }
 }

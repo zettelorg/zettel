@@ -227,7 +227,8 @@ async fn a_change_touches_only_those_whose_mention_came_or_went() -> Result<()> 
     db.set_page_grant(&stage.owner, page, grant(GrantChange::Set { level }))
         .await?;
     // The first comment goes: the owner wrote nothing before the answer now.
-    db.delete_comment(&stage.owner, (page, thread.id, thread.first.id))
+    let _ = db
+        .delete_comment(&stage.owner, (page, thread.id, thread.first.id))
         .await?;
     let with = mentioning("I do. ", &[admin])?;
     db.change_comment(&stage.member, (page, thread.id, answer), &with)
@@ -240,7 +241,8 @@ async fn a_change_touches_only_those_whose_mention_came_or_went() -> Result<()> 
     let thread = db.create_thread(&stage.owner, page, &new).await?;
     let answer = db.add_comment(&stage.member, (page, thread.id), &plain);
     let answer = answer.await?.id;
-    db.delete_comment(&stage.owner, (page, thread.id, thread.first.id))
+    let _ = db
+        .delete_comment(&stage.owner, (page, thread.id, thread.first.id))
         .await?;
     db.change_comment(&stage.member, (page, thread.id, answer), &with)
         .await?;

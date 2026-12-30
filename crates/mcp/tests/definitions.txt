@@ -105,7 +105,7 @@ is resolved and has to be opened again first, or it has 100 comments, which is t
                       "type": "object"
                     },
                     {
-                      "description": "It can be read, not written.",
+                      "description": "Where a comment thread of the page is. Whoever writes the text keeps it or moves it, and names no\nthread that the page does not have: one is started with `create_thread`.",
                       "properties": {
                         "thread_id": {
                           "type": "string"
@@ -360,7 +360,7 @@ the page. `page_trashed`: the page is in the trash.
                       "type": "object"
                     },
                     {
-                      "description": "It can be read, not written.",
+                      "description": "Where a comment thread of the page is. Whoever writes the text keeps it or moves it, and names no\nthread that the page does not have: one is started with `create_thread`.",
                       "properties": {
                         "thread_id": {
                           "type": "string"
@@ -1130,11 +1130,19 @@ its case (`field` is `name`), or the workspace has 5,000 tags, which is the most
 }
 
 === create_thread
-Starts a comment thread about a page, with its first comment.
+Starts a comment thread about a page or about some words of it, with its first comment.
 
 It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a
 public link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,
 which is the most.
+
+With `target.on` = `text` the thread is about the words between `start` and `end`, which get its mark:
+nothing else of the page changes, and nobody has edited it by that. Each is a place in the text as an
+editor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark
+are stored together or not at all, and the answer comes when they are. `bad_request` about `target`: one
+of them is no place, there is no text between them that takes a comment, or it is more than 5,000
+UTF-16 units, as a browser counts characters, or in more than 100 pieces of text. `conflict`: the page does not have these places, or some of the words
+have 20 threads already. `page_busy` and `rate_limited`: try again later.
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
@@ -1148,9 +1156,10 @@ which is the most.
       "type": "string"
     },
     "target": {
-      "description": "What a new thread is about. Only the whole page can be named so far.",
+      "description": "What a new thread is about.",
       "oneOf": [
         {
+          "description": "The whole page.",
           "properties": {
             "on": {
               "enum": [
@@ -1160,6 +1169,37 @@ which is the most.
             }
           },
           "required": [
+            "on"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The words between two places in the text of the page, as it is when the server has stored everything\nthat the sender typed. At most 5,000 UTF-16 units in 100 pieces of text, and no more than 20 threads\non one letter. Code takes no comment: of a selection across it, the text around it is what the thread\nis about.",
+          "properties": {
+            "end": {
+              "description": "One end of a selection in the text of a page: a relative position of Yjs, as\n`Y.encodeRelativePosition` writes it, in lower-case hex digits. It stays with its letter while others\ntype around it.",
+              "format": "text-anchor",
+              "maxLength": 128,
+              "minLength": 2,
+              "type": "string"
+            },
+            "on": {
+              "enum": [
+                "text"
+              ],
+              "type": "string"
+            },
+            "start": {
+              "description": "One end of a selection in the text of a page: a relative position of Yjs, as\n`Y.encodeRelativePosition` writes it, in lower-case hex digits. It stays with its letter while others\ntype around it.",
+              "format": "text-anchor",
+              "maxLength": 128,
+              "minLength": 2,
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end",
             "on"
           ],
           "type": "object"
@@ -1256,7 +1296,7 @@ which is the most.
                       "type": "object"
                     },
                     {
-                      "description": "It can be read, not written.",
+                      "description": "Where a comment thread of the page is. Whoever writes the text keeps it or moves it, and names no\nthread that the page does not have: one is started with `create_thread`.",
                       "properties": {
                         "thread_id": {
                           "type": "string"
@@ -4522,7 +4562,7 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                     "type": "object"
                   },
                   {
-                    "description": "It can be read, not written.",
+                    "description": "Where a comment thread of the page is. Whoever writes the text keeps it or moves it, and names no\nthread that the page does not have: one is started with `create_thread`.",
                     "properties": {
                       "thread_id": {
                         "type": "string"

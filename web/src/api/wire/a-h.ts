@@ -117,6 +117,7 @@ export type { Day } from "../generated/Day";
 export type { DirectGrant } from "../generated/DirectGrant";
 export type { Disconnect } from "../generated/Disconnect";
 export type { DisplayName } from "../generated/DisplayName";
+export type { DocAnchor } from "../generated/DocAnchor";
 export type { DuplicatePage } from "../generated/DuplicatePage";
 export type { DuplicatedPage } from "../generated/DuplicatedPage";
 export type { Edge } from "../generated/Edge";

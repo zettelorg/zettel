@@ -1,16 +1,18 @@
 //! A page that a request has open, to change it as the server does.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::oneshot;
 use zettel_api::{BodyPoint, UserId};
 use zettel_collab::{CloseReason, EditRefused, Plan};
 use zettel_db::body::BodyRef;
+use zettel_doc::engine::TextRange;
 
 use super::memory::{FOR_SAVES, Payer, Purpose};
 use super::registry::Seat;
 use super::room::ToRoom;
-use super::{Collab, USUALLY, now};
+use super::{Collab, Rooms, USUALLY, now};
 
 /// The room of a page, which stays open while somebody has this. So nothing has to be loaded any more between
 /// the last look at whether they may do something and the change itself.
@@ -34,10 +36,7 @@ impl Collab {
         let Some(rooms) = &self.rooms else {
             return Err(EditRefused::Ended(CloseReason::Restarting));
         };
-        let ended = |why| EditRefused::Ended(rooms.as_told_to(Some(author), body, why));
-        let seat = rooms.seat(body, Some(author)).map_err(ended)?;
-        seat.opened().await.map_err(ended)?;
-        Ok(OpenPage { seat, author })
+        rooms.open_page(body, author).await
     }
 
     /// Counts about so many bytes that are stored because of `author` without a room, on pages that are new. See
@@ -59,7 +58,35 @@ impl Collab {
     }
 }
 
+impl Rooms {
+    /// See [`Collab::open`].
+    pub(super) async fn open_page(
+        self: &Arc<Self>,
+        body: BodyRef,
+        author: UserId,
+    ) -> Result<OpenPage, EditRefused> {
+        let ended = |why| EditRefused::Ended(self.as_told_to(Some(author), body, why));
+        let seat = self.seat(body, Some(author)).map_err(ended)?;
+        seat.opened().await.map_err(ended)?;
+        Ok(OpenPage { seat, author })
+    }
+}
+
 impl OpenPage {
+    /// The text between two places that the mark of a comment thread would lie on, piece by piece, as the
+    /// page is at this moment. Nothing changes by asking.
+    ///
+    /// # Errors
+    ///
+    /// As [`Plan::mark`] is refused for its two places, and [`EditRefused::Ended`] for a room that is gone.
+    pub(crate) async fn words(&self, range: TextRange) -> Result<Vec<String>, EditRefused> {
+        let (reply, answer) = oneshot::channel();
+        let question = ToRoom::Words { range, reply };
+        self.seat.send(question).await.map_err(EditRefused::Ended)?;
+        let answer = answer.await;
+        answer.unwrap_or_else(|_gone| Err(EditRefused::Ended(self.seat.end())))
+    }
+
     /// Counts about so many bytes that are stored because of the author, in the log or beside it. What they type
     /// counts against the same. Ask before anything is stored.
     ///

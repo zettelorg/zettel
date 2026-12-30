@@ -145,7 +145,12 @@ async fn comment(server: &Server, page: PageId) -> Result<ThreadId> {
     let mark = comment_mark(thread_id);
     let plan = Plan::new(0, move |_, _| {
         let (range, most) = (TextRange::everything(), COMMENT_RANGE);
-        Ok(vec![Edit::AddMark { range, mark, most }])
+        Ok(vec![Edit::AddMark {
+            range,
+            mark,
+            most,
+            beside: zettel_doc::engine::Beside::Every,
+        }])
     });
     let mut open = server.open(page).await?;
     open.edit_as_server(server.member(), plan.as_server());

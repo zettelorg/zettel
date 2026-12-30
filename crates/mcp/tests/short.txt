@@ -339,7 +339,7 @@ Makes a tag that is on no page yet. `find_tools` with this name has the rest.
 }
 
 === create_thread
-Starts a comment thread about a page, with its first comment. `find_tools` with this name has the rest.
+Starts a comment thread about a page or about some words of it, with its first comment. `find_tools` with this name has the rest.
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
@@ -353,23 +353,8 @@ Starts a comment thread about a page, with its first comment. `find_tools` with 
       "type": "string"
     },
     "target": {
-      "description": "What a new thread is about. Only the whole page can be named so far.",
-      "oneOf": [
-        {
-          "properties": {
-            "on": {
-              "enum": [
-                "page"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "on"
-          ],
-          "type": "object"
-        }
-      ]
+      "description": "What a new thread is about. `find_tools` has its fields.",
+      "type": "object"
     },
     "text": {
       "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped. `find_tools` has its fields.",

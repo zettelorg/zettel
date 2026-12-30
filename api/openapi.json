@@ -4139,6 +4139,13 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "DocAnchor": {
+        "description": "One end of a selection in the text of a page: a relative position of Yjs, as\n`Y.encodeRelativePosition` writes it, in lower-case hex digits. It stays with its letter while others\ntype around it.",
+        "format": "text-anchor",
+        "maxLength": 128,
+        "minLength": 2,
+        "type": "string"
+      },
       "DuplicatePage": {
         "properties": {
           "subpages": {
@@ -7167,7 +7174,7 @@
             "type": "object"
           },
           {
-            "description": "It can be read, not written.",
+            "description": "Where a comment thread of the page is. Whoever writes the text keeps it or moves it, and names no\nthread that the page does not have: one is started with `create_thread`.",
             "properties": {
               "thread_id": {
                 "$ref": "#/components/schemas/ThreadId"
@@ -14685,9 +14692,10 @@
         ]
       },
       "ThreadTarget": {
-        "description": "What a new thread is about. Only the whole page can be named so far.",
+        "description": "What a new thread is about.",
         "oneOf": [
           {
+            "description": "The whole page.",
             "properties": {
               "on": {
                 "enum": [
@@ -14697,6 +14705,29 @@
               }
             },
             "required": [
+              "on"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The words between two places in the text of the page, as it is when the server has stored everything\nthat the sender typed. At most 5,000 UTF-16 units in 100 pieces of text, and no more than 20 threads\non one letter. Code takes no comment: of a selection across it, the text around it is what the thread\nis about.",
+            "properties": {
+              "end": {
+                "$ref": "#/components/schemas/DocAnchor"
+              },
+              "on": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "start": {
+                "$ref": "#/components/schemas/DocAnchor"
+              }
+            },
+            "required": [
+              "start",
+              "end",
               "on"
             ],
             "type": "object"
@@ -27631,7 +27662,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a\npublic link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,\nwhich is the most.",
+        "description": "It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a\npublic link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,\nwhich is the most.\n\nWith `target.on` = `text` the thread is about the words between `start` and `end`, which get its mark:\nnothing else of the page changes, and nobody has edited it by that. Each is a place in the text as an\neditor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark\nare stored together or not at all, and the answer comes when they are. `bad_request` about `target`: one\nof them is no place, there is no text between them that takes a comment, or it is more than 5,000\nUTF-16 units, as a browser counts characters, or in more than 100 pieces of text. `conflict`: the page does not have these places, or some of the words\nhave 20 threads already. `page_busy` and `rate_limited`: try again later.",
         "operationId": "create_thread",
         "parameters": [
           {
@@ -27712,7 +27743,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Starts a comment thread about a page, with its first comment.",
+        "summary": "Starts a comment thread about a page or about some words of it, with its first comment.",
         "tags": [
           "comments"
         ],

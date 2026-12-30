@@ -101,7 +101,8 @@ fn done(blocks: &[Block]) -> Vec<(&'static str, usize, usize)> {
             peak(|| {
                 let current: Vec<Block> = serde_json::from_str(&json).unwrap();
                 let older = serde_json::from_str(&json).unwrap();
-                let (wanted, _) = bring_back(&current, older);
+                let known = zettel_doc::blocks::KnownThreads::default();
+                let (wanted, _) = bring_back(&current, older, &known);
                 (Extent::between(&current, &wanted), current, wanted)
             }),
             2 * of_json,

@@ -7,12 +7,14 @@ use zettel_api::{Block, BlockContent, BlockId, Inline, Mark, MarkdownLoss};
 use super::lines::lines_mut;
 use super::outline::canonical;
 use super::unknown::{Stays, Unknown};
-use super::write::{Threads, threads};
+use super::write::{KnownThreads, Threads};
 
 /// Makes of an older version what can be written on the page that has the blocks `have`, and says what is lost.
 ///
-/// All that a version says can be read, but some of it only the document of the page had, and not its blocks. So a
-/// comment is left out unless the page still has it. A block that this version of the server does not know stays if it is
+/// All that a version says can be read, but some of it only the document of the page had, and not its blocks. A
+/// comment is not part of a version: its mark comes back where the version has it if its thread is one of `known`,
+/// also when no word of the page carries it now, and the mark of a thread that is not there any more is left out.
+/// A block that this version of the server does not know stays if it is
 /// still on the page as it was, under the same id. Otherwise its text becomes a paragraph.
 ///
 /// A version can have an id twice, as a page can after a merge. A block that stays is the one of the page, so it has
@@ -20,7 +22,11 @@ use super::write::{Threads, threads};
 /// [`replace`](super::replace()) finds each of them again. It still refuses one that has to move and has content in it
 /// that no editor writes, of which the blocks say nothing.
 #[must_use]
-pub fn bring_back(have: &[Block], older: Vec<Block>) -> (Vec<Block>, BTreeSet<MarkdownLoss>) {
+pub fn bring_back(
+    have: &[Block],
+    older: Vec<Block>,
+    known: &KnownThreads,
+) -> (Vec<Block>, BTreeSet<MarkdownLoss>) {
     let mut unknown = Unknown::on(have);
     let stays: Vec<Option<Stays<'_>>> = older.iter().map(|block| unknown.take(block)).collect();
     let taken: HashSet<&BlockId> = stays
@@ -29,7 +35,7 @@ pub fn bring_back(have: &[Block], older: Vec<Block>) -> (Vec<Block>, BTreeSet<Ma
         .filter_map(|stays| stays.id)
         .collect();
     let there = There {
-        threads: threads(have),
+        threads: known.set(),
         taken,
     };
     let mut lost = BTreeSet::new();

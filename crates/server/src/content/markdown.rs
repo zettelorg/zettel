@@ -9,6 +9,7 @@ use zettel_api::{
     TextExchange, WorkspaceId, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_db::Scope;
+use zettel_doc::blocks::KnownThreads;
 use zettel_doc::markdown::{
     Losses, NamesFingerprint, ParseError, Parsed, RenderError, Rendered, Rewrite, RewriteError,
     Rewritten, parse, render, rewrite, weigh_markdown,
@@ -263,6 +264,7 @@ impl Change for Rewriting<'_> {
     async fn make(
         &self,
         current: &Arc<Content>,
+        _: &KnownThreads,
         claim: &Claim,
     ) -> Result<(Wanted, Note), AppError> {
         let mut book = NameBook::new(self.state.db(), self.scope);

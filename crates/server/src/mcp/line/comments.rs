@@ -2,7 +2,7 @@
 //! is not among them: whoever asks shows that.
 
 use zettel_api::ThreadState;
-use zettel_db::approval::{CommentDeed, InboxDeed, NewComment, Readers, Whose};
+use zettel_db::approval::{CommentDeed, InboxDeed, Marked, NewComment, Readers, Whose};
 use zettel_tools::words;
 
 /// `Answer in a comment thread on a page. Comments are read by 5 people, 1 of them a guest, and 2 of them are
@@ -40,6 +40,7 @@ fn done(what: CommentDeed) -> String {
     let done = match what {
         CommentDeed::Write { new, .. } => match new {
             NewComment::Thread => "Start a comment thread on a page",
+            NewComment::ThreadOnWords(marked) => return on_words(marked),
             NewComment::Answer => "Answer in a comment thread on a page",
         },
         CommentDeed::Change { .. } => "Change what your comment on a page says",
@@ -63,6 +64,21 @@ fn done(what: CommentDeed) -> String {
     done.to_owned()
 }
 
+/// `Start a comment thread on a page, with a mark in its text on 3 words (17 characters)`. How many they are,
+/// and never which: a line shows no text of a page.
+fn on_words(marked: Marked) -> String {
+    let Marked { words, characters } = marked;
+    let words = match words {
+        1 => "1 word".to_owned(),
+        words => format!("{words} words"),
+    };
+    let characters = match characters {
+        1 => "1 character".to_owned(),
+        characters => format!("{characters} characters"),
+    };
+    format!("Start a comment thread on a page, with a mark in its text on {words} ({characters})")
+}
+
 /// `, and 2 of them are told of it`, for what is new, and for a change that mentions somebody new.
 fn told(what: CommentDeed) -> String {
     match what {
@@ -83,6 +99,10 @@ mod tests {
     use std::num::NonZeroU32;
 
     use super::*;
+
+    const fn marked(words: u32, characters: u32) -> Marked {
+        Marked { words, characters }
+    }
 
     const fn people(people: u32, guests: u32, is_public: bool) -> Readers {
         Readers {
@@ -129,6 +149,19 @@ mod tests {
                 people(4, 0, false),
                 "Start a comment thread on a page. Comments are read by 4 people, and nobody is told of it. Page: \
                  Family / Plan",
+            ),
+            (
+                write(NewComment::ThreadOnWords(marked(3, 17)), 1),
+                people(5, 1, false),
+                "Start a comment thread on a page, with a mark in its text on 3 words (17 characters). \
+                 Comments are read by 5 people, 1 of them a guest, and 1 of them is told of it. Page: Family / \
+                 Plan",
+            ),
+            (
+                write(NewComment::ThreadOnWords(marked(1, 1)), 0),
+                people(1, 0, false),
+                "Start a comment thread on a page, with a mark in its text on 1 word (1 character). Comments \
+                 are read by 1 person, and nobody is told of it. Page: Family / Plan",
             ),
             (
                 write(NewComment::Answer, 1),

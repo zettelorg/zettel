@@ -24,7 +24,7 @@ use zettel_api::{Block, BodyPoint, PageId, PageVersion, VersionCause, VersionId}
 use zettel_collab::{EditRefused, Plan, Planned, Receipt, check_blocks};
 use zettel_db::body::{Kept, NewRevision, PageContent, TextChange};
 use zettel_db::{DbError, PageAccess, Scope};
-use zettel_doc::blocks::{Extent, check_new, held, weigh};
+use zettel_doc::blocks::{Extent, KnownThreads, check_new_among, held, weigh};
 
 use super::memory::{
     Claim, Size, Work, check_page, claim, most_of_page, replacing, turn_of, whose,
@@ -70,11 +70,13 @@ pub(super) trait Change: Sync {
     /// The memory that this and what is made of it take, beside the page as it is.
     fn takes(&self) -> usize;
 
-    /// Makes it of what is on the page. It is asked again if that has changed, and any version will do. `claim`
-    /// goes along with work on the processor.
+    /// Makes it of what is on the page, and with the marks of no other threads than `known`, which the page has at
+    /// this try. It is asked again if the page has changed, and any version will do. `claim` goes along with work on
+    /// the processor.
     fn make(
         &self,
         current: &Arc<Content>,
+        known: &KnownThreads,
         claim: &Claim,
     ) -> impl Future<Output = Result<(Wanted, Self::Note), AppError>> + Send;
 }
@@ -140,6 +142,12 @@ impl<'a> Writing<'a> {
         self.page.page_id()
     }
 
+    /// The comment threads that the page has now. Whatever is written to it may have their marks, on the words
+    /// that have them or on others, and the mark of no other thread: see [`KnownThreads`].
+    pub(super) async fn threads(&self) -> Result<KnownThreads, AppError> {
+        Ok(self.state.db().threads_on(&self.page).await?)
+    }
+
     /// How a point of this page is called outside.
     pub(super) fn version(&self, at: BodyPoint) -> PageVersion {
         PageVersion::of(self.id(), at)
@@ -174,7 +182,12 @@ impl<'a> Writing<'a> {
             if expected != Expected::Any && expected != Expected::Version(current.at) {
                 return Err(BODY_CHANGED.into());
             }
-            let (wanted, note) = change.make(&current, &claim).await?;
+            // Read once for each try, after the page: what is made of the page and what the room is held to know the
+            // same threads. A thread that goes after this takes its mark off the page, which is not `current` then, and
+            // if it had none, a mark that comes back with the text is the mark of nothing.
+            let known = self.threads().await?;
+            let (wanted, note) = change.make(&current, &known, &claim).await?;
+            let wanted = (wanted, known);
             match (self.put(change, current, wanted, claim).await?, expected) {
                 (Some((at, kept)), _) => return Ok(Replaced { at, kept, note }),
                 (None, Expected::Version(_)) => return Err(BODY_CHANGED.into()),
@@ -190,7 +203,7 @@ impl<'a> Writing<'a> {
         &self,
         change: &C,
         current: Arc<Content>,
-        wanted: Wanted,
+        (wanted, known): (Wanted, KnownThreads),
         claim: Claim,
     ) -> Result<Option<(BodyPoint, Option<VersionId>)>, AppError> {
         let have = Arc::clone(&current);
@@ -199,11 +212,11 @@ impl<'a> Writing<'a> {
         let measured = self.state.cpu().run(Lane::Interactive, move || {
             let _claim = held_there;
             check_page(most, &wanted.blocks, weigh(&have.blocks))?;
-            check_replacement(&have.blocks, &wanted.blocks)?;
+            check_replacement(&have.blocks, &wanted.blocks, &known)?;
             let extent = Extent::between(&have.blocks, &wanted.blocks);
-            Ok::<_, AppError>((extent, wanted))
+            Ok::<_, AppError>((extent, wanted, known))
         });
-        let (extent, Wanted { blocks, new_bytes }) = measured.await??;
+        let (extent, Wanted { blocks, new_bytes }, known) = measured.await??;
         self.agree(change.told(extent)).await?;
         let at = current.at;
         let is_changed = current.blocks != blocks;
@@ -215,7 +228,8 @@ impl<'a> Writing<'a> {
                 true => self.keep(current, C::KEPT).await?,
                 false => None,
             };
-            let edited = self.edit(|tell| Plan::replace(at, blocks, tell)).await;
+            let edited = self.edit(|tell| Plan::replace(at, blocks, known, tell));
+            let edited = edited.await;
             drop(claim);
             // Or there would be one for every try, and the history would tell of a change that never was.
             if let Some(kept) = kept.filter(|_| has_changed_nothing(&edited)) {
@@ -310,10 +324,14 @@ fn has_changed_nothing<T>(changed: &Result<Option<T>, AppError>) -> bool {
 }
 
 /// What the room would refuse in any case, before a version is kept for it.
-pub(super) fn check_replacement(have: &[Block], wanted: &[Block]) -> Result<(), AppError> {
+pub(super) fn check_replacement(
+    have: &[Block],
+    wanted: &[Block],
+    known: &KnownThreads,
+) -> Result<(), AppError> {
     let fits = check_blocks(have.len(), wanted.len());
     fits.map_err(|why| refused(why, Reached::Nothing))?;
-    check_new(have, wanted).map_err(|error| unwritable(&error))
+    check_new_among(have, wanted, known).map_err(|error| unwritable(&error))
 }
 
 /// Hears what became of a plan.

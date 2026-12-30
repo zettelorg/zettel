@@ -416,10 +416,21 @@ pub enum CommentDeed {
 /// What a new comment is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NewComment {
-    /// The first of a thread.
+    /// The first of a thread about a page.
     Thread,
+    /// The first of a thread about words of a page, which get its mark in the text.
+    ThreadOnWords(Marked),
     /// An answer in a thread.
     Answer,
+}
+
+/// How many words of the text of a page get the mark of a new thread, as the page's room had them when whoever
+/// agrees was asked. Which words they are is not said: the line of an approval shows no text of a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Marked {
+    pub words: u32,
+    /// A text without spaces is one word, however long it is.
+    pub characters: u32,
 }
 
 /// Whose comment it is: never who that is.

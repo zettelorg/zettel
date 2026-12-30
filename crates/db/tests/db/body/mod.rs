@@ -12,6 +12,7 @@ mod full_disk;
 mod history;
 mod inspecting;
 mod links;
+mod marking;
 mod migration;
 mod notes;
 mod opening;

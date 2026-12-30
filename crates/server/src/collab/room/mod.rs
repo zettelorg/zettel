@@ -14,7 +14,7 @@ use axum::body::Bytes;
 use tokio::sync::{mpsc, oneshot};
 use zettel_api::{AccessLevel, BodyPoint, UserId};
 use zettel_collab::{CloseReason, EditRefused, Entering, PeerId, Plan, Reserve, Room, StateVector};
-use zettel_doc::engine::{OctoEngine, UpdateWeight};
+use zettel_doc::engine::{OctoEngine, TextRange, UpdateWeight};
 
 use super::memory::Load;
 use super::outbox::Outbox;
@@ -71,6 +71,11 @@ pub(super) enum ToRoom {
         /// The same as for a frame.
         loads: Vec<Load>,
         reply: oneshot::Sender<Result<BodyPoint, EditRefused>>,
+    },
+    /// The text between two places that the mark of a comment thread would lie on.
+    Words {
+        range: TextRange,
+        reply: oneshot::Sender<Result<Vec<String>, EditRefused>>,
     },
     /// How far the document is, if it is exactly at this entry.
     HowFar {

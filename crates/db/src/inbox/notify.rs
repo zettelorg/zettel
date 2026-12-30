@@ -2,14 +2,16 @@
 
 use std::collections::BTreeSet;
 
+use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::UserId;
+use zettel_api::{ThreadId, UserId, WorkspaceId};
 
 use super::recipients::Told;
 use crate::codec::decode;
+use crate::comments::there;
 use crate::tree::LivePage;
 use crate::write::WorkspaceTx;
-use crate::{DbError, WorkspaceSignal};
+use crate::{Db, DbError, WorkspaceSignal};
 
 /// The only statement that makes a notification. Somebody who was told of this comment before is not told
 /// again, which the index `notifications_comment` sees to.
@@ -30,6 +32,35 @@ const TELL: &str =
      ON CONFLICT DO NOTHING
      RETURNING user_id";
 
+/// Gives what was told of the thread `$2` new ids, as [`TELL`] would make them now. Until this transaction nobody
+/// could see it: whoever marked everything up to a later one as read meanwhile has not seen these.
+///
+/// The save that makes a thread be there does not hold the lock of the workspace. So the order holds here but for
+/// what somebody else is writing at this very moment, and not for as long as a mark waits to be stored.
+const ANEW: &str = concat!(
+    "UPDATE notifications n
+        SET id = uuidv7(GREATEST(interval '0', newest.at - clock_timestamp() + interval '1 millisecond'))
+       FROM comment_threads t, comments c,
+            (SELECT uuid_extract_timestamp((SELECT o.id FROM notifications o
+                                             WHERE o.workspace_id = $1
+                                             ORDER BY o.id DESC LIMIT 1)) AS at) newest
+      WHERE t.workspace_id = $1 AND t.id = $2 AND ",
+    there!("t"),
+    " AND c.workspace_id = $1 AND c.page_id = t.page_id AND c.thread_id = t.id
+        AND n.workspace_id = $1 AND n.comment_id = c.id"
+);
+
+/// Puts what was told of a thread where it belongs in the inboxes of its people, in the transaction that makes the
+/// thread be there: see [`ANEW`].
+pub(crate) async fn tell_anew(
+    conn: &mut PgConnection,
+    (workspace, thread): (WorkspaceId, ThreadId),
+) -> Result<(), DbError> {
+    let told = sqlx::query(ANEW).bind(workspace.0).bind(thread.0);
+    told.execute(conn).await?;
+    Ok(())
+}
+
 /// How many notifications one writer has in the inbox of one person in a workspace: the newest.
 ///
 /// **What one writer does to the inbox of somebody else has an end.** A person keeps [`KEPT`](super::KEPT)
@@ -39,33 +70,58 @@ const TELL: &str =
 pub const KEPT_OF_ONE: u32 = 100;
 
 /// Of the notifications by the writer `$3` in the inboxes of the people `$2`, those beyond the newest `$4` of
-/// each person. The index `notifications_of_one` has them in this order.
+/// each person. The index `notifications_of_one` has them in this order. One of a thread that is not there
+/// yet is not counted, and does not go: it is in nobody's inbox, and takes nothing out of one. One that is
+/// about no thread, as of a mention in the text of a page, is counted and goes like any other.
 ///
 /// **The first one to go is looked for once for each person.** That is what `MATERIALIZED` says: the planner
 /// may not put the search for it behind the join with the rows of the writer, where it runs once for each of
 /// those. It did, as soon as it planned without knowing the people, which Postgres does by itself after a
 /// statement has run a few times.
-const TOO_MANY_OF_ONE: &str = "WITH first_to_go AS MATERIALIZED (
+const TOO_MANY_OF_ONE: &str = concat!(
+    "WITH first_to_go AS MATERIALIZED (
        SELECT told.user_id, first.id
          FROM unnest($2::uuid[]) AS told (user_id)
         CROSS JOIN LATERAL (
           SELECT m.id FROM notifications m
            WHERE m.workspace_id = $1 AND m.user_id = told.user_id AND m.actor_id = $3
+             AND (m.thread_id IS NULL OR EXISTS (
+                  SELECT 1 FROM comment_threads t
+                   WHERE t.workspace_id = m.workspace_id AND t.id = m.thread_id AND ",
+    there!("t"),
+    "))
            ORDER BY m.id DESC OFFSET $4 LIMIT 1
         ) first
      ) DELETE FROM notifications n USING first_to_go
         WHERE n.workspace_id = $1 AND n.user_id = first_to_go.user_id AND n.actor_id = $3
-          AND n.id <= first_to_go.id";
+          AND n.id <= first_to_go.id
+          AND (n.thread_id IS NULL OR EXISTS (
+               SELECT 1 FROM comment_threads t
+                WHERE t.workspace_id = n.workspace_id AND t.id = n.thread_id AND ",
+    there!("t"),
+    "))"
+);
+
+/// When the older notifications of a writer go from the inboxes of those who are told something new.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Thinning {
+    /// In the transaction that tells them.
+    Now,
+    /// When the thread of the comment is there, which it is not yet: [`Db::thin_told_of`].
+    OnceThere,
+}
 
 /// Tells the people of `told` of the comment that it is about, each for its reason, and returns how many of
 /// them are told now. They hear that their inbox has changed once the transaction commits.
 ///
 /// In the same transaction the older notifications by this writer go from the inbox of each of them, beyond
-/// [`KEPT_OF_ONE`]: that is true at every commit, and not an hour later.
+/// [`KEPT_OF_ONE`]: that is true at every commit, and not an hour later. For a comment whose thread is not
+/// there yet (`thinning`) they go once it is, right after the commit that makes it so.
 pub(crate) async fn notify(
     tx: &mut WorkspaceTx,
     page: &LivePage,
     told: &Told,
+    thinning: Thinning,
 ) -> Result<u32, DbError> {
     page.belongs_to(tx)?;
     let (people, kinds): (Vec<Uuid>, Vec<&str>) = told
@@ -91,16 +147,60 @@ pub(crate) async fn notify(
     if made.is_empty() {
         return Ok(count);
     }
-    sqlx::query(TOO_MANY_OF_ONE)
-        .bind(workspace)
-        .bind(&made)
-        .bind(writer)
-        .bind(i64::from(KEPT_OF_ONE))
-        .execute(tx.conn())
-        .await?;
+    match thinning {
+        Thinning::Now => {
+            sqlx::query(TOO_MANY_OF_ONE)
+                .bind(workspace)
+                .bind(&made)
+                .bind(writer)
+                .bind(i64::from(KEPT_OF_ONE))
+                .execute(tx.conn())
+                .await?;
+        }
+        Thinning::OnceThere => {}
+    }
     let made: BTreeSet<UserId> = made.into_iter().map(UserId).collect();
     tx.signal(WorkspaceSignal::InboxChanged(made.into_iter().collect()));
     Ok(count)
+}
+
+impl Db {
+    /// Thins the inboxes of whoever was told of a thread that is there now and was not when they were told:
+    /// what [`notify`] does at once for every other comment. Whenever it runs, and however often, it leaves
+    /// what `notify` would: if it does not run, the next comment of that writer to that person does it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub(crate) async fn thin_told_of(
+        &self,
+        (workspace, thread): (WorkspaceId, ThreadId),
+    ) -> Result<(), DbError> {
+        let told: Vec<(Uuid, Uuid)> = sqlx::query_as(concat!(
+            "SELECT DISTINCT n.actor_id, n.user_id FROM notifications n
+               JOIN comment_threads t ON t.workspace_id = n.workspace_id AND t.id = n.thread_id AND ",
+            there!("t"),
+            " WHERE n.workspace_id = $1 AND n.thread_id = $2 ORDER BY n.actor_id",
+        ))
+        .bind(workspace.0)
+        .bind(thread.0)
+        .fetch_all(&self.pool)
+        .await?;
+        for of_one in told.chunk_by(|one, other| one.0 == other.0) {
+            let Some((writer, _)) = of_one.first() else {
+                continue;
+            };
+            let people: Vec<Uuid> = of_one.iter().map(|(_, person)| *person).collect();
+            sqlx::query(TOO_MANY_OF_ONE)
+                .bind(workspace.0)
+                .bind(people)
+                .bind(writer)
+                .bind(i64::from(KEPT_OF_ONE))
+                .execute(&self.pool)
+                .await?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

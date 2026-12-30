@@ -1,12 +1,53 @@
 //! How many marks of one kind lie on the same text, and what that costs whoever reads it.
 
+use std::collections::BTreeSet;
+
 use zettel_api::{BlockContent, Inline, ThreadId};
 use zettel_doc::blocks::{COMMENT_RANGE, comment_mark, held, read};
-use zettel_doc::engine::{DocEngine, Edit, EditRefusal, Mark, OctoEngine, RangeLimit, TextRange};
+use zettel_doc::engine::{
+    Beside, DocEngine, Edit, EditRefusal, Mark, OctoEngine, RangeLimit, TextRange,
+};
 
 use crate::crafted::{Bytes, ELEMENT, FORMAT, HAS_LEFT, STRING, TEXT, TYPE};
 use crate::documents::loaded;
 use crate::ranges::{add, after, before, comment, marked, page, refused};
+
+/// Whoever adds a mark says which of the others count beside it. One that is not among them is the mark of
+/// nothing: it stays where it is, and takes no room.
+#[test]
+fn only_the_marks_that_count_take_room_on_a_letter() {
+    let most = RangeLimit {
+        overlap: 2,
+        ..COMMENT_RANGE
+    };
+    let whole = |mark: &Mark, beside| Edit::AddMark {
+        range: TextRange::everything(),
+        mark: mark.clone(),
+        most,
+        beside,
+    };
+    let mut engine = page(&["abc"]);
+    let (kept, left, new) = (comment(), comment(), comment());
+    for mark in [&kept, &left] {
+        let edit = whole(mark, Beside::Every);
+        assert!(engine.edit(engine.revision(), &edit).unwrap().is_some());
+    }
+    let too_many = EditRefusal::TooManyMarks { most };
+    assert_eq!(refused(&mut engine, &whole(&new, Beside::Every)), too_many);
+    let both = [&kept, &left].map(|mark| mark.name.clone());
+    let both = Beside::Only(both.into_iter().collect());
+    assert_eq!(refused(&mut engine, &whole(&new, both)), too_many);
+
+    let one = Beside::Only([kept.name.clone()].into_iter().collect());
+    let edit = whole(&new, one);
+    assert!(engine.edit(engine.revision(), &edit).unwrap().is_some());
+    for mark in [&kept, &left, &new] {
+        assert_eq!(marked(&engine, &mark.name), "abc");
+    }
+    // Nothing counts beside one whose others are all nobody's.
+    let alone = whole(&comment(), Beside::Only(BTreeSet::new()));
+    assert!(engine.edit(engine.revision(), &alone).unwrap().is_some());
+}
 
 #[test]
 fn no_more_marks_of_one_kind_go_on_a_letter_than_the_limit_says() {
