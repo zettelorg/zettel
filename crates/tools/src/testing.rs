@@ -37,21 +37,14 @@ pub(crate) fn caller(scope: TokenScope) -> Caller {
     }
 }
 
-/// A document with these routes and types, and `PageId`, `WorkspaceId`, `ParentRef` and
-/// `AccessChangeConsent` as the API has them.
+/// A document with these routes and types, and `PageId` and `WorkspaceId` as the API has them.
 pub(crate) fn catalog(paths: &Value, types: &Value) -> Catalog {
     let real: Value = serde_json::from_str(include_str!("../../../api/openapi.json")).unwrap();
     let mut document = json!({
         "openapi": "3.1.0", "info": { "title": "t", "version": "1" }, "paths": paths,
         "components": { "schemas": types },
     });
-    for name in [
-        "PageId",
-        "SpaceId",
-        "WorkspaceId",
-        "ParentRef",
-        "AccessChangeConsent",
-    ] {
+    for name in ["PageId", "WorkspaceId"] {
         document["components"]["schemas"][name] = real["components"]["schemas"][name].clone();
     }
     Catalog::read(&serde_json::from_value(document).unwrap()).unwrap()

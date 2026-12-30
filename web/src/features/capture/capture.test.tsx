@@ -74,10 +74,8 @@ describe("the quick note", () => {
         query: {},
         body: {
           // Neither the team space nor the private space of somebody else, though both are listed first.
-          parent: { in: "space", space_id: inFamily.id },
-          order: { to: "last" },
+          space_id: inFamily.id,
           title: "Milk and bread",
-          icon: null,
         },
       },
     ]);

@@ -19,7 +19,17 @@ async fn a_body_that_is_not_acceptable_is_400_and_says_why() -> Result<()> {
         (r#"{"display_name":"   "}"#, "must not be empty", name),
         (r#"{"display_name":"a\u0000b"}"#, "control characters", name),
         (too_long.as_str(), "at most 100 characters", name),
-        (r#"{"title":"x"}"#, "missing field `display_name`", None),
+        ("{}", "missing field `display_name`", name),
+        (
+            r#"{"display_nam":"x"}"#,
+            "did you mean `display_name`?",
+            Some("display_nam"),
+        ),
+        (
+            r#"{"display_name":"x","title":"y"}"#,
+            "`title` is not known here",
+            Some("title"),
+        ),
         (r#"{"display_name":"x"} y"#, "trailing characters", None),
         ("not json", "expected", None),
         ("", "EOF", None),

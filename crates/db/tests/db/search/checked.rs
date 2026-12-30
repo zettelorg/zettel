@@ -3,8 +3,8 @@
 use anyhow::{Context as _, Result};
 use time::{Duration, OffsetDateTime};
 use zettel_api::{
-    AccessChangeConsent, MovePage, PageId, PageOrder, PageTitle, PathStep, RestrictKeep, SpaceId,
-    SpaceName, TagId, UserId,
+    AccessChangeConsent, NewPlace, PageId, PageMove, PageOrder, PageTitle, PathStep, RestrictKeep,
+    SpaceId, SpaceName, TagId, UserId,
 };
 use zettel_db::Scope;
 use zettel_db::search::{FoundPage, PageFilters};
@@ -92,9 +92,8 @@ async fn what_happened_since_the_index_was_asked_counts() -> Result<()> {
     untagged.await?;
     assert!(!found(&tagged, p.child).await?);
     assert!(found(&below_root, p.extended).await?);
-    let up = MovePage {
-        parent: p.team.top(),
-        order: PageOrder::Last,
+    let up = PageMove {
+        place: NewPlace::last_in(p.team.top()),
         access_change: AccessChangeConsent::Accept,
     };
     db.move_page(&stage.owner, p.extended, &up).await?;
@@ -268,7 +267,7 @@ async fn a_path_does_not_name_what_its_reader_cannot_open() -> Result<()> {
     let none = vec![space("General")?, PathStep::Hidden];
     assert_eq!(path(member, p.restricted).await?, (none, 0));
 
-    let deep = new(below(p.restricted), PageOrder::Last, "Deep")?;
+    let deep = new(NewPlace::last_in(below(p.restricted)), "Deep")?;
     let deep = db.create_page(member, &deep).await?.page.node.id;
     let mixed = vec![space("General")?, PathStep::Hidden, page("Salaries")?];
     assert_eq!(path(member, deep).await?, (mixed, 1));

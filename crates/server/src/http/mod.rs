@@ -15,6 +15,7 @@ mod handshake;
 mod haste;
 mod headers;
 mod keeping;
+mod known;
 mod layers;
 pub(crate) mod lines;
 mod once;
@@ -40,6 +41,7 @@ pub(crate) use handshake::{Handshake, Socket};
 pub(crate) use haste::Together;
 pub use haste::{Haste, Hurry, Taking};
 pub(crate) use keeping::keeping;
+pub(crate) use known::Documented;
 pub(crate) use layers::{TIME_LIMIT, without_secrets};
 pub(crate) use once::Named;
 pub(crate) use origin::is_from_elsewhere;
@@ -79,6 +81,7 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
     let app = app
         // Next to the routes: nothing around them counts the second try as another request.
         .layer(from_fn(again::read_again))
+        .layer(from_fn(known::known_query))
         .layer(from_fn_with_state(state.clone(), once::name_change))
         .layer(from_fn_with_state(state.clone(), activity::follow))
         .layer(from_fn_with_state(state.clone(), admit))

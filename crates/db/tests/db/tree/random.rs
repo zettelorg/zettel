@@ -8,8 +8,8 @@ use proptest::strategy::{Strategy as _, ValueTree as _};
 use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, MovePage, PageId, PageOrder,
-    ParentRef, RestorePage, SubpageCopy, UserId,
+    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, NewPlace, PageId, PageMove,
+    PageRestore, ParentRef, SubpageCopy, UserId,
 };
 use zettel_db::{Db, DbError, Scope};
 use zettel_test_support::TestDb;
@@ -120,7 +120,7 @@ impl Run<'_> {
         match step {
             Step::Create { who, place } => {
                 let ((scope, who), place) = (self.person(who), self.place(place));
-                let asked = new(place, PageOrder::Last, "page")?;
+                let asked = new(NewPlace::last_in(place), "page")?;
                 let made = answer(self.db.create_page(scope, &asked).await)?;
                 let node = next.create(who, place);
                 if let Some((node, made)) = self.settle("create", next, node, made)? {
@@ -137,9 +137,8 @@ impl Run<'_> {
                     return Ok(());
                 };
                 let ((scope, who), parent) = (self.person(who), self.place(place));
-                let to = MovePage {
-                    parent,
-                    order: PageOrder::First,
+                let to = PageMove {
+                    place: NewPlace::first_in(parent),
                     access_change: consent(agrees),
                 };
                 let moved = answer(self.db.move_page(scope, page, &to).await)?;
@@ -166,11 +165,11 @@ impl Run<'_> {
                 };
                 let (scope, who) = self.person(who);
                 let into = into.map(|place| (self.place(place), agrees));
-                let to = into.map_or(RestorePage::Original, |(parent, agrees)| {
-                    RestorePage::Into {
-                        parent,
+                let to = into.map_or(PageRestore::Original, |(parent, agrees)| {
+                    PageRestore::Into(PageMove {
+                        place: NewPlace::last_in(parent),
                         access_change: consent(agrees),
-                    }
+                    })
                 });
                 let restored = answer(self.db.restore_page(scope, page, &to).await)?;
                 let expected = next.restore(who, page, into);

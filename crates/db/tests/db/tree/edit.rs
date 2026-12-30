@@ -6,8 +6,8 @@ use anyhow::Result;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, ApiErrorCode, Icon, MovePage, OtherName, PageEdit, PageId, PageOrder,
-    PageTitle, RestorePage, SubpageCopy,
+    AccessChangeConsent, ApiErrorCode, Icon, NewPlace, OtherName, PageEdit, PageId, PageMove,
+    PageRestore, PageTitle, SubpageCopy,
 };
 
 use super::support::{Stage, announced, below, same_list};
@@ -150,9 +150,8 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
         assert_eq!(newer.len(), 0, "{what}: {newer:?}");
         anyhow::Ok(())
     };
-    let into = |parent, order| MovePage {
-        parent,
-        order,
+    let into = |place| PageMove {
+        place,
         access_change: AccessChangeConsent::Accept,
     };
     let (root, child) = (pages.root, pages.child);
@@ -166,22 +165,19 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
     db.edit_page(owner, child, &other_names(&["Costs"])?)
         .await?;
     unchanged("another name beside the title").await?;
-    let first = into(below(root), PageOrder::First);
+    let first = into(NewPlace::first_in(below(root)));
     db.move_page(owner, pages.extended, &first).await?;
     unchanged("another order").await?;
-    db.move_page(owner, child, &into(pages.empty.top(), PageOrder::Last))
+    db.move_page(owner, child, &into(NewPlace::last_in(pages.empty.top())))
         .await?;
     unchanged("another space").await?;
     db.trash_page(owner, child).await?;
     unchanged("the trash").await?;
-    db.restore_page(owner, child, &RestorePage::Original)
+    db.restore_page(owner, child, &PageRestore::Original)
         .await?;
     unchanged("back").await?;
     db.trash_page(owner, child).await?;
-    let elsewhere = RestorePage::Into {
-        parent: below(root),
-        access_change: AccessChangeConsent::Accept,
-    };
+    let elsewhere = PageRestore::Into(into(NewPlace::last_in(below(root))));
     db.restore_page(owner, child, &elsewhere).await?;
     unchanged("to another place").await?;
     let copy = copy_pages(db, owner, root, SubpageCopy::All).await?.page;
@@ -196,9 +192,8 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
     let long = "UPDATE pages SET position = 'a0' || repeat('0', 61) || '1' WHERE id = $1";
     let long = sqlx::query(long).bind(pages.trashed.0);
     long.execute(stage.test_db.pool()).await?;
-    let after_root = PageOrder::After { page_id: root };
     let made = stage
-        .create(owner, pages.team.top(), after_root, "New")
+        .create(owner, NewPlace::after(root), "New")
         .await?
         .node;
     let short = "SELECT length(position) < 5 FROM pages WHERE id = $1";

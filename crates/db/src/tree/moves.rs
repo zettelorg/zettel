@@ -4,7 +4,7 @@
 //! another place, so nobody gets around its rules by a trip through the trash.
 
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, MovePage, MovedPage, PageId,
+    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, MovedPage, PageId, PageMove,
     Position, ReadersChange,
 };
 
@@ -30,6 +30,19 @@ impl Refusal {
     pub(crate) const ACCESS_WOULD_CHANGE: Self = Self::new(
         ApiErrorCode::AccessWouldChange,
         "this changes who can see the page",
+    );
+
+    /// For a move that the caller could only make with full access.
+    pub(crate) const ACCESS_CHANGE_TAKES_FULL: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "this changes who can see the page, which takes full access to it: choose a place that the same people can see",
+    );
+
+    /// The same for a program whose token never gives that, whatever its owner may do.
+    pub(crate) const ACCESS_CHANGE_TAKES_SCOPE: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "this changes who can see the page, which takes a token with the scope `full`: choose a place that the same \
+         people can see, or have the owner of the token move it",
     );
 
     /// For a page with more than [`MOST`] below it.
@@ -83,11 +96,11 @@ fn access_effect(list: PageList, destination: AccessListId) -> AccessEffect {
 pub(super) async fn relocate(
     tx: &mut WorkspaceTx,
     mut page: LivePage,
-    to: &MovePage,
+    to: &PageMove,
     before: Publicity,
 ) -> Result<Option<ReadersChange>, DbError> {
     page.belongs_to(tx)?;
-    let place = tx.container(to.parent, AccessLevel::Edit).await?;
+    let (place, order) = tx.place(to.place, AccessLevel::Edit).await?;
     refuse_a_circle(tx, &page, &place).await?;
     let effect = access_effect(page.list(), list_in(tx, &place).await?);
     match (effect, page.level(), to.access_change) {
@@ -101,7 +114,12 @@ pub(super) async fn relocate(
             AccessLevel::View | AccessLevel::Comment | AccessLevel::Edit,
             _,
         ) => {
-            return Err(Refusal::LEVEL_TOO_LOW.into());
+            let is_by_the_token = tx.scope().authority().ceiling() < AccessLevel::Full;
+            return Err(if is_by_the_token {
+                Refusal::ACCESS_CHANGE_TAKES_SCOPE.into()
+            } else {
+                Refusal::ACCESS_CHANGE_TAKES_FULL.into()
+            });
         }
     }
     let goes = if page.space_id() == place.space_id() {
@@ -112,7 +130,7 @@ pub(super) async fn relocate(
     if (effect, goes) != (AccessEffect::None, Goes::Nowhere) {
         refuse_too_many(tx, &page).await?;
     }
-    let position = position_in(tx, &place, to.order, Some(&page)).await?;
+    let position = position_in(tx, &place, order, Some(&page)).await?;
 
     let readers = match effect {
         AccessEffect::None => None,
@@ -224,17 +242,17 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for `WorkspaceTx::live_page` and `WorkspaceTx::container`, where the caller needs `edit`.
-    /// `conflict` if the page would be below itself, and `bad_request` if the order names no page
-    /// there that they can see. If the move changes who can see the page, `forbidden` without `full`
-    /// on it, and `access_would_change` without their consent. If a public link shows it there,
+    /// As for `WorkspaceTx::live_page` and `WorkspaceTx::place`, where the caller needs `edit`.
+    /// `conflict` if the page would be below itself, and `bad_request` if it would be beside itself. If the move
+    /// changes who can see the page, [`Refusal::ACCESS_CHANGE_TAKES_FULL`] or
+    /// [`Refusal::ACCESS_CHANGE_TAKES_SCOPE`] without `full` on it, and `access_would_change` without their consent. If a public link shows it there,
     /// [`Refusal::PUBLIC_TAKES_FULL`] and [`Refusal::WOULD_BE_PUBLIC`] in the same way. Otherwise fails if a query
     /// fails.
     pub async fn move_page(
         &self,
         scope: &Scope,
         page: PageId,
-        to: &MovePage,
+        to: &PageMove,
     ) -> Result<MovedPage, DbError> {
         retry(|| self.move_page_once(scope, page, to)).await
     }
@@ -243,7 +261,7 @@ impl Db {
         &self,
         scope: &Scope,
         page: PageId,
-        to: &MovePage,
+        to: &PageMove,
     ) -> Result<MovedPage, DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Edit).await?;
@@ -259,7 +277,7 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use anyhow::Result;
-    use zettel_api::{PageOrder, ParentRef, RestorePage, SpaceId};
+    use zettel_api::{NewPlace, PageRestore, ParentRef, SpaceId};
     use zettel_test_support::fixtures::{PageWorld, Tree};
 
     use super::*;
@@ -278,9 +296,8 @@ mod tests {
             last = tree.page(below(pages.root), "More").await?;
         }
         tree.trash(last).await?;
-        let to = |space_id: SpaceId, access_change| MovePage {
-            parent: ParentRef::Space { space_id },
-            order: PageOrder::First,
+        let to = |space_id: SpaceId, access_change| PageMove {
+            place: NewPlace::first_in(ParentRef::Space { space_id }),
             access_change,
         };
         let there = to(pages.empty.id, AccessChangeConsent::Accept);
@@ -308,14 +325,14 @@ mod tests {
             space_id: pages.empty.id,
         };
         let access_change = AccessChangeConsent::Accept;
-        let into = RestorePage::Into {
-            parent,
+        let into = PageRestore::Into(PageMove {
+            place: NewPlace::last_in(parent),
             access_change,
-        };
+        });
         let refused = db.restore_page(&owner, pages.root, &into).await.err();
         let refused = refused.as_ref().and_then(code);
         assert_eq!(refused, Some(ApiErrorCode::TooManyPages));
-        db.restore_page(&owner, pages.root, &RestorePage::Original)
+        db.restore_page(&owner, pages.root, &PageRestore::Original)
             .await?;
         test_db.close().await
     }

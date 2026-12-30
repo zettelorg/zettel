@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    CreatedPage, DuplicatePage, DuplicatedPage, MovePage, MovedPage, NewPage, Page, PageEdit,
-    PageId, PublicConsent, WorkspaceId,
+    CreatedPage, DuplicatePage, DuplicatedPage, MovePage, MovedPage, NewPage, Page, PageDraft,
+    PageEdit, PageId, PageMove, PublicConsent, WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -17,9 +17,11 @@ use crate::{ApiError, AppState, content};
 
 /// Makes a page in a space or below another page.
 ///
-/// It takes `edit` on the page or the space it goes in. The page and its text are stored together, or neither is, and
-/// `lost` names what of the text a page cannot hold. `page_trashed`: the parent is in the trash. `bad_request`:
-/// `before` or `after` names no page in that place that the caller can see. `payload_too_large`: the request has over
+/// `parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.
+/// That takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be
+/// in the other one. The page and its text are stored together, or neither is, and
+/// `lost` names what of the text a page cannot hold. `page_trashed`: the parent is in the trash, or the page to
+/// go before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over
 /// 1 MiB, or the text is too much for one page.
 #[utoipa::path(
     post,
@@ -48,7 +50,8 @@ pub(crate) async fn create_page(
     PageScoped(scope, _): PageScoped<AnyMember>,
     Body(new): Body<NewPage>,
 ) -> Result<(StatusCode, Json<CreatedPage>), AppError> {
-    let page = content::create(&state, &scope, new).await?;
+    let draft = PageDraft::try_from(new)?;
+    let page = content::create(&state, &scope, draft).await?;
     Ok((StatusCode::CREATED, Json(page)))
 }
 
@@ -90,13 +93,14 @@ pub(crate) async fn change_page(
 
 /// Moves a page, and everything below it, to another place.
 ///
-/// It takes `edit` on the page and on where it goes. A move that changes who can see the page
-/// takes `full` on it as well, and consent: without that it answers `access_would_change` and moves
-/// nothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is
-/// `would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new
-/// parent is in the trash. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
-/// `readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access
-/// from another place now, and says nothing about pages below that have lists of their own.
+/// `parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.
+/// If one of the first two is sent with one of the last two, the page beside which it goes has to be there still, or
+/// nothing is moved (`bad_request`). It takes `edit` on the page and on where it goes. A move that changes who can see the page takes `full` on it as well, for a token the scope
+/// `full`, and the answer says then who has come and who has gone (`readers`). With `access_change` as `ask` it moves
+/// nothing then, and answers `access_would_change`. If a public link shows the page there, and did not before, that takes
+/// `full` as well and is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself.
+/// `page_trashed`: the page, its new parent or the page to go before or after is in the trash. `too_many_pages`: more pages would go to another space, or
+/// get other readers, than one move takes along.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/move",
@@ -129,6 +133,7 @@ pub(crate) async fn move_page(
     Body(to): Body<MovePage>,
 ) -> Result<Json<MovedPage>, AppError> {
     let scope = scope.publishing(public);
+    let to = PageMove::try_from(to)?;
     Ok(Json(state.db().move_page(&scope, page_id, &to).await?))
 }
 

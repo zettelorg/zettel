@@ -98,8 +98,7 @@ async fn write_and_attach(desk: &Desk, below: PageId) -> Result<()> {
         "# Costs\n\n{}\n",
         "A line about money. ".repeat(500).trim_end()
     );
-    let parent = json!({ "in": "page", "page_id": below });
-    let page = json!({ "parent": parent, "title": "Costs", "markdown": text });
+    let page = json!({ "parent_page_id": below, "title": "Costs", "markdown": text });
     let made = desk.call("create_page", page).await?;
     let Told::Done(made) = made else {
         anyhow::bail!("{made:?}");
@@ -320,7 +319,7 @@ async fn a_change_whose_commit_got_lost_is_made_once_and_told_as_done() -> Resul
     let (stage, postgres) = stage_on_a_wire().await?;
     let member = stage.member(&stage.world.a.member)?;
     let token = member.make_token("Claude", TokenScope::Write).await?;
-    let top = stage.pages.team.top();
+    let space = stage.pages.team.id;
     let mut calls = Vec::new();
     for (number, way) in ALL.into_iter().enumerate() {
         let desk = Desk::new(way, &stage.server.url(), token.secret.expose()).await?;
@@ -328,7 +327,7 @@ async fn a_change_whose_commit_got_lost_is_made_once_and_told_as_done() -> Resul
             let new = format!("{commit:?} {number}");
             // Of the transaction that stores the title, and of no other that happens to end now.
             postgres.set(commit.of(&new));
-            let told = desk.call("create_page", json!({ "parent": top, "title": new }));
+            let told = desk.call("create_page", json!({ "space_id": space, "title": new }));
             let Told::Done(told) = told.await? else {
                 anyhow::bail!("{way:?}: {commit:?} is not told as done");
             };
@@ -371,7 +370,7 @@ async fn a_change_that_may_be_stored_is_never_told_as_not_made() -> Result<()> {
     let desk = Desk::new(way, &stage.server.url(), token.secret.expose()).await?;
     let new = "Stored and not told";
     postgres.set(Commit::Unanswered.of(new));
-    let page = json!({ "parent": stage.pages.team.top(), "title": new });
+    let page = json!({ "space_id": stage.pages.team.id, "title": new });
     let goes_away = async {
         postgres.has_failed().await?;
         // Every connection goes through this test, so the next try gets nowhere until this has happened.

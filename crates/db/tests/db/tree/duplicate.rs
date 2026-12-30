@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, DuplicatedPage, Grantee, Icon, PageEdit, PageId, PageOrder,
+    AccessLevel, ApiErrorCode, DuplicatedPage, Grantee, Icon, NewPlace, PageEdit, PageId,
     SubpageCopy,
 };
 use zettel_db::{PageSet, Readers, Scope, WorkspaceSignal};
@@ -110,11 +110,13 @@ async fn subpages_come_along_but_for_restricted_ones() -> Result<()> {
     // It has the list of the restricted page, and goes with it.
     let salaries = below(pages.restricted);
     stage
-        .create(member, salaries, PageOrder::Last, "Inner")
+        .create(member, NewPlace::last_in(salaries), "Inner")
         .await?;
     let notes = below(pages.extended);
-    stage.create(member, notes, PageOrder::Last, "Deep").await?;
-    let old = stage.create(member, below(pages.child), PageOrder::Last, "Old");
+    stage
+        .create(member, NewPlace::last_in(notes), "Deep")
+        .await?;
+    let old = stage.create(member, NewPlace::last_in(below(pages.child)), "Old");
     db.trash_page(member, old.await?.node.id).await?;
 
     let mut signals = db.signals();
@@ -162,7 +164,7 @@ async fn the_copy_of_a_restricted_page_is_for_the_caller_alone() -> Result<()> {
     let tree = Tree::new(&stage.test_db, &stage.world.a);
     let salaries = below(pages.restricted);
     stage
-        .create(member, salaries, PageOrder::Last, "Below")
+        .create(member, NewPlace::last_in(salaries), "Below")
         .await?;
     let user_id = stage.admin.user_id();
     let admin = Grantee::User { user_id };
@@ -211,7 +213,7 @@ async fn a_guest_does_not_copy_a_restricted_page() -> Result<()> {
         assert_eq!(refused_as(copied), Some(ApiErrorCode::Forbidden));
     }
     // A page like any other is fine.
-    let open = stage.create(guest, below(pages.extended), PageOrder::Last, "Open");
+    let open = stage.create(guest, NewPlace::last_in(below(pages.extended)), "Open");
     let open = open.await?.node.id;
     copy_pages(db, guest, open, SubpageCopy::All).await?;
     // They may edit this one, and not see what it is in: that they are told.
@@ -261,13 +263,13 @@ async fn many_below(stage: &Stage, parent: PageId, count: i32) -> Result<()> {
 async fn a_thousand_pages_are_copied_and_no_more() -> Result<()> {
     let stage = Stage::new().await?;
     let (db, member) = (&stage.db, &stage.member);
-    let page = stage.create(member, stage.pages.private.top(), PageOrder::Last, "Big");
+    let page = stage.create(member, NewPlace::last_in(stage.pages.private.top()), "Big");
     let page = page.await?.node.id;
     many_below(&stage, page, 999).await?;
     let copied = copy_pages(db, member, page, SubpageCopy::All).await?;
     let copies = stage.titles(below(copied.page.node.id)).await?;
     assert_eq!(copies.len(), 999);
-    let one_more = stage.create(member, below(page), PageOrder::Last, "Last");
+    let one_more = stage.create(member, NewPlace::last_in(below(page)), "Last");
     one_more.await?;
     let copied = copy_pages(db, member, page, SubpageCopy::All).await;
     assert_eq!(refused_as(copied), Some(ApiErrorCode::Conflict));

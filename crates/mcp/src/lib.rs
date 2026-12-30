@@ -9,8 +9,7 @@
 //!
 //! - A list has the usual tools with all that can be said about them, and the others in short (`short.rs`), so
 //!   that it does not grow with every route as long as its description.
-//! - What shares or deletes for good is reached only by its own name (`definition.rs`, `finder.rs`), and so is
-//!   whatever else a list has under its own name: a tool that runs others runs what the list lacks.
+//! - What a list lacks is found and run by other tools (`finder.rs`), which take the same arguments as the tool itself.
 //! - An answer can have many megabytes. It is written into what the protocol puts around it while it is sent
 //!   (`envelope.rs`).
 

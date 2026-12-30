@@ -6,7 +6,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-use crate::lists::a_few;
+use crate::body::left_out;
+use crate::lists::{a_few, up_to};
 use crate::newtypes::branded;
 use crate::text::wire_text;
 use crate::{
@@ -58,13 +59,13 @@ pub enum FilterPart {
 }
 
 fn some_tests<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<RowTest>, D::Error> {
-    a_few(json, 0..=RowFilter::MAX_TESTS, "tests")
+    up_to(json, RowFilter::MAX_TESTS, "tests")
 }
 
 fn some_parts<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<FilterPart>, D::Error> {
     use serde::de::Error as _;
 
-    let parts: Vec<FilterPart> = a_few(json, 0..=RowFilter::MAX_TESTS, "tests")?;
+    let parts: Vec<FilterPart> = up_to(json, RowFilter::MAX_TESTS, "tests")?;
     let tests = |part: &FilterPart| match part {
         FilterPart::Test { .. } => 1,
         FilterPart::Group { tests, .. } => tests.len(),
@@ -238,7 +239,7 @@ where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
 {
-    a_few(json, 0..=MAX_AMONG, "of them")
+    up_to(json, MAX_AMONG, "of them")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
@@ -366,7 +367,7 @@ pub struct RowsRequest {
     pub by: RowsBy,
     pub wanted: RowsWanted,
     /// Left out, it is `utc`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "left_out")]
     pub today: Today,
 }
 
@@ -425,7 +426,7 @@ pub struct Rows {
 pub struct CountRequest {
     pub by: RowsBy,
     /// Left out, it is `utc`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "left_out")]
     pub today: Today,
 }
 
@@ -485,7 +486,7 @@ impl RowsChange {
 }
 
 fn some_edits<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<NamedEdit>, D::Error> {
-    a_few(json, 0..=RowsChange::MAX_CHANGES, "values")
+    up_to(json, RowsChange::MAX_CHANGES, "values")
 }
 
 fn some_changes<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<RowEdit>, D::Error> {

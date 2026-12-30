@@ -67,7 +67,6 @@ export type { ResetAccount } from "../generated/ResetAccount";
 export type { ResetPassword } from "../generated/ResetPassword";
 export type { ResetToken } from "../generated/ResetToken";
 export type { RestoredVersion } from "../generated/RestoredVersion";
-export type { RestorePage } from "../generated/RestorePage";
 export type { RestorePlace } from "../generated/RestorePlace";
 export type { RestrictKeep } from "../generated/RestrictKeep";
 export type { RestrictPage } from "../generated/RestrictPage";

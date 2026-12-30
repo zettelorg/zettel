@@ -1,7 +1,7 @@
 //! What whoever reads the text of a page is told about it beside that.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{AccessLevel, Page, PageId, PageOrder, PathStep, Subpage, Subpages};
+use zettel_api::{AccessLevel, NewPlace, Page, PageId, PathStep, Subpage, Subpages};
 use zettel_db::{PageFacts, Refusal, Scope};
 use zettel_test_support::fixtures::{TagWorld, Tree};
 
@@ -115,7 +115,7 @@ async fn the_first_fifty_pages_below_are_named_and_all_are_counted() -> Result<(
 #[tokio::test]
 async fn a_new_page_says_where_it_is() -> Result<()> {
     let stage = Stage::new().await?;
-    let new = new(below(stage.pages.extended), PageOrder::Last, "New")?;
+    let new = new(NewPlace::last_in(below(stage.pages.extended)), "New")?;
     let made = stage.db.create_page(&stage.member, &new).await?;
     assert_eq!(names(&made.way.path), ["General", "Plan", "Notes for Gus"]);
     let read = facts(&stage, &stage.member, made.page.node.id).await?;

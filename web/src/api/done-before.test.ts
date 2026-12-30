@@ -20,10 +20,8 @@ const failureOf = (sent: Promise<unknown>) => sent.catch((error: unknown) => err
 const page = aPage(aNode(7));
 
 const newPage = {
-  parent: { in: "space", space_id: testId("SpaceId", 1) },
-  order: { to: "last" },
+  space_id: testId("SpaceId", 1),
   title: "Soup",
-  icon: null,
 } as const;
 
 describe("a change that the server has made before", () => {

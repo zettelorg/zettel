@@ -204,8 +204,8 @@ describe("moving", () => {
     await user.click(within(places).getByRole("treeitem", { name: "General" }));
     await waitFor(() => expect(served.api.calls(`POST ${P}/move`)).toHaveLength(1));
     expect(served.api.calls(`POST ${P}/move`)[0]?.body).toEqual({
-      parent: { in: "space", space_id: general },
-      order: { to: "last" },
+      space_id: general,
+      position: "last",
       access_change: "ask",
     });
     await waitFor(() => expect(dialog).not.toBeInTheDocument());

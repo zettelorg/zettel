@@ -51,7 +51,7 @@ describe("a page that is not there yet", () => {
     await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
     expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({
       title: "packets for the sea",
-      parent: { in: "space", space_id: mine.id },
+      space_id: mine.id,
     });
   });
 
@@ -68,7 +68,7 @@ describe("a page that is not there yet", () => {
     await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
     expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({
       title: "socks",
-      parent: { in: "page", page_id: packing.id },
+      parent_page_id: packing.id,
     });
   });
 

@@ -50,8 +50,8 @@ async fn a_page_is_made_with_its_text() -> Result<()> {
     // Far more than an id or a title may have.
     let long = "All that there is to say about soup. ".repeat(200);
     let text = format!("# Soup\n\n- [ ] peas\n\n{}\n", long.trim_end());
-    let parent = json!({ "in": "page", "page_id": scene.pages.root });
-    let page = json!({ "parent": parent, "title": "Soup", "markdown": text });
+    let parent = scene.pages.root;
+    let page = json!({ "parent_page_id": parent, "title": "Soup", "markdown": text });
     let made = scene.assistant.call("create_page", page).await?.done()?;
     assert_eq!(made["lost"], json!([]));
     assert_eq!(made["path"], json!(["General", "Plan"]));

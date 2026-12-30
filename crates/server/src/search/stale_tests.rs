@@ -158,9 +158,8 @@ async fn a_page_that_was_taken_away_changes_no_byte_while_the_index_still_has_it
                 }
                 "trash" => stage.db().trash_page(&owner, *page).await?,
                 _ => {
-                    let to = zettel_api::MovePage {
-                        parent: stage.pages.empty.top(),
-                        order: zettel_api::PageOrder::Last,
+                    let to = zettel_api::PageMove {
+                        place: zettel_api::NewPlace::last_in(stage.pages.empty.top()),
                         access_change: zettel_api::AccessChangeConsent::Accept,
                     };
                     stage.db().move_page(&owner, *page, &to).await?;
@@ -202,9 +201,8 @@ async fn whoever_comes_to_a_list_later_learns_nothing_of_what_was_there_before()
         .db()
         .restrict_page(&owner, page, RestrictKeep::OnlyMe)
         .await?;
-    let below = zettel_api::NewPage {
-        parent: zettel_api::ParentRef::Page { page_id: page },
-        order: zettel_api::PageOrder::Last,
+    let below = zettel_api::PageDraft {
+        place: zettel_api::NewPlace::last_in(zettel_api::ParentRef::Page { page_id: page }),
         title: zettel_api::PageTitle::try_from("Marigold".to_owned())?,
         icon: None,
         markdown: None,
@@ -289,9 +287,8 @@ async fn a_page_of_my_own_does_not_tell_that_others_import_theirs() -> Result<()
     while desk.standing() == Standing::Whole {
         tokio::task::yield_now().await;
     }
-    let new = zettel_api::NewPage {
-        parent: stage.pages.private.top(),
-        order: zettel_api::PageOrder::Last,
+    let new = zettel_api::PageDraft {
+        place: zettel_api::NewPlace::last_in(stage.pages.private.top()),
         title: zettel_api::PageTitle::try_from("Zinnia".to_owned())?,
         icon: None,
         markdown: None,

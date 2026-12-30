@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, Grantee, SharingMode};
+use zettel_api::{ApiErrorCode, Grantee, ParentRef, SharingMode};
 use zettel_test_support::fixtures::{Actor, PageWorld, Tree};
 
 use super::*;

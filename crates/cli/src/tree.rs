@@ -2,11 +2,12 @@
 
 use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgAction, ColorChoice, Command};
-use zettel_ops::{Answer, Body, Catalog, Effect, Operation, Shape};
+use zettel_ops::{Answer, Body, Catalog, Effect, Operation, Schemas, Shape};
 
 use crate::arguments::{ALL, BODY, WORKSPACE, YES, arguments, usage};
 use crate::by_hand::{self, INSTEAD};
 use crate::lists::Lists;
+use crate::readers::{self, ACCESS_CHANGE};
 
 /// Whether the route is a command of its own accord: it takes and answers nothing but JSON, and no command
 /// written by hand does more with it. One that is not built is none: nobody is offered what answers `internal`.
@@ -104,8 +105,18 @@ fn generated(catalog: &Catalog, lists: &Lists, operation: &Operation) -> Command
             "The whole body as JSON from a file, or - for standard input, instead of its flags";
         command = command.arg(Arg::new(BODY).long("body").value_name("FILE").help(help));
     }
-    if asks_first(operation) {
-        let help = "Do it without asking. Needed where nobody can be asked";
+    let without_asking = match asks(schemas, operation) {
+        Asks::Never => None,
+        Asks::First => Some("Do it without asking. Needed where nobody can be asked"),
+        Asks::AboutReaders => {
+            // The server's words are for programs, which are not asked.
+            command = command.mut_arg(ACCESS_CHANGE, |flag| {
+                flag.help("Whether other people may see the page there. Left out, you are asked if they would")
+            });
+            Some("Do it without asking, also if other people can see the page then")
+        }
+    };
+    if let Some(help) = without_asking {
         let yes = Arg::new(YES).long("yes").help(help);
         command = command.arg(yes.action(ArgAction::SetTrue));
     }
@@ -122,6 +133,26 @@ fn about(operation: &Operation) -> String {
     let parts = [operation.summary.as_str(), &operation.details, &route];
     let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
     parts.join("\n\n")
+}
+
+/// When a command asks whoever typed it whether to go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asks {
+    Never,
+    /// Before it sends anything: see [`asks_first`].
+    First,
+    /// When the server says that other people could see the page then: see `readers.rs`.
+    AboutReaders,
+}
+
+pub(crate) fn asks(schemas: &Schemas, operation: &Operation) -> Asks {
+    if asks_first(operation) {
+        Asks::First
+    } else if readers::may_change(schemas, operation) {
+        Asks::AboutReaders
+    } else {
+        Asks::Never
+    }
 }
 
 /// Whether what it does cannot be taken back: what is gone is gone, and what somebody has read, they have

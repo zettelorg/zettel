@@ -14,6 +14,7 @@
     },
     "schemas": {
       "AcceptInvite": {
+        "additionalProperties": false,
         "properties": {
           "account": {
             "$ref": "#/components/schemas/InviteeAccount"
@@ -29,7 +30,7 @@
         "type": "object"
       },
       "AccessChangeConsent": {
-        "description": "Whether the caller agrees that a move changes who can see the page. `ask` refuses such a move with\n`access_would_change`; `accept` makes it.",
+        "description": "Whether the caller agrees that a move changes who can see the page. Without that it is `access_would_change`.",
         "enum": [
           "ask",
           "accept"
@@ -511,6 +512,7 @@
         ]
       },
       "AiAgreementInput": {
+        "additionalProperties": false,
         "description": "The consent of the caller.",
         "properties": {
           "origin": {
@@ -606,6 +608,7 @@
         ]
       },
       "AiCheckInput": {
+        "additionalProperties": false,
         "description": "Which model to try. `null` only asks which there are.",
         "properties": {
           "model": {
@@ -625,6 +628,7 @@
         "type": "object"
       },
       "AiChoice": {
+        "additionalProperties": false,
         "description": "The connection and the model of a workspace.",
         "properties": {
           "connection_id": {
@@ -705,6 +709,7 @@
         "type": "string"
       },
       "AiConnectionInput": {
+        "additionalProperties": false,
         "description": "A connection as an admin of the server enters it.",
         "properties": {
           "address": {
@@ -999,6 +1004,7 @@
         "type": "object"
       },
       "AiConversationEdit": {
+        "additionalProperties": false,
         "description": "Another title for a conversation.",
         "properties": {
           "title": {
@@ -1168,6 +1174,7 @@
         "description": "What happens to the key when a connection is saved.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "Not possible for a new connection, or if the beginning of the address becomes another one: the key was\nentered for that one.",
             "properties": {
               "change": {
@@ -1183,6 +1190,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "change": {
                 "enum": [
@@ -1197,6 +1205,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "change": {
                 "enum": [
@@ -1665,6 +1674,7 @@
         "description": "Which workspaces may choose a connection.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "Every workspace that an admin of the server made, also one that comes later. A workspace that somebody\nelse made is none of them, whatever its maker becomes afterwards: it is chosen by name or has no connection.",
             "properties": {
               "to": {
@@ -1680,6 +1690,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "These, whoever made them.",
             "properties": {
               "to": {
@@ -1745,6 +1756,7 @@
         "type": "object"
       },
       "AiSettingsInput": {
+        "additionalProperties": false,
         "description": "Switches the assistant of a workspace on or off.",
         "properties": {
           "choice": {
@@ -2136,6 +2148,7 @@
         "type": "object"
       },
       "AnswerAppSignIn": {
+        "additionalProperties": false,
         "description": "An answer, and to which question. Another tab may have asked a newer one meanwhile, for somebody else.",
         "properties": {
           "answer": {
@@ -2341,6 +2354,7 @@
         "type": "integer"
       },
       "AppSignIn": {
+        "additionalProperties": false,
         "description": "What the app gives the browser for its sign-in.",
         "properties": {
           "challenge": {
@@ -2773,6 +2787,7 @@
         ]
       },
       "Block": {
+        "additionalProperties": false,
         "description": "One block of a page.",
         "properties": {
           "content": {
@@ -2917,6 +2932,7 @@
       "BlockContent": {
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "text": {
                 "items": {
@@ -2938,6 +2954,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "level": {
                 "$ref": "#/components/schemas/HeadingLevel"
@@ -2963,6 +2980,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "text": {
                 "items": {
@@ -2984,6 +3002,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "start": {
                 "description": "The number of this item. `null` goes on from the item before, or begins at 1.",
@@ -3014,6 +3033,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "state": {
                 "$ref": "#/components/schemas/TodoState"
@@ -3039,6 +3059,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "text": {
                 "items": {
@@ -3060,6 +3081,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "text": {
                 "items": {
@@ -3081,6 +3103,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "color": {
                 "$ref": "#/components/schemas/BlockColor"
@@ -3116,6 +3139,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "language": {
                 "oneOf": [
@@ -3145,6 +3169,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "HTML that is shown as a page would show it, in a frame that reaches neither this page nor the\nnetwork. Scripts and styles in it run.",
             "properties": {
               "height": {
@@ -3177,6 +3202,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "type": {
                 "enum": [
@@ -3191,6 +3217,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "alt": {
                 "maxLength": 8388608,
@@ -3231,6 +3258,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "file_id": {
                 "oneOf": [
@@ -3261,6 +3289,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "A link to a page on a line of its own. Readers see the title that the page has for them.",
             "properties": {
               "page_id": {
@@ -3280,6 +3309,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "A line that is one link to another site, shown as a card with what the server has fetched from its\naddress: the title, the description and a picture. The card is in the answer of `list_previews`, not here.\nThe text is the line as somebody wrote it, all of it under that one link: with anything else in it, the\nblock is a paragraph.",
             "properties": {
               "text": {
@@ -3302,6 +3332,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "A line that is one link to a video, a map or a recording, which a reader can have played in the page.\nNothing is loaded from the other site before the reader asks for it. A link that no player is known for is\nshown as a link. The text is as for a link preview.",
             "properties": {
               "text": {
@@ -3324,6 +3355,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "rows": {
                 "items": {
@@ -3345,6 +3377,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Something this version does not know. It can be read, not written.",
             "properties": {
               "name": {
@@ -3410,6 +3443,7 @@
         "type": "string"
       },
       "ChangePassword": {
+        "additionalProperties": false,
         "properties": {
           "current": {
             "$ref": "#/components/schemas/PasswordInput"
@@ -3425,6 +3459,7 @@
         "type": "object"
       },
       "ChangeSsoRules": {
+        "additionalProperties": false,
         "description": "A change of the rules, by somebody who was shown what it does.",
         "properties": {
           "edit": {
@@ -3477,6 +3512,7 @@
         "type": "object"
       },
       "ClaimAppSession": {
+        "additionalProperties": false,
         "description": "What the app brings to be let in.",
         "properties": {
           "code": {
@@ -3498,6 +3534,7 @@
         "type": "object"
       },
       "ClaimInstance": {
+        "additionalProperties": false,
         "description": "Makes the first account, an admin, and its first workspace.",
         "properties": {
           "display_name": {
@@ -3533,6 +3570,7 @@
         "type": "string"
       },
       "ColumnMove": {
+        "additionalProperties": false,
         "properties": {
           "to": {
             "$ref": "#/components/schemas/ColumnPlace"
@@ -3547,6 +3585,7 @@
         "description": "Where a column goes among the others.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "to": {
                 "enum": [
@@ -3561,6 +3600,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "to": {
                 "enum": [
@@ -3575,6 +3615,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "property_id": {
                 "$ref": "#/components/schemas/PropertyId"
@@ -3597,6 +3638,7 @@
       "ColumnWidth": {
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "As wide as its kind usually is.",
             "properties": {
               "width": {
@@ -3612,6 +3654,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "pixels": {
                 "$ref": "#/components/schemas/Pixels"
@@ -3730,6 +3773,7 @@
         "type": "string"
       },
       "CommentInput": {
+        "additionalProperties": false,
         "description": "A comment to add to a thread, or what a comment says from now on.",
         "properties": {
           "text": {
@@ -3797,6 +3841,7 @@
         "type": "string"
       },
       "ConfirmConnection": {
+        "additionalProperties": false,
         "description": "A yes, and to which question. Another tab may have asked a newer one meanwhile, about another account.",
         "properties": {
           "id": {
@@ -3838,6 +3883,7 @@
         "type": "object"
       },
       "CopyFiles": {
+        "additionalProperties": false,
         "description": "Files of another page to put on this one as well.",
         "properties": {
           "file_ids": {
@@ -3874,6 +3920,7 @@
         "type": "object"
       },
       "CountRequest": {
+        "additionalProperties": false,
         "description": "Asks how many rows a view has.",
         "properties": {
           "by": {
@@ -4067,6 +4114,7 @@
         "description": "Some days, in UTC.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "range": {
                 "enum": [
@@ -4081,6 +4129,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Today and the days before it, so many in all.",
             "properties": {
               "days": {
@@ -4102,6 +4151,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Both days are part of it.",
             "properties": {
               "from": {
@@ -4135,6 +4185,7 @@
         "description": "A day, or one that moves with the calendar.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "day": {
                 "enum": [
@@ -4153,6 +4204,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "So many days after today; before it, if negative. `0` is today.",
             "properties": {
               "day": {
@@ -4178,6 +4230,7 @@
         "description": "One day, or all days from one to a later one. They have no time and no zone.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "day": {
                 "$ref": "#/components/schemas/Day"
@@ -4196,6 +4249,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "`last` is after `first`, or it is refused.",
             "properties": {
               "days": {
@@ -4224,6 +4278,7 @@
         "description": "A span of days is on each of its days, before a day if it ends before it, and after one if it begins after\nit. `within` means that it touches the days from `from` to `to`.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "day": {
                 "$ref": "#/components/schemas/DayRef"
@@ -4242,6 +4297,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "day": {
                 "$ref": "#/components/schemas/DayRef"
@@ -4260,6 +4316,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "day": {
                 "$ref": "#/components/schemas/DayRef"
@@ -4278,6 +4335,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "from": {
                 "$ref": "#/components/schemas/DayRef"
@@ -4300,6 +4358,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -4314,6 +4373,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -4330,6 +4390,7 @@
         ]
       },
       "DecideScimHeld": {
+        "additionalProperties": false,
         "properties": {
           "decision": {
             "$ref": "#/components/schemas/ScimDecision"
@@ -4438,6 +4499,7 @@
         "type": "string"
       },
       "DuplicatePage": {
+        "additionalProperties": false,
         "properties": {
           "subpages": {
             "$ref": "#/components/schemas/SubpageCopy"
@@ -4620,6 +4682,7 @@
         "type": "object"
       },
       "FetchLinkPreview": {
+        "additionalProperties": false,
         "description": "Asks the server to fetch what a link leads to, for the first time or once more.",
         "properties": {
           "href": {
@@ -4692,6 +4755,7 @@
         "description": "A test, or some of them in brackets. There is no group in a group: two levels and no more. A group without\ntests asks for nothing: it is as if it were not there.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "part": {
                 "enum": [
@@ -4710,6 +4774,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "hold": {
                 "$ref": "#/components/schemas/Hold"
@@ -4738,6 +4803,7 @@
       "GrantChange": {
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "change": {
                 "enum": [
@@ -4756,6 +4822,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "change": {
                 "enum": [
@@ -4775,6 +4842,7 @@
         "description": "Who a page or a space is shared with.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "Every member of the workspace who is not a guest.",
             "properties": {
               "kind": {
@@ -4790,6 +4858,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -4808,6 +4877,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "group_id": {
                 "$ref": "#/components/schemas/GroupId"
@@ -4971,6 +5041,7 @@
         "type": "string"
       },
       "GroupInput": {
+        "additionalProperties": false,
         "properties": {
           "name": {
             "$ref": "#/components/schemas/GroupName"
@@ -4985,6 +5056,7 @@
         "description": "What a row is put under when rows are in groups.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "The rows without a value.",
             "properties": {
               "key": {
@@ -5000,6 +5072,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "key": {
                 "enum": [
@@ -5018,6 +5091,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "key": {
                 "enum": [
@@ -5036,6 +5110,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "key": {
                 "enum": [
@@ -6056,6 +6131,7 @@
         "description": "A piece of a line of text. Mentions and page links hold ids only: the name or title depends on\nwho reads.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "marks": {
                 "items": {
@@ -6082,6 +6158,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "type": {
                 "enum": [
@@ -6096,6 +6173,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "id": {
                 "oneOf": [
@@ -6124,6 +6202,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "page_id": {
                 "$ref": "#/components/schemas/PageId"
@@ -6403,6 +6482,7 @@
         "type": "string"
       },
       "InviteTokenInput": {
+        "additionalProperties": false,
         "properties": {
           "token": {
             "$ref": "#/components/schemas/InviteToken"
@@ -6473,6 +6553,7 @@
         "description": "The account that joins. What belongs to a kind is under `with`, and not next to `kind`, so that an\nerror can say which field it is about: `account.with.email`.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "The one that is signed in.",
             "properties": {
               "kind": {
@@ -6488,6 +6569,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "A new one, which is signed in afterwards.",
             "properties": {
               "kind": {
@@ -6891,7 +6973,16 @@
         ],
         "type": "object"
       },
+      "ListEnd": {
+        "description": "One end of a list.",
+        "enum": [
+          "first",
+          "last"
+        ],
+        "type": "string"
+      },
       "LoginRequest": {
+        "additionalProperties": false,
         "properties": {
           "email": {
             "$ref": "#/components/schemas/EmailAddress"
@@ -7343,6 +7434,7 @@
         "description": "The look of a piece of text. A piece has each at most once, except comments.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "type": {
                 "enum": [
@@ -7357,6 +7449,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "type": {
                 "enum": [
@@ -7371,6 +7464,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "type": {
                 "enum": [
@@ -7385,6 +7479,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "type": {
                 "enum": [
@@ -7399,6 +7494,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "type": {
                 "enum": [
@@ -7413,6 +7509,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "href": {
                 "$ref": "#/components/schemas/LinkHref"
@@ -7431,6 +7528,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "background": {
                 "oneOf": [
@@ -7465,6 +7563,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Where a comment thread of the page is. Whoever writes the text keeps it or moves it, and names no\nthread that the page does not have: one is started with `create_thread`.",
             "properties": {
               "thread_id": {
@@ -7686,22 +7785,34 @@
         "type": "string"
       },
       "MovePage": {
+        "additionalProperties": false,
+        "description": "Where a page goes, also out of the trash: to the page `parent_page_id`, to the top of the space `space_id`, or beside\nthe page `before_page_id` or `after_page_id`. With one of the last two, one of the first two says where that page has to\nbe, and the page goes nowhere if it is not there.",
         "properties": {
           "access_change": {
-            "$ref": "#/components/schemas/AccessChangeConsent"
+            "$ref": "#/components/schemas/AccessChangeConsent",
+            "description": "`ask` refuses another place where other people can see the page. Left out, it is `accept`."
           },
-          "order": {
-            "$ref": "#/components/schemas/PageOrder",
-            "description": "Left out, it goes to the end."
+          "after_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page to put it directly after, in whatever that one is in."
           },
-          "parent": {
-            "$ref": "#/components/schemas/ParentRef"
+          "before_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page to put it directly before, in whatever that one is in."
+          },
+          "parent_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page to put it in."
+          },
+          "position": {
+            "$ref": "#/components/schemas/ListEnd",
+            "description": "Where in the page or the space. Left out, it is `last`."
+          },
+          "space_id": {
+            "$ref": "#/components/schemas/SpaceId",
+            "description": "The space to put it in, at the top."
           }
         },
-        "required": [
-          "parent",
-          "access_change"
-        ],
         "type": "object"
       },
       "MovedPage": {
@@ -7739,6 +7850,7 @@
         "type": "object"
       },
       "NamedEdit": {
+        "additionalProperties": false,
         "description": "A change to the value of one property.",
         "properties": {
           "edit": {
@@ -7803,6 +7915,7 @@
         "type": "string"
       },
       "NewAiConversation": {
+        "additionalProperties": false,
         "description": "A new conversation, with nothing asked in it yet.",
         "properties": {
           "title": {
@@ -7815,6 +7928,7 @@
         "type": "object"
       },
       "NewApiToken": {
+        "additionalProperties": false,
         "properties": {
           "lifetime": {
             "$ref": "#/components/schemas/TokenLifetime"
@@ -7841,6 +7955,7 @@
         "description": "A column for a database.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "A property of its own, which only the rows of this database have.",
             "properties": {
               "column": {
@@ -7864,6 +7979,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "A property of the workspace, such as the tags.",
             "properties": {
               "column": {
@@ -7889,6 +8005,7 @@
         ]
       },
       "NewGuestInvite": {
+        "additionalProperties": false,
         "description": "An invite for a guest, to one page.",
         "properties": {
           "label": {
@@ -7909,6 +8026,7 @@
         "type": "object"
       },
       "NewInvite": {
+        "additionalProperties": false,
         "properties": {
           "label": {
             "$ref": "#/components/schemas/InviteLabel"
@@ -7928,6 +8046,7 @@
         "type": "object"
       },
       "NewInvitee": {
+        "additionalProperties": false,
         "description": "What a new account is made of.",
         "properties": {
           "display_name": {
@@ -7948,6 +8067,7 @@
         "type": "object"
       },
       "NewOption": {
+        "additionalProperties": false,
         "properties": {
           "color": {
             "$ref": "#/components/schemas/OptionColor"
@@ -7967,35 +8087,42 @@
         "type": "object"
       },
       "NewPage": {
+        "additionalProperties": false,
+        "description": "A page to make. Where it goes is said as in [`MovePage`](crate::MovePage): with `parent_page_id` or `space_id`, or with\n`before_page_id` or `after_page_id`.",
         "properties": {
+          "after_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page to put it directly after, in whatever that one is in."
+          },
+          "before_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page to put it directly before, in whatever that one is in."
+          },
           "icon": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Icon"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/Icon"
           },
           "markdown": {
             "description": "The text of the page, as Markdown. Left out, the page is empty.",
             "maxLength": 1048576,
             "type": "string"
           },
-          "order": {
-            "$ref": "#/components/schemas/PageOrder",
-            "description": "Left out, it goes to the end."
+          "parent_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The page to put it in."
           },
-          "parent": {
-            "$ref": "#/components/schemas/ParentRef"
+          "position": {
+            "$ref": "#/components/schemas/ListEnd",
+            "description": "Where in the page or the space. Left out, it is `last`."
+          },
+          "space_id": {
+            "$ref": "#/components/schemas/SpaceId",
+            "description": "The space to put it in, at the top."
           },
           "title": {
             "$ref": "#/components/schemas/PageTitle"
           }
         },
         "required": [
-          "parent",
           "title"
         ],
         "type": "object"
@@ -8008,6 +8135,7 @@
         "type": "string"
       },
       "NewProperty": {
+        "additionalProperties": false,
         "description": "A property to make. Tags are there from the start and cannot be made.",
         "properties": {
           "kind": {
@@ -8026,6 +8154,7 @@
       "NewPropertyKind": {
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -8040,6 +8169,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -8054,6 +8184,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -8068,6 +8199,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -8082,6 +8214,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -8096,6 +8229,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -8110,6 +8244,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -8124,6 +8259,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -8142,6 +8278,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -8158,6 +8295,7 @@
         ]
       },
       "NewRow": {
+        "additionalProperties": false,
         "description": "A row to make. It is a page below the database.",
         "properties": {
           "order": {
@@ -8181,6 +8319,7 @@
         "type": "object"
       },
       "NewScimSecret": {
+        "additionalProperties": false,
         "properties": {
           "before": {
             "$ref": "#/components/schemas/OldScimSecret"
@@ -8192,6 +8331,7 @@
         "type": "object"
       },
       "NewSpace": {
+        "additionalProperties": false,
         "description": "A new team space. Whoever makes it has full access.",
         "properties": {
           "everyone": {
@@ -8228,6 +8368,7 @@
         "description": "A rule that is to be made.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "effect": {
                 "$ref": "#/components/schemas/GroupEffect"
@@ -8269,6 +8410,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "fills": {
                 "$ref": "#/components/schemas/GroupName",
@@ -8298,6 +8440,7 @@
         ]
       },
       "NewTag": {
+        "additionalProperties": false,
         "properties": {
           "color": {
             "$ref": "#/components/schemas/BlockColor",
@@ -8313,6 +8456,7 @@
         "type": "object"
       },
       "NewThread": {
+        "additionalProperties": false,
         "description": "A thread to start, with its first comment.",
         "properties": {
           "target": {
@@ -8329,6 +8473,7 @@
         "type": "object"
       },
       "NewView": {
+        "additionalProperties": false,
         "properties": {
           "name": {
             "$ref": "#/components/schemas/ViewName"
@@ -8348,6 +8493,7 @@
         "type": "object"
       },
       "NewWorkspace": {
+        "additionalProperties": false,
         "properties": {
           "name": {
             "$ref": "#/components/schemas/WorkspaceName"
@@ -8638,6 +8784,7 @@
       "NumberTest": {
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -8656,6 +8803,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -8674,6 +8822,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -8692,6 +8841,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -8710,6 +8860,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -8728,6 +8879,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -8746,6 +8898,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -8760,6 +8913,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -8795,6 +8949,7 @@
         "description": "Which options a row has.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "At most 100. Of none, no row passes.",
             "properties": {
               "is": {
@@ -8816,6 +8971,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "At most 100. Of none, every row passes.",
             "properties": {
               "is": {
@@ -8837,6 +8993,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -8851,6 +9008,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -8870,6 +9028,7 @@
         "description": "The colour of a new option.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "The same name always gets the same one.",
             "properties": {
               "color": {
@@ -8885,6 +9044,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "color": {
                 "enum": [
@@ -8908,6 +9068,7 @@
         "description": "One change to an option, on every page that has it.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -8926,6 +9087,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "color": {
                 "$ref": "#/components/schemas/BlockColor"
@@ -8944,6 +9106,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -8979,6 +9142,7 @@
         "description": "Where an option goes among the others of its property.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "to": {
                 "enum": [
@@ -8993,6 +9157,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "to": {
                 "enum": [
@@ -9007,6 +9172,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "option_id": {
                 "$ref": "#/components/schemas/OptionId"
@@ -9151,6 +9317,7 @@
         "description": "Which pages a row names.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "At most 100. Of none, no row passes.",
             "properties": {
               "is": {
@@ -9172,6 +9339,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "At most 100. Of none, every row passes.",
             "properties": {
               "is": {
@@ -9193,6 +9361,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -9207,6 +9376,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -9246,6 +9416,7 @@
         "description": "One change to a page.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -9268,6 +9439,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -9286,6 +9458,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -9300,6 +9473,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Makes these, at most 10, all there are. The date of the last edit stays.",
             "properties": {
               "edit": {
@@ -9456,6 +9630,7 @@
         "description": "Where a page goes among its siblings.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "to": {
                 "enum": [
@@ -9470,6 +9645,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "to": {
                 "enum": [
@@ -9484,6 +9660,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "page_id": {
                 "$ref": "#/components/schemas/PageId"
@@ -9502,6 +9679,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "page_id": {
                 "$ref": "#/components/schemas/PageId"
@@ -9780,6 +9958,7 @@
         "description": "What a page is put in: the top of a space, or another page.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "in": {
                 "enum": [
@@ -9798,6 +9977,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "in": {
                 "enum": [
@@ -9903,6 +10083,7 @@
         "description": "Where a part begins.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "from": {
                 "enum": [
@@ -9917,6 +10098,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "after": {
                 "$ref": "#/components/schemas/RowPlace"
@@ -10082,6 +10264,7 @@
         "description": "Which people a row names.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "At most 100. Of none, no row passes.",
             "properties": {
               "is": {
@@ -10103,6 +10286,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "At most 100. Of none, every row passes.",
             "properties": {
               "is": {
@@ -10124,6 +10308,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -10138,6 +10323,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -10157,6 +10343,7 @@
         "description": "A person, or whoever asks.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "person": {
                 "enum": [
@@ -10171,6 +10358,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "person": {
                 "enum": [
@@ -10331,6 +10519,7 @@
         "description": "One change to a property, wherever it stands.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -10349,6 +10538,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Of a relation.",
             "properties": {
               "edit": {
@@ -11791,6 +11981,7 @@
         "type": "string"
       },
       "PublicLinkSettings": {
+        "additionalProperties": false,
         "description": "What somebody decides about a public link.",
         "properties": {
           "ends_at": {
@@ -12193,6 +12384,7 @@
         "type": "object"
       },
       "ReadThrough": {
+        "additionalProperties": false,
         "description": "Up to which notification everything is read: that one, and every older one. What came after it stays as it\nis, so nothing that arrives in the meantime is marked unseen.",
         "properties": {
           "through": {
@@ -12265,6 +12457,7 @@
         "type": "object"
       },
       "RecoverBody": {
+        "additionalProperties": false,
         "description": "What a damaged page starts again with.",
         "properties": {
           "from": {
@@ -12326,6 +12519,7 @@
         "description": "Which pages a relation offers first. Any page can be chosen all the same.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "Also said of a database that the reader cannot open.",
             "properties": {
               "offers": {
@@ -12341,6 +12535,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "offers": {
                 "enum": [
@@ -12372,6 +12567,7 @@
         "type": "object"
       },
       "RenameVersion": {
+        "additionalProperties": false,
         "properties": {
           "name": {
             "oneOf": [
@@ -12441,6 +12637,7 @@
         "type": "string"
       },
       "ResetPassword": {
+        "additionalProperties": false,
         "properties": {
           "password": {
             "$ref": "#/components/schemas/NewPassword"
@@ -12461,49 +12658,6 @@
         "maxLength": 64,
         "minLength": 64,
         "type": "string"
-      },
-      "RestorePage": {
-        "description": "Where a page goes when it leaves the trash.",
-        "oneOf": [
-          {
-            "description": "Back to where it was, with the access it had.",
-            "properties": {
-              "to": {
-                "enum": [
-                  "original"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "to"
-            ],
-            "type": "object"
-          },
-          {
-            "description": "To the end of `parent`, by the rules of a move.",
-            "properties": {
-              "access_change": {
-                "$ref": "#/components/schemas/AccessChangeConsent"
-              },
-              "parent": {
-                "$ref": "#/components/schemas/ParentRef"
-              },
-              "to": {
-                "enum": [
-                  "into"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "parent",
-              "access_change",
-              "to"
-            ],
-            "type": "object"
-          }
-        ]
       },
       "RestorePlace": {
         "description": "What it takes to get a page out of the trash. `original`: it can go back to where it was. `choose`: the\npage above it is in the trash or gone, so it needs a new place. `not_allowed`: the reader may not\nchange the page.",
@@ -12554,6 +12708,7 @@
         "type": "string"
       },
       "RestrictPage": {
+        "additionalProperties": false,
         "properties": {
           "keep": {
             "$ref": "#/components/schemas/RestrictKeep"
@@ -12641,6 +12796,7 @@
         ]
       },
       "RowEdit": {
+        "additionalProperties": false,
         "description": "A change to one value of one row.",
         "properties": {
           "change": {
@@ -12657,6 +12813,7 @@
         "type": "object"
       },
       "RowFilter": {
+        "additionalProperties": false,
         "description": "Which rows a view shows. Without parts: every row.",
         "properties": {
           "hold": {
@@ -12676,6 +12833,7 @@
         "type": "object"
       },
       "RowMove": {
+        "additionalProperties": false,
         "description": "A row that is dragged: out of one group, into another and to its place there, as one change.",
         "properties": {
           "order": {
@@ -12698,6 +12856,7 @@
         "description": "Where a row goes among the others.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "order": {
                 "enum": [
@@ -12712,6 +12871,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "order": {
                 "enum": [
@@ -12739,6 +12899,7 @@
         "type": "string"
       },
       "RowSort": {
+        "additionalProperties": false,
         "description": "Rows without a value come last, whichever the direction.",
         "properties": {
           "by": {
@@ -12758,6 +12919,7 @@
         "description": "One sentence about a row. \"Is not\", \"lacks\" and \"none of\" are true for a row without a value. A test has\nto fit the kind of its property.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "test": {
                 "enum": [
@@ -12776,6 +12938,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Of a text or an address.",
             "properties": {
               "property_id": {
@@ -12799,6 +12962,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "number": {
                 "$ref": "#/components/schemas/NumberTest"
@@ -12821,6 +12985,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "property_id": {
                 "$ref": "#/components/schemas/PropertyId"
@@ -12843,6 +13008,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "days": {
                 "$ref": "#/components/schemas/DaysTest"
@@ -12865,6 +13031,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Of a select, of one or of several.",
             "properties": {
               "options": {
@@ -12888,6 +13055,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "tags": {
                 "$ref": "#/components/schemas/TagAmong"
@@ -12906,6 +13074,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "people": {
                 "$ref": "#/components/schemas/PersonAmong"
@@ -12928,6 +13097,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Of a relation. Pages that the asker cannot open are not there for it.",
             "properties": {
               "pages": {
@@ -12951,6 +13121,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "test": {
                 "enum": [
@@ -12969,6 +13140,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "test": {
                 "enum": [
@@ -12987,6 +13159,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "people": {
                 "$ref": "#/components/schemas/PersonAmong"
@@ -13025,6 +13198,7 @@
         "description": "By what the rows are chosen and ordered.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "The first view of the database, so that the rows can be asked for together with the database itself.",
             "properties": {
               "by": {
@@ -13040,6 +13214,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "by": {
                 "enum": [
@@ -13058,6 +13233,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "One that is stored nowhere: what somebody has changed for themselves alone.",
             "properties": {
               "by": {
@@ -13079,6 +13255,7 @@
         ]
       },
       "RowsChange": {
+        "additionalProperties": false,
         "description": "Changes to rows of one database. All of them happen, or none.",
         "properties": {
           "changes": {
@@ -13121,6 +13298,7 @@
         "type": "object"
       },
       "RowsRequest": {
+        "additionalProperties": false,
         "properties": {
           "by": {
             "$ref": "#/components/schemas/RowsBy"
@@ -13143,6 +13321,7 @@
         "description": "Which of the rows.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "The first 100; in groups, 25 of each of the first 50 groups, and of further groups the number alone.",
             "properties": {
               "wanted": {
@@ -13158,6 +13337,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "The next 100.",
             "properties": {
               "after": {
@@ -13177,6 +13357,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "25 more of one group.",
             "properties": {
               "group": {
@@ -13200,6 +13381,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Of a calendar: the rows that touch these days, at most 42 days and 1,000 rows.",
             "properties": {
               "from": {
@@ -13223,6 +13405,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Those of these that are in the list, at most 100: whoever hears that rows changed asks whether they\nstill belong.",
             "properties": {
               "page_ids": {
@@ -13535,6 +13718,7 @@
         "description": "Which pages to look at. One that names something the reader cannot see leaves nothing.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "Pages below this one, at any depth.",
             "properties": {
               "filter": {
@@ -13554,6 +13738,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "filter": {
                 "enum": [
@@ -13572,6 +13757,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "filter": {
                 "enum": [
@@ -13590,6 +13776,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "filter": {
                 "enum": [
@@ -13608,6 +13795,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "filter": {
                 "enum": [
@@ -13626,6 +13814,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "filter": {
                 "enum": [
@@ -13644,6 +13833,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Looks for the words in titles and other names only.",
             "properties": {
               "filter": {
@@ -13818,6 +14008,7 @@
         ]
       },
       "SearchRequest": {
+        "additionalProperties": false,
         "description": "Only the text is needed. A program, or somebody at a shell, seldom has more to say.",
         "properties": {
           "after": {
@@ -13940,6 +14131,7 @@
         "description": "What a text or an address may replace: what the cell held when somebody looked. Whatever a cell can hold\nof the two can be said here as it was read.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "The last change wins.",
             "properties": {
               "seen": {
@@ -13955,6 +14147,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "The cell had no value.",
             "properties": {
               "seen": {
@@ -13970,6 +14163,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "The cell of a text held this. That of an address never does.",
             "properties": {
               "seen": {
@@ -13989,6 +14183,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "The cell of an address held this. That of a text never does.",
             "properties": {
               "seen": {
@@ -14120,6 +14315,7 @@
         ]
       },
       "SetFavorite": {
+        "additionalProperties": false,
         "description": "Where a favourite goes among the others. `before` and `after` name another favourite.",
         "properties": {
           "order": {
@@ -14132,6 +14328,7 @@
         "type": "object"
       },
       "SetGrant": {
+        "additionalProperties": false,
         "description": "One change to who can open a page or a space.",
         "properties": {
           "change": {
@@ -14148,6 +14345,7 @@
         "type": "object"
       },
       "SetNotificationState": {
+        "additionalProperties": false,
         "description": "The state that a notification is to have.",
         "properties": {
           "state": {
@@ -14160,6 +14358,7 @@
         "type": "object"
       },
       "SetPublicLinks": {
+        "additionalProperties": false,
         "description": "Whether a workspace has public links at all.",
         "properties": {
           "public_links": {
@@ -14172,6 +14371,7 @@
         "type": "object"
       },
       "SetThreadState": {
+        "additionalProperties": false,
         "description": "The state that a thread is to have.",
         "properties": {
           "state": {
@@ -14246,6 +14446,7 @@
         ]
       },
       "ShownColumn": {
+        "additionalProperties": false,
         "description": "A column that a view shows. A view shows them in this order.",
         "properties": {
           "property_id": {
@@ -14317,6 +14518,7 @@
         "description": "What rows are ordered by. Not by a person, a relation, tags or several options: those have no order that\npeople agree on.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "by": {
                 "enum": [
@@ -14331,6 +14533,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "by": {
                 "enum": [
@@ -14345,6 +14548,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "by": {
                 "enum": [
@@ -14359,6 +14563,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "by": {
                 "enum": [
@@ -14431,6 +14636,7 @@
         "type": "string"
       },
       "SpaceAssistantInput": {
+        "additionalProperties": false,
         "description": "Opens or closes a space to the assistant, for everybody who can open it.",
         "properties": {
           "assistant": {
@@ -14446,6 +14652,7 @@
         "description": "One change to a space.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -14464,6 +14671,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -14482,6 +14690,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -14496,6 +14705,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -14577,6 +14787,7 @@
         "description": "Where a team space goes among the others.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "to": {
                 "enum": [
@@ -14591,6 +14802,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "to": {
                 "enum": [
@@ -14605,6 +14817,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "space_id": {
                 "$ref": "#/components/schemas/SpaceId"
@@ -14623,6 +14836,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "space_id": {
                 "$ref": "#/components/schemas/SpaceId"
@@ -14790,6 +15004,7 @@
         "description": "One change of the rules.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -14808,6 +15023,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "For a rule that gives a workspace. Whom it is for and where it leads stay.",
             "properties": {
               "edit": {
@@ -14835,6 +15051,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "What the rule gave stays, until somebody takes it away or another rule that follows its group fits.",
             "properties": {
               "edit": {
@@ -15117,6 +15334,7 @@
         "type": "object"
       },
       "StartImport": {
+        "additionalProperties": false,
         "description": "Where an import goes, and what comes along.",
         "properties": {
           "parent": {
@@ -15144,6 +15362,7 @@
         "description": "What somebody wants from the provider.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "purpose": {
                 "enum": [
@@ -15162,6 +15381,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "The same, but the provider has to ask who it is: proof for something that needs a recent\nsign-in.",
             "properties": {
               "purpose": {
@@ -15181,6 +15401,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Accept an invite, with a new account if there is none.",
             "properties": {
               "purpose": {
@@ -15200,6 +15421,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Connect the signed-in account.",
             "properties": {
               "purpose": {
@@ -15215,6 +15437,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Connect the account with this password, and sign in to it. Only where passwords alone no\nlonger sign everybody in.",
             "properties": {
               "email": {
@@ -15238,6 +15461,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "For the desktop app on this computer, which waits for the answer. This browser is signed in to nothing by it.",
             "properties": {
               "app": {
@@ -15379,6 +15603,7 @@
         "type": "object"
       },
       "TableCell": {
+        "additionalProperties": false,
         "properties": {
           "columns": {
             "$ref": "#/components/schemas/CellSpan"
@@ -15408,6 +15633,7 @@
         "description": "Whether the rows of a table are under headings.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "group": {
                 "enum": [
@@ -15422,6 +15648,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "By a select, a person or a checkbox.",
             "properties": {
               "group": {
@@ -15443,6 +15670,7 @@
         ]
       },
       "TableRow": {
+        "additionalProperties": false,
         "properties": {
           "cells": {
             "items": {
@@ -15480,6 +15708,7 @@
         "description": "Which tags a row has.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "At most 100. Of none, no row passes.",
             "properties": {
               "is": {
@@ -15501,6 +15730,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "At most 100. Of none, every row passes.",
             "properties": {
               "is": {
@@ -15522,6 +15752,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -15536,6 +15767,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -15574,6 +15806,7 @@
         "description": "One change to a tag, on every page that has it.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -15592,6 +15825,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "color": {
                 "$ref": "#/components/schemas/BlockColor"
@@ -15624,6 +15858,7 @@
         "type": "string"
       },
       "Takeover": {
+        "additionalProperties": false,
         "description": "Taking over orphaned content. The reason is written to the audit log.",
         "properties": {
           "reason": {
@@ -15643,6 +15878,7 @@
         "type": "string"
       },
       "TextExchange": {
+        "additionalProperties": false,
         "description": "A piece of the Markdown of a page, and what to put in its place.",
         "properties": {
           "new": {
@@ -15696,6 +15932,7 @@
         "description": "Texts are compared without regard to case. A letter that Unicode composes of a letter and a mark is compared\nby the letter: `é` is `e`, and `й` is `и`. `ø`, `ł`, `đ` and `æ` are letters of their own. `empty` and\n`filled` ask whether there is a text at all.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -15714,6 +15951,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -15732,6 +15970,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -15750,6 +15989,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -15768,6 +16008,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -15782,6 +16023,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "is": {
                 "enum": [
@@ -16011,6 +16253,7 @@
         "description": "What a new thread is about.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "The whole page.",
             "properties": {
               "on": {
@@ -16026,6 +16269,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "The words between two places in the text of the page, as it is when the server has stored everything\nthat the sender typed. At most 5,000 UTF-16 units in 100 pieces of text, and no more than 20 threads\non one letter. Code takes no comment: of a selection across it, the text around it is what the thread\nis about.",
             "properties": {
               "end": {
@@ -16101,6 +16345,7 @@
         "description": "Which day \"today\" is for whoever asks.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "The day that it is in UTC.",
             "properties": {
               "today": {
@@ -16116,6 +16361,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "day": {
                 "$ref": "#/components/schemas/Day"
@@ -16257,6 +16503,7 @@
         "description": "Where a token may go. Chosen when it is made, and never changed.\n\nA field that does not belong to the kind is refused: whoever names a space next to `workspace`\nmust not get a token for everything.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "This space only, without its restricted pages. The token ends with the space.",
             "properties": {
               "kind": {
@@ -16276,6 +16523,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Everything that its owner can reach. The scope alone says what the token may do there.",
             "properties": {
               "kind": {
@@ -16354,6 +16602,7 @@
         "type": "string"
       },
       "TrashPages": {
+        "additionalProperties": false,
         "description": "Pages to put in the trash together: all of them, or none.",
         "properties": {
           "page_ids": {
@@ -16668,6 +16917,7 @@
         "type": "object"
       },
       "UpdateMember": {
+        "additionalProperties": false,
         "properties": {
           "role": {
             "$ref": "#/components/schemas/WorkspaceRole"
@@ -16679,6 +16929,7 @@
         "type": "object"
       },
       "UpdateProfile": {
+        "additionalProperties": false,
         "properties": {
           "display_name": {
             "$ref": "#/components/schemas/DisplayName"
@@ -16690,6 +16941,7 @@
         "type": "object"
       },
       "UpdateUser": {
+        "additionalProperties": false,
         "properties": {
           "change": {
             "$ref": "#/components/schemas/UserChange"
@@ -16701,6 +16953,7 @@
         "type": "object"
       },
       "UpdateWorkspace": {
+        "additionalProperties": false,
         "description": "The address of a workspace never changes, so links to it stay valid.",
         "properties": {
           "name": {
@@ -16730,6 +16983,7 @@
         "description": "One change to what a page has of a property. Each of them can be sent twice and is the same as once.\nIt has to fit the kind of the property.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "If the cell holds something else than `expected` by now, and not this text either, nothing is changed\nand the answer is `value_changed`.",
             "properties": {
               "edit": {
@@ -16753,6 +17007,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "As for a text.",
             "properties": {
               "edit": {
@@ -16776,6 +17031,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -16794,6 +17050,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -16812,6 +17069,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "days": {
                 "$ref": "#/components/schemas/Days"
@@ -16830,6 +17088,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -16848,6 +17107,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Only what was added and what was removed is said, so that two people who change the same cell both\nkeep their change. At most 100 of each, here and below.",
             "properties": {
               "add": {
@@ -16875,6 +17135,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "add": {
                 "items": {
@@ -16901,6 +17162,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "add": {
                 "items": {
@@ -16927,6 +17189,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "add": {
                 "items": {
@@ -16953,6 +17216,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Takes the value away. Pages of a relation that the caller cannot open stay.",
             "properties": {
               "edit": {
@@ -17158,6 +17422,7 @@
         "description": "One change to a view, for everybody.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -17176,6 +17441,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "If the view has another version than `seen` by now, nothing is changed, and the answer is `conflict`.",
             "properties": {
               "edit": {
@@ -17199,6 +17465,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "edit": {
                 "enum": [
@@ -17226,6 +17493,7 @@
       "ViewLayout": {
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "group": {
                 "$ref": "#/components/schemas/TableGroup"
@@ -17244,6 +17512,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "A column of cards for each option, person, or yes and no.",
             "properties": {
               "folded": {
@@ -17270,6 +17539,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "By a date.",
             "properties": {
               "layout": {
@@ -17301,6 +17571,7 @@
         "description": "Where a view goes among the tabs.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "to": {
                 "enum": [
@@ -17315,6 +17586,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "to": {
                 "enum": [
@@ -17329,6 +17601,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "to": {
                 "enum": [
@@ -17349,6 +17622,7 @@
         ]
       },
       "ViewSetup": {
+        "additionalProperties": false,
         "description": "What a view shows and how. It names properties and options by id. One that is gone, or that the reader\ndoes not know, is left out when it is read.",
         "properties": {
           "filter": {
@@ -17769,6 +18043,7 @@
         "description": "What to do with the content of a page. A block that has the id of one on the page takes its place; one\nwithout an id is new, unless it equals a block that is there.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "Adds them at the end.",
             "properties": {
               "blocks": {
@@ -17791,6 +18066,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Makes them all there is. `expected` is the version that was read, and nothing is written if the\npage has another one by now. `null` replaces whatever is there, and has to be said.",
             "properties": {
               "blocks": {
@@ -17829,6 +18105,7 @@
         "description": "What to do with the content of a page, in Markdown.",
         "oneOf": [
           {
+            "additionalProperties": false,
             "description": "Adds it at the end.",
             "properties": {
               "markdown": {
@@ -17849,6 +18126,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Makes it all there is. What is as before keeps all it has, also what Markdown cannot say.\n`expected` is the version that was read, and nothing is written if the page or a name in it has\nchanged since. `null` replaces whatever is there, and has to be said.",
             "properties": {
               "expected": {
@@ -17880,6 +18158,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "description": "Changes 1 to 50 pieces of the text and leaves the rest alone. Each `old` has to occur exactly once\nin the Markdown that was read, and no two may overlap.",
             "properties": {
               "expected": {
@@ -20179,6 +20458,9 @@
               }
             },
             "description": "The server is up; `status` says whether the database is"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Liveness probe.",
@@ -20201,6 +20483,9 @@
               }
             },
             "description": "Build metadata"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
           }
         },
         "summary": "Name and version of the running server, and what it offers.",
@@ -20697,6 +20982,9 @@
             },
             "description": "The server and its database answer"
           },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "503": {
             "$ref": "#/components/responses/ApiError"
           }
@@ -20722,6 +21010,9 @@
               }
             },
             "description": "The state of this browser"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
           },
           "500": {
             "$ref": "#/components/responses/ApiError"
@@ -25825,7 +26116,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "It takes `edit` on the page or the space it goes in. The page and its text are stored together, or neither is, and\n`lost` names what of the text a page cannot hold. `page_trashed`: the parent is in the trash. `bad_request`:\n`before` or `after` names no page in that place that the caller can see. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
+        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nThat takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be\nin the other one. The page and its text are stored together, or neither is, and\n`lost` names what of the text a page cannot hold. `page_trashed`: the parent is in the trash, or the page to\ngo before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
         "operationId": "create_page",
         "parameters": [
           {
@@ -28313,7 +28604,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
       "post": {
-        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: without that it answers `access_would_change` and moves\nnothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is\n`would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.\n`readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access\nfrom another place now, and says nothing about pages below that have lists of their own.",
+        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nIf one of the first two is sent with one of the last two, the page beside which it goes has to be there still, or\nnothing is moved (`bad_request`). It takes `edit` on the page and on where it goes. A move that changes who can see the page takes `full` on it as well, for a token the scope\n`full`, and the answer says then who has come and who has gone (`readers`). With `access_change` as `ask` it moves\nnothing then, and answers `access_would_change`. If a public link shows the page there, and did not before, that takes\n`full` as well and is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself.\n`page_trashed`: the page, its new parent or the page to go before or after is in the trash. `too_many_pages`: more pages would go to another space, or\nget other readers, than one move takes along.",
         "operationId": "move_page",
         "parameters": [
           {
@@ -29336,7 +29627,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/restore": {
       "post": {
-        "description": "`original`: back to where it was. `parent_trashed`: that is not possible, choose a place.\n`into`: to the end of another page or space, by the rules of a move, `access_would_change`\nincluded. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.\n`too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.\n`readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access\nfrom another place now, and says nothing about pages below that have lists of their own.",
+        "description": "It goes back to where it was if nothing else is said. `parent_trashed`: that is not possible, say another place, with\n`parent_page_id`, `space_id`, `before_page_id` or `after_page_id`. That is by the rules of a move,\n`access_would_change` included. `would_be_public`: a public link would show it there, and only a person can agree to\nthat. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.\n`too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.\n`readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access\nfrom another place now, and says nothing about pages below that have lists of their own.",
         "operationId": "restore_page",
         "parameters": [
           {
@@ -29378,7 +29669,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RestorePage"
+                "$ref": "#/components/schemas/MovePage"
               }
             }
           },

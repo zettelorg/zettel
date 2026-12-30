@@ -6,7 +6,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::blocks::small_number;
-use crate::lists::a_few;
+use crate::body::left_out;
+use crate::lists::up_to;
 use crate::newtypes::wire_bytes;
 use crate::text::{is_single_line, wire_text};
 use crate::{Day, PageId, PageNode, PageTitle, SpaceId, SpaceName, TagId, Timestamp, UserId};
@@ -186,13 +187,13 @@ small_number! {
 pub struct SearchRequest {
     pub text: SearchText,
     /// Left out, it is `complete`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "left_out")]
     pub typing: Typing,
     /// At most 20. Filters of one kind widen each other, and different kinds narrow. Left out, there are none.
     #[serde(default, deserialize_with = "some_filters")]
     pub filters: Vec<SearchFilter>,
     /// Left out, it is `best`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "left_out")]
     pub sort: SearchSort,
     /// The `next` of the part before this one. Left out, it is the first part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -211,7 +212,7 @@ impl SearchRequest {
 }
 
 fn some_filters<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<SearchFilter>, D::Error> {
-    a_few(json, 0..=SearchRequest::MAX_FILTERS, "filters")
+    up_to(json, SearchRequest::MAX_FILTERS, "filters")
 }
 
 /// How a piece of text is shown: `matched` is what somebody looked for.
@@ -420,7 +421,7 @@ mod tests {
             limit: None,
         };
         assert_eq!(read, expected);
-        let null = json!({ "text": "soup", "after": null });
+        let null = json!({ "text": "soup", "after": null, "typing": null, "filters": null, "sort": null, "limit": null });
         let read: SearchRequest = serde_json::from_value(null).unwrap();
         assert_eq!(read, expected);
         assert!(serde_json::from_value::<SearchRequest>(json!({})).is_err());

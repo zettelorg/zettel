@@ -42,7 +42,7 @@ describe("where a quick note goes, in several workspaces", () => {
 
     expect(await screen.findByRole("status")).toHaveTextContent("Saved “Ask about the invoice”.");
     expect(api.calls(PAGES)).toMatchObject([
-      { path: { workspace_id: work.id }, body: { parent: { in: "space", space_id: inWork.id } } },
+      { path: { workspace_id: work.id }, body: { space_id: inWork.id } },
     ]);
     expect(api.calls(BODY)[0]?.path).toMatchObject({ workspace_id: work.id });
     expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute(
@@ -181,7 +181,7 @@ describe("somebody without a private space", () => {
     expect(api.calls(PAGES)).toMatchObject([
       {
         path: { workspace_id: family.id },
-        body: { parent: { in: "space", space_id: inFamily.id } },
+        body: { space_id: inFamily.id },
       },
     ]);
   });

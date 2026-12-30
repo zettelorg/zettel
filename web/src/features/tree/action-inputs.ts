@@ -1,29 +1,19 @@
-import type {
-  AccessChangeConsent,
-  PageId,
-  PageOrder,
-  PageTitle,
-  ParentRef,
-  PublicConsent,
-} from "@/api/types";
+import type { PagePlace } from "@/api/place";
+import type { AccessChangeConsent, PageId, PageTitle, PublicConsent } from "@/api/types";
 
 import type { UnsavedTitle } from "./unsaved-titles";
 
 /** What the changes to the pages are asked for with, and what the person is asked about them. */
 
-export interface CreateInput {
-  parent: ParentRef;
-  order: PageOrder;
+export interface CreateInput extends PagePlace {
   /** What the page is called from the start. Without it the page has no title yet. */
   title?: PageTitle | undefined;
 }
 
 export type RenameInput = UnsavedTitle & { page: PageId };
 
-export interface MoveInput {
+export interface MoveInput extends PagePlace {
   page: PageId;
-  parent: ParentRef;
-  order: PageOrder;
 }
 
 /**

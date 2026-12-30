@@ -7,11 +7,11 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::lists::a_few;
+use crate::lists::{a_few, a_few_if_any};
 use crate::newtypes::branded;
 use crate::{
-    AccessLevel, Icon, MarkdownLoss, OtherName, PageId, PageNode, PageOrder, PageTitle, ParentRef,
-    PathStep, Person, ReadersChange, Timestamp,
+    AccessLevel, Icon, ListEnd, MarkdownLoss, NewPlace, OtherName, PageId, PageNode, PageTitle,
+    PathStep, Person, ReadersChange, SaidPlace, SpaceId, Timestamp, WrongField,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -35,19 +35,100 @@ pub struct Page {
     pub created_at: Timestamp,
 }
 
+/// A page to make. Where it goes is said as in [`MovePage`](crate::MovePage): with `parent_page_id` or `space_id`, or with
+/// `before_page_id` or `after_page_id`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NewPage {
-    pub parent: ParentRef,
-    /// Left out, it goes to the end.
-    #[serde(default)]
-    pub order: PageOrder,
     pub title: PageTitle,
+    /// The page to put it in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub parent_page_id: Option<PageId>,
+    /// The space to put it in, at the top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub space_id: Option<SpaceId>,
+    /// The page to put it directly before, in whatever that one is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub before_page_id: Option<PageId>,
+    /// The page to put it directly after, in whatever that one is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub after_page_id: Option<PageId>,
+    /// Where in the page or the space. Left out, it is `last`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub position: Option<ListEnd>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
     pub icon: Option<Icon>,
     /// The text of the page, as Markdown. Left out, the page is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, max_length = 1_048_576)]
     #[ts(optional)]
     pub markdown: Option<String>,
+}
+
+/// A page to make, in the one place where it goes. See [`NewPage`], which is how a request says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageDraft {
+    pub place: NewPlace,
+    pub title: PageTitle,
+    pub icon: Option<Icon>,
+    pub markdown: Option<String>,
+}
+
+impl TryFrom<NewPage> for PageDraft {
+    type Error = WrongField;
+
+    fn try_from(said: NewPage) -> Result<Self, WrongField> {
+        let NewPage {
+            title,
+            parent_page_id,
+            space_id,
+            before_page_id,
+            after_page_id,
+            position,
+            icon,
+            markdown,
+        } = said;
+        let place = SaidPlace {
+            parent_page_id,
+            space_id,
+            before_page_id,
+            after_page_id,
+            position,
+        };
+        Ok(Self {
+            place: place.read_one()?,
+            title,
+            icon,
+            markdown,
+        })
+    }
+}
+
+impl From<PageDraft> for NewPage {
+    fn from(draft: PageDraft) -> Self {
+        let place = SaidPlace::from(draft.place);
+        Self {
+            title: draft.title,
+            parent_page_id: place.parent_page_id,
+            space_id: place.space_id,
+            before_page_id: place.before_page_id,
+            after_page_id: place.after_page_id,
+            position: place.position,
+            icon: draft.icon,
+            markdown: draft.markdown,
+        }
+    }
 }
 
 /// A page that was made just now.
@@ -155,7 +236,7 @@ impl PageEdit {
 }
 
 fn some_names<'de, D: Deserializer<'de>>(json: D) -> Result<Option<Vec<OtherName>>, D::Error> {
-    a_few(json, 0..=PageEdit::MAX_OTHER_NAMES, "other names").map(Some)
+    a_few_if_any(json, 0..=PageEdit::MAX_OTHER_NAMES, "other names")
 }
 
 /// At most 20 titles.
@@ -196,15 +277,6 @@ impl From<KnownTitles> for Vec<PageTitle> {
     }
 }
 
-/// Reads a field that may be left out, and may not be null: whoever sends null meant to say something.
-fn given<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    T::deserialize(deserializer).map(Some)
-}
-
 /// Written out for the same reason as that of [`SpaceEdit`](crate::SpaceEdit): so that a value that is wrong
 /// is named.
 impl<'de> Deserialize<'de> for PageEdit {
@@ -222,7 +294,6 @@ impl<'de> Deserialize<'de> for PageEdit {
         struct Fields {
             edit: Edit,
             title: Option<PageTitle>,
-            #[serde(default, deserialize_with = "given")]
             expected: Option<KnownTitles>,
             icon: Option<Icon>,
             #[serde(default, deserialize_with = "some_names")]
@@ -245,24 +316,6 @@ impl<'de> Deserialize<'de> for PageEdit {
             },
         })
     }
-}
-
-/// Whether the caller agrees that a move changes who can see the page. `ask` refuses such a move with
-/// `access_would_change`; `accept` makes it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum AccessChangeConsent {
-    Ask,
-    Accept,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct MovePage {
-    pub parent: ParentRef,
-    /// Left out, it goes to the end.
-    #[serde(default)]
-    pub order: PageOrder,
-    pub access_change: AccessChangeConsent,
 }
 
 /// What happens to the pages below one that is duplicated: `none` leaves them out, `all` copies them too,
@@ -394,30 +447,15 @@ fn some_pages<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<PageId>, D::Erro
     a_few(json, 1..=TrashPages::MAX_PAGES, "pages at a time")
 }
 
-/// Where a page goes when it leaves the trash.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "to", rename_all = "snake_case")]
-pub enum RestorePage {
-    /// Back to where it was, with the access it had.
-    Original,
-    /// To the end of `parent`, by the rules of a move.
-    Into {
-        parent: ParentRef,
-        access_change: AccessChangeConsent,
-    },
-}
-
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     NewPage::export_all(config)?;
     CreatedPage::export_all(config)?;
     PageEdit::export_all(config)?;
-    MovePage::export_all(config)?;
     MovedPage::export_all(config)?;
     DuplicatePage::export_all(config)?;
     DuplicatedPage::export_all(config)?;
     TrashPart::export_all(config)?;
-    TrashPages::export_all(config)?;
-    RestorePage::export_all(config)
+    TrashPages::export_all(config)
 }
 
 #[cfg(test)]
@@ -471,13 +509,25 @@ mod tests {
         for (count, is_fine) in [(0, true), (20, true), (21, false)] {
             assert_eq!(read(json!(vec!["x"; count])).is_ok(), is_fine, "{count}");
         }
-        for bad in [json!(null), json!("x"), json!(["a\nb"])] {
+        // As if it were left out.
+        assert!(read(json!(null)).is_ok());
+        for bad in [json!("x"), json!(["a\nb"])] {
             assert!(read(bad.clone()).is_err(), "{bad}");
         }
         // Whoever does not say it sends what was sent before there was this field.
         let without = json!({ "edit": "set_title", "title": "New" });
         let edit: PageEdit = serde_json::from_value(without.clone()).unwrap();
         assert_eq!(serde_json::to_value(edit).unwrap(), without);
+    }
+
+    /// Many programs send every field that any edit has.
+    #[test]
+    fn what_another_edit_has_may_be_null() {
+        let edit = json!({ "edit": "clear_icon", "title": null, "expected": null, "icon": null, "names": null });
+        let edit: PageEdit = serde_json::from_value(edit).unwrap();
+        assert_eq!(edit, PageEdit::ClearIcon);
+        let none = json!({ "edit": "set_other_names", "names": null });
+        assert!(serde_json::from_value::<PageEdit>(none).is_err());
     }
 
     #[test]
@@ -522,27 +572,5 @@ mod tests {
         for (count, is_fine) in [(0, false), (1, true), (100, true), (101, false)] {
             assert_eq!(read(count).is_ok(), is_fine, "{count}");
         }
-    }
-
-    #[test]
-    fn restoring_asks_for_consent_only_with_a_destination() {
-        let original: RestorePage = serde_json::from_value(json!({ "to": "original" })).unwrap();
-        assert_eq!(original, RestorePage::Original);
-        let page = PageId::generate();
-        let into = |consent| {
-            serde_json::from_value::<RestorePage>(json!({
-                "to": "into",
-                "parent": { "in": "page", "page_id": page },
-                "access_change": consent,
-            }))
-        };
-        let parent = ParentRef::Page { page_id: page };
-        let access_change = AccessChangeConsent::Ask;
-        let wanted = RestorePage::Into {
-            parent,
-            access_change,
-        };
-        assert_eq!(into(json!("ask")).unwrap(), wanted);
-        assert!(into(json!(null)).is_err());
     }
 }

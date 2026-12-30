@@ -44,7 +44,7 @@ async fn a_tool_that_no_list_has_is_run_by_another() -> Result<()> {
         "{usual:?}"
     );
     let before = trashed(&scene.db).await?;
-    let arguments = json!({ "page_id": scene.pages.trashed, "body": { "to": "original" } });
+    let arguments = json!({ "page_id": scene.pages.trashed });
     let told = assistant.call("run_read_tool", through(&arguments)).await?;
     assert_eq!(told.code(), "bad_request", "{told:?}");
     let Told::Refused(refusal) = &told else {

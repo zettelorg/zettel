@@ -16,6 +16,7 @@ use crate::path::Segment;
 use crate::problem::Problem;
 use crate::profile::Target;
 use crate::question::{Consent, Detail, Question, title};
+use crate::readers::{Readers, WHAT};
 use crate::tree::{asks_first, is_in_workspace};
 use crate::value::Json;
 use crate::{done_before, leftover, workspace};
@@ -28,7 +29,8 @@ pub(crate) async fn run(
 ) -> Result<(), Problem> {
     let mut given = Given::new(catalog, operation, matches)?;
     let schemas = catalog.schemas();
-    let draft = Draft::new(catalog, operation, matches)?;
+    let mut draft = Draft::new(catalog, operation, matches)?;
+    let mut readers = Readers::of(schemas, operation, matches, &mut draft);
     let target = Target::find(matches)?;
     let consent = if asks_first(operation) {
         Consent::needed(matches)?
@@ -44,9 +46,10 @@ pub(crate) async fn run(
     }
     if consent == Consent::Asked {
         let details = draft.details(schemas, &operation.body);
-        agreed(operation, &given, &target, &client, details).await?;
+        let what = &operation.summary;
+        agreed((operation, what), &given, &target, &client, details).await?;
     }
-    let body = draft.complete()?;
+    let mut body = draft.complete()?;
     let part = Part::of(operation);
     let after = Aftermath::of(catalog, operation, &given.path);
     loop {
@@ -56,7 +59,15 @@ pub(crate) async fn run(
             .map(|(name, it)| (*name, it.as_str()))
             .collect();
         let delivered = client.call(operation, &given.path, &query, body.clone());
-        let delivered = delivered.await.map_err(|error| after.unanswered(error))?;
+        let delivered = delivered.await;
+        let refused = delivered.as_ref().err();
+        if let Some(yes) = refused.and_then(|error| readers.asked(error)) {
+            let details = yes.details(schemas, &operation.body);
+            agreed((operation, WHAT), &given, &target, &client, details).await?;
+            body = yes.complete()?;
+            continue;
+        }
+        let delivered = delivered.map_err(|error| after.unanswered(error))?;
         let (json, headers) = match delivered {
             Delivered::Answered(answer) => answer,
             Delivered::DoneBefore(refusal) => {
@@ -164,9 +175,9 @@ fn plain(value: &Value) -> String {
         .map_or_else(|| value.to_string(), str::to_owned)
 }
 
-/// Asks whether to do it, and fails if the answer is no.
+/// Asks whether to do it, and fails if the answer is no. `what` is about to happen, in a sentence.
 async fn agreed(
-    operation: &Operation,
+    (operation, what): (&Operation, &str),
     given: &Given<'_>,
     target: &Target,
     client: &Client<'_>,
@@ -174,11 +185,11 @@ async fn agreed(
 ) -> Result<(), Problem> {
     let title = title(client, &given.path).await;
     let details = title.into_iter().chain(body).collect();
-    question(operation, given, target, details).agreed()
+    question((operation, what), given, target, details).agreed()
 }
 
 fn question<'a>(
-    operation: &'a Operation,
+    (operation, what): (&'a Operation, &'a str),
     given: &Given<'_>,
     target: &Target,
     body: Vec<Detail>,
@@ -189,7 +200,7 @@ fn question<'a>(
     let query = given.query.iter();
     let query = query.map(|(name, value)| ((*name).to_owned(), value.clone()));
     Question {
-        what: &operation.summary,
+        what,
         how: words.join(" "),
         place: match &target.workspace {
             Some(workspace) if is_in_workspace(operation) => {

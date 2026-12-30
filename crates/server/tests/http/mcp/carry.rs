@@ -214,9 +214,9 @@ impl Scene {
             "blocks" => vec![json!([paragraph(MARKER)])],
             "old" => vec![json!(LINE)],
             "expected" => vec![json!(self.read), Value::Null],
-            // Which place among others does not matter here.
-            "order" if !self.values(schema).is_empty() => vec![json!({ "to": "last" })],
-            "to" if schema["oneOf"].is_array() => vec![json!({ "to": "last" })],
+            "parent_page_id" | "before_page_id" => vec![json!(self.target())],
+            // Which place among others does not matter here, nor the other side of a page.
+            "position" | "after_page_id" => Vec::new(),
             // Nor does the colour that an option gets.
             "color" if schema["oneOf"].is_array() => vec![json!({ "color": "by_name" })],
             _ => self.values(schema),
@@ -352,9 +352,7 @@ async fn a_token_that_writes_everywhere_copies_from_anywhere() -> Result<()> {
         .await?;
     let secret = secret.done()?["node"]["title"].take();
     assert_eq!(secret, MARKER);
-    let parent = json!({ "in": "page", "page_id": scene.target() });
-    let page =
-        json!({ "parent": parent, "order": { "to": "last" }, "title": secret, "icon": null });
+    let page = json!({ "parent_page_id": scene.target(), "title": secret });
     assert!(!scene.guest_reads_it().await?);
     assistant.call("create_page", page).await?.done()?;
     assert!(scene.guest_reads_it().await?);
@@ -397,16 +395,16 @@ async fn a_token_that_writes_shares_nothing() -> Result<()> {
     Ok(())
 }
 
-/// Moving, copying and restoring still show nobody anything new.
+/// Moving and restoring to where others read is sharing, and takes the same scope. Copying shows nobody anything new.
 #[tokio::test]
-async fn a_token_that_shares_does_it_only_through_the_tools_that_share() -> Result<()> {
+async fn a_token_that_shares_does_it_by_sharing_and_by_moving() -> Result<()> {
     let attack = attack(Kind::Everywhere(TokenScope::Full)).await?;
     let by_sharing = names(&[
         "change_page",
         "change_tag",
         "create_page",
-        "move_page_changing_access",
-        "restore_page_changing_access",
+        "move_page",
+        "restore_page",
         "set_page_access",
         "tag_page",
         "write_page",
@@ -475,15 +473,14 @@ async fn neither_can_it_over_rest() -> Result<()> {
     let token = a
         .space_token(&scene.db, member, TokenScope::Write, space)
         .await?;
-    let below = json!({ "in": "page", "page_id": scene.target() });
+    let target = scene.target();
     let page = |page: PageId, rest: &str| uri(a, &format!("/pages/{}{rest}", page.0));
-    let last = json!({ "to": "last" });
     let guest = json!({ "kind": "user", "user_id": a.guest.id });
     for (method, uri, body) in [
         (
             Method::POST,
             uri(a, "/pages"),
-            json!({ "parent": below, "order": last, "title": MARKER, "icon": null }),
+            json!({ "parent_page_id": target, "title": MARKER }),
         ),
         (
             Method::PATCH,
@@ -493,7 +490,7 @@ async fn neither_can_it_over_rest() -> Result<()> {
         (
             Method::POST,
             page(scene.pages.child, "/move"),
-            json!({ "parent": below, "order": last, "access_change": "accept" }),
+            json!({ "parent_page_id": target }),
         ),
         (
             Method::PUT,

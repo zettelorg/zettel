@@ -16,12 +16,14 @@ use zettel_api::{AuditEntryId, PageId, PublicConsent, SessionKind};
 use zettel_db::{NewSession, SecretHash, SessionSecret};
 
 use super::client_info;
+use super::known::Documented;
 use super::values::check_values;
 use crate::AppState;
 use crate::app_error::AppError;
 
-/// The JSON body, of 1 MiB at most. It has to be sent as `application/json`, which a form on another site cannot do.
-/// The text of a page can be larger, and has an extractor of its own: `content::PageText`.
+/// The JSON body, of 1 MiB at most, with no names but those of the document. It has to be sent as `application/json`,
+/// which a form on another site cannot do. The text of a page can be larger, and has an extractor of its own:
+/// `content::PageText`.
 #[derive(Debug)]
 pub(crate) struct Body<T>(pub(crate) T);
 
@@ -36,12 +38,14 @@ where
         if !is_json(request.headers()) {
             return Err(AppError::no_json());
         }
+        let documented = Documented::of(request.method(), request.extensions())?;
         let bytes = Bytes::from_request(request, state).await?;
         check_values(&bytes)?;
-        parse(&bytes).map(Self)
+        documented.read(&bytes).map(Self)
     }
 }
 
+/// Reads JSON of which the document says nothing. For the body of a route there is [`Documented`].
 pub(crate) fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, AppError> {
     let mut json = serde_json::Deserializer::from_slice(bytes);
     let body = serde_path_to_error::deserialize(&mut json)?;

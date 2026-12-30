@@ -16,7 +16,7 @@ impl Refusal {
     /// For a page that anybody could read after this, by the public link of a page above it.
     pub const WOULD_BE_PUBLIC: Self = Self::new(
         ApiErrorCode::WouldBePublic,
-        "anybody with a public link could read this page then, and what is below it: a person has to agree to that",
+        "anybody with a public link could read this page then, and what is below it: only a person can agree to that, in the app. A program can choose another place",
     );
 
     /// The same for somebody who may not decide it.

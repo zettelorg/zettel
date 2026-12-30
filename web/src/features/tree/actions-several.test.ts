@@ -82,7 +82,7 @@ describe("several pages that are moved together", () => {
     await actions.accept(question);
     expect(api.calls(`POST ${P}/{page_id}/move`).at(-1)).toMatchObject({
       path: { page_id: page(3) },
-      body: { order: { to: "after", page_id: page(2) }, access_change: "accept" },
+      body: { after_page_id: page(2), access_change: "accept" },
     });
   });
 

@@ -253,8 +253,7 @@ async fn an_ai_client_writes_with_a_token_that_writes() -> Result<()> {
     let (db, world, app) = world().await?;
     let (a, owner) = (&world.a, &world.a.owner);
     let pages = PageWorld::create(&db, a).await?;
-    let page = json!({ "parent": { "in": "space", "space_id": pages.team.id },
-                       "order": { "to": "last" }, "title": "New", "icon": null });
+    let page = json!({ "space_id": pages.team.id, "title": "New" });
     let reading = a.api_token(&db, owner, TokenScope::Read).await?;
     let writing = a.api_token(&db, owner, TokenScope::Write).await?;
     let confined = a
@@ -367,8 +366,7 @@ async fn a_page_is_made_and_changed_with_one_call_each() -> Result<()> {
         .space_token(&db, &a.owner, TokenScope::Write, pages.team.id)
         .await?;
     let assistant = Assistant::new(&app, token);
-    let new = json!({ "parent": { "in": "page", "page_id": pages.root }, "order": { "to": "last" },
-                      "title": "Holiday", "icon": null });
+    let new = json!({ "parent_page_id": pages.root, "title": "Holiday" });
     let made = assistant.call("create_page", new).await?.done()?;
     let rename = json!({ "page_id": made["node"]["id"],
                          "body": { "edit": "set_title", "title": "Holidays" } });

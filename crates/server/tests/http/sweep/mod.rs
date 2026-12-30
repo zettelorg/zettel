@@ -41,6 +41,7 @@ mod levels;
 mod listed;
 mod lost;
 mod makers;
+mod names;
 mod once;
 mod own;
 mod promise;
@@ -152,20 +153,30 @@ impl Sweep<'_> {
 
     /// The same on another server with this database.
     fn call_on(&self, app: &App, params: &[(&str, String)], world: &World) -> Result<Call> {
+        let sent = (self.case.body)(world);
+        self.call_with(app, params, (&(self.case.query)(world), sent))
+    }
+
+    /// The same with another query and another body than the case has.
+    fn call_with(
+        &self,
+        app: &App,
+        params: &[(&str, String)],
+        (query, sent): (&str, Value),
+    ) -> Result<Call> {
         let (_, template) = self.case.op.split_once(' ').context("no path")?;
         let mut path = template.to_owned();
         for (name, value) in params {
             path = path.replace(&format!("{{{name}}}"), value);
         }
         ensure!(!path.contains('{'), "a parameter is missing: {path}");
-        let uri = path + &(self.case.query)(world);
+        let uri = path + query;
         // The server of a provider says nothing about where its request comes from.
         let call = if self.promise.operation.is_none() {
             app.call_from_anywhere(self.method()?, &uri)
         } else {
             app.call(self.method()?, &uri)
         };
-        let sent = (self.case.body)(world);
         let takes_bytes = self
             .promise
             .operation
@@ -175,6 +186,10 @@ impl Sweep<'_> {
             (Value::String(bytes), true) => call.bytes(bytes),
             (json, _) => call.json(json.to_string()),
         })
+    }
+
+    fn body(&self) -> Value {
+        (self.case.body)(&self.world)
     }
 
     async fn send_as(&self, credential: &Credential) -> Result<Answer> {
@@ -217,6 +232,7 @@ impl Sweep<'_> {
             self.the_whole_audience_gets_in().await?;
         }
         let caller = self.caller().await?;
+        names::check(self, &caller).await?;
         let before = effects::Rows::read(&self.db).await?;
         let (known, mut told) = (heard::versions(&self.db).await?, self.app.commits());
         self.it_succeeds(&caller).await?;
@@ -463,9 +479,16 @@ impl Sweep<'_> {
         })
     }
 
-    /// Last, so that the refusals before cannot come from a wrong id or body.
+    /// Last, so that the refusals before cannot come from a wrong id or body. What the case leaves out is sent as
+    /// `null`, which says the same.
     async fn it_succeeds(&self, caller: &Credential) -> Result<()> {
-        let answer = self.send_as(caller).await?;
+        let body = match self.promise.operation {
+            Some(operation) => names::with_nulls(operation, self.body())?,
+            None => self.body(),
+        };
+        let query = (self.case.query)(&self.world);
+        let call = self.call_with(&self.app, &self.params(), (&query, body))?;
+        let answer = caller.add_to(call).send().await?;
         if !self.is_built {
             ensure!(
                 self.is_stub(&answer),

@@ -3,7 +3,7 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, Grantee, MovePage, PageId, PageOrder, PageTree,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, Grantee, NewPlace, PageId, PageMove, PageTree,
     ParentRef, Position, SpaceGroup, SpacePlace, SubpageCount, TreeCursor, TreeItem, TreeItemKind,
     TreeLimit, TreePlace,
 };
@@ -238,14 +238,13 @@ async fn nothing_is_missing_after_the_last_page_of_a_part_was_moved() -> Result<
     let next = first.next.context("it is cut")?;
     let rest = async || tree(&db, &member, TreeFrom::After(next.clone())).await;
     assert_eq!(lines(&rest().await?), ["  C 0", "  D 0"]);
-    for (order, expected) in [
+    for (place, expected) in [
         // It is behind the place now, so it comes once more, and C and D are there.
-        (PageOrder::Last, vec!["  C 0", "  D 0", "  B 0"]),
-        (PageOrder::First, vec!["  C 0", "  D 0"]),
+        (NewPlace::last_in(parent), vec!["  C 0", "  D 0", "  B 0"]),
+        (NewPlace::first_in(parent), vec!["  C 0", "  D 0"]),
     ] {
-        let to = MovePage {
-            parent,
-            order,
+        let to = PageMove {
+            place,
             access_change: AccessChangeConsent::Ask,
         };
         db.move_page(&member, made[1], &to).await?;

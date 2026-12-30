@@ -8,7 +8,7 @@ use zettel_test_support::until_equal;
 use anyhow::{Context as _, Result, anyhow};
 use serde_json::Value;
 use tempfile::TempDir;
-use zettel_api::{NewPage, PageOrder, PageTitle, SearchCoverage};
+use zettel_api::{NewPlace, PageDraft, PageTitle, SearchCoverage};
 use zettel_db::{Committed, ReadableLists};
 
 use super::super::listen::listen;
@@ -286,9 +286,8 @@ async fn an_index_that_cannot_be_written_is_replaced() -> Result<()> {
             fs::set_permissions(&folder, Permissions::from_mode(0o500))?;
         }
         let owner = stage.scope(&stage.world.a.owner).await?;
-        let new = NewPage {
-            parent: stage.pages.team.top(),
-            order: PageOrder::Last,
+        let new = PageDraft {
+            place: NewPlace::last_in(stage.pages.team.top()),
             title: PageTitle::try_from("Marigold".to_owned())?,
             icon: None,
             markdown: None,

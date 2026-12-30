@@ -162,8 +162,8 @@ describe("the menu of a page", () => {
     await user.click(await screen.findByRole("menuitem", { name: "New page" }));
     await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
     expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({
-      parent: { in: "space", space_id: engineering.id },
-      order: { to: "last" },
+      space_id: engineering.id,
+      position: "last",
     });
   });
 });

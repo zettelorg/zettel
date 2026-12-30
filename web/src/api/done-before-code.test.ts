@@ -23,10 +23,8 @@ it("keeps what the server said when the code that asks again does not arrive", a
     [`POST ${W}/pages`]: () => apiFailure("already_done", { made: { kind: "page", page_id } }),
   });
   const body = {
-    parent: { in: "space", space_id: testId("SpaceId", 1) },
-    order: { to: "last" },
+    space_id: testId("SpaceId", 1),
     title: "Soup",
-    icon: null,
   } as const;
   const sent = request(`POST ${W}/pages`, { path: { workspace_id }, body });
   const failure: unknown = await sent.catch((error: unknown) => error);

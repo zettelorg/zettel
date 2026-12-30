@@ -1,7 +1,7 @@
 //! Pages that are made with a text.
 
 use anyhow::Context as _;
-use zettel_api::{Block, CreatedPage, NewPage};
+use zettel_api::{Block, CreatedPage, PageDraft};
 use zettel_db::body::{FirstBody, NewBody, PageContent};
 use zettel_db::{DbError, MadePage, Scope};
 use zettel_doc::blocks::{KnownThreads, read, seed};
@@ -22,14 +22,14 @@ use crate::{AppState, Lane};
 pub(crate) async fn create(
     state: &AppState,
     scope: &Scope,
-    mut new: NewPage,
+    mut new: PageDraft,
 ) -> Result<CreatedPage, AppError> {
     let db = state.db();
     let Some(markdown) = new.markdown.as_mut().map(std::mem::take) else {
         let made = db.create_page(scope, &new).await?;
         return Ok(created((state, scope), made, None));
     };
-    db.may_create_in(scope, new.parent).await?;
+    db.may_create_in(scope, new.place).await?;
     let writer = state.collab().store().and_then(|store| store.writer());
     let writer = writer.ok_or_else(cannot_write)?;
     let Parsed { blocks, lost } = parsed(state, scope, markdown).await?;

@@ -3,8 +3,8 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, GroupId, MovePage,
-    PageId, PageOrder, ParentRef, PasswordSignIn, PublicLinkStanding, PublicLinksSwitch,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, GroupId, NewPlace,
+    PageId, PageMove, ParentRef, PasswordSignIn, PublicLinkStanding, PublicLinksSwitch,
     RestrictKeep, SetGrant, UserChange, WorkspaceRole,
 };
 use zettel_db::{Db, Scope};
@@ -128,11 +128,10 @@ async fn a_page_below_one_whose_link_rests_becomes_public_only_with_a_yes() -> R
     stage.is_suspended(true).await?;
     let tree = Tree::new(&stage.test_db, &stage.world.a);
     let moved = tree.page(stage.pages.team.top(), "Beside").await?;
-    let below = MovePage {
-        parent: ParentRef::Page {
+    let below = PageMove {
+        place: NewPlace::last_in(ParentRef::Page {
             page_id: stage.beds,
-        },
-        order: PageOrder::Last,
+        }),
         access_change: AccessChangeConsent::Accept,
     };
     let refused = stage.db.move_page(&stage.owner, moved, &below).await;
@@ -191,9 +190,8 @@ impl Stage {
             }
             "without the group" => db.delete_group(owner, group).await?,
             "moved away" => {
-                let to = MovePage {
-                    parent: self.pages.team.top(),
-                    order: PageOrder::Last,
+                let to = PageMove {
+                    place: NewPlace::last_in(self.pages.team.top()),
                     access_change: AccessChangeConsent::Accept,
                 };
                 db.move_page(owner, sheets, &to).await?;
