@@ -143,6 +143,22 @@ impl Plan {
         }
     }
 
+    /// The same edits, if `read` is still the last version and nothing waits to be stored. Then whoever has read that
+    /// version knows all that is there. For any other version it is [`EditRefused::Changed`].
+    #[must_use]
+    pub fn only_on(self, read: BodyPoint) -> Self {
+        let make = self.make;
+        let make = move |tree: &Tree, now| match now == Some(read) {
+            true => make(tree, now),
+            false => Err(EditRefused::Changed),
+        };
+        Self {
+            bytes: self.bytes + size_of_val(&make),
+            make: Box::new(make),
+            ..self
+        }
+    }
+
     /// The memory that it takes until it is made.
     #[must_use]
     pub fn bytes(&self) -> usize {

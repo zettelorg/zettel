@@ -128,13 +128,11 @@ impl Plan {
         known: KnownThreads,
         tell: impl FnOnce(Planned) + Send + 'static,
     ) -> Self {
-        Self::new(held(&wanted), move |tree, now| {
-            if now != Some(read) {
-                return Err(EditRefused::Changed);
-            }
+        let plan = Self::new(held(&wanted), move |tree, _| {
             check_blocks(tree.children.len(), wanted.len())?;
             told(replace_among(tree, &wanted, &known), tell)
-        })
+        });
+        plan.only_on(read)
     }
 }
 
