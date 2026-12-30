@@ -73,30 +73,31 @@ fn whoever_names_what_is_not_there_is_shown_what_is() {
     assert_eq!(why(page, ""), NotOne::Empty);
 }
 
-/// Memory is claimed by this before the places are known, so it is never less than there are.
+/// Memory is claimed by this, so it says what the exchange says, and refuses what that refuses.
 #[test]
-fn a_piece_that_is_meant_everywhere_can_be_in_so_many_places() {
+fn the_places_are_counted_before_anything_is_changed() {
     let everywhere = |old: &str, new: &str| Exchange {
         occurs: Occurs::Everywhere,
         ..piece(old, new)
     };
-    assert_eq!(piece("a", "b").most_places(1_000), 1);
-    assert_eq!(everywhere("ab", "").most_places(1_000), 500);
-    assert_eq!(everywhere("a", "b").most_places(1 << 30), MAX_PLACES);
-    // Longer than all of the page: it is looked for all the same.
-    assert_eq!(everywhere("abc", "x").most_places(2), 1);
-    let long = "x".repeat(1 << 20);
-    assert_eq!(everywhere("a", &long).most_places(1 << 20), 8);
-    let page = "a".repeat(700);
-    let (_, done) = super::exchange(&page, &[everywhere("a", "b")], |_| true).unwrap();
-    assert_eq!(
-        done,
-        [Exchanged::Everywhere {
-            places: 700,
-            alike: 0
-        }]
-    );
-    assert!(done[0].places() <= everywhere("a", "b").most_places(page.len()));
+    let page = "a &amp; b, a & c, a";
+    let pieces = [everywhere("a", "x"), piece("c", "y"), everywhere("&", "+")];
+    let counted = count(page, &pieces);
+    let changed = super::exchange(page, &pieces, |_| true).map(|(_, done)| done);
+    assert_eq!(counted, changed);
+    let places: Vec<_> = counted.unwrap().iter().map(|it| it.places()).collect();
+    assert_eq!(places, [3, 1, 1]);
+    for wrong in [
+        vec![piece("a", "x")],
+        vec![piece("nowhere", "x")],
+        vec![piece("a & c", "x"), everywhere("c", "y")],
+        // Together they are more than a request may bring.
+        vec![everywhere("a", &"x".repeat(4 << 20))],
+    ] {
+        let refused = count(page, &wrong).unwrap_err();
+        let changed = super::exchange(page, &wrong, |_| true);
+        assert_eq!(changed.unwrap_err(), refused);
+    }
 }
 
 proptest! {

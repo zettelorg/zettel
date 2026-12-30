@@ -67,7 +67,7 @@ pub(super) fn whose(scope: &Scope) -> Whose {
 }
 
 /// How large a page is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Size {
     /// What its document takes, mostly because of the things in it.
     pub(super) weight: usize,
@@ -142,14 +142,16 @@ pub(super) fn check_page(most: usize, wanted: &[Block], before: usize) -> Result
 /// Turns away what somebody has sent if so much memory is needed to read it. With the page that it is for, it has to
 /// fit in what there is.
 pub(super) fn check_new(state: &AppState, bytes: usize) -> Result<(), AppError> {
-    let most = state
-        .collab()
-        .room_for_content()
-        .map(|room| room.all / 3 * 2);
-    if most.is_some_and(|most| bytes > most) {
+    if is_too_much(state, bytes) {
         return Err(TOO_MUCH_TO_READ.into());
     }
     Ok(())
+}
+
+/// Whether so much memory is needed for what is new that it is refused.
+pub(super) fn is_too_much(state: &AppState, bytes: usize) -> bool {
+    let room = state.collab().room_for_content();
+    room.is_some_and(|room| bytes > room.all / 3 * 2)
 }
 
 /// The most that the copies of one request take together, as they are stored. That is what is kept of all pages

@@ -133,7 +133,7 @@ struct WholePage(Vec<Block>);
 impl Change for WholePage {
     type Note = ();
 
-    fn takes(&self, _: Size) -> usize {
+    fn takes(&self) -> usize {
         Work::Blocks.takes(Size::of_blocks(&self.0))
     }
 

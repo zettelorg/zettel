@@ -41,27 +41,22 @@ pub(super) async fn read(
     state: &AppState,
     page: &PageAccess,
 ) -> Result<(Content, Claim), AppError> {
-    let (mut content, claim) = read_to_change(state, page, |_| 0).await?;
+    let (mut content, claim) = read_to_change(state, page, 0).await?;
     if !page.scope().names_people() {
         blocks::without_people(&mut content.blocks);
     }
     Ok((content, claim))
 }
 
-/// The same for whoever needs so much memory more for what is to become of a page of this size. If that is more than
-/// there is, it is refused: at once if the page has nothing to do with it.
+/// The same for whoever needs so much memory more, for what is to become of the page.
 pub(super) async fn read_to_change(
     state: &AppState,
     page: &PageAccess,
-    more: impl Fn(Size) -> usize,
+    more: usize,
 ) -> Result<(Content, Claim), AppError> {
-    let more = |size| {
-        let more = more(size);
-        check_new(state, more).map(|()| more)
-    };
-    more(Size::default())?;
+    check_new(state, more)?;
     let whose = (whose(page.scope()), page.body());
-    match look_and_claim(state, whose, more).await? {
+    match look_and_claim(state, whose, |_| more).await? {
         Found::Whole(content) => Ok(content),
         Found::Damaged(_) => Err(PAGE_DAMAGED.into()),
     }
@@ -70,7 +65,7 @@ pub(super) async fn read_to_change(
 /// The same for whoever wants to know what is wrong with it.
 pub(super) async fn look(state: &AppState, page: &PageAccess) -> Result<Found<Content>, AppError> {
     let whose = (whose(page.scope()), page.body());
-    Ok(match look_and_claim(state, whose, |_| Ok(0)).await? {
+    Ok(match look_and_claim(state, whose, |_| 0).await? {
         Found::Whole((content, _)) => Found::Whole(content),
         Found::Damaged(damaged) => Found::Damaged(damaged),
     })
@@ -83,7 +78,7 @@ pub(crate) async fn read_for_export(
     page: &PageAccess,
 ) -> Result<Found<(Content, Claim)>, AppError> {
     let whose = (whose(page.scope()), page.body());
-    look_and_claim(state, whose, |size| Ok(for_export(size))).await
+    look_and_claim(state, whose, for_export).await
 }
 
 /// Mostly the blocks are stored as well. While people type, and some seconds after that, the document is newer.
@@ -91,17 +86,17 @@ pub(crate) async fn read_for_export(
 async fn look_and_claim(
     state: &AppState,
     (whose, body): (Whose, BodyRef),
-    more: impl Fn(Size) -> Result<usize, AppError>,
+    more: impl Fn(Size) -> usize,
 ) -> Result<Found<(Content, Claim)>, AppError> {
     if let Some(stored) = state.db().projected_body(&body).await? {
         let size = Size::of_json(stored.json());
-        let takes = Work::Blocks.takes(size) + more(size)?;
+        let takes = Work::Blocks.takes(size) + more(size);
         let claim = claim(state, whose, takes).await?;
         let at = stored.at;
         let blocks = stored.blocks().await?;
         return Ok(Found::Whole((Content { at, blocks }, claim)));
     }
-    let takes = |size| Ok(Work::Document.takes(size) + more(size)?);
+    let takes = |size| Work::Document.takes(size) + more(size);
     let found = document(state, (whose, body), takes, |tree| blocks::read(&tree)).await?;
     Ok(match found {
         Found::Whole(Made { at, made, claim }) => {
@@ -122,11 +117,11 @@ pub(super) struct Made<T> {
 }
 
 /// Makes something from the document of a page, which `takes` so much memory in all if the document has this
-/// size, or is refused for it. If it is a damaged one that nobody has marked, this does not either.
+/// size. If it is a damaged one that nobody has marked, this does not either.
 pub(super) async fn document<T: Send + 'static>(
     state: &AppState,
     (whose, body): (Whose, BodyRef),
-    takes: impl Fn(Size) -> Result<usize, AppError>,
+    takes: impl Fn(Size) -> usize,
     make: impl FnOnce(Tree) -> T + Send + 'static,
 ) -> Result<Found<Made<T>>, AppError> {
     let claimed = open(state, (whose, body), takes).await?;
@@ -167,7 +162,7 @@ pub(super) async fn document<T: Send + 'static>(
 async fn open(
     state: &AppState,
     (whose, body): (Whose, BodyRef),
-    takes: impl Fn(Size) -> Result<usize, AppError>,
+    takes: impl Fn(Size) -> usize,
 ) -> Result<Found<(ReadBody, Claim)>, AppError> {
     let mut claimed: Option<Claim> = None;
     loop {
@@ -177,7 +172,7 @@ async fn open(
             Opened::Gone => return Err(Refusal::NO_PAGE.into()),
         };
         let (stored, size) = size(state, stored).await?;
-        let bytes = takes(size)?;
+        let bytes = takes(size);
         if let Some(claim) = claimed.take_if(|claim| claim.covers(bytes)) {
             return Ok(Found::Whole((stored, claim)));
         }

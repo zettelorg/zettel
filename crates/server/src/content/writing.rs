@@ -55,6 +55,21 @@ impl Expected {
     pub(super) fn of(read: Option<BodyPoint>) -> Self {
         read.map_or(Self::Any, Self::Version)
     }
+
+    /// A plan that is made for no other version.
+    fn of_plan(self, plan: Plan) -> Plan {
+        match self {
+            Self::Version(read) => plan.only_on(read),
+            Self::Any => plan,
+        }
+    }
+}
+
+/// What the pages and people are called that the headings of a page name, for one reader, at one version of the page.
+#[derive(Debug)]
+struct Headings {
+    at: BodyPoint,
+    names: Names,
 }
 
 /// What a page is to have.
@@ -73,8 +88,18 @@ pub(super) trait Change: Sync {
     /// Why the version before it is kept.
     const KEPT: VersionCause = VersionCause::BeforeReplace;
 
-    /// The memory that this and what is made of it take, beside the page as it is, which has this size.
-    fn takes(&self, page: Size) -> usize;
+    /// The memory that this and what is made of it take, beside the page as it is.
+    fn takes(&self) -> usize;
+
+    /// The same once the page is there to look at, for a change that can become more on one page than on another. If it
+    /// says more than was claimed, the page is read again with a claim for that.
+    fn takes_on(
+        &self,
+        _current: &Arc<Content>,
+        _claim: &Claim,
+    ) -> impl Future<Output = Result<usize, AppError>> + Send {
+        std::future::ready(Ok(self.takes()))
+    }
 
     /// Makes it of what is on the page, and with the marks of no other threads than `known`, which the page has at
     /// this try. It is asked again if the page has changed, and any version will do. `claim` goes along with work on
@@ -167,41 +192,78 @@ impl<'a> Writing<'a> {
         under: Option<HeadingWords>,
         expected: Expected,
     ) -> Result<BodyPoint, AppError> {
-        let under = match under {
-            Some(heading) => Some((heading, self.names_in_headings().await?)),
-            None => None,
-        };
-        // What is there already, the room adds to it.
-        check_page(most_of_page(self.state), &blocks, 0)?;
-        let takes = Work::Blocks.takes(Size::of_blocks(&blocks));
-        let _claim = claim(self.state, whose(self.scope()), takes).await?;
-        self.may_still_write().await?;
-        let bytes = held(&blocks);
-        let edited = self.edit(|tell| {
-            let plan = match under {
-                Some((heading, names)) => Plan::append_under(heading.into(), names, blocks, tell),
-                None => Plan::append(blocks, tell),
-            };
-            match expected {
-                Expected::Version(read) => plan.only_on(read),
-                // These plans fit every version.
-                Expected::Any => plan,
+        match under {
+            Some(heading) => {
+                let read = self.headings().await?;
+                self.add_under(heading, blocks, read, expected).await
             }
-        });
-        self.spending(bytes, edited)
-            .await?
-            .ok_or(BODY_CHANGED.into())
+            None => {
+                let (bytes, _claim) = self.check_added(&blocks).await?;
+                let plan = |tell: Tell| expected.of_plan(Plan::append(blocks, tell));
+                let added = self.spending(bytes, self.edit(plan)).await?;
+                added.ok_or(BODY_CHANGED.into())
+            }
+        }
     }
 
-    /// What the pages and people are called that the headings of the page name, for the author: a heading is found by
-    /// what they read there. It is a read of its own, before the memory for the change is claimed.
-    async fn names_in_headings(&self) -> Result<Names, AppError> {
-        let read = stored::read_to_change(self.state, &self.page, |_| 0);
-        let (Content { mut blocks, .. }, _claim) = read.await?;
+    /// Adds blocks under a heading, which is found by what the author reads there: also by the names of pages and people
+    /// that it links to, which were `read` before the room is asked. If the page has no such heading, somebody may have put
+    /// a link into one just then. So they are read once more, for as long as the page has another version each time.
+    async fn add_under(
+        &self,
+        heading: HeadingWords,
+        blocks: Vec<Block>,
+        mut read: Headings,
+        expected: Expected,
+    ) -> Result<BodyPoint, AppError> {
+        for _ in 0..TRIES {
+            let (bytes, claim) = self.check_added(&blocks).await?;
+            let (say, mut nowhere) = oneshot::channel();
+            let edited = self.edit(|tell: Tell| {
+                let (heading, blocks) = (heading.clone().into(), blocks.clone());
+                let tell = move |planned: Planned| {
+                    if matches!(planned, Planned::NoSection(_)) {
+                        // Whoever asked may have stopped waiting.
+                        let _ = say.send(());
+                    }
+                    tell(planned);
+                };
+                expected.of_plan(Plan::append_under(heading, read.names, blocks, tell))
+            });
+            let added = self.spending(bytes, edited).await;
+            // Nobody waits for a claim with another one in hand.
+            drop(claim);
+            let now = match nowhere.try_recv() {
+                Ok(()) => Some(self.headings().await?),
+                Err(_) => None,
+            };
+            match now.filter(|now| now.at != read.at) {
+                Some(now) => read = now,
+                None => return added?.ok_or(BODY_CHANGED.into()),
+            }
+        }
+        Err(AppError::PageBusy)
+    }
+
+    /// The last look before blocks are added: how much is stored for them, and the memory that they take.
+    async fn check_added(&self, blocks: &[Block]) -> Result<(usize, Claim), AppError> {
+        // What is there already, the room adds to it.
+        check_page(most_of_page(self.state), blocks, 0)?;
+        let takes = Work::Blocks.takes(Size::of_blocks(blocks));
+        let claim = claim(self.state, whose(self.scope()), takes).await?;
+        self.may_still_write().await?;
+        Ok((held(blocks), claim))
+    }
+
+    /// It is a read of its own, before the memory for a change is claimed.
+    async fn headings(&self) -> Result<Headings, AppError> {
+        let read = stored::read_to_change(self.state, &self.page, 0);
+        let (Content { at, mut blocks }, _claim) = read.await?;
         blocks.retain(|block| matches!(block.content, BlockContent::Heading { .. }));
         let mut book = NameBook::new(self.state.db(), self.scope());
         book.learn(&blocks).await?;
-        Ok(book.names().clone())
+        let names = book.names().clone();
+        Ok(Headings { at, names })
     }
 
     /// Makes something else of the page.
@@ -210,14 +272,23 @@ impl<'a> Writing<'a> {
         expected: Expected,
         change: &C,
     ) -> Result<Replaced<C::Note>, AppError> {
-        for _ in 0..TRIES {
-            let takes = |size| change.takes(size);
-            let read = stored::read_to_change(self.state, &self.page, takes);
+        let mut claimed = change.takes();
+        let mut tries = 0;
+        while tries < TRIES {
+            let read = stored::read_to_change(self.state, &self.page, claimed);
             let (current, claim) = read.await?;
             let current = Arc::new(current);
             if expected != Expected::Any && expected != Expected::Version(current.at) {
                 return Err(BODY_CHANGED.into());
             }
+            let takes = change.takes_on(&current, &claim).await?;
+            if takes > claimed {
+                // No try yet: nobody was faster. It is always more than the time before, so this comes to an end. What was
+                // read goes away first, because nobody waits for a claim with another one in hand.
+                claimed = takes;
+                continue;
+            }
+            tries += 1;
             // Read once for each try, after the page: what is made of the page and what the room is held to know the
             // same threads. A thread that goes after this takes its mark off the page, which is not `current` then, and
             // if it had none, a mark that comes back with the text is the mark of nothing.

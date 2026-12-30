@@ -262,8 +262,7 @@ async fn with_the_page(
     version: VersionId,
 ) -> Result<Pair, AppError> {
     let older = state.db().version_text(page, version).await?;
-    let more = takes(&older);
-    let read = stored::read_to_change(state, page.page(), |_| more).await?;
+    let read = stored::read_to_change(state, page.page(), takes(&older)).await?;
     let (Content { blocks: newer, .. }, claim) = read;
     Ok(Pair {
         older: older.blocks().await?,

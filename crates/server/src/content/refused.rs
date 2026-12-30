@@ -41,6 +41,13 @@ pub(super) const TOO_MUCH_TO_READ: Refusal = Refusal::new(
     "this server has not enough memory to read that at once: send it in smaller parts",
 );
 
+/// For a piece that is meant wherever it is. Whoever sent it cannot send less of it.
+pub(super) const TOO_MANY_PLACES_AT_ONCE: Refusal = Refusal::new(
+    ApiErrorCode::PayloadTooLarge,
+    "this server has not enough memory to change the text in so many places at once: leave out `all`, and say a few \
+     places at a time, each with some of the text around it",
+);
+
 const TOO_MANY_BLOCKS: Refusal = Refusal::new(
     ApiErrorCode::PayloadTooLarge,
     "a page has at most 20,000 blocks: write the rest on another one",

@@ -73,7 +73,7 @@ pub use exchange::{Exchange, Exchanged, Occurs};
 pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
 pub use render::{RenderError, Rendered, render, render_at};
-pub use rewrite::{Rewrite, RewriteError, Rewritten, rewrite};
+pub use rewrite::{Rewrite, RewriteError, Rewritten, count_places, rewrite};
 pub use weight::weigh_markdown;
 
 /// Everything that was lost, each once.

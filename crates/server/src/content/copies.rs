@@ -100,7 +100,7 @@ async fn copy_text(
     (scope, page, body): (&Scope, PageId, BodyRef),
 ) -> Result<(FirstBody, Vec<CopiedFile>), AppError> {
     let whose = (whose(scope), body);
-    let takes = |size| Ok(Work::Copy.takes(size));
+    let takes = |size| Work::Copy.takes(size);
     let read = stored::document(state, whose, takes, |tree| {
         let named = links(&read(&tree)).files;
         (tree, named)
