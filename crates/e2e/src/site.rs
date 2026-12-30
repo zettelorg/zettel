@@ -73,7 +73,6 @@ async fn answer(mut stream: TcpStream) -> Result<()> {
             return Ok(());
         }
     }
-    let head = b"HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n";
     let page = format!(
         "<head><title>{}</title><meta property=og:image content=/picture></head>",
         Site::TITLE
@@ -83,6 +82,10 @@ async fn answer(mut stream: TcpStream) -> Result<()> {
     } else {
         page.as_bytes()
     };
-    stream.write_all(&[head, body].concat()).await?;
+    let head = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(&[head.as_bytes(), body].concat()).await?;
     Ok(stream.shutdown().await?)
 }

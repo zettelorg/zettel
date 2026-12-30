@@ -5,21 +5,24 @@
 //! `Change-Key`, and the edit that shows it has the name of the change. Whatever fails between the two, the file is there,
 //! and the error says so with the line that shows it ([`AppError::NotShown`]). Whoever sends the same request again with
 //! the same key gets the edit alone: the file of the first one is found, and no second one is put beside it.
+//!
+//! **Nobody stops between the two.** [`put`] runs in a task that the server waits for, and not in the request: whoever has
+//! sent all of a file and leaves has it on the page.
 
 use zettel_api::{ShowFile, StoredFile, UploadedFile};
 use zettel_db::files::{Stored, Upload};
-use zettel_db::{PageAccess, StepNumber};
-use zettel_doc::markdown::file_line;
+use zettel_db::{DbError, PageAccess, Refusal, StepNumber};
+use zettel_doc::markdown::uploaded;
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::content::{may_show, show};
+use crate::content::show;
 
 /// A request brings one file.
 const THE_FILE: StepNumber = StepNumber(0);
 
 /// Whether the page shows the file that somebody puts on it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Showing {
     /// A block has to name it first.
     NotYet,
@@ -33,7 +36,8 @@ impl Showing {
     }
 }
 
-/// Puts on `page` what `arriving` brings, which is only waited for if this request has not brought it before.
+/// Puts on `page` what `arriving` brings, which is only waited for if this request has not brought it before. If the page
+/// is to show it, [`may_show`](crate::content::may_show) has let the caller at the page.
 pub(super) async fn put(
     state: &AppState,
     page: &PageAccess,
@@ -46,18 +50,31 @@ pub(super) async fn put(
             state.db().finish_upload(upload, stored).await?
         }
         Showing::AtTheEnd => {
-            may_show(state, page).await?;
             let file = as_step(state, page, THE_FILE, arriving).await?;
-            let shown = show(state, page, &file).await;
-            shown.map_err(|error| AppError::NotShown {
-                file: Box::new(file.clone()),
-                error: Box::new(error),
-            })?;
-            file
+            match show(state, page, &file).await {
+                Ok(()) => file,
+                Err(error) => return Err(not_shown(state, page, file, error)),
+            }
         }
     };
-    let markdown = file_line(&file);
-    Ok(UploadedFile::new(file, markdown))
+    Ok(uploaded(file))
+}
+
+/// The page has the file, and does not show it.
+fn not_shown(state: &AppState, page: &PageAccess, file: StoredFile, error: AppError) -> AppError {
+    // The same request was faster, and has shown it.
+    if let AppError::Database(DbError::Refused(Refusal::DONE_ALREADY)) = error {
+        return error;
+    }
+    // Whoever made the token reads there that a program has put a file on the page, and so it has. What the answer says
+    // later does not change that: see `Db::end_activity`.
+    if let Some(line) = page.scope().activity() {
+        state.db().end_activity(line, Ok(()));
+    }
+    AppError::NotShown {
+        file: Box::new(file),
+        error: Box::new(error),
+    }
 }
 
 /// Stores what `arriving` brings as this step before the change, or finds what the same request has stored before. A

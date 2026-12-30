@@ -121,10 +121,37 @@ impl Coming {
         }
     }
 
-    /// How many bytes there will be, if the other server says so. Then exactly as many come, or it is an error.
-    pub(crate) fn size(&self) -> Option<u64> {
-        self.body.size_hint().exact()
+    /// What says that all of the body is there.
+    pub(crate) fn end(&self) -> End {
+        match self.body.size_hint().exact() {
+            Some(bytes) => End::After(bytes),
+            None if comes_in_chunks(&self.headers) => End::Marked,
+            None => End::OfConnection,
+        }
     }
+}
+
+/// Where the body of an answer ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum End {
+    /// After so many bytes, as the other server has said. With fewer it is an error.
+    After(u64),
+    /// Where the other server marks it. Without the mark it is an error.
+    Marked,
+    /// Where the connection does. An answer that breaks off looks the same, unless the connection itself tells the two apart.
+    OfConnection,
+}
+
+/// Whether the last thing that was done to the body is to cut it into chunks, as the library asks as well: then the last of
+/// them says that it is the last.
+fn comes_in_chunks(headers: &HeaderMap) -> bool {
+    let last = headers
+        .get_all(header::TRANSFER_ENCODING)
+        .iter()
+        .next_back();
+    let last = last.and_then(|it| std::str::from_utf8(it.as_bytes()).ok());
+    let last = last.and_then(|it| it.rsplit(',').next());
+    last.is_some_and(|it| it.trim().eq_ignore_ascii_case("chunked"))
 }
 
 /// Waits for `work`, and moves the connection that it waits for.

@@ -2,13 +2,16 @@
 //! `crates/db/tests/db/files`.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::json;
-use zettel_api::{ApiErrorCode, ChangeKey, FileKind};
+use tokio::sync::Semaphore;
+use zettel_api::{ApiErrorCode, ChangeKey, FileKind, Made, UploadedFile};
 use zettel_fetch_mock::Reply;
 use zettel_server::{Config, LinkPreviews};
+use zettel_test_support::until;
 
 use super::support::PNG;
 use super::web::Web;
@@ -16,19 +19,14 @@ use crate::support::{App, config};
 
 const BAD: (u16, ApiErrorCode) = (400, ApiErrorCode::BadRequest);
 
-/// The first line and the headers of an answer that does not say how long it is.
-fn endless(headers: &str) -> Vec<u8> {
-    format!("HTTP/1.1 200 OK\r\n{headers}\r\n").into_bytes()
-}
-
 #[tokio::test]
 async fn a_file_is_on_its_page_as_it_is_on_the_web() -> Result<()> {
     let web = Web::new(|path| match path {
         "/pictures/map.png" => Reply::ok("text/html", PNG),
         "/latest" => Reply::to("/files/plan%202.pdf?v=1"),
         "/named" => {
-            let head = "content-disposition: attachment; filename*=UTF-8''%C3%9Cbersicht.txt\r\n";
-            Reply::Bytes([endless(head), b"hello".to_vec()].concat())
+            let name = "content-disposition: attachment; filename*=UTF-8''%C3%9Cbersicht.txt\r\n";
+            Reply::chunked(name, "hello")
         }
         _ => Reply::ok("application/pdf", b"%PDF-1.7 and so on"),
     })
@@ -86,6 +84,8 @@ async fn whoever_asks_hears_why_nothing_came() -> Result<()> {
         "/round" => Reply::to("/round"),
         "/inside" => Reply::to("http://10.0.0.1/a.png"),
         "/half" => Reply::Bytes(b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nhalf".to_vec()),
+        "/unsaid" => Reply::Bytes(b"HTTP/1.1 200 OK\r\n\r\nhalf".to_vec()),
+        "/blob/a.png" => Reply::html("<!doctype html><title>a.png</title>"),
         _ => Reply::Bytes(b"220 mail ESMTP\r\n".to_vec()),
     })
     .await?;
@@ -103,8 +103,10 @@ async fn whoever_asks_hears_why_nothing_came() -> Result<()> {
         ("http://inside.example.org/", "private network"),
         ("http://127.0.0.1/", "private network"),
         ("http://example.org/half", "stopped coming"),
+        ("http://example.org/unsaid", "where the file ends"),
+        ("http://example.org/blob/a.png", "this is a web page"),
         ("http://example.org/mail", "nothing answers"),
-        ("http://nobody.example.org/", "no server has the name"),
+        ("http://nobody.example.org/", "no server was found"),
         ("http://example.org:6379/", "usual port"),
     ];
     let answers = asked.map(async |(url, _)| {
@@ -122,7 +124,7 @@ async fn whoever_asks_hears_why_nothing_came() -> Result<()> {
     assert!(!web.internet.connected().contains(&inside));
     assert!(web.files(page).await?.is_empty());
     let left = "SELECT id::text FROM blobs WHERE state = 'uploading'";
-    zettel_test_support::until("the room is given back", async || {
+    until("the room is given back", async || {
         Ok(web.db.texts(left, &[]).await?.is_empty())
     })
     .await?;
@@ -138,7 +140,7 @@ async fn a_file_is_as_large_as_an_upload_may_be() -> Result<()> {
         let content = vec![7; size.parse().unwrap()];
         match kind {
             "/said" => Reply::ok("application/zip", content),
-            _ => Reply::Bytes([endless(""), content].concat()),
+            _ => Reply::chunked("", content),
         }
     })
     .await?;
@@ -162,7 +164,7 @@ async fn a_file_is_as_large_as_an_upload_may_be() -> Result<()> {
     // Room for two MiB more, and no more than that.
     let room = "UPDATE instance_settings SET workspace_quota_bytes = 2097152 +
                        (SELECT sum(charged_bytes) FROM blobs WHERE state = 'ready')";
-    zettel_test_support::until("the room of the others is given back", async || {
+    until("the room of the others is given back", async || {
         let left = "SELECT id::text FROM blobs WHERE state = 'uploading'";
         Ok(web.db.texts(left, &[]).await?.is_empty())
     })
@@ -173,7 +175,7 @@ async fn a_file_is_as_large_as_an_upload_may_be() -> Result<()> {
         let expected = (413, ApiErrorCode::QuotaExceeded);
         assert_eq!(full.refused_as()?, expected, "{kind}");
     }
-    zettel_test_support::until("a file fits that needs all of it", async || {
+    until("a file fits that needs all of it", async || {
         Ok(fetch("unsaid", 2 * MIB).await?.status == StatusCode::CREATED)
     })
     .await?;
@@ -198,7 +200,8 @@ async fn a_server_that_fetches_nothing_says_so() -> Result<()> {
     };
     let refused = call(&web.world.a.member).send().await?;
     assert_eq!(refused.refused_as()?, (403, ApiErrorCode::Forbidden));
-    assert!(refused.error()?.message.contains("fetches nothing"));
+    let message = refused.error()?.message;
+    assert!(message.contains("fetches nothing") && message.contains("`content`"));
     // Somebody who may not write there learns nothing of it.
     let stranger = call(&web.world.outsider).send().await?;
     assert_eq!(stranger.refused_as()?, (404, ApiErrorCode::NotFound));
@@ -224,5 +227,109 @@ async fn whoever_may_not_write_has_nothing_fetched() -> Result<()> {
         assert_eq!(refused.refused_as()?, expected);
     }
     assert!(web.internet.connected().is_empty());
+    web.close().await
+}
+
+/// Somebody can want a page of the web as a file, and says so with its name.
+#[tokio::test]
+async fn a_page_of_the_web_is_a_file_if_it_is_called_one() -> Result<()> {
+    const PAGE: &str = "<!doctype html><title>Soup</title>";
+    let web = Web::new(|_| Reply::html(PAGE)).await?;
+    for body in [
+        json!({ "url": "http://example.org/soup.HTML" }),
+        json!({ "url": "http://example.org/soup", "name": "soup.html" }),
+    ] {
+        let file = web.fetched(&body).await?;
+        assert_eq!(file.size_bytes as usize, PAGE.len());
+    }
+    web.close().await
+}
+
+/// A program gives up after a while and asks again, with a name of its own for each time. It gets the one file that is on its
+/// way, and so does whoever asks a third time because that answer was lost.
+#[tokio::test]
+async fn whoever_asks_again_waits_for_the_file_that_is_coming() -> Result<()> {
+    let goes_on = Arc::new(Semaphore::new(0));
+    let held = Arc::clone(&goes_on);
+    let web = Web::new(move |_| {
+        let head = b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\n";
+        Reply::Held(head.to_vec(), Arc::clone(&held), b"notes".to_vec())
+    })
+    .await?;
+    let (member, page) = (&web.world.a.member, web.pages.child);
+    let body = json!({ "url": "http://example.org/notes.txt", "show": true });
+    let waiting = async |count: usize| {
+        until("somebody waits for the file", async || {
+            Ok(web.app.state()?.files().waiting_for_fetches() == count)
+        })
+        .await
+    };
+    let first = web.fetch(member, page, &body, ChangeKey::generate());
+    let mut first = Box::pin(first);
+    tokio::select! {
+        early = &mut first => anyhow::bail!("nothing has come yet: {early:?}"),
+        begun = until("the other server is asked", async || {
+            Ok(!web.internet.requests().is_empty())
+        }) => begun?,
+    }
+    drop(first);
+    waiting(0).await?;
+
+    let key = ChangeKey::generate();
+    let let_go = async {
+        waiting(1).await?;
+        goes_on.add_permits(1);
+        anyhow::Ok(())
+    };
+    let (second, ()) = tokio::try_join!(web.fetch(member, page, &body, key), let_go)?;
+    assert_eq!(second.status, StatusCode::CREATED, "{second:?}");
+    let file: UploadedFile = second.json()?;
+    let third = web.fetch(member, page, &body, key).await?;
+    assert_eq!(third.refused_as()?, (409, ApiErrorCode::AlreadyDone));
+    let made = Some(Made::File { file_id: file.id });
+    assert_eq!(third.error()?.made, made);
+
+    assert_eq!(web.internet.requests().len(), 1);
+    assert_eq!(web.files(page).await?, ["notes.txt"]);
+    let text = web.text(page).await?;
+    assert_eq!(text.matches(&file.markdown).count(), 1, "{text}");
+    web.close().await
+}
+
+/// Three servers that say nothing keep the places for fetches. The files that somebody sends have others.
+#[tokio::test]
+async fn slow_servers_keep_nobody_from_uploading() -> Result<()> {
+    let goes_on = Arc::new(Semaphore::new(0));
+    let held = Arc::clone(&goes_on);
+    let web = Web::new(move |_| {
+        let head = b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\n";
+        Reply::Held(head.to_vec(), Arc::clone(&held), b"notes".to_vec())
+    })
+    .await?;
+    let (member, page) = (&web.world.a.member, web.pages.child);
+    let bodies = [1, 2, 3, 4].map(|it| json!({ "url": format!("http://example.org/{it}.txt") }));
+    let fetches = bodies
+        .iter()
+        .map(|body| web.fetch(member, page, body, ChangeKey::generate()));
+    let fetches = futures_util::future::try_join_all(fetches);
+    let meanwhile = async {
+        until("three are asked and one waits", async || {
+            let waiting = web.app.state()?.files().waiting_for_fetches();
+            Ok(waiting == 4 && web.internet.requests().len() == 3)
+        })
+        .await?;
+        let address = web.address(page, "files?name=map.png");
+        let sent = web.app.call(Method::POST, &address).cookie(member);
+        let sent = sent.bytes(PNG).key(ChangeKey::generate()).send().await?;
+        assert_eq!(sent.status, StatusCode::CREATED, "{sent:?}");
+        // The fourth asks once one of the others is through, and its answer lies nowhere until then.
+        assert_eq!(web.internet.requests().len(), 3);
+        goes_on.add_permits(bodies.len());
+        anyhow::Ok(())
+    };
+    let (fetched, ()) = tokio::try_join!(fetches, meanwhile)?;
+    for answer in fetched {
+        assert_eq!(answer.status, StatusCode::CREATED, "{answer:?}");
+    }
     web.close().await
 }

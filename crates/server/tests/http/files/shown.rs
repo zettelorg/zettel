@@ -1,11 +1,15 @@
 //! Files that their page shows from the start. The file and the edit of the page are two commits, so these tests are about
 //! what is there when only the first of them was made.
 
-use anyhow::Result;
-use axum::http::{Method, StatusCode};
+use anyhow::{Context as _, Result};
+use axum::http::{Method, StatusCode, header};
 use serde_json::json;
-use zettel_api::{ApiErrorCode, ChangeKey, Made, PageId, UploadedFile};
+use zettel_api::{
+    ActivityOutcome, ApiErrorCode, ChangeKey, Made, PageId, TokenActivityPage, TokenScope,
+    UploadedFile,
+};
 use zettel_fetch_mock::Reply;
+use zettel_test_support::until_some;
 
 use super::support::PNG;
 use super::web::Web;
@@ -53,25 +57,28 @@ async fn a_request_that_comes_twice_shows_one_file() -> Result<()> {
     let query = "?name=map.png&show=true";
     let picture: UploadedFile = upload(&web, page, query, sent).await?.json()?;
     let body = json!({ "url": "http://example.org/notes.txt", "show": true });
-    // Both at once.
-    let both = tokio::try_join!(
+    // Both at once. The second waits for the file of the first, or comes when that is there.
+    let (first, second) = tokio::try_join!(
         web.fetch(member, page, &body, fetched),
         web.fetch(member, page, &body, fetched),
     )?;
-    let (first, second) = match both.0.status {
-        StatusCode::CREATED => both,
-        _ => (both.1, both.0),
-    };
-    let notes: UploadedFile = first.json()?;
-    let third = web.fetch(member, page, &body, fetched).await?;
-    let again = upload(&web, page, query, sent).await?;
-    for (answer, file) in [(second, &notes), (third, &notes), (again, &picture)] {
+    let (made, done): (Vec<_>, Vec<_>) = [first, second]
+        .into_iter()
+        .partition(|answer| answer.status == StatusCode::CREATED);
+    let made = made.iter().map(Answer::json::<UploadedFile>);
+    let made = made.collect::<Result<Vec<_>>>()?;
+    let notes = made.first().context("neither has the file")?;
+    assert!(made.iter().all(|file| file == notes), "{made:?}");
+    let mut answers: Vec<_> = done.into_iter().map(|answer| (answer, notes)).collect();
+    answers.push((web.fetch(member, page, &body, fetched).await?, notes));
+    answers.push((upload(&web, page, query, sent).await?, &picture));
+    for (answer, file) in answers {
         assert_eq!(answer.refused_as()?, DONE);
         let made = Some(Made::File { file_id: file.id });
         assert_eq!(answer.error()?.made, made);
     }
     let text = web.text(page).await?;
-    for file in [&picture, &notes] {
+    for file in [&picture, notes] {
         assert_eq!(text.matches(&file.markdown).count(), 1, "{text}");
     }
     assert_eq!(web.files(page).await?.len(), 2);
@@ -120,5 +127,45 @@ async fn nothing_is_stored_for_a_page_in_the_trash() -> Result<()> {
     assert_eq!(refused.refused_as()?, (409, ApiErrorCode::PageTrashed));
     let stored = "SELECT id::text FROM files WHERE name = 'map.png'";
     assert!(web.db.texts(stored, &[]).await?.is_empty());
+    web.close().await
+}
+
+/// The file is on the page, so whoever made the token of a program reads that it was put there, although the page could not
+/// show it.
+#[tokio::test]
+async fn a_file_that_was_stored_is_said_to_be_there_in_the_list_of_what_programs_did() -> Result<()>
+{
+    let web = Web::new(|_| Reply::ok("text/plain", "notes")).await?;
+    let (a, page) = (&web.world.a, web.bodies.damaged);
+    let token = a.api_token(&web.db, &a.member, TokenScope::Write).await?;
+    let bearer = format!("Bearer {token}");
+    web.db.run("DELETE FROM token_activity", &[]).await?;
+    let body = json!({ "url": "http://example.org/notes.txt", "show": true }).to_string();
+    let sent = web.app.call(
+        Method::POST,
+        &web.address(page, "files?name=map.png&show=true"),
+    );
+    let fetched = web
+        .app
+        .call(Method::POST, &web.address(page, "files/fetch"));
+    for call in [sent.bytes(PNG), fetched.json(body)] {
+        let refused = call.header(header::AUTHORIZATION, &bearer).send().await?;
+        assert_eq!(refused.refused_as()?, (409, ApiErrorCode::PageDamaged));
+        assert!(refused.error()?.made.is_some());
+    }
+    let lines = format!("/api/workspaces/{}/token-activity", a.id.0);
+    // The refusal may be written first, and does not stay.
+    let lines = until_some("both lines say that it was done", async || {
+        let lines = web.app.call(Method::GET, &lines).cookie(&a.member);
+        let lines: TokenActivityPage = lines.send().await?.json()?;
+        let lines = lines.entries;
+        let is_done = lines.iter().all(|it| it.outcome == ActivityOutcome::Done);
+        Ok((lines.len() == 2 && is_done).then_some(lines))
+    })
+    .await?;
+    let named = Some(page.0.to_string());
+    for line in lines {
+        assert_eq!(line.subject, named);
+    }
     web.close().await
 }

@@ -71,6 +71,7 @@ pub struct StoredFile {
 }
 
 /// A file that was put on a page just now.
+// Only `zettel_doc::markdown::uploaded` makes one: it writes the line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct UploadedFile {
     pub id: FileId,
@@ -80,25 +81,6 @@ pub struct UploadedFile {
     /// The line of Markdown that shows it, for the text of its page: `![name](zettel:file/<id>)` for an image, and
     /// `[name](zettel:file/<id>)` for any other file.
     pub markdown: String,
-}
-
-impl UploadedFile {
-    #[must_use]
-    pub fn new(file: StoredFile, markdown: String) -> Self {
-        let StoredFile {
-            id,
-            name,
-            kind,
-            size_bytes,
-        } = file;
-        Self {
-            id,
-            name,
-            kind,
-            size_bytes,
-            markdown,
-        }
-    }
 }
 
 /// Whether a page shows a file that is put on it, as its last block. If not, a block has to name the file first.

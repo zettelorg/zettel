@@ -1,8 +1,8 @@
 //! Showing a file at the end of its page, for whoever has put it there.
 
-use zettel_api::StoredFile;
+use zettel_api::{PageId, StoredFile};
 use zettel_collab::{EditMakes, Receipt};
-use zettel_db::PageAccess;
+use zettel_db::{PageAccess, Scope};
 use zettel_doc::markdown::file_block;
 
 use super::refused::cannot_write;
@@ -10,15 +10,21 @@ use super::writing::Writing;
 use crate::AppState;
 use crate::app_error::AppError;
 
-/// Refuses what [`show`] would refuse whatever the file is, before one is stored for it: a page that the caller may not
-/// edit or that is in the trash, and a request whose change was made before.
-pub(crate) async fn may_show(state: &AppState, page: &PageAccess) -> Result<(), AppError> {
+/// Lets somebody at the page that is to show a file of theirs. It refuses what [`show`] would refuse whatever the file is,
+/// before one is stored for it: a page that they may not edit or that is in the trash, and a request whose change was made
+/// before.
+pub(crate) async fn may_show(
+    state: &AppState,
+    scope: &Scope,
+    page: PageId,
+) -> Result<PageAccess, AppError> {
     let db = state.db();
-    db.may_still_write(page).await?;
+    let page = db.text_to_change(scope, page).await?;
     if state.collab().store().is_none() {
         return Err(cannot_write());
     }
-    Ok(db.is_new_edit(page.scope()).await?)
+    db.is_new_edit(scope).await?;
+    Ok(page)
 }
 
 /// Adds the block for a file to the end of its page, by the name of the change that the caller asks for. It answers once

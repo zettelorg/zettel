@@ -13,6 +13,7 @@ use super::put::{Showing, put};
 use super::receive;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
+use crate::content::may_show;
 use crate::error::Refusals;
 use crate::http::{Body, FileBytes, PathParams, Place, Query, announced};
 use crate::pages::PagePath;
@@ -69,14 +70,27 @@ pub(crate) async fn upload_file(
     place: Place,
     file: Bytes,
 ) -> Result<(StatusCode, Json<UploadedFile>), AppError> {
-    let page = state.db().page_access(&scope, page_id, AccessLevel::Edit);
-    let page = page.await?;
+    let showing = Showing::of(show);
+    let page = match showing {
+        Showing::NotYet => {
+            let page = state.db().page_access(&scope, page_id, AccessLevel::Edit);
+            page.await?
+        }
+        Showing::AtTheEnd => may_show(&state, &scope, page_id).await?,
+    };
     let size = announced(&headers)?;
     // The file may take minutes, and so may waiting for a turn.
     place.give_back();
-    let begin = state.db().begin_upload(&page, name, size);
-    let arriving = receive(&state, scope.user_id(), (size.into(), file), begin);
-    let file = put(&state, &page, Showing::of(show), arriving).await?;
+    // A task, so that the page shows a file that is there: see `put.rs`. If its sender leaves before that, the bytes break off,
+    // and the task ends as well. What waits for the last sockets when the server stops waits for this too.
+    let tasks = state.sockets().clone();
+    let putting = tasks.spawn(async move {
+        let begin = state.db().begin_upload(&page, name, size);
+        let arriving = receive(&state, scope.user_id(), (size, file), begin);
+        put(&state, &page, showing, arriving).await
+    });
+    let file = putting.await;
+    let file = file.map_err(|gone| AppError::Internal(gone.into()))??;
     Ok((StatusCode::CREATED, Json(file)))
 }
 

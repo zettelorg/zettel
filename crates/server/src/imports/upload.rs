@@ -6,7 +6,6 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use zettel_api::{FileName, Import, WorkspaceId};
-use zettel_db::DbError;
 use zettel_db::files::BlobRef;
 use zettel_db::imports::ImportUpload;
 
@@ -20,11 +19,6 @@ use crate::{ApiError, AppState};
 impl Arriving for ImportUpload {
     fn blob(&self) -> &BlobRef {
         Self::blob(self)
-    }
-
-    /// Whoever sends an archive says how large it is, and room for that is taken before.
-    async fn make_room(&self, _: u64) -> Result<(), DbError> {
-        Ok(())
     }
 }
 
@@ -74,7 +68,7 @@ pub(crate) async fn upload_import(
     place.give_back();
     let (db, user) = (state.db(), scope.user_id());
     let begin = db.begin_import(&scope, &name, size);
-    let (upload, stored) = receive(&state, user, (size.into(), file), begin).await?;
+    let (upload, stored) = receive(&state, user, (size, file), begin).await?;
     let import = db.finish_import_upload(&scope, upload, stored).await?;
     Ok((StatusCode::CREATED, Json(import)))
 }

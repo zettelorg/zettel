@@ -59,9 +59,12 @@ const PER_ASKER_FOR_PREVIEWS: Rate = Rate {
     refill: Duration::from_secs(60),
 };
 
+/// How many files one account can have this server fetch without a pause. As many have to have room to wait: see `files/mod.rs`.
+pub(crate) const FETCHES_AT_ONCE: u32 = 300;
+
 /// For files that one account has this server fetch. A program that fills a workspace brings many at once.
 const PER_ASKER_FOR_FILES: Rate = Rate {
-    size: 300,
+    size: FETCHES_AT_ONCE,
     refill: Duration::from_secs(2),
 };
 

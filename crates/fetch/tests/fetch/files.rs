@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use tokio::time::Instant;
-use zettel_fetch::Download;
+use zettel_fetch::{Download, Length};
 
 use crate::support::*;
 
@@ -39,7 +39,8 @@ async fn a_file_of_any_kind_and_size_comes_whole() {
     let found = file(&internet, "http://example.org/a/plan.zip")
         .await
         .unwrap();
-    assert_eq!(found.size(), Some(8_000_000));
+    assert_eq!(found.length(), Length::Said(8_000_000));
+    assert_eq!(found.kind(), Some("application/zip"));
     assert_eq!(found.disposition(), None);
     assert_eq!(bytes(found).await, (content, Ok(())));
     let request = internet.requests().remove(0);
@@ -51,16 +52,15 @@ async fn a_file_of_any_kind_and_size_comes_whole() {
 async fn a_file_is_followed_to_where_it_is() {
     let internet = answering(|path| match path {
         "/first" => Reply::to("/files/last.txt"),
-        _ => Reply::Bytes(
-            b"HTTP/1.1 200 OK\r\ncontent-disposition: attachment; filename=\"a.txt\"\r\n\r\nhello"
-                .to_vec(),
-        ),
+        _ => {
+            let name = "content-disposition: attachment; filename=\"a.txt\"\r\n";
+            Reply::chunked(name, "hello")
+        }
     });
     let found = file(&internet, "http://example.org/first").await.unwrap();
     assert_eq!(found.address().path(), "/files/last.txt");
     assert_eq!(found.disposition(), Some("attachment; filename=\"a.txt\""));
-    // Its server does not say how much comes. The end of the connection is the end of the file.
-    assert_eq!(found.size(), None);
+    assert_eq!(found.length(), Length::Unsaid);
     assert_eq!(bytes(found).await, (b"hello".to_vec(), Ok(())));
 }
 
@@ -70,12 +70,58 @@ async fn an_answer_that_breaks_off_is_an_error_and_not_the_end() {
     let head = b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nhalf";
     let internet = answering(move |_| Reply::Bytes(head.to_vec()));
     let found = file(&internet, "http://example.org/").await.unwrap();
-    assert_eq!(found.size(), Some(10));
+    assert_eq!(found.length(), Length::Said(10));
     let (came, end) = bytes(found).await;
     assert_eq!(
         (came.as_slice(), end),
         (&b"half"[..], Err(Failure::NotReached))
     );
+}
+
+/// The end of a connection is the end of a file only where a server that breaks off would look different.
+#[tokio::test(start_paused = true)]
+async fn half_of_a_file_is_never_taken_for_all_of_it() {
+    const HEAD: &[u8] = b"HTTP/1.1 200 OK\r\n\r\n";
+    const CHUNKED: &[u8] = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\n\r\n5\r\nhello\r\n";
+    let reply = |path: &str| match path {
+        "/closed" => Reply::Bytes([HEAD, b"hello"].concat()),
+        "/gone" => Reply::BreaksOff([HEAD, b"hello"].concat()),
+        "/chunks" => Reply::Bytes([CHUNKED, b"0\r\n\r\n"].concat()),
+        _ => Reply::Bytes(CHUNKED.to_vec()),
+    };
+    let internet = answering(reply);
+    internet
+        .tls_site(at(SITE, 443), "example.org", reply)
+        .unwrap();
+    let fetcher = fetcher(&internet, plain("")).trusting(internet.trust().unwrap());
+    let whole = Some(Ok(()));
+    let broken = Some(Err(Failure::NotReached));
+    for (address, expected) in [
+        // Nobody could tell these two apart.
+        ("http://example.org/closed", None),
+        ("http://example.org/gone", None),
+        ("https://example.org/closed", whole),
+        ("https://example.org/gone", broken),
+        ("http://example.org/chunks", whole),
+        ("http://example.org/half", broken),
+        ("https://example.org/half", broken),
+    ] {
+        let found = match fetcher.file(link(address)).await {
+            Ok(found) => {
+                assert_eq!(found.length(), Length::Unsaid, "{address}");
+                Some(bytes(found).await)
+            }
+            Err(failure) => {
+                assert_eq!(failure, Failure::EndUnknown, "{address}");
+                None
+            }
+        };
+        let end = found.map(|(came, end)| {
+            assert_eq!(came, b"hello", "{address}");
+            end
+        });
+        assert_eq!(end, expected, "{address}");
+    }
 }
 
 /// Only the answer has to begin in time.

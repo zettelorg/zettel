@@ -144,7 +144,7 @@ impl Fetcher {
     /// See [`Failure`].
     pub async fn file(&self, address: Url) -> Result<Download, Failure> {
         let (url, coming) = self.follow(address, &AnyFile, FILE_TIME).await?;
-        Ok(Download::new(url, coming))
+        Download::new(url, coming)
     }
 
     /// Goes from one address to the next until there is an answer, and does with that what `to` says.

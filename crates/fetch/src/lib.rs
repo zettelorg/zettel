@@ -24,7 +24,7 @@ mod network;
 mod page;
 mod tls;
 
-pub use download::Download;
+pub use download::{Download, Length};
 pub use fetcher::{Fetcher, Meter, PictureBytes, STEP_TIME};
 pub use network::{Connection, Line, Network};
 pub use page::{Described, Page};
@@ -44,8 +44,8 @@ pub enum Failure {
     /// Not `http` or `https`, `http` where only `https` is allowed, or an unusual port.
     #[error("the scheme or the port is not allowed")]
     Unsuitable,
-    /// Nobody has this name.
-    #[error("there is no such name")]
+    /// No address was found for this name. Nobody has it, or whoever knows did not answer: the system does not say which.
+    #[error("there is no address for the name")]
     NoSuchName,
     /// Nobody answers, or not with HTTP.
     #[error("nothing answered")]
@@ -64,6 +64,9 @@ pub enum Failure {
     TooManyRedirects,
     #[error("the answer was no page or no picture")]
     NotThere,
+    /// A file without encryption that ends when the connection does. If its server breaks off, that looks the same.
+    #[error("the answer does not say where it ends")]
+    EndUnknown,
     /// Nothing about the link: nothing was fetched, because nobody could tell whether the address is the server's
     /// own.
     #[error("this machine could not say which address it would connect from")]

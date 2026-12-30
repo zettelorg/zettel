@@ -3,6 +3,7 @@
 
 mod add;
 mod answer;
+mod coming;
 mod download;
 mod fetch;
 mod findings;
@@ -30,7 +31,9 @@ use crate::app_error::AppError;
 use crate::http::connections::TOTAL;
 use crate::http::fair::{FairLine, Place, Size};
 use crate::http::turns::{Lanes, Room};
-use crate::http::{Haste, Hurry, Network, Parts, Together};
+use crate::http::{FETCHES_AT_ONCE, Haste, Hurry, Network, Parts, Together};
+
+use self::coming::Coming;
 
 pub(crate) use findings::Findings;
 pub(crate) use receive::{Arriving, receive};
@@ -45,6 +48,23 @@ const UPLOADS: Size = Size {
     for_each: Room {
         running: 3,
         waiting: 7,
+    },
+    around: &[],
+    crowd: 0,
+};
+
+/// Files that the server gets from other servers. They have places of their own: some of those servers are slow, and may be so
+/// for hours, and nobody who sends a file of theirs waits for that. All that one account can ask for at once has room to
+/// wait. What waits is a task, which goes on without a connection: whoever asked may be gone, and hears the answer if they ask
+/// again.
+const FETCHES: Size = Size {
+    in_all: Room {
+        running: 32,
+        waiting: 2 * FETCHES_AT_ONCE as usize,
+    },
+    for_each: Room {
+        running: 3,
+        waiting: FETCHES_AT_ONCE as usize,
     },
     around: &[],
     crowd: 0,
@@ -99,7 +119,11 @@ const _: () = {
 /// How long somebody waits. Many proxies wait 60 seconds for an answer.
 const PATIENCE: Duration = Duration::from_secs(50);
 
-/// The right to send a file, until it is dropped.
+/// How long a fetch waits for its turn. It does not need whoever asked, so no proxy sets the limit: the turn of the last of
+/// many comes late.
+const FETCH_PATIENCE: Duration = Duration::from_secs(30 * 60);
+
+/// The right to send a file, or to have one sent, until it is dropped.
 type Upload = Place<UserId>;
 
 /// The right to receive one.
@@ -118,6 +142,8 @@ pub(crate) enum FileTurn {
 #[derive(Debug, Clone)]
 pub struct Files {
     uploads: FairLine<UserId>,
+    fetches: FairLine<UserId>,
+    coming: Coming,
     downloads: FairLine<UserId>,
     visits: FairLine<Network>,
     /// How much each visitor has taken, on all their connections.
@@ -128,6 +154,8 @@ impl Default for Files {
     fn default() -> Self {
         Self {
             uploads: FairLine::new(UPLOADS),
+            fetches: FairLine::new(FETCHES),
+            coming: Coming::for_line(FETCHES.in_all),
             downloads: FairLine::new(DOWNLOADS),
             visits: FairLine::new(VISITS),
             taken: Lanes::default(),
@@ -138,6 +166,17 @@ impl Default for Files {
 impl Files {
     async fn upload(&self, user: UserId) -> Result<Upload, AppError> {
         self.uploads.turn(user, PATIENCE).await
+    }
+
+    /// The right to have another server send a file.
+    async fn fetch(&self, user: UserId) -> Result<Upload, AppError> {
+        self.fetches.turn(user, FETCH_PATIENCE).await
+    }
+
+    /// How many requests wait for a file that this server is fetching. For tests, which have to know when somebody does.
+    #[must_use]
+    pub fn waiting_for_fetches(&self) -> usize {
+        self.coming.waiting()
     }
 
     async fn download(&self, user: UserId) -> Result<FileTurn, AppError> {

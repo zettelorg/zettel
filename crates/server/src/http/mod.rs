@@ -45,7 +45,7 @@ pub(crate) use known::Documented;
 pub(crate) use layers::{TIME_LIMIT, without_secrets};
 pub(crate) use once::Named;
 pub(crate) use origin::is_from_elsewhere;
-pub(crate) use rate_limit::Limits;
+pub(crate) use rate_limit::{FETCHES_AT_ONCE, Limits};
 pub(crate) use shares::{Share, Shares};
 pub(crate) use stream_body::{Chunks, announced};
 pub(crate) use upgrade::{Pace, last_word, say_why, upgrade_required};

@@ -7,9 +7,12 @@
 //! documentation of the list says so.
 //!
 //! **Nobody waits for the other server but whoever asked.** The place among the requests of the account is given back
-//! before, and nothing holds a connection to the database. A turn among the uploads is taken once the answer has begun, so
-//! a server that says nothing keeps nobody from uploading. From then on the bytes have to come as fast as those of an
-//! upload, and go the same way.
+//! before, and nothing holds a connection to the database. A fetch has a turn of its own kind before it asks the other
+//! server (`FETCHES`): so no answer lies there while its fetch waits for a turn, and nobody's uploads wait for a server that
+//! is slow. The answer has to begin in time, and then the bytes have to come as fast as those of an upload, and go the same
+//! way.
+//!
+//! **It is a task, and whoever asks for the same again waits for that one** (`coming.rs`).
 
 use axum::Json;
 use axum::body::Body as Bytes;
@@ -19,14 +22,17 @@ use futures_util::stream;
 use url::Url;
 use zettel_api::{ApiErrorCode, FetchFile, FileName, PageId, UploadedFile, WorkspaceId};
 use zettel_db::files::{Announced, Stored, Upload};
-use zettel_db::{DbError, PageAccess, Refusal};
-use zettel_fetch::{Download, Failure, Fetcher};
+use zettel_db::{DbError, PageAccess, Refusal, Scope};
+use zettel_doc::media::MediaType;
+use zettel_fetch::{Download, Failure, Fetcher, Length};
 
+use super::coming::{Asked, Wanted};
 use super::name::{named_by, named_in};
 use super::put::{Showing, put};
-use super::receive::{receive, stopping};
+use super::receive::{receive_fetched, stopping};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
+use crate::content::may_show;
 use crate::error::Refusals;
 use crate::http::{Body, PathParams, Place};
 use crate::pages::PagePath;
@@ -40,8 +46,9 @@ const URL: &str = "url";
 /// The server gets it from `url` itself, of any kind and as large as an upload may be. It goes only to addresses that
 /// anybody on the internet can reach, unless its admin has listed others. The page shows the file at its end with `show`, and
 /// otherwise not before a block names it: `markdown` in the answer is the line for that. If the file is stored and the page
-/// cannot show it, the error says why, and names the file and the line. It goes on when nobody waits for the answer any more.
-/// `bad_request`: nothing came from the address, and `message` says why, or it came too slowly. `payload_too_large`: the file
+/// cannot show it, the error says why, and names the file and the line. It goes on when nobody waits for the answer any more:
+/// the same request, also with another `Change-Key`, then waits for the file that is still coming, and gets no second one.
+/// `bad_request`: nothing came from the address, or a web page instead of a file, and `message` says why, or it came too slowly. `payload_too_large`: the file
 /// is larger than this server takes. `quota_exceeded`: the workspace has no room for it. `forbidden`: also when this server
 /// fetches nothing. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already.
 #[utoipa::path(
@@ -72,31 +79,87 @@ pub(crate) async fn fetch_file(
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     place: Place,
-    Body(FetchFile { url, name, show }): Body<FetchFile>,
-) -> Result<(StatusCode, Json<UploadedFile>), AppError> {
-    let page = state.db().text_to_change(&scope, page_id).await?;
-    // The other server need not be asked again for what is done.
-    state.db().is_new_edit(&scope).await?;
+    Body(wanted): Body<FetchFile>,
+) -> Result<(StatusCode, Json<UploadedFile>), ApiError> {
+    let page = let_in(&state, &scope, page_id, Showing::of(wanted.show)).await?;
+    let asked = ask(&state, &page, wanted)?;
+    // The file may take minutes, and so may the other server.
+    place.give_back();
+    let file = match asked {
+        Asked::First(answer) => answer.told().await?,
+        Asked::Again(answer) => {
+            let file = answer.told().await?;
+            made_as_well(&state, &page, &file).await;
+            file
+        }
+    };
+    Ok((StatusCode::CREATED, Json(file)))
+}
+
+/// The page, for somebody who may put a file there, unless this request has done so before: the other server need not be
+/// asked again for what is done.
+async fn let_in(
+    state: &AppState,
+    scope: &Scope,
+    page: PageId,
+    showing: Showing,
+) -> Result<PageAccess, AppError> {
+    match showing {
+        Showing::NotYet => {
+            let page = state.db().text_to_change(scope, page).await?;
+            state.db().is_new_edit(scope).await?;
+            Ok(page)
+        }
+        Showing::AtTheEnd => may_show(state, scope, page).await,
+    }
+}
+
+/// Has the file fetched, or finds that it is being fetched for the same caller.
+fn ask(
+    state: &AppState,
+    page: &PageAccess,
+    FetchFile { url, name, show }: FetchFile,
+) -> Result<Asked, AppError> {
     let Some(fetcher) = state.fetcher().cloned() else {
-        let message = "this server fetches nothing from the web: its admin has turned that off";
+        let message = "this server fetches nothing from the web: its admin has turned that off. Send the file itself, \
+                       with the tool `upload_file` as `content`";
         return Err(AppError::refused(ApiErrorCode::Forbidden, message));
     };
-    state.limits().fetch(scope.user_id())?;
     // What is no address to a browser is none here.
     let Ok(url) = Url::parse(url.as_str()) else {
         return Err(why_not(Failure::Unsuitable));
     };
-    // The file may take minutes, and so may the other server.
-    place.give_back();
+    let (scope, showing) = (page.scope(), Showing::of(show));
+    let wanted = Wanted {
+        user: scope.user_id(),
+        token: scope.token(),
+        workspace: scope.workspace_id(),
+        page: page.page_id(),
+        url: url.clone(),
+        name: name.clone(),
+        showing,
+    };
     // What waits for the last sockets when the server stops waits for this as well.
-    let tasks = state.sockets().clone();
-    let fetching = tasks.spawn(async move {
-        let arriving = arriving(&state, &fetcher, &page, (url, name));
-        put(&state, &page, Showing::of(show), arriving).await
-    });
-    let file = fetching.await;
-    let file = file.map_err(|gone| AppError::Internal(gone.into()))??;
-    Ok((StatusCode::CREATED, Json(file)))
+    state.files().coming.ask(wanted, state.sockets(), || {
+        state.limits().fetch(scope.user_id())?;
+        let (state, page) = (state.clone(), page.clone());
+        Ok(async move {
+            let arriving = arriving(&state, &fetcher, &page, (url, name));
+            put(&state, &page, showing, arriving).await
+        })
+    })
+}
+
+/// Stores the name of a request that has waited for the file of another one. The file is there whatever becomes of this, so
+/// the answer says so in any case.
+async fn made_as_well(state: &AppState, page: &PageAccess, file: &UploadedFile) {
+    match state.db().made_as_well(page, file.id).await {
+        // It was the same request, sent twice.
+        Ok(()) | Err(DbError::Refused(Refusal::DONE_ALREADY)) => {}
+        Err(error) => {
+            tracing::warn!(error = ?anyhow::Error::from(error), "a request that shares a file has no name");
+        }
+    }
 }
 
 /// Asks for the file, and stores what comes.
@@ -106,21 +169,50 @@ async fn arriving(
     page: &PageAccess,
     (url, name): (Url, Option<FileName>),
 ) -> Result<(Upload, Stored), AppError> {
-    let asked = fetcher.file(url.clone());
+    let asked = async {
+        let turn = state.files().fetch(page.scope().user_id()).await?;
+        let download = fetcher.file(url.clone()).await.map_err(why_not)?;
+        Ok::<_, AppError>((turn, download))
+    };
     let asked = state.shutdown().run_until_cancelled(asked).await;
-    let download = asked.ok_or_else(stopping)?.map_err(why_not)?;
+    let (_turn, download) = asked.ok_or_else(stopping)??;
     let name = name.or_else(|| download.disposition().and_then(named_in));
     let name = name.or_else(|| named_by(&url, download.address()));
     let name = name.ok_or_else(|| {
         AppError::bad_request("neither the address nor its server says what the file is called")
             .about("name")
     })?;
-    let announced = download.size().map_or(Announced::Unknown, Announced::Bytes);
+    let announced = match download.length() {
+        Length::Said(bytes) => Announced::Bytes(bytes),
+        Length::Unsaid => Announced::Unknown,
+    };
+    let looks_like_a_page = download.kind().is_some_and(is_html) && !is_called_a_page(&name);
     let begin = state.db().begin_upload(page, name, announced);
-    let user = page.scope().user_id();
-    receive(state, user, (announced, body(download)), begin)
-        .await
-        .map_err(about_the_address)
+    let received = receive_fetched(state, (announced, body(download)), begin).await;
+    let (upload, stored) = received.map_err(about_the_address)?;
+    // The bytes of a picture say what it is, whatever its server calls it.
+    if looks_like_a_page && stored.media == MediaType::Unknown {
+        let message = "this is a web page, not the file: use the address of the file itself";
+        return Err(AppError::bad_request(message).about(URL));
+    }
+    Ok((upload, stored))
+}
+
+/// Whether a `Content-Type` says that this is a page of the web.
+fn is_html(kind: &str) -> bool {
+    let kind = kind.split(';').next().unwrap_or_default();
+    kind.trim().eq_ignore_ascii_case("text/html")
+}
+
+/// Whether whoever calls a file so wants a page of the web. An address that ends in the name of a picture often leads to a
+/// page that shows it.
+fn is_called_a_page(name: &FileName) -> bool {
+    let ending = name.as_str().rsplit_once('.').map(|(_, ending)| ending);
+    ending.is_some_and(|it| {
+        ["html", "htm"]
+            .iter()
+            .any(|page| it.eq_ignore_ascii_case(page))
+    })
 }
 
 /// The bytes as a request would bring them, so that they are taken in, held to a speed, looked at and stored by the same
@@ -159,7 +251,8 @@ fn why_not(failure: Failure) -> AppError {
              admin can allow others"
         }
         Failure::NoSuchName => {
-            "no server has the name in this address: look whether it is spelled right"
+            "no server was found by the name in this address: look whether it is spelled right. If it is, whoever knows \
+             the name does not answer at the moment, so try again later"
         }
         Failure::NotReached => "nothing answers at this address",
         Failure::NotTrusted => {
@@ -170,6 +263,9 @@ fn why_not(failure: Failure) -> AppError {
         Failure::TooLarge => return AppError::from(Refusal::FILE_TOO_LARGE).about(URL),
         Failure::TooManyRedirects => "this address leads from one to the next without an end",
         Failure::NotThere => "what the server at this address sends cannot be taken as a file",
+        Failure::EndUnknown => {
+            "its server does not say where the file ends, so nobody could tell half of it from all of it"
+        }
         Failure::OwnAddressUnknown => {
             // Nothing about the address or who asked: an admin has to look at the machine.
             tracing::warn!(

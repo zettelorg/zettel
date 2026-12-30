@@ -21,31 +21,24 @@ const LAST_MOMENT: Duration = Duration::from_secs(4);
 pub(crate) trait Arriving: Sync {
     /// Where they go.
     fn blob(&self) -> &BlobRef;
-
-    /// Sees to it that there is room for so many of them in all, if nobody has said how many come.
-    fn make_room(&self, bytes: u64) -> impl Future<Output = Result<(), DbError>> + Send;
 }
 
 impl Arriving for Upload {
     fn blob(&self) -> &BlobRef {
         Self::blob(self)
     }
-
-    async fn make_room(&self, bytes: u64) -> Result<(), DbError> {
-        Self::make_room(self, bytes).await
-    }
 }
 
-/// Waits for a turn of `user`, then for `begin`, which takes room for what is announced, and then for all bytes.
-/// They are stored in what has begun, and whatever happens on the way, they go when that is dropped.
+/// Waits for a turn of `user`, then for `begin`, which takes room for all of the `size` that is announced, and then for all
+/// bytes. They are stored in what has begun, and whatever happens on the way, they go when that is dropped.
 pub(crate) async fn receive<Begun: Arriving>(
     state: &AppState,
     user: UserId,
-    (announced, bytes): (Announced, Body),
+    (size, bytes): (u64, Body),
     begin: impl Future<Output = Result<Begun, DbError>>,
 ) -> Result<(Begun, Stored), AppError> {
-    let received = async {
-        let mut chunks = Chunks::new(bytes, announced, state.cpu().clone());
+    until_too_late(state, async {
+        let mut chunks = Chunks::new(bytes, size, state.cpu().clone());
         let _turn = tokio::select! {
             // Whether there is room comes before what is wrong with the file.
             biased;
@@ -55,10 +48,36 @@ pub(crate) async fn receive<Begun: Arriving>(
         };
         let begun = begin.await?;
         let to = begun.blob();
-        let pieces = with_room(chunks.pieces().map_err(AppError::from), &begun);
+        let pieces = chunks.pieces().map_err(AppError::from);
         to.store().put(to, pieces).await?;
         Ok((begun, chunks.stored()?))
-    };
+    })
+    .await
+}
+
+/// The same for the bytes of another server, which may not say how many come. Only an [`Upload`] can take more room on the
+/// way. Whoever calls this has a turn already: the other server does not wait for one.
+pub(super) async fn receive_fetched(
+    state: &AppState,
+    (announced, bytes): (Announced, Body),
+    begin: impl Future<Output = Result<Upload, DbError>>,
+) -> Result<(Upload, Stored), AppError> {
+    until_too_late(state, async {
+        let mut chunks = Chunks::new(bytes, announced, state.cpu().clone());
+        let upload = begin.await?;
+        let to = upload.blob();
+        let pieces = with_room(chunks.pieces().map_err(AppError::from), &upload);
+        to.store().put(to, pieces).await?;
+        Ok((upload, chunks.stored()?))
+    })
+    .await
+}
+
+/// Ends it with a refusal when the server is about to be gone.
+async fn until_too_late<T>(
+    state: &AppState,
+    received: impl Future<Output = Result<T, AppError>>,
+) -> Result<T, AppError> {
     tokio::select! {
         received = received => received,
         () = too_late(state.shutdown()) => Err(stopping()),
@@ -68,13 +87,13 @@ pub(crate) async fn receive<Begun: Arriving>(
 /// Each piece once there is room for it.
 fn with_room(
     pieces: impl Stream<Item = Result<Bytes, AppError>> + Send,
-    begun: &impl Arriving,
+    upload: &Upload,
 ) -> impl Stream<Item = Result<Bytes, AppError>> + Send {
     let mut size = 0;
     pieces.and_then(move |piece| {
         size += piece.len() as u64;
         async move {
-            begun.make_room(size).await?;
+            upload.make_room(size).await?;
             Ok(piece)
         }
     })
