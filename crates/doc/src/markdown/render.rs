@@ -470,7 +470,7 @@ fn is_lone_link(text: &[Inline]) -> bool {
 }
 
 /// A link with this text, which leads nowhere if the file is lost.
-fn file_link(text: &str, address: Option<&str>) -> String {
+pub(super) fn file_link(text: &str, address: Option<&str>) -> String {
     let mut link = String::from("[");
     push_text(&mut link, text, Position::INSIDE);
     link.push_str("](");

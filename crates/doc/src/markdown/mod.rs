@@ -50,6 +50,7 @@
 mod escape;
 mod exchange;
 mod fence;
+mod files;
 mod inline;
 mod merge;
 mod names;
@@ -69,6 +70,7 @@ use std::collections::BTreeSet;
 use zettel_api::MarkdownLoss;
 
 pub use exchange::{Exchange, Exchanged, Occurs};
+pub use files::{Filled, NoSuchFile, WithFiles, file_block, file_line, fill};
 pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
 pub use render::{RenderError, Rendered, render, render_at};
