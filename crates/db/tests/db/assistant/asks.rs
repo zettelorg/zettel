@@ -335,7 +335,7 @@ async fn the_assistant_is_told_the_titles_of_open_pages_and_the_name_of_nobody()
         let page = db.page_access(scope, pages.root, AccessLevel::View).await?;
         let page = db.page(&page).await?;
         told(page.created_by.map(|person| person.user_id));
-        told(page.node.edited_by.map(|editor| editor.person.user_id));
+        told(page.edited_by.map(|editor| editor.person.user_id));
         let trash = db.trash(scope, None).await?.pages;
         assert!(!trash.is_empty(), "nothing is in the trash");
         for line in trash {

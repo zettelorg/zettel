@@ -3,9 +3,9 @@
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, Block, BlockContent, BodyWrite, Inline, LastGoodBody, MarkdownBody, PageId,
-    PageList, RecoverBody, RecoveredBody, RenameVersion, VersionCause, VersionList, WriteBody,
-    WrittenBody,
+    ApiErrorCode, Block, BlockContent, BodyWrite, Inline, KeptVersion, LastGoodBody, MarkdownBody,
+    PageId, PageList, RecoverBody, RecoveredBody, RenameVersion, VersionCause, VersionList,
+    WriteBody, WrittenBody,
 };
 use zettel_e2e::{CallError, Stage, shipped, typed, until};
 use zettel_test_support::fixtures::{Actor, paragraph};
@@ -84,7 +84,7 @@ pub(crate) async fn write(stage: &Stage) -> Result<()> {
         name: typed(shipped::VERSION)?,
     };
     let rename = owner.call("rename_version", &[&pages.root, &before]);
-    rename.body(&name).done().await?;
+    rename.body(&name).get::<KeptVersion>().await?;
     // What is made of a text in the background: its words to search for, and its links.
     until("the page that the plan links to knows of it", async || {
         let linked = owner.call("list_page_backlinks", &[&pages.extended]);

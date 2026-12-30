@@ -38,10 +38,7 @@ async fn a_page_that_nobody_can_read_is_left_out_and_no_other() -> Result<()> {
         let answer = stage.ask(&member, search).await;
         let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
         let hits = answer.hits.into_iter();
-        anyhow::Ok(
-            hits.map(|hit| (hit.page.id, hit.coverage))
-                .collect::<Vec<_>>(),
-        )
+        anyhow::Ok(hits.map(|hit| (hit.id, hit.coverage)).collect::<Vec<_>>())
     };
     let in_part = SearchCoverage::InPart;
     stage.search().desk(stage.workspace());

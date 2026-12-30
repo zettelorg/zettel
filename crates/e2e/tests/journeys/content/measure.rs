@@ -240,7 +240,7 @@ async fn a_copy_of_a_thousand_pages() -> Result<()> {
         )?;
         let below = "SELECT count(*)::text FROM pages p JOIN page_doc d ON d.page_id = p.id
                       WHERE p.parent_id = $1::uuid";
-        let copy = copied.page.node.id.0.to_string();
+        let copy = copied.id.0.to_string();
         let below = stage.db.texts(below, &[&copy]).await?;
         let below = below.into_iter().flatten().next();
         ensure!(below.context("no rows")? == "999");

@@ -109,7 +109,7 @@ async fn a_preview_goes_with_its_link() -> Result<()> {
         .json(json!({ "subpages": "none" }).to_string())
         .send()
         .await?;
-    let copy = copy.json::<DuplicatedPage>()?.page.node.id;
+    let copy = copy.json::<DuplicatedPage>()?.id;
     let copied = stage.seen(&stage.world.a.owner, copy).await?;
     assert_eq!(copied.len(), 1);
     assert_eq!(

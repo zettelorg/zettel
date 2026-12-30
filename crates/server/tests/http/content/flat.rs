@@ -27,7 +27,7 @@ impl Stage {
         let new = json!({ "space_id": self.pages.team.id, "title": title, "markdown": markdown });
         let at = uri(&self.world.a, "/pages");
         let made = send(&self.app, self.member(), Method::POST, &at, new).await?;
-        Ok(made.json::<CreatedPage>()?.node.id)
+        Ok(made.json::<CreatedPage>()?.id)
     }
 
     async fn undo(&self, page: PageId, written: &WrittenMarkdown) -> Result<()> {

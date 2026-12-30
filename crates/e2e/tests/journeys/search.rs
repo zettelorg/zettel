@@ -31,7 +31,7 @@ async fn search(who: &Member, text: &str) -> Result<SearchResponse> {
 
 async fn finds(who: &Member, text: &str) -> Result<Vec<PageId>> {
     let found = search(who, text).await?;
-    Ok(found.hits.iter().map(|hit| hit.page.id).collect())
+    Ok(found.hits.iter().map(|hit| hit.id).collect())
 }
 
 /// Until `who` finds just this page with these words.
@@ -76,7 +76,7 @@ async fn what_somebody_types_is_found_by_others_until_it_is_taken_away() -> Resu
 
     let shell = sign_in(&stage.server, &a.owner.email, "a").await?;
     let at_shell: SearchResponse = answer_of(&shell, "pages search --text quince").await?;
-    assert_eq!(at_shell.hits.first().map(|hit| hit.page.id), Some(page));
+    assert_eq!(at_shell.hits.first().map(|hit| hit.id), Some(page));
     let secret = a.api_token(&stage.db, &a.admin, TokenScope::Read).await?;
     let assistant = Assistant::connect(&stage.server.url(), &secret, Speaks::Newest).await?;
     let asked = json!({ "text": "quince" });
@@ -137,7 +137,7 @@ async fn a_server_that_is_killed_while_it_reads_misses_nothing() -> Result<()> {
             let title = format!("{word} {number}");
             let found = search(&who, &title).await?;
             assert_eq!(
-                found.hits.first().map(|hit| hit.page.title.as_str()),
+                found.hits.first().map(|hit| hit.title.as_str()),
                 Some(title.as_str())
             );
             assert_eq!(found.index, IndexState::Ready);

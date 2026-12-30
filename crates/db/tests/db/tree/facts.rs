@@ -41,11 +41,8 @@ async fn a_page_says_where_it_is_and_what_is_below_it_as_far_as_its_reader_may_k
     let budget = facts(&stage, member, p.child).await?;
     let page = stage.read(member, p.child).await;
     let page: Page = page.context("the member reads it")?;
-    assert_eq!(
-        (&budget.title, &budget.icon),
-        (&page.node.title, &page.node.icon)
-    );
-    assert_eq!(budget.edited_at, page.node.updated_at);
+    assert_eq!((&budget.title, &budget.icon), (&page.title, &page.icon));
+    assert_eq!(budget.edited_at, page.updated_at);
     assert_eq!(budget.state, LiveOrTrashed::Live);
     assert_eq!(names(&budget.way.path), ["General", "Plan"]);
     // This handle does not know where its server is.
@@ -126,7 +123,7 @@ async fn a_new_page_says_where_it_is() -> Result<()> {
     let new = new(NewPlace::last_in(below(stage.pages.extended)), "New")?;
     let made = stage.db.create_page(&stage.member, &new).await?;
     assert_eq!(names(&made.path), ["General", "Plan", "Notes for Gus"]);
-    let read = facts(&stage, &stage.member, made.node.id).await?;
+    let read = facts(&stage, &stage.member, made.id).await?;
     assert_eq!((read.way.path, read.way.url), (made.path, made.url));
     stage.close().await
 }

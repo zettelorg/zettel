@@ -27,10 +27,21 @@ impl Refusal {
 }
 
 /// The tags of some pages, each page in the order of the names. A page without tags has an empty list.
-type TagsByPage = BTreeMap<PageId, Vec<NamedTag>>;
+pub(super) type TagsByPage = BTreeMap<PageId, Vec<NamedTag>>;
+
+/// What a change has made of the tags of `page`, for the answer to it.
+pub(super) fn changed(page: PageId, before: &TagsByPage, now: &TagsByPage) -> TagsOfPage {
+    let of = |all: &TagsByPage| all.get(&page).map_or_else(Vec::new, |tags| names(tags));
+    let (tags, was) = (of(now), of(before));
+    TagsOfPage {
+        id: page,
+        was: (was != tags).then_some(was),
+        tags,
+    }
+}
 
 /// The caller can read all of these pages, so they know of these tags.
-async fn tags_of(tx: &mut WorkspaceTx, pages: &[PageId]) -> Result<TagsByPage, DbError> {
+pub(super) async fn tags_of(tx: &mut WorkspaceTx, pages: &[PageId]) -> Result<TagsByPage, DbError> {
     let rows: Vec<(Uuid, Uuid, String)> = sqlx::query_as(concat!(
         "SELECT v.page_id, o.id, o.name FROM property_values v",
         with_tag!(),
@@ -172,26 +183,18 @@ impl Db {
         let difference = Difference::new(&before, &add, &remove)?;
         take_tags(&mut tx, &difference.take).await?;
         put_tags(&mut tx, &difference.put).await?;
-        let changed = difference.pages();
-        if !changed.is_empty() {
-            let ids: Vec<PageId> = changed.iter().copied().collect();
+        let others = difference.pages();
+        if !others.is_empty() {
+            let ids: Vec<PageId> = others.iter().copied().collect();
             touch_search(&mut tx, &ids).await?;
-            let changed = live.iter().filter(|page| changed.contains(&page.page_id()));
-            let lists = changed.map(|page| (page.page_id(), page.list().effective()));
+            let others = live.iter().filter(|page| others.contains(&page.page_id()));
+            let lists = others.map(|page| (page.page_id(), page.list().effective()));
             announce_changed(&mut tx, lists);
         }
         let now = tags_of(&mut tx, pages).await?;
         tx.tell_pages(change.pages());
         tx.commit().await?;
-        let pages = pages.iter().map(|page| {
-            let of = |all: &TagsByPage| all.get(page).map_or_else(Vec::new, |tags| names(tags));
-            let (tags, was) = (of(&now), of(&before));
-            TagsOfPage {
-                id: *page,
-                was: (was != tags).then_some(was),
-                tags,
-            }
-        });
+        let pages = pages.iter().map(|page| changed(*page, &before, &now));
         Ok(TaggedPages {
             pages: pages.collect(),
         })

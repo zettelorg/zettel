@@ -30,8 +30,9 @@ pub struct Space {
     pub kind: SpaceKind,
     pub name: SpaceName,
     pub icon: Option<Icon>,
-    /// Among the team spaces. A private space is not in that order, and its position means nothing.
-    pub position: Position,
+    /// Compared as text, it says the order of the team spaces. A private space is not in that order, and its key means
+    /// nothing.
+    pub sort_key: Position,
     /// What the reader may do with the pages that have no access list of their own.
     pub level: AccessLevel,
     pub assistant: SpaceAssistant,

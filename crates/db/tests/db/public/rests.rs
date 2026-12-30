@@ -164,8 +164,8 @@ impl Stage {
         let user_id = self.member.user_id();
         match how {
             "ended" => end_all(db, owner, sheets).await?,
-            "in the trash" => db.trash_page(owner, sheets).await?,
-            "in the trash with what is above" => db.trash_page(owner, beds).await?,
+            "in the trash" => db.trash_page(owner, sheets).await.map(drop)?,
+            "in the trash with what is above" => db.trash_page(owner, beds).await.map(drop)?,
             "its date" => {
                 let past = "UPDATE public_links SET ends_at = now() - interval '1 second'";
                 self.test_db.run(past, &[]).await?;

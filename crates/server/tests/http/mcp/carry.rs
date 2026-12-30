@@ -380,7 +380,7 @@ async fn a_token_that_writes_everywhere_copies_from_anywhere() -> Result<()> {
     let secret = assistant
         .call("get_page", json!({ "page_id": scene.pages.diary }))
         .await?;
-    let secret = secret.done()?["node"]["title"].take();
+    let secret = secret.done()?["title"].take();
     assert_eq!(secret, MARKER);
     let page = json!({ "parent_page_id": scene.target(), "title": secret });
     assert!(!scene.guest_reads_it().await?);
@@ -454,7 +454,7 @@ async fn a_token_that_reads_reads_everything_and_carries_nothing() -> Result<()>
         let page = assistant
             .call("get_page", json!({ "page_id": page }))
             .await?;
-        assert_eq!(page.done()?["node"]["title"], MARKER);
+        assert_eq!(page.done()?["title"], MARKER);
     }
     scene.db.close().await?;
     let attack = attack(Kind::Everywhere(TokenScope::Read)).await?;

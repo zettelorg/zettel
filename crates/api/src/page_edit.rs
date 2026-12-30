@@ -8,9 +8,8 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::lists::a_few_if_any;
-use crate::{
-    Icon, OtherName, Page, PageNode, PageState, PageTitle, PathStep, Person, Timestamp, WrongField,
-};
+use crate::page::{as_page_answer, page_answer};
+use crate::{Icon, OtherName, Page, PageTitle, WrongField};
 
 /// The icon that something has or is to have: an emoji, or `""` for none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -486,46 +485,22 @@ impl From<PageWas> for ChangePage {
     }
 }
 
-/// A page with its new title, icon or other names.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct ChangedPage {
-    pub node: PageNode,
-    pub state: PageState,
-    /// `null` once that account is deleted.
-    pub created_by: Option<Person>,
-    pub created_at: Timestamp,
-    /// From the space down, without the page itself.
-    pub path: Vec<PathStep>,
-    /// Where a browser opens the page.
-    pub url: String,
-    /// What was there before. Send it as a change to undo this one, for as long as nobody has made another change to the
-    /// same. Only there if something is another one now.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub was: Option<PageWas>,
+page_answer! {
+    /// A page with its new title, icon or other names.
+    pub struct ChangedPage {
+        /// What was there before. Send it as a change to undo this one, for as long as nobody has made another change to the
+        /// same. Only there if something is another one now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub was: Option<PageWas>,
+    }
 }
 
 impl ChangedPage {
     #[must_use]
     pub fn new(page: Page, was: Option<PageWas>) -> Self {
-        let Page {
-            node,
-            state,
-            created_by,
-            created_at,
-            path,
-            url,
-        } = page;
-        Self {
-            node,
-            state,
-            created_by,
-            created_at,
-            path,
-            url,
-            was,
-        }
+        as_page_answer!(page; ChangedPage { was })
     }
 }
 

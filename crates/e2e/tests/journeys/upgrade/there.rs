@@ -374,7 +374,7 @@ impl<'a> There<'a> {
             Ok(found
                 .hits
                 .iter()
-                .any(|hit| hit.page.id == plan && hit.snippet.is_some()))
+                .any(|hit| hit.id == plan && hit.snippet.is_some()))
         })
         .await
     }

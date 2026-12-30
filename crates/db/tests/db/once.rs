@@ -65,9 +65,7 @@ impl Stage {
             tags: Vec::new(),
         };
         let page = self.db.create_page(scope, &page).await?;
-        Ok(Made::Page {
-            page_id: page.node.id,
-        })
+        Ok(Made::Page { page_id: page.id })
     }
 
     async fn soups(&self) -> Result<usize> {
@@ -411,7 +409,7 @@ async fn a_copy_says_again_how_many_pages_it_leaves_out() -> Result<()> {
     let copy = copy_pages(&stage.db, &member, stage.pages.root, SubpageCopy::All).await?;
     assert!(copy.skipped_restricted > 0, "nothing was left out");
     let made = Made::Copy {
-        page_id: copy.page.node.id,
+        page_id: copy.id,
         skipped_restricted: copy.skipped_restricted,
     };
     let told = stage.db.done_already(&caller).await?;

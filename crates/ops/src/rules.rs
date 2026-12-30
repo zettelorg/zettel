@@ -114,6 +114,7 @@ pub(crate) fn alone(operation: &Operation, wish: Option<Wish>, schemas: &Schemas
         .collect();
     broken.extend(shares(operation, schemas));
     broken.extend(answers_after_share(operation));
+    broken.extend(answers_a_change(operation));
     broken.extend(deletes(operation));
     broken.extend(token_of_a_change(operation));
     broken.extend(in_space(operation));
@@ -183,6 +184,23 @@ fn answers_after_share(operation: &Operation) -> Option<Broken> {
         | Answer::Redirect => false,
     };
     (changes && !is_kept).then_some(Broken::AnswersAfterShare)
+}
+
+/// Whoever changes something hears what there is now, and need not ask for it. Only what is gone has nothing to say, and a
+/// change of who has access: see [`answers_after_share`]. A route that no token may call is one of a screen of ours, which
+/// asks for what it shows.
+fn answers_a_change(operation: &Operation) -> Option<Broken> {
+    let is_for_programs = match operation.token {
+        TokenNeed::NotAsked | TokenNeed::Refused => false,
+        TokenNeed::Read | TokenNeed::Write | TokenNeed::Full | TokenNeed::Admin => true,
+    };
+    let changes = match operation.effect {
+        Effect::Add | Effect::Change | Effect::Share => true,
+        Effect::Read | Effect::Destroy => false,
+    };
+    let is_about_access = operation.path.as_str().split('/').any(|it| it == "access");
+    let is_asked = operation.is_built && is_for_programs && changes && !is_about_access;
+    (is_asked && operation.answer == Answer::Nothing).then_some(Broken::AnswersNothing)
 }
 
 /// A token that only reads changes nothing. Whoever has full access shares and deletes for good, which a

@@ -4,7 +4,7 @@
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, CreatedPublicLink, MarkdownBody, MarkdownWrite, PageId, PagePublicLinks,
+    ApiErrorCode, CreatedPublicLink, MarkdownBody, MarkdownWrite, Page, PageId, PagePublicLinks,
     PublicContent, PublicInline, PublicLink, PublicLinkAddress, PublicLinkSecret,
     PublicLinkSettings, PublicPage, PublicPageList, PublicReach, SecretUrl, ShownAddress,
     StoredFile, WriteMarkdown, WrittenMarkdown,
@@ -115,7 +115,7 @@ async fn a_neighbour_reads_what_the_family_writes() -> Result<()> {
     ensure!(read == ApiErrorCode::Unauthenticated, "{read:?}");
 
     let neighbour = member_route.person();
-    owner.call("trash_page", &[&page]).done().await?;
+    owner.call("trash_page", &[&page]).get::<Page>().await?;
     let gone = refused(open(neighbour, &address).await)?;
     ensure!(gone == ApiErrorCode::LinkInvalid, "{gone:?}");
     let log = stage.server.log();

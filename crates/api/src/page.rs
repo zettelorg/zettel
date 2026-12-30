@@ -6,6 +6,7 @@ use utoipa::ToSchema;
 
 use crate::body::left_out;
 use crate::tags::some_tags_if_any;
+use crate::tree::as_page_line;
 use crate::{
     Icon, ListEnd, MarkdownLoss, NewPlace, OldPlace, PageId, PageNode, PageTitle, PathStep, Person,
     PlaceWas, ReadersChange, SaidPlace, SpaceId, TagName, Timestamp, WrongField,
@@ -30,18 +31,75 @@ pub enum LiveOrTrashed {
     Trashed,
 }
 
-/// A page without its content.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct Page {
-    pub node: PageNode,
+/// Declares an answer about one page: what [`Page`] has, and then what only this type has.
+macro_rules! page_answer {
+    ($(#[$about:meta])* pub struct $name:ident { $($more:tt)* }) => {
+        $crate::tree::page_line! {
+            $(#[$about])*
+            pub struct $name {
+                pub state: $crate::PageState,
+                /// `null` once that account is deleted.
+                pub created_by: Option<$crate::Person>,
+                pub created_at: $crate::Timestamp,
+                /// From the space down, without the page itself.
+                pub path: Vec<$crate::PathStep>,
+                /// Where a browser opens the page.
+                pub url: String,
+                $($more)*
+            }
+        }
+    };
+}
+pub(crate) use page_answer;
+
+/// Makes one of the types that [`page_answer`] declares of a [`Page`], and of what only that type has.
+macro_rules! as_page_answer {
+    ($page:expr; $name:ident { $($more:tt)* }) => {
+        $crate::tree::as_page_line!(
+            Page { state, created_by, created_at, path, url } = $page;
+            $name { state, created_by, created_at, path, url, $($more)* }
+        )
+    };
+}
+pub(crate) use as_page_answer;
+
+page_answer! {
+    /// A page without its content.
+    pub struct Page {}
+}
+
+/// What an answer about one page says beside what the tree says of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AboutPage {
     pub state: PageState,
-    /// `null` once that account is deleted.
     pub created_by: Option<Person>,
     pub created_at: Timestamp,
-    /// From the space down, without the page itself.
     pub path: Vec<PathStep>,
-    /// Where a browser opens the page.
     pub url: String,
+}
+
+impl Page {
+    #[must_use]
+    pub fn new(node: PageNode, about: AboutPage) -> Self {
+        let AboutPage {
+            state,
+            created_by,
+            created_at,
+            path,
+            url,
+        } = about;
+        as_page_line!(PageNode {} = node; Page { state, created_by, created_at, path, url })
+    }
+}
+
+/// The page as the tree shows it.
+impl From<Page> for PageNode {
+    fn from(page: Page) -> Self {
+        as_page_line!(
+            Page { state: _, created_by: _, created_at: _, path: _, url: _ } = page;
+            PageNode {}
+        )
+    }
 }
 
 /// A page to make. Where it goes is said as in [`MovePage`](crate::MovePage): with `parent_page_id` or `space_id`, or with
@@ -154,99 +212,53 @@ impl From<PageDraft> for NewPage {
     }
 }
 
-/// A page that was made just now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct CreatedPage {
-    pub node: PageNode,
-    pub state: PageState,
-    pub created_by: Option<Person>,
-    pub created_at: Timestamp,
-    /// From the space down, without the page itself.
-    pub path: Vec<PathStep>,
-    /// Where a browser opens the page.
-    pub url: String,
-    /// What the `markdown` said and a page cannot hold. Only there if the page was made with some.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub lost: Option<Vec<MarkdownLoss>>,
-    /// The names of its tags. Only there if the page was made with some.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub tags: Option<Vec<TagName>>,
+page_answer! {
+    /// A page that was made just now.
+    pub struct CreatedPage {
+        /// What the `markdown` said and a page cannot hold. Only there if the page was made with some.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub lost: Option<Vec<MarkdownLoss>>,
+        /// The names of its tags. Only there if the page was made with some.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub tags: Option<Vec<TagName>>,
+    }
 }
 
 impl CreatedPage {
     #[must_use]
     pub fn new(page: Page, lost: Option<Vec<MarkdownLoss>>, tags: Vec<TagName>) -> Self {
-        let Page {
-            node,
-            state,
-            created_by,
-            created_at,
-            path,
-            url,
-        } = page;
-        Self {
-            node,
-            state,
-            created_by,
-            created_at,
-            path,
-            url,
-            lost,
-            tags: (!tags.is_empty()).then_some(tags),
-        }
+        let tags = (!tags.is_empty()).then_some(tags);
+        as_page_answer!(page; CreatedPage { lost, tags })
     }
 }
 
-/// A page in the place where it was just put.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct MovedPage {
-    pub node: PageNode,
-    pub state: PageState,
-    pub created_by: Option<Person>,
-    pub created_at: Timestamp,
-    /// From the space down, without the page itself.
-    pub path: Vec<PathStep>,
-    /// Where a browser opens the page.
-    pub url: String,
-    /// Who reads the page now and who did before. Only there if the page takes its access from another place now. It
-    /// says nothing about pages below that have lists of their own.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub readers: Option<ReadersChange>,
-    /// Where it was before. Send it as a move to undo this one. Left out if the caller cannot see what that was in, if
-    /// that is in the trash, and for a page that came out of the trash to where it had been.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub was: Option<PlaceWas>,
+page_answer! {
+    /// A page in the place where it was just put.
+    pub struct MovedPage {
+        /// Who reads the page now and who did before. Only there if the page takes its access from another place now. It
+        /// says nothing about pages below that have lists of their own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub readers: Option<ReadersChange>,
+        /// Where it was before. Send it as a move to undo this one. Left out if the caller cannot see what that was in, if
+        /// that is in the trash, and for a page that came out of the trash to where it had been.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub was: Option<PlaceWas>,
+    }
 }
 
 impl MovedPage {
     #[must_use]
     pub fn new(page: Page, readers: Option<ReadersChange>, was: Option<OldPlace>) -> Self {
-        let Page {
-            node,
-            state,
-            created_by,
-            created_at,
-            path,
-            url,
-        } = page;
-        Self {
-            node,
-            state,
-            created_by,
-            created_at,
-            path,
-            url,
-            readers,
-            was: was.map(PlaceWas::from),
-        }
+        let was = was.map(PlaceWas::from);
+        as_page_answer!(page; MovedPage { readers, was })
     }
 }
 
@@ -269,15 +281,24 @@ pub struct DuplicatePage {
     pub subpages: SubpageCopy,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct DuplicatedPage {
-    pub page: Page,
-    /// How many restricted subpages were left out. Counts only those the caller can see.
-    pub skipped_restricted: u32,
+page_answer! {
+    /// The copy of a page.
+    pub struct DuplicatedPage {
+        /// How many restricted subpages were left out. Counts only those the caller can see.
+        pub skipped_restricted: u32,
+    }
+}
+
+impl DuplicatedPage {
+    #[must_use]
+    pub fn new(page: Page, skipped_restricted: u32) -> Self {
+        as_page_answer!(page; DuplicatedPage { skipped_restricted })
+    }
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     NewPage::export_all(config)?;
+    Page::export_all(config)?;
     CreatedPage::export_all(config)?;
     MovedPage::export_all(config)?;
     DuplicatePage::export_all(config)?;

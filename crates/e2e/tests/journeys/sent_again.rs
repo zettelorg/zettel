@@ -55,7 +55,7 @@ async fn is_told_of_it(
 ) -> Result<Told> {
     let there = only(stage, title).await?;
     let (told, page): (_, Option<PageId>) = match answer {
-        Ok(page) => (Told::Made, Some(page.node.id)),
+        Ok(page) => (Told::Made, Some(page.id)),
         Err(CallError::Refused(body)) if body.code == ApiErrorCode::AlreadyDone => {
             let page = match body.made {
                 Some(Made::Page { page_id }) => Some(page_id),

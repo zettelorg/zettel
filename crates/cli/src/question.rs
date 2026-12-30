@@ -85,7 +85,7 @@ pub(crate) async fn title(client: &Client<'_>, path: &[(&str, Segment)]) -> Opti
     path.iter().find(|(name, _)| *name == "page_id")?;
     let page = client.send(&GET_PAGE, path, &());
     let page = tokio::time::timeout(PATIENCE, page).await.ok()?.ok()?;
-    let title = Clean::line(page.node.title.as_str()).cut(200);
+    let title = Clean::line(page.title.as_str()).cut(200);
     let title = match title.as_str() {
         "" => "(a page without a title)".to_owned(),
         title => format!("\"{title}\""),

@@ -12,9 +12,10 @@ import type { SpaceName } from "./SpaceName";
  */
 export type Space = { id: SpaceId, kind: SpaceKind, name: SpaceName, icon: Icon | null, 
 /**
- * Among the team spaces. A private space is not in that order, and its position means nothing.
+ * Compared as text, it says the order of the team spaces. A private space is not in that order, and its key means
+ * nothing.
  */
-position: Position, 
+sort_key: Position, 
 /**
  * What the reader may do with the pages that have no access list of their own.
  */

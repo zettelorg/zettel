@@ -5,7 +5,8 @@
 use anyhow::{Result, ensure};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, Grantee, PageId, TreeDepth, TreeItem, TreeItemKind, TreeLimit, WorkspaceId,
+    AccessLevel, Grantee, PageId, SpaceId, TreeDepth, TreeItem, TreeItemKind, TreeLimit,
+    WorkspaceId,
 };
 use zettel_db::{Db, PageIds, Scope, TreeFrom, WantedTree};
 use zettel_test_support::TestDb;
@@ -51,7 +52,7 @@ impl Reader {
                 continue;
             }
             match item.kind() {
-                TreeItemKind::Space => self.alone.extend(item.space_id().map(TreeFrom::Space)),
+                TreeItemKind::Space => self.alone.push(TreeFrom::Space(SpaceId(id))),
                 TreeItemKind::Page | TreeItemKind::Database => self.pages.push(PageId(id)),
             }
         }

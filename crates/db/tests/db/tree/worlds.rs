@@ -56,11 +56,11 @@ type Seen = (
 );
 
 fn seen(node: &PageNode) -> Seen {
-    let position = node.position.as_ref().map(|at| at.as_str().to_owned());
+    let position = node.sort_key.as_ref().map(|at| at.as_str().to_owned());
     (
         node.id,
-        node.space_id,
-        node.placement,
+        node.in_space_id,
+        node.placement(),
         position,
         node.level,
         node.is_public,
@@ -179,8 +179,8 @@ async fn compare(db: &Db, scope: &Scope, walked: &[Walked]) -> Result<()> {
             (access.space_id(), access.placement(), access.level()),
             (space, placement, level)
         );
-        assert_eq!(Some(seen(&found.node)), page.expected());
         assert_eq!(found.state == PageState::Live, page.is_live);
+        assert_eq!(Some(seen(&found.into())), page.expected());
     }
     Ok(())
 }

@@ -21,10 +21,10 @@ async fn a_new_page_is_where_and_what_was_asked_for() -> Result<()> {
         ..new(NewPlace::last_in(below(root)), "  Fish ")?
     };
     let page = stage.db.create_page(&stage.member, &asked).await?;
-    let node = &page.node;
+    let node = &page;
     assert_eq!((node.title.as_str(), &node.icon), ("Fish", &icon));
     assert_eq!(
-        (node.placement, node.level),
+        (node.placement(), node.level),
         (Placement::Child { parent_id: root }, EDIT)
     );
     let creator = page.created_by.as_ref().map(|person| person.user_id);
@@ -65,7 +65,7 @@ async fn a_new_page_is_read_by_those_who_read_what_it_is_in() -> Result<()> {
         (pages.private.top(), member, [false, true, false]),
     ] {
         let page = stage.create(by, NewPlace::first_in(parent), "New");
-        let page = page.await?.node.id;
+        let page = page.await?.id;
         let mut read = [false; 3];
         for (reader, read) in [owner, member, guest].into_iter().zip(&mut read) {
             *read = stage.read(reader, page).await.is_some();
@@ -81,7 +81,7 @@ async fn pages_go_first_last_before_and_after() -> Result<()> {
     let top = stage.pages.empty.top();
     let make = async |place, title: &str| {
         let made = stage.create(&stage.owner, place, title).await?;
-        anyhow::Ok(made.node.id)
+        anyhow::Ok(made.id)
     };
     let b = make(NewPlace::last_in(top), "b").await?;
     make(NewPlace::first_in(top), "a").await?;
@@ -257,8 +257,8 @@ async fn a_guest_who_may_edit_a_page_makes_pages_below_it_and_nowhere_else() -> 
     let extended = below(stage.pages.extended);
     let made = stage.create(&stage.guest, NewPlace::last_in(extended), "Mine");
     // They see neither the space nor what else is in it.
-    let node = made.await?.node;
-    assert_eq!((node.space_id, node.level), (None, EDIT));
+    let node = made.await?;
+    assert_eq!((node.in_space_id, node.level), (None, EDIT));
     for parent in [stage.pages.team.top(), below(stage.pages.root)] {
         let made = stage.create(&stage.guest, NewPlace::last_in(parent), "x");
         assert_eq!(refused_as(made.await), Some(ApiErrorCode::NotFound));
@@ -279,7 +279,7 @@ async fn pages_that_are_made_at_once_are_all_there_in_some_order() -> Result<()>
     let made = makers.join_all().await;
     let mut positions = Vec::new();
     for page in made {
-        positions.push(page?.node.position.context("the owner sees the space")?);
+        positions.push(page?.sort_key.context("the owner sees the space")?);
     }
     positions.sort();
     positions.dedup();
@@ -307,7 +307,7 @@ async fn a_full_gap_gives_everybody_a_new_position_and_nobody_another_place() ->
     for index in 0..12 {
         let title = format!("p{index}");
         let page = stage.create(member, NewPlace::after(page_id), &title);
-        made.push(page.await?.node.id);
+        made.push(page.await?.id);
         let signals = announced(&mut signals)?;
         let lengths: Vec<i32> = sqlx::query_scalar("SELECT length(position) FROM pages")
             .fetch_all(stage.test_db.pool())
@@ -339,7 +339,7 @@ async fn a_program_for_one_space_makes_pages_there_only() -> Result<()> {
     let program = stage.program_for(stage.pages.team.id).await?;
     let pages = &stage.pages;
     let made = stage.create(&program, NewPlace::last_in(below(pages.root)), "x");
-    assert_eq!(made.await?.node.level, EDIT);
+    assert_eq!(made.await?.level, EDIT);
     for (place, code) in [
         (
             NewPlace::last_in(below(pages.extended)),

@@ -2,10 +2,10 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    AccessLevel, PageId, PageList, PagesTagging, Tag, TagId, TagPages, TaggedPages, WorkspaceId,
+    AccessLevel, PageId, PageList, PagesTagging, Tag, TagId, TagPages, TaggedPages, TagsOfPage,
+    WorkspaceId,
 };
 
 use super::TagPath;
@@ -108,7 +108,7 @@ pub(crate) async fn list_tags_on_page(
         ("tag_id" = TagId, Path),
     ),
     responses(
-        (status = 204, description = "The page has the tag"),
+        (status = 200, description = "The tags of the page now", body = TagsOfPage),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -117,9 +117,9 @@ pub(crate) async fn tag_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(TagOnPage { page_id, tag_id }): PathParams<TagOnPage>,
-) -> Result<StatusCode, AppError> {
-    state.db().tag_page(&scope, page_id, tag_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+) -> Result<Json<TagsOfPage>, AppError> {
+    let tagged = state.db().tag_page(&scope, page_id, tag_id);
+    Ok(Json(tagged.await?))
 }
 
 /// Takes a tag off a page.
@@ -144,7 +144,7 @@ pub(crate) async fn tag_page(
         ("tag_id" = TagId, Path),
     ),
     responses(
-        (status = 204, description = "The page does not have the tag"),
+        (status = 200, description = "The tags of the page now", body = TagsOfPage),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -153,9 +153,9 @@ pub(crate) async fn untag_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(TagOnPage { page_id, tag_id }): PathParams<TagOnPage>,
-) -> Result<StatusCode, AppError> {
-    state.db().untag_page(&scope, page_id, tag_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+) -> Result<Json<TagsOfPage>, AppError> {
+    let tagged = state.db().untag_page(&scope, page_id, tag_id);
+    Ok(Json(tagged.await?))
 }
 
 /// Puts tags on pages and takes others off them, by name: on 1 to 100 pages, or on none if one cannot be changed.

@@ -9,8 +9,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
+use sqlx::{FromRow, PgConnection, PgExecutor};
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, Block, BodyPoint, Editor, KeptVersion, PageId, PageVersion, Person,
@@ -201,7 +201,7 @@ impl Db {
         .bind(part::limit(PART))
         .fetch_all(&self.pool)
         .await?;
-        let people = self.contributors(&rows).await?;
+        let people = contributors(&self.pool, &rows).await?;
         let mut versions = Vec::with_capacity(rows.len());
         let mut last = None;
         // The one more that comes tells how much the last one has changed.
@@ -229,30 +229,8 @@ impl Db {
         page: &PageHistory,
         version: VersionId,
     ) -> Result<StoredVersion, DbError> {
-        let (workspace, id) = page.ids();
-        // It, and the one before it.
-        let rows: Vec<VersionRow> = sqlx::query_as(
-            "SELECT v.id, v.generation, v.seq, v.writer, v.created_at, v.name, v.cause, v.title, v.letters,
-                    v.contributors, v.contributor_vias AS vias, v.contributor_tokens AS tokens
-               FROM page_revision it
-               JOIN page_revision v ON v.workspace_id = $1 AND v.page_id = $2
-                                   AND (v.generation, v.seq) <= (it.generation, it.seq)
-              WHERE it.workspace_id = $1 AND it.page_id = $2 AND it.id = $3
-              ORDER BY v.generation DESC, v.seq DESC LIMIT 2",
-        )
-        .bind(workspace)
-        .bind(id)
-        .bind(version.0)
-        .fetch_all(&self.pool)
-        .await?;
-        let people = self.contributors(&rows).await?;
-        let mut rows = rows.into_iter();
-        let row = rows.next().ok_or(Refusal::NO_VERSION)?;
-        let before = rows.next();
-        Ok(StoredVersion {
-            version: row.read(before.as_ref(), &people)?,
-            before: before.map(|before| VersionId(before.id)),
-        })
+        let mut conn = self.pool.acquire().await?;
+        stored_version(&mut conn, page.ids(), version).await
     }
 
     /// What was on the page.
@@ -278,33 +256,8 @@ impl Db {
         Ok(VersionText(blocks.ok_or(Refusal::NO_VERSION)?))
     }
 
-    /// Whoever has written these, also if they have left the workspace.
-    async fn contributors(&self, rows: &[VersionRow]) -> Result<BTreeMap<Uuid, Person>, DbError> {
-        let ids: BTreeSet<Uuid> = rows
-            .iter()
-            .flat_map(|row| &row.contributors)
-            .copied()
-            .collect();
-        if ids.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let names: Vec<(Uuid, String)> =
-            sqlx::query_as("SELECT id, display_name FROM users WHERE id = ANY($1)")
-                .bind(ids.into_iter().collect::<Vec<_>>())
-                .fetch_all(&self.pool)
-                .await?;
-        let person = |(id, name)| {
-            let person = Person {
-                user_id: UserId(id),
-                display_name: decode(name)?,
-            };
-            Ok((id, person))
-        };
-        names.into_iter().map(person).collect()
-    }
-
     /// Gives a version another name, or takes the name away. Then it can be deleted because of its age, as soon as the
-    /// server looks at it the next time.
+    /// server looks at it the next time. The answer is the version as it is then.
     ///
     /// # Errors
     ///
@@ -316,7 +269,7 @@ impl Db {
         page: PageId,
         version: VersionId,
         name: Option<&VersionName>,
-    ) -> Result<(), DbError> {
+    ) -> Result<KeptVersion, DbError> {
         retry(|| self.rename_version_once(scope, page, version, name)).await
     }
 
@@ -326,7 +279,7 @@ impl Db {
         page: PageId,
         version: VersionId,
         name: Option<&VersionName>,
-    ) -> Result<(), DbError> {
+    ) -> Result<KeptVersion, DbError> {
         let mut tx = self.write_in(scope).await?;
         let page = page_with_history(&mut tx, page).await?;
         let named = sqlx::query(
@@ -343,8 +296,70 @@ impl Db {
         if named.rows_affected() == 0 {
             return Err(Refusal::NO_VERSION.into());
         }
-        tx.commit().await
+        let ids = (scope.workspace_id().0, page.page_id().0);
+        let renamed = stored_version(tx.conn(), ids, version).await?;
+        tx.commit().await?;
+        Ok(renamed.version)
     }
+}
+
+/// A version of a page, which is named after its workspace, and which one is before it.
+async fn stored_version(
+    conn: &mut PgConnection,
+    (workspace, page): (Uuid, Uuid),
+    version: VersionId,
+) -> Result<StoredVersion, DbError> {
+    // It, and the one before it.
+    let rows: Vec<VersionRow> = sqlx::query_as(
+        "SELECT v.id, v.generation, v.seq, v.writer, v.created_at, v.name, v.cause, v.title, v.letters,
+                v.contributors, v.contributor_vias AS vias, v.contributor_tokens AS tokens
+           FROM page_revision it
+           JOIN page_revision v ON v.workspace_id = $1 AND v.page_id = $2
+                               AND (v.generation, v.seq) <= (it.generation, it.seq)
+          WHERE it.workspace_id = $1 AND it.page_id = $2 AND it.id = $3
+          ORDER BY v.generation DESC, v.seq DESC LIMIT 2",
+    )
+    .bind(workspace)
+    .bind(page)
+    .bind(version.0)
+    .fetch_all(&mut *conn)
+    .await?;
+    let people = contributors(conn, &rows).await?;
+    let mut rows = rows.into_iter();
+    let row = rows.next().ok_or(Refusal::NO_VERSION)?;
+    let before = rows.next();
+    Ok(StoredVersion {
+        version: row.read(before.as_ref(), &people)?,
+        before: before.map(|before| VersionId(before.id)),
+    })
+}
+
+/// Whoever has written these, also if they have left the workspace.
+async fn contributors(
+    conn: impl PgExecutor<'_>,
+    rows: &[VersionRow],
+) -> Result<BTreeMap<Uuid, Person>, DbError> {
+    let ids: BTreeSet<Uuid> = rows
+        .iter()
+        .flat_map(|row| &row.contributors)
+        .copied()
+        .collect();
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let names: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, display_name FROM users WHERE id = ANY($1)")
+            .bind(ids.into_iter().collect::<Vec<_>>())
+            .fetch_all(conn)
+            .await?;
+    let person = |(id, name)| {
+        let person = Person {
+            user_id: UserId(id),
+            display_name: decode(name)?,
+        };
+        Ok((id, person))
+    };
+    names.into_iter().map(person).collect()
 }
 
 /// The same as [`Db::page_history`], for a change.

@@ -36,8 +36,8 @@ impl Hand {
 async fn titles_in(member: &Member, parent: PageId) -> Result<Vec<String>> {
     let tree = member.tree().await?;
     let parent = zettel_api::Placement::Child { parent_id: parent };
-    let mut inside: Vec<_> = tree.iter().filter(|it| it.placement == parent).collect();
-    inside.sort_by(|one, other| one.position.cmp(&other.position));
+    let mut inside: Vec<_> = tree.iter().filter(|it| it.placement() == parent).collect();
+    inside.sort_by(|one, other| one.sort_key.cmp(&other.sort_key));
     let titles = inside.iter().map(|page| page.title.as_str().to_owned());
     Ok(titles.collect())
 }
@@ -53,7 +53,7 @@ async fn tidies_up(stage: &Stage, hand: &Hand, tag: &str) -> Result<()> {
         );
         let new = json!({ "title": title, "space_id": team, "tags": [tag] });
         let page = hand.does(&line, ("create_page", new)).await?;
-        made.push(serde_json::from_value::<CreatedPage>(page)?.node.id);
+        made.push(serde_json::from_value::<CreatedPage>(page)?.id);
     }
     let [folder, one, two] = made[..] else {
         anyhow::bail!("not three pages");

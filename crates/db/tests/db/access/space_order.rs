@@ -92,7 +92,7 @@ async fn a_space_goes_first_last_and_next_to_another() -> Result<()> {
         assert_eq!(names(&spaces), seen);
         assert_eq!(order_of(&stored(&test_db).await?), all);
         // The same in every answer, and nothing in it hints at the hidden one.
-        let positions: Vec<_> = spaces.iter().map(|space| space.position.as_str()).collect();
+        let positions: Vec<_> = spaces.iter().map(|space| space.sort_key.as_str()).collect();
         assert_eq!(positions, ["a0", "a1", "a2"]);
         assert!(spaces.contains(&moved));
         let told = Committed::Workspace {

@@ -265,7 +265,7 @@ pub(super) async fn changes(
     round
         .ask((who, "their own changes"), db.own_changes(scope))
         .await?;
-    let made = made.context("they may write")?.node.id;
+    let made = made.context("they may write")?.id;
     round
         .ask((who, "a visit"), db.record_visit(scope, made))
         .await?;

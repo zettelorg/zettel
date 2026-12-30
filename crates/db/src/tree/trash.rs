@@ -4,8 +4,8 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, MovedPage, PageId, PageRestore, RestorePlace, SeveralPages,
-    TrashCursor, TrashPart, TrashedPage,
+    AccessLevel, ApiErrorCode, MovedPage, Page, PageId, PageRestore, RestorePlace, SeveralPages,
+    TrashCursor, TrashPart, TrashedPage, TrashedPages,
 };
 
 use super::announce::{announce_gone, announce_new, with_lists};
@@ -34,28 +34,41 @@ impl Refusal {
     );
 }
 
-/// `can_go_back`: what it was in is not in the trash. The partial index on `trash_root_id` serves this, and
-/// a page has a root exactly if it is in the trash. No index has the trash by time, so each part looks at all of it, and `$5`
-/// may be `NULL`: a value for the first part would spare nothing.
-const TRASH: &str = concat!(
-    readable_cte!(),
-    "SELECT p.id, p.title, p.icon, ",
-    readable_level!("p.access_list_id"),
-    " AS level, p.trashed_at, ",
-    account!("p.trashed_by"),
-    " AS trashed_by,
-            trasher.display_name AS trasher_name,
-            above.trashed_at IS NULL AS can_go_back
-       FROM pages p
-       LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id ",
-    named!("trasher", "p.trashed_by"),
-    " WHERE p.workspace_id = $1 AND p.trash_root_id IS NOT NULL
-        AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE
-        AND (p.trash_root_id = p.id OR above.id IS NULL
-             OR above.access_list_id NOT IN (SELECT id FROM readable))
-        AND ($5::timestamptz IS NULL OR p.trashed_at < $5 OR (p.trashed_at = $5 AND p.id > $6))
-      ORDER BY p.trashed_at DESC, p.id LIMIT $7"
+/// The lines of the trash for its reader, a [`TrashRow`] each: `$which` of the pages in it, and in which order. Its own
+/// values start at `$5`. `can_go_back`: what it was in is not in the trash.
+macro_rules! trash_lines {
+    ($which:literal) => {
+        concat!(
+            readable_cte!(),
+            "SELECT p.id, p.title, p.icon, ",
+            readable_level!("p.access_list_id"),
+            " AS level, p.trashed_at, ",
+            account!("p.trashed_by"),
+            " AS trashed_by,
+                    trasher.display_name AS trasher_name,
+                    above.trashed_at IS NULL AS can_go_back
+               FROM pages p
+               LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id ",
+            named!("trasher", "p.trashed_by"),
+            " WHERE p.workspace_id = $1 AND p.trash_root_id IS NOT NULL
+                AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE
+                AND ",
+            $which
+        )
+    };
+}
+
+/// The partial index on `trash_root_id` serves this, and a page has a root exactly if it is in the trash. No index has the
+/// trash by time, so each part looks at all of it, and `$5` may be `NULL`: a value for the first part would spare nothing.
+const TRASH: &str = trash_lines!(
+    "(p.trash_root_id = p.id OR above.id IS NULL
+        OR above.access_list_id NOT IN (SELECT id FROM readable))
+     AND ($5::timestamptz IS NULL OR p.trashed_at < $5 OR (p.trashed_at = $5 AND p.id > $6))
+   ORDER BY p.trashed_at DESC, p.id LIMIT $7"
 );
+
+/// Those of the pages `$5` that are in the trash, in the order of that list.
+const JUST_TRASHED: &str = trash_lines!("p.id = ANY($5) ORDER BY array_position($5::uuid[], p.id)");
 
 /// How many pages one part of the trash has.
 const PART: u16 = 500;
@@ -205,6 +218,26 @@ async fn only_what_it_can_see(tx: &mut WorkspaceTx, pages: &[LivePage]) -> Resul
     Ok(())
 }
 
+/// Pages that were just put in the trash.
+struct InTrash {
+    /// Each of them by itself, in the order in which they were named.
+    roots: Vec<PageId>,
+    /// Those that went there with one of them.
+    went_along: Vec<PageId>,
+}
+
+/// Puts all of `pages` and everything below them in the trash.
+async fn put_in(tx: &mut WorkspaceTx, pages: &SeveralPages) -> Result<InTrash, DbError> {
+    let live = tx.live_pages(pages.as_slice(), AccessLevel::Edit).await?;
+    let tops = Tops::of(tx, live).await?;
+    only_what_it_can_see(tx, &tops.pages).await?;
+    let roots = tops.pages.iter().map(LivePage::page_id).collect();
+    let went_along = tops.went_along.clone();
+    tops.trash(tx).await?;
+    tx.tell_pages(pages);
+    Ok(InTrash { roots, went_along })
+}
+
 impl Db {
     /// What the caller can see of the trash, newest first: the first 500 pages, or those that follow
     /// `after`. That is what somebody put there, and what went along with a page that the caller cannot
@@ -227,15 +260,23 @@ impl Db {
         Ok(TrashPart { pages, next })
     }
 
-    /// Puts a page and everything below it in the trash.
+    /// Puts a page and everything below it in the trash. The answer is the page as it is then.
     ///
     /// # Errors
     ///
     /// As for `WorkspaceTx::live_page`, where the caller needs `edit`. `forbidden` for a program that is confined
     /// to a space and cannot see all of these pages. Otherwise fails if a query fails.
-    pub async fn trash_page(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
-        let trashed = self.trash_pages(scope, &page.into()).await;
+    pub async fn trash_page(&self, scope: &Scope, page: PageId) -> Result<Page, DbError> {
+        let trashed = retry(|| self.trash_page_once(scope, page)).await;
         trashed.map_err(DbError::about_the_only_one)
+    }
+
+    async fn trash_page_once(&self, scope: &Scope, page: PageId) -> Result<Page, DbError> {
+        let mut tx = self.write_in(scope).await?;
+        put_in(&mut tx, &page.into()).await?;
+        let trashed = read_page(tx.conn(), scope, page).await?;
+        tx.commit().await?;
+        Ok(trashed)
     }
 
     /// Puts several pages and everything below them in the trash: all of them, or none.
@@ -243,18 +284,25 @@ impl Db {
     /// # Errors
     ///
     /// As for [`Db::trash_page`], about all of the pages for which it is so.
-    pub async fn trash_pages(&self, scope: &Scope, pages: &SeveralPages) -> Result<(), DbError> {
-        retry(|| self.trash_once(scope, pages)).await
+    pub async fn trash_pages(
+        &self,
+        scope: &Scope,
+        pages: &SeveralPages,
+    ) -> Result<TrashedPages, DbError> {
+        retry(|| self.trash_pages_once(scope, pages)).await
     }
 
-    async fn trash_once(&self, scope: &Scope, pages: &SeveralPages) -> Result<(), DbError> {
+    async fn trash_pages_once(
+        &self,
+        scope: &Scope,
+        pages: &SeveralPages,
+    ) -> Result<TrashedPages, DbError> {
         let mut tx = self.write_in(scope).await?;
-        let live = tx.live_pages(pages.as_slice(), AccessLevel::Edit).await?;
-        let tops = Tops::of(&mut tx, live).await?;
-        only_what_it_can_see(&mut tx, &tops.pages).await?;
-        tops.trash(&mut tx).await?;
-        tx.tell_pages(pages);
-        tx.commit().await
+        let InTrash { roots, went_along } = put_in(&mut tx, pages).await?;
+        let lines = as_reader::<TrashRow>(JUST_TRASHED, scope).bind(uuids(&roots));
+        let pages = read_all(lines.fetch_all(tx.conn()).await?)?;
+        tx.commit().await?;
+        Ok(TrashedPages { pages, went_along })
     }
 
     /// Takes a page out of the trash, with what went there together with it: back to where it was, or to

@@ -63,7 +63,7 @@ pub(crate) fn change(id: &str, parameters: &[Value], body: &str) -> Value {
         "x-audience": "member", "x-token": "write", "x-effect": "change",
         "parameters": all,
         "requestBody": { "required": true, "content": { "application/json": { "schema": reference(body) } } },
-        "responses": { "204": { "description": "" } },
+        "responses": { "200": { "description": "", "content": { "application/json": { "schema": reference("PageId") } } } },
     })
 }
 

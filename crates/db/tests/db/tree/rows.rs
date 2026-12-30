@@ -54,7 +54,7 @@ async fn whoever_reads_a_database_gets_it_without_its_rows() -> Result<()> {
         parent_id: pages.child,
     };
     assert_eq!(
-        (tasks.kind, tasks.placement),
+        (tasks.kind, tasks.placement()),
         (PageKind::Database, below_child)
     );
     let others = tree.iter().filter(|node| node.kind == PageKind::Database);
@@ -127,7 +127,7 @@ async fn a_row_of_a_database_that_its_reader_cannot_open_stays_in_the_tree() -> 
     let row = now.iter().find(|node| node.id == made.payroll);
     let row = row.context("it is shared with the guest")?;
     assert_eq!(
-        (row.kind, row.placement, row.space_id, &row.position),
+        (row.kind, row.placement(), row.in_space_id, &row.sort_key),
         (PageKind::Page, Placement::Detached, None, &None)
     );
     let all: BTreeSet<_> = now.iter().map(|node| node.id).collect();

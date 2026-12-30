@@ -79,7 +79,18 @@ async fn several_go_together_and_those_below_them_go_along() -> Result<()> {
     let (db, pages, member) = (&stage.db, &stage.pages, &stage.member);
     let mut signals = db.signals();
     let several = together(&[pages.child, pages.diary, pages.root, pages.diary])?;
-    db.trash_pages(member, &several).await?;
+    let trashed = db.trash_pages(member, &several).await?;
+    assert_eq!(trashed.went_along, [pages.child]);
+    // The others stand in the answer as the list of the trash has them, in the order in which they were named.
+    let mut lines = Vec::new();
+    for page in [pages.diary, pages.root] {
+        lines.push(
+            line(&stage, member, page)
+                .await?
+                .context("it is not there")?,
+        );
+    }
+    assert_eq!(trashed.pages, lines);
     // Every reader hears of it once.
     let told = announced(&mut signals)?;
     let root = gone(pages.team.list, &[pages.root, pages.child]);
@@ -113,12 +124,16 @@ async fn a_confined_program_trashes_only_what_it_sees() -> Result<()> {
     let leaf = stage
         .create(&program, NewPlace::last_in(below(pages.child)), "Leaf")
         .await?;
-    let together = together(&[leaf.node.id, pages.child])?;
+    let together = together(&[leaf.id, pages.child])?;
     let refusal =
         refusal(db.trash_pages(&program, &together).await).context("they were trashed")?;
     assert_eq!(refusal.code, ApiErrorCode::Forbidden);
-    db.trash_page(&program, leaf.node.id).await?;
-    db.trash_page(&stage.member, pages.child).await?;
+    db.trash_page(&program, leaf.id).await?;
+    let trashed = db.trash_page(&stage.member, pages.child).await?;
+    // The answer is what there is to say about the page from then on.
+    assert_eq!(trashed.id, pages.child);
+    assert!(matches!(trashed.state, PageState::Trashed { .. }));
+    assert_eq!(Some(trashed), stage.read(&stage.member, pages.child).await);
     stage.close().await
 }
 
@@ -240,7 +255,7 @@ async fn a_page_is_restored_to_another_place_by_itself() -> Result<()> {
     let to = into(below(pages.root), ASK);
     let restored = db.restore_page(member, page, &to).await?;
     let parent_id = pages.root;
-    assert_eq!(restored.node.placement, Placement::Child { parent_id });
+    assert_eq!(restored.placement(), Placement::Child { parent_id });
     assert_eq!(restored.state, PageState::Live);
     let team = pages.team.list;
     let told = [back(team, &[page]), changed(team, team, &[page])];
@@ -277,7 +292,7 @@ async fn the_trash_is_no_way_around_the_rules_of_a_move() -> Result<()> {
     let restored = db
         .restore_page(owner, pages.child, &into(to, ACCEPT))
         .await?;
-    assert_eq!(restored.node.space_id, Some(pages.empty.id));
+    assert_eq!(restored.in_space_id, Some(pages.empty.id));
     let told = announced(&mut signals)?;
     assert!(
         told.contains(&access_moved(pages.team.list, pages.empty.list)),
@@ -288,7 +303,7 @@ async fn the_trash_is_no_way_around_the_rules_of_a_move() -> Result<()> {
     let restricted = stage.read(member, pages.restricted).await;
     let restricted = restricted.context("it is still theirs")?;
     assert_eq!(restricted.state, PageState::Live);
-    assert_eq!(restricted.node.placement, Placement::Detached);
+    assert_eq!(restricted.placement(), Placement::Detached);
     stage.close().await
 }
 
@@ -362,7 +377,7 @@ async fn a_page_goes_back_to_a_place_that_the_caller_cannot_see() -> Result<()> 
         .restore_page(&stage.member, pages.shared, &ORIGINAL)
         .await?;
     assert_eq!(
-        (restored.node.space_id, restored.state),
+        (restored.in_space_id, restored.state),
         (None, PageState::Live)
     );
     let tree = Tree::new(&stage.test_db, &stage.world.a);
@@ -381,7 +396,7 @@ async fn a_page_goes_back_to_a_place_that_the_caller_cannot_see() -> Result<()> 
     let restored = db
         .restore_page(&stage.admin, below_minutes, &ORIGINAL)
         .await?;
-    assert_eq!(restored.node.placement, Placement::Detached);
+    assert_eq!(restored.placement(), Placement::Detached);
     stage.close().await
 }
 
@@ -407,13 +422,13 @@ async fn a_hidden_page_goes_along_and_its_reader_gets_it_back() -> Result<()> {
     assert_eq!(refused_as(refused), Some(ApiErrorCode::ParentTrashed));
     let to = into(pages.private.top(), ASK);
     let restored = db.restore_page(member, pages.restricted, &to).await?;
-    assert_eq!(restored.node.level, FULL);
+    assert_eq!(restored.level, FULL);
     assert!(!is_live(&stage, pages.child).await?);
     // What went to the trash with it does not take it back there.
     db.restore_page(member, pages.root, &ORIGINAL).await?;
     let page = stage.read(member, pages.restricted).await;
     let page = page.context("it is theirs")?;
-    assert_eq!(page.node.space_id, Some(pages.private.id));
+    assert_eq!(page.in_space_id, Some(pages.private.id));
     stage.close().await
 }
 

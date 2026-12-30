@@ -54,14 +54,11 @@ async fn a_change_says_what_it_made_another_one_and_nothing_else() -> Result<()>
         ..PageWas::default()
     };
     assert_eq!(changed.was, Some(was.clone()));
-    assert_eq!(changed.node.other_names, names);
+    assert_eq!(changed.other_names, names);
     assert_eq!(db.edit_page(member, page, &all).await?.was, None);
 
     let undone = db.edit_page(member, page, &back(was)?).await?;
-    assert_eq!(
-        (undone.node.icon, undone.node.other_names),
-        (None, Vec::new())
-    );
+    assert_eq!((undone.icon, undone.other_names), (None, Vec::new()));
     stage.close().await
 }
 
@@ -109,8 +106,8 @@ async fn an_undo_that_comes_late_replaces_nothing_of_somebody_else() -> Result<(
     db.edit_page(owner, page, &by_program).await?;
     for _ in 0..2 {
         let undone = db.edit_page(member, page, &undo).await?;
-        assert_eq!(undone.node.title, title("Budget")?);
-        assert_eq!(undone.node.other_names, []);
+        assert_eq!(undone.title, title("Budget")?);
+        assert_eq!(undone.other_names, []);
     }
     stage.close().await
 }
@@ -124,7 +121,7 @@ async fn a_moved_page_goes_back_to_where_it_was() -> Result<()> {
     let mut made = Vec::new();
     for title in ["a", "b", "c"] {
         let page = stage.create(owner, NewPlace::last_in(top), title).await?;
-        made.push(page.node.id);
+        made.push(page.id);
     }
     let elsewhere = into(NewPlace::last_in(below(stage.pages.root)));
     for page in made {
@@ -147,7 +144,7 @@ async fn where_a_page_was_is_told_as_far_as_its_reader_sees() -> Result<()> {
         let made = stage
             .create(owner, NewPlace::last_in(parent), title)
             .await?;
-        anyhow::Ok(made.node.id)
+        anyhow::Ok(made.id)
     };
     let folder = place(top, "Folder").await?;
     let [seen, hidden, trashed, last] = [

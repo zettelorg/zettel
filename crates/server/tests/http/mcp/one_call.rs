@@ -81,7 +81,7 @@ async fn a_page_is_made_with_its_text() -> Result<()> {
     let made = scene.assistant.call("create_page", page).await?.done()?;
     assert_eq!(made["lost"], json!([]));
     assert_eq!(made["path"], json!(["General", "Plan"]));
-    let id = json!({ "page_id": made["node"]["id"] });
+    let id = json!({ "page_id": made["id"] });
     let read = scene.assistant.call("read_page", id).await?.done()?;
     assert_eq!(read["markdown"], text);
     // Where it is says the same as when it was made.
@@ -90,7 +90,7 @@ async fn a_page_is_made_with_its_text() -> Result<()> {
     // It is the last one below its parent.
     let sibling = json!({ "page_id": scene.pages.extended });
     let sibling = scene.assistant.call("get_page", sibling).await?.done()?;
-    let position = |page: &Value| page["node"]["position"].as_str().map(str::to_owned);
+    let position = |page: &Value| page["sort_key"].as_str().map(str::to_owned);
     ensure!(position(&made) > position(&sibling), "{made} {sibling}");
     scene.close().await
 }

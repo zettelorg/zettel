@@ -8,7 +8,7 @@ use zettel_api::{
     CreatedPublicLink, FetchLinkPreview, Import, ImportId, ImportStatus, LinkPreview,
     LinkPreviewList, LinkPreviewState, MarkdownWrite, NewPage, NewPlace, NewTag, Page, PageDraft,
     PageId, PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach,
-    StartImport, StoredFile, Tag, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
+    StartImport, StoredFile, Tag, TagsOfPage, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{Member, Person, Site, Stage, shipped, typed, until};
 use zettel_test_support::fixtures::words;
@@ -49,7 +49,9 @@ async fn tag(owner: &Member, page: PageId) -> Result<()> {
         color: Some(BlockColor::Green),
     };
     let tag: Tag = owner.call("create_tag", &[]).body(&new).get().await?;
-    Ok(owner.call("tag_page", &[&page, &tag.id]).done().await?)
+    let tagged = owner.call("tag_page", &[&page, &tag.id]);
+    tagged.get::<TagsOfPage>().await?;
+    Ok(())
 }
 
 /// The member asks, and the guest answers.
@@ -233,7 +235,7 @@ async fn make_a_list(stage: &Stage, owner: &Member) -> Result<()> {
     });
     let make = owner.call("create_page", &[]).body(&page);
     let made: Page = make.key(ChangeKey::generate()).get().await?;
-    run_a_program(stage, made.node.id).await
+    run_a_program(stage, made.id).await
 }
 
 /// Everything here, once.

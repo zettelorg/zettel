@@ -44,7 +44,7 @@ async fn a_move_that_makes_a_page_public_is_refused_until_somebody_agrees() -> R
 
     let done = send(&stage.app, &a.owner, Method::POST, &agreed, to).await?;
     assert_eq!(done.status, StatusCode::OK);
-    assert!(done.json::<Page>()?.node.is_public);
+    assert!(done.json::<Page>()?.is_public);
     assert!(is_read().await?);
     stage.db.close().await
 }

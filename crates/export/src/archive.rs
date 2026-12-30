@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use zettel_api::{
-    CommentAuthor, DisplayName, FileName, Page, Person, Placement, Space, StoredFile, Tag, TagId,
+    CommentAuthor, DisplayName, FileName, Page, Person, Space, StoredFile, Tag, TagId,
     ThreadStatus, Timestamp, UserId,
 };
 use zettel_doc::blocks::links;
@@ -475,7 +475,7 @@ impl Archive {
             kind: space.kind,
             name: space.name.clone(),
             icon: space.icon.clone(),
-            position: space.position.clone(),
+            position: space.sort_key.clone(),
             folder: self
                 .plan
                 .space_folder(space.id)
@@ -506,29 +506,26 @@ impl Archive {
 
 /// What the file for Zettel says about a page.
 fn record(path: &EntryPath, data: &PageData, files: &[FilePlace]) -> PageRecord {
-    let node = &data.page.node;
+    let page = &data.page;
     let file = |file: &FilePlace| FileRecord {
         file: file.file.clone(),
         path: file.path.as_str().to_owned(),
     };
     PageRecord {
-        id: node.id,
+        id: page.id,
         path: path.as_str().to_owned(),
-        space_id: node.space_id,
-        parent_id: match node.placement {
-            Placement::Child { parent_id } => Some(parent_id),
-            Placement::Root | Placement::Detached => None,
-        },
-        placement: node.placement,
-        position: node.position.clone(),
-        title: node.title.clone(),
-        other_names: node.other_names.clone(),
-        icon: node.icon.clone(),
+        space_id: page.in_space_id,
+        parent_id: page.parent_page_id,
+        placement: page.placement(),
+        position: page.sort_key.clone(),
+        title: page.title.clone(),
+        other_names: page.other_names.clone(),
+        icon: page.icon.clone(),
         tags: data.tags.clone(),
-        created_at: data.page.created_at,
-        created_by: data.page.created_by.as_ref().map(|by| by.user_id),
-        updated_at: node.updated_at,
-        edited_by: node.edited_by.clone(),
+        created_at: page.created_at,
+        created_by: page.created_by.as_ref().map(|by| by.user_id),
+        updated_at: page.updated_at,
+        edited_by: page.edited_by.clone(),
         files: files.iter().map(file).collect(),
         content: data.content.clone(),
         // They are written after it, one at a time.

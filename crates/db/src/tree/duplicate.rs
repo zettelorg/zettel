@@ -171,16 +171,14 @@ impl Db {
         }
         announce_new(&mut tx, plan.pages().into_values().map(|copy| (copy, list)));
         let skipped = u32::try_from(below.skipped_restricted);
-        let duplicated = DuplicatedPage {
-            page: read_page(tx.conn(), scope, copy).await?,
-            skipped_restricted: skipped.map_err(|error| DbError::Internal(error.into()))?,
-        };
+        let skipped_restricted = skipped.map_err(|error| DbError::Internal(error.into()))?;
+        let made = read_page(tx.conn(), scope, copy).await?;
         tx.tell_made(Made::Copy {
             page_id: copy,
-            skipped_restricted: duplicated.skipped_restricted,
+            skipped_restricted,
         });
         tx.commit().await?;
-        Ok(Some(duplicated))
+        Ok(Some(DuplicatedPage::new(made, skipped_restricted)))
     }
 }
 
@@ -192,7 +190,7 @@ async fn copy_root(
 ) -> Result<AccessListId, DbError> {
     source.belongs_to(tx)?;
     let (page_id, scope) = (source.page_id(), tx.scope().clone());
-    let original = read_page(tx.conn(), &scope, page_id).await?.node;
+    let original = read_page(tx.conn(), &scope, page_id).await?;
     let draft = Draft {
         id: copy,
         position: &position_in(tx, place, PageOrder::After { page_id }).await?,

@@ -126,7 +126,7 @@ impl Stage {
 
     pub(super) async fn titles(&self, who: &Scope, text: &str) -> Result<Vec<String>> {
         let found = self.ask(who, query(text)).await?.hits.into_iter();
-        Ok(found.map(|hit| hit.page.title.into()).collect())
+        Ok(found.map(|hit| hit.title.into()).collect())
     }
 
     /// Waits until the index has every page, as far as its keeper knows.

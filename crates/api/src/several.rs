@@ -11,7 +11,7 @@ use crate::lists::a_few;
 use crate::tags::some_tags;
 use crate::{
     AccessChangeConsent, ListEnd, MovePage, OldPlace, PageId, PageMove, PageNode, PageRestore,
-    PageTitle, PlaceWas, Placement, ReadersChange, SpaceId, TagName, WrongField,
+    PageTitle, PlaceNow, PlaceWas, ReadersChange, SpaceId, TagName, TrashedPage, WrongField,
 };
 
 /// The pages that one request is about, each of them once, in the order in which they were first named: 1 to 100. The
@@ -83,6 +83,16 @@ impl TryFrom<TrashPages> for SeveralPages {
         let TrashPages { page_ids } = said;
         page_ids.try_into()
     }
+}
+
+/// Pages that were just put in the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct TrashedPages {
+    /// Those that are in the trash by themselves now, in the order in which they were named, each as `list_trashed_pages`
+    /// has it.
+    pub pages: Vec<TrashedPage>,
+    /// Those that are below another one that was named. They went along with that, and come back with it.
+    pub went_along: Vec<PageId>,
 }
 
 /// Where several pages go together, also out of the trash. The place is said as in [`MovePage`]: with `parent_page_id` or
@@ -308,10 +318,12 @@ pub struct PlacedPage {
 /// Where pages are after a change, once for all that are in the same page or at the top of the same space.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct PagesNow {
-    /// The page that they are in. `null` at the top of a space, and where you cannot open that page.
+    /// The page that they are in. `null` at the top of a space, and if they are `detached`.
     pub parent_page_id: Option<PageId>,
-    /// The space that they are in. `null` where you cannot open the space.
+    /// The space, if they are at the top of one. This and `parent_page_id` say the place as `move_pages` takes it.
     pub space_id: Option<SpaceId>,
+    /// The space that they are in, at the top or further down. `null` if you cannot open the space.
+    pub in_space_id: Option<SpaceId>,
     /// Whether they are in a page that you cannot open.
     pub detached: bool,
     /// In the order in which they were named. After a move they stand in this order.
@@ -321,30 +333,26 @@ pub struct PagesNow {
 impl PagesNow {
     /// Pages with the same place are together, and the places are in the order in which `pages` have them first.
     fn grouped(pages: Vec<PageNode>) -> Vec<Self> {
-        let mut places: Vec<Self> = Vec::new();
+        let mut places: Vec<(PlaceNow, Vec<PlacedPage>)> = Vec::new();
         for node in pages {
-            let (parent_page_id, detached) = match node.placement {
-                Placement::Root => (None, false),
-                Placement::Child { parent_id } => (Some(parent_id), false),
-                Placement::Detached => (None, true),
-            };
+            let place = PlaceNow::new(node.placement(), node.in_space_id);
             let page = PlacedPage {
                 id: node.id,
                 title: node.title,
             };
-            let place = (parent_page_id, node.space_id, detached);
-            let is_same = |it: &&mut Self| (it.parent_page_id, it.space_id, it.detached) == place;
-            match places.iter_mut().find(is_same) {
-                Some(there) => there.pages.push(page),
-                None => places.push(Self {
-                    parent_page_id,
-                    space_id: node.space_id,
-                    detached,
-                    pages: vec![page],
-                }),
+            match places.iter_mut().find(|(there, _)| *there == place) {
+                Some((_, pages)) => pages.push(page),
+                None => places.push((place, vec![page])),
             }
         }
-        places
+        let places = places.into_iter().map(|(place, pages)| Self {
+            parent_page_id: place.parent_page_id(),
+            space_id: place.space_id(),
+            in_space_id: place.in_space_id(),
+            detached: place.is_detached(),
+            pages,
+        });
+        places.collect()
     }
 }
 
@@ -472,6 +480,7 @@ pub struct TaggedPages {
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     TrashPages::export_all(config)?;
+    TrashedPages::export_all(config)?;
     MovePages::export_all(config)?;
     MovedPages::export_all(config)?;
     TagPages::export_all(config)?;

@@ -143,7 +143,7 @@ async fn of_two_people_at_once_one_is_told_that_there_is_another_title() -> Resu
         there = match done {
             [Ok(won), lost] | [lost, Ok(won)] => {
                 assert_eq!(refused_as(lost), TITLE_CHANGED);
-                won.node.title.into()
+                won.title.into()
             }
             [Err(one), Err(other)] => panic!("{one:?}, {other:?}"),
         };

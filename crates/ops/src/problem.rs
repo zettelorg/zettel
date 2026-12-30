@@ -137,6 +137,10 @@ pub enum Broken {
         "changes who has access, so it answers with `AccessChanged`, `LevelSet` or a 204: the caller may have lost theirs"
     )]
     AnswersAfterShare,
+    #[error(
+        "changes something and leaves it there, so it answers with what there is now, and not with a 204"
+    )]
+    AnswersNothing,
     #[error("`x-level: full` on a change needs `x-token: full`, `admin` or `none`")]
     FullLevel,
     #[error("changes something, so `x-token` is `write` or more, or `none`")]

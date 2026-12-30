@@ -66,12 +66,7 @@ async fn copy(server: &Server, page: PageId) -> Result<PageId> {
     let plan = db.plan_copy(scope, page, SubpageCopy::All).await?;
     let text = text_of(server, &plan).await?;
     let copied = db.duplicate_page(scope, &plan, Some(server.writer()), &text);
-    Ok(copied
-        .await?
-        .context("the pages have changed")?
-        .page
-        .node
-        .id)
+    Ok(copied.await?.context("the pages have changed")?.id)
 }
 
 /// The blocks of a page, read from its document and from what was made of it: the two are the same.
@@ -90,7 +85,7 @@ async fn child(server: &Server, parent: PageId, title: &str) -> Result<PageId> {
     let mut pages = tree.pages.into_iter();
     let is_it = |page: &zettel_api::PageNode| {
         let placement = zettel_api::Placement::Child { parent_id: parent };
-        page.placement == placement && page.title.as_str() == title
+        page.placement() == placement && page.title.as_str() == title
     };
     Ok(pages.find(is_it).context("no such copy")?.id)
 }
@@ -230,7 +225,7 @@ async fn what_changes_while_a_copy_is_prepared_makes_it_plan_again() -> Result<(
 
     let plan = db.plan_copy(scope, trip, SubpageCopy::All).await?;
     let text = text_of(&server, &plan).await?;
-    let added = db.create_page(scope, &new).await?.node.id;
+    let added = db.create_page(scope, &new).await?.id;
     let before = server.test_db.texts(count, &[]).await?;
     let writer = Some(server.writer());
     assert!(

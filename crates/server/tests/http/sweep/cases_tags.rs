@@ -93,7 +93,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: no_body,
             caller: Caller::Member,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",
@@ -101,7 +101,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: no_body,
             caller: Caller::Member,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
     ]
 }

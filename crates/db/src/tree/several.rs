@@ -134,7 +134,7 @@ impl Nesting {
 pub(crate) struct Tops {
     pub(super) pages: Vec<LivePage>,
     /// Those that were named and are below one of `pages`. They go along with it, and come back with it.
-    went_along: Vec<PageId>,
+    pub(super) went_along: Vec<PageId>,
 }
 
 impl Tops {

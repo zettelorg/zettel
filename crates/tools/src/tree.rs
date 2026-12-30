@@ -203,12 +203,14 @@ mod tests {
 
     fn page(n: usize, title: &str, depth: u8, subpages: u16) -> Value {
         json!({ "kind": "page", "id": number(n), "title": title, "icon": null, "depth": depth,
-                "subpages": subpages, "detached": false, "parent_page_id": null, "space_id": number(0) })
+                "subpages": subpages, "detached": false, "parent_page_id": null, "space_id": number(0),
+                "in_space_id": number(0) })
     }
 
     fn detached(kind: &str, n: usize, title: &str, subpages: u16) -> Value {
         let mut item = page(n, title, 0, subpages);
-        (item["kind"], item["detached"]) = (kind.into(), true.into());
+        (item["kind"], item["detached"], item["space_id"]) =
+            (kind.into(), true.into(), Value::Null);
         item
     }
 
@@ -224,7 +226,7 @@ mod tests {
     fn a_line_says_where_a_page_is_and_what_is_below_it() {
         let tree = items(json!([
             { "kind": "space", "id": number(1), "title": "Family", "icon": "🌳", "depth": 0, "subpages": 2,
-              "detached": false, "parent_page_id": null, "space_id": number(1) },
+              "detached": false, "parent_page_id": null, "space_id": null, "in_space_id": null },
             page(2, "Recipes [old]", 1, 2),
             page(3, "Soups", 2, 12),
             page(4, "", 2, 0),

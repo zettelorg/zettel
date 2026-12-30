@@ -101,7 +101,9 @@ fn an_answer_is_one_thing_or_a_list_or_nothing() {
         "204": { "description": "" },
         "404": { "$ref": "#/components/responses/ApiError" },
     });
-    assert_eq!(answer(nothing), Answer::Nothing);
+    // Only what no token may call, or what takes something away, says nothing.
+    let nothing = json!({ "x-token": "none", "responses": nothing });
+    assert_eq!(only(ROUTE, with(good(), &nothing)).answer, Answer::Nothing);
     let bytes =
         json!({ "200": { "description": "", "content": { "application/octet-stream": {} } } });
     let (media, extent) = (Media::File, Extent::Whole);

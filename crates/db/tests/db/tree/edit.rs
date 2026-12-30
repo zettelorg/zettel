@@ -45,12 +45,12 @@ async fn the_last_edit_wins_and_its_readers_are_told() -> Result<()> {
         (icon("")?, "", None),
     ] {
         let edited = stage.db.edit_page(&stage.member, page, &edit).await?;
-        let node = &edited.node;
+        let node = &edited;
         let shown = node.icon.as_ref().map(Icon::as_str);
         assert_eq!((node.title.as_str(), shown), (title, icon), "{edit:?}");
         assert_eq!(
-            stage.read(&stage.owner, page).await.map(|p| p.node.title),
-            Some(edited.node.title)
+            stage.read(&stage.owner, page).await.map(|p| p.title),
+            Some(edited.title)
         );
         let told = same_list(stage.pages.team.list, &[page]);
         assert_eq!(announced(&mut signals)?, [told]);
@@ -91,7 +91,7 @@ async fn a_page_gets_other_names_beside_its_title() -> Result<()> {
     for names in several {
         let before = version().await?;
         let edit = other_names(names)?;
-        let node = stage.db.edit_page(&stage.member, page, &edit).await?.node;
+        let node = stage.db.edit_page(&stage.member, page, &edit).await?;
         let shown: Vec<_> = node.other_names.iter().map(OtherName::as_str).collect();
         assert_eq!((node.title.as_str(), shown.as_slice()), ("Budget", *names));
         let told = same_list(stage.pages.team.list, &[page]);
@@ -176,9 +176,9 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
     let elsewhere = PageRestore::Into(into(NewPlace::last_in(below(root))));
     db.restore_page(owner, child, &elsewhere).await?;
     unchanged("to another place").await?;
-    let copy = copy_pages(db, owner, root, SubpageCopy::All).await?.page;
+    let copy = copy_pages(db, owner, root, SubpageCopy::All).await?;
     unchanged("a copy").await?;
-    assert_eq!(copy.node.updated_at, copy.created_at);
+    assert_eq!(copy.updated_at, copy.created_at);
     let since_yesterday = OffsetDateTime::from(copy.created_at) - old[&root.0].0;
     assert!(
         since_yesterday.whole_hours() > 22,
@@ -188,10 +188,7 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
     let long = "UPDATE pages SET position = 'a0' || repeat('0', 61) || '1' WHERE id = $1";
     let long = sqlx::query(long).bind(pages.trashed.0);
     long.execute(stage.test_db.pool()).await?;
-    let made = stage
-        .create(owner, NewPlace::after(root), "New")
-        .await?
-        .node;
+    let made = stage.create(owner, NewPlace::after(root), "New").await?;
     let short = "SELECT length(position) < 5 FROM pages WHERE id = $1";
     let short = sqlx::query_scalar(short).bind(pages.trashed.0);
     assert!(
@@ -206,12 +203,12 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
     assert!(dates(&stage).await?.contains_key(&pages.restricted.0));
 
     let edited = db.edit_page(owner, made.id, &title("Newer")?).await?;
-    assert!(edited.node.updated_at > made.updated_at);
+    assert!(edited.updated_at > made.updated_at);
     let louder = db.edit_page(owner, made.id, &title("NEWER")?).await?;
-    assert!(louder.node.updated_at > edited.node.updated_at);
+    assert!(louder.updated_at > edited.updated_at);
     let edited = db.edit_page(owner, made.id, &title("Newer")?).await?;
     let again = db.edit_page(owner, made.id, &title("Newer")?).await?;
-    assert_eq!(again.node.updated_at, edited.node.updated_at);
+    assert_eq!(again.updated_at, edited.updated_at);
     assert_eq!(again.created_at, made.updated_at, "when it was made stays");
     stage.close().await
 }
@@ -236,7 +233,7 @@ async fn who_edited_a_page_is_stored_with_the_edit() -> Result<()> {
     let page = stage
         .create(&program, NewPlace::last_in(pages.team.top()), "Soup")
         .await?;
-    let page = page.node.id;
+    let page = page.id;
     assert_eq!(written("Soup").await?, [by_program.as_str()]);
 
     db.edit_page(member, page, &title("Stew")?).await?;

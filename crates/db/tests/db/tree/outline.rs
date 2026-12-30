@@ -41,7 +41,7 @@ impl Outline {
             PageSpot::Detached { .. } => false,
         };
         let mut found: Vec<_> = self.pages.iter().filter(is_in).collect();
-        found.sort_by_key(|page| page.position.as_ref().map(|at| at.as_str().to_owned()));
+        found.sort_by_key(|page| page.sort_key.as_ref().map(|at| at.as_str().to_owned()));
         found
     }
 
@@ -51,7 +51,7 @@ impl Outline {
             matches!(spot(page, 0), PageSpot::Detached { .. })
                 && match from {
                     TreeFrom::Everything => true,
-                    TreeFrom::Space(space) => page.space_id == Some(*space),
+                    TreeFrom::Space(space) => page.in_space_id == Some(*space),
                     TreeFrom::Pages(_) | TreeFrom::After(_) => false,
                 }
         };
@@ -203,8 +203,8 @@ fn once_each(ids: &PageIds) -> Vec<PageId> {
 }
 
 fn spot(page: &PageNode, depth: u8) -> PageSpot {
-    let space_id = page.space_id;
-    match (page.placement, space_id) {
+    let space_id = page.in_space_id;
+    match (page.placement(), space_id) {
         (Placement::Root, Some(space_id)) => PageSpot::Top { space_id, depth },
         (Placement::Child { parent_id }, _) => PageSpot::Below {
             parent_page_id: parent_id,

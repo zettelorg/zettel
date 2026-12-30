@@ -5,7 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    MovePage, MovedPage, PageId, PageRestore, PublicConsent, TrashCursor, TrashPart, WorkspaceId,
+    MovePage, MovedPage, Page, PageId, PageRestore, PublicConsent, TrashCursor, TrashPart,
+    WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -70,7 +71,7 @@ pub(crate) async fn list_trashed_pages(
         ("page_id" = PageId, Path),
     ),
     responses(
-        (status = 204, description = "The page is in the trash"),
+        (status = 200, description = "The page, which is in the trash now", body = Page),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -79,9 +80,8 @@ pub(crate) async fn trash_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-) -> Result<StatusCode, AppError> {
-    state.db().trash_page(&scope, page_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+) -> Result<Json<Page>, AppError> {
+    Ok(Json(state.db().trash_page(&scope, page_id).await?))
 }
 
 /// Takes a page out of the trash, with the pages that went there together with it.

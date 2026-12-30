@@ -4,8 +4,8 @@ use sqlx::types::time::OffsetDateTime;
 use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
 use zettel_api::{
-    Page, PageId, PageKind, PageList, PageNode, PageState, PublicLinksSwitch, SpaceId, TagId,
-    TreePage,
+    AboutPage, Page, PageId, PageKind, PageList, PageNode, PageState, PlaceNow, PublicLinksSwitch,
+    SpaceId, TagId, TreePage,
 };
 
 use super::locate::placement;
@@ -178,17 +178,21 @@ impl NodeRow {
         let names = row.other_names.into_iter().map(decode);
         let level = decode(row.level)?;
         let how = How::read(row.edited_via, row.edited_token)?;
+        let place = placement(row.parent_id, row.parent_is_readable);
+        let place = PlaceNow::new(place, row.space_id.map(SpaceId));
         Ok(PageNode {
             id: PageId(row.id),
+            title: decode(row.title)?,
             kind: if row.is_database {
                 PageKind::Database
             } else {
                 PageKind::Page
             },
-            space_id: row.space_id.map(SpaceId),
-            placement: placement(row.parent_id, row.parent_is_readable),
-            position: row.position.map(decode).transpose()?,
-            title: decode(row.title)?,
+            parent_page_id: place.parent_page_id(),
+            space_id: place.space_id(),
+            in_space_id: place.in_space_id(),
+            detached: place.is_detached(),
+            sort_key: row.position.map(decode).transpose()?,
             other_names: names.collect::<Result<_, _>>()?,
             icon: row.icon.map(decode).transpose()?,
             level,
@@ -250,14 +254,14 @@ pub(super) async fn read_page(
         },
     };
     let Way { path, url } = row.way.leads_to(page, scope)?;
-    Ok(Page {
-        node: row.node.seen_by(scope)?,
+    let about = AboutPage {
         state,
         created_by: person(row.created_by, row.creator_name)?,
         created_at: row.created_at.into(),
         path,
         url,
-    })
+    };
+    Ok(Page::new(row.node.seen_by(scope)?, about))
 }
 
 /// Those of `ids` that are live and that somebody can see now, by id.

@@ -4,7 +4,8 @@
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use zettel_api::{
-    BlockColor, ChangeTag, NewTag, PageId, PageList, Tag, TagEdit, TagId, TagName, TokenScope,
+    BlockColor, ChangeTag, NewTag, PageId, PageList, Tag, TagEdit, TagId, TagName, TagsOfPage,
+    TokenScope,
 };
 use zettel_e2e::{Assistant, Member, Speaks, Stage, Told, typed};
 use zettel_test_support::shell::Shell;
@@ -63,7 +64,12 @@ impl Hand {
 
     async fn put(&self, tag: TagId, page: PageId) -> Result<()> {
         match self {
-            Self::Browser(owner) => owner.call("tag_page", &[&page, &tag]).done().await?,
+            Self::Browser(owner) => {
+                owner
+                    .call("tag_page", &[&page, &tag])
+                    .get::<TagsOfPage>()
+                    .await?;
+            }
             Self::Shell(shell) => {
                 let line = format!("tags tag-page {} {}", page.0, tag.0);
                 shell.run(&line).await?.printed();
@@ -78,7 +84,12 @@ impl Hand {
 
     async fn take_off(&self, tag: TagId, page: PageId) -> Result<()> {
         match self {
-            Self::Browser(owner) => owner.call("untag_page", &[&page, &tag]).done().await?,
+            Self::Browser(owner) => {
+                owner
+                    .call("untag_page", &[&page, &tag])
+                    .get::<TagsOfPage>()
+                    .await?;
+            }
             Self::Shell(shell) => {
                 let line = format!("tags untag-page {} {}", page.0, tag.0);
                 shell.run(&line).await?.printed();

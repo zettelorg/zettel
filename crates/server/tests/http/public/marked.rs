@@ -22,7 +22,7 @@ async fn by_token(stage: &Stage, secret: &str, at: &str) -> Result<Option<bool>>
         .send()
         .await?;
     match answer.status {
-        StatusCode::OK => Ok(Some(answer.json::<Page>()?.node.is_public)),
+        StatusCode::OK => Ok(Some(answer.json::<Page>()?.is_public)),
         StatusCode::NOT_FOUND => Ok(None),
         other => bail!("{at}: {other}"),
     }
@@ -34,9 +34,7 @@ async fn by_tool(stage: &Stage, secret: &str, page: PageId) -> Result<Option<boo
         .call("get_page", json!({ "page_id": page }))
         .await?
     {
-        Told::Done(page) => Ok(Some(
-            page["node"]["is_public"].as_bool().context("not said")?,
-        )),
+        Told::Done(page) => Ok(Some(page["is_public"].as_bool().context("not said")?)),
         refused if refused.code() == "not_found" => Ok(None),
         other => bail!("{other:?}"),
     }
@@ -69,7 +67,7 @@ async fn a_program_and_an_ai_client_are_told_that_a_page_is_public_like_their_pe
             if let Some(actor) = actor {
                 let person = send(&stage.app, actor, Method::GET, &at, Value::Null).await?;
                 let told = (person.status == StatusCode::OK)
-                    .then(|| person.json::<Page>().map(|page| page.node.is_public));
+                    .then(|| person.json::<Page>().map(|page| page.is_public));
                 assert_eq!(told.transpose()?, expected, "{asked:?} for the person");
             }
             let told = by_token(&stage, secret, &at).await?;

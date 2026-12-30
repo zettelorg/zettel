@@ -105,11 +105,7 @@ async fn every_change_by_a_program_is_there_and_nothing_else_is() -> Result<()> 
         })
         .collect();
     let (mcp, rest, done) = (TokenVia::Mcp, TokenVia::Rest, ActivityOutcome::Done);
-    let (page, made, by_rest) = (
-        Some(page.as_str()),
-        &made["node"]["id"],
-        &by_rest["node"]["id"],
-    );
+    let (page, made, by_rest) = (Some(page.as_str()), &made["id"], &by_rest["id"]);
     assert_eq!(
         found,
         [
@@ -204,7 +200,7 @@ async fn a_copy_is_named_and_not_what_it_was_made_from() -> Result<()> {
 
     let lines = scene.settled(member).await?;
     let subjects: Vec<_> = lines.iter().rev().map(|it| it.subject.clone()).collect();
-    let made = |copied: &Value| copied["page"]["node"]["id"].as_str().map(str::to_owned);
+    let made = |copied: &Value| copied["id"].as_str().map(str::to_owned);
     assert!(made(&by_mcp).is_some(), "{by_mcp}");
     assert_eq!(subjects, [made(&by_mcp), made(&by_rest)]);
     assert!(!subjects.contains(&Some(original.0.to_string())));

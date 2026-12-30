@@ -121,7 +121,7 @@ impl Member {
             tags: Vec::new(),
         });
         let page: Page = self.call("create_page", &[]).body(&page).get().await?;
-        Ok(page.node.id)
+        Ok(page.id)
     }
 
     /// Makes an API token for the whole workspace, as the settings page does, and returns its secret.

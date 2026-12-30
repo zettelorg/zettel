@@ -25,14 +25,18 @@ depth: number,
  */
 subpages: SubpageCount, 
 /**
- * Whether it is in something that its reader cannot open. It is on the first level then.
+ * Whether it is in a page that you cannot open. It is on the first level then.
  */
 detached: boolean, 
 /**
- * `null` for a space, for a page at the top of one, and where the reader cannot open that page.
+ * The page that it is in. `null` for a space, for a page at the top of one, and if it is `detached`.
  */
 parent_page_id: PageId | null, 
 /**
- * The space that it is in, or that it is. `null` where the reader cannot open the space.
+ * The space, if this is a page at the top of one. This and `parent_page_id` say the place as `move_pages` takes it.
  */
-space_id: SpaceId | null, };
+space_id: SpaceId | null, 
+/**
+ * The space that a page is in, at the top or further down. `null` if you cannot open the space, and for a space.
+ */
+in_space_id: SpaceId | null, };
