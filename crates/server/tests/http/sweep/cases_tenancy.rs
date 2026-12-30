@@ -128,7 +128,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: no_body,
             caller: Caller::Admin,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}",

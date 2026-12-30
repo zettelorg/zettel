@@ -124,7 +124,7 @@ impl Run<'_> {
                 let made = answer(self.db.create_page(scope, &asked).await)?;
                 let node = next.create(who, place);
                 if let Some((node, made)) = self.settle("create", next, node, made)? {
-                    self.model.pages.insert(made.node.id, node);
+                    self.model.pages.insert(made.id, node);
                 }
             }
             Step::Move {
@@ -221,9 +221,7 @@ impl Run<'_> {
         };
         if source.own.is_some_and(|own| own.is_restricted) {
             let list = sqlx::query_scalar("SELECT id FROM access_lists WHERE page_id = $1");
-            let list = list
-                .bind(copied.page.node.id.0)
-                .fetch_one(self.test_db.pool());
+            let list = list.bind(copied.id.0).fetch_one(self.test_db.pool());
             let list = AccessListId(list.await.context("the copy has no list")?);
             top.own = Some(Own {
                 list,
@@ -235,7 +233,7 @@ impl Run<'_> {
         let mut copies: BTreeMap<PageId, PageId> = BTreeMap::new();
         for source in sources {
             let (copy, node) = if source == page {
-                (copied.page.node.id, top)
+                (copied.id, top)
             } else {
                 let node = self.model.pages[&source];
                 let parent = node.parent.and_then(|parent| copies.get(&parent).copied());
@@ -454,7 +452,7 @@ impl Run<'_> {
             let tree = self.db.tree_page(scope, None).await?.pages;
             let tree: Vec<_> = tree
                 .iter()
-                .map(|node| (node.id, node.space_id, node.placement, node.level))
+                .map(|node| (node.id, node.in_space_id, node.placement(), node.level))
                 .collect();
             let expected = self.model.tree(who);
             ensure!(

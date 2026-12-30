@@ -2,16 +2,12 @@ import type { Favorite, PageId, PageNode, RecentPage } from "@/api/types";
 import { UNTITLED, type Tree } from "@/features/tree";
 import type { IndexState, Titled, TitleSearch } from "@/lib/title-index";
 
-/** The page a page is in, if the reader can open that one too. */
-const aboveOf = ({ placement }: PageNode) =>
-  placement.at === "child" ? placement.parent_id : null;
-
 /** What the index of titles is told about a page. One without a title is found as "Untitled". */
 export const titled = (page: PageNode): Titled<PageId> => ({
   id: page.id,
   title: page.title === "" ? UNTITLED : page.title,
   updated_at: page.updated_at,
-  above: aboveOf(page),
+  above: page.parent_page_id,
   names: page.other_names,
 });
 
@@ -20,7 +16,7 @@ const sameToIndex = (old: PageNode | undefined, page: PageNode) =>
   old === page ||
   (old?.title === page.title &&
     old.updated_at === page.updated_at &&
-    aboveOf(old) === aboveOf(page) &&
+    old.parent_page_id === page.parent_page_id &&
     old.other_names.join("\n") === page.other_names.join("\n"));
 
 /** What changed between two trees that the index of titles has to know. */

@@ -39,8 +39,8 @@ describe("the quick switcher, opened", () => {
       more: {
         [`GET ${W}/recent`]: () => [visit(backup, 0), visit(acks, 3)],
         [`GET ${W}/favorites`]: () => [
-          { page_id: acks.id, position: aNode(1).position ?? never() },
-          { page_id: packing.id, position: aNode(2).position ?? never() },
+          { page_id: acks.id, position: aNode(1).sort_key ?? never() },
+          { page_id: packing.id, position: aNode(2).sort_key ?? never() },
         ],
       },
     });

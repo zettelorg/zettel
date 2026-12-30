@@ -25,7 +25,7 @@ export const mine = aSpace(2, {
 
 export function aPage(node: PageNode): Page {
   return {
-    node,
+    ...node,
     state: { state: "live" },
     created_by: null,
     created_at: testTime("2026-12-01T09:00:00Z"),

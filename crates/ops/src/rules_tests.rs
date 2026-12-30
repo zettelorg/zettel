@@ -365,6 +365,31 @@ fn a_change_of_access_answers_only_what_somebody_without_access_may_be_told() {
 }
 
 #[test]
+fn a_change_answers_with_what_there_is_now() {
+    let nothing = json!({ "responses": { "204": { "description": "" } } });
+    let silent = |changes: &Value| {
+        let route = with(with(good(), changes), &nothing);
+        problems(&[(ROUTE, route)])
+    };
+    for changes in [
+        json!({}),
+        json!({ "x-effect": "share", "x-token": "full" }),
+        json!({ "x-effect": "add" }),
+    ] {
+        let found = silent(&changes);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("what there is now"), "{found:?}");
+    }
+    for changes in [
+        json!({ "x-effect": "destroy", "x-token": "full" }),
+        json!({ "x-token": "none" }),
+        json!({ "x-not-built": true }),
+    ] {
+        assert_eq!(silent(&changes), [""; 0], "{changes}");
+    }
+}
+
+#[test]
 fn names_and_commands_are_there_once() {
     let twice = [(ROUTE, good()), ("post /api/pages/{page_id}", good())];
     let found = problems(&twice);

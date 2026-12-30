@@ -13,6 +13,7 @@ import {
   shared,
   testPosition,
 } from "./testing";
+import { atTop } from "@/test/pages";
 
 const titles = (tree: Tree, parent: TreeParent) => tree.childrenOf(parent).map((n) => n.title);
 
@@ -22,7 +23,7 @@ describe("buildTree", () => {
       aNode(1),
       aChild(2, 1),
       aChild(3, 2),
-      aNode(4, { space_id: testId("SpaceId", 2) }),
+      aNode(4, atTop(testId("SpaceId", 2))),
     ]);
     expect(titles(tree, inSpace(1))).toEqual(["Page 1"]);
     expect(titles(tree, inPage(1))).toEqual(["Page 2"]);
@@ -37,16 +38,20 @@ describe("buildTree", () => {
     { name: "mixed case", positions: ["a0", "Z0", "B0"], order: ["B0", "Z0", "a0"] },
     { name: "prefixes", positions: ["a0a", "a0", "a00"], order: ["a0", "a00", "a0a"] },
     { name: "digits", positions: ["100", "90", "10"], order: ["10", "100", "90"] },
-  ])("sorts siblings by position, by code unit: $name", ({ positions, order }) => {
+  ])("sorts siblings by their sort keys, by code unit: $name", ({ positions, order }) => {
     const nodes = positions.map((position, n) =>
-      aNode(n + 1, { position: testPosition(position), title: position }),
+      aNode(n + 1, { sort_key: testPosition(position), title: position }),
     );
     expect(titles(buildTree(nodes), inSpace(1))).toEqual(order);
   });
 
-  it("sorts pages with one position by id, so the order never depends on the order of arrival", () => {
+  it("sorts pages with one sort key by id, so the order never depends on the order of arrival", () => {
     const position = testPosition("a0");
-    const nodes = [aNode(3, { position }), aNode(1, { position }), aNode(2, { position })];
+    const nodes = [
+      aNode(3, { sort_key: position }),
+      aNode(1, { sort_key: position }),
+      aNode(2, { sort_key: position }),
+    ];
     expect(titles(buildTree(nodes), inSpace(1))).toEqual(["Page 1", "Page 2", "Page 3"]);
     expect(titles(buildTree(nodes.toReversed()), inSpace(1))).toEqual([
       "Page 1",
@@ -59,32 +64,35 @@ describe("buildTree", () => {
     { name: "a detached page", node: aDetached(1) },
     {
       name: "a detached page of a space the reader can open",
-      node: aDetached(1, { space_id: testId("SpaceId", 1) }),
+      node: aDetached(1, { in_space_id: testId("SpaceId", 1) }),
     },
     {
       name: "a page at the top of a hidden space",
-      node: aNode(1, { space_id: null, position: null }),
+      node: aNode(1, { ...atTop(null), sort_key: null }),
     },
-    { name: "a detached page of a hidden space", node: aDetached(1, { space_id: null }) },
+    { name: "a detached page of a hidden space", node: aDetached(1, { in_space_id: null }) },
   ])("lists $name under what was shared", ({ node }) => {
     const tree = buildTree([node]);
     expect(tree.childrenOf(shared)).toEqual([node]);
     expect(parentOf(node)).toEqual(shared);
   });
 
-  it("orders what was shared by title, since those pages have no position", () => {
+  it("orders what was shared by title, since those pages have no sort key", () => {
     const tree = buildTree([
       aDetached(1, { title: "pears" }),
       aDetached(2, { title: "Apples" }),
       aDetached(3, { title: "apples 10" }),
       aDetached(4, { title: "apples 9" }),
-      aNode(5, { space_id: null, position: null, title: "Bread" }),
+      aNode(5, { ...atTop(null), sort_key: null, title: "Bread" }),
     ]);
     expect(titles(tree, shared)).toEqual(["Apples", "apples 9", "apples 10", "Bread", "pears"]);
   });
 
   it("keeps a page of a hidden space below its parent when the parent can be read", () => {
-    const tree = buildTree([aDetached(1, { space_id: null }), aChild(2, 1, { space_id: null })]);
+    const tree = buildTree([
+      aDetached(1, { in_space_id: null }),
+      aChild(2, 1, { in_space_id: null }),
+    ]);
     expect(titles(tree, inPage(1))).toEqual(["Page 2"]);
     expect(titles(tree, shared)).toEqual(["Page 1"]);
   });
@@ -131,8 +139,8 @@ describe("patchTree", () => {
     expect(titles(start, inSpace(1))).toEqual(["Page 1", "Page 2"]);
   });
 
-  it("moves a page to its new parent and position", () => {
-    const next = patchTree(start, [aChild(2, 1, { position: testPosition("000003a") })], []);
+  it("moves a page to its new parent and place there", () => {
+    const next = patchTree(start, [aChild(2, 1, { sort_key: testPosition("000003a") })], []);
     expect(titles(next, inSpace(1))).toEqual(["Page 1"]);
     expect(titles(next, inPage(1))).toEqual(["Page 3", "Page 2", "Page 4"]);
   });
@@ -182,8 +190,8 @@ describe("work", () => {
       const position = testPosition(String(at).padStart(5, "0"));
       return {
         ...node,
-        placement: { at: "root" as const },
-        get position() {
+        ...atTop(),
+        get sort_key() {
           looks += 1;
           return position;
         },
@@ -195,7 +203,7 @@ describe("work", () => {
     looks = 0;
     const next = patchTree(
       tree,
-      [{ ...one, title: "Another", position: testPosition("07000") }],
+      [{ ...one, title: "Another", sort_key: testPosition("07000") }],
       [],
     );
     // Looking for the place in the middle, and the middle of that, takes 14 comparisons.

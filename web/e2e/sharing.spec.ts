@@ -52,7 +52,7 @@ test("Ana shares a page with Bob and restricts it again, and Bob's open browser 
     body: { space_id: read(mine, "id"), title: "Budget" },
   });
   expect(made.status).toBe(201);
-  const page_id = read(made.body, "node", "id");
+  const page_id = read(made.body, "id");
   const inBobsBrowser = row(bobs, "Budget");
   await expect(inBobsBrowser).toHaveCount(0);
 

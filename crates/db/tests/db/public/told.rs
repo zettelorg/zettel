@@ -211,12 +211,7 @@ async fn a_page_that_comes_below_a_public_one_or_leaves_takes_what_is_below_it_a
     let there = ParentRef::Page {
         page_id: pages.root,
     };
-    assert!(
-        db.move_page(&owner, moved, &to(there))
-            .await?
-            .node
-            .is_public
-    );
+    assert!(db.move_page(&owner, moved, &to(there)).await?.is_public);
     assert_eq!(told(&mut signals), both, "in");
     // From one public place to another: only the page that moved is somewhere else.
     let further = ParentRef::Page {
@@ -227,7 +222,6 @@ async fn a_page_that_comes_below_a_public_one_or_leaves_takes_what_is_below_it_a
     assert!(
         !db.move_page(&owner, moved, &to(pages.team.top()))
             .await?
-            .node
             .is_public
     );
     assert_eq!(told(&mut signals), both, "out");

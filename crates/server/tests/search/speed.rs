@@ -81,10 +81,7 @@ async fn edits(library: &Library, corpus: &Corpus) -> Result<()> {
 impl Library {
     async fn first(&self, text: &str) -> Result<Option<String>> {
         let (answer, _) = self.ana.search(text).await?;
-        Ok(answer
-            .hits
-            .first()
-            .map(|hit| hit.page.title.as_str().to_owned()))
+        Ok(answer.hits.first().map(|hit| hit.title.as_str().to_owned()))
     }
 
     async fn rename(&self, page: &str, title: &str) -> Result<()> {

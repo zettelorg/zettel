@@ -8,7 +8,7 @@ use utoipa::ToSchema;
 
 use super::SubpageCount;
 use crate::newtypes::wire_id;
-use crate::{Icon, PageId, PageKind, PageTitle, SpaceId};
+use crate::{Icon, PageId, PageKind, PageTitle, PlaceNow, Placement, SpaceId};
 
 wire_id! {
     /// What an item of the tree has as its `id`: that of a page, or of a space if the item is one.
@@ -89,12 +89,35 @@ pub struct TreeItem {
     /// How many pages are directly below, whether they are shown or not. For a database that is its rows: they are shown
     /// only to whoever asks for the database itself.
     subpages: SubpageCount,
-    /// Whether it is in something that its reader cannot open. It is on the first level then.
+    /// Whether it is in a page that you cannot open. It is on the first level then.
     detached: bool,
-    /// `null` for a space, for a page at the top of one, and where the reader cannot open that page.
+    /// The page that it is in. `null` for a space, for a page at the top of one, and if it is `detached`.
     parent_page_id: Option<PageId>,
-    /// The space that it is in, or that it is. `null` where the reader cannot open the space.
+    /// The space, if this is a page at the top of one. This and `parent_page_id` say the place as `move_pages` takes it.
     space_id: Option<SpaceId>,
+    /// The space that a page is in, at the top or further down. `null` if you cannot open the space, and for a space.
+    in_space_id: Option<SpaceId>,
+}
+
+impl PageSpot {
+    fn place(self) -> PlaceNow {
+        match self {
+            Self::Top { space_id, .. } => PlaceNow::new(Placement::Root, Some(space_id)),
+            Self::Below {
+                parent_page_id: parent_id,
+                space_id,
+                ..
+            } => PlaceNow::new(Placement::Child { parent_id }, space_id),
+            Self::Detached { space_id } => PlaceNow::new(Placement::Detached, space_id),
+        }
+    }
+
+    fn depth(self) -> u8 {
+        match self {
+            Self::Top { depth, .. } | Self::Below { depth, .. } => depth,
+            Self::Detached { .. } => 0,
+        }
+    }
 }
 
 impl TreeItem {
@@ -105,21 +128,11 @@ impl TreeItem {
         icon: Option<Icon>,
         subpages: SubpageCount,
     ) -> Self {
-        let (kind, id) = match thing {
-            TreeThing::Space(id) => (TreeItemKind::Space, id.into()),
-            TreeThing::Page { id, kind, .. } => (kind.into(), id.into()),
-        };
-        let (depth, detached, parent_page_id, space_id) = match thing {
-            TreeThing::Space(id) => (0, false, None, Some(id)),
-            TreeThing::Page { spot, .. } => match spot {
-                PageSpot::Top { space_id, depth } => (depth, false, None, Some(space_id)),
-                PageSpot::Below {
-                    parent_page_id,
-                    space_id,
-                    depth,
-                } => (depth, false, Some(parent_page_id), space_id),
-                PageSpot::Detached { space_id } => (0, true, None, space_id),
-            },
+        let (kind, id, depth, place) = match thing {
+            TreeThing::Space(id) => (TreeItemKind::Space, id.into(), 0, None),
+            TreeThing::Page { id, kind, spot } => {
+                (kind.into(), id.into(), spot.depth(), Some(spot.place()))
+            }
         };
         Self {
             kind,
@@ -128,9 +141,10 @@ impl TreeItem {
             icon,
             depth,
             subpages,
-            detached,
-            parent_page_id,
-            space_id,
+            detached: place.is_some_and(PlaceNow::is_detached),
+            parent_page_id: place.and_then(PlaceNow::parent_page_id),
+            space_id: place.and_then(PlaceNow::space_id),
+            in_space_id: place.and_then(PlaceNow::in_space_id),
         }
     }
 
@@ -170,9 +184,10 @@ impl TreeItem {
         self.parent_page_id
     }
 
+    /// The space that a page is in. `None` for a space, and if the reader cannot open it.
     #[must_use]
-    pub fn space_id(&self) -> Option<SpaceId> {
-        self.space_id
+    pub fn in_space_id(&self) -> Option<SpaceId> {
+        self.in_space_id
     }
 
     /// Where a page is that is directly in this one.
@@ -186,7 +201,7 @@ impl TreeItem {
             },
             TreeItemKind::Page | TreeItemKind::Database => PageSpot::Below {
                 parent_page_id: PageId(self.id.0),
-                space_id: self.space_id,
+                space_id: self.in_space_id,
                 depth,
             },
         }
@@ -205,6 +220,7 @@ struct SentItem {
     detached: bool,
     parent_page_id: Option<PageId>,
     space_id: Option<SpaceId>,
+    in_space_id: Option<SpaceId>,
 }
 
 /// For an item that no server sends.
@@ -216,26 +232,25 @@ impl TryFrom<SentItem> for TreeItem {
     type Error = TreeItemError;
 
     fn try_from(sent: SentItem) -> Result<Self, TreeItemError> {
-        let (depth, space_id) = (sent.depth, sent.space_id);
-        let spot = match (sent.detached, sent.parent_page_id, space_id) {
-            (true, _, _) => PageSpot::Detached { space_id },
-            (false, Some(parent_page_id), _) => PageSpot::Below {
-                parent_page_id,
-                space_id,
-                depth,
-            },
-            (false, None, Some(space_id)) => PageSpot::Top { space_id, depth },
-            (false, None, None) => return Err(TreeItemError),
-        };
-        let page = |kind| TreeThing::Page {
-            id: PageId(sent.id.0),
-            kind,
-            spot,
+        let (depth, space_id) = (sent.depth, sent.in_space_id);
+        let page = |kind| {
+            let spot = match (sent.detached, sent.parent_page_id, space_id) {
+                (true, _, _) => PageSpot::Detached { space_id },
+                (false, Some(parent_page_id), _) => PageSpot::Below {
+                    parent_page_id,
+                    space_id,
+                    depth,
+                },
+                (false, None, Some(space_id)) => PageSpot::Top { space_id, depth },
+                (false, None, None) => return Err(TreeItemError),
+            };
+            let id = PageId(sent.id.0);
+            Ok(TreeThing::Page { id, kind, spot })
         };
         let thing = match sent.kind {
             TreeItemKind::Space => TreeThing::Space(SpaceId(sent.id.0)),
-            TreeItemKind::Page => page(PageKind::Page),
-            TreeItemKind::Database => page(PageKind::Database),
+            TreeItemKind::Page => page(PageKind::Page)?,
+            TreeItemKind::Database => page(PageKind::Database)?,
         };
         let item = Self::new(thing, sent.title, sent.icon, sent.subpages);
         // What the item cannot say was not true.
@@ -244,7 +259,14 @@ impl TryFrom<SentItem> for TreeItem {
             item.detached,
             item.parent_page_id,
             item.space_id,
-        ) == (depth, sent.detached, sent.parent_page_id, space_id);
+            item.in_space_id,
+        ) == (
+            depth,
+            sent.detached,
+            sent.parent_page_id,
+            sent.space_id,
+            space_id,
+        );
         is_as_sent.then_some(item).ok_or(TreeItemError)
     }
 }
@@ -271,7 +293,7 @@ mod tests {
         };
         let below = PageSpot::Below {
             parent_page_id: in_page,
-            space_id: None,
+            space_id: Some(space),
             depth: 2,
         };
         let apart = PageSpot::Detached { space_id: None };
@@ -279,17 +301,28 @@ mod tests {
             (
                 TreeThing::Space(space),
                 json!({ "kind": "space", "id": space, "title": "Name", "icon": null, "depth": 0, "subpages": 7,
-                        "detached": false, "parent_page_id": null, "space_id": space }),
+                        "detached": false, "parent_page_id": null, "space_id": null, "in_space_id": null }),
+            ),
+            (
+                of(
+                    PageKind::Page,
+                    PageSpot::Top {
+                        space_id: space,
+                        depth: 1,
+                    },
+                ),
+                json!({ "kind": "page", "id": page, "title": "Name", "icon": null, "depth": 1, "subpages": 7,
+                        "detached": false, "parent_page_id": null, "space_id": space, "in_space_id": space }),
             ),
             (
                 of(PageKind::Page, below),
                 json!({ "kind": "page", "id": page, "title": "Name", "icon": null, "depth": 2, "subpages": 7,
-                        "detached": false, "parent_page_id": in_page, "space_id": null }),
+                        "detached": false, "parent_page_id": in_page, "space_id": null, "in_space_id": space }),
             ),
             (
                 of(PageKind::Database, apart),
                 json!({ "kind": "database", "id": page, "title": "Name", "icon": null, "depth": 0, "subpages": 7,
-                        "detached": true, "parent_page_id": null, "space_id": null }),
+                        "detached": true, "parent_page_id": null, "space_id": null, "in_space_id": null }),
             ),
         ] {
             let title = PageTitle::nearest("Name");
@@ -303,7 +336,7 @@ mod tests {
     fn what_cannot_be_is_not_read() {
         let (space, page) = (SpaceId::generate(), PageId::generate());
         let good = json!({ "kind": "page", "id": page, "title": "", "icon": null, "depth": 1, "subpages": 0,
-                           "detached": false, "parent_page_id": null, "space_id": space });
+                           "detached": false, "parent_page_id": null, "space_id": space, "in_space_id": space });
         assert!(read(&good).is_ok());
         for changes in [
             json!({ "kind": "space" }),
@@ -312,6 +345,9 @@ mod tests {
             json!({ "detached": true }),
             json!({ "detached": true, "depth": 0, "parent_page_id": page }),
             json!({ "space_id": null }),
+            json!({ "in_space_id": null }),
+            json!({ "space_id": null, "in_space_id": null }),
+            json!({ "parent_page_id": page }),
             json!({ "subpages": 1001 }),
         ] {
             let mut bad = good.clone();

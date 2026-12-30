@@ -48,7 +48,7 @@ describe("who is in a group", () => {
     const { user, dialog, api } = await openMembers("admin", {
       [`PUT ${W}/groups/{group_id}/members/{user_id}`]: async () => {
         await added.promise;
-        return null;
+        return aGroup();
       },
       [`DELETE ${W}/groups/{group_id}/members/{user_id}`]: () => ({ afterwards: "stays_out" }),
     });
@@ -82,7 +82,7 @@ describe("who is in a group", () => {
     let asked = 0;
     const { user, dialog } = await openMembers("admin", {
       [`PUT ${W}/groups/{group_id}/members/{user_id}`]: async ({ path: { user_id } }) => {
-        if (user_id !== testId("UserId", 2)) return null;
+        if (user_id !== testId("UserId", 2)) return aGroup();
         await first.promise;
         return apiFailure("forbidden");
       },
@@ -111,7 +111,7 @@ describe("who is in a group", () => {
     const { user, dialog, api } = await openMembers("admin", {
       [`PUT ${W}/groups/{group_id}/members/{user_id}`]: async ({ path: { user_id } }) => {
         await (user_id === testId("UserId", 2) ? first : second).promise;
-        return null;
+        return aGroup();
       },
     });
 
@@ -248,7 +248,7 @@ describe("who is in a group", () => {
     const { user, dialog, api, change } = await openMembers("admin", {
       [`PUT ${W}/groups/{group_id}/members/{user_id}`]: () => {
         change([aGroup({ member_ids: [ana, cy, testId("UserId", 2)] })]);
-        return null;
+        return aGroup();
       },
     });
     await user.click(within(dialog).getByRole("checkbox", { name: "Ben" }));

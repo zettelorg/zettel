@@ -173,7 +173,7 @@ test("4. a tag over the limit of a page is shown, taken back, and the reason is 
     const put = await call(page, `PUT ${P}/tags/{tag_id}`, {
       path: { workspace_id: known.workspace, page_id: full, tag_id: read(made.body, "id") },
     });
-    expect(put.status).toBe(204);
+    expect(put.status).toBe(200);
   }
   await page.goto(pageAddress(full));
   await expect(chips(page)).toHaveCount(100);

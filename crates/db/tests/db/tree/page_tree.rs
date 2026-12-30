@@ -54,8 +54,10 @@ async fn everybody_sees_the_spaces_and_pages_that_they_can_open() -> Result<()> 
     let places = all
         .items
         .iter()
-        .map(|item| (item.parent_page_id(), item.space_id()));
+        .map(|item| (item.parent_page_id(), item.in_space_id()));
     let places: Vec<_> = places.collect();
+    // A space is in none, and is the one that its id says.
+    assert_eq!(places[0], (None, None));
     assert_eq!(places[1], (None, Some(made.team.id)));
     assert_eq!(places[3], (Some(made.child), Some(made.team.id)));
     assert_eq!(places[7], (None, None));

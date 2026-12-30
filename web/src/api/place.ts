@@ -1,4 +1,4 @@
-import type { AccessChangeConsent, MovePage, PageOrder, ParentRef } from "./types";
+import type { AccessChangeConsent, MovePage, PageNode, PageOrder, ParentRef } from "./types";
 
 /**
  * A place for a page, as the app thinks of it: what the page is in, and where among the pages there. The tree
@@ -33,6 +33,37 @@ export function sayPlace({ parent, order }: PagePlace): SaidPlace {
       return { ...within, position: order.to };
   }
 }
+
+/** What an answer says of where a page is: the same words as a request, and the space that it is in, however deep. */
+export type PlaceNow = Pick<PageNode, "parent_page_id" | "space_id" | "in_space_id" | "detached">;
+
+/** What a page is in. `null` if its reader cannot open that, and so nothing says what it is. */
+export function parentRefOf({ parent_page_id, space_id }: PlaceNow): ParentRef | null {
+  if (parent_page_id !== null) return { in: "page", page_id: parent_page_id };
+  return space_id === null ? null : { in: "space", space_id };
+}
+
+/**
+ * Where a page is that stands in `parent`, as the server will say it. `above` is that parent, if it is a page: what is in
+ * it is in the same space. This and `parentRefOf` are the one way between the app's own idea of a place and an answer.
+ */
+export const placeIn = (
+  parent: ParentRef,
+  above: Pick<PlaceNow, "in_space_id"> | undefined,
+): PlaceNow =>
+  parent.in === "space"
+    ? {
+        parent_page_id: null,
+        space_id: parent.space_id,
+        in_space_id: parent.space_id,
+        detached: false,
+      }
+    : {
+        parent_page_id: parent.page_id,
+        space_id: null,
+        in_space_id: above?.in_space_id ?? null,
+        detached: false,
+      };
 
 /** Where a page goes when it leaves the trash: back to where it was, or to the end of another place. */
 export type RestoreTo =

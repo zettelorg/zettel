@@ -57,8 +57,8 @@ describe("what the server finds in the text of pages", () => {
 
   it("shows where a page is, what was found in it, and why it is listed", async () => {
     const hit = aHit(leave, {
-      title: parts("Annual leave"),
-      name: parts("[Vacation]"),
+      title_parts: parts("Annual leave"),
+      found_as: parts("[Vacation]"),
       path: [
         { step: "space", name: "People" },
         { step: "hidden" },

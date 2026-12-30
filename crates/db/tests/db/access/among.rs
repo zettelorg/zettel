@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Context as _, Result};
-use zettel_api::{AccessLevel, PageId, PageNode, TokenScope};
+use zettel_api::{AccessLevel, PageId, PageNode, PlaceNow, TokenScope};
 use zettel_db::{Authority, Db, PageIds, Principal, Reach, Scope};
 use zettel_test_support::fixtures::{Actor, AssistantWorld};
 
@@ -46,11 +46,15 @@ async fn compare(
         let level = access.as_ref().map(|access| access.level());
         assert_eq!(level, lists.level(*list), "{who:?}");
         let alone = db.page_for(scope, *page).await.ok();
-        assert_eq!(alone.as_ref().map(|alone| &alone.node), node, "{who:?}");
+        assert_eq!(alone.map(PageNode::from).as_ref(), node, "{who:?}");
         // How many read it is told to whoever reads it, and what its space is called to whoever opens that.
         let audience = db.page_audience(scope, *page).await.ok();
         let space = audience.map(|audience| audience.space.is_some());
-        assert_eq!(space, node.map(|node| node.space_id.is_some()), "{who:?}");
+        assert_eq!(
+            space,
+            node.map(|node| node.in_space_id.is_some()),
+            "{who:?}"
+        );
         if scope.authority() != Authority::Assistant {
             let (_, again) = db.enter_again_at(scope, *page).await?;
             assert_eq!(again.map(|again| again.level()), level, "{who:?}");
@@ -58,12 +62,23 @@ async fn compare(
         let Some(access) = access else { continue };
         // Where it is, what is above it and what they may do there are all in this.
         let read = db.page(&access).await?;
-        assert_eq!(Some(&read.node), node, "{who:?}");
+        assert_eq!(Some(&PageNode::from(read.clone())), node, "{who:?}");
         // Each step of the way has a list, and this asks about all lists there are.
         let facts = db.page_facts(&access).await?;
         assert_eq!(read.path, facts.way.path, "{who:?}");
-        assert_eq!(Some(access.placement()), node.map(|node| node.placement));
-        assert_eq!(access.space_id(), node.and_then(|node| node.space_id));
+        let place = PlaceNow::new(read.placement(), read.in_space_id);
+        assert_eq!(facts.place, place, "{who:?}");
+        let said = (read.parent_page_id, read.space_id, read.detached);
+        assert_eq!(
+            (
+                place.parent_page_id(),
+                place.space_id(),
+                place.is_detached()
+            ),
+            said
+        );
+        assert_eq!(Some(access.placement()), node.map(|node| node.placement()));
+        assert_eq!(access.space_id(), node.and_then(|node| node.in_space_id));
     }
     for space in here.spaces.iter().chain(&elsewhere.spaces) {
         let audience = db.space_audience(scope, space.id).await;

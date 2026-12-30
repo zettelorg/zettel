@@ -1,8 +1,8 @@
 //! What a result looks like in the answer.
 
 use zettel_api::{
-    Edge, Emphasis, ReadAs, SearchCertainty, SearchCoverage, SearchHit, SearchRank, SearchReason,
-    SearchSnippet, TextPart,
+    Edge, Emphasis, FoundBy, ReadAs, SearchCertainty, SearchCoverage, SearchHit, SearchRank,
+    SearchReason, SearchSnippet, TextPart,
 };
 use zettel_db::search::FoundPage;
 use zettel_db::{Scope, Way};
@@ -54,9 +54,9 @@ impl Page {
         let name = row
             .name
             .filter(|name| node.other_names.iter().any(|it| it.as_str() == name));
-        SearchHit {
-            title: parts(row.marks.title(node.title.as_str())),
-            name: name.map(|name| parts(row.marks.title(&name))),
+        let found = FoundBy {
+            title_parts: parts(row.marks.title(node.title.as_str())),
+            found_as: name.map(|name| parts(row.marks.title(&name))),
             path,
             snippet: snippet.map(|snippet| SearchSnippet {
                 parts: parts(snippet.segments),
@@ -85,8 +85,8 @@ impl Page {
                 SearchCoverage::Whole
             },
             url,
-            page: node,
-        }
+        };
+        SearchHit::new(node, found)
     }
 }
 

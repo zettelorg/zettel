@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
+import { atTop, pageInTrash } from "@/test/pages";
 
 import { aChild, aNode, manyNodes } from "./testing";
 import { aPage, mine, openTree, P, row, rowNames, showRows } from "./view-testing";
@@ -14,7 +15,7 @@ const family = [
   aChild(2, 1, { title: "Budget" }),
   aNode(4, { title: "Notes" }),
   aNode(6, { title: "Recipes" }),
-  aNode(5, { title: "Diary", space_id: mine.id }),
+  aNode(5, { title: "Diary", ...atTop(mine.id) }),
 ];
 
 const focused = () => document.activeElement?.getAttribute("aria-label");
@@ -42,7 +43,7 @@ describe("where focus goes in the tree", () => {
   it("stays in the tree after a page was moved to the trash from its menu", async () => {
     const { user } = await openTree({
       pages: family,
-      more: { [`POST ${P}/{page_id}/trash`]: () => null },
+      more: { [`POST ${P}/{page_id}/trash`]: ({ path }) => pageInTrash(path.page_id) },
     });
     act(() => row("Notes").focus());
     fireEvent.contextMenu(row("Notes"));

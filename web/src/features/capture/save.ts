@@ -46,7 +46,7 @@ async function begin({ client, me, workspace, draft }: Saving): Promise<Begun> {
       path: { workspace_id: workspace.id },
       body: { space_id: space.id, title: titleOf(draft) },
     });
-    return { workspace: workspace.id, page: made.node.id, title: made.node.title, sent: [] };
+    return { workspace: workspace.id, page: made.id, title: made.title, sent: [] };
   } catch (error) {
     // The space may be another one by now: the next try asks.
     void client.invalidateQueries({ queryKey: keys.spaces(workspace.id) });

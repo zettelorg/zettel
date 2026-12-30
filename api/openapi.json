@@ -3685,8 +3685,73 @@
               }
             ]
           },
-          "node": {
-            "$ref": "#/components/schemas/PageNode"
+          "detached": {
+            "description": "Whether it is in a page that you cannot open. Nothing says then which one that is.",
+            "type": "boolean"
+          },
+          "edited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Editor",
+                "description": "Who did that. `null` if nobody knows, or that account is gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "in_space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that the page is in, at the top or further down. `null` if you cannot open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_public": {
+            "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "What you may do with the page."
+          },
+          "other_names": {
+            "description": "What else the page is called. Whoever can read the title can read these.",
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "type": "array"
+          },
+          "parent_page_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that it is in. `null` at the top of a space, and if it is `detached`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "path": {
             "description": "From the space down, without the page itself.",
@@ -3695,8 +3760,37 @@
             },
             "type": "array"
           },
+          "sort_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Position",
+                "description": "Compared as text, it says the order of the pages that are in the same page or at the top of the same space.\n`null` if you cannot open what the page is in, because it hints at pages there that you cannot see either."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space, if the page is at the top of one, and `null` if it is in another page: `in_space_id` says the space\nin any case. This one and `parent_page_id` say a place as `move_pages` takes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "state": {
             "$ref": "#/components/schemas/PageState"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the title or the text was last edited. Moving or sharing the page does not change it."
           },
           "url": {
             "description": "Where a browser opens the page.",
@@ -3708,7 +3802,14 @@
           }
         },
         "required": [
-          "node",
+          "id",
+          "title",
+          "kind",
+          "detached",
+          "other_names",
+          "level",
+          "updated_at",
+          "is_public",
           "state",
           "created_at",
           "path",
@@ -4260,7 +4361,23 @@
           "created_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Person"
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` once that account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detached": {
+            "description": "Whether it is in a page that you cannot open. Nothing says then which one that is.",
+            "type": "boolean"
+          },
+          "edited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Editor",
+                "description": "Who did that. `null` if nobody knows, or that account is gone."
               },
               {
                 "type": "null"
@@ -4274,6 +4391,41 @@
             },
             "type": "array"
           },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "in_space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that the page is in, at the top or further down. `null` if you cannot open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_public": {
+            "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "What you may do with the page."
+          },
           "lost": {
             "description": "What the `markdown` said and a page cannot hold. Only there if the page was made with some.",
             "items": {
@@ -4281,8 +4433,23 @@
             },
             "type": "array"
           },
-          "node": {
-            "$ref": "#/components/schemas/PageNode"
+          "other_names": {
+            "description": "What else the page is called. Whoever can read the title can read these.",
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "type": "array"
+          },
+          "parent_page_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that it is in. `null` at the top of a space, and if it is `detached`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "path": {
             "description": "From the space down, without the page itself.",
@@ -4290,6 +4457,28 @@
               "$ref": "#/components/schemas/PathStep"
             },
             "type": "array"
+          },
+          "sort_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Position",
+                "description": "Compared as text, it says the order of the pages that are in the same page or at the top of the same space.\n`null` if you cannot open what the page is in, because it hints at pages there that you cannot see either."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space, if the page is at the top of one, and `null` if it is in another page: `in_space_id` says the space\nin any case. This one and `parent_page_id` say a place as `move_pages` takes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/PageState"
@@ -4301,13 +4490,27 @@
             },
             "type": "array"
           },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the title or the text was last edited. Moving or sharing the page does not change it."
+          },
           "url": {
             "description": "Where a browser opens the page.",
             "type": "string"
           }
         },
         "required": [
-          "node",
+          "id",
+          "title",
+          "kind",
+          "detached",
+          "other_names",
+          "level",
+          "updated_at",
+          "is_public",
           "state",
           "created_at",
           "path",
@@ -4799,19 +5002,153 @@
         "type": "object"
       },
       "DuplicatedPage": {
+        "description": "The copy of a page.",
         "properties": {
-          "page": {
-            "$ref": "#/components/schemas/Page"
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` once that account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detached": {
+            "description": "Whether it is in a page that you cannot open. Nothing says then which one that is.",
+            "type": "boolean"
+          },
+          "edited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Editor",
+                "description": "Who did that. `null` if nobody knows, or that account is gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "in_space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that the page is in, at the top or further down. `null` if you cannot open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_public": {
+            "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "What you may do with the page."
+          },
+          "other_names": {
+            "description": "What else the page is called. Whoever can read the title can read these.",
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "type": "array"
+          },
+          "parent_page_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that it is in. `null` at the top of a space, and if it is `detached`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "description": "From the space down, without the page itself.",
+            "items": {
+              "$ref": "#/components/schemas/PathStep"
+            },
+            "type": "array"
           },
           "skipped_restricted": {
             "description": "How many restricted subpages were left out. Counts only those the caller can see.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "sort_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Position",
+                "description": "Compared as text, it says the order of the pages that are in the same page or at the top of the same space.\n`null` if you cannot open what the page is in, because it hints at pages there that you cannot see either."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space, if the page is at the top of one, and `null` if it is in another page: `in_space_id` says the space\nin any case. This one and `parent_page_id` say a place as `move_pages` takes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/PageState"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the title or the text was last edited. Moving or sharing the page does not change it."
+          },
+          "url": {
+            "description": "Where a browser opens the page.",
+            "type": "string"
           }
         },
         "required": [
-          "page",
+          "id",
+          "title",
+          "kind",
+          "detached",
+          "other_names",
+          "level",
+          "updated_at",
+          "is_public",
+          "state",
+          "created_at",
+          "path",
+          "url",
           "skipped_restricted"
         ],
         "type": "object"
@@ -7982,6 +8319,10 @@
       "MarkdownBody": {
         "description": "A page with its content as Markdown, and what it takes to go on from there.",
         "properties": {
+          "detached": {
+            "description": "Whether it is in a page that you cannot open.",
+            "type": "boolean"
+          },
           "edited_at": {
             "$ref": "#/components/schemas/Timestamp"
           },
@@ -7998,6 +8339,17 @@
           "id": {
             "$ref": "#/components/schemas/PageId"
           },
+          "in_space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that the page is in, at the top or further down. `null` if you cannot open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "loses": {
             "description": "What this page has and Markdown cannot say, in all of its parts. It stays on every block that is not changed.",
             "items": {
@@ -8007,6 +8359,17 @@
           },
           "markdown": {
             "type": "string"
+          },
+          "parent_page_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that it is in. `null` at the top of a space, and if it is `detached`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "part": {
             "$ref": "#/components/schemas/PartNumber",
@@ -8022,6 +8385,17 @@
               "$ref": "#/components/schemas/PathStep"
             },
             "type": "array"
+          },
+          "space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space, if the page is at the top of one. This and `parent_page_id` say the place as `move_pages` takes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "$ref": "#/components/schemas/LiveOrTrashed",
@@ -8053,6 +8427,7 @@
           "id",
           "title",
           "state",
+          "detached",
           "path",
           "url",
           "tags",
@@ -8265,15 +8640,81 @@
           "created_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Person"
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` once that account is deleted."
               },
               {
                 "type": "null"
               }
             ]
           },
-          "node": {
-            "$ref": "#/components/schemas/PageNode"
+          "detached": {
+            "description": "Whether it is in a page that you cannot open. Nothing says then which one that is.",
+            "type": "boolean"
+          },
+          "edited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Editor",
+                "description": "Who did that. `null` if nobody knows, or that account is gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "in_space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that the page is in, at the top or further down. `null` if you cannot open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_public": {
+            "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "What you may do with the page."
+          },
+          "other_names": {
+            "description": "What else the page is called. Whoever can read the title can read these.",
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "type": "array"
+          },
+          "parent_page_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that it is in. `null` at the top of a space, and if it is `detached`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "path": {
             "description": "From the space down, without the page itself.",
@@ -8286,8 +8727,37 @@
             "$ref": "#/components/schemas/ReadersChange",
             "description": "Who reads the page now and who did before. Only there if the page takes its access from another place now. It\nsays nothing about pages below that have lists of their own."
           },
+          "sort_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Position",
+                "description": "Compared as text, it says the order of the pages that are in the same page or at the top of the same space.\n`null` if you cannot open what the page is in, because it hints at pages there that you cannot see either."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space, if the page is at the top of one, and `null` if it is in another page: `in_space_id` says the space\nin any case. This one and `parent_page_id` say a place as `move_pages` takes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "state": {
             "$ref": "#/components/schemas/PageState"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the title or the text was last edited. Moving or sharing the page does not change it."
           },
           "url": {
             "description": "Where a browser opens the page.",
@@ -8299,7 +8769,14 @@
           }
         },
         "required": [
-          "node",
+          "id",
+          "title",
+          "kind",
+          "detached",
+          "other_names",
+          "level",
+          "updated_at",
+          "is_public",
           "state",
           "created_at",
           "path",
@@ -9801,8 +10278,73 @@
               }
             ]
           },
-          "node": {
-            "$ref": "#/components/schemas/PageNode"
+          "detached": {
+            "description": "Whether it is in a page that you cannot open. Nothing says then which one that is.",
+            "type": "boolean"
+          },
+          "edited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Editor",
+                "description": "Who did that. `null` if nobody knows, or that account is gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "in_space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that the page is in, at the top or further down. `null` if you cannot open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_public": {
+            "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "What you may do with the page."
+          },
+          "other_names": {
+            "description": "What else the page is called. Whoever can read the title can read these.",
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "type": "array"
+          },
+          "parent_page_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that it is in. `null` at the top of a space, and if it is `detached`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "path": {
             "description": "From the space down, without the page itself.",
@@ -9811,8 +10353,37 @@
             },
             "type": "array"
           },
+          "sort_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Position",
+                "description": "Compared as text, it says the order of the pages that are in the same page or at the top of the same space.\n`null` if you cannot open what the page is in, because it hints at pages there that you cannot see either."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space, if the page is at the top of one, and `null` if it is in another page: `in_space_id` says the space\nin any case. This one and `parent_page_id` say a place as `move_pages` takes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "state": {
             "$ref": "#/components/schemas/PageState"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the title or the text was last edited. Moving or sharing the page does not change it."
           },
           "url": {
             "description": "Where a browser opens the page.",
@@ -9820,7 +10391,14 @@
           }
         },
         "required": [
-          "node",
+          "id",
+          "title",
+          "kind",
+          "detached",
+          "other_names",
+          "level",
+          "updated_at",
+          "is_public",
           "state",
           "created_at",
           "path",
@@ -9969,6 +10547,10 @@
       "PageNode": {
         "description": "A page as the tree shows it.",
         "properties": {
+          "detached": {
+            "description": "Whether it is in a page that you cannot open. Nothing says then which one that is.",
+            "type": "boolean"
+          },
           "edited_by": {
             "oneOf": [
               {
@@ -9993,6 +10575,17 @@
           "id": {
             "$ref": "#/components/schemas/PageId"
           },
+          "in_space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that the page is in, at the top or further down. `null` if you cannot open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "is_public": {
             "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
             "type": "boolean"
@@ -10002,7 +10595,7 @@
           },
           "level": {
             "$ref": "#/components/schemas/AccessLevel",
-            "description": "What the reader may do with the page."
+            "description": "What you may do with the page."
           },
           "other_names": {
             "description": "What else the page is called. Whoever can read the title can read these.",
@@ -10011,14 +10604,22 @@
             },
             "type": "array"
           },
-          "placement": {
-            "$ref": "#/components/schemas/Placement"
+          "parent_page_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that it is in. `null` at the top of a space, and if it is `detached`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "position": {
+          "sort_key": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Position",
-                "description": "Among its siblings. `null` when the reader may not see what the page is in, a page above it or\nthe space, because it hints at siblings they may not see either."
+                "description": "Compared as text, it says the order of the pages that are in the same page or at the top of the same space.\n`null` if you cannot open what the page is in, because it hints at pages there that you cannot see either."
               },
               {
                 "type": "null"
@@ -10029,7 +10630,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SpaceId",
-                "description": "`null` when the reader may not open the space."
+                "description": "The space, if the page is at the top of one, and `null` if it is in another page: `in_space_id` says the space\nin any case. This one and `parent_page_id` say a place as `move_pages` takes it."
               },
               {
                 "type": "null"
@@ -10046,9 +10647,9 @@
         },
         "required": [
           "id",
-          "kind",
-          "placement",
           "title",
+          "kind",
+          "detached",
           "other_names",
           "level",
           "updated_at",
@@ -10425,6 +11026,17 @@
             "description": "Whether they are in a page that you cannot open.",
             "type": "boolean"
           },
+          "in_space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that they are in, at the top or further down. `null` if you cannot open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "pages": {
             "description": "In the order in which they were named. After a move they stand in this order.",
             "items": {
@@ -10436,7 +11048,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PageId",
-                "description": "The page that they are in. `null` at the top of a space, and where you cannot open that page."
+                "description": "The page that they are in. `null` at the top of a space, and if they are `detached`."
               },
               {
                 "type": "null"
@@ -10447,7 +11059,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SpaceId",
-                "description": "The space that they are in. `null` where you cannot open the space."
+                "description": "The space, if they are at the top of one. This and `parent_page_id` say the place as `move_pages` takes it."
               },
               {
                 "type": "null"
@@ -10961,59 +11573,6 @@
           "title"
         ],
         "type": "object"
-      },
-      "Placement": {
-        "description": "Where a page is, as far as the reader may know.",
-        "oneOf": [
-          {
-            "description": "At the top of its space.",
-            "properties": {
-              "at": {
-                "enum": [
-                  "root"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "at"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "at": {
-                "enum": [
-                  "child"
-                ],
-                "type": "string"
-              },
-              "parent_id": {
-                "$ref": "#/components/schemas/PageId"
-              }
-            },
-            "required": [
-              "parent_id",
-              "at"
-            ],
-            "type": "object"
-          },
-          {
-            "description": "Below a page the reader may not see, whose id is not sent.",
-            "properties": {
-              "at": {
-                "enum": [
-                  "detached"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "at"
-            ],
-            "type": "object"
-          }
-        ]
       },
       "Position": {
         "description": "Where something stands among its siblings: compare as text, byte by byte. The server makes\nevery position.",
@@ -14324,7 +14883,22 @@
           "coverage": {
             "$ref": "#/components/schemas/SearchCoverage"
           },
-          "name": {
+          "detached": {
+            "description": "Whether it is in a page that you cannot open. Nothing says then which one that is.",
+            "type": "boolean"
+          },
+          "edited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Editor",
+                "description": "Who did that. `null` if nobody knows, or that account is gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "found_as": {
             "description": "The other name of the page that fits better than its title; `null` if none does.",
             "items": {
               "$ref": "#/components/schemas/TextPart"
@@ -14334,8 +14908,58 @@
               "null"
             ]
           },
-          "page": {
-            "$ref": "#/components/schemas/PageNode"
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "in_space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that the page is in, at the top or further down. `null` if you cannot open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_public": {
+            "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "What you may do with the page."
+          },
+          "other_names": {
+            "description": "What else the page is called. Whoever can read the title can read these.",
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "type": "array"
+          },
+          "parent_page_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that it is in. `null` at the top of a space, and if it is `detached`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "path": {
             "description": "From the space down, without the page itself.",
@@ -14358,11 +14982,41 @@
               }
             ]
           },
+          "sort_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Position",
+                "description": "Compared as text, it says the order of the pages that are in the same page or at the top of the same space.\n`null` if you cannot open what the page is in, because it hints at pages there that you cannot see either."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space, if the page is at the top of one, and `null` if it is in another page: `in_space_id` says the space\nin any case. This one and `parent_page_id` say a place as `move_pages` takes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "title_parts": {
+            "description": "The title once more, cut where what was found begins and ends.",
             "items": {
               "$ref": "#/components/schemas/TextPart"
             },
             "type": "array"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the title or the text was last edited. Moving or sharing the page does not change it."
           },
           "url": {
             "description": "Where a browser opens the page.",
@@ -14370,8 +15024,15 @@
           }
         },
         "required": [
-          "page",
+          "id",
           "title",
+          "kind",
+          "detached",
+          "other_names",
+          "level",
+          "updated_at",
+          "is_public",
+          "title_parts",
           "path",
           "reason",
           "certainty",
@@ -15168,16 +15829,16 @@
           "name": {
             "$ref": "#/components/schemas/SpaceName"
           },
-          "position": {
+          "sort_key": {
             "$ref": "#/components/schemas/Position",
-            "description": "Among the team spaces. A private space is not in that order, and its position means nothing."
+            "description": "Compared as text, it says the order of the team spaces. A private space is not in that order, and its key means\nnothing."
           }
         },
         "required": [
           "id",
           "kind",
           "name",
-          "position",
+          "sort_key",
           "level",
           "assistant"
         ],
@@ -17109,6 +17770,30 @@
         ],
         "type": "object"
       },
+      "TrashedPages": {
+        "description": "Pages that were just put in the trash.",
+        "properties": {
+          "pages": {
+            "description": "Those that are in the trash by themselves now, in the order in which they were named, each as `list_trashed_pages`\nhas it.",
+            "items": {
+              "$ref": "#/components/schemas/TrashedPage"
+            },
+            "type": "array"
+          },
+          "went_along": {
+            "description": "Those that are below another one that was named. They went along with that, and come back with it.",
+            "items": {
+              "$ref": "#/components/schemas/PageId"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages",
+          "went_along"
+        ],
+        "type": "object"
+      },
       "TreeCursor": {
         "description": "Where a list of the tree goes on. Send back what `next` says.",
         "format": "tree-cursor",
@@ -17131,7 +17816,7 @@
             "type": "integer"
           },
           "detached": {
-            "description": "Whether it is in something that its reader cannot open. It is on the first level then.",
+            "description": "Whether it is in a page that you cannot open. It is on the first level then.",
             "type": "boolean"
           },
           "icon": {
@@ -17147,6 +17832,17 @@
           "id": {
             "$ref": "#/components/schemas/TreeItemId"
           },
+          "in_space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that a page is in, at the top or further down. `null` if you cannot open the space, and for a space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "$ref": "#/components/schemas/TreeItemKind"
           },
@@ -17154,7 +17850,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PageId",
-                "description": "`null` for a space, for a page at the top of one, and where the reader cannot open that page."
+                "description": "The page that it is in. `null` for a space, for a page at the top of one, and if it is `detached`."
               },
               {
                 "type": "null"
@@ -17165,7 +17861,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SpaceId",
-                "description": "The space that it is in, or that it is. `null` where the reader cannot open the space."
+                "description": "The space, if this is a page at the top of one. This and `parent_page_id` say the place as `move_pages` takes it."
               },
               {
                 "type": "null"
@@ -24772,8 +25468,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "The member is in the group"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            },
+            "description": "The group with the member in it"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -30828,8 +31531,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "The page does not have the tag"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagsOfPage"
+                }
+              }
+            },
+            "description": "The tags of the page now"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -30909,8 +31619,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "The page has the tag"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagsOfPage"
+                }
+              }
+            },
+            "description": "The tags of the page now"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -31729,8 +32446,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "The page is in the trash"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "The page, which is in the trash now"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -32145,8 +32869,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "It is called that now"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptVersion"
+                }
+              }
+            },
+            "description": "The version as it is now"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -34953,7 +35684,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "Nothing is deleted: `restore_pages` with the same `page_ids` brings all of it back. A page that is named twice counts\nonce. One that is below another one of them goes along with that, and comes back with it. It takes `edit` on each page.\nAn error about some of the pages has the code of the first one, and names all of these in `message`, each with its\nreason: `not_found` for those that are not there or that you cannot see, `page_trashed` for those that are in the\ntrash already.",
+        "description": "Nothing is deleted: `restore_pages` with the same `page_ids` brings all of it back. A page that is named twice counts\nonce. One that is below another one of them goes along with that, and comes back with it (`went_along`). It takes `edit`\non each page.\nAn error about some of the pages has the code of the first one, and names all of these in `message`, each with its\nreason: `not_found` for those that are not there or that you cannot see, `page_trashed` for those that are in the\ntrash already.",
         "operationId": "trash_pages",
         "parameters": [
           {
@@ -34985,8 +35716,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "The pages are in the trash"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashedPages"
+                }
+              }
+            },
+            "description": "The pages, which are in the trash now"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"

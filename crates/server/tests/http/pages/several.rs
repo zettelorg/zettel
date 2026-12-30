@@ -4,7 +4,9 @@
 use anyhow::{Context as _, Result};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, CreatedPage, MovedPages, PageId, SeveralPages, TaggedPages};
+use zettel_api::{
+    ApiErrorCode, CreatedPage, MovedPages, PageId, SeveralPages, TaggedPages, TrashedPages,
+};
 use zettel_test_support::fixtures::TagWorld;
 
 use super::Stage;
@@ -19,7 +21,7 @@ async fn pages_are_moved_tagged_trashed_and_restored_together() -> Result<()> {
     let made: CreatedPage = made.json()?;
     let tags = made.tags.unwrap_or_default();
     assert_eq!(tags.len(), 1);
-    let both = json!([made.node.id, pages.child]);
+    let both = json!([made.id, pages.child]);
 
     let to = json!({ "page_ids": both, "parent_page_id": pages.extended, "access_change": "ask" });
     let asked = stage.post(member, "/pages/move", to).await?;
@@ -32,6 +34,7 @@ async fn pages_are_moved_tagged_trashed_and_restored_together() -> Result<()> {
         anyhow::bail!("not one place: {told}");
     };
     assert_eq!(now["space_id"], json!(pages.team.id));
+    assert_eq!(now["in_space_id"], json!(pages.team.id));
     assert_eq!(now["pages"].as_array().map(Vec::len), Some(2));
     let was = told["was"].as_array().context("nothing was before")?;
     let first =
@@ -43,7 +46,15 @@ async fn pages_are_moved_tagged_trashed_and_restored_together() -> Result<()> {
     }
     let back = stage.post(member, "/pages/move", first).await?;
     let back: MovedPages = back.json()?;
-    assert_eq!(back.now[0].parent_page_id, Some(pages.root));
+    let [now] = back.now.as_slice() else {
+        anyhow::bail!("not one place: {back:?}");
+    };
+    assert_eq!(now.parent_page_id, Some(pages.root));
+    // The space has a name of its own there, so what is said of the place is one that a move takes.
+    assert_eq!((now.space_id, now.in_space_id), (None, Some(pages.team.id)));
+    let place = json!({ "page_ids": [pages.child], "parent_page_id": now.parent_page_id, "space_id": now.space_id });
+    let again = stage.post(member, "/pages/move", place).await?;
+    assert_eq!(again.json::<MovedPages>()?.now, back.now);
 
     let tags = json!({ "page_ids": both, "add": ["garden", "Soup"] });
     let tagged = stage.post(member, "/pages/tags", tags).await?;
@@ -55,7 +66,9 @@ async fn pages_are_moved_tagged_trashed_and_restored_together() -> Result<()> {
 
     let trash = json!({ "page_ids": both });
     let trashed = stage.post(member, "/trash", trash.clone()).await?;
-    assert_eq!(trashed.status, StatusCode::NO_CONTENT);
+    let trashed: TrashedPages = trashed.json()?;
+    let lines: Vec<_> = trashed.pages.iter().map(|page| page.id).collect();
+    assert_eq!((json!(lines), trashed.went_along), (both.clone(), vec![]));
     let restored = stage.post(member, "/pages/restore", trash).await?;
     let restored: MovedPages = restored.json()?;
     assert_eq!((restored.now.len(), restored.was.len()), (2, 0));

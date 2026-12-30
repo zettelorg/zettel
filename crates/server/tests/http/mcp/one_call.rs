@@ -81,7 +81,7 @@ async fn a_page_is_made_with_its_text() -> Result<()> {
     let made = scene.assistant.call("create_page", page).await?.done()?;
     assert_eq!(made["lost"], json!([]));
     assert_eq!(made["path"], json!(["General", "Plan"]));
-    let id = json!({ "page_id": made["node"]["id"] });
+    let id = json!({ "page_id": made["id"] });
     let read = scene.assistant.call("read_page", id).await?.done()?;
     assert_eq!(read["markdown"], text);
     // Where it is says the same as when it was made.
@@ -90,7 +90,7 @@ async fn a_page_is_made_with_its_text() -> Result<()> {
     // It is the last one below its parent.
     let sibling = json!({ "page_id": scene.pages.extended });
     let sibling = scene.assistant.call("get_page", sibling).await?.done()?;
-    let position = |page: &Value| page["node"]["position"].as_str().map(str::to_owned);
+    let position = |page: &Value| page["sort_key"].as_str().map(str::to_owned);
     ensure!(position(&made) > position(&sibling), "{made} {sibling}");
     scene.close().await
 }
@@ -208,7 +208,7 @@ async fn a_text_brings_its_files_along() -> Result<()> {
         "markdown": "The way: ![way](file:1)", "files": [url("map"), url("way")],
     });
     let made = scene.assistant.call("create_page", new).await?.done()?;
-    let page: PageId = serde_json::from_value(made["node"]["id"].clone())?;
+    let page: PageId = serde_json::from_value(made["id"].clone())?;
     let map = made["files"][0].as_str().context("no line")?;
     let text = text_of(&scene, page).await?;
     ensure!(text.ends_with(&format!("{map}\n")), "{text}");

@@ -4,9 +4,7 @@
 //! its reader can open, and knows of no others.
 
 use time::OffsetDateTime;
-use zettel_api::{
-    ExportFormat, FileName, PageNode, Placement, Space, SpaceId, SpaceName, TreePage,
-};
+use zettel_api::{ExportFormat, FileName, PageNode, Space, SpaceId, SpaceName, TreePage};
 use zettel_db::{PageAccess, Refusal, Scope};
 use zettel_export::{Exported, Folder, Head, Leaf, Plan, WorkspaceRecord};
 
@@ -62,8 +60,8 @@ impl Wanted {
     fn may_have(&self, node: &PageNode) -> bool {
         match self {
             Self::Workspace => true,
-            Self::Space(space) => node.space_id == Some(*space),
-            Self::Page(page) => node.space_id == page.space_id(),
+            Self::Space(space) => node.in_space_id == Some(*space),
+            Self::Page(page) => node.in_space_id == page.space_id(),
         }
     }
 }
@@ -152,12 +150,9 @@ async fn leaves(
 fn leaf(node: PageNode) -> Leaf {
     Leaf {
         id: node.id,
-        space: node.space_id,
-        above: match node.placement {
-            Placement::Child { parent_id } => Some(parent_id),
-            Placement::Root | Placement::Detached => None,
-        },
-        position: node.position,
+        space: node.in_space_id,
+        above: node.parent_page_id,
+        position: node.sort_key,
         title: node.title,
     }
 }

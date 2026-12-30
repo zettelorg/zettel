@@ -56,7 +56,7 @@ describe("changes to the tags of a page that are on their way", () => {
         [`PUT ${P}/tags/{tag_id}`]: async ({ path }) => {
           if (path.tag_id === ideas.id) await first.promise;
           server.tag({ ...home, id: path.tag_id });
-          return null;
+          return { id: path.page_id, tags: [] };
         },
       },
     });
@@ -81,7 +81,7 @@ describe("changes to the tags of a page that are on their way", () => {
       more: {
         [`DELETE ${P}/tags/{tag_id}`]: async ({ path }) => {
           if (path.tag_id === ideas.id) await first.promise;
-          return null;
+          return { id: path.page_id, tags: [] };
         },
       },
     });
@@ -105,7 +105,7 @@ describe("changes to the tags of a page that are on their way", () => {
         [`PUT ${P}/tags/{tag_id}`]: async ({ path }) => {
           await (path.tag_id === home.id ? second : first).promise;
           server.tag({ ...home, id: path.tag_id });
-          return null;
+          return { id: path.page_id, tags: [] };
         },
       },
     });
@@ -161,7 +161,7 @@ describe("changes to the tags of a page that are on their way", () => {
         },
         [`PUT ${P}/tags/{tag_id}`]: async ({ path }) => {
           await (path.tag_id === home.id ? second : first).promise;
-          return null;
+          return { id: path.page_id, tags: [] };
         },
       },
     });

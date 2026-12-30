@@ -156,7 +156,7 @@ async fn a_page_that_was_taken_away_changes_no_byte_while_the_index_still_has_it
                         .restrict_page(&owner, *page, RestrictKeep::OnlyMe);
                     restricted.await?;
                 }
-                "trash" => stage.db().trash_page(&owner, *page).await?,
+                "trash" => drop(stage.db().trash_page(&owner, *page).await?),
                 _ => {
                     let to = zettel_api::PageMove {
                         place: zettel_api::NewPlace::last_in(stage.pages.empty.top()),
@@ -207,7 +207,7 @@ async fn whoever_comes_to_a_list_later_learns_nothing_of_what_was_there_before()
         icon: None,
         tags: Vec::new(),
     };
-    let secret = stage.db().create_page(&owner, &below).await?.node.id;
+    let secret = stage.db().create_page(&owner, &below).await?.id;
     stage.settle().await?;
     let stopped = stage.stopped().await?;
     stage

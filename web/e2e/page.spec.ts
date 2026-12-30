@@ -93,13 +93,13 @@ test("a title is saved when the window goes right after the last key: closed, re
     path: { workspace_id },
     body: { space_id: read(mine, "id"), title: "Scratch" },
   });
-  const page_id = read(made.body, "node", "id");
+  const page_id = read(made.body, "id");
   /** The title as the server has it, asked without a screen. */
   const saved = async () => {
     const answer = await call(page, `GET ${W}/pages/{page_id}`, {
       path: { workspace_id, page_id },
     });
-    return read(answer.body, "node", "title");
+    return read(answer.body, "title");
   };
   /** Types at the end of the title, and is done with the last key: nothing waits for the save. */
   const typeOn = async (tab: Page, text: string) => {
@@ -208,7 +208,7 @@ test("somebody else's title arrives while the page is open, and a page that is t
     body: { space_id: read(team, "id"), title: "Holiday plans" },
   });
   expect(made.status).toBe(201);
-  const page_id = read(made.body, "node", "id");
+  const page_id = read(made.body, "id");
 
   await bobs.goto(pageAddress(page_id));
   await expect(titleField(bobs)).toHaveValue("Holiday plans");
@@ -226,7 +226,7 @@ test("somebody else's title arrives while the page is open, and a page that is t
   const trash = await call(page, `POST ${W}/pages/{page_id}/trash`, {
     path: { workspace_id, page_id },
   });
-  expect(trash.status).toBe(204);
+  expect(trash.status).toBe(200);
   await expect(bobs.getByRole("note", { name: "This page is in the trash" })).toBeVisible();
   // The field he was in is gone: the focus is on the page, not nowhere.
   await expect(heading(bobs, "Holiday plans 2027")).toBeFocused();
@@ -254,7 +254,7 @@ test("a title that somebody else changed unseen is not replaced: the server refu
     path: { workspace_id },
     body: { space_id: read(team, "id"), title: "Minutes" },
   });
-  const page_id = read(made.body, "node", "id");
+  const page_id = read(made.body, "id");
   const rename = (to: string) =>
     call(page, `PATCH ${W}/pages/{page_id}`, {
       path: { workspace_id, page_id },
@@ -277,7 +277,7 @@ test("a title that somebody else changed unseen is not replaced: the server refu
   await expect(notice).toContainText("“Minutes of May”");
   await expect(titleField(bobs)).toHaveValue("Minutes (draft)");
   const stands = await call(page, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
-  expect(read(stands.body, "node", "title")).toBe("Minutes of May");
+  expect(read(stands.body, "title")).toBe("Minutes of May");
   await expectAccessible(bobs);
 
   // He lets hers stand, and goes on from it.
@@ -296,7 +296,7 @@ test("a title that somebody else changed unseen is not replaced: the server refu
   await expect
     .poll(async () => {
       const now = await call(page, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
-      return read(now.body, "node", "title");
+      return read(now.body, "title");
     })
     .toBe("Minutes of May (Bob)");
 });

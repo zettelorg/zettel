@@ -80,7 +80,7 @@ async fn at_the_top(stage: &Stage, titles: &[&str]) -> Result<Vec<PageId>> {
     let mut made = Vec::new();
     for title in titles {
         let last = NewPlace::last_in(stage.pages.empty.top());
-        made.push(stage.create(&stage.owner, last, title).await?.node.id);
+        made.push(stage.create(&stage.owner, last, title).await?.id);
     }
     Ok(made)
 }
@@ -130,7 +130,7 @@ async fn what_was_there_before_is_sent_back_as_it_is() -> Result<()> {
     let mut in_a = Vec::new();
     for title in ["w", "x", "y", "z"] {
         let place = NewPlace::last_in(below(a));
-        in_a.push(stage.create(owner, place, title).await?.node.id);
+        in_a.push(stage.create(owner, place, title).await?.id);
     }
     let [w, x, y, z] = in_a[..] else {
         anyhow::bail!("not four pages");
@@ -184,7 +184,7 @@ async fn what_was_there_is_told_as_far_as_its_reader_sees() -> Result<()> {
     let mut made = Vec::new();
     for title in ["seen", "one", "hidden", "trashed", "two", "last"] {
         let place = NewPlace::last_in(below(stage.pages.root));
-        made.push(stage.create(owner, place, title).await?.node.id);
+        made.push(stage.create(owner, place, title).await?.id);
     }
     let [seen, one, hidden, trashed, two, _] = made[..] else {
         anyhow::bail!("not six pages");
@@ -222,9 +222,9 @@ async fn what_was_there_is_told_as_far_as_its_reader_sees() -> Result<()> {
         let restored = db.restore_pages(member, &to).await?;
         assert_eq!(restored.was.len(), count);
         put_back(&stage, member, &restored.was).await?;
-        let node = stage.read(member, two).await.context("it is gone")?.node;
+        let node = stage.read(member, two).await.context("it is gone")?;
         let parent_id = stage.pages.root;
-        assert_eq!(node.placement, Placement::Child { parent_id });
+        assert_eq!(node.placement(), Placement::Child { parent_id });
     }
     stage.close().await
 }
@@ -235,7 +235,7 @@ async fn a_page_that_is_still_in_the_trash_is_no_place_to_go_back_to() -> Result
     let stage = Stage::new().await?;
     let (db, pages, owner) = (&stage.db, &stage.pages, &stage.owner);
     let top = stage.create(owner, NewPlace::last_in(pages.team.top()), "Top");
-    let top = top.await?.node.id;
+    let top = top.await?.id;
     // The first one is in the second one, and went there before it.
     for page in [pages.child, pages.root, top] {
         db.trash_page(owner, page).await?;
@@ -290,7 +290,6 @@ async fn one_below_another_one_stays_in_that() -> Result<()> {
     let other = stage
         .create(member, NewPlace::last_in(pages.team.top()), "Other")
         .await?
-        .node
         .id;
     let mut signals = db.signals();
     let named = [pages.restricted, other, pages.child];
@@ -456,7 +455,6 @@ async fn no_page_becomes_public_among_others() -> Result<()> {
     let hidden = stage
         .create(owner, NewPlace::last_in(pages.team.top()), "Hidden")
         .await?
-        .node
         .id;
     let to = PagesMove::try_from(into(&[pages.child, hidden], below(pages.root)))?;
     let refused = about(db.move_pages(owner, &to).await);
@@ -536,7 +534,7 @@ async fn a_page_between_two_of_them_has_to_be_named_too() -> Result<()> {
         db, pages, member, ..
     } = &stage;
     let place = NewPlace::last_in(below(pages.child));
-    let child = stage.create(member, place, "Deep").await?.node.id;
+    let child = stage.create(member, place, "Deep").await?.id;
     let (middle, root) = (pages.child, pages.root);
     for page in [child, middle, root] {
         db.trash_page(member, page).await?;

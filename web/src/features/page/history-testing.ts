@@ -46,7 +46,7 @@ export function history(versions: KeptVersion[], more: MockHandlers = {}): MockH
 
 /** "Plan" as Ana, who may edit it, with its history open. */
 export async function openHistory(served: Served) {
-  const app = await open(addressOf(plan.node), served);
+  const app = await open(addressOf(plan), served);
   await titleField();
   await app.user.click(screen.getByRole("button", { name: /^Edited/ }));
   return { ...app, dialog: await screen.findByRole("dialog", { name: "Version history" }) };

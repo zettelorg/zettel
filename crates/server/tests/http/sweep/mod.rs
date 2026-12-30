@@ -52,7 +52,7 @@ mod world;
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode};
 use serde_json::Value;
-use zettel_api::{AccessLevel, ApiErrorCode, TokenScope, WorkspaceId};
+use zettel_api::{AccessLevel, ApiErrorCode, TagsOfPage, TokenScope, WorkspaceId};
 use zettel_ops::{Answer as Documented, Audience, Body, Effect, Place};
 use zettel_test_support::TestDb;
 
@@ -360,7 +360,7 @@ impl Sweep<'_> {
             let both = Credential::cookie(&self.world.both);
             let answer = both.add_to(self.call(&params)?).send().await?;
             let unknown = answer.status == StatusCode::NOT_FOUND
-                || (self.method()? == Method::DELETE && answer.status == StatusCode::NO_CONTENT);
+                || (self.method()? == Method::DELETE && says_nothing_was_there(&answer));
             ensure!(
                 unknown || self.is_stub(&answer),
                 "{name} of another workspace: {answer:?}"
@@ -511,6 +511,15 @@ impl Sweep<'_> {
     /// Whether the request got through to a handler that is not written yet.
     fn is_stub(&self, answer: &Answer) -> bool {
         !self.is_built && answer.is_stub
+    }
+}
+
+/// Whether a DELETE has found nothing to take away. A page may have been told what tags it has all the same.
+fn says_nothing_was_there(answer: &Answer) -> bool {
+    match answer.status {
+        StatusCode::NO_CONTENT => true,
+        StatusCode::OK => (answer.json::<TagsOfPage>()).is_ok_and(|now| now.was.is_none()),
+        _ => false,
     }
 }
 

@@ -83,7 +83,7 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
     const trashed = await call(page, `POST ${W}/pages/{page_id}/trash`, {
       path: { ...path, page_id },
     });
-    expect(trashed.status).toBe(204);
+    expect(trashed.status).toBe(200);
   }
   const mine = await makePage(page, "Presents", general);
   const restricted = await call(page, `POST ${W}/pages/{page_id}/access/restrict`, {
@@ -99,7 +99,7 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
   const { id: user_id } = await whoAmI(page);
   const member = { ...path, group_id: read(group.body, "id"), user_id };
   const added = await call(page, `PUT ${W}/groups/{group_id}/members/{user_id}`, { path: member });
-  expect(added.status).toBe(204);
+  expect(added.status).toBe(200);
   const token = await call(page, `POST ${W}/tokens`, {
     path,
     body: {
@@ -118,7 +118,7 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
   const tagged = await call(page, `PUT ${W}/pages/{page_id}/tags/{tag_id}`, {
     path: { ...path, page_id: plan, tag_id },
   });
-  expect(tagged.status).toBe(204);
+  expect(tagged.status).toBe(200);
   // On the page that everybody looks at: a thread with an answer, and one that is resolved.
   const onPlan = { ...path, page_id: plan };
   await answerIn(page, onPlan, await startThread(page, onPlan, "Is that the 14th?"), "Yes.");
@@ -203,7 +203,7 @@ async function importInto(
   });
   expect(made.status(), await made.text()).toBe(201);
   const body: unknown = await made.json();
-  const moved = await program.post(`${pages}/${read(body, "node", "id")}/move`, {
+  const moved = await program.post(`${pages}/${read(body, "id")}/move`, {
     data: { parent_page_id: below, access_change: "ask" },
   });
   expect(moved.status(), await moved.text()).toBe(200);

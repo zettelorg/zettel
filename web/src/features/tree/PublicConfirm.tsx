@@ -155,7 +155,7 @@ function Below({ below, ...question }: QuestionProps & { below: PageId }) {
   const isOwn = link.isFetchedAfterMount && showsBelow(asked);
   const own = useQuery({ ...pageQuery(id, below), ...quiet, enabled: isOwn });
   if (!link.isFetchedAfterMount || (isOwn && own.isPending)) return null;
-  return <Question {...question} from={linkedFrom(asked, own.data?.node.title)} />;
+  return <Question {...question} from={linkedFrom(asked, own.data?.title)} />;
 }
 
 /** The same for a page in the trash: it comes back below the page that it was below. */
@@ -163,9 +163,9 @@ function Back({ of, ...question }: QuestionProps & { of: PageId }) {
   const { id } = useWorkspace();
   const trashed = useQuery({ ...pageQuery(id, of), ...quiet });
   if (trashed.isPending) return null;
-  const placement = trashed.data?.node.placement;
-  if (placement?.at !== "child") return <Question {...question} from={SOME_PAGE} />;
-  return <Below {...question} below={placement.parent_id} />;
+  const parent = trashed.data?.parent_page_id ?? null;
+  if (parent === null) return <Question {...question} from={SOME_PAGE} />;
+  return <Below {...question} below={parent} />;
 }
 
 export interface PublicConfirmProps extends QuestionProps {

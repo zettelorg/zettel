@@ -3,11 +3,11 @@
 
 use std::collections::BTreeSet;
 
-use zettel_ops::{Answer, Catalog, Effect, Operation};
+use zettel_ops::{Answer, Catalog, Effect, Kind, Operation};
 
 use crate::arguments::WORKSPACE;
 use crate::client::ClientError;
-use crate::lists::{is_simple_read, items};
+use crate::lists::{Lists, is_simple_read, items};
 use crate::path::Segment;
 use crate::problem::Problem;
 
@@ -62,7 +62,7 @@ fn check(catalog: &Catalog, operation: &Operation, path: &[(&str, Segment)]) -> 
         }
         at = above;
     }
-    // Of several lists the one with what the operation answers with: a new page is not in the trash.
+    // Of several lists the one with what the operation answers with.
     let schemas = catalog.schemas();
     let made = match &operation.answer {
         Answer::Json(shape) => schemas.reachable(shape.schema()),
@@ -77,6 +77,21 @@ fn check(catalog: &Catalog, operation: &Operation, path: &[(&str, Segment)]) -> 
         has_it && it.path.placeholders().all(|name| name == WORKSPACE)
     });
     all.map(|it| line(it, path))
+        .or_else(|| lists_it(catalog, operation))
+}
+
+/// The command that lists what has an id like the thing that `operation` answers with: of a page that is the tree, and not
+/// the trash.
+fn lists_it(catalog: &Catalog, operation: &Operation) -> Option<String> {
+    let Answer::Json(shape) = &operation.answer else {
+        return None;
+    };
+    let fields = catalog.schemas().fields(shape.schema())?.all;
+    let id = fields.into_iter().find(|field| field.name == "id")?;
+    let Kind::Id(id) = id.kind else {
+        return None;
+    };
+    Lists::new(catalog).of(&id, operation).map(str::to_owned)
 }
 
 /// The commands of the same group that only read and need nothing but what is in the path.

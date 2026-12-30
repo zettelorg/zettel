@@ -286,7 +286,7 @@ impl Db {
         commit_people(tx, Some(members), &entry).await
     }
 
-    /// Puts a member of the workspace in a group. Does nothing if they are in it.
+    /// Puts a member of the workspace in a group. Does nothing if they are in it. The answer is the group as it is then.
     ///
     /// # Errors
     ///
@@ -297,7 +297,7 @@ impl Db {
         scope: &Scope,
         id: GroupId,
         user: UserId,
-    ) -> Result<(), DbError> {
+    ) -> Result<Group, DbError> {
         retry(|| self.add_group_member_once(scope, id, user)).await
     }
 
@@ -306,17 +306,19 @@ impl Db {
         scope: &Scope,
         id: GroupId,
         user: UserId,
-    ) -> Result<(), DbError> {
+    ) -> Result<Group, DbError> {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
         require_by_people(&group)?;
         if !put_in_group(&mut tx, id, user, None).await? {
-            return Ok(());
+            return Ok(group);
         }
+        let with_them = self::group(tx.conn(), scope.workspace_id(), id).await?;
         let entry = WorkspaceAudit::GroupMemberAdded {
             user,
             group: &group.name,
         };
-        commit_people(tx, Some(Readers::People(vec![user])), &entry).await
+        commit_people(tx, Some(Readers::People(vec![user])), &entry).await?;
+        Ok(with_them)
     }
 
     /// Takes someone out of a group, also of one that the sign-in provider fills. Does nothing if they are not

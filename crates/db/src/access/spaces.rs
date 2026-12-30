@@ -78,7 +78,7 @@ impl SpaceRow {
             kind: space_kind(&self.kind, self.owner_id)?,
             name: decode(self.name)?,
             icon: self.icon.map(decode).transpose()?,
-            position,
+            sort_key: position,
             level: decode(self.level)?,
             assistant: if self.is_open {
                 SpaceAssistant::Open

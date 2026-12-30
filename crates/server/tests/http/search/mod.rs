@@ -107,7 +107,7 @@ impl Library {
 }
 
 fn titles(answer: &SearchResponse) -> Vec<String> {
-    let title = |hit: &SearchHit| hit.page.title.as_str().to_owned();
+    let title = |hit: &SearchHit| hit.title.as_str().to_owned();
     answer.hits.iter().map(title).collect()
 }
 

@@ -119,7 +119,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: no_body,
             caller: Caller::Member,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore",
@@ -153,7 +153,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: |w| json!({ "page_ids": [w.pages.child, w.pages.extended] }),
             caller: Caller::Member,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "POST /api/workspaces/{workspace_id}/pages/move",

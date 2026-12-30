@@ -368,22 +368,21 @@ async fn a_page_is_made_and_changed_with_one_call_each() -> Result<()> {
     let assistant = Assistant::new(&app, token);
     let new = json!({ "parent_page_id": pages.root, "title": "Holiday" });
     let made = assistant.call("create_page", new).await?.done()?;
-    let id = &made["node"]["id"];
+    let id = &made["id"];
     let rename =
         json!({ "page_id": id, "title": "Holidays", "icon": "\u{1f3d6}", "other_names": null });
     let renamed = assistant.call("change_page", rename).await?.done()?;
-    assert_eq!(renamed["node"]["title"], "Holidays");
+    assert_eq!(renamed["title"], "Holidays");
     // What was there before is what undoes it.
     let was = json!({ "title": "Holiday", "icon": "", "expected_titles": ["Holidays"], "expected_icon": "\u{1f3d6}" });
     assert_eq!(renamed["was"], was);
     let mut back = renamed["was"].clone();
     back["page_id"] = id.clone();
     let undone = assistant.call("change_page", back).await?.done()?;
-    assert_eq!(undone["node"]["title"], "Holiday");
-    assert_eq!(undone["node"]["icon"], Value::Null);
+    assert_eq!(undone["title"], "Holiday");
+    assert_eq!(undone["icon"], Value::Null);
     // A client that still has the definition of before hears what is wrong.
-    let old =
-        json!({ "page_ids": [made["node"]["id"]], "destination": "Read by 4 people: General" });
+    let old = json!({ "page_ids": [made["id"]], "destination": "Read by 4 people: General" });
     let Told::Refused(error) = assistant.call("trash_pages", old).await? else {
         anyhow::bail!("not refused");
     };

@@ -6,7 +6,7 @@ import { AnswerLost } from "@/api/outcome";
 import { PATIENCE } from "@/lib/patience";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
-import { whereIs } from "@/test/pages";
+import { pageInTrash, whereIs } from "@/test/pages";
 
 import { treeActions, type MoveQuestion, type TreeActions } from "./actions";
 import { TreeStore } from "./store";
@@ -20,7 +20,7 @@ const P = "/api/workspaces/{workspace_id}/pages";
 
 function aPage(node: PageNode): Page {
   return {
-    node,
+    ...node,
     state: { state: "live" },
     created_by: null,
     created_at: testTime("2026-12-01T09:00:00Z"),
@@ -84,7 +84,7 @@ describe("create", () => {
     });
     expect(opened).not.toHaveBeenCalled();
 
-    const node = aChild(9, 1, { title: "", position: aChild(0, 1).position });
+    const node = aChild(9, 1, { title: "", sort_key: aChild(0, 1).sort_key });
     answer.release(aPage(node));
     await expect(made).resolves.toEqual(aPage(node));
     expect(
@@ -200,7 +200,7 @@ describe("move", () => {
       body: { after_page_id: page(4), access_change: "ask" },
     });
 
-    reply.release(aPage(aChild(3, 1, { position: aChild(5, 1).position })));
+    reply.release(aPage(aChild(3, 1, { sort_key: aChild(5, 1).sort_key })));
     await done;
     expect(titles(1)).toEqual(["Page 4", "Page 3"]);
     expect(store.view().pending.size).toBe(0);
@@ -229,7 +229,7 @@ describe("move", () => {
     expect(refused).not.toHaveBeenCalled();
 
     api.mock({
-      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { position: aChild(5, 1).position })),
+      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { sort_key: aChild(5, 1).sort_key })),
     });
     await actions.accept(question);
     expect(api.calls(`POST ${P}/{page_id}/move`)[1]).toMatchObject({
@@ -270,7 +270,7 @@ describe("move", () => {
     expect(refused).not.toHaveBeenCalled();
 
     api.mock({
-      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { position: aChild(5, 1).position })),
+      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { sort_key: aChild(5, 1).sort_key })),
     });
     await actions.accept(question);
     expect(api.calls(`POST ${P}/{page_id}/move`)[1]).toMatchObject({
@@ -298,7 +298,7 @@ describe("move", () => {
     expect(ask).toHaveBeenCalledExactlyOnceWith(second);
 
     api.mock({
-      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { position: aChild(5, 1).position })),
+      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { sort_key: aChild(5, 1).sort_key })),
     });
     await actions.accept(second);
     expect(api.calls(`POST ${P}/{page_id}/move`)[1]).toMatchObject({
@@ -318,7 +318,7 @@ describe("move", () => {
     expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(1);
 
     api.mock({ [`POST ${P}/{page_id}/move`]: () => aPage(aChild(2, 3)) });
-    first.release(aPage(aChild(3, 1, { position: aChild(5, 1).position })));
+    first.release(aPage(aChild(3, 1, { sort_key: aChild(5, 1).sort_key })));
     await vi.waitFor(() => expect(store.view().ops).toEqual([]));
     expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(2);
     expect(titles(3)).toEqual(["Page 2"]);
@@ -327,7 +327,7 @@ describe("move", () => {
 
 describe("trash and duplicate", () => {
   it("keeps a page in the tree, marked, until the server has moved it to the trash with what is below", async () => {
-    const reply = held<null>();
+    const reply = held<Page>();
     const api = mockApi({ [`POST ${P}/{page_id}/trash`]: () => reply.promise });
     const done = actions.trash.mutateAsync({ page: page(1) });
     await settled();
@@ -338,7 +338,7 @@ describe("trash and duplicate", () => {
       page_id: page(1),
     });
 
-    reply.release(null);
+    reply.release(pageInTrash(page(1)));
     await done;
     expect(titles()).toEqual(["Page 2", "Page 3"]);
     expect(store.view().tree.byId.has(page(4))).toBe(false);
@@ -347,7 +347,7 @@ describe("trash and duplicate", () => {
   it("shows a copy once the server has made it", async () => {
     const copy = aNode(8, { title: "Page 2 (copy)" });
     const api = mockApi({
-      [`POST ${P}/{page_id}/duplicate`]: () => ({ page: aPage(copy), skipped_restricted: 2 }),
+      [`POST ${P}/{page_id}/duplicate`]: () => ({ ...aPage(copy), skipped_restricted: 2 }),
     });
     const made = await actions.duplicate.mutateAsync({ page: page(2), subpages: "all" });
     expect(api.calls(`POST ${P}/{page_id}/duplicate`)[0]?.body).toEqual({ subpages: "all" });

@@ -165,7 +165,7 @@ async fn a_page_that_was_made_with_its_files_has_them_after_a_crash() -> Result<
         let call = member.call("create_page", &[]).body(&new).key(key);
         call.get::<CreatedPage>().await
     };
-    let page = make(&member).await?.node.id;
+    let page = make(&member).await?.id;
     let write = member.call("write_page", &[&page]);
     let write = write.body(&json!({ "mode": "append", "files": files }));
     let written = write.get::<WrittenMarkdown>().await?;

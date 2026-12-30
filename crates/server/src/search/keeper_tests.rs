@@ -58,13 +58,13 @@ async fn change(
                 tags: Vec::new(),
             };
             let made = db.create_page(owner, &new).await;
-            made.map(|page| pages.push(page.node.id))
+            made.map(|page| pages.push(page.id))
         }
         2 => {
             let edit = PageEdit::of_title(title(format!("Changed {number}")), None);
             db.edit_page(owner, page, &edit).await.map(drop)
         }
-        3 => db.trash_page(owner, page).await,
+        3 => db.trash_page(owner, page).await.map(drop),
         4 => db
             .restore_page(owner, page, &PageRestore::Original)
             .await

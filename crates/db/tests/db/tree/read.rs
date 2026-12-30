@@ -75,7 +75,7 @@ async fn a_page_does_not_name_what_its_reader_cannot_see() -> Result<()> {
         panic!("the guest sees one page: {tree:?}");
     };
     assert_eq!(
-        (node.id, node.space_id, node.placement, &node.position),
+        (node.id, node.in_space_id, node.placement(), &node.sort_key),
         (pages.extended, None, Placement::Detached, &None)
     );
     assert_eq!(node.level, AccessLevel::Comment);
@@ -97,7 +97,7 @@ async fn a_page_does_not_name_what_its_reader_cannot_see() -> Result<()> {
     let at = |page| tree.pages.iter().find(|node| node.id == page);
     let shared = at(pages.shared).context("the member may edit it")?;
     assert_eq!(
-        (shared.space_id, shared.placement, &shared.position),
+        (shared.in_space_id, shared.placement(), &shared.sort_key),
         (None, Placement::Root, &None)
     );
     let restricted = at(pages.restricted).context("it is theirs")?;
@@ -105,11 +105,11 @@ async fn a_page_does_not_name_what_its_reader_cannot_see() -> Result<()> {
         parent_id: pages.child,
     };
     assert_eq!(
-        (restricted.space_id, restricted.placement),
+        (restricted.in_space_id, restricted.placement()),
         (Some(pages.team.id), below_child)
     );
     let first = Position::try_from("a0".to_owned())?;
-    assert_eq!(restricted.position, Some(first));
+    assert_eq!(restricted.sort_key, Some(first));
     test_db.close().await
 }
 
@@ -150,7 +150,7 @@ async fn the_other_names_of_a_page_come_wherever_its_title_does() -> Result<()> 
     };
     let guest = scope(&db, &world.a.guest, world.a.id).await?;
     let access = db.page_access(&guest, page, AccessLevel::View).await?;
-    let opened = db.page(&access).await?.node;
+    let opened = db.page(&access).await?.into();
     let tree = db.tree_page(&guest, None).await?.pages;
     let asked = db.pages_by_id(&guest, &ids(&[page])?).await?;
     for node in [&opened, &tree[0], &asked[0]] {
@@ -162,7 +162,7 @@ async fn the_other_names_of_a_page_come_wherever_its_title_does() -> Result<()> 
     // They lead to one page, so a copy does not have them.
     let member = scope(&db, &world.a.member, world.a.id).await?;
     let copy = copy_pages(&db, &member, page, SubpageCopy::None).await?;
-    assert_eq!(names(&copy.page.node), [""; 0]);
+    assert_eq!(copy.other_names, []);
     test_db.close().await
 }
 

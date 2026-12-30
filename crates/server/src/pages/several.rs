@@ -2,10 +2,9 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
 use zettel_api::{
     MovePages, MovedPages, PagesMove, PagesRestore, PublicConsent, SeveralPages, TrashPages,
-    WorkspaceId,
+    TrashedPages, WorkspaceId,
 };
 
 use crate::activity::name_pages;
@@ -70,7 +69,8 @@ pub(crate) async fn move_pages(
 /// Puts pages and everything below them in the trash: 1 to 100 of them, or none if one cannot go.
 ///
 /// Nothing is deleted: `restore_pages` with the same `page_ids` brings all of it back. A page that is named twice counts
-/// once. One that is below another one of them goes along with that, and comes back with it. It takes `edit` on each page.
+/// once. One that is below another one of them goes along with that, and comes back with it (`went_along`). It takes `edit`
+/// on each page.
 /// An error about some of the pages has the code of the first one, and names all of these in `message`, each with its
 /// reason: `not_found` for those that are not there or that you cannot see, `page_trashed` for those that are in the
 /// trash already.
@@ -89,7 +89,7 @@ pub(crate) async fn move_pages(
     params(("workspace_id" = WorkspaceId, Path)),
     request_body = TrashPages,
     responses(
-        (status = 204, description = "The pages are in the trash"),
+        (status = 200, description = "The pages, which are in the trash now", body = TrashedPages),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -98,11 +98,10 @@ pub(crate) async fn trash_pages(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     Body(pages): Body<TrashPages>,
-) -> Result<StatusCode, AppError> {
+) -> Result<Json<TrashedPages>, AppError> {
     name_pages(&state, &scope, &pages.page_ids).await?;
     let pages = SeveralPages::try_from(pages)?;
-    state.db().trash_pages(&scope, &pages).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(state.db().trash_pages(&scope, &pages).await?))
 }
 
 /// Takes pages out of the trash, each with what went there together with it: 1 to 100 of them, or none if one cannot come.

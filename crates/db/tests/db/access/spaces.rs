@@ -105,18 +105,18 @@ async fn a_list_of_spaces_does_not_tell_that_there_are_others() -> Result<()> {
         let spaces = db.spaces(scope).await?;
         let positions = spaces
             .iter()
-            .map(|space| space.position.as_str().to_owned());
+            .map(|space| space.sort_key.as_str().to_owned());
         Ok(positions.collect())
     };
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     assert_eq!(positions(&owner).await?, ["a0", "a1"], "General and Garden");
     let admin = scope(&db, &world.a.admin, world.a.id).await?;
     let hidden = db.create_space(&admin, &new_space("Attic", None)?).await?;
-    assert_eq!(hidden.position.as_str(), "a2");
+    assert_eq!(hidden.sort_key.as_str(), "a2");
     assert_eq!(positions(&owner).await?, ["a0", "a1"]);
     // Behind three others, of which its maker sees two.
     let made = db.create_space(&owner, &new_space("Cellar", None)?).await?;
-    assert_eq!(made.position.as_str(), "a2");
+    assert_eq!(made.sort_key.as_str(), "a2");
     test_db.close().await
 }
 
@@ -492,7 +492,7 @@ async fn a_token_for_one_space_is_told_about_its_own_space_only() -> Result<()> 
     let spaces = db.spaces(&confined).await?;
     assert_eq!(names(&spaces), ["Private"]);
     assert_eq!(
-        (spaces[0].position.as_str(), spaces[0].level),
+        (spaces[0].sort_key.as_str(), spaces[0].level),
         ("a0", AccessLevel::Edit)
     );
     let member = world.a.member.id.0.to_string();

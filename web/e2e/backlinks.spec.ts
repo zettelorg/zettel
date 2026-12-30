@@ -121,7 +121,7 @@ test("3. a page that goes to the trash is gone from the list without a reload", 
   const trashed = await call(page, `POST ${W}/pages/{page_id}/trash`, {
     path: { workspace_id: await workspaceId(page, "family"), page_id: known.notes },
   });
-  expect(trashed.status).toBe(204);
+  expect(trashed.status).toBe(200);
   await expect(linked(page).getByRole("link")).toHaveText(["Presents"]);
   await stays();
 });

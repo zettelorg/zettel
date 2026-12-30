@@ -269,7 +269,7 @@ test("Ana connects two programs, one after the other, and sees what each did and
   await expect
     .poll(async () => {
       const { body } = await call(page, `GET ${W}/pages/{page_id}`, { path: where });
-      return read(body, "node", "placement", "parent_id");
+      return read(body, "parent_page_id");
     })
     .toBe(recipes);
 

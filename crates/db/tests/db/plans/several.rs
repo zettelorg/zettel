@@ -49,7 +49,7 @@ pub(super) async fn changes(
         };
         let made = db.create_page_with(scope, &new, None);
         let made = round.ask((who, "a page with a tag"), made).await?;
-        pages.push(made.context("they see that tag")?.page.node.id);
+        pages.push(made.context("they see that tag")?.page.id);
     }
     let tagging = PagesTagging::try_from(TagPages {
         page_ids: pages.clone(),

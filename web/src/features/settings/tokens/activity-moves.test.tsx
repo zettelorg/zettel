@@ -18,6 +18,7 @@ import {
   trashed,
   workspace_id,
 } from "./activity-setup";
+import { atTop } from "@/test/pages";
 
 describe("a page that a program moved", () => {
   const move = (changes: Partial<TokenActivity> = {}) =>
@@ -32,8 +33,7 @@ describe("a page that a program moved", () => {
     const { api, user } = await open({
       entries: [move()],
       more: {
-        [`POST ${P}/{page_id}/move`]: () =>
-          aPage({ ...stews, placement: { at: "root" }, space_id: engineering.id }),
+        [`POST ${P}/{page_id}/move`]: () => aPage({ ...stews, ...atTop(engineering.id) }),
       },
     });
     const row = await line(/^Backup script moved the page “Stews”/);

@@ -9,7 +9,7 @@ use zettel_test_support::fixtures::TagWorld;
 use super::{Library, filtered, query, titles};
 
 fn has(page: PageId) -> impl Fn(&SearchResponse) -> bool {
-    move |answer| answer.hits.iter().any(|hit| hit.page.id == page)
+    move |answer| answer.hits.iter().any(|hit| hit.id == page)
 }
 
 fn has_not(page: PageId) -> impl Fn(&SearchResponse) -> bool {
@@ -36,7 +36,7 @@ async fn whoever_makes_a_page_and_searches_at_once_finds_it_or_hears_that_it_is_
     for word in ["Harbour", "Lighthouse", "Marigold"] {
         let new = json!({ "space_id": library.pages.team.id, "title": word });
         let made = library.act(member, Method::POST, "/pages", new).await?;
-        let page = made.json::<Page>()?.node.id;
+        let page = made.json::<Page>()?.id;
         library
             .until(member, &query(word), never_wrong(page))
             .await?;
@@ -62,7 +62,7 @@ async fn whatever_changes_is_found_by_what_it_is_now() -> Result<()> {
         "space_id": p.team.id, "title": "Harbour walk",
     });
     let made = library.act(member, Method::POST, "/pages", new).await?;
-    let page = made.json::<Page>()?.node.id;
+    let page = made.json::<Page>()?.id;
     let at = |rest: &str| format!("/pages/{}{rest}", page.0);
     library.until(member, &query("harbour"), has(page)).await?;
 

@@ -17,7 +17,7 @@ describe("naming a version", () => {
         [`GET ${V}`]: () => ({ versions: [today(1, { name })], next: null }),
         [`PUT ${V}/{version_id}/name`]: ({ body }) => {
           name = body.name === "" ? null : body.name;
-          return null;
+          return today(1, { name });
         },
       }),
     });
@@ -281,13 +281,13 @@ describe("the right to edit", () => {
   it("closes the history when it goes, and does not open it again when it comes back", async () => {
     const served = serve({ more: history([today(1)]) });
     await openHistory(served);
-    const become = (node: typeof plan.node) => {
-      served.change({ ...plan, node });
-      served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    const become = (page: typeof plan) => {
+      served.change(page);
+      served.say({ type: "pages_changed", page_ids: [plan.id] });
     };
-    become({ ...plan.node, level: "view" });
+    become({ ...plan, level: "view" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    become(plan.node);
+    become(plan);
     // The way in is there again, for whoever wants it.
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^Edited/ })).toBeInTheDocument(),

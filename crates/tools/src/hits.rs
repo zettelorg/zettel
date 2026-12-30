@@ -39,12 +39,12 @@ struct ShortHit {
 impl From<SearchHit> for ShortHit {
     fn from(hit: SearchHit) -> Self {
         Self {
-            id: hit.page.id,
-            title: hit.page.title.into(),
-            found_as: hit.name.as_deref().map(plain),
+            id: hit.id,
+            title: hit.title.into(),
+            found_as: hit.found_as.as_deref().map(plain),
             path: path_in_words(hit.path),
             snippet: hit.snippet.as_ref().map(piece),
-            edited_at: hit.page.updated_at,
+            edited_at: hit.updated_at,
             certainty: match hit.certainty {
                 SearchCertainty::Complete => None,
                 SearchCertainty::Guessed => Some(SearchCertainty::Guessed),
@@ -93,14 +93,12 @@ mod tests {
     fn hit(certainty: &str, snippet: &Value) -> Value {
         let id = "00000000-0000-7000-8000-000000000001";
         json!({
-            "page": {
-                "id": id, "space_id": id, "placement": { "at": "root" }, "position": "a0", "kind": "page",
-                "title": "Pea soup",
-                "other_names": [], "icon": null, "level": "edit", "updated_at": "2026-12-25T15:04:05Z",
-                "edited_by": null, "is_public": false,
-            },
-            "title": [{ "text": "Pea ", "emphasis": "plain" }, { "text": "soup", "emphasis": "matched" }],
-            "name": null,
+            "id": id, "title": "Pea soup", "kind": "page",
+            "parent_page_id": null, "space_id": id, "in_space_id": id, "detached": false, "sort_key": "a0",
+            "other_names": [], "icon": null, "level": "edit", "updated_at": "2026-12-25T15:04:05Z",
+            "edited_by": null, "is_public": false,
+            "title_parts": [{ "text": "Pea ", "emphasis": "plain" }, { "text": "soup", "emphasis": "matched" }],
+            "found_as": null,
             "path": [{ "step": "space", "name": "Family" }, { "step": "hidden" }, { "step": "page", "title": "Recipes" }],
             "snippet": snippet,
             "reason": { "why": "as_typed" },

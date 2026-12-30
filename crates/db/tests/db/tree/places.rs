@@ -67,7 +67,7 @@ async fn a_page_goes_beside_another_one_into_another_space() -> Result<()> {
         .create(owner, NewPlace::last_in(pages.empty.top()), "There")
         .await?;
     let to = PageMove {
-        place: NewPlace::before(there.node.id),
+        place: NewPlace::before(there.id),
         access_change: ASK,
     };
     let asked = db.move_page(owner, pages.child, &to).await;
@@ -78,7 +78,7 @@ async fn a_page_goes_beside_another_one_into_another_space() -> Result<()> {
         ..to
     };
     let moved = db.move_page(owner, pages.child, &to).await?;
-    assert_eq!(moved.node.space_id, Some(pages.empty.id));
+    assert_eq!(moved.in_space_id, Some(pages.empty.id));
     let titles = stage.titles(pages.empty.top()).await?;
     assert_eq!(titles, ["Budget", "There"]);
     stage.close().await
@@ -103,7 +103,7 @@ async fn a_yes_to_one_place_is_none_to_where_the_neighbour_has_gone() -> Result<
     } = &stage;
     let there = pages.empty.top();
     let neighbour = stage.create(owner, NewPlace::last_in(there), "There");
-    let neighbour = neighbour.await?.node.id;
+    let neighbour = neighbour.await?.id;
     let to = |place, access_change| PageMove {
         place,
         access_change,
@@ -118,14 +118,14 @@ async fn a_yes_to_one_place_is_none_to_where_the_neighbour_has_gone() -> Result<
     let moved = db.move_page(owner, pages.child, &agreed).await;
     assert_eq!(refused_as(moved), Some(ApiErrorCode::BadRequest));
     let still = stage.read(owner, pages.child).await;
-    let still = still.context("it is there")?.node.placement;
+    let still = still.context("it is there")?.placement();
     let parent_id = pages.root;
     assert_eq!(still, Placement::Child { parent_id });
 
     // Where the two agree, it goes there.
     let right = to(after_in(neighbour, pages.team.top()), ASK);
     let moved = db.move_page(owner, pages.child, &right).await?;
-    assert_eq!(moved.node.placement, Placement::Root);
+    assert_eq!(moved.placement(), Placement::Root);
     stage.close().await
 }
 
@@ -172,7 +172,7 @@ async fn a_neighbour_alone_says_where_a_page_goes() -> Result<()> {
         (NewPlace::after(pages.root), "top"),
     ] {
         let page = stage.create(&stage.member, place, title).await?;
-        made.push(page.node.placement);
+        made.push(page.placement());
     }
     let parent_id = pages.root;
     let below_root = Placement::Child { parent_id };
@@ -198,6 +198,6 @@ async fn nothing_goes_beside_a_page_that_is_in_something_hidden() -> Result<()> 
     }
     let seen = stage.read(&stage.guest, pages.extended).await;
     let seen = seen.context("the guest reads it")?;
-    assert_eq!(seen.node.placement, Placement::Detached);
+    assert_eq!(seen.placement(), Placement::Detached);
     stage.close().await
 }

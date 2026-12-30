@@ -35,6 +35,9 @@ export function tagServer(tags: readonly Tag[] = [home, ideas, work], on: readon
   const onPage = new Set<TagId>(on.map(({ id }) => id));
   let made = 100;
   const sorted = (some: Iterable<Tag>) => [...some].sort(byName);
+  /** The names of the tags on the page. */
+  const names = () =>
+    sorted([...onPage].flatMap((id) => all.get(id) ?? [])).map(({ name }) => name);
   const handlers: MockHandlers = {
     [`GET ${W}/tags`]: ({ query }) => {
       const part = query["name"]?.toLowerCase() ?? "";
@@ -53,17 +56,17 @@ export function tagServer(tags: readonly Tag[] = [home, ideas, work], on: readon
     [`PUT ${P}/tags/{tag_id}`]: ({ path }) => {
       if (!all.has(path.tag_id)) return apiFailure("not_found");
       onPage.add(path.tag_id);
-      return null;
+      return { id: path.page_id, tags: names() };
     },
     [`DELETE ${P}/tags/{tag_id}`]: ({ path }) => {
       onPage.delete(path.tag_id);
-      return null;
+      return { id: path.page_id, tags: names() };
     },
   };
   return {
     handlers,
     /** The names of the tags on the page, as the server has them. */
-    onPage: () => sorted([...onPage].flatMap((id) => all.get(id) ?? [])).map(({ name }) => name),
+    onPage: names,
     /** Somebody else makes, changes or deletes a tag, or tags the page. */
     put: (tag: Tag) => all.set(tag.id, tag),
     drop: (tag: Tag) => {

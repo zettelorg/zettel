@@ -346,7 +346,7 @@ test.describe("against the server's own search", () => {
     const tagged = await call(page, `PUT ${W}/pages/{page_id}/tags/{tag_id}`, {
       path: { workspace_id, page_id, tag_id: read(tag, "id") },
     });
-    expect(tagged.status).toBe(204);
+    expect(tagged.status).toBe(200);
 
     const results = group(page, "Results").getByRole("option");
     const chosen = group(page, "Filters").getByRole("button", { name: /^Remove filter/ });

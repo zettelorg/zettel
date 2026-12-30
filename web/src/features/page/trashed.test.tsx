@@ -12,14 +12,14 @@ import { aPublicLink, general } from "@/test/sharing";
 import { addressOf, open, P, plan, roadmap, serve, trashed, W } from "./testing";
 
 const inTrash = trashed(plan);
-const withLevel = (level: Page["node"]["level"]): Page => ({
+const withLevel = (level: Page["level"]): Page => ({
   ...inTrash,
-  node: { ...inTrash.node, level },
+  level,
 });
 
 async function openTrashed(page: Page = inTrash, served = serve({ pages: [roadmap, page] })) {
   served.api.mock({ [`GET ${W}/trash`]: () => ({ pages: [], next: null }) });
-  const app = await open(addressOf(page.node, "plan"), served);
+  const app = await open(addressOf(page, "plan"), served);
   await screen.findByText("This page is in the trash");
   return { ...app, served };
 }
@@ -172,7 +172,7 @@ describe("a page in the trash", () => {
     await user.click(within(question).getByRole("button", { name: "Delete for good" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/trash"));
     // Something asks for the page once more, and it goes from the screen when the server says "not found".
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     await waitFor(() => expect(document.body).not.toHaveTextContent("Plan"));
     session.resolve();
     expect(await screen.findByRole("heading", { level: 1, name: "Trash" })).toBeInTheDocument();
@@ -182,7 +182,7 @@ describe("a page in the trash", () => {
   it("offers nothing on an answer that could not be asked for again", async () => {
     const { served } = await openTrashed();
     served.api.mock({ [`GET ${P}`]: () => apiFailure("unavailable") });
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     expect(await screen.findByText(/This page could not be reloaded/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Plan" })).toBeInTheDocument();

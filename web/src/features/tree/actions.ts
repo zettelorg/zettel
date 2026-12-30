@@ -70,7 +70,7 @@ export interface TreeActions {
    */
   moveAll: TreeAction<readonly MoveInput[], readonly Page[]>;
   /** Moves a page to the trash, with every page below it. */
-  trash: TreeAction<{ page: PageId }, null>;
+  trash: TreeAction<{ page: PageId }, Page>;
   /**
    * Moves several pages to the trash together: all of them, or none. Of more than the server takes
    * at once, as many go together as it takes.
@@ -124,7 +124,7 @@ interface Change<Output> {
   landed: (output: Output) => Landed;
 }
 
-const onePage = (page: Page): Landed => ({ changed: [page.node], removed: [] });
+const onePage = (page: Page): Landed => ({ changed: [page], removed: [] });
 
 function action<Input, Output>(send: (input: Input) => Promise<Output>): TreeAction<Input, Output> {
   // A failure is shown by the query client, or by `refused`: here it only must not go unheard.
@@ -286,7 +286,7 @@ export function treeActions(context: ActionContext): TreeActions {
       },
       (error) => say(error, typed),
     );
-    context.opened(page.node);
+    context.opened(page);
     return page;
   };
 
@@ -350,7 +350,7 @@ export function treeActions(context: ActionContext): TreeActions {
             path: { ...path, page_id: page },
             body: { subpages },
           }),
-        landed: (copy) => onePage(copy.page),
+        landed: onePage,
       },
       say,
     );

@@ -110,7 +110,7 @@ describe("a page in the app", () => {
     await pageText();
     await settle(app);
     await app.user.click(screen.getByRole("treeitem", { name: /Notes/ }));
-    await waitFor(() => expect(app.site.pages).toContain(notes.node.id));
+    await waitFor(() => expect(app.site.pages).toContain(notes.id));
     await settle(app);
     await app.user.click(screen.getByRole("treeitem", { name: /Plan/ }));
     expect(await pageText()).toHaveTextContent("firstsecond");
@@ -158,7 +158,7 @@ describe("text that was not saved", () => {
     const app = await lost();
     await screen.findByRole("region", { name: "Text that was not saved" });
     await app.user.click(screen.getByRole("treeitem", { name: /Notes/ }));
-    await waitFor(() => expect(app.site.pages).toContain(notes.node.id));
+    await waitFor(() => expect(app.site.pages).toContain(notes.id));
     expect(screen.getByRole("textbox", { name: "Text that was not saved" })).toHaveValue(" unsent");
   });
 });
@@ -211,9 +211,9 @@ describe("pointing at a link to a page", () => {
     await pageText();
     await settle(app);
     await app.user.hover(screen.getByRole("treeitem", { name: /Notes/ }));
-    await waitFor(() => expect(app.site.pages).toContain(notes.node.id));
+    await waitFor(() => expect(app.site.pages).toContain(notes.id));
     await settle(app);
-    const ahead = app.site.server(notes.node.id);
+    const ahead = app.site.server(notes.id);
     expect(ahead.sockets).toHaveLength(1);
     expect(ahead.last.kinds).toEqual(["join"]);
     expect(ahead.last.presences).toEqual([]);

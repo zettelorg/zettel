@@ -43,7 +43,7 @@ async function asked(served: Served, times: number) {
 describe("a page whose text the server cannot read", () => {
   it("offers its last readable version once its socket has said so, and not before", async () => {
     const served = serve({ more: { [RECOVERY]: lastGood } });
-    await open(addressOf(roadmap.node), served);
+    await open(addressOf(roadmap), served);
     await asked(served, 1);
     // The text is being waited for. The code of the editor is fetched for the first time here, which
     // takes a moment.
@@ -61,13 +61,13 @@ describe("a page whose text the server cannot read", () => {
   it("asks again, and offers the same, when the server said so before the page was shown", async () => {
     const served = serve({ more: { [RECOVERY]: lastGood } });
     // Somebody points at a link to the page: its text is asked for ahead of its screen.
-    prefetchBody(workspace_id, roadmap.node.id);
+    prefetchBody(workspace_id, roadmap.id);
     const ahead = await asked(served, 1);
     act(() => {
       ahead.accept();
       ahead.drop(UNREADABLE);
     });
-    await open(addressOf(roadmap.node), served);
+    await open(addressOf(roadmap), served);
     // Nobody saw that end. The screen starts anew, and waits for what the server says to it.
     const again = await asked(served, 2);
     await screen.findByRole("status", { name: "Loading the text" }, { timeout: 5000 });
@@ -85,7 +85,7 @@ describe("a page whose text the server cannot read", () => {
 
   it("offers nothing of the kind on a page whose socket closed for another reason", async () => {
     const served = serve();
-    await open(addressOf(roadmap.node), served);
+    await open(addressOf(roadmap), served);
     await asked(served, 1);
     await screen.findByRole("status", { name: "Loading the text" }, { timeout: 5000 });
     // The page is full: it has stopped, and its text can be read.

@@ -35,7 +35,7 @@ export const privateSpace = aSpace({
   id: testId("SpaceId", 2),
   kind: { kind: "private", owner: ana },
   name: "Private",
-  position: positions[1],
+  sort_key: positions[1],
 });
 export const readOnly = aSpace({ id: testId("SpaceId", 3), name: "Handbook", level: "view" });
 

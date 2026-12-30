@@ -132,7 +132,8 @@ async fn whoever_opens_the_link_of_a_new_server_fills_it_with_people() -> Result
     share.get::<LevelSet>().await?;
     assert_eq!(spaces(&cleo).await?, [""; 0]);
     let join = ana.call("add_group_member", &[&group.id, &cleo_is.user_id]);
-    join.done().await?;
+    let joined: Group = join.get().await?;
+    assert!(joined.member_ids.contains(&cleo_is.user_id));
     assert_eq!(spaces(&cleo).await?, ["Kitchen"]);
     assert!(!spaces(&ben).await?.contains(&"Kitchen".to_owned()));
 

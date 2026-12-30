@@ -4,7 +4,7 @@ use anyhow::Result;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, ChangePage, GrantChange, GrantWish, Grantee,
     MovePage, NewPlace, NewSpace, Page, PageEdit, PageId, PageMove, ParentRef, RestrictKeep,
-    RestrictPage, SetAccess, SetGrant, Space, TrashPages, TrashPart, WorkspaceEvent,
+    RestrictPage, SetAccess, SetGrant, Space, TrashPages, TrashPart, TrashedPages, WorkspaceEvent,
 };
 use zettel_e2e::{CallError, Member, Stage, refused, typed};
 
@@ -118,7 +118,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
         access_change: AccessChangeConsent::Ask,
     });
     let moved: Page = owner.call("move_page", &[&soup]).body(&up).get().await?;
-    assert_eq!(moved.node.space_id, Some(kitchen.id));
+    assert_eq!(moved.in_space_id, Some(kitchen.id));
     let edited = [changed(&[soup])];
     let heard = [&edited[..], &edited[..], &edited[..]];
     family.expect("moved", heard, [all, all, soups]).await?;
@@ -156,7 +156,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
 
     // Into the trash and back, together with what is below it.
     let trash = member.call("trash_page", &[&soup]);
-    trash.done().await?;
+    trash.get::<Page>().await?;
     let gone = [removed(&[soup, broth])];
     let heard = [&gone[..], &gone[..], &gone[..]];
     family
@@ -181,7 +181,8 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
         page_ids: vec![broth, soup],
     };
     let both = owner.call("trash_pages", &[]).body(&both);
-    both.done().await?;
+    let both: TrashedPages = both.get().await?;
+    assert_eq!(both.went_along, [broth]);
     let heard = [&gone[..], &gone[..], &gone[..]];
     family.expect("trashed", heard, [rest, rest, &[]]).await?;
     // It leaves the trash of everybody who saw it there.

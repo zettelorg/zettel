@@ -65,7 +65,7 @@ describe("a title that was just typed", () => {
   ])("is sent in that moment when %s, as a request that outlives the page", async (_when, go) => {
     const served = editing();
     const writes = watchWrites();
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     await typeHeld(user, " B");
     go();
     await waitFor(() => expect(writes()).toEqual([{ title: "Plan B", keepalive: true }]));
@@ -73,7 +73,7 @@ describe("a title that was just typed", () => {
 
   it("is sent in that moment when the page is left for another screen", async () => {
     const served = editing();
-    const { user, router } = await open(addressOf(plan.node), served);
+    const { user, router } = await open(addressOf(plan), served);
     await typeHeld(user, " B");
     void router.navigate({ to: "/w/$slug", params: { slug: "family" } });
     await waitFor(() => expect(served.titles()).toEqual(["Plan B"]));
@@ -81,7 +81,7 @@ describe("a title that was just typed", () => {
 
   it("is sent next to the one that is on its way when the window goes", async () => {
     const served = slow();
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     await user.type(field, " one{Enter}");
     await waitFor(() => expect(served.titles()).toEqual(["Plan one"]));
@@ -96,7 +96,7 @@ describe("a title that was just typed", () => {
 describe("leaving a page while its title is on its way, and coming back", () => {
   it("goes on from the same text, and the newest text is what the server has in the end", async () => {
     const served = slow();
-    const { user, router } = await open(addressOf(plan.node), served);
+    const { user, router } = await open(addressOf(plan), served);
     const field = await titleField();
     await user.type(field, " one{Enter}");
     await waitFor(() => expect(served.titles()).toEqual(["Plan one"]));
@@ -105,20 +105,20 @@ describe("leaving a page while its title is on its way, and coming back", () => 
     // One title at a time, also with the screen gone: nothing goes out next to " one".
     expect(served.titles()).toEqual(["Plan one"]);
 
-    await router.navigate({ href: addressOf(plan.node) });
+    await router.navigate({ href: addressOf(plan) });
     const again = await titleField();
     expect(again).toHaveValue("Plan one two");
     await user.type(again, " three");
     served.held[0]?.();
     await waitFor(() => expect(served.titles()).toEqual(["Plan one", "Plan one two three"]));
     served.held.at(-1)?.();
-    await waitFor(() => expect(served.now(plan).node.title).toBe("Plan one two three"));
+    await waitFor(() => expect(served.now(plan).title).toBe("Plan one two three"));
     expect(again).toHaveValue("Plan one two three");
   });
 
   it("sends what waits behind a save when the window goes, although the page was left", async () => {
     const served = slow();
-    const { user, router } = await open(addressOf(plan.node), served);
+    const { user, router } = await open(addressOf(plan), served);
     const field = await titleField();
     await user.type(field, " one{Enter}");
     await waitFor(() => expect(served.titles()).toEqual(["Plan one"]));
@@ -150,13 +150,13 @@ describe("a typed title that cannot be saved", () => {
         [`PATCH ${P}`]: () => apiFailure("page_trashed", { message: "this page is in the trash" }),
       },
     });
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     // Held in the field by a composition, so that nothing is sent before the page goes.
     fireEvent.compositionStart(field);
     await user.type(field, " B");
     served.change(trashed(plan));
-    served.say({ type: "pages_removed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_removed", page_ids: [plan.id] });
     expect(await screen.findByText("This page is in the trash")).toBeInTheDocument();
     await expectHandedBack("Plan B", /This page is in the trash\./);
   });
@@ -168,13 +168,13 @@ describe("a typed title that cannot be saved", () => {
           apiFailure("forbidden", { message: "your access does not allow this" }),
       },
     });
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     fireEvent.compositionStart(field);
     await user.type(field, " B");
-    const readable: Page = { ...plan, node: { ...plan.node, level: "view" } };
+    const readable: Page = { ...plan, level: "view" };
     served.change(readable);
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     await waitFor(() =>
       expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument(),
     );
@@ -185,12 +185,12 @@ describe("a typed title that cannot be saved", () => {
     const served = serve({
       more: { [`PATCH ${P}`]: () => apiFailure("not_found", { message: "no such page" }) },
     });
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     const field = await titleField();
     fireEvent.compositionStart(field);
     await user.type(field, " B");
     served.remove(plan);
-    served.say({ type: "pages_removed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_removed", page_ids: [plan.id] });
     expect(await screen.findByRole("heading", { level: 1, name: "Not found" })).toBeInTheDocument();
     await expectHandedBack("Plan B", /No such page\./);
   });
@@ -199,7 +199,7 @@ describe("a typed title that cannot be saved", () => {
     const served = serve({
       more: { [`PATCH ${P}`]: () => apiFailure("conflict", { message: "not now" }) },
     });
-    const { user, router } = await open(addressOf(plan.node), served);
+    const { user, router } = await open(addressOf(plan), served);
     await user.type(await titleField(), " B{Enter}");
     expect(await screen.findByText(/This title was not saved\. Not now\./)).toBeInTheDocument();
     expect(screen.queryByText("Your title was not saved")).not.toBeInTheDocument();
@@ -215,7 +215,7 @@ describe("a typed title that cannot be saved", () => {
         },
       },
     });
-    const { user, router } = await open(addressOf(plan.node), served);
+    const { user, router } = await open(addressOf(plan), served);
     await user.type(await titleField(), " B{Enter}");
     expect(await screen.findByText(/We don't know if this title was saved/)).toBeInTheDocument();
     await router.navigate({ to: "/w/$slug", params: { slug: "family" } });
@@ -230,7 +230,7 @@ describe("a typed title that cannot be saved", () => {
 
 describe("what is put into the title", () => {
   it("is cut at the 500 characters a title holds, and the field says so", async () => {
-    await open(addressOf(plan.node), editing());
+    await open(addressOf(plan), editing());
     const field = await titleField();
     // No limit on the field itself: a browser would cut without a word, and count differently.
     expect(field).not.toHaveAttribute("maxlength");
@@ -247,7 +247,7 @@ describe("what is put into the title", () => {
 
   it("is put on one line as the server takes it, and is saved", async () => {
     const served = editing();
-    await open(addressOf(plan.node), served);
+    await open(addressOf(plan), served);
     const field = await titleField();
     fireEvent.change(field, { target: { value: "Plan\tfor\nthe\u2028ye\u202ear" } });
     expect(field).toHaveValue("Plan for the year");

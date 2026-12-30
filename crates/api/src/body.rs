@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::blocks::small_number;
 use crate::{
     Block, BodyPoint, Icon, LiveOrTrashed, MarkdownLoss, PageId, PageNode, PageTitle, PathStep,
-    SubpageCount, TagName, Timestamp,
+    SpaceId, SubpageCount, TagName, Timestamp,
 };
 
 /// Reads a value that may be left out, for a type that has a default. Many programs send whatever they leave out as
@@ -178,6 +178,14 @@ pub struct MarkdownBody {
     pub icon: Option<Icon>,
     /// One in the trash can be read, and has to be restored before it can be changed.
     pub state: LiveOrTrashed,
+    /// The page that it is in. `null` at the top of a space, and if it is `detached`.
+    pub parent_page_id: Option<PageId>,
+    /// The space, if the page is at the top of one. This and `parent_page_id` say the place as `move_pages` takes it.
+    pub space_id: Option<SpaceId>,
+    /// The space that the page is in, at the top or further down. `null` if you cannot open the space.
+    pub in_space_id: Option<SpaceId>,
+    /// Whether it is in a page that you cannot open.
+    pub detached: bool,
     /// From the space down, without the page itself.
     pub path: Vec<PathStep>,
     /// Where a browser opens the page.

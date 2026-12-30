@@ -10,10 +10,10 @@ use tokio::task::JoinSet;
 use zettel_api::{
     AccessChangeConsent, AccessChanged, AccessLevel, AddedComment, ApiErrorCode, BlockColor,
     ChangePage, ChangeTag, CreatedPage, CreatedPublicLink, DuplicatePage, DuplicatedPage, Grantee,
-    Group, GroupInput, MarkdownWrite, MovePage, NewPlace, NewTag, Page, PageEdit, PageId, PageMove,
-    ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestrictKeep, RestrictPage,
-    StoredFile, SubpageCopy, Tag, TagEdit, Thread, TokenScope, UserId, VersionId, VersionList,
-    WriteMarkdown, WrittenMarkdown,
+    Group, GroupInput, KeptVersion, MarkdownWrite, MovePage, NewPlace, NewTag, Page, PageEdit,
+    PageId, PageMove, ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestrictKeep,
+    RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, TagsOfPage, Thread, TokenScope, UserId,
+    VersionId, VersionList, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{
     Assistant, Call, CallError, Commit, Member, Person, Speaks, Stage, Wire, refused, typed, until,
@@ -296,7 +296,7 @@ impl Writer {
                 new["title"] = json!(title);
                 new["parent_page_id"] = json!(self.book.id(below));
                 let new = self.member.call("create_page", &[]).body(&new);
-                let page = new.get::<CreatedPage>().await?.node.id;
+                let page = new.get::<CreatedPage>().await?.id;
                 return Ok(Some(Made::Page(page)));
             }
             Change::Rename(page) => {
@@ -331,7 +331,7 @@ impl Writer {
                 publish.get::<CreatedPublicLink>().await?;
             }
             Change::TakeBack(page) => call("revoke_page_public_links", page).done().await?,
-            Change::Trash(page) => call("trash_page", page).done().await?,
+            Change::Trash(page) => call("trash_page", page).get::<Page>().await.map(drop)?,
             Change::Restore(page) => {
                 let restore = call("restore_page", page).body(&MovePage::default());
                 agreed(restore).get::<Page>().await?;
@@ -359,7 +359,10 @@ impl Writer {
                 let version = self.oldest_version(page).await?;
                 let name = typed(&title)?;
                 let rename = self.member.call("rename_version", &[&page, &version]);
-                rename.body(&RenameVersion { name }).done().await?;
+                rename
+                    .body(&RenameVersion { name })
+                    .get::<KeptVersion>()
+                    .await?;
             }
             Change::MakeGroup => {
                 let name = typed(&title)?;
@@ -447,8 +450,12 @@ impl Writer {
                 let delete = self.member.call("delete_tag", &[&self.book.tag_id(tag)]);
                 delete.done().await?;
             }
-            TagChange::Put { page, tag } => on_page("tag_page", page, tag).done().await?,
-            TagChange::TakeOff { page, tag } => on_page("untag_page", page, tag).done().await?,
+            TagChange::Put { page, tag } => {
+                on_page("tag_page", page, tag).get::<TagsOfPage>().await?;
+            }
+            TagChange::TakeOff { page, tag } => {
+                on_page("untag_page", page, tag).get::<TagsOfPage>().await?;
+            }
         }
         Ok(None)
     }
@@ -495,7 +502,7 @@ impl Writer {
     /// The server shows them as many pages as there are in the book.
     pub(crate) async fn read(&self) -> Result<()> {
         let tree = self.member.tree().await?.into_iter();
-        let own = tree.filter(|page| page.space_id == Some(self.space.id));
+        let own = tree.filter(|page| page.in_space_id == Some(self.space.id));
         let (seen, written) = (own.count(), self.book.live_pages());
         ensure!(seen == written, "{seen} pages instead of {written}");
         Ok(())

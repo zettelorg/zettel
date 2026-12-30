@@ -13,7 +13,7 @@ describe("a page that is gone", () => {
     const app = await openApp();
     await pageText();
     await settle(app);
-    app.known.delete(plan.node.id);
+    app.known.delete(plan.id);
     app.server.closeAll(4404);
     await settle(app);
     expect(await screen.findByRole("heading", { name: /not found/i })).toBeInTheDocument();
@@ -58,7 +58,7 @@ describe("a page that is not found any more", () => {
 
   /** The server says so through the socket that is open. */
   async function gone(app: OpenApp) {
-    app.known.delete(plan.node.id);
+    app.known.delete(plan.id);
     app.server.closeAll(4404);
     await settle(app);
     expect(await screen.findByRole("heading", { name: /not found/i })).toBeInTheDocument();
@@ -69,7 +69,7 @@ describe("a page that is not found any more", () => {
     app.server.isUp = false;
     app.server.closeAll(1006);
     await settle(app);
-    app.known.delete(plan.node.id);
+    app.known.delete(plan.id);
     for (let tries = 0; tries < 2; tries += 1) {
       window.dispatchEvent(new Event("online"));
       await settle(app);

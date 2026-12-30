@@ -153,9 +153,11 @@ pub(crate) fn current_token(scope: &str, reach: &str) -> String {
 pub(crate) fn page(title: &str) -> String {
     let title = serde_json::to_string(title).unwrap();
     format!(
-        r#"{{"node":{{"id":"{ID}","kind":"page","title":{title},"other_names":[],"icon":null,"level":"full","placement":{{"at":"root"}},
-        "position":"a0","space_id":"{ID}","updated_at":"2026-12-01T10:00:00Z","is_public":false}},
-        "state":{{"state":"live"}},"created_by":null,"created_at":"2026-12-01T10:00:00Z"}}"#
+        r#"{{"id":"{ID}","title":{title},"kind":"page","parent_page_id":null,"space_id":"{ID}","in_space_id":"{ID}",
+        "detached":false,"sort_key":"a0","other_names":[],"icon":null,"level":"full","updated_at":"2026-12-01T10:00:00Z",
+        "edited_by":null,"is_public":false,"state":{{"state":"live"}},"created_by":null,
+        "created_at":"2026-12-01T10:00:00Z","path":[{{"step":"space","name":"Family"}}],
+        "url":"https://notes.example.org/w/family/p/1"}}"#
     )
 }
 

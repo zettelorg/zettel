@@ -5,11 +5,10 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    Block, CompareWith, PageId, PageVersion, RenameVersion, VersionBody, VersionChanges, VersionId,
-    VersionList, VersionMarkdown, WorkspaceId,
+    Block, CompareWith, KeptVersion, PageId, PageVersion, RenameVersion, VersionBody,
+    VersionChanges, VersionId, VersionList, VersionMarkdown, WorkspaceId,
 };
 use zettel_db::Scope;
 use zettel_db::body::{PageHistory, VersionText};
@@ -293,7 +292,7 @@ async fn with_the_page(
     ),
     request_body = RenameVersion,
     responses(
-        (status = 204, description = "It is called that now"),
+        (status = 200, description = "The version as it is now", body = KeptVersion),
         Refusals,
     )
 )]
@@ -305,10 +304,9 @@ pub(crate) async fn rename_version(
         version_id,
     }): PathParams<VersionPath>,
     Body(RenameVersion { name }): Body<RenameVersion>,
-) -> Result<StatusCode, AppError> {
+) -> Result<Json<KeptVersion>, AppError> {
     let name = Option::from(name);
     let db = state.db();
-    db.rename_version(&scope, page_id, version_id, name.as_ref())
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
+    let renamed = db.rename_version(&scope, page_id, version_id, name.as_ref());
+    Ok(Json(renamed.await?))
 }

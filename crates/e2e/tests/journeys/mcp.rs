@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use zettel_api::{
-    ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, TokenActivityPage, TokenScope,
+    ActivityOutcome, ApiErrorCode, ApiTokenId, Page, PageId, TokenActivityPage, TokenScope,
     WorkspaceEvent,
 };
 use zettel_e2e::{Assistant, Commit, Member, Settings, Speaks, Stage, Told, Wire, shell, until};
@@ -134,7 +134,7 @@ async fn comment_on_words(desk: &Desk, below: PageId) -> Result<()> {
     let Told::Done(made) = desk.call("create_page", page).await? else {
         anyhow::bail!("there is no page");
     };
-    let page = &made["node"]["id"];
+    let page = &made["id"];
     let asks =
         json!({ "page_id": page, "quote": "leave next Tuesday", "markdown": "Is that *sure*?" });
     let asked = desk.call("add_comment", asks).await?;
@@ -175,7 +175,7 @@ async fn write_and_attach(desk: &Desk, below: PageId) -> Result<()> {
     let Told::Done(made) = made else {
         anyhow::bail!("{made:?}");
     };
-    let page = &made["node"]["id"];
+    let page = &made["id"];
     let read = desk.call("read_page", json!({ "page_id": page })).await?;
     assert!(
         matches!(&read, Told::Done(read) if read["markdown"] == text),
@@ -224,7 +224,7 @@ async fn what_an_assistant_may_not_do_is_shown_to_whoever_made_its_token() -> Re
     // The same without an assistant, as a script does it.
     let program = zettel_e2e::Person::program(&url, token.secret.expose())?;
     let script = program.member_of(stage.world.a.id);
-    let trashed = script.call("trash_page", &[&page]).done().await;
+    let trashed = script.call("trash_page", &[&page]).get::<Page>().await;
     assert_eq!(zettel_e2e::refused(trashed)?, ApiErrorCode::Forbidden);
     assert_eq!(title(&stage, page).await?, "Budget");
 
@@ -403,7 +403,7 @@ async fn a_change_whose_commit_got_lost_is_made_once_and_told_as_done() -> Resul
             let Told::Done(told) = told.await? else {
                 anyhow::bail!("{way:?}: {commit:?} is not told as done");
             };
-            let id = told.pointer("/node/id").or(told.pointer("/made/page_id"));
+            let id = told.pointer("/id").or(told.pointer("/made/page_id"));
             let pages = "SELECT id::text FROM pages WHERE title = $1";
             let pages = stage.db.texts(pages, &[&new]).await?;
             let made = id.and_then(Value::as_str).map(str::to_owned);

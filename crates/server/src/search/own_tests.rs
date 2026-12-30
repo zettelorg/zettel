@@ -22,7 +22,7 @@ async fn make(db: &Db, who: &Scope, stage: &Stage, title: &str) -> Result<PageId
         icon: None,
         tags: Vec::new(),
     };
-    Ok(db.create_page(who, &new).await?.node.id)
+    Ok(db.create_page(who, &new).await?.id)
 }
 
 /// Without waiting for the index in between, as a program does that looks for what it has just made.

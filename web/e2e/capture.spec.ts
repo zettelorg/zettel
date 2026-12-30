@@ -64,7 +64,7 @@ async function spaceOf(page: Page, slug: string, page_id: string): Promise<strin
   const { body } = await call(page, `GET ${W}/pages/{page_id}`, {
     path: { workspace_id: await workspaceId(page, slug), page_id },
   });
-  return read(body, "node", "space_id");
+  return read(body, "in_space_id");
 }
 
 test("Ana writes a note with the keyboard alone, and it is a page in her private space that nobody else can open", async ({

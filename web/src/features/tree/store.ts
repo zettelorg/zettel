@@ -1,4 +1,5 @@
 import { PATIENCE } from "@/lib/patience";
+import { nodeOf } from "@/api/page-node";
 import type { PageId, PageNode, Space } from "@/api/types";
 
 import { readTree, type TreeSource } from "./load";
@@ -242,7 +243,7 @@ export class TreeStore {
       return;
     }
     this.#tickets.touch(ids);
-    this.#patch([...held, ...changed], removed);
+    this.#patch([...held, ...changed.map(nodeOf)], removed);
     this.#drop(op);
     this.#changed();
   }

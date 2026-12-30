@@ -77,7 +77,7 @@ fn lines(answer: &Value) -> Vec<String> {
 }
 
 fn page_of(made: &Value) -> Result<PageId> {
-    Ok(serde_json::from_value(made["node"]["id"].clone())?)
+    Ok(serde_json::from_value(made["id"].clone())?)
 }
 
 /// How many pages have this title.

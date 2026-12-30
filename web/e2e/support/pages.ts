@@ -115,7 +115,7 @@ export async function makePage(page: Page, title: string, parent: Parent): Promi
     body: { ...within(parent), title },
   });
   expect(status, JSON.stringify(body)).toBe(201);
-  return read(body, "node", "id");
+  return read(body, "id");
 }
 
 /** What the server says to the person of `page` about one page: 200, or 404. */

@@ -123,8 +123,7 @@ export function useInherit(page_id: PageId) {
 export function useParentId(page_id: PageId, enabled: boolean): PageId | null {
   const { id } = useWorkspace();
   const { data: page } = useQuery({ ...pageQuery(id, page_id), enabled });
-  const placement = page?.node.placement;
-  return placement?.at === "child" ? placement.parent_id : null;
+  return page?.parent_page_id ?? null;
 }
 
 /**
@@ -134,18 +133,18 @@ export function useParentId(page_id: PageId, enabled: boolean): PageId | null {
 export function useParentName(page_id: PageId, enabled: boolean): string {
   const { id } = useWorkspace();
   const { data: page } = useQuery({ ...pageQuery(id, page_id), enabled });
-  const placement = page?.node.placement;
+  const space_id = page?.space_id ?? null;
   const parent_id = useParentId(page_id, enabled);
   const parent = useQuery({
     ...pageQuery(id, parent_id ?? page_id),
     enabled: enabled && parent_id !== null,
   });
-  const spaces = useQuery({ ...spacesQuery(id), enabled: enabled && placement?.at === "root" });
+  const spaces = useQuery({ ...spacesQuery(id), enabled: enabled && space_id !== null });
   if (parent_id !== null) {
-    const title = parent.data?.node.title;
+    const title = parent.data?.title;
     return title === undefined || title === "" ? "the page above this one" : `“${title}”`;
   }
-  const space = spaces.data?.find((one) => one.id === page?.node.space_id);
+  const space = spaces.data?.find((one) => one.id === space_id);
   return space === undefined ? "the place this page is in" : `the space “${space.name}”`;
 }
 

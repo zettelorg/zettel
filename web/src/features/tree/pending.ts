@@ -1,4 +1,5 @@
 import { parseId, timestamp } from "@/api/boundary";
+import { placeIn } from "@/api/place";
 import type { Icon, PageId, PageNode, PageOrder, PageTitle, ParentRef } from "@/api/types";
 import { randomUuid } from "@/lib/random-uuid";
 
@@ -30,7 +31,7 @@ export interface Shown {
 /**
  * The row of a page that is being made. Its id is only for this browser, until the server answers
  * with the real page, so it is a page the reader may only look at: it cannot be renamed, moved or
- * written into yet. It has no position: the server makes every one.
+ * written into yet. It has no sort key: the server makes every one.
  */
 export function placeholder(tree: Tree, parent: ParentRef, title: PageTitle): PageNode {
   const id = parseId("PageId", randomUuid());
@@ -39,9 +40,8 @@ export function placeholder(tree: Tree, parent: ParentRef, title: PageTitle): Pa
   return {
     id,
     kind: "page",
-    space_id: parent.in === "space" ? parent.space_id : (above?.space_id ?? null),
-    placement: parent.in === "space" ? { at: "root" } : { at: "child", parent_id: parent.page_id },
-    position: null,
+    ...placeIn(parent, above),
+    sort_key: null,
     title,
     other_names: [],
     icon: null,
@@ -111,7 +111,7 @@ function isWithin(draft: Draft, page: PageId, parent: ParentRef): boolean {
   let above = parent.in === "page" ? draft.node(parent.page_id) : undefined;
   for (let steps = 0; above !== undefined && steps < 1000; steps += 1) {
     if (above.id === page) return true;
-    above = above.placement.at === "child" ? draft.node(above.placement.parent_id) : undefined;
+    above = above.parent_page_id === null ? undefined : draft.node(above.parent_page_id);
   }
   return false;
 }
@@ -137,12 +137,10 @@ function placeAmong(siblings: readonly PageNode[], order: PageOrder): number | n
   }
 }
 
-/** `node` as it is once it stands in `parent`. Its position is the server's to make. */
+/** `node` as it is once it stands in `parent`. Its sort key is the server's to make. */
 function placedIn(draft: Draft, node: PageNode, parent: ParentRef): PageNode {
-  if (parent.in === "space")
-    return { ...node, placement: { at: "root" }, space_id: parent.space_id };
-  const space_id = draft.node(parent.page_id)?.space_id ?? null;
-  return { ...node, placement: { at: "child", parent_id: parent.page_id }, space_id };
+  const above = parent.in === "page" ? draft.node(parent.page_id) : undefined;
+  return { ...node, ...placeIn(parent, above) };
 }
 
 /** Puts `node` into `parent` as `order` says. `false` when there is no such place. */

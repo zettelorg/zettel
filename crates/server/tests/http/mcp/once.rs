@@ -20,13 +20,13 @@ async fn a_call_with_one_key_is_done_once_and_says_what_it_made() -> Result<()> 
     let page = json!({ "parent_page_id": pages.root, "title": "Soup" });
     let made = assistant.call("create_page", page.clone()).await?.done()?;
     let again = assistant.call("create_page", page).await?.done()?;
-    let id = &made["node"]["id"];
+    let id = &made["id"];
     let expected = json!({ "kind": "page", "page_id": id });
     assert_eq!((&again["done"], &again["made"]), (&json!(true), &expected));
 
     // Reading has no use for the key.
     let read = assistant.call("get_page", json!({ "page_id": id })).await?;
-    assert_eq!(read.done()?["node"]["title"], "Soup");
+    assert_eq!(read.done()?["title"], "Soup");
     let soups = "SELECT id::text FROM pages WHERE title = 'Soup'";
     assert_eq!(
         db.texts(soups, &[]).await?,
@@ -36,7 +36,7 @@ async fn a_call_with_one_key_is_done_once_and_says_what_it_made() -> Result<()> 
     let change = json!({ "page_id": id, "title": "Stew" });
     for _ in 0..2 {
         let changed: Value = without.call("change_page", change.clone()).await?.done()?;
-        assert_eq!(changed["node"]["title"], "Stew");
+        assert_eq!(changed["title"], "Stew");
     }
     db.close().await
 }

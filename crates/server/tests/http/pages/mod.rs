@@ -71,7 +71,7 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
     let made = stage.post(owner, "/pages", new).await?;
     assert_eq!(made.status, StatusCode::CREATED);
     let made: Page = made.json()?;
-    let page = made.node.id;
+    let page = made.id;
     let at = path(page, "");
     let seen = stage.get(owner, &at).await?;
     assert_eq!(seen.json::<Page>()?, made);
@@ -79,7 +79,7 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
     let edit = json!({ "title": "Whales" });
     let edited = stage.send(owner, Method::PATCH, &at, edit);
     let edited: ChangedPage = edited.await?.json()?;
-    assert_eq!(edited.node.title.as_str(), "Whales");
+    assert_eq!(edited.title.as_str(), "Whales");
     let was = edited.was.context("it had another title")?;
     let undo = json!({ "title": "Fish", "expected_titles": ["Whales"] });
     assert_eq!(json!(was), undo);
@@ -87,14 +87,14 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
     let to = json!({ "space_id": pages.team.id, "access_change": "ask" });
     let moved = stage.post(owner, &path(page, "/move"), to).await?;
     let moved: MovedPage = moved.json()?;
-    assert_eq!(moved.node.placement, Placement::Root);
+    assert_eq!(moved.placement(), Placement::Root);
     let was = json!({ "parent_page_id": pages.root, "position": "first" });
     assert_eq!(json!(moved.was), was);
 
     let copied = json!({ "subpages": "all" });
     let copied = stage.post(owner, &path(page, "/duplicate"), copied).await?;
     assert_eq!(copied.status, StatusCode::CREATED);
-    let copied = copied.json::<DuplicatedPage>()?.page.node;
+    let copied = copied.json::<DuplicatedPage>()?;
     assert_eq!(copied.title.as_str(), "Whales (copy)");
 
     let to_trash = path(page, "/trash");
@@ -291,7 +291,7 @@ async fn a_place_that_is_said_wrong_names_the_field() -> Result<()> {
     }
     let still = stage.get(owner, &path(pages.child, "")).await?;
     let parent_id = page;
-    let still = still.json::<Page>()?.node.placement;
+    let still = still.json::<Page>()?.placement();
     assert_eq!(still, Placement::Child { parent_id });
     stage.db.close().await
 }
@@ -304,13 +304,13 @@ async fn a_page_goes_beside_another_one() -> Result<()> {
     let new = json!({ "title": "Beside", "before_page_id": pages.child });
     let made = stage.post(owner, "/pages", new).await?;
     assert_eq!(made.status, StatusCode::CREATED, "{made:?}");
-    let made = made.json::<Page>()?.node;
+    let made = made.json::<Page>()?;
     let parent_id = pages.root;
-    assert_eq!(made.placement, Placement::Child { parent_id });
+    assert_eq!(made.placement(), Placement::Child { parent_id });
     let up = json!({ "after_page_id": pages.root });
     let moved = stage.post(owner, &path(made.id, "/move"), up).await?;
     let moved: MovedPage = moved.json()?;
-    assert_eq!(moved.node.placement, Placement::Root);
+    assert_eq!(moved.placement(), Placement::Root);
     let was = json!({ "parent_page_id": pages.root, "position": "first" });
     assert_eq!(json!(moved.was), was);
     stage.db.close().await
@@ -395,7 +395,7 @@ async fn a_page_gets_a_title_an_icon_and_other_names_at_once() -> Result<()> {
     let all = json!({ "title": "Money", "icon": "\u{1f4b0}", "other_names": ["Costs"], "expected_titles": ["Budget"] });
     let changed: ChangedPage = change(all.clone()).await?.json()?;
     let shown = |page: &ChangedPage| {
-        let node = &page.node;
+        let node = &page;
         json!({ "title": node.title, "icon": node.icon, "other_names": node.other_names })
     };
     let now = json!({ "title": "Money", "icon": "\u{1f4b0}", "other_names": ["Costs"] });
@@ -440,11 +440,11 @@ async fn a_new_title_is_taken_in_the_words_of_before() -> Result<()> {
         stage.send(member, Method::PATCH, &one, old).await
     };
     let changed = set("Fish", json!(["Budget"])).await?;
-    assert_eq!(changed.json::<Page>()?.node.title.as_str(), "Fish");
+    assert_eq!(changed.json::<Page>()?.title.as_str(), "Fish");
     let late = set("Fi", json!(["Budget"])).await?;
     assert_eq!(late.refused_as()?, (409, ApiErrorCode::TitleChanged));
     let last = set("Carp", Value::Null).await?;
-    assert_eq!(last.json::<Page>()?.node.title.as_str(), "Carp");
+    assert_eq!(last.json::<Page>()?.title.as_str(), "Carp");
     stage.db.close().await
 }
 
@@ -458,7 +458,7 @@ async fn an_older_title_that_comes_late_is_refused() -> Result<()> {
         stage.send(member, Method::PATCH, &one, body)
     };
     let newer = set("Fish", &["Budget", "Fi"]).await?;
-    assert_eq!(newer.json::<Page>()?.node.title.as_str(), "Fish");
+    assert_eq!(newer.json::<Page>()?.title.as_str(), "Fish");
     let older = set("Fi", &["Budget"]).await?;
     assert_eq!(older.refused_as()?, (409, ApiErrorCode::TitleChanged));
     // The caller has to read the page, which asks what they may see now.
@@ -484,7 +484,7 @@ async fn an_older_title_that_comes_late_is_refused() -> Result<()> {
             "{status}"
         );
         let page: Page = stage.get(member, &one).await?.json()?;
-        assert_eq!(page.node.title.as_str(), second, "round {round}");
+        assert_eq!(page.title.as_str(), second, "round {round}");
         there = second;
     }
     stage.db.close().await

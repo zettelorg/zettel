@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
 use super::*;
+use crate::Placement;
 use crate::{NewPlace, ParentRef};
 
 fn ids(count: usize) -> Vec<PageId> {
@@ -118,13 +119,15 @@ fn what_an_answer_says_about_before_is_a_request() {
 fn a_place_is_said_once_for_all_pages_in_it() {
     let space_id = Some(SpaceId::generate());
     let parent_id = PageId::generate();
-    let node = |placement| PageNode {
+    let node = |place: PlaceNow| PageNode {
         id: PageId::generate(),
-        kind: crate::PageKind::Page,
-        space_id,
-        placement,
-        position: None,
         title: PageTitle::try_from("Soup".to_owned()).unwrap(),
+        kind: crate::PageKind::Page,
+        parent_page_id: place.parent_page_id(),
+        space_id: place.space_id(),
+        in_space_id: place.in_space_id(),
+        detached: place.is_detached(),
+        sort_key: None,
         other_names: Vec::new(),
         icon: None,
         level: crate::AccessLevel::Edit,
@@ -138,20 +141,21 @@ fn a_place_is_said_once_for_all_pages_in_it() {
         Placement::Child { parent_id },
         Placement::Detached,
     ]
-    .map(node);
+    .map(|placement| node(PlaceNow::new(placement, space_id)));
     let ids = nodes.clone().map(|node| node.id);
     let now = MovedPages::new(nodes.to_vec(), Vec::new(), Vec::new(), Vec::new()).now;
     let told: Vec<_> = now
         .iter()
         .map(|it| {
             let pages: Vec<_> = it.pages.iter().map(|page| page.id).collect();
-            (it.parent_page_id, it.detached, pages)
+            assert_eq!(it.in_space_id, space_id);
+            (it.parent_page_id, it.space_id, it.detached, pages)
         })
         .collect();
     let expected = [
-        (Some(parent_id), false, vec![ids[0], ids[2]]),
-        (None, false, vec![ids[1]]),
-        (None, true, vec![ids[3]]),
+        (Some(parent_id), None, false, vec![ids[0], ids[2]]),
+        (None, space_id, false, vec![ids[1]]),
+        (None, None, true, vec![ids[3]]),
     ];
     assert_eq!(told, expected);
 }

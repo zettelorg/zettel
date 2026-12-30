@@ -5,13 +5,14 @@ import type {
   LevelSet,
   Member,
   Page,
+  PageNode,
   PublicLink,
   Space,
   WorkspaceRole,
 } from "../api/types";
 import type { MockHandlers } from "./api-mock";
 import { daysFromNow, testId, testTime } from "./ids";
-import { whereIs } from "./pages";
+import { inPage, whereIs } from "./pages";
 
 const W = "/api/workspaces/{workspace_id}";
 
@@ -38,7 +39,7 @@ export const design = testId("GroupId", 1);
 export const general = testId("SpaceId", 1);
 export const page_id = testId("PageId", 10);
 
-function position(text: string): Space["position"] {
+function position(text: string): Space["sort_key"] {
   const read = parseText("Position", text);
   if (read === null) throw new Error(`"${text}" is no position`);
   return read;
@@ -78,7 +79,7 @@ export function aSpace(changes: Partial<Space> = {}): Space {
     kind: { kind: "team" },
     name: "General",
     icon: null,
-    position: positions[0],
+    sort_key: positions[0],
     level: "full",
     assistant: "open",
     ...changes,
@@ -86,23 +87,20 @@ export function aSpace(changes: Partial<Space> = {}): Space {
 }
 
 /** "Plan", a page under "Roadmap" in the space General, with full access for whoever reads it. */
-export function aPage(changes: Partial<Page["node"]> = {}): Page {
+export function aPage(changes: Partial<PageNode> = {}): Page {
   return {
-    node: {
-      id: page_id,
-      kind: "page",
-      space_id: general,
-      placement: { at: "child", parent_id: testId("PageId", 9) },
-      position: null,
-      title: "Plan",
-      other_names: [],
-      icon: null,
-      level: "full",
-      updated_at: testTime("2026-12-20T10:00:00Z"),
-      edited_by: null,
-      is_public: false,
-      ...changes,
-    },
+    id: page_id,
+    title: "Plan",
+    kind: "page",
+    ...inPage(testId("PageId", 9), general),
+    sort_key: null,
+    other_names: [],
+    icon: null,
+    level: "full",
+    updated_at: testTime("2026-12-20T10:00:00Z"),
+    edited_by: null,
+    is_public: false,
+    ...changes,
     state: { state: "live" },
     created_by: { user_id: ana, display_name: "Ana" },
     created_at: testTime("2026-12-01T10:00:00Z"),

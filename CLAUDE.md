@@ -337,6 +337,15 @@ gets the Markdown alone, by the type of the answer (`crates/tools/src/comments.r
 through `Body` or `PageText`. A field that is only still taken from an older program has `#[schema(deprecated)]`: no tool, no command and
 no refusal tells anybody of it.
 
+**An answer about a page has all of it at the top**, `id` first, and so has every line that is a page. The fields are listed once, in `page_line!`
+(`crates/api/src/tree.rs`), and `page_answer!` (`page.rs`) adds what an answer about one page has, such as `path` and `url`: declare a new answer with one
+of the two, and make it with `as_page_line!` or `as_page_answer!`, which leave out nothing. No `flatten`. Where a page is, is said in the words of a request:
+`parent_page_id`, or `space_id` for the top of a space, so that both can be sent to `move_pages` as they are. The space that it is in, however deep, is
+`in_space_id`, and `detached` says that it is in something hidden. Only `PlaceNow::new` fills these four. `sort_key` is the order among siblings, because a
+request means something else by `position`.
+**A change answers with what there is now**, as the route that reads it does, and only what is gone is a 204: `gen` refuses another one for a route that a token
+may call (`answers_a_change` in `crates/ops/src/rules.rs`).
+
 1. Types in `crates/api`, then the handler with `#[utoipa::path]`, and one `routes!(…)` line in the
    `routes()` of its folder, with all methods of a path in one `routes!`. Path and method are read from
    the attribute; clippy bans `OpenApiRouter::route`.
@@ -469,7 +478,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **Bodies:** where the app has its own idea of what a request says, one function in `web/src/api/` writes the body: `sayPlace`,
   `sayGrant` (`grant.ts`), `sayFilters` (`search.ts`).
 - **Places:** the tree thinks of a place as a parent and an order (`PagePlace`). Only `web/src/api/place.ts` makes a request
-  of it, and it always says the parent, also beside another page: that one can be somewhere else before somebody says yes.
+  of it, and it always says the parent, also beside another page: that one can be somewhere else before somebody says yes. The same file reads the
+  place in an answer (`parentRefOf`) and says where a page will be (`placeIn`). There is one type for a page, `PageNode` as it comes over the wire: an answer about one
+  page has the same fields and more, and `TreeStore.settle` keeps the fields of the tree alone (`nodeOf` in `page-node.ts`).
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
   by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`. Each call of `request` is one
   change with a `Change-Key` of its own, but for the routes in `web/src/api/makes.ts`: while nobody knows what became of

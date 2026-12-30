@@ -118,8 +118,8 @@ async fn a_new_server_is_set_up_and_filled_from_a_shell() -> Result<()> {
         .await?
         .printed();
     cleo.run("pages list-tree").await?.failed(5);
-    let left: Page = json(&ana, &format!("pages get {}", soup.node.id.0)).await?;
-    assert_eq!(left.node.title.as_str(), "Soup");
+    let left: Page = json(&ana, &format!("pages get {}", soup.id.0)).await?;
+    assert_eq!(left.title.as_str(), "Soup");
 
     // An account that is disabled is signed out.
     let ben_is = members[1].user_id.0;
@@ -242,7 +242,7 @@ async fn a_page_is_made_moved_shared_trashed_restored_and_deleted() -> Result<()
     let space: Space = json(&admin, space).await?;
     let recipes: Page = json(&admin, &page_in(space.id, "Recipes")).await?;
     let soup: Page = json(&admin, &page_in(space.id, "Soup")).await?;
-    let (recipes, soup) = (recipes.node.id.0, soup.node.id.0);
+    let (recipes, soup) = (recipes.id.0, soup.id.0);
     let tree = admin.run("pages list-tree --all").await?;
     assert!(tree.printed().contains("Soup"), "{tree:?}");
 
@@ -252,7 +252,7 @@ async fn a_page_is_made_moved_shared_trashed_restored_and_deleted() -> Result<()
     json::<Page>(&admin, &moved).await?;
     let title = format!("pages change {soup} --title Broth");
     let title: Page = json(&admin, &title).await?;
-    assert_eq!(title.node.title.as_str(), "Broth");
+    assert_eq!(title.title.as_str(), "Broth");
     // Somebody who last saw it as "Soup" does not replace that unseen.
     let late = format!("pages change {soup} --title Stew --expected-titles Soup");
     let late = admin.run(&late).await?;
@@ -336,7 +336,7 @@ async fn two_shells_at_once_do_not_get_into_each_others_way() -> Result<()> {
     let tree: TreePage = json(&home, "pages list-tree --profile a").await?;
     let written = |page: &&zettel_api::PageNode| page.title.as_str().starts_with("Z-");
     let written: Vec<_> = tree.pages.iter().filter(written).collect();
-    let mut places: Vec<_> = written.iter().map(|page| &page.position).collect();
+    let mut places: Vec<_> = written.iter().map(|page| &page.sort_key).collect();
     places.sort();
     places.dedup();
     assert_eq!((written.len(), places.len()), (10, 10), "{written:?}");

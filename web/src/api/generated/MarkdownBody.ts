@@ -7,6 +7,7 @@ import type { PageId } from "./PageId";
 import type { PageTitle } from "./PageTitle";
 import type { PartNumber } from "./PartNumber";
 import type { PathStep } from "./PathStep";
+import type { SpaceId } from "./SpaceId";
 import type { Subpages } from "./Subpages";
 import type { TagName } from "./TagName";
 import type { Timestamp } from "./Timestamp";
@@ -19,6 +20,22 @@ export type MarkdownBody = { id: PageId, title: PageTitle, icon: Icon | null,
  * One in the trash can be read, and has to be restored before it can be changed.
  */
 state: LiveOrTrashed, 
+/**
+ * The page that it is in. `null` at the top of a space, and if it is `detached`.
+ */
+parent_page_id: PageId | null, 
+/**
+ * The space, if the page is at the top of one. This and `parent_page_id` say the place as `move_pages` takes it.
+ */
+space_id: SpaceId | null, 
+/**
+ * The space that the page is in, at the top or further down. `null` if you cannot open the space.
+ */
+in_space_id: SpaceId | null, 
+/**
+ * Whether it is in a page that you cannot open.
+ */
+detached: boolean, 
 /**
  * From the space down, without the page itself.
  */

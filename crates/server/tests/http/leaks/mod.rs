@@ -312,7 +312,7 @@ async fn an_editor_cannot_take_a_page_through_the_trash() -> Result<()> {
     let page = uri(a, &format!("/pages/{}", pages.root.0));
     let trash = format!("{page}/trash");
     let trashed = send(&app, editor, Method::POST, &trash, Value::Null).await?;
-    assert_eq!(trashed.status, StatusCode::NO_CONTENT);
+    assert_eq!(trashed.status, StatusCode::OK);
 
     let before = Truth::read(&db).await?;
     // Agreeing to the change is for people with full access.

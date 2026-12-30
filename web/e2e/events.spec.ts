@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { at, call, claim, newPerson, read, signIn, workspaceId } from "./support/app.ts";
+import { call, claim, newPerson, read, signIn, workspaceId } from "./support/app.ts";
 import { row, tree, within, type Parent } from "./support/pages.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
@@ -16,7 +16,7 @@ async function make(page: Page, title: string, parent: Parent): Promise<string> 
     body: { ...within(parent), title },
   });
   expect(status).toBe(201);
-  return read(at(body, "node"), "id");
+  return read(body, "id");
 }
 
 test("a second browser shows a new page without a reload", async ({ page, browser }) => {
@@ -74,7 +74,7 @@ test("it shows a new title, a move and a move to the trash as they happen", asyn
   await expect(row(second, "Budget")).toHaveAttribute("aria-posinset", "1");
 
   const trashed = await call(page, `POST ${P}/{page_id}/trash`, { path: path(known.plan) });
-  expect(trashed.status).toBe(204);
+  expect(trashed.status).toBe(200);
   await expect(row(second, "Plan for May")).toHaveCount(0);
   await expect(row(second, "Budget")).toBeVisible();
   await second.context().close();

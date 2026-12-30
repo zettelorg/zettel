@@ -3,7 +3,7 @@
 use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, Page, Tag, TagId};
+use zettel_api::{ApiErrorCode, Page, Tag, TagId, TagsOfPage};
 use zettel_test_support::fixtures::{PageWorld, TagWorld};
 
 use crate::tenancy::{send, uri, world};
@@ -79,7 +79,10 @@ async fn doing_it_twice_is_as_good_as_once() -> Result<()> {
     let of = uri(a, &format!("/tags/{}", tags.unused.0));
     for method in [Method::PUT, Method::PUT, Method::DELETE, Method::DELETE] {
         let answer = send(&app, &a.member, method.clone(), &on, Value::Null).await?;
-        assert_eq!(answer.status, StatusCode::NO_CONTENT, "{method} {answer:?}");
+        assert_eq!(answer.status, StatusCode::OK, "{method} {answer:?}");
+        let now: TagsOfPage = answer.json()?;
+        let has_it = now.tags.iter().any(|tag| tag.as_str() == "Someday");
+        assert_eq!(has_it, method == Method::PUT);
     }
     for _ in 0..2 {
         let answer = send(&app, &a.admin, Method::DELETE, &of, Value::Null).await?;
@@ -87,7 +90,7 @@ async fn doing_it_twice_is_as_good_as_once() -> Result<()> {
     }
     // To take it off is still fine, and to put it on is not.
     let answer = send(&app, &a.member, Method::DELETE, &on, Value::Null).await?;
-    assert_eq!(answer.status, StatusCode::NO_CONTENT);
+    assert_eq!(answer.json::<TagsOfPage>()?.was, None);
     let answer = send(&app, &a.member, Method::PUT, &on, Value::Null).await?;
     assert_eq!(answer.refused_as()?, (404, ApiErrorCode::NotFound));
     db.close().await
@@ -105,7 +108,7 @@ async fn a_page_takes_ten_other_names() -> Result<()> {
     assert_eq!(many.refused_as()?, (400, ApiErrorCode::BadRequest));
     let ten = send(&app, &a.member, Method::PATCH, &at, edit(several(10))).await?;
     let ten: Page = ten.json()?;
-    assert_eq!(ten.node.other_names.len(), 10);
-    assert_eq!(ten.node.title.as_str(), "Budget");
+    assert_eq!(ten.other_names.len(), 10);
+    assert_eq!(ten.title.as_str(), "Budget");
     db.close().await
 }

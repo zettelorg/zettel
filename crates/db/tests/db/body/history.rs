@@ -176,9 +176,10 @@ async fn a_name_can_be_given_changed_and_taken_away() -> Result<()> {
     };
     for text in ["Before the move", "Vor dem Umzug"] {
         let name = name(text)?;
-        db.rename_version(&server.scope, page, version, Some(&name))
-            .await?;
+        let renamed = db.rename_version(&server.scope, page, version, Some(&name));
+        let renamed = renamed.await?;
         let named = db.version(&mine, version).await?.version;
+        assert_eq!(renamed, named);
         assert_eq!(named.name, Some(name));
         assert_eq!(thinned().await?, ["2", "2"]);
     }

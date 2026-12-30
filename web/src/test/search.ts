@@ -17,9 +17,9 @@ export function parts(text: string): TextPart[] {
 /** A page that was found, with its title unmarked and nothing else, unless `changes` say so. */
 export function aHit(page: PageNode, changes: Partial<SearchHit> = {}): SearchHit {
   return {
-    page,
-    title: parts(page.title),
-    name: null,
+    ...page,
+    title_parts: parts(page.title),
+    found_as: null,
     path: [{ step: "space", name: "Engineering" }],
     snippet: null,
     reason: { why: "as_typed" },

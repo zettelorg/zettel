@@ -26,7 +26,7 @@ async fn a_copy_has_what_was_saved_and_is_a_page_of_its_own() -> Result<()> {
     mia.write("Typed just now").await?;
     mia.saved().await?;
     let copied: DuplicatedPage = copy(&stage, page, "none").await?.json()?;
-    let copy = copied.page.node.id;
+    let copy = copied.id;
     let expected = ["Typed just now", "The first line", "The second line"];
     assert_eq!(stage.lines(copy).await?, expected);
     // The two go their own ways from here.

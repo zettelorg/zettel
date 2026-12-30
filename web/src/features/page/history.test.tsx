@@ -12,20 +12,20 @@ import { addressOf, open, plan, roadmap, serve, titleField } from "./testing";
 
 describe("when a page was last edited", () => {
   it("is said in the top bar, with by whom and through what for whoever points at it", async () => {
-    const edited: Page = { ...plan, node: { ...plan.node, edited_by: throughClaude } };
-    await open(addressOf(plan.node), serve({ pages: [roadmap, edited] }));
+    const edited: Page = { ...plan, edited_by: throughClaude };
+    await open(addressOf(plan), serve({ pages: [roadmap, edited] }));
     await titleField();
     const button = screen.getByRole("button", { name: /^Edited/ });
-    expect(within(button).getByRole("time")).toHaveAttribute("datetime", plan.node.updated_at);
+    expect(within(button).getByRole("time")).toHaveAttribute("datetime", plan.updated_at);
     expect(button).toHaveAccessibleName(/Last edited by Ana through Claude, .*2026/);
     expect(button).toHaveAccessibleName(/Opens the version history/);
   });
 
   it("is said to a reader too, who is shown no way into the history and asks for none", async () => {
-    const readable: Page = { ...plan, node: { ...plan.node, level: "view", edited_by: byBen } };
-    const above: Page = { ...roadmap, node: { ...roadmap.node, level: "view" } };
+    const readable: Page = { ...plan, level: "view", edited_by: byBen };
+    const above: Page = { ...roadmap, level: "view" };
     const served = serve({ pages: [above, readable] });
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     await screen.findByRole("heading", { level: 1, name: "Plan" });
     const button = screen.getByRole("button", { name: /^Edited/ });
     expect(button).not.toHaveAccessibleName(/history/);
@@ -46,9 +46,9 @@ describe("when a page was last edited", () => {
 
   it("is said under the title where the top bar has no room, and the menu leads to the history", async () => {
     setMediaQuery(NO_ROOM_QUERY, true);
-    const edited: Page = { ...plan, node: { ...plan.node, edited_by: byBen } };
+    const edited: Page = { ...plan, edited_by: byBen };
     const served = serve({ pages: [roadmap, edited], more: history([]) });
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     await titleField();
     expect(screen.queryByRole("button", { name: /^Edited/ })).not.toBeInTheDocument();
     expect(screen.getByText(/^Last edited by Ben,/)).toBeInTheDocument();

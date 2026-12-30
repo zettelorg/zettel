@@ -220,7 +220,7 @@ pub use newtypes::{
 };
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
-    CreatedPage, DuplicatePage, DuplicatedPage, LiveOrTrashed, MovedPage, NewPage, Page,
+    AboutPage, CreatedPage, DuplicatePage, DuplicatedPage, LiveOrTrashed, MovedPage, NewPage, Page,
     PageAndText, PageDraft, PageState, SubpageCopy,
 };
 pub use page_edit::{
@@ -269,7 +269,7 @@ pub use scim::{
     ScimHeld, ScimHeldAccount, ScimSettings, ScimSilent, ScimWaiting, ScimWaitingFor,
 };
 pub use search::{
-    DateRange, DaySpan, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs,
+    DateRange, DaySpan, Edge, Emphasis, FoundBy, IndexProgress, IndexState, PathStep, ReadAs,
     SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchLimit,
     SearchPlace, SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet,
     SearchSort, SearchText, TextPart, Typing,
@@ -280,7 +280,7 @@ pub use secret::{
 pub use sent_file::{AndFiles, FileContent, FileContentError, FileSource, NewFile, SentFile};
 pub use several::{
     MovePages, MovedPages, PagesMove, PagesNow, PagesRestore, PagesTagging, PagesWere, PlacedPage,
-    ReadersOfPages, SeveralPages, TagPages, TaggedPages, TagsOfPage, TrashPages,
+    ReadersOfPages, SeveralPages, TagPages, TaggedPages, TagsOfPage, TrashPages, TrashedPages,
 };
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, Grantee, NewGuestInvite,
@@ -314,7 +314,7 @@ pub use token::{
     TokenScope,
 };
 pub use trash::{RestorePlace, TrashCursor, TrashCursorError, TrashPart, TrashedPage};
-pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
+pub use tree::{PageNode, PageOrder, ParentRef, PlaceNow, Placement, TreePage};
 pub use value::{
     CellNumber, CellText, Days, NamedEdit, NamedValue, NotFinite, OtherPages, PageProperty,
     PropertyValue, RelatedPage, RelatedState, SeenValue, Tick, ValueEdit, ValueNow,

@@ -37,7 +37,7 @@ async fn whoever_goes_on_gets_to_every_page() -> Result<()> {
     loop {
         let answer = stage.ask(&member, search.clone()).await;
         let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
-        found.extend(answer.hits.iter().map(|hit| hit.page.id));
+        found.extend(answer.hits.iter().map(|hit| hit.id));
         parts += 1;
         let Some(next) = answer.next else { break };
         search["after"] = serde_json::to_value(next)?;
@@ -74,9 +74,9 @@ async fn a_page_that_goes_before_it_is_shown_is_in_no_part_of_the_answer() -> Re
     };
     let next = |shown: Option<Shown>| {
         let (hits, _, next) = shown?;
-        let ids: Vec<_> = hits.iter().map(|hit| hit.page.id).collect();
+        let ids: Vec<_> = hits.iter().map(|hit| hit.id).collect();
         // Nobody is told of a name that the page has no more.
-        assert!(hits.iter().all(|hit| hit.name.is_none()));
+        assert!(hits.iter().all(|hit| hit.found_as.is_none()));
         Some((ids, next.map(|next| next.read().unwrap().page_id)))
     };
     assert_eq!(
@@ -202,6 +202,6 @@ async fn the_best_of_many_with_one_title_is_the_first() -> Result<()> {
     let member = stage.scope(&stage.world.a.member).await?;
     let answer = stage.ask(&member, query("guide")).await;
     let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
-    assert_eq!(answer.hits.first().map(|hit| hit.page.id), Some(best));
+    assert_eq!(answer.hits.first().map(|hit| hit.id), Some(best));
     stage.close().await
 }

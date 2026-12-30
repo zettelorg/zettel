@@ -72,7 +72,7 @@ async fn a_page_has_the_files_that_came_before_it() -> Result<()> {
     let page = make(&stage, &started, below(stage.pages.root), &files).await?;
     let access = started
         .db
-        .page_access(&stage.member, page.node.id, AccessLevel::View);
+        .page_access(&stage.member, page.id, AccessLevel::View);
     let list = started.db.page_files(&access.await?, None).await?;
     let list: Vec<_> = list.files.iter().map(|file| file.id).collect();
     let mut sent: Vec<_> = files.iter().map(|it| it.file().id).collect();
@@ -86,7 +86,7 @@ async fn a_page_has_the_files_that_came_before_it() -> Result<()> {
     let read =
         "SELECT count(*)::text FROM files f JOIN blobs b ON b.id = f.blob_id AND b.state = 'ready'
                  WHERE f.page_id = $1::uuid";
-    let page = page.node.id.0.to_string();
+    let page = page.id.0.to_string();
     let there = stage.test_db.texts(read, &[&page]).await?;
     assert_eq!(there, [Some("3".to_owned())]);
     started.db.close().await;

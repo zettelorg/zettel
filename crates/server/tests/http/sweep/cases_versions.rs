@@ -54,7 +54,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: |_| json!({ "name": "The first draft" }),
             caller: Caller::Member,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore",

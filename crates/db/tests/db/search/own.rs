@@ -29,7 +29,7 @@ async fn a_change_is_known_to_whoever_made_it_where_they_can_open_it() -> Result
     let page = stage
         .create(member, NewPlace::last_in(team.top()), "New")
         .await?;
-    let page = page.node.id;
+    let page = page.id;
     assert_eq!(own(member).await?, only(page));
     assert_eq!(own(&stage.owner).await?, HashSet::new());
     let here = stage.program_for(team.id).await?;
@@ -38,7 +38,7 @@ async fn a_change_is_known_to_whoever_made_it_where_they_can_open_it() -> Result
     let theirs = stage
         .create(&here, NewPlace::last_in(team.top()), "By a program")
         .await?;
-    let theirs = theirs.node.id;
+    let theirs = theirs.id;
     assert_eq!(own(&here).await?, only(theirs));
     assert_eq!(own(&elsewhere).await?, HashSet::new());
     assert_eq!(own(member).await?, only(page));

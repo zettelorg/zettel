@@ -29,19 +29,22 @@ async fn a_tag_is_put_on_a_page_and_taken_off() -> Result<()> {
     let mut known = BTreeSet::new();
     touched(&stage, &mut known).await?;
     let mut signals = db.signals();
-    let told = [same_list(pages.team.list, &[page])];
+    let heard = [same_list(pages.team.list, &[page])];
     for (is_on, expected) in [(true, vec![tag]), (false, vec![])] {
         // The second time nothing is left to do.
         for is_first in [true, false] {
-            if is_on {
-                db.tag_page(member, page, tag).await?;
+            let told = if is_on {
+                db.tag_page(member, page, tag).await?
             } else {
-                db.untag_page(member, page, tag).await?;
-            }
+                db.untag_page(member, page, tag).await?
+            };
             assert_eq!(tags_of(&stage, member, page).await?, expected);
+            // The answer says it by name, and what was there before if that was something else.
+            assert_eq!((told.id, told.tags.len()), (page, expected.len()));
+            assert_eq!(told.was.is_some(), is_first);
             let touched = touched(&stage, &mut known).await?;
             if is_first {
-                assert_eq!(announced(&mut signals)?, told);
+                assert_eq!(announced(&mut signals)?, heard);
                 assert_eq!(touched, BTreeSet::from([page]));
             } else {
                 assert!(signals.try_recv().is_err(), "somebody was told");

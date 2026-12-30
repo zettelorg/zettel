@@ -4,6 +4,7 @@ import { testId } from "@/test/ids";
 import { aPage, aSpace, ana } from "@/test/sharing";
 
 import { crumbsAbove, trail, type Crumb } from "./crumbs";
+import { atTop, detached, inPage } from "@/test/pages";
 
 const crumb = (name: string): Crumb => ({ key: name, name, page: null });
 const names = (crumbs: readonly Crumb[]) => crumbs.map(({ name }) => name);
@@ -12,13 +13,13 @@ describe("what stands above a page in its breadcrumbs", () => {
   const roadmap = aPage({
     id: testId("PageId", 9),
     title: "Roadmap",
-    placement: { at: "root" },
-  }).node;
+    ...atTop(),
+  });
   const year = aPage({
     id: testId("PageId", 8),
     title: "",
-    placement: { at: "child", parent_id: roadmap.id },
-  }).node;
+    ...inPage(roadmap.id),
+  });
 
   it("starts with the space and goes on with the pages above, outermost first", () => {
     const above = crumbsAbove([roadmap, year], roadmap, [aSpace()], ana);
@@ -32,15 +33,15 @@ describe("what stands above a page in its breadcrumbs", () => {
   });
 
   it("starts at the page itself when the reader may not know what it is in", () => {
-    const detached = { ...roadmap, placement: { at: "detached" } as const };
-    expect(crumbsAbove([], detached, [aSpace()], ana)).toEqual([]);
-    const hiddenSpace = { ...roadmap, space_id: null };
+    const apart = { ...roadmap, ...detached() };
+    expect(crumbsAbove([], apart, [aSpace()], ana)).toEqual([]);
+    const hiddenSpace = { ...roadmap, ...atTop(null) };
     expect(crumbsAbove([], hiddenSpace, [aSpace()], ana)).toEqual([]);
     expect(crumbsAbove([], roadmap, [], ana)).toEqual([]);
   });
 
   it("starts at the outermost page the reader can open when that one is detached", () => {
-    const top = { ...roadmap, placement: { at: "detached" } as const };
+    const top = { ...roadmap, ...detached() };
     expect(names(crumbsAbove([top, year], top, [aSpace()], ana))).toEqual(["Roadmap", "Untitled"]);
   });
 });

@@ -33,7 +33,7 @@ async fn a_result_says_where_the_page_is_what_was_found_and_how() -> Result<()> 
     assert_eq!((answer.index, answer.next), (IndexState::Ready, None));
     assert_eq!(answer.read_as, []);
     let hit = only(&answer)?;
-    assert_eq!(hit.page.id, page);
+    assert_eq!(hit.id, page);
     let slug = &library.world.a.slug;
     let url = format!("http://localhost:8080/w/{slug}/p/{}", page.0.simple());
     assert_eq!(hit.url, url);
@@ -47,7 +47,7 @@ async fn a_result_says_where_the_page_is_what_was_found_and_how() -> Result<()> 
         })
         .collect();
     assert_eq!(steps, ["General", "Plan"]);
-    assert_eq!(shown(&hit.title), ("Garden".to_owned(), vec![]));
+    assert_eq!(shown(&hit.title_parts), ("Garden".to_owned(), vec![]));
     let snippet = hit.snippet.as_ref().context("no snippet")?;
     let (text, marked) = shown(&snippet.parts);
     assert_eq!(text, lines.join("\n"));
@@ -55,12 +55,18 @@ async fn a_result_says_where_the_page_is_what_was_found_and_how() -> Result<()> 
     assert_eq!((snippet.start, snippet.end), (Edge::Whole, Edge::Whole));
     assert_eq!(hit.reason, SearchReason::AsTyped);
     assert_eq!(hit.certainty, SearchCertainty::Complete);
-    assert_eq!((hit.coverage, &hit.name), (SearchCoverage::Whole, &None));
+    assert_eq!(
+        (hit.coverage, &hit.found_as),
+        (SearchCoverage::Whole, &None)
+    );
 
     // In the title only.
     let answer = library.search(library.member(), &query("gard")).await?;
     let hit = only(&answer)?;
-    assert_eq!(shown(&hit.title), ("Garden".to_owned(), vec!["Garden"]));
+    assert_eq!(
+        shown(&hit.title_parts),
+        ("Garden".to_owned(), vec!["Garden"])
+    );
     assert_eq!(hit.snippet, None);
     library.close().await
 }
@@ -80,7 +86,7 @@ async fn whatever_a_page_was_found_by_is_marked() -> Result<()> {
     let find = async |text: &str| {
         let answer = library.search(library.member(), &query(text)).await?;
         let hit = answer.hits.first().context("nothing found")?.clone();
-        assert_eq!(hit.page.id, page, "{text}: {answer:?}");
+        assert_eq!(hit.id, page, "{text}: {answer:?}");
         anyhow::Ok((hit, answer.read_as))
     };
     let (hit, read_as) = find("secretery").await?;
@@ -102,9 +108,9 @@ async fn whatever_a_page_was_found_by_is_marked() -> Result<()> {
     assert_eq!((hit.reason, read_as), (SearchReason::AsTyped, vec![]));
 
     let (hit, _) = find("dias").await?;
-    let name = hit.name.context("no other name")?;
+    let name = hit.found_as.context("no other name")?;
     assert_eq!(shown(&name), ("Días libres".to_owned(), vec!["Días"]));
-    assert_eq!(shown(&hit.title).1, Vec::<&str>::new());
+    assert_eq!(shown(&hit.title_parts).1, Vec::<&str>::new());
 
     // A word that is nowhere, as it was typed.
     let (hit, _) = find("annual rules Übermut,").await?;
@@ -153,7 +159,7 @@ async fn parts_follow_each_other_without_a_gap_and_without_repeating() -> Result
             let part = with(search.clone(), &place);
             let part = library.search(library.member(), &part).await?;
             sizes.push(part.hits.len());
-            found.extend(part.hits.iter().map(|hit| hit.page.clone()));
+            found.extend(part.hits);
             after = part.next;
             if after.is_none() {
                 break;

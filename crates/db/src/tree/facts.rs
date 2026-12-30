@@ -3,8 +3,12 @@
 use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{Icon, LiveOrTrashed, PageId, PageTitle, Subpage, Subpages, TagName, Timestamp};
+use zettel_api::{
+    Icon, LiveOrTrashed, PageId, PageTitle, PlaceNow, SpaceId, Subpage, Subpages, TagName,
+    Timestamp,
+};
 
+use super::locate::placement;
 use super::page_tree::{count, most_counted, pages_below};
 use super::way::{Way, WayRow, way};
 use crate::access::{as_reader, readable_cte};
@@ -19,6 +23,7 @@ pub struct PageFacts {
     pub icon: Option<Icon>,
     pub state: LiveOrTrashed,
     pub edited_at: Timestamp,
+    pub place: PlaceNow,
     pub way: Way,
     /// By name.
     pub tags: Vec<TagName>,
@@ -31,6 +36,10 @@ struct FactsRow {
     icon: Option<String>,
     is_trashed: bool,
     updated_at: OffsetDateTime,
+    parent_id: Option<Uuid>,
+    parent_is_readable: bool,
+    /// `None` for a space that the reader cannot open.
+    space_id: Option<Uuid>,
     #[sqlx(flatten)]
     way: WayRow,
     tags: Vec<String>,
@@ -48,7 +57,9 @@ struct FactsRow {
 /// can have its own, and to name those is to read all pages below, of which a database has a hundred thousand.
 const FACTS: &str = concat!(
     readable_cte!(),
-    "SELECT p.title, p.icon, p.trashed_at IS NOT NULL AS is_trashed, p.updated_at, ",
+    "SELECT p.title, p.icon, p.trashed_at IS NOT NULL AS is_trashed, p.updated_at, p.parent_id,
+            coalesce(above.access_list_id IN (SELECT id FROM readable), FALSE) AS parent_is_readable,
+            CASE WHEN top.id IN (SELECT id FROM readable) THEN p.space_id END AS space_id, ",
     way!(columns),
     ", ARRAY(SELECT o.name FROM property_values v",
     with_tag!(),
@@ -58,6 +69,7 @@ const FACTS: &str = concat!(
     " LIMIT $6) counted)::int AS subpages,
        below.ids AS subpage_ids, below.titles AS subpage_titles
        FROM pages p
+       LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
        LEFT JOIN access_lists top
          ON top.workspace_id = $1 AND top.space_id = p.space_id AND top.page_id IS NULL",
     way!(joins),
@@ -88,6 +100,10 @@ impl FactsRow {
                 LiveOrTrashed::Live
             },
             edited_at: row.updated_at.into(),
+            place: PlaceNow::new(
+                placement(row.parent_id, row.parent_is_readable),
+                row.space_id.map(SpaceId),
+            ),
             way: row.way.leads_to(page, scope)?,
             tags: row.tags.into_iter().map(decode).collect::<Result<_, _>>()?,
             subpages: Subpages {

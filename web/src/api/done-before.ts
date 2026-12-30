@@ -94,6 +94,20 @@ const samePage = ({
   input: { path: { workspace_id: WorkspaceId; page_id: PageId } };
 }) => page(ask, path.workspace_id, path.page_id);
 
+/** The names of all tags that the page of a request has. What it had before is lost with the answer, and no screen says it. */
+const tagsNow = async ({
+  ask,
+  input,
+}: {
+  ask: Ask;
+  input: { path: { workspace_id: WorkspaceId; page_id: PageId } };
+}) => {
+  const { workspace_id, page_id } = input.path;
+  const path = { workspace_id, page_id };
+  const tags = await ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/tags", { path });
+  return { id: page_id, tags: tags.map(({ name }) => name) };
+};
+
 /**
  * Who can do more or less than before is not known any more, and no screen says it: each asks for the list of who has
  * access again.
@@ -117,7 +131,7 @@ const editedPage: Again<"PATCH /api/workspaces/{workspace_id}/pages/{page_id}"> 
   const { body } = done.input;
   if (now === undefined || body.title === undefined || body.expected_titles === undefined)
     return now;
-  if (asTitle(now.node.title) === asTitle(body.title)) return now;
+  if (asTitle(now.title) === asTitle(body.title)) return now;
   const message = "the page has another title by now";
   return new ApiError(409, message, { code: "title_changed", message, field: null, made: null });
 };
@@ -164,7 +178,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": nothing,
-  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": tagsNow,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
     nothing,
@@ -243,7 +257,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate": async (done) => {
     const copy = await page(done.ask, done.input.path.workspace_id, idOf.page(done.made));
     const skipped_restricted = done.made?.kind === "copy" ? done.made.skipped_restricted : 0;
-    return copy && { page: copy, skipped_restricted };
+    return copy && { ...copy, skipped_restricted };
   },
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/body/recover": never,
   // Which copy is of which file cannot be known any more, so they are made anew. The first ones take no
@@ -280,7 +294,7 @@ const answers: { [Route in Change]: Again<Route> } = {
     input,
     made,
   }) => comment(ask, input.path, idOf.comment(made)),
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": nothing,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": samePage,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore": asked,
   "POST /api/workspaces/{workspace_id}/search": never,
   "POST /api/workspaces/{workspace_id}/search/rebuild": ({ ask, input: { path } }) =>
@@ -290,13 +304,25 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/tags": ({ ask, input, made }) =>
     tag(ask, input.path.workspace_id, idOf.tag(made)),
   "POST /api/workspaces/{workspace_id}/tokens": secret,
-  "POST /api/workspaces/{workspace_id}/trash": nothing,
+  "POST /api/workspaces/{workspace_id}/trash": async ({ ask, input: { path, body } }) => {
+    // What went there last comes first.
+    const query = { after: null };
+    const { pages } = await ask("GET /api/workspaces/{workspace_id}/trash", { path, query });
+    const [there, along] = [pages.map(({ id }) => id), body.page_ids];
+    return {
+      pages: pages.filter(({ id }) => along.includes(id)),
+      went_along: along.filter((id) => !there.includes(id)),
+    };
+  },
   "PUT /api/me/password": asked,
   "PUT /api/admin/assistant/connections/{connection_id}": ({ ask, input }) =>
     connection(ask, input.path.connection_id),
   "PUT /api/workspaces/{workspace_id}/assistant/agreement": nothing,
   "PUT /api/workspaces/{workspace_id}/assistant/settings": nothing,
-  "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": nothing,
+  "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": ({
+    ask,
+    input: { path },
+  }) => group(ask, path.workspace_id, path.group_id),
   "PUT /api/workspaces/{workspace_id}/notifications/read": ({ ask, input: { path } }) =>
     ask("GET /api/workspaces/{workspace_id}/notifications/count", { path }),
   "PUT /api/workspaces/{workspace_id}/notifications/{notification_id}/state": ({
@@ -315,7 +341,7 @@ const answers: { [Route in Change]: Again<Route> } = {
     ask,
     input: { path },
   }) => (await linksOf(ask, path)).find((link) => link.id === path.link_id),
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": tagsNow,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
     async ({ ask, input: { path } }) => {
       const now = await comment(ask, path, path.comment_id);
@@ -326,7 +352,13 @@ const answers: { [Route in Change]: Again<Route> } = {
     ask,
     input: { path },
   }) => (await thread(ask, path, path.thread_id))?.thread,
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": nothing,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": async ({
+    ask,
+    input: { path },
+  }) => {
+    const route = "GET /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}";
+    return (await ask(route, { path })).version;
+  },
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
   "PUT /api/workspaces/{workspace_id}/public-links": nothing,
   "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": levelSet,
