@@ -31,6 +31,8 @@ async fn lock_accounts(
 /// For whoever is connected and of whom nobody has ever named the groups: they are taken for being in every group because of
 /// which they have something, as known from before. So nothing is taken from them that nobody has said, and what is said
 /// from now on counts. What everybody has is no group, and stays without one.
+/// A place in a group of a workspace is by the group that it names. Only if no rule for that one is left, any that fills the
+/// place now may be what keeps them there.
 async fn begin_to_know(
     conn: &mut PgConnection,
     issuer: &str,
@@ -49,6 +51,10 @@ async fn begin_to_know(
                                                     JOIN sso_group_rules f ON f.workspace_slug = w.slug AND f.group_name = g.name
                                                    WHERE m.user_id = c.user_id AND m.provider_group IS NOT NULL
                                                      AND f.provider_group <> '*'
+                                                     AND NOT EXISTS (
+                                                       SELECT 1 FROM sso_group_rules s
+                                                        WHERE s.workspace_slug = w.slug AND s.group_name = g.name
+                                                          AND s.provider_group = m.provider_group)
                                              ORDER BY 1) AS groups) b
           WHERE p.issuer = $1 AND p.id = ANY($2) AND i.issuer = p.issuer AND i.subject = p.subject
             AND i.provider_groups IS NULL",

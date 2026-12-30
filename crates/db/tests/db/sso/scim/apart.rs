@@ -266,3 +266,25 @@ async fn whoever_was_never_named_keeps_the_place_by_the_rule_of_now() -> Result<
     assert_eq!(server.friends().await?, 8);
     server.test.close().await
 }
+
+/// The same, but the rule that gave the place is still there. Then it is by that group alone, and nobody takes them for being
+/// in the other one that fills it: who leaves it loses the place.
+#[tokio::test]
+async fn whoever_was_never_named_has_the_place_by_the_group_that_it_names() -> Result<()> {
+    let mut server = Listed::new("everybody=a:member").await?;
+    server.friends_are(&["cooks", "bakers"]).await?;
+    let ben = server.add("Ben").await?;
+    server.group("everybody", &[&ben]).await?;
+    let cooks = server.group("cooks", &[&ben]).await?;
+    server.follow().await?;
+    assert_eq!(server.friends().await?, 1);
+    let never =
+        "UPDATE identities SET provider_groups = NULL, follow_due_at = NULL, last_used_at = now()";
+    server.test.run(never, &[]).await?;
+    server
+        .members(&cooks, ScimMembers::Remove(ids(&[&ben])))
+        .await?;
+    server.follow().await?;
+    assert_eq!(server.friends().await?, 0);
+    server.test.close().await
+}
