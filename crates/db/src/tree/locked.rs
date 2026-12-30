@@ -4,7 +4,7 @@
 //! one, and each knows its transaction.
 
 use anyhow::anyhow;
-use sqlx::FromRow;
+use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
 use zettel_api::{AccessLevel, AccessListId, PageId, ParentRef, SpaceId, SpaceKind};
 
@@ -12,7 +12,7 @@ use super::locate::{PageRow, at_least, locate};
 use crate::access::{PageList, as_reader, readable_cte};
 use crate::codec::space_kind;
 use crate::write::{TxId, WorkspaceTx};
-use crate::{DbError, Refusal};
+use crate::{DbError, Refusal, Scope};
 
 /// A space as its reader finds it, if they do.
 const SPACE: &str = concat!(
@@ -30,6 +30,51 @@ struct SpaceRow {
     owner_id: Option<Uuid>,
     access_list_id: Uuid,
     level: i16,
+}
+
+/// The row of `space`, and the caller's level on it, if that is `need` or more.
+async fn find_space(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    space: SpaceId,
+    need: AccessLevel,
+) -> Result<(SpaceRow, AccessLevel), DbError> {
+    let found = as_reader::<SpaceRow>(SPACE, scope).bind(space.0);
+    let row = found.fetch_optional(conn).await?.ok_or(Refusal::NO_SPACE)?;
+    let level = at_least(need, row.level)?;
+    Ok((row, level))
+}
+
+/// The same for a page that is not in the trash.
+async fn find_live_page(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    page: PageId,
+    need: AccessLevel,
+) -> Result<(PageRow, AccessLevel), DbError> {
+    let (row, level) = locate(conn, scope, page, need).await?;
+    match row.trash_root() {
+        None => Ok((row, level)),
+        Some(_) => Err(Refusal::PAGE_TRASHED.into()),
+    }
+}
+
+/// Whether the caller finds a place for a page there now, by the same questions as `WorkspaceTx::container`. It is
+/// no proof for whoever puts one there, because it needs no lock: the answer may be another one by then.
+///
+/// # Errors
+///
+/// As for `WorkspaceTx::container`.
+pub(super) async fn finds_container(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    parent: ParentRef,
+    need: AccessLevel,
+) -> Result<(), DbError> {
+    match parent {
+        ParentRef::Space { space_id } => find_space(conn, scope, space_id, need).await.map(drop),
+        ParentRef::Page { page_id } => find_live_page(conn, scope, page_id, need).await.map(drop),
+    }
 }
 
 fn same_transaction(read_in: TxId, tx: &WorkspaceTx) -> Result<(), DbError> {
@@ -254,18 +299,16 @@ impl WorkspaceTx {
         page: PageId,
         need: AccessLevel,
     ) -> Result<LivePage, DbError> {
-        let (row, level) = self.locate(page, need).await?;
-        match row.trash_root() {
-            None => Ok(LivePage {
-                read_in: self.id(),
-                page_id: page,
-                space_id: SpaceId(row.space_id),
-                parent_id: row.parent_id.map(PageId),
-                list: row.list()?,
-                level,
-            }),
-            Some(_) => Err(Refusal::PAGE_TRASHED.into()),
-        }
+        let scope = self.scope().clone();
+        let (row, level) = find_live_page(self.conn(), &scope, page, need).await?;
+        Ok(LivePage {
+            read_in: self.id(),
+            page_id: page,
+            space_id: SpaceId(row.space_id),
+            parent_id: row.parent_id.map(PageId),
+            list: row.list()?,
+            level,
+        })
     }
 
     /// A page to restore or to delete.
@@ -319,15 +362,14 @@ impl WorkspaceTx {
         space: SpaceId,
         need: AccessLevel,
     ) -> Result<LockedSpace, DbError> {
-        let found = as_reader::<SpaceRow>(SPACE, self.scope()).bind(space.0);
-        let row = found.fetch_optional(self.conn()).await?;
-        let row = row.ok_or(Refusal::NO_SPACE)?;
+        let scope = self.scope().clone();
+        let (row, level) = find_space(self.conn(), &scope, space, need).await?;
         Ok(LockedSpace {
             read_in: self.id(),
             space_id: space,
             kind: space_kind(&row.kind, row.owner_id)?,
             access_list_id: AccessListId(row.access_list_id),
-            level: at_least(need, row.level)?,
+            level,
         })
     }
 

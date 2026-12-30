@@ -47,12 +47,16 @@ pub(crate) async fn mark_done(
 }
 
 /// What is new comes before what the request named: the line about a copy is about the copy.
-macro_rules! store_outcome {
-    () => {
-        "UPDATE token_activity
-            SET outcome = $3, subject_id = coalesce($4, subject_id) WHERE workspace_id = $1 AND id = $2"
-    };
-}
+const STORE_DONE: &str = "UPDATE token_activity
+    SET outcome = $3, subject_id = coalesce($4, subject_id) WHERE workspace_id = $1 AND id = $2";
+
+/// Whatever the line says already gives way, a question that was asked as well, but for `$4`, which is [`DONE`]: that a
+/// change was made is stored with it, so it stays whatever the answer was, and nothing is written a second time.
+const STORE_OUTCOME: &str = concat!(
+    "UPDATE token_activity
+        SET outcome = $3 WHERE workspace_id = $1 AND id = $2 AND outcome IS DISTINCT FROM $4 AND ",
+    waits_for_nothing!(),
+);
 
 /// How many outcomes wait at most, with everything else that is written after an answer. Those of others
 /// stay open.
@@ -209,7 +213,7 @@ impl Db {
     }
 
     /// Writes down what became of it, and returns at once. If it cannot be written, the line stays open. A
-    /// change that was made has said so itself: see `note_done`.
+    /// change that was made has said so itself, and that stays: see `note_done`.
     pub fn end_activity(&self, line: ActivityLine, outcome: Result<(), ApiErrorCode>) {
         let word = match outcome {
             Ok(()) => DONE,
@@ -405,11 +409,11 @@ async fn store_outcome(
     line: ActivityLine,
     word: &'static str,
 ) -> Result<(), DbError> {
-    sqlx::query(concat!(store_outcome!(), " AND ", waits_for_nothing!()))
+    sqlx::query(STORE_OUTCOME)
         .bind(line.workspace.0)
         .bind(line.id.0)
         .bind(word)
-        .bind(None::<Uuid>)
+        .bind(DONE)
         .execute(&pool)
         .await?;
     Ok(())
@@ -421,7 +425,7 @@ pub(crate) async fn note_done(tx: &mut WorkspaceTx, made: Option<Uuid>) -> Resul
     let Some(line) = tx.scope().activity() else {
         return Ok(());
     };
-    sqlx::query(store_outcome!())
+    sqlx::query(STORE_DONE)
         .bind(line.workspace.0)
         .bind(line.id.0)
         .bind(DONE)

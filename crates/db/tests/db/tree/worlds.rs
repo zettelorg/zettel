@@ -31,6 +31,7 @@ struct Walked {
     is_live: bool,
     is_root: bool,
     can_go_back: bool,
+    is_public: bool,
 }
 
 const WALK: &str = "SELECT p.id, p.space_id, p.parent_id, p.position,
@@ -39,7 +40,8 @@ const WALK: &str = "SELECT p.id, p.space_id, p.parent_id, p.position,
         p.trash_root_id IS NOT DISTINCT FROM p.id AS is_root,
         p.trash_root_id IS NOT DISTINCT FROM p.id
           AND NOT EXISTS (SELECT 1 FROM pages a WHERE a.id = p.parent_id AND a.trashed_at IS NOT NULL)
-          AS can_go_back
+          AS can_go_back,
+        is_public_page(p.id) AS is_public
    FROM pages p WHERE p.workspace_id = ANY($3) ORDER BY p.id";
 
 /// What of a page depends on its reader.
@@ -49,11 +51,19 @@ type Seen = (
     Placement,
     Option<String>,
     AccessLevel,
+    bool,
 );
 
 fn seen(node: &PageNode) -> Seen {
     let position = node.position.as_ref().map(|at| at.as_str().to_owned());
-    (node.id, node.space_id, node.placement, position, node.level)
+    (
+        node.id,
+        node.space_id,
+        node.placement,
+        position,
+        node.level,
+        node.is_public,
+    )
 }
 
 impl Walked {
@@ -76,6 +86,7 @@ impl Walked {
             placement,
             place_is_seen.then(|| self.position.clone()),
             self.level()?,
+            self.is_public,
         ))
     }
 
@@ -101,6 +112,7 @@ struct Tally {
     detached: usize,
     in_hidden_spaces: usize,
     in_trash: usize,
+    public: usize,
 }
 
 impl Tally {
@@ -111,6 +123,7 @@ impl Tally {
         self.detached += usize::from(is_seen && page.parent_id.is_some() && page.level_above == 0);
         self.in_hidden_spaces += usize::from(is_seen && page.level_on_space == 0);
         self.in_trash += usize::from(page.is_listed());
+        self.public += usize::from(is_seen && page.is_public);
     }
 }
 
@@ -125,8 +138,10 @@ async fn compare(db: &Db, scope: &Scope, walked: &[Walked]) -> Result<()> {
     assert_eq!(tree.pages.iter().map(seen).collect::<Vec<_>>(), live);
 
     let ids: Vec<_> = walked.iter().map(|page| PageId(page.id)).collect();
+    // The list finds the public pages from their links, and this one looks for a link from each page.
     let by_id = db.pages_by_id(scope, &PageIds::try_from(ids)?).await?;
     assert_eq!(by_id, tree.pages);
+    assert_eq!(db.every_page(scope, None).await?.pages, tree.pages);
 
     let mut trash: Vec<_> = walked
         .iter()
@@ -158,7 +173,7 @@ async fn compare(db: &Db, scope: &Scope, walked: &[Walked]) -> Result<()> {
             }
         };
         let found = db.page(&access).await?;
-        let (_, space, placement, _, level) = page.expected().context("it is hidden")?;
+        let (_, space, placement, _, level, _) = page.expected().context("it is hidden")?;
         assert_eq!(
             (access.space_id(), access.placement(), access.level()),
             (space, placement, level)
@@ -207,6 +222,12 @@ async fn everybody_reads_what_a_walk_up_the_tree_gives_them() -> Result<()> {
                 .fetch_one(&mut *tx)
                 .await?;
         }
+        for workspace in both {
+            sqlx::query("SELECT some_links($1)")
+                .bind(workspace)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         for workspace in both {
             let mut readers = Vec::new();
@@ -234,9 +255,15 @@ async fn everybody_reads_what_a_walk_up_the_tree_gives_them() -> Result<()> {
         detached,
         in_hidden_spaces,
         in_trash,
+        public,
     } = tally;
     assert!(
-        seen > 800 && hidden > 800 && detached > 50 && in_hidden_spaces > 50 && in_trash > 50,
+        seen > 800
+            && hidden > 800
+            && detached > 50
+            && in_hidden_spaces > 50
+            && in_trash > 50
+            && public > 50,
         "{tally:?} proves little"
     );
     test_db.close().await

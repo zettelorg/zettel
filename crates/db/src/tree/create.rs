@@ -6,6 +6,7 @@ use zettel_api::{
 
 use super::Container;
 use super::announce::announce_new;
+use super::locked::finds_container;
 use super::order::position_in;
 use super::read::read_page;
 use crate::access::list_in;
@@ -65,15 +66,18 @@ impl Db {
     }
 
     /// Whether the caller may make a page there now. It is asked again when the page is made: this is for whoever has
-    /// work to do before that, which nobody should be able to cause who may not.
+    /// work to do before that, which nobody should be able to cause who may not. So it waits for nobody who writes in
+    /// the workspace.
     ///
     /// # Errors
     ///
-    /// As for [`Db::create_page`].
+    /// [`Refusal::TOKEN_TOO_WEAK`], and as for `WorkspaceTx::container`, where the caller needs `edit`. Otherwise fails
+    /// if the query fails.
+    ///
+    /// [`Refusal::TOKEN_TOO_WEAK`]: crate::Refusal::TOKEN_TOO_WEAK
     pub async fn may_create_in(&self, scope: &Scope, parent: ParentRef) -> Result<(), DbError> {
-        // Nothing is changed, so there is nothing to commit.
-        let mut tx = self.write_in(&scope.beforehand()).await?;
-        tx.container(parent, AccessLevel::Edit).await.map(drop)
+        scope.may_write()?;
+        finds_container(&self.pool, scope, parent, AccessLevel::Edit).await
     }
 
     /// Makes a page together with its first text, which `body` was made of `new.markdown`: both are stored, or

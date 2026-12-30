@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, TokenScope};
+use zettel_api::{ApiErrorCode, NewTag, TagName, TokenScope};
 use zettel_db::{Intent, NewReads};
 use zettel_test_support::{Seen, until_seen};
 
@@ -34,6 +34,56 @@ async fn a_token_that_has_ended_begins_nothing() -> Result<()> {
     // The line about what it began is still there, though the token is not.
     let lines = test_db.texts(LINES, &[]).await?;
     assert_eq!(lines, [Some("rest create_page open".to_owned())]);
+    test_db.close().await
+}
+
+/// What became of a change is stored with it, and once: what the answer says later changes no line that has said it.
+/// Every other line gets it, also that of a question which was refused before anybody could answer it.
+/// `xmin` names the transaction that wrote a row last.
+#[tokio::test]
+async fn a_line_that_says_what_became_of_a_change_is_not_written_again() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let a = &world.a;
+    let program = token_scope(&test_db, &db, a, &a.member, TokenScope::Write).await?;
+    let begin = async |intent| {
+        let begun = db.begin_activity(program.clone(), "create_tag", None, intent);
+        begun.await
+    };
+    let told_done = begin(Intent::ToChange).await?;
+    let told_refused = begin(Intent::ToChange).await?;
+    let never_made = begin(Intent::ToChange).await?;
+    let only_asked = begin(Intent::ToAsk).await?;
+    for (scope, name) in [(&told_done, "One"), (&told_refused, "Two")] {
+        let new = NewTag {
+            name: TagName::try_from(name.to_owned())?,
+            color: None,
+        };
+        db.create_tag(scope, &new).await?;
+    }
+    const WRITTEN: &str = "SELECT outcome || ' ' || xmin FROM token_activity ORDER BY id";
+    let before = test_db.texts(WRITTEN, &[]).await?;
+
+    // Through a handle of its own, which has written all that it writes after an answer when it is closed.
+    let other = zettel_db::connect_to_change(&test_db.url()).await?;
+    let conflict = Err(ApiErrorCode::Conflict);
+    for (scope, outcome) in [
+        (&told_done, Ok(())),
+        (&told_refused, conflict),
+        (&never_made, conflict),
+        (&only_asked, conflict),
+    ] {
+        other.end_activity(scope.activity().context("no line")?, outcome);
+    }
+    other.close().await;
+    let after = test_db.texts(WRITTEN, &[]).await?;
+    assert_eq!(before[..2], after[..2]);
+    let lines = test_db.texts(LINES, &[]).await?;
+    let line = |outcome: &str| Some(format!("rest create_tag {outcome}"));
+    let [done, conflict] = ["done", "conflict"].map(line);
+    assert_eq!(lines, [done.clone(), done, conflict.clone(), conflict]);
+    // Whoever made the token sees all of them.
+    let member = scope(&db, &a.member, a.id).await?;
+    assert_eq!(db.token_activity(&member, None).await?.entries.len(), 4);
     test_db.close().await
 }
 
