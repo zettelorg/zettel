@@ -78,6 +78,31 @@ pub(crate) struct Place<Id = PageId> {
     pub(crate) renumbered: Vec<(Id, Position)>,
 }
 
+/// Between which two a new position goes. `None` is the end of the list on that side.
+#[derive(Debug)]
+struct Gap {
+    low: Option<Position>,
+    high: Option<Position>,
+}
+
+/// Whether there is a position in a [`Gap`].
+#[derive(Debug)]
+enum Room {
+    At(Position),
+    /// Only positions that are too long. Everything in the list needs a new one then.
+    Full,
+}
+
+impl Gap {
+    fn room(&self) -> Result<Room, DbError> {
+        match between(self.low.as_ref(), self.high.as_ref()) {
+            Ok(position) if position.as_str().len() <= LONGEST => Ok(Room::At(position)),
+            Ok(_) | Err(PositionError::TooLong(_)) => Ok(Room::Full),
+            Err(bug @ (PositionError::NotOrdered | PositionError::Malformed)) => Err(bug.into()),
+        }
+    }
+}
+
 /// Finds the place that `order` means among `others`, which are in order and do not include it.
 /// `unknown` is for an order that names none of those the caller sees.
 pub(crate) fn place<Id: Copy + PartialEq>(
@@ -98,13 +123,17 @@ pub(crate) fn place<Id: Copy + PartialEq>(
         Order::Before(other) => find(other)?,
         Order::After(other) => find(other)? + 1,
     };
-    let position = |index: usize| others.get(index).map(|other| &other.position);
-    match between(index.checked_sub(1).and_then(position), position(index)) {
-        Ok(position) if position.as_str().len() <= LONGEST => Ok(Place {
+    let position = |index: usize| others.get(index).map(|other| other.position.clone());
+    let gap = Gap {
+        low: index.checked_sub(1).and_then(position),
+        high: position(index),
+    };
+    match gap.room()? {
+        Room::At(position) => Ok(Place {
             position,
             renumbered: Vec::new(),
         }),
-        Ok(_) | Err(PositionError::TooLong(_)) => {
+        Room::Full => {
             let mut positions = sequence(others.len() + 1)?;
             let position = positions.remove(index);
             let others = others.iter().map(|other| other.id);
@@ -113,12 +142,12 @@ pub(crate) fn place<Id: Copy + PartialEq>(
                 renumbered: others.zip(positions).collect(),
             })
         }
-        Err(bug @ (PositionError::NotOrdered | PositionError::Malformed)) => Err(bug.into()),
     }
 }
 
 /// The position for a page that goes in `container`: a new one, or `moving`, which may be there already.
-/// Gives all the others new positions if there is no room left between two of them.
+/// Reads only the pages that it goes between, because a folder may have thousands. If there is no room left between
+/// those, it reads all of them and gives all new positions.
 pub(super) async fn position_in(
     tx: &mut WorkspaceTx,
     container: &Container,
@@ -128,18 +157,133 @@ pub(super) async fn position_in(
     container.belongs_to(tx)?;
     moving.map_or(Ok(()), |page| page.belongs_to(tx))?;
     let moving = moving.map(LivePage::page_id);
+    let gap = gap(tx, container, order, moving).await?;
+    if let Room::At(position) = gap.room()? {
+        return Ok(position);
+    }
     let mut siblings = siblings(tx, container).await?;
     siblings.retain(|sibling| Some(sibling.id) != moving);
     let Place {
         position,
         mut renumbered,
     } = place(&siblings, order, Refusal::NOT_A_SIBLING)?;
-    if !renumbered.is_empty() {
-        // If it is there already, it has a position that one of the others may get.
-        renumbered.extend(moving.map(|page| (page, position.clone())));
-        renumber(tx, container, renumbered).await?;
-    }
+    // If it is there already, it has a position that one of the others may get.
+    renumbered.extend(moving.map(|page| (page, position.clone())));
+    renumber(tx, container, renumbered).await?;
     Ok(position)
+}
+
+/// The position of one page at most, whether or not the caller sees it: the first in this direction (`""` is up,
+/// `"DESC"` is down) of those that `$which` keeps, below the page `$6` or, without one, at the top of the space `$5`.
+/// `$7` is a page that does not count.
+///
+/// In two halves, of which one is always empty: so each can be read in the order of `pages_sibling_position_key`,
+/// which ends with the first row, however many pages there are.
+macro_rules! nearest {
+    ($which:literal, $direction:literal) => {
+        concat!(
+            "(SELECT p.position FROM pages p
+               WHERE p.workspace_id = $1 AND p.parent_id = $6 AND p.id IS DISTINCT FROM $7 ",
+            $which,
+            " ORDER BY p.position ",
+            $direction,
+            " LIMIT 1)
+             UNION ALL
+             (SELECT p.position FROM pages p
+               WHERE $6::uuid IS NULL AND p.workspace_id = $1 AND p.space_id = $5 AND p.parent_id IS NULL
+                 AND p.id IS DISTINCT FROM $7 ",
+            $which,
+            " ORDER BY p.position ",
+            $direction,
+            " LIMIT 1)"
+        )
+    };
+}
+
+/// The position of the page `$8`, if it is there and the caller sees it, and that of the next one on one side of
+/// it, whether or not they see that.
+macro_rules! beside {
+    ($which:literal, $direction:literal) => {
+        concat!(
+            readable_cte!(),
+            ", named AS MATERIALIZED (
+               SELECT p.position FROM pages p
+                WHERE p.workspace_id = $1 AND p.id = $8 AND p.space_id = $5 AND p.parent_id IS NOT DISTINCT FROM $6
+                  AND p.id IS DISTINCT FROM $7 AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE
+             )
+             SELECT named.position, next.position FROM named LEFT JOIN LATERAL (",
+            nearest!($which, $direction),
+            ") next ON TRUE"
+        )
+    };
+}
+
+/// Between which pages of `container` one goes that `order` puts there, without looking at the others. `moving` is
+/// not among them, wherever it is now.
+async fn gap(
+    tx: &mut WorkspaceTx,
+    container: &Container,
+    order: PageOrder,
+    moving: Option<PageId>,
+) -> Result<Gap, DbError> {
+    let place = (container, moving);
+    match order {
+        PageOrder::First => Ok(Gap {
+            low: None,
+            high: at_the_end(tx, nearest!("", ""), place).await?,
+        }),
+        PageOrder::Last => Ok(Gap {
+            low: at_the_end(tx, nearest!("", "DESC"), place).await?,
+            high: None,
+        }),
+        PageOrder::Before { page_id } => {
+            let sql = beside!("AND p.position < named.position", "DESC");
+            let (named, next) = next_to(tx, sql, place, page_id).await?;
+            Ok(Gap {
+                low: next,
+                high: Some(named),
+            })
+        }
+        PageOrder::After { page_id } => {
+            let sql = beside!("AND p.position > named.position", "");
+            let (named, next) = next_to(tx, sql, place, page_id).await?;
+            Ok(Gap {
+                low: Some(named),
+                high: next,
+            })
+        }
+    }
+}
+
+/// What `nearest!` finds. `None` if there is no other page.
+async fn at_the_end(
+    tx: &mut WorkspaceTx,
+    sql: &'static str,
+    (container, moving): (&Container, Option<PageId>),
+) -> Result<Option<Position>, DbError> {
+    let found = as_reader::<(String,)>(sql, tx.scope())
+        .bind(container.space_id().0)
+        .bind(container.parent_id().map(|parent| parent.0))
+        .bind(moving.map(|page| page.0));
+    let found = found.fetch_optional(tx.conn()).await?;
+    found.map(|(position,)| decode(position)).transpose()
+}
+
+/// What `beside!` finds: the position of `named`, and that of the next one.
+async fn next_to(
+    tx: &mut WorkspaceTx,
+    sql: &'static str,
+    (container, moving): (&Container, Option<PageId>),
+    named: PageId,
+) -> Result<(Position, Option<Position>), DbError> {
+    let found = as_reader::<(String, Option<String>)>(sql, tx.scope())
+        .bind(container.space_id().0)
+        .bind(container.parent_id().map(|parent| parent.0))
+        .bind(moving.map(|page| page.0))
+        .bind(named.0);
+    let found = found.fetch_optional(tx.conn()).await?;
+    let (named, next) = found.ok_or(Refusal::NOT_A_SIBLING)?;
+    Ok((decode(named)?, next.map(decode).transpose()?))
 }
 
 #[derive(FromRow)]
@@ -149,7 +293,8 @@ struct SiblingRow {
     is_shown: bool,
 }
 
-/// Every page in `container`, in order. In two halves, so that each can use an index.
+/// Every page in `container`, in order, for when all of them get new positions. In two halves, so that each can use
+/// an index.
 async fn siblings(tx: &mut WorkspaceTx, container: &Container) -> Result<Vec<Other>, DbError> {
     let sql = concat!(
         readable_cte!(),
@@ -213,3 +358,7 @@ async fn renumber(
 #[cfg(test)]
 #[path = "order_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "neighbour_tests.rs"]
+mod neighbour_tests;
