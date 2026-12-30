@@ -64,7 +64,7 @@ const STATE: &str = "SELECT json_build_object(
     FROM audit_log),
   'programs_did', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'user', user_id, 'token', token_id, 'subject', subject_id,
-      'was', concat_ws(' ', was_title, array_to_string(was_other_names, ' '))) ORDER BY id), '[]') FROM token_activity),
+      'was', concat_ws(' ', was_title, became_title, array_to_string(was_other_names || became_other_names, ' '))) ORDER BY id), '[]') FROM token_activity),
   'server_log', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM instance_audit_log),
   'workspaces', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM workspaces WHERE deleted_at IS NULL),
   'connections', (SELECT coalesce(json_agg(json_build_array(workspace_id, connection_id)

@@ -91,7 +91,7 @@ fn access_effect(list: PageList, destination: AccessListId) -> AccessEffect {
 pub(super) struct Relocated {
     /// Who reads it now and who did before, if it takes its access from another place then.
     pub(super) readers: Option<ReadersChange>,
-    /// Where it was. `None` if the caller cannot see what that was in.
+    /// Where it was, if the caller can put it back there. See [`place_of`].
     pub(super) was: Option<OldPlace>,
 }
 

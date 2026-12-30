@@ -79,7 +79,8 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
     let edited: ChangedPage = edited.await?.json()?;
     assert_eq!(edited.node.title.as_str(), "Whales");
     let was = edited.was.context("it had another title")?;
-    assert_eq!(json!(was), json!({ "title": "Fish" }));
+    let undo = json!({ "title": "Fish", "expected_titles": ["Whales"] });
+    assert_eq!(json!(was), undo);
 
     let to = json!({ "space_id": pages.team.id, "access_change": "ask" });
     let moved = stage.post(owner, &path(page, "/move"), to).await?;
@@ -400,7 +401,8 @@ async fn a_page_gets_a_title_an_icon_and_other_names_at_once() -> Result<()> {
     let was = json!(changed.was);
     assert_eq!(
         was,
-        json!({ "title": "Budget", "icon": "", "other_names": [] })
+        json!({ "title": "Budget", "icon": "", "other_names": [], "expected_titles": ["Money"],
+                "expected_icon": "\u{1f4b0}", "expected_other_names": ["Costs"] })
     );
 
     // The title is not the one that is expected, so the icon stays as well.
@@ -410,6 +412,15 @@ async fn a_page_gets_a_title_an_icon_and_other_names_at_once() -> Result<()> {
     // The same once more changes nothing, and there is nothing to undo.
     let again: ChangedPage = change(all).await?.json()?;
     assert_eq!((shown(&again), again.was), (now, None));
+
+    // Somebody has added a name since: what was there before does not take it away.
+    let more = json!({ "other_names": ["Costs", "Rent"] });
+    change(more).await?.json::<ChangedPage>()?;
+    let late = change(was.clone()).await?;
+    assert_eq!(late.refused_as()?, (409, ApiErrorCode::ValueChanged));
+    change(json!({ "other_names": ["Costs"] }))
+        .await?
+        .json::<ChangedPage>()?;
 
     let undone: ChangedPage = change(was.clone()).await?.json()?;
     let before = json!({ "title": "Budget", "icon": null, "other_names": [] });

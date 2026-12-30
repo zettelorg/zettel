@@ -197,8 +197,8 @@ pub struct MovedPage {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub readers: Option<ReadersChange>,
-    /// Where it was before. Send it as a move to undo this one. Left out if the caller cannot see what that was in, and
-    /// for a page that came out of the trash to where it had been.
+    /// Where it was before. Send it as a move to undo this one. Left out if the caller cannot see what that was in, if
+    /// that is in the trash, and for a page that came out of the trash to where it had been.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]

@@ -214,8 +214,10 @@ impl Scene {
             "blocks" => vec![json!([paragraph(MARKER)])],
             "old" => vec![json!(LINE)],
             "expected" => vec![json!(self.read)],
-            // Neither where on a page a text goes, nor how often a piece is changed, nor what a title was before.
-            "heading" | "all" | "expected_titles" => Vec::new(),
+            // Neither where on a page a text goes, nor how often a piece is changed, nor what a page was called before.
+            "heading" | "all" | "expected_titles" | "expected_icon" | "expected_other_names" => {
+                Vec::new()
+            }
             "parent_page_id" | "before_page_id" => vec![json!(self.target())],
             // Which place among others does not matter here, nor the other side of a page.
             "position" | "after_page_id" => Vec::new(),

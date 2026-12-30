@@ -25,7 +25,7 @@ url: string,
  */
 readers?: ReadersChange, 
 /**
- * Where it was before. Send it as a move to undo this one. Left out if the caller cannot see what that was in, and
- * for a page that came out of the trash to where it had been.
+ * Where it was before. Send it as a move to undo this one. Left out if the caller cannot see what that was in, if
+ * that is in the trash, and for a page that came out of the trash to where it had been.
  */
 was?: PlaceWas, };

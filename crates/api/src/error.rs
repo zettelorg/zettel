@@ -83,7 +83,8 @@ pub enum ApiErrorCode {
     PageTrashed,
     /// 409: the page has a title by now that the change did not expect. Read it, then decide.
     TitleChanged,
-    /// 409: the cell holds another text by now than the change expected. Read it, then decide.
+    /// 409: the cell holds another text by now than the change expected, or the page has another icon or other names. Read
+    /// it, then decide.
     ValueChanged,
     /// 409: more pages than can go to another space, or get other readers, at once: the page has too many below it.
     TooManyPages,

@@ -69,6 +69,7 @@ pub(super) fn cases() -> Vec<Case> {
             body: |_| {
                 json!({
                     "title": "Money", "icon": "\u{1f4b0}", "other_names": ["Costs"], "expected_titles": ["Budget"],
+                    "expected_icon": "", "expected_other_names": [],
                 })
             },
             caller: Caller::Member,

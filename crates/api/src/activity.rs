@@ -51,7 +51,7 @@ pub struct TokenActivity {
     /// that the reader cannot see.
     pub moved_from: Option<ParentRef>,
     /// What a page was called and its icon, before its title, its icon or its other names were changed: what the change
-    /// made another one. `null` for everything else, for a page that is gone or that the reader cannot see, and for a
+    /// made another one, with what it made of it as `expected_titles`, `expected_icon` and `expected_other_names`. `null` for everything else, for a page that is gone or that the reader cannot see, and for a
     /// change from before this was written down.
     pub was: Option<PageWas>,
     pub outcome: ActivityOutcome,

@@ -1,8 +1,9 @@
 //! Changing what a page is called, also by other names, and its icon.
 
+use sqlx::FromRow;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ChangedPage, IconOrNone, OtherName, PageEdit, PageId, PageTitle,
-    PageWas, TitleEdit,
+    AccessLevel, ApiErrorCode, ChangedPage, Icon, IconOrNone, KnownTitles, OtherName, PageEdit,
+    PageId, PageSwap, PageTitle, PageWas, Replacement, Swap,
 };
 
 use super::LivePage;
@@ -10,30 +11,22 @@ use super::announce::announce_changed;
 use super::read::read_page;
 use crate::codec::decode;
 use crate::editor::edited_by_caller;
-use crate::tenancy::note_old_page;
+use crate::tenancy::note_swap;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
 
-/// All that a change says, in one statement: so it is made as a whole or not at all, and what was there before is what
-/// it replaced. `NULL` in `$3`, `$5` and `$6` leaves a title, an icon and the other names as they are, and an icon of
-/// `''` is none. It answers with what is another one now, as it was.
+/// Nobody else changes it before the end of the transaction, which has the lock of the workspace.
+const NOW: &str = "SELECT title, icon, other_names FROM pages WHERE workspace_id = $1 AND id = $2";
+
+/// All that a change says, in one statement.
 ///
 /// `updated_at` says when the title or the text was last edited. Search and the date that people see rest
 /// on it, so the title that is there already leaves it alone, and an icon and other names always do. Search is told of
 /// those by its trigger.
-///
-/// Changes no row if the page has a title that is not in `$4`. To ask for the title it has is no change, and so
-/// always fine.
 const EDIT: &str = "UPDATE pages
-    SET title = coalesce($3, title),
-        icon = CASE WHEN $5::text IS NULL THEN icon ELSE nullif($5, '') END,
-        other_names = coalesce($6, other_names),
-        updated_at = CASE WHEN title = coalesce($3, title) THEN updated_at ELSE now() END
-  WHERE workspace_id = $1 AND id = $2
-    AND ($4::text[] IS NULL OR title = ANY($4) OR title = $3)
-  RETURNING CASE WHEN old.title <> new.title THEN old.title END,
-            CASE WHEN old.icon IS DISTINCT FROM new.icon THEN coalesce(old.icon, '') END,
-            CASE WHEN old.other_names <> new.other_names THEN old.other_names END";
+    SET title = $3, icon = $4, other_names = $5,
+        updated_at = CASE WHEN title = $3 THEN updated_at ELSE now() END
+  WHERE workspace_id = $1 AND id = $2";
 
 impl Refusal {
     /// For a new title in the place of one that the caller did not expect. It does not say which: they may
@@ -42,57 +35,91 @@ impl Refusal {
         ApiErrorCode::TitleChanged,
         "the page has another title by now",
     );
+
+    /// The same for an icon and for other names.
+    const ICON_CHANGED: Self = Self::new(
+        ApiErrorCode::ValueChanged,
+        "the page has another icon by now",
+    );
+    const NAMES_CHANGED: Self = Self::new(
+        ApiErrorCode::ValueChanged,
+        "the page has other names by now that this would replace",
+    );
 }
 
-/// Stores the change, and says what it made another one. The last one wins, but for a title that says which ones it may
-/// replace.
+#[derive(FromRow)]
+struct CalledRow {
+    title: String,
+    icon: Option<String>,
+    other_names: Vec<String>,
+}
+
+/// What there is after a change of `was`: the new one, or the same. `expects` says whether a `Known` has it. To ask for
+/// what is there already is no change, and so always fine. The last change wins, unless it says what it may replace.
+fn after<T: Clone + PartialEq, Known>(
+    was: &T,
+    change: Option<&Replacement<T, Known>>,
+    expects: impl Fn(&Known, &T) -> bool,
+    refusal: Refusal,
+) -> Result<T, DbError> {
+    let Some(Replacement { new, expected }) = change else {
+        return Ok(was.clone());
+    };
+    let may_go = |known| expects(known, was);
+    if new == was || expected.as_ref().is_none_or(may_go) {
+        Ok(new.clone())
+    } else {
+        Err(refusal.into())
+    }
+}
+
+/// Stores the change, and says what it made another one. All that it says is changed, or nothing is.
 pub(super) async fn store(
     tx: &mut WorkspaceTx,
     page: &LivePage,
     edit: &PageEdit,
-) -> Result<PageWas, DbError> {
+) -> Result<PageSwap, DbError> {
     page.belongs_to(tx)?;
-    let title = edit.title();
-    let expected = title.and_then(|TitleEdit { expected, .. }| expected.as_ref());
-    let expected = expected.map(|known| {
-        let known = known.as_slice().iter().map(PageTitle::as_str);
-        known.collect::<Vec<_>>()
-    });
-    let names = edit.other_names().map(|names| {
-        let names = names.iter().map(OtherName::as_str);
-        names.collect::<Vec<_>>()
-    });
-    let was: Option<(Option<String>, Option<String>, Option<Vec<String>>)> = sqlx::query_as(EDIT)
-        .bind(tx.scope().workspace_id().0)
-        .bind(page.page_id().0)
-        .bind(title.map(|TitleEdit { title, .. }| title.as_str()))
-        .bind(expected)
-        .bind(edit.icon().map(IconOrNone::as_str))
-        .bind(names)
-        .fetch_optional(tx.conn())
+    let ids = (tx.scope().workspace_id().0, page.page_id().0);
+    let now = sqlx::query_as(NOW).bind(ids.0).bind(ids.1);
+    let CalledRow {
+        title,
+        icon,
+        other_names,
+    } = now.fetch_one(tx.conn()).await?;
+    let title: PageTitle = decode(title)?;
+    let icon = IconOrNone::from(icon.map(decode).transpose()?);
+    let names = other_names.into_iter().map(decode);
+    let names: Vec<OtherName> = names.collect::<Result<_, _>>()?;
+
+    let is_known = |known: &KnownTitles, title: &PageTitle| known.as_slice().contains(title);
+    let new_title = after(&title, edit.title(), is_known, Refusal::TITLE_CHANGED)?;
+    let new_icon = after(&icon, edit.icon(), PartialEq::eq, Refusal::ICON_CHANGED)?;
+    let new_names = edit.other_names();
+    let new_names = after(&names, new_names, PartialEq::eq, Refusal::NAMES_CHANGED)?;
+    sqlx::query(EDIT)
+        .bind(ids.0)
+        .bind(ids.1)
+        .bind(new_title.as_str())
+        .bind(new_icon.icon().map(Icon::as_str))
+        .bind(texts(&new_names))
+        .execute(tx.conn())
         .await?;
-    // The page itself is there: it was read under the lock.
-    let (title, icon, other_names) = was.ok_or(Refusal::TITLE_CHANGED)?;
-    let was = page_was(title, icon, other_names)?;
-    if was.title.is_some() {
+    let swap = PageSwap {
+        title: Swap::between(title, new_title),
+        icon: Swap::between(icon, new_icon),
+        other_names: Swap::between(names, new_names),
+    };
+    if swap.title.is_some() {
         edited_by_caller(tx, &[page.page_id()]).await?;
     }
     announce_changed(tx, [(page.page_id(), page.list().effective())]);
-    Ok(was)
+    Ok(swap)
 }
 
-/// What a page was called, from three columns of which each is `NULL` for what was not changed.
-pub(crate) fn page_was(
-    title: Option<String>,
-    icon: Option<String>,
-    other_names: Option<Vec<String>>,
-) -> Result<PageWas, DbError> {
-    let names = other_names.map(|names| names.into_iter().map(decode).collect());
-    Ok(PageWas {
-        title: title.map(decode).transpose()?,
-        icon: icon.map(decode).transpose()?,
-        other_names: names.transpose()?,
-    })
+/// Other names as they are stored.
+pub(crate) fn texts(names: &[OtherName]) -> Vec<&str> {
+    names.iter().map(OtherName::as_str).collect()
 }
 
 impl Db {
@@ -102,7 +129,8 @@ impl Db {
     /// # Errors
     ///
     /// As for `WorkspaceTx::live_page`, where the caller needs `edit`. `title_changed` if the page
-    /// has a title that the change did not expect. Otherwise fails if a query fails.
+    /// has a title that the change did not expect, and `value_changed` for its icon or its other names. Otherwise
+    /// fails if a query fails.
     pub async fn edit_page(
         &self,
         scope: &Scope,
@@ -120,11 +148,11 @@ impl Db {
     ) -> Result<ChangedPage, DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Edit).await?;
-        let was = store(&mut tx, &live, edit).await?;
-        note_old_page(&mut tx, &was).await?;
+        let swap = store(&mut tx, &live, edit).await?;
+        note_swap(&mut tx, &swap).await?;
         let edited = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
-        Ok(ChangedPage::new(edited, was))
+        Ok(ChangedPage::new(edited, PageWas::of(swap)))
     }
 }
 
@@ -132,7 +160,6 @@ impl Db {
 mod tests {
     use anyhow::{Context as _, Result};
     use tokio::task::JoinSet;
-    use zettel_api::KnownTitles;
     use zettel_test_support::fixtures::PageWorld;
 
     use super::*;

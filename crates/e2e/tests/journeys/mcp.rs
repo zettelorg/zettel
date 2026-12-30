@@ -118,7 +118,8 @@ async fn undo(desk: &Desk, page: PageId) -> Result<()> {
 
     let change = json!({ "page_id": page, "title": "Budget", "icon": "\u{1f4b0}" });
     let mut was = done(desk, "change_page", change).await?["was"].take();
-    ensure!(was == json!({ "title": "Money", "icon": "" }), "{was}");
+    let expected = json!({ "title": "Money", "icon": "", "expected_titles": ["Budget"], "expected_icon": "\u{1f4b0}" });
+    ensure!(was == expected, "{was}");
     was["page_id"] = json!(page);
     // The icon goes with what it was, and the title is the one that the page had first.
     was["title"] = json!("Budget");

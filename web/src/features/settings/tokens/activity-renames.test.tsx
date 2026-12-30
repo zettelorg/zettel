@@ -17,8 +17,16 @@ describe("a page that a program gave another title, icon or names", () => {
   const changed = /changed the title, the icon or the other names of the page “Soups”/;
 
   it("says what it had before, and gives it all of that back at once", async () => {
-    const was = { title: "Broths", icon: "", other_names: ["Stock", "Bouillon"] };
+    const was = {
+      title: "Broths",
+      icon: "",
+      other_names: ["Stock", "Bouillon"],
+      expected_titles: ["Soups"],
+      expected_icon: "🍲",
+      expected_other_names: ["Hot"],
+    };
     const { api, user } = await open({
+      pages: [{ ...soups, icon: "🍲", other_names: ["Hot"] }],
       entries: [change(was)],
       more: {
         [PATCH]: () =>
@@ -35,8 +43,8 @@ describe("a page that a program gave another title, icon or names", () => {
       expect(api.calls(PATCH)).toEqual([
         {
           path: { workspace_id, page_id: soups.id },
-          // Somebody may have given it another title that this person has not seen.
-          body: { ...was, expected_titles: ["Soups"] },
+          // Somebody may have made something else of it that this person has not seen.
+          body: was,
         },
       ]),
     );
@@ -46,14 +54,49 @@ describe("a page that a program gave another title, icon or names", () => {
   });
 
   it("sends nothing about a title that was not changed", async () => {
+    const was = { icon: "🍲", expected_icon: "" };
     const { api, user } = await open({
-      entries: [change({ icon: "🍲" })],
+      entries: [change(was)],
       more: { [PATCH]: () => aPage({ ...soups, icon: "🍲" }) },
     });
     const row = await line(changed);
     expect(row).toHaveTextContent("Before, it had the icon 🍲.");
     await user.click(within(row).getByRole("button"));
-    await waitFor(() => expect(api.calls(PATCH)[0]?.body).toEqual({ icon: "🍲" }));
+    await waitFor(() => expect(api.calls(PATCH)[0]?.body).toEqual(was));
+  });
+
+  it("offers nothing where somebody has written something else since, and says what is there", async () => {
+    // The program called it "Broths" once it was "Stews", and a person calls it "Soups".
+    const was = {
+      title: "Stews",
+      expected_titles: ["Broths"],
+      other_names: ["Hot"],
+      expected_other_names: [],
+    };
+    await open({
+      pages: [{ ...soups, other_names: ["Dinner", "Lunch"] }],
+      entries: [change(was)],
+    });
+    const row = await line(changed);
+    expect(row).toHaveTextContent(
+      "Before, it had the title “Stews” and the other names “Hot”. It was changed again since, and has the title “Soups” and the other names “Dinner”, “Lunch” now.",
+    );
+    expect(row).not.toHaveTextContent("Put back");
+    expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("puts back only what nobody has changed since", async () => {
+    const icon = { icon: "🍲", expected_icon: "" };
+    const { api, user } = await open({
+      entries: [change({ title: "Stews", expected_titles: ["Broths"], ...icon })],
+      more: { [PATCH]: () => aPage({ ...soups, icon: "🍲" }) },
+    });
+    const row = await line(changed);
+    expect(row).toHaveTextContent(
+      "It was changed again since, and has the title “Soups” now. Put back leaves that, and undoes the rest.",
+    );
+    await user.click(within(row).getByRole("button"));
+    await waitFor(() => expect(api.calls(PATCH)[0]?.body).toEqual(icon));
   });
 
   it("offers nothing when it is not known, was not done, or the page is in the trash", async () => {
@@ -64,7 +107,7 @@ describe("a page that a program gave another title, icon or names", () => {
           id: testId("TokenActivityId", 2),
           outcome: { kind: "refused", code: "title_changed" },
         }),
-        change({ title: "" }, { subject: trashed.id }),
+        change({ title: "", expected_titles: [trashed.title] }, { subject: trashed.id }),
       ],
     });
     const rows = within(await table())
@@ -75,9 +118,9 @@ describe("a page that a program gave another title, icon or names", () => {
     expect(within(await table()).queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("says why when somebody has renamed the page meanwhile", async () => {
+  it("says why when somebody has renamed the page and the tree does not show it yet", async () => {
     const { user } = await open({
-      entries: [change({ title: "Broths" })],
+      entries: [change({ title: "Broths", expected_titles: ["Soups"] })],
       more: { [PATCH]: () => apiFailure("title_changed") },
     });
     const row = await line(changed);

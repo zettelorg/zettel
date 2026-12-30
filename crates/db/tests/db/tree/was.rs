@@ -2,13 +2,13 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessChangeConsent, ChangePage, ChangedPage, IconOrNone, MovePage, NewPlace, OtherName,
-    PageEdit, PageId, PageMove, PageRestore, PageTitle, PageWas, PlaceWas, RestrictKeep,
+    AccessChangeConsent, ApiErrorCode, ChangePage, ChangedPage, IconOrNone, MovePage, NewPlace,
+    OtherName, PageEdit, PageId, PageMove, PageRestore, PageTitle, PageWas, PlaceWas, RestrictKeep,
     TokenActivityId, TokenScope,
 };
 
 use super::support::{Stage, below};
-use crate::support::token_scope;
+use crate::support::{refused_as, token_scope};
 
 fn title(text: &str) -> Result<PageTitle> {
     Ok(PageTitle::try_from(text.to_owned())?)
@@ -23,18 +23,7 @@ fn into(place: NewPlace) -> PageMove {
 
 /// The change that a program makes when it sends back what it was told.
 fn back(was: PageWas) -> Result<PageEdit> {
-    let PageWas {
-        title,
-        icon,
-        other_names,
-    } = was;
-    let said = ChangePage {
-        title,
-        icon,
-        other_names,
-        ..ChangePage::default()
-    };
-    Ok(PageEdit::try_from(said)?)
+    Ok(PageEdit::try_from(ChangePage::from(was))?)
 }
 
 /// The same for a move.
@@ -58,9 +47,11 @@ async fn a_change_says_what_it_made_another_one_and_nothing_else() -> Result<()>
     let changed = db.edit_page(member, page, &all).await?;
     // It had that title already.
     let was = PageWas {
-        title: None,
         icon: Some(IconOrNone::NONE),
+        expected_icon: Some(IconOrNone::try_from("\u{1f41f}".to_owned())?),
         other_names: Some(Vec::new()),
+        expected_other_names: Some(names.clone()),
+        ..PageWas::default()
     };
     assert_eq!(changed.was, Some(was.clone()));
     assert_eq!(changed.node.other_names, names);
@@ -71,6 +62,56 @@ async fn a_change_says_what_it_made_another_one_and_nothing_else() -> Result<()>
         (undone.node.icon, undone.node.other_names),
         (None, Vec::new())
     );
+    stage.close().await
+}
+
+/// What somebody has written since is not replaced by what was there before that, and neither is anything beside it.
+#[tokio::test]
+async fn an_undo_that_comes_late_replaces_nothing_of_somebody_else() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, owner, member) = (&stage.db, &stage.owner, &stage.member);
+    let page = stage.pages.child;
+    let edit = |title: &str, icon: &str, name: &str| {
+        let said = ChangePage {
+            title: Some(self::title(title)?),
+            icon: Some(IconOrNone::try_from(icon.to_owned())?),
+            other_names: Some(vec![OtherName::try_from(name.to_owned())?]),
+            ..ChangePage::default()
+        };
+        anyhow::Ok(PageEdit::try_from(said)?)
+    };
+    let by_program = edit("Money", "\u{1f4b0}", "Costs")?;
+    let changed = db.edit_page(member, page, &by_program).await?;
+    let undo = back(changed.was.context("all of it is another one")?)?;
+    let others = vec![
+        OtherName::try_from("Costs".to_owned())?,
+        OtherName::try_from("Rent".to_owned())?,
+    ];
+    for (since, code) in [
+        (
+            PageEdit::of_title(title("Cash")?, None),
+            ApiErrorCode::TitleChanged,
+        ),
+        (
+            PageEdit::of_icon(IconOrNone::try_from("\u{1f41f}".to_owned())?),
+            ApiErrorCode::ValueChanged,
+        ),
+        (PageEdit::of_other_names(others), ApiErrorCode::ValueChanged),
+    ] {
+        db.edit_page(owner, page, &by_program).await?;
+        db.edit_page(owner, page, &since).await?;
+        let there = stage.read(owner, page).await;
+        let late = db.edit_page(member, page, &undo).await;
+        assert_eq!(refused_as(late), Some(code), "{since:?}");
+        assert_eq!(stage.read(owner, page).await, there, "{since:?}");
+    }
+    // Nobody is in the way any more. What is there already may be asked for again.
+    db.edit_page(owner, page, &by_program).await?;
+    for _ in 0..2 {
+        let undone = db.edit_page(member, page, &undo).await?;
+        assert_eq!(undone.node.title, title("Budget")?);
+        assert_eq!(undone.node.other_names, []);
+    }
     stage.close().await
 }
 
@@ -141,6 +182,13 @@ async fn where_a_page_was_is_told_as_far_as_its_reader_sees() -> Result<()> {
     let is_first = was.position.is_some() && was.after_page_id.is_none();
     assert_eq!((was.parent_page_id, is_first), (Some(folder), true));
 
+    // What it was in is still there: nothing goes into that, so it is no way back.
+    db.move_page(owner, seen, &into(NewPlace::last_in(below(folder))))
+        .await?;
+    db.trash_page(owner, folder).await?;
+    let restored = db.restore_page(member, seen, &there).await?;
+    assert_eq!(restored.was, None);
+
     // The member has a page to themselves whose space they cannot open.
     let full = "UPDATE access_grants SET level = 40 WHERE access_list_id = $1::uuid";
     let list = stage.pages.shared_list.0.to_string();
@@ -179,5 +227,16 @@ async fn a_line_about_a_rename_says_what_the_page_was_called() -> Result<()> {
     db.restrict_page(&stage.owner, page, RestrictKeep::OnlyMe)
         .await?;
     assert_eq!(lines().await?, [None, None]);
+
+    // It is kept for them as long as the page is, and no longer.
+    let kept = "SELECT concat_ws(' ', was_title, became_title) FROM token_activity WHERE operation = 'change_page'
+                 ORDER BY id";
+    let kept = async || stage.test_db.texts(kept, &[]).await;
+    let words = |text: &str| Some(text.to_owned());
+    assert_eq!(kept().await?, [words("Budget Money"), words("")]);
+    db.trash_page(&stage.owner, page).await?;
+    assert_eq!(kept().await?, [words("Budget Money"), words("")]);
+    db.delete_page(&stage.owner, page).await?;
+    assert_eq!(kept().await?, [words(""), words("")]);
     stage.close().await
 }

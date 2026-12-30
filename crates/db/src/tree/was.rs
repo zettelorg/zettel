@@ -22,13 +22,14 @@ macro_rules! before_it {
     };
 }
 
-/// What the page `$5` is in, whether the reader can see that, and the page before it. In two halves, below a page and at
+/// What the page `$5` is in, whether the reader can see that and put a page there, and the page before it. A page that
+/// comes out of the trash to another place can be in one that is still there, and nothing goes into that. In two halves, below a page and at
 /// the top of a space, so that each can be read in the order of an index: see `nearest!` in `order.rs`.
 const PLACE: &str = concat!(
     readable_cte!(),
     "SELECT p.space_id, p.parent_id,
             coalesce(CASE WHEN p.parent_id IS NULL THEN top.id ELSE above.access_list_id END
-                       IN (SELECT id FROM readable), FALSE) AS is_shown,
+                       IN (SELECT id FROM readable), FALSE) AND above.trashed_at IS NULL AS can_go_back,
             coalesce(",
     before_it!("s.parent_id = p.parent_id"),
     ", ",
@@ -45,12 +46,12 @@ const PLACE: &str = concat!(
 struct PlaceRow {
     space_id: Uuid,
     parent_id: Option<Uuid>,
-    is_shown: bool,
+    can_go_back: bool,
     after: Option<Uuid>,
 }
 
-/// Where `page` is now. Ask before it goes somewhere else. `None` if the caller cannot see what it is in: then they are
-/// not told what stands beside it either.
+/// Where `page` is now. Ask before it goes somewhere else. `None` if the caller cannot see what it is in, or that is in the
+/// trash: then they are not told what stands beside it either.
 pub(super) async fn place_of(
     tx: &mut WorkspaceTx,
     page: &LivePage,
@@ -61,7 +62,7 @@ pub(super) async fn place_of(
     let PlaceRow {
         space_id,
         parent_id,
-        is_shown,
+        can_go_back,
         after,
     } = row.ok_or(Refusal::NO_PAGE)?;
     let parent = match parent_id {
@@ -76,5 +77,5 @@ pub(super) async fn place_of(
         parent,
         after: after.map(PageId),
     };
-    Ok(is_shown.then_some(place))
+    Ok(can_go_back.then_some(place))
 }

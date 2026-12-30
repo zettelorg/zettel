@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 
 import { parseText } from "@/api/boundary";
-import type { Day, TokenActivity, TokenReads } from "@/api/types";
+import type { Day, PageNode, TokenActivity, TokenReads } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 import { aChild, aNode } from "@/test/pages";
@@ -41,14 +41,16 @@ export function day(text: string): Day {
 }
 
 export interface Scene {
+  /** In the place of `soups`, for a page that has something else by now. */
+  pages?: PageNode[];
   entries?: TokenActivity[];
   reads?: TokenReads[];
   more?: MockHandlers;
 }
 
-export function open({ entries = [], reads = [], more = {} }: Scene) {
+export function open({ pages = [soups], entries = [], reads = [], more = {} }: Scene) {
   return openApp({
-    pages: [soups, stews, archive],
+    pages: [...pages, stews, archive],
     spaces: [engineering, mine],
     at: path,
     more: {

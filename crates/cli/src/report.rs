@@ -131,7 +131,7 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
             "If anybody with the link may read it, repeat it with --public accept. A token cannot agree to that",
         ),
         ApiErrorCode::TitleChanged => {
-            Some("Look at the page with `ztl pages get`, then say that title with --expected")
+            Some("Look at the page with `ztl pages get`, then say that title with --expected-titles")
         }
         ApiErrorCode::InheritedAccessIsWider => {
             Some("Restrict the page first, with `ztl sharing restrict-page`")
@@ -141,7 +141,7 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         }
         ApiErrorCode::ValueChanged => {
             Some(
-                "Read the properties of the page again, and say what is there now with --expected.seen: empty, text with --expected.text, or url with --expected.url",
+                "Read what is there now, and say that as what may be replaced. For a page: --expected-icon or --expected-other-names. For a property of one: --expected.seen, as empty, text with --expected.text, or url with --expected.url",
             )
         }
         ApiErrorCode::PageDamaged => {

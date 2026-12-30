@@ -56,9 +56,9 @@ export interface TreeActions {
   clearIcon: TreeAction<{ page: PageId }, Page>;
   /**
    * Gives a page the title, the icon and the other names back that it had before a change, all of
-   * them or none. `over`: the title that is shown for it now. The server refuses it over any other.
+   * them or none. `was` says too what the change made of them: the server refuses it over anything else.
    */
-  putBack: TreeAction<{ page: PageId; was: PageWas; over: PageTitle }, Page>;
+  putBack: TreeAction<{ page: PageId; was: PageWas }, Page>;
   /**
    * Moves a page. When that would change who can open it, or put it where a public link shows
    * it, the server refuses, the person is asked, and `accept` sends the move they agreed to.
@@ -214,8 +214,9 @@ export function treeActions(context: ActionContext): TreeActions {
         landed: onePage,
       },
       (error) => {
-        // The page has a title that the tree does not show yet.
-        if (errorCode(error) === "title_changed") store.changedMuch();
+        // The page has a title, an icon or other names that the tree does not show yet.
+        const code = errorCode(error);
+        if (code === "title_changed" || code === "value_changed") store.changedMuch();
         say(error, typed);
       },
     );
@@ -362,12 +363,7 @@ export function treeActions(context: ActionContext): TreeActions {
       edit(page, "icon", { op: "icon", page, icon: null }, { icon: "" }),
     ),
     // Nothing is shown before the answer: it can change three things at once.
-    putBack: action(({ page, was, over }) =>
-      edit(page, "put_back", null, {
-        ...was,
-        ...(was.title !== undefined && { expected_titles: [over] }),
-      }),
-    ),
+    putBack: action(({ page, was }) => edit(page, "put_back", null, was)),
     move: action((input) => move([input], unasked, [input.page])),
     moveAll: action((moves) => move(moves, unasked, standing(moves))),
     trash: action(trash),

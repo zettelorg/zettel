@@ -59,8 +59,10 @@ pub(crate) async fn create_page(
 /// Changes the title, the icon or the other names of a page, or several of them.
 ///
 /// What is left out stays. An `icon` of `""` and `other_names` of `[]` take away what is there. All of it is changed, or
-/// nothing is. `was` in the answer has what is another one now, as it was before: send it back to undo the change.
-/// `title_changed`: the page has a title that is not among the `expected_titles`.
+/// nothing is. `was` in the answer has what is another one now, as it was before: send it back to undo the change. It says
+/// with `expected_titles`, `expected_icon` and `expected_other_names` what it may replace, so it replaces nothing that
+/// somebody has written since. `title_changed`: the page has a title that is not among the `expected_titles`.
+/// `value_changed`: the same for its icon and its other names.
 /// `page_trashed`: the page is in the trash.
 #[utoipa::path(
     patch,

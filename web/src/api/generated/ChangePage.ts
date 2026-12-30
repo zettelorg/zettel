@@ -6,7 +6,8 @@ import type { PageTitle } from "./PageTitle";
 
 /**
  * What a page is to be called from now on, and its icon. Say one of `title`, `icon` and `other_names`, or several:
- * all of them are changed, or none is. What is left out stays.
+ * all of them are changed, or none is. What is left out stays. `expected_titles`, `expected_icon` and
+ * `expected_other_names` say what may be replaced, each beside the one that it is about. Left out, the last change wins.
  */
 export type ChangePage = { title?: PageTitle, icon?: IconOrNone, 
 /**
@@ -15,6 +16,15 @@ export type ChangePage = { title?: PageTitle, icon?: IconOrNone,
 other_names?: Array<OtherName>, 
 /**
  * The titles that `title` may replace. If the page has another one by now, nothing is changed, and the answer is
- * `title_changed`. Left out, the last change wins.
+ * `title_changed`.
  */
-expected_titles?: KnownTitles, };
+expected_titles?: KnownTitles, 
+/**
+ * The icon that `icon` may replace, `""` for none. If the page has another one by now: `value_changed`.
+ */
+expected_icon?: IconOrNone, 
+/**
+ * The other names that `other_names` may replace, all of them in their order. If the page has others by now:
+ * `value_changed`.
+ */
+expected_other_names?: Array<OtherName>, };

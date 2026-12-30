@@ -76,6 +76,12 @@ impl KnownTitles {
     }
 }
 
+impl From<PageTitle> for KnownTitles {
+    fn from(title: PageTitle) -> Self {
+        Self(vec![title])
+    }
+}
+
 impl TryFrom<Vec<PageTitle>> for KnownTitles {
     type Error = KnownTitlesError;
 
@@ -95,7 +101,8 @@ impl From<KnownTitles> for Vec<PageTitle> {
 }
 
 /// What a page is to be called from now on, and its icon. Say one of `title`, `icon` and `other_names`, or several:
-/// all of them are changed, or none is. What is left out stays.
+/// all of them are changed, or none is. What is left out stays. `expected_titles`, `expected_icon` and
+/// `expected_other_names` say what may be replaced, each beside the one that it is about. Left out, the last change wins.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 pub struct ChangePage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,11 +123,26 @@ pub struct ChangePage {
     #[ts(optional)]
     pub other_names: Option<Vec<OtherName>>,
     /// The titles that `title` may replace. If the page has another one by now, nothing is changed, and the answer is
-    /// `title_changed`. Left out, the last change wins.
+    /// `title_changed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub expected_titles: Option<KnownTitles>,
+    /// The icon that `icon` may replace, `""` for none. If the page has another one by now: `value_changed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub expected_icon: Option<IconOrNone>,
+    /// The other names that `other_names` may replace, all of them in their order. If the page has others by now:
+    /// `value_changed`.
+    #[serde(
+        default,
+        deserialize_with = "some_names",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(nullable = false, max_items = 10)]
+    #[ts(optional)]
+    pub expected_other_names: Option<Vec<OtherName>>,
     /// What a new title was sent as up to 0.2: `set_title`, with `title` and `expected`. A tab of the web app that was
     /// open when the server was updated still does. It goes with 0.4, and `expected` as well.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -138,20 +160,42 @@ fn some_names<'de, D: Deserializer<'de>>(json: D) -> Result<Option<Vec<OtherName
     a_few_if_any(json, 0..=PageEdit::MAX_OTHER_NAMES, "other names")
 }
 
-/// A new title.
+/// Something new for a page, in the place of what it has.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TitleEdit {
-    pub title: PageTitle,
-    /// The titles that it may replace. `None`: whichever is there.
-    pub expected: Option<KnownTitles>,
+pub struct Replacement<T, Known = T> {
+    pub new: T,
+    /// What it may replace. `None`: whatever is there.
+    pub expected: Option<Known>,
+}
+
+impl<T, Known> Replacement<T, Known> {
+    /// `None` if nothing was said. `alone` is for somebody who has only said what may be replaced.
+    fn read(
+        new: Option<T>,
+        expected: Option<Known>,
+        alone: WrongField,
+    ) -> Result<Option<Self>, WrongField> {
+        match (new, expected) {
+            (Some(new), expected) => Ok(Some(Self { new, expected })),
+            (None, None) => Ok(None),
+            (None, Some(_)) => Err(alone),
+        }
+    }
+}
+
+/// How a program of ours says it: what is new, and what it may replace.
+fn said<T, Known>(change: Option<Replacement<T, Known>>) -> (Option<T>, Option<Known>) {
+    change.map_or((None, None), |Replacement { new, expected }| {
+        (Some(new), expected)
+    })
 }
 
 /// One change to what a page is called and to its icon, of one of them at least. `None` leaves something as it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageEdit {
-    title: Option<TitleEdit>,
-    icon: Option<IconOrNone>,
-    other_names: Option<Vec<OtherName>>,
+    title: Option<Replacement<PageTitle, KnownTitles>>,
+    icon: Option<Replacement<IconOrNone>>,
+    other_names: Option<Replacement<Vec<OtherName>>>,
 }
 
 impl PageEdit {
@@ -166,40 +210,51 @@ impl PageEdit {
     #[must_use]
     pub fn of_title(title: PageTitle, expected: Option<KnownTitles>) -> Self {
         Self {
-            title: Some(TitleEdit { title, expected }),
+            title: Some(Replacement {
+                new: title,
+                expected,
+            }),
             ..Self::NOTHING
         }
     }
 
+    /// Whatever is there.
     #[must_use]
     pub fn of_icon(icon: IconOrNone) -> Self {
         Self {
-            icon: Some(icon),
+            icon: Some(Replacement {
+                new: icon,
+                expected: None,
+            }),
             ..Self::NOTHING
         }
     }
 
+    /// Whatever is there.
     #[must_use]
     pub fn of_other_names(names: Vec<OtherName>) -> Self {
         Self {
-            other_names: Some(names),
+            other_names: Some(Replacement {
+                new: names,
+                expected: None,
+            }),
             ..Self::NOTHING
         }
     }
 
     #[must_use]
-    pub fn title(&self) -> Option<&TitleEdit> {
+    pub fn title(&self) -> Option<&Replacement<PageTitle, KnownTitles>> {
         self.title.as_ref()
     }
 
     #[must_use]
-    pub fn icon(&self) -> Option<&IconOrNone> {
+    pub fn icon(&self) -> Option<&Replacement<IconOrNone>> {
         self.icon.as_ref()
     }
 
     #[must_use]
-    pub fn other_names(&self) -> Option<&[OtherName]> {
-        self.other_names.as_deref()
+    pub fn other_names(&self) -> Option<&Replacement<Vec<OtherName>>> {
+        self.other_names.as_ref()
     }
 }
 
@@ -237,6 +292,21 @@ fn known_titles(
     }
 }
 
+const ONLY_EXPECTED_TITLES: WrongField = WrongField {
+    field: "expected_titles",
+    message: "`expected_titles` are those that a new `title` may replace: say that as well, or leave them out",
+};
+
+const ONLY_EXPECTED_ICON: WrongField = WrongField {
+    field: "expected_icon",
+    message: "`expected_icon` is the one that a new `icon` may replace: say that as well, or leave it out",
+};
+
+const ONLY_EXPECTED_NAMES: WrongField = WrongField {
+    field: "expected_other_names",
+    message: "`expected_other_names` are those that new `other_names` may replace: say these as well, or leave them out",
+};
+
 impl TryFrom<ChangePage> for PageEdit {
     type Error = WrongField;
 
@@ -246,27 +316,16 @@ impl TryFrom<ChangePage> for PageEdit {
             icon,
             other_names,
             expected_titles,
+            expected_icon,
+            expected_other_names,
             edit,
             expected,
         } = said;
-        let title = match (
-            title,
-            known_titles(edit.as_deref(), expected, expected_titles)?,
-        ) {
-            (Some(title), expected) => Some(TitleEdit { title, expected }),
-            (None, None) => None,
-            (None, Some(_)) => {
-                return Err(WrongField {
-                    field: "expected_titles",
-                    message: "`expected_titles` are those that a new `title` may replace: say that as well, or leave \
-                              them out",
-                });
-            }
-        };
+        let expected_titles = known_titles(edit.as_deref(), expected, expected_titles)?;
         let edit = Self {
-            title,
-            icon,
-            other_names,
+            title: Replacement::read(title, expected_titles, ONLY_EXPECTED_TITLES)?,
+            icon: Replacement::read(icon, expected_icon, ONLY_EXPECTED_ICON)?,
+            other_names: Replacement::read(other_names, expected_other_names, ONLY_EXPECTED_NAMES)?,
         };
         if edit == Self::NOTHING {
             return Err(WrongField {
@@ -286,23 +345,60 @@ impl From<PageEdit> for ChangePage {
             icon,
             other_names,
         } = edit;
-        let (title, expected_titles) = match title {
-            Some(TitleEdit { title, expected }) => (Some(title), expected),
-            None => (None, None),
-        };
+        let (title, expected_titles) = said(title);
+        let (icon, expected_icon) = said(icon);
+        let (other_names, expected_other_names) = said(other_names);
         Self {
             title,
             icon,
             other_names,
             expected_titles,
+            expected_icon,
+            expected_other_names,
             edit: None,
             expected: None,
         }
     }
 }
 
-/// What a page was called and its icon, before a change: only what the change made another one. It is in the words in
-/// which a change says it, so sent back as it is it undoes that change.
+/// Something of a page that a change made another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Swap<T> {
+    was: T,
+    became: T,
+}
+
+impl<T: PartialEq> Swap<T> {
+    /// `None` if both are the same: then nothing was changed.
+    #[must_use]
+    pub fn between(was: T, became: T) -> Option<Self> {
+        (was != became).then_some(Self { was, became })
+    }
+}
+
+impl<T> Swap<T> {
+    #[must_use]
+    pub fn was(&self) -> &T {
+        &self.was
+    }
+
+    #[must_use]
+    pub fn became(&self) -> &T {
+        &self.became
+    }
+}
+
+/// What a change made of a page: only what is another one since then.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PageSwap {
+    pub title: Option<Swap<PageTitle>>,
+    pub icon: Option<Swap<IconOrNone>>,
+    pub other_names: Option<Swap<Vec<OtherName>>>,
+}
+
+/// What a page was called and its icon, before a change: only what the change made another one. Beside each is what the
+/// change made of it, as what may be replaced. So sent back as it is, it undoes that change, and is refused if somebody
+/// has made something else of it since.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 pub struct PageWas {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -318,13 +414,75 @@ pub struct PageWas {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub other_names: Option<Vec<OtherName>>,
+    /// The title that the change gave it. There is just one, beside `title`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub expected_titles: Option<KnownTitles>,
+    /// The icon that the change gave it, beside `icon`. `""` if it took the icon away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub expected_icon: Option<IconOrNone>,
+    /// The other names that the change gave it, beside `other_names`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub expected_other_names: Option<Vec<OtherName>>,
 }
 
 impl PageWas {
-    /// The same, or `None` if it says nothing.
+    /// `None` if nothing is another one.
     #[must_use]
-    pub fn if_any(self) -> Option<Self> {
-        (self != Self::default()).then_some(self)
+    pub fn of(swap: PageSwap) -> Option<Self> {
+        fn parts<T>(swap: Option<Swap<T>>) -> (Option<T>, Option<T>) {
+            swap.map_or((None, None), |Swap { was, became }| {
+                (Some(was), Some(became))
+            })
+        }
+        if swap == PageSwap::default() {
+            return None;
+        }
+        let PageSwap {
+            title,
+            icon,
+            other_names,
+        } = swap;
+        let (title, new_title) = parts(title);
+        let (icon, expected_icon) = parts(icon);
+        let (other_names, expected_other_names) = parts(other_names);
+        Some(Self {
+            title,
+            icon,
+            other_names,
+            expected_titles: new_title.map(KnownTitles::from),
+            expected_icon,
+            expected_other_names,
+        })
+    }
+}
+
+/// How a program sends it back.
+impl From<PageWas> for ChangePage {
+    fn from(was: PageWas) -> Self {
+        let PageWas {
+            title,
+            icon,
+            other_names,
+            expected_titles,
+            expected_icon,
+            expected_other_names,
+        } = was;
+        Self {
+            title,
+            icon,
+            other_names,
+            expected_titles,
+            expected_icon,
+            expected_other_names,
+            edit: None,
+            expected: None,
+        }
     }
 }
 
@@ -340,7 +498,8 @@ pub struct ChangedPage {
     pub path: Vec<PathStep>,
     /// Where a browser opens the page.
     pub url: String,
-    /// What was there before. Send it as a change to undo this one. Only there if something is another one now.
+    /// What was there before. Send it as a change to undo this one, for as long as nobody has made another change to the
+    /// same. Only there if something is another one now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
@@ -349,7 +508,7 @@ pub struct ChangedPage {
 
 impl ChangedPage {
     #[must_use]
-    pub fn new(page: Page, was: PageWas) -> Self {
+    pub fn new(page: Page, was: Option<PageWas>) -> Self {
         let Page {
             node,
             state,
@@ -365,7 +524,7 @@ impl ChangedPage {
             created_at,
             path,
             url,
-            was: was.if_any(),
+            was,
         }
     }
 }

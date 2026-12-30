@@ -211,8 +211,8 @@ pub use page::{
     PageState, SubpageCopy,
 };
 pub use page_edit::{
-    ChangePage, ChangedPage, IconOrNone, KnownTitles, KnownTitlesError, PageEdit, PageWas,
-    TitleEdit,
+    ChangePage, ChangedPage, IconOrNone, KnownTitles, KnownTitlesError, PageEdit, PageSwap,
+    PageWas, Replacement, Swap,
 };
 pub use page_tree::{
     PageSpot, PageTree, SpaceGroup, SpacePlace, SubpageCount, TreeCursor, TreeCursorError,
@@ -290,9 +290,7 @@ pub use token::{
     ApiToken, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime, TokenReach,
     TokenScope,
 };
-pub use trash::{
-    RestorePlace, TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage,
-};
+pub use trash::{RestorePlace, TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage};
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
 pub use value::{
     CellNumber, CellText, Days, NamedEdit, NamedValue, NotFinite, OtherPages, PageProperty,

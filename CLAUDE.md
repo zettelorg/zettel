@@ -372,6 +372,8 @@ no refusal tells anybody of it.
    which `sweep/for_assistant.rs` compares with every route). One of them has `x-in-space` and the token scope `read`, changes
    no row of any table, whatever it finds, and tells the name and the account of nobody: `named!` and `account!` in
    `crates/db/src/access/level.rs` for what the database gives, `Scope::names_people` for the rest.
+   An answer that says what was there before (`was`) says as well what the change made of it, as `expected_…`, and so does
+   the line of the token (`was_…` and `became_…` in `token_activity`): nothing is put back over what somebody has written since.
 7. `mise run gen`, and add a new type to the part of `web/src/api/types.ts` that has its first letter (`web/src/api/wire/`). A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more (one about properties or a database in
    `done-before-databases.ts`, a part of that table). That shows how things are now: if a screen takes

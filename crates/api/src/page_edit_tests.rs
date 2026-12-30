@@ -33,11 +33,12 @@ fn whatever_is_said_is_changed_together() {
         };
         match PageEdit::try_from(said.clone()) {
             Ok(edit) => {
-                assert_eq!(edit.title().map(|it| &it.title), said.title.as_ref());
+                assert_eq!(edit.title().map(|it| &it.new), said.title.as_ref());
                 let expected = edit.title().and_then(|it| it.expected.as_ref());
                 assert_eq!(expected, said.expected_titles.as_ref());
-                assert_eq!(edit.icon(), said.icon.as_ref());
-                assert_eq!(edit.other_names(), said.other_names.as_deref());
+                assert_eq!(edit.icon().map(|it| &it.new), said.icon.as_ref());
+                let names = edit.other_names().map(|it| &it.new);
+                assert_eq!(names, said.other_names.as_ref());
                 assert_eq!(ChangePage::from(edit), said);
             }
             Err(WrongField { field, .. }) => {
@@ -57,15 +58,19 @@ fn whatever_is_said_is_changed_together() {
 /// Many programs send what they leave out as `null`, so nothing is ever cleared by that.
 #[test]
 fn null_leaves_a_thing_as_it_is_and_an_empty_one_takes_it_away() {
-    let all_null = json!({ "title": null, "icon": null, "other_names": null, "expected_titles": null, "edit": null,
-                           "expected": null });
+    let all_null = json!({ "title": null, "icon": null, "other_names": null, "expected_titles": null,
+                           "expected_icon": null, "expected_other_names": null, "edit": null, "expected": null });
     assert_eq!(read(all_null), Err("title"));
     let renamed = json!({ "title": "Fish", "icon": null, "other_names": null });
     let renamed = read(renamed).unwrap();
     assert_eq!(renamed, PageEdit::of_title(title("Fish"), None));
     let cleared = read(json!({ "icon": "", "other_names": [] })).unwrap();
-    assert_eq!(cleared.icon(), Some(&IconOrNone::NONE));
-    assert_eq!(cleared.other_names(), Some(&[][..]));
+    let none = Replacement {
+        new: IconOrNone::NONE,
+        expected: None,
+    };
+    assert_eq!(cleared.icon(), Some(&none));
+    assert_eq!(cleared.other_names().map(|it| it.new.len()), Some(0));
     // A page may be without a title too.
     assert_eq!(
         read(json!({ "title": "" })),
@@ -147,22 +152,72 @@ fn an_icon_is_an_emoji_or_nothing() {
     }
 }
 
-/// What an answer says about before is a change that brings it back.
+/// What may be replaced is said beside what replaces it, and an empty one is something that may.
+#[test]
+fn an_icon_and_other_names_say_what_they_may_replace() {
+    let edit = json!({ "icon": "\u{1f41f}", "expected_icon": "", "other_names": ["Fi"], "expected_other_names": [] });
+    let edit = read(edit).unwrap();
+    let icon = edit.icon().unwrap();
+    assert_eq!(icon.expected, Some(IconOrNone::NONE));
+    let names = edit.other_names().unwrap();
+    assert_eq!((names.new.len(), &names.expected), (1, &Some(Vec::new())));
+    let again = ChangePage::from(edit.clone());
+    assert_eq!(PageEdit::try_from(again), Ok(edit));
+    for (alone, field) in [
+        (json!({ "expected_icon": "" }), "expected_icon"),
+        (
+            json!({ "title": "Fish", "expected_icon": "" }),
+            "expected_icon",
+        ),
+        (
+            json!({ "icon": "", "expected_other_names": [] }),
+            "expected_other_names",
+        ),
+    ] {
+        assert_eq!(read(alone.clone()), Err(field), "{alone}");
+    }
+}
+
+/// What an answer says about before is a change that brings it back, and that replaces only what the first one made.
 #[test]
 fn what_was_there_is_sent_back_as_it_is() {
-    let was = PageWas {
-        title: Some(title("Budget")),
-        icon: Some(IconOrNone::NONE),
-        other_names: Some(Vec::new()),
+    let fish = IconOrNone::try_from("\u{1f41f}".to_owned()).unwrap();
+    let names = vec![OtherName::try_from("Costs".to_owned()).unwrap()];
+    let swap = PageSwap {
+        title: Swap::between(title("Budget"), title("Money")),
+        icon: Swap::between(IconOrNone::NONE, fish.clone()),
+        other_names: Swap::between(Vec::new(), names.clone()),
     };
+    let was = PageWas::of(swap).unwrap();
     let written = serde_json::to_value(&was).unwrap();
     assert_eq!(
         written,
-        json!({ "title": "Budget", "icon": "", "other_names": [] })
+        json!({ "title": "Budget", "icon": "", "other_names": [], "expected_titles": ["Money"],
+                "expected_icon": "\u{1f41f}", "expected_other_names": ["Costs"] })
     );
     let edit = read(written).unwrap();
-    assert_eq!(edit.title().map(|it| &it.title), was.title.as_ref());
-    assert_eq!(edit.icon(), was.icon.as_ref());
-    assert_eq!(edit.other_names(), was.other_names.as_deref());
-    assert_eq!(PageWas::default().if_any(), None);
+    assert_eq!(edit, PageEdit::try_from(ChangePage::from(was)).unwrap());
+    let back = edit.title().unwrap();
+    assert_eq!(back.new, title("Budget"));
+    assert_eq!(back.expected, Some(known(&["Money"])));
+    let icon = Replacement {
+        new: IconOrNone::NONE,
+        expected: Some(fish.clone()),
+    };
+    assert_eq!(edit.icon(), Some(&icon));
+    let names = Replacement {
+        new: Vec::new(),
+        expected: Some(names),
+    };
+    assert_eq!(edit.other_names(), Some(&names));
+
+    // Only what is another one is there, and nothing at all if nothing is.
+    assert_eq!(Swap::between(fish.clone(), fish.clone()), None);
+    let swap = PageSwap {
+        icon: Swap::between(fish, IconOrNone::NONE),
+        ..PageSwap::default()
+    };
+    let was = serde_json::to_value(PageWas::of(swap)).unwrap();
+    assert_eq!(was, json!({ "icon": "\u{1f41f}", "expected_icon": "" }));
+    assert_eq!(PageWas::of(PageSwap::default()), None);
 }

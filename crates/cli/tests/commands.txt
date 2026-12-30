@@ -78,7 +78,7 @@ notifications set-read --through <ID>
 notifications set-state <NOTIFICATION> --state <unread|read>
 pages audience <PAGE>
 pages blocks <PAGE>
-pages change <PAGE> [--expected-titles <EXPECTED_TITLES>...] [--icon <ICON>] [--other-names <OTHER_NAMES>...] [--title <TITLE>]
+pages change <PAGE> [--expected-icon <EXPECTED_ICON>] [--expected-other-names <EXPECTED_OTHER_NAMES>...] [--expected-titles <EXPECTED_TITLES>...] [--icon <ICON>] [--other-names <OTHER_NAMES>...] [--title <TITLE>]
 pages create [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--icon <ICON>] [--markdown <MARKDOWN>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>] --title <TITLE>
 pages delete <PAGE>
 pages duplicate <PAGE> --subpages <none|all>

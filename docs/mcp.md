@@ -134,7 +134,8 @@ the assistant has not read what it would replace. What a `replace` or an `exchan
 page, which the answer names as `undo_version_id`.
 
 **`change_page` changes the title, the icon and the other names together**, or only what it is told: all of it, or
-nothing. An `icon` of `""` takes the icon away.
+nothing. An `icon` of `""` takes the icon away. With `expected_titles`, `expected_icon` or `expected_other_names` nothing
+is changed if somebody has made something else of it meanwhile.
 
 **Files and images** go on a page with `upload_file`, as base64 and up to 700 KiB each, because the assistant has to write
 out every character of it. Add a larger one, as most photos are, in the app. The page shows a file once a line of
@@ -155,8 +156,10 @@ A call with an argument that the tool does not know is refused. The answer names
 and lists those that there are.
 
 **An answer says what was there before.** `change_page` has the old title, icon and other names as `was`, and `move_page`
-and `restore_page` the old place. Sent back as it is, `was` undoes the change. `restore_version` with an `undo_version_id`
-undoes what was written.
+and `restore_page` the old place. Sent back as it is, `was` undoes the change. That of `change_page` also says what the
+change made, so it is refused if somebody has changed the same since, and replaces nothing of theirs. `restore_version`
+with an `undo_version_id` undoes what was written. Text that was added is taken away by exchanging it for `""`, with some
+of the text around it if the page had the same before.
 
 **What an assistant has read can leave through its other tools**, a browser or a shell for example, and Zettel cannot see
 that. Give it a token for one space if it is to read less.

@@ -2,6 +2,7 @@
 import type { PageNode } from "./PageNode";
 import type { PageState } from "./PageState";
 import type { PageWas } from "./PageWas";
+import type { PathStep } from "./PathStep";
 import type { Person } from "./Person";
 import type { Timestamp } from "./Timestamp";
 
@@ -14,6 +15,15 @@ export type ChangedPage = { node: PageNode, state: PageState,
  */
 created_by: Person | null, created_at: Timestamp, 
 /**
- * What was there before. Send it as a change to undo this one. Only there if something is another one now.
+ * From the space down, without the page itself.
+ */
+path: Array<PathStep>, 
+/**
+ * Where a browser opens the page.
+ */
+url: string, 
+/**
+ * What was there before. Send it as a change to undo this one, for as long as nobody has made another change to the
+ * same. Only there if something is another one now.
  */
 was?: PageWas, };

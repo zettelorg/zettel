@@ -70,14 +70,14 @@ function MoveBack({ page, title, to }: MoveBackProps) {
   );
 }
 
-/** Gives a page back what a program took from its title, its icon or its other names. */
+/** Gives a page back what a program took from its title, its icon or its other names, where nobody has changed it since. */
 function PutBack({ page, was }: { page: PageNode; was: PageWas }) {
   const { putBack } = useTreeActions();
   return (
     <Button
       size="sm"
       className="mt-1.5 self-start"
-      onClick={onSingleClick(() => putBack.mutate({ page: page.id, was, over: page.title }))}
+      onClick={onSingleClick(() => putBack.mutate({ page: page.id, was }))}
     >
       Put back <span className="sr-only">what {called(page)} was called</span>
     </Button>
@@ -124,7 +124,7 @@ function Line({ entry, around }: { entry: TokenActivity; around: Around }) {
         <MoveBack page={moved.page.id} title={called(moved.page)} to={moved.from} />
       )}
       {renamed.was === "known" && renamed.page !== null && (
-        <PutBack page={renamed.page} was={renamed.before} />
+        <PutBack page={renamed.page} was={renamed.undo} />
       )}
     </span>
   );

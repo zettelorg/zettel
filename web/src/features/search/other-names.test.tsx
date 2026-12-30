@@ -72,14 +72,21 @@ describe("the other names of a page", () => {
     const { user, sent } = shown();
     expect(listed()).toEqual(["Time off"]);
     await user.type(field(), "  Vacation {Enter}");
-    await waitFor(() => expect(sent).toEqual([{ other_names: ["Time off", "Vacation"] }]));
+    // Somebody may have added a name to that list which this person has not seen.
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { other_names: ["Time off", "Vacation"], expected_other_names: ["Time off"] },
+      ]),
+    );
     expect(field()).toHaveValue("");
   });
 
   it("are taken away one by one, each by a button that names it", async () => {
     const { user, sent } = shown();
     await user.click(screen.getByRole("button", { name: "Remove the name Time off" }));
-    await waitFor(() => expect(sent).toEqual([{ other_names: [] }]));
+    await waitFor(() =>
+      expect(sent).toEqual([{ other_names: [], expected_other_names: ["Time off"] }]),
+    );
   });
 
   it("says why a name is not added, and sends nothing", async () => {
@@ -102,6 +109,15 @@ describe("the other names of a page", () => {
     ).toBeVisible();
     // The name is in the field again: nobody types it twice.
     expect(field()).toHaveValue("Vacation");
+  });
+
+  it("keeps the name when somebody else has changed the list meanwhile, and says so", async () => {
+    const { user, api } = shown();
+    api.mock({ [EDIT]: () => apiFailure("value_changed") });
+    await user.type(field(), "Vacation{Enter}");
+    expect(await screen.findByText(/were not changed\. Mocked value_changed/)).toBeVisible();
+    expect(field()).toHaveValue("Vacation");
+    expect(listed()).toEqual(["Time off"]);
   });
 
   it("keeps a name while the server is silent, for whoever loads the page anew", async () => {
@@ -132,15 +148,15 @@ describe("the other names of a page", () => {
 
     /** A server that answers each change when the test says so, with the names it was sent. */
     function slow() {
-      const waiting: { names: string[]; answer: (refuse?: boolean) => void }[] = [];
+      const waiting: { names: string[]; over: string[]; answer: (refuse?: boolean) => void }[] = [];
       mockApi({
         [EDIT]: ({ body }) =>
           new Promise((resolve) => {
-            const { other_names: names = [] } = body;
+            const { other_names: names = [], expected_other_names: over = [] } = body;
             const answer = (refuse = false) => {
               resolve(refuse ? apiFailure("forbidden") : aPage({ ...four, other_names: names }));
             };
-            waiting.push({ names, answer });
+            waiting.push({ names, over, answer });
           }),
       });
       render(
@@ -179,6 +195,7 @@ describe("the other names of a page", () => {
       await waitFor(() => expect(waiting).toHaveLength(2));
       // Without "One", which the change before it took away.
       expect(waiting[1]?.names).toEqual(["Three", "Four"]);
+      expect(waiting[1]?.over).toEqual(["Two", "Three", "Four"]);
       waiting[1]?.answer();
       // The page itself still says four names: the server's answer is what counts.
       await settle();
