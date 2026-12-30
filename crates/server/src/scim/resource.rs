@@ -21,6 +21,10 @@ pub(super) const NO_SUBJECT: Unusable = unusable(
     "invalidValue",
     "externalId has to be what the provider calls the person in its ID tokens (`sub`): 1 to 255 visible ASCII characters",
 );
+const NO_USER_NAME: Unusable = unusable(
+    "invalidValue",
+    "userName has at most 255 characters on one line",
+);
 const NO_ID: Unusable = unusable(
     "invalidValue",
     "the externalId of a group has at most 255 characters on one line",
@@ -150,9 +154,15 @@ impl PersonIn {
         if subject.as_ref().is_some_and(|text| !is_subject(text)) {
             return Err(NO_SUBJECT);
         }
+        let user_name = says(self.username.as_deref());
+        if user_name
+            .is_some_and(|text| text.chars().count() > 255 || text.chars().any(char::is_control))
+        {
+            return Err(NO_USER_NAME);
+        }
         Ok(PersonParts {
             subject,
-            user_name: says(self.username.as_deref()).map(|text| text.chars().take(255).collect()),
+            user_name: user_name.map(str::to_owned),
             name: self.called(),
             email: self.address(),
             is_active: self.active.map(Flag::is_on),
