@@ -59,7 +59,7 @@ pub use damage::{Damage, DamagedBody};
 pub use history::{PageHistory, StoredVersion, VersionText};
 pub use inspect::{FollowUp, Inspected};
 pub(crate) use json::read_blocks;
-pub(crate) use links::names_of_people;
+pub(crate) use links::{names_of_people, titles_of};
 pub(crate) use lock::known_migrations;
 pub use lock::{ServerLock, TakenBack};
 pub use open::{Opened, ReadBody};

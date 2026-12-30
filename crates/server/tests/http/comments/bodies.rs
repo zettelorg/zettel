@@ -22,7 +22,7 @@ impl Ways {
     /// On a thread that `by` begins on `page`.
     async fn open(app: &App, a: &Fixture, by: &Actor, page: PageId) -> Result<Self> {
         let all = threads(a, page);
-        let new = json!({ "target": { "on": "page" }, "text": line("Who brings the map?") });
+        let new = json!({ "text": line("Who brings the map?") });
         let begun: Value = send(app, by, Method::POST, &all, new).await?.json()?;
         let id = |value: &Value| value.as_str().map(str::to_owned).context("no id");
         let answers = format!("{all}/{}/comments", id(&begun["id"])?);
@@ -32,11 +32,7 @@ impl Ways {
 
     fn each(&self, text: &Value) -> [(Method, &str, Value); 3] {
         [
-            (
-                Method::POST,
-                self.all.as_str(),
-                json!({ "target": { "on": "page" }, "text": text }),
-            ),
+            (Method::POST, self.all.as_str(), json!({ "text": text })),
             (Method::POST, self.answers.as_str(), json!({ "text": text })),
             (Method::PUT, self.own.as_str(), json!({ "text": text })),
         ]

@@ -6,6 +6,7 @@ use zettel_api::{
 };
 use zettel_db::body::{FirstBody, PageContent, Started, start};
 use zettel_db::files::{Announced, WaitsForPage};
+use zettel_db::tree::FirstText;
 use zettel_db::{DbError, Refusal};
 use zettel_doc::blocks::seed;
 use zettel_doc::markdown::file_block;
@@ -40,13 +41,18 @@ async fn make(
         title: title.map_err(|error| DbError::Internal(error.into()))?,
         icon: None,
         markdown: Some(String::new()),
+        tags: Vec::new(),
     };
-    let text = (&started.writer, &body);
     let files: Vec<_> = files.iter().collect();
+    let text = FirstText {
+        writer: &started.writer,
+        body: &body,
+        files: &files,
+    };
     let made = started
         .db
-        .create_page_with(&stage.member, &new, text, &files);
-    made.await
+        .create_page_with(&stage.member, &new, Some(text));
+    Ok(made.await?.page)
 }
 
 fn below(page_id: PageId) -> NewPlace {

@@ -260,6 +260,17 @@ pub(super) async fn read_page(
     })
 }
 
+/// Those of `ids` that are live and that somebody can see now, by id.
+pub(super) async fn read_nodes(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    ids: Vec<Uuid>,
+) -> Result<Vec<PageNode>, DbError> {
+    let sql = nodes!("", "", "trashed_at IS NULL AND id = ANY($5)");
+    let rows = as_reader::<NodeRow>(sql, scope).bind(ids);
+    seen_by(rows.fetch_all(conn).await?, scope)
+}
+
 /// The live pages with a tag, by id: a part of them, as `Db::tagged_pages` answers with it.
 ///
 /// It goes through the pages with the tag in the order of their ids, and stops when it has enough. The two
@@ -400,9 +411,7 @@ impl Db {
         scope: &Scope,
         ids: Vec<Uuid>,
     ) -> Result<Vec<PageNode>, DbError> {
-        let sql = nodes!("", "", "trashed_at IS NULL AND id = ANY($5)");
-        let rows = as_reader::<NodeRow>(sql, scope).bind(ids);
-        seen_by(rows.fetch_all(&self.pool).await?, scope)
+        read_nodes(&self.pool, scope, ids).await
     }
 
     /// A page as its reader sees it now, also when it is in the trash.

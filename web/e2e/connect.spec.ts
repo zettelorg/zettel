@@ -153,13 +153,13 @@ test("Ana connects two programs, one after the other, and sees what each did and
     title: "Shopping list",
   });
   expect(made.code, JSON.stringify(made.answer)).toBe("done");
-  const moved = await tell(claude, "move_page", {
-    page_id: soup,
+  const moved = await tell(claude, "move_pages", {
+    page_ids: [soup],
     parent_page_id: archive,
   });
   expect(moved.code, JSON.stringify(moved.answer)).toBe("done");
-  const out = await tell(claude, "move_page", {
-    page_id: soup,
+  const out = await tell(claude, "move_pages", {
+    page_ids: [soup],
     space_id: await ownSpace(page),
   });
   expect(out.code).toBe("not_found");

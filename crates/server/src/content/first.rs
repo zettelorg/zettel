@@ -4,10 +4,11 @@ use anyhow::Context as _;
 use zettel_api::{AndFiles, Block, CreatedPage, PageDraft, PageTitle};
 use zettel_db::body::{FirstBody, NewBody, PageContent};
 use zettel_db::files::WaitsForPage;
+use zettel_db::tree::{FirstText, MadePage};
 use zettel_db::{DbError, Scope};
 use zettel_doc::blocks::{KnownThreads, read, seed};
 use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, Stored};
-use zettel_doc::markdown::{Losses, Parsed};
+use zettel_doc::markdown::{Parsed, Reading};
 use zettel_doc::schema::engine_config;
 use zettel_doc::words::without_title;
 
@@ -32,8 +33,8 @@ pub(crate) async fn create(
     let db = state.db();
     let markdown = new.markdown.take();
     if markdown.is_none() && files.is_empty() {
-        let made = db.create_page(scope, &new).await?;
-        return Ok(CreatedPage::new(made, None, Vec::new()));
+        let MadePage { page, tags } = db.create_page_with(scope, &new, None).await?;
+        return Ok(CreatedPage::new(page, None, tags, Vec::new()));
     }
     db.may_create_in(scope, new.place).await?;
     let writer = state.collab().store().and_then(|store| store.writer());
@@ -52,14 +53,19 @@ pub(crate) async fn create(
     let lines = lines(&files.files());
     let files = files.for_good();
     let files: Vec<&WaitsForPage> = files.iter().map(AsRef::as_ref).collect();
-    let made = db.create_page_with(scope, &new, (writer, &first), &files);
-    let made = made.await;
+    let text = FirstText {
+        writer,
+        body: &first,
+        files: &files,
+    };
+    let made = db.create_page_with(scope, &new, Some(text)).await;
     // A page that was not made costs nothing.
     if made.as_ref().is_err_and(is_certain) {
         state.collab().give_back(scope.user_id(), first.bytes());
     }
     let lost = is_said.then(|| lost.into_iter().collect());
-    Ok(CreatedPage::new(made?, lost, lines))
+    let MadePage { page, tags } = made?;
+    Ok(CreatedPage::new(page, lost, tags, lines))
 }
 
 /// What a page with this `title` and this text begins with, and `others` after it.
@@ -68,7 +74,7 @@ async fn first_text(
     scope: &Scope,
     (title, markdown, others): (&PageTitle, String, Vec<Block>),
 ) -> Result<(FirstBody, Losses), AppError> {
-    let Parsed { blocks, lost } = parsed(state, scope, markdown).await?;
+    let Parsed { blocks, lost, .. } = parsed(state, scope, markdown, Reading::Page).await?;
     // Programs like to write the title there too, and it would be on the page twice.
     let mut blocks = without_title(blocks, title);
     blocks.extend(others);
@@ -92,6 +98,7 @@ fn is_certain(error: &DbError) -> bool {
         DbError::Unavailable(_)
         | DbError::Constraint { .. }
         | DbError::Refused(_)
+        | DbError::RefusedNamed { .. }
         | DbError::Internal(_) => true,
     }
 }

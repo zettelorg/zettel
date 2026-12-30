@@ -1,12 +1,11 @@
-//! The trash: what is in it, and what goes there together.
+//! The trash: what is in it. What goes there together is in `several.rs`.
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::lists::a_few;
 use crate::newtypes::branded;
 use crate::{AccessLevel, Icon, PageId, PageTitle, Person, Timestamp};
 
@@ -101,26 +100,8 @@ impl TryFrom<String> for TrashCursor {
     }
 }
 
-/// Pages to put in the trash together: all of them, or none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct TrashPages {
-    /// 1 to 100. One that is below another one of them goes along with that, and comes back with it.
-    #[serde(deserialize_with = "some_pages")]
-    pub page_ids: Vec<PageId>,
-}
-
-impl TrashPages {
-    /// How many pages one request names.
-    pub const MAX_PAGES: usize = 100;
-}
-
-fn some_pages<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<PageId>, D::Error> {
-    a_few(json, 1..=TrashPages::MAX_PAGES, "pages at a time")
-}
-
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    TrashPart::export_all(config)?;
-    TrashPages::export_all(config)
+    TrashPart::export_all(config)
 }
 
 #[cfg(test)]
@@ -150,17 +131,6 @@ mod tests {
             "1_2",
         ] {
             assert!(place(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn one_to_a_hundred_pages_go_to_the_trash_together() {
-        let read = |count| {
-            let page_ids = vec![PageId::generate(); count];
-            serde_json::from_value::<TrashPages>(json!({ "page_ids": page_ids }))
-        };
-        for (count, is_fine) in [(0, false), (1, true), (100, true), (101, false)] {
-            assert_eq!(read(count).is_ok(), is_fine, "{count}");
         }
     }
 }

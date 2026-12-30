@@ -4,6 +4,7 @@ import type { PageNode } from "./PageNode";
 import type { PageState } from "./PageState";
 import type { PathStep } from "./PathStep";
 import type { Person } from "./Person";
+import type { TagName } from "./TagName";
 import type { Timestamp } from "./Timestamp";
 
 /**

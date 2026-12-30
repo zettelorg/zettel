@@ -34,11 +34,11 @@ export type WireLimits = {
   public_links_per_page: 20;
   quote_chars: 200;
   row_changes: 100;
-  search_filters: 20;
+  search_named: 20;
   search_text_chars: 500;
+  several_pages: 100;
   tag_name_chars: 100;
   thread_comments: 100;
-  trash_pages: 100;
   update_bytes: 8388608;
   view_sorts: 3;
   workspace_properties: 500;

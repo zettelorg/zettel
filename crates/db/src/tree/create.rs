@@ -2,6 +2,7 @@
 
 use zettel_api::{
     AccessLevel, AccessListId, Icon, Made, NewPlace, Page, PageDraft, PageId, PageTitle, Position,
+    TagName,
 };
 
 use super::Container;
@@ -14,8 +15,17 @@ use crate::access::list_in;
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::editor::{EditedBy, edit_columns, edit_values};
 use crate::files::{WaitsForPage, put_on_new_page};
+use crate::tags::{TagsBefore, put_on_a_new_page};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
+
+/// A page that was just made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MadePage {
+    pub page: Page,
+    /// The names of its tags, as they are written.
+    pub tags: Vec<TagName>,
+}
 
 /// What a new page is made with, beside its place.
 #[derive(Debug, Clone, Copy)]
@@ -28,10 +38,10 @@ pub(super) struct Draft<'a> {
 
 /// The text that a page is made with, and the files that came with it.
 #[derive(Debug, Clone, Copy)]
-struct FirstText<'a> {
-    writer: &'a Writer,
-    body: &'a FirstBody,
-    files: &'a [&'a WaitsForPage],
+pub struct FirstText<'a> {
+    pub writer: &'a Writer,
+    pub body: &'a FirstBody,
+    pub files: &'a [&'a WaitsForPage],
 }
 
 /// Stores a page in `place`, with the access list that applies there. Announces nothing, because the page
@@ -74,9 +84,9 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for `WorkspaceTx::place`, where the caller needs `edit`. Otherwise fails if a query fails, or if there is a text: see [`Db::create_page_with`].
+    /// As for [`Db::create_page_with`]. Fails if there is a text.
     pub async fn create_page(&self, scope: &Scope, new: &PageDraft) -> Result<Page, DbError> {
-        retry(|| self.create_page_once(scope, new, None)).await
+        Ok(self.create_page_with(scope, new, None).await?.page)
     }
 
     /// Whether the caller may make a page there now. It is asked again when the page is made: this is for whoever has
@@ -95,29 +105,26 @@ impl Db {
         finds_container(&self.pool, scope, parent, AccessLevel::Edit).await
     }
 
-    /// Makes a page together with its first text, which `body` was made of `new.markdown`, and the `files` that came with it:
-    /// all of it is stored, or nothing is.
+    /// Makes a page together with its tags, and with its first text, which that of `text` was made of `new.markdown`, and the
+    /// files of that: all of it is stored, or nothing is.
     ///
     /// # Errors
     ///
-    /// As for [`Db::create_page`], and [`Refusal::NO_ROOM`] and [`Refusal::UPLOAD_ENDED`] for the files. Fails if `writer` is
-    /// not the newest.
+    /// As for `WorkspaceTx::place`, where the caller needs `edit`. [`Refusal::NO_TAG_TO_USE`] about the first tag that a
+    /// caller does not know who cannot make one, and `conflict` if the workspace would have more than 5,000 tags.
+    /// [`Refusal::NO_ROOM`] and [`Refusal::UPLOAD_ENDED`] for the files. Fails if the writer is not the newest, and if there
+    /// is `text` without `new.markdown` or the other way round. Otherwise fails if a query fails.
     ///
+    /// [`Refusal::NO_TAG_TO_USE`]: crate::Refusal::NO_TAG_TO_USE
     /// [`Refusal::NO_ROOM`]: crate::Refusal::NO_ROOM
     /// [`Refusal::UPLOAD_ENDED`]: crate::Refusal::UPLOAD_ENDED
     pub async fn create_page_with(
         &self,
         scope: &Scope,
         new: &PageDraft,
-        (writer, body): (&Writer, &FirstBody),
-        files: &[&WaitsForPage],
-    ) -> Result<Page, DbError> {
-        let text = FirstText {
-            writer,
-            body,
-            files,
-        };
-        retry(|| self.create_page_once(scope, new, Some(text))).await
+        text: Option<FirstText<'_>>,
+    ) -> Result<MadePage, DbError> {
+        retry(|| self.create_page_once(scope, new, text)).await
     }
 
     async fn create_page_once(
@@ -125,17 +132,21 @@ impl Db {
         scope: &Scope,
         new: &PageDraft,
         text: Option<FirstText<'_>>,
-    ) -> Result<Page, DbError> {
+    ) -> Result<MadePage, DbError> {
         if new.markdown.is_some() != text.is_some() {
             let error = anyhow::anyhow!("a new page would not have the text that was sent for it");
             return Err(DbError::Internal(error));
         }
+        let seen = match new.tags.as_slice() {
+            [] => TagsBefore::NotAsked,
+            [..] => self.tags_to_name(scope).await?,
+        };
         let mut tx = self.write_in(scope).await?;
         let (place, order) = tx.place(new.place, AccessLevel::Edit).await?;
         let id = PageId::generate();
         let draft = Draft {
             id,
-            position: &position_in(&mut tx, &place, order, None).await?,
+            position: &position_in(&mut tx, &place, order).await?,
             title: &new.title,
             icon: new.icon.as_ref(),
         };
@@ -149,10 +160,11 @@ impl Db {
             put_on_new_page(&mut tx, id, files).await?;
             seed_bodies(&mut tx, writer, &[(id, body)]).await?;
         }
+        let tags = put_on_a_new_page(&mut tx, seen, id, &new.tags).await?;
         announce_new(&mut tx, [(id, list)]);
         tx.tell_made(Made::Page { page_id: id });
         let page = read_page(tx.conn(), scope, id).await?;
         tx.commit().await?;
-        Ok(page)
+        Ok(MadePage { page, tags })
     }
 }

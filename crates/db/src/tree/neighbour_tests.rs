@@ -6,7 +6,7 @@ use proptest::prelude::*;
 use proptest::sample::Index;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
-use zettel_api::{AccessLevel, PageTitle, ParentRef};
+use zettel_api::{AccessChangeConsent, AccessLevel, MovePages, PageTitle, ParentRef};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree};
 use zettel_test_support::looked_at;
@@ -127,7 +127,13 @@ impl Run<'_> {
         let order = asked(order, &others, &self.all);
 
         let by_all = place(&others, order, Refusal::NOT_A_SIBLING);
-        let found = position_in(&mut tx, &container, order, moving.as_ref()).await;
+        let found = match &moving {
+            None => position_in(&mut tx, &container, order).await,
+            Some(page) => {
+                let found = positions_in(&mut tx, &container, order, &[page]).await;
+                found.and_then(the_only)
+            }
+        };
         let (by_all, position) = match (by_all, found) {
             (Ok(by_all), Ok(position)) => (by_all, position),
             (Err(DbError::Refused(by_all)), Err(DbError::Refused(refused))) => {
@@ -206,8 +212,8 @@ async fn folder(tree: Tree<'_>, parent: ParentRef) -> Result<(PageId, [PageId; 4
 }
 
 /// Leaves little room between the first page of a place, which has `a0`, and this one.
-async fn come_close(test_db: &TestDb, page: PageId) -> Result<()> {
-    let position = format!("a0{}1", "0".repeat(60));
+async fn come_close(test_db: &TestDb, page: PageId, zeros: usize) -> Result<()> {
+    let position = format!("a0{}1", "0".repeat(zeros));
     test_db
         .run(
             "UPDATE pages SET position = $2 WHERE id = $1::uuid",
@@ -255,7 +261,7 @@ async fn the_two_pages_beside_it_give_the_same_position_as_all_of_them() -> Resu
         (pages.team.top(), pages.root, pages.trashed),
         (below(folder), in_it[0], in_it[1]),
     ] {
-        come_close(&test_db, second).await?;
+        come_close(&test_db, second, 60).await?;
         let before = run.tally.renumbered;
         let order = Order::After(Named::This(first));
         for _ in 0..12 {
@@ -295,6 +301,45 @@ async fn the_two_pages_beside_it_give_the_same_position_as_all_of_them() -> Resu
     test_db.close().await
 }
 
+/// In a full gap everything gets a new position, also those of the pages that move that are there already: until they are
+/// put where they go, each has a position that another one gets.
+#[tokio::test]
+async fn several_pages_go_into_a_gap_without_room() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let tree = Tree::new(&test_db, &world.a);
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let top = pages.empty.top();
+    let mut there = Vec::new();
+    for title in ["first", "second", "third", "fourth"] {
+        there.push(tree.page(top, title).await?);
+    }
+    let [first, second, third, fourth] = there[..] else {
+        bail!("not four pages");
+    };
+    come_close(&test_db, second, LONGEST - 3).await?;
+    let to = MovePages {
+        page_ids: vec![fourth, pages.child, third],
+        parent_page_id: None,
+        space_id: None,
+        before_page_id: None,
+        after_page_id: Some(first),
+        position: None,
+        access_change: AccessChangeConsent::Accept,
+    };
+    db.move_pages(&owner, &to.try_into()?).await?;
+
+    let mut tx = db.write_in(&owner).await?;
+    let container = tx.container(top, AccessLevel::View).await?;
+    let now = siblings(&mut tx, &container).await?;
+    drop(tx);
+    let now: Vec<_> = now.into_iter().map(|it| (it.id, it.position)).collect();
+    let order = [first, fourth, pages.child, third, second];
+    let expected: Vec<_> = order.into_iter().zip(sequence(order.len())?).collect();
+    assert_eq!(now, expected);
+    test_db.close().await
+}
+
 /// Whoever puts a page somewhere holds up all who write in the workspace, so it is not to take longer where there are
 /// many: below a page, or at the top of a space, whatever is at the top of the others.
 #[tokio::test]
@@ -328,7 +373,7 @@ async fn the_ends_of_a_place_are_found_without_looking_at_the_rest() -> Result<(
             let plan = as_reader::<(serde_json::Value,)>(sql, &owner)
                 .bind(space.0)
                 .bind(parent.map(|page| page.0))
-                .bind(None::<uuid::Uuid>);
+                .bind(Vec::<uuid::Uuid>::new());
             let (plan,) = plan.fetch_one(&db.pool).await?;
             let work = looked_at(plan.pointer("/0/Plan").context("no plan")?);
             // The page that was found, once for each step of the plan.

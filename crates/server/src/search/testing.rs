@@ -191,5 +191,5 @@ pub(super) fn trip(title: &str, body: &[zettel_text::Block<'_>]) {
 }
 
 pub(super) fn query(text: &str) -> Value {
-    json!({ "text": text, "typing": "complete", "filters": [], "sort": "best", "after": null })
+    json!({ "text": text, "typing": "complete", "sort": "best", "after": null })
 }

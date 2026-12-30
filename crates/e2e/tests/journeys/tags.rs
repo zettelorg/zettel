@@ -3,7 +3,9 @@
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
-use zettel_api::{BlockColor, NewTag, PageId, PageList, Tag, TagEdit, TagId, TokenScope};
+use zettel_api::{
+    BlockColor, ChangeTag, NewTag, PageId, PageList, Tag, TagEdit, TagId, TagName, TokenScope,
+};
 use zettel_e2e::{Assistant, Member, Speaks, Stage, Told, typed};
 use zettel_test_support::shell::Shell;
 
@@ -25,6 +27,14 @@ async fn does(assistant: &Assistant, tool: &'static str, arguments: Value) -> Re
         Told::Done(done) => Ok(done),
         other @ (Told::Refused(_) | Told::Nothing(_)) => anyhow::bail!("{tool}: {other:?}"),
     }
+}
+
+/// An assistant puts a tag on a page by what it is called now.
+async fn name_of(assistant: &Assistant, tag: TagId) -> Result<TagName> {
+    let mut all = does(assistant, "list_tags", json!({})).await?;
+    let all: Vec<Tag> = serde_json::from_value(all["items"].take())?;
+    let found = all.into_iter().find(|it| it.id == tag);
+    Ok(found.context("there is no such tag")?.name)
 }
 
 impl Hand {
@@ -59,8 +69,8 @@ impl Hand {
                 shell.run(&line).await?.printed();
             }
             Self::Assistant(assistant) => {
-                let what = json!({ "page_id": page, "tag_id": tag });
-                does(assistant, "tag_page", what).await?;
+                let what = json!({ "page_ids": [page], "add": [name_of(assistant, tag).await?] });
+                does(assistant, "tag_pages", what).await?;
             }
         }
         Ok(())
@@ -74,8 +84,9 @@ impl Hand {
                 shell.run(&line).await?.printed();
             }
             Self::Assistant(assistant) => {
-                let what = json!({ "page_id": page, "tag_id": tag });
-                does(assistant, "untag_page", what).await?;
+                let what =
+                    json!({ "page_ids": [page], "remove": [name_of(assistant, tag).await?] });
+                does(assistant, "tag_pages", what).await?;
             }
         }
         Ok(())
@@ -84,17 +95,16 @@ impl Hand {
     async fn rename(&self, tag: TagId, name: &str) -> Result<()> {
         match self {
             Self::Browser(owner) => {
-                let edit = TagEdit::Rename { name: typed(name)? };
+                let edit = ChangeTag::from(TagEdit::Rename { name: typed(name)? });
                 let rename = owner.call("change_tag", &[&tag]).body(&edit);
                 rename.get::<Tag>().await?;
             }
             Self::Shell(shell) => {
-                let line = format!("tags change {} --edit rename --name {name}", tag.0);
+                let line = format!("tags change {} --name {name}", tag.0);
                 answer_of::<Tag>(shell, &line).await?;
             }
             Self::Assistant(assistant) => {
-                let edit = json!({ "edit": "rename", "name": name });
-                let what = json!({ "tag_id": tag, "body": edit });
+                let what = json!({ "tag_id": tag, "name": name });
                 does(assistant, "change_tag", what).await?;
             }
         }

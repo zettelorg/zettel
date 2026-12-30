@@ -3,9 +3,14 @@
 
 use anyhow::{Context as _, anyhow};
 use uuid::Uuid;
-use zettel_api::{SpaceKind, UserId};
+use zettel_api::{PageId, SpaceKind, UserId};
 
 use crate::DbError;
+
+/// Pages as a statement takes several of them.
+pub(crate) fn uuids(pages: &[PageId]) -> Vec<Uuid> {
+    pages.iter().map(|page| page.0).collect()
+}
 
 /// Reads a column into its wire type. The schema's checks make a failure impossible unless the two
 /// have drifted apart, which is a bug, so it is [`DbError::Internal`].

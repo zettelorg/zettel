@@ -4,9 +4,8 @@ use anyhow::{Context as _, Result};
 use zettel_api::{
     ApiErrorCode, ApiTokenSecret, ChangeKey, CommentBody, DisplayName, GroupName, InviteLabel,
     InviteLifetime, InviteRole, InviteToken, Made, NewApiToken, NewInvite, NewPassword, NewPlace,
-    NewTag, NewThread, NewWorkspace, PageDraft, PageId, PageTitle, ResetToken, SubpageCopy,
-    TagName, ThreadTarget, TokenLifetime, TokenName, TokenReach, TokenScope, WorkspaceName,
-    WorkspaceSlug,
+    NewTag, NewWorkspace, PageDraft, PageId, PageTitle, ResetToken, SubpageCopy, TagName,
+    TokenLifetime, TokenName, TokenReach, TokenScope, WorkspaceName, WorkspaceSlug,
 };
 use zettel_db::{
     Channel, Db, DbError, DoneAlready, Invitee, NamedChange, PasswordHash, Principal, Scope,
@@ -63,6 +62,7 @@ impl Stage {
             title: title.map_err(|error| DbError::Internal(error.into()))?,
             icon: None,
             markdown: None,
+            tags: Vec::new(),
         };
         let page = self.db.create_page(scope, &page).await?;
         Ok(Made::Page {
@@ -452,14 +452,13 @@ async fn a_thread_and_a_comment_are_named_to_those_who_read_the_page() -> Result
     let (db, guest) = (&stage.db, &stage.world.a.guest);
     let page = stage.pages.extended;
     let body = CommentBody::try_from(words("Who brings the map?"))?;
-    let new = NewThread {
-        target: ThreadTarget::Page,
-        text: body.clone(),
-    };
     let began = asks(db, guest, change(ChangeKey::generate(), "a thread")).await?;
     let scope = stage.enter(&began).await?;
-    let thread_id = db.create_thread(&scope, page, &new).await?.id;
-    assert_eq!(refused_as(db.create_thread(&scope, page, &new).await), ONCE);
+    let thread_id = db.create_thread(&scope, page, &body).await?.id;
+    assert_eq!(
+        refused_as(db.create_thread(&scope, page, &body).await),
+        ONCE
+    );
     let answered = asks(db, guest, change(ChangeKey::generate(), "a comment")).await?;
     let scope = stage.enter(&answered).await?;
     let at = (page, thread_id);

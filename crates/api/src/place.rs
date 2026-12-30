@@ -363,18 +363,32 @@ pub struct PlaceWas {
     pub position: Option<ListEnd>,
 }
 
-impl From<OldPlace> for PlaceWas {
+/// In the words of a request that puts a page there again.
+impl From<OldPlace> for SaidPlace {
     fn from(OldPlace { parent, after }: OldPlace) -> Self {
+        Self {
+            after_page_id: after,
+            position: after.is_none().then_some(ListEnd::First),
+            ..Self::within(parent)
+        }
+    }
+}
+
+impl From<OldPlace> for PlaceWas {
+    fn from(place: OldPlace) -> Self {
         let SaidPlace {
             parent_page_id,
             space_id,
-            ..
-        } = SaidPlace::within(parent);
+            // Whoever says where a page was says what it stood after.
+            before_page_id: _,
+            after_page_id,
+            position,
+        } = place.into();
         Self {
             parent_page_id,
             space_id,
-            after_page_id: after,
-            position: after.is_none().then_some(ListEnd::First),
+            after_page_id,
+            position,
         }
     }
 }

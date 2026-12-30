@@ -17,7 +17,8 @@ pub(super) fn cases() -> Vec<Case> {
                 json!({
                     "text": "notes",
                     "typing": "complete",
-                    "filters": [{ "filter": "tag", "tag_id": w.tags.read_me }],
+                    "tag_ids": [w.tags.read_me],
+                    "edited_from": "2020-01-01",
                     "sort": "best",
                     "limit": 5,
                 })

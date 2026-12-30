@@ -5,6 +5,7 @@ import type { PageId } from "./PageId";
 import type { PageTitle } from "./PageTitle";
 import type { SentFile } from "./SentFile";
 import type { SpaceId } from "./SpaceId";
+import type { TagName } from "./TagName";
 
 /**
  * A page to make. Where it goes is said as in [`MovePage`](crate::MovePage): with `parent_page_id` or `space_id`, or with

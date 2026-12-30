@@ -279,32 +279,6 @@ impl From<CommentBody> for Vec<Inline> {
     }
 }
 
-/// What a new thread is about.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "on", rename_all = "snake_case")]
-pub enum ThreadTarget {
-    /// The whole page.
-    Page,
-    /// The words between two places in the text of the page, as it is when the server has stored everything
-    /// that the sender typed. At most 5,000 UTF-16 units in 100 pieces of text, and no more than 20 threads
-    /// on one letter. Code takes no comment: of a selection across it, the text around it is what the thread
-    /// is about.
-    Text { start: DocAnchor, end: DocAnchor },
-}
-
-/// A thread to start, with its first comment.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct NewThread {
-    pub target: ThreadTarget,
-    pub text: CommentBody,
-}
-
-/// A comment to add to a thread, or what a comment says from now on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct CommentInput {
-    pub text: CommentBody,
-}
-
 /// Whether a thread is still talked about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
@@ -415,7 +389,14 @@ pub enum CommentAuthor {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CommentSaid {
     /// What its author wrote.
-    Text { text: CommentBody },
+    Text {
+        text: CommentBody,
+        /// The same as Markdown, with the names of pages and people that the reader can see. Empty only when it is read
+        /// from an export of a version that did not write it: `text` has all of it.
+        #[serde(default)]
+        #[schema(required = true)]
+        markdown: String,
+    },
     /// What is stored of it is damaged, and nobody can read it. Its author can say it again, and whoever has
     /// full access to the page can delete it.
     Unreadable,
@@ -494,8 +475,6 @@ impl ThreadWithComments {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    NewThread::export_all(config)?;
-    CommentInput::export_all(config)?;
     SetThreadState::export_all(config)?;
     ThreadList::export_all(config)?;
     ThreadWithComments::export_all(config)

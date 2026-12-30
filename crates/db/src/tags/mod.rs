@@ -4,9 +4,13 @@
 //! A tag's name is seen by every member who is not a guest, and by guests on the pages that they can read. So
 //! what lists tags for a guest, or for a program that may only go into one space, goes by `readable_cte!`.
 
+mod by_name;
 mod read;
+mod several;
 mod write;
 
+pub(crate) use by_name::TagsBefore;
 pub(crate) use read::{seen_tags, with_tag};
-pub(crate) use write::tag_new_pages;
-pub use write::{MOST_TAGS_ON_A_PAGE, ensure_tags};
+pub(crate) use several::put_on_a_new_page;
+pub use write::ensure_tags;
+pub(crate) use write::put_tags;

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
+import { sayGrant, type Grant } from "@/api/grant";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import { spacesQuery } from "@/api/spaces";
@@ -9,7 +10,6 @@ import type {
   PageId,
   PublicConsent,
   RestrictKeep,
-  SetGrant,
   WorkspaceId,
 } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -80,8 +80,8 @@ function listsOf(workspace_id: WorkspaceId, page_id: PageId) {
 export function usePageGrants(page_id: PageId) {
   const { id } = useWorkspace();
   return useGrants({
-    send: (grant: SetGrant) =>
-      request(`PUT ${P}/access`, { path: { workspace_id: id, page_id }, body: grant }),
+    send: (grant: Grant) =>
+      request(`PUT ${P}/access`, { path: { workspace_id: id, page_id }, body: sayGrant(grant) }),
     lists: listsOf(id, page_id),
     known: grantRefusals,
   });

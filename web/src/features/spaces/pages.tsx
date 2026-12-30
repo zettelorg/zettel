@@ -102,7 +102,10 @@ export function SpacesPage() {
   const move = (space: Space, to: "before" | "after") => {
     const neighbour = neighbours(space, all)[to];
     if (neighbour === undefined) return;
-    change.mutate({ space, edit: { edit: "reorder", order: { to, space_id: neighbour.id } } });
+    change.mutate({
+      space,
+      edit: to === "before" ? { before_space_id: neighbour.id } : { after_space_id: neighbour.id },
+    });
   };
   const ask = (kind: Extract<Asking, { space: SpaceId }>["kind"], space: Space) => () =>
     setAsking({ kind, space: space.id });

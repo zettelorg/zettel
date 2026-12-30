@@ -173,6 +173,7 @@ async fn a_new_page_and_a_copy_need_no_yes() -> Result<()> {
         title: "New".to_owned().try_into()?,
         icon: None,
         markdown: None,
+        tags: Vec::new(),
     };
     let new = db.create_page(&member, &new).await?;
     assert!(new.node.is_public);

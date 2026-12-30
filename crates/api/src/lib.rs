@@ -77,6 +77,7 @@ mod error;
 mod event;
 mod export;
 mod files;
+mod grant;
 mod href;
 mod ids;
 mod import;
@@ -97,10 +98,12 @@ mod previews;
 mod property;
 mod public;
 mod rows;
+mod saying;
 mod scim;
 mod search;
 mod secret;
 mod sent_file;
+mod several;
 mod sharing;
 mod signs;
 mod space;
@@ -160,9 +163,9 @@ pub use body::{
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use comments::{
-    Comment, CommentAuthor, CommentBody, CommentBodyError, CommentInput, CommentNames,
-    CommentQuote, CommentSaid, DocAnchor, LinkedPage, NamedInComments, NewThread, SetThreadState,
-    Thread, ThreadAnchor, ThreadList, ThreadState, ThreadStatus, ThreadTarget, ThreadWithComments,
+    Comment, CommentAuthor, CommentBody, CommentBodyError, CommentNames, CommentQuote, CommentSaid,
+    DocAnchor, LinkedPage, NamedInComments, SetThreadState, Thread, ThreadAnchor, ThreadList,
+    ThreadState, ThreadStatus, ThreadWithComments,
 };
 pub use conversation::{
     AiBlock, AiContent, AiConversation, AiConversationEdit, AiConversationTitle,
@@ -178,6 +181,10 @@ pub use export::ExportFormat;
 pub use files::{
     CopiedFile, CopyFiles, FetchFile, FileDisposition, FileKind, FileList, FileName, ShowFile,
     StoredFile, UploadedFile,
+};
+pub use grant::{
+    AccessChanged, ChangedLevel, ChangedPeople, GivenLevel, GrantChange, GrantWish, LevelNow,
+    LevelSet, LevelsChange, SetAccess, SetGrant, Sharee,
 };
 pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{
@@ -251,13 +258,17 @@ pub use rows::{
     RowPlace, RowSort, RowTest, Rows, RowsBy, RowsChange, RowsPart, RowsRequest, RowsWanted,
     SortBy, TagAmong, TextTest, Today,
 };
+pub use saying::{
+    AddComment, AddedComment, ChangedComment, CommentInput, CommentMarkdown, CommentPlace,
+    CommentWords, NewThread, QuotedWords, Remark, ThreadStart, ThreadTarget,
+};
 pub use scim::{
     CreatedScimSecret, DecideScimHeld, NewScimSecret, OldScimSecret, ScimAccess, ScimDecision,
     ScimHeld, ScimHeldAccount, ScimSettings, ScimSilent, ScimWaiting, ScimWaitingFor,
 };
 pub use search::{
-    DateRange, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs, SearchCertainty,
-    SearchCoverage, SearchCursor, SearchFilter, SearchHit, SearchIndexInfo, SearchLimit,
+    DateRange, DaySpan, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs,
+    SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchLimit,
     SearchPlace, SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet,
     SearchSort, SearchText, TextPart, Typing,
 };
@@ -265,13 +276,18 @@ pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,
 };
 pub use sent_file::{AndFiles, FileContent, FileContentError, FileSource, NewFile, SentFile};
+pub use several::{
+    MovePages, MovedPages, PagesMove, PagesNow, PagesRestore, PagesTagging, PagesWere, PlacedPage,
+    ReadersOfPages, SeveralPages, TagPages, TaggedPages, TagsOfPage, TrashPages,
+};
 pub use sharing::{
-    AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, GrantChange, Grantee,
-    NewGuestInvite, OrphanPlace, OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant,
-    SharingMode, SpaceSharing, Takeover,
+    AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, Grantee, NewGuestInvite,
+    OrphanPlace, OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SharingMode,
+    SpaceSharing, Takeover,
 };
 pub use space::{
-    NewSpace, Space, SpaceAssistant, SpaceAssistantInput, SpaceEdit, SpaceKind, SpaceOrder,
+    ChangeSpace, NewSpace, Space, SpaceAssistant, SpaceAssistantInput, SpaceEdit, SpaceKind,
+    SpaceOrder,
 };
 pub use sso::{
     AccountSignIn, ConfirmConnection, ConnectionKind, Disconnect, GroupEffect, GroupFill,
@@ -283,7 +299,7 @@ pub use sso_rules::{
     ChangeSsoRules, NewSsoRule, ProviderGroup, SsoRule, SsoRuleEdit, SsoRuleEffect, SsoRuleOutcome,
     SsoRulePlace, SsoRulePreview, SsoRuleStanding, StoredSsoRule,
 };
-pub use tags::{NewTag, Tag, TagEdit, TagName};
+pub use tags::{ChangeTag, MOST_TAGS_ON_A_PAGE, NewTag, Tag, TagEdit, TagName};
 pub use text::{
     DisplayName, EmailAddress, GroupName, Icon, InviteLabel, NewPassword, OtherName, PageTitle,
     PasswordInput, Position, ProviderKey, ProviderName, ReturnPath, SINGLE_LINE,
@@ -295,7 +311,7 @@ pub use token::{
     ApiToken, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime, TokenReach,
     TokenScope,
 };
-pub use trash::{RestorePlace, TrashCursor, TrashCursorError, TrashPages, TrashPart, TrashedPage};
+pub use trash::{RestorePlace, TrashCursor, TrashCursorError, TrashPart, TrashedPage};
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
 pub use value::{
     CellNumber, CellText, Days, NamedEdit, NamedValue, NotFinite, OtherPages, PageProperty,
@@ -304,6 +320,7 @@ pub use value::{
 pub use version::{
     BlockChange, CompareWith, KeptVersion, RenameVersion, RestoredVersion, VersionBody,
     VersionCause, VersionChange, VersionChanges, VersionList, VersionMarkdown, VersionName,
+    VersionNameInput,
 };
 pub use view::{
     ColumnWidth, NewView, Pixels, SetupSeen, ShownColumn, TableGroup, View, ViewEdit, ViewLayout,
@@ -388,6 +405,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     audit::export(&config)?;
     activity::export(&config)?;
     sharing::export(&config)?;
+    grant::export(&config)?;
     space::export(&config)?;
     editor::export(&config)?;
     tree::export(&config)?;
@@ -395,6 +413,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     page_edit::export(&config)?;
     page_tree::export(&config)?;
     place::export(&config)?;
+    several::export(&config)?;
     personal::export(&config)?;
     previews::export(&config)?;
     public::export(&config)?;
@@ -417,6 +436,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     rows::export(&config)?;
     database::export(&config)?;
     comments::export(&config)?;
+    saying::export(&config)?;
     inbox::export(&config)?;
     import::export(&config)?;
     search::export(&config)?;

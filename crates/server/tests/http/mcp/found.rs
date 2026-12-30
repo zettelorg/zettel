@@ -13,7 +13,7 @@ use super::{Assistant, Told, message};
 
 /// One that the usual list has only through `find_tools`, and that changes something. The tools that no list
 /// has at all are run by the same tool.
-const FOUND: &str = "restore_page";
+const FOUND: &str = "restore_pages";
 
 /// The names in the list that a client gets at the address of this assistant: the usual one, if it has no other.
 async fn usual_list(assistant: &Assistant) -> Result<BTreeSet<String>> {
@@ -44,7 +44,7 @@ async fn a_tool_that_no_list_has_is_run_by_another() -> Result<()> {
         "{usual:?}"
     );
     let before = trashed(&scene.db).await?;
-    let arguments = json!({ "page_id": scene.pages.trashed });
+    let arguments = json!({ "page_ids": [scene.pages.trashed] });
     let told = assistant.call("run_read_tool", through(&arguments)).await?;
     assert_eq!(told.code(), "bad_request", "{told:?}");
     let Told::Refused(refusal) = &told else {
@@ -74,9 +74,9 @@ async fn a_tool_of_the_list_is_run_by_another_too() -> Result<()> {
     let scene = Scene::new().await?;
     let usual = scene.assistant(&scene.world.a.owner).await?;
     let all = usual.clone().with_options("?tools=all");
-    ensure!(usual_list(&usual).await?.contains("trash_page"));
+    ensure!(usual_list(&usual).await?.contains("trash_pages"));
     for (assistant, page) in [(&usual, scene.pages.child), (&all, scene.pages.extended)] {
-        let outer = json!({ "name": "trash_page", "arguments": { "page_id": page } });
+        let outer = json!({ "name": "trash_pages", "arguments": { "page_ids": [page] } });
         assistant.call("run_tool", outer).await?.done()?;
         ensure!(trashed(&scene.db).await?.contains(&page.0.to_string()));
     }

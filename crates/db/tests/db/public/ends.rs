@@ -101,7 +101,8 @@ impl Stage {
             change,
         };
         let page = self.pages.restricted;
-        Ok(self.db.set_page_grant(by, page, wish).await?)
+        self.db.set_page_grant(by, page, wish).await?;
+        Ok(())
     }
 
     async fn change_user(&self, change: UserChange) -> Result<()> {
@@ -147,7 +148,9 @@ impl Stage {
                 self.let_the_owner_in().await?;
                 db.restrict_page(owner, page, RestrictKeep::OnlyMe).await?;
             }
-            "shared like what is above" => db.inherit_page_access(member, page).await?,
+            "shared like what is above" => {
+                db.inherit_page_access(member, page).await?;
+            }
             "a guest" => {
                 let role = async |role| db.change_role(owner, user, role).await;
                 role(WorkspaceRole::Guest).await?;

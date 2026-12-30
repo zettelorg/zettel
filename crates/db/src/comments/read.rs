@@ -6,14 +6,15 @@ use std::slice;
 use sqlx::PgExecutor;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, CommentId, PageId, ThreadId, ThreadList, ThreadState,
-    ThreadWithComments, UserId,
+    AccessLevel, ApiErrorCode, CommentBody, CommentId, CommentNames, PageId, ThreadId, ThreadList,
+    ThreadState, ThreadWithComments, UserId,
 };
 use zettel_doc::markdown::Names;
 
 use super::rows::{Kept, Row, gather, named, shown};
+use super::write::own_comment;
 use crate::access::{as_reader, list_of, readable_cte, readable_level};
-use crate::body::names_of_people;
+use crate::body::{names_of_people, titles_of};
 use crate::codec::decode;
 use crate::tree::{LivePage, PageAccess, part};
 use crate::write::WorkspaceTx;
@@ -339,16 +340,15 @@ pub(super) async fn thread_of(
     Ok(gather(rows.fetch_all(conn).await?)?.pop())
 }
 
-/// The names of the people of threads, for an answer that names no page.
-pub(super) async fn people_of(
-    conn: impl PgExecutor<'_>,
+/// What these people and pages are called, as the caller may know it in this transaction.
+pub(super) async fn names_of(
+    tx: &mut WorkspaceTx,
     scope: &Scope,
-    threads: &[Kept],
+    CommentNames { people, pages }: &CommentNames,
 ) -> Result<Names, DbError> {
-    let people = names_of_people(conn, scope, &named(threads).people).await?;
     Ok(Names {
-        people,
-        ..Names::default()
+        pages: titles_of(tx.conn(), scope, pages).await?,
+        people: names_of_people(tx.conn(), scope, people).await?,
     })
 }
 
@@ -473,6 +473,21 @@ impl Db {
             next,
             named: shown(&names),
         })
+    }
+
+    /// What a comment says at this moment, for whoever is about to change it, and may: whoever may not learns that before
+    /// anything about their new words. [`Db::change_comment`] asks again under the lock. Nothing for one that is damaged.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::change_comment`].
+    pub async fn comment_body(
+        &self,
+        scope: &Scope,
+        (page, thread, comment): (PageId, ThreadId, CommentId),
+    ) -> Result<Option<CommentBody>, DbError> {
+        self.page_to_comment(scope, page).await?;
+        own_comment(&self.pool, scope, (page, thread, comment)).await
     }
 
     /// What the people and the pages of these threads are called, as far as the caller may know.

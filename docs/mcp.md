@@ -1,7 +1,7 @@
 # AI assistants
 
 Zettel speaks the Model Context Protocol (MCP), so an assistant such as Claude or Codex can work in your notes: every
-function of the API that an API token may use is a tool. It acts **in your name, with your permissions and no more**, and
+function of the API that an API token may use is a tool, or something that one of the tools does. It acts **in your name, with your permissions and no more**, and
 within what its token may do.
 
 ## 1. Make a token for it
@@ -123,8 +123,17 @@ assistant can add to the page and change pieces of its text. To replace all of a
 `expected` out, and the text before is kept as a version. The API and `ztl` give the whole page unless they are asked for a
 part. `state` says whether the page is in the trash. Whatever else answers with a page gives its path and its address too.
 
-**A new page can have its text and its files from the start**: `create_page` takes the text as `markdown`, and stores the page with
-all that comes with it, or nothing. A first heading that says the same as the title is left out, since the page shows its title already.
+**A new page can have its text, its tags and its files from the start**: `create_page` takes them as `markdown`, `tags` and
+`files`, and stores the page with all of it or not at all. A first heading that says the same as the title is left out, since the page shows its
+title already.
+
+**Several pages take one call**: `move_pages`, `trash_pages`, `restore_pages` and `tag_pages` take up to 100 ids, and do
+it to all of these pages or to none. If some cannot be changed, because they are not there, are in the trash or are not
+yours to change, the answer names all of these, each with its reason, and the rest can go without them. What
+`move_pages` says in `was` is how to undo it: each entry is a call of the same tool. A page that is below another one in
+the list goes along with that and stays in it. Tags go by their names: a name that differs from one that is there only
+in case or accents is that one, and any other makes a new tag. A guest, and a token for one space, can use only the tags
+that they see.
 
 **`write_page` writes in three ways**: `append` adds text at the end of the page, or under a `heading` that it names;
 `exchange` puts other text in the place of single pieces, each of them once or, with `all`, wherever it is; and `replace`
@@ -149,6 +158,14 @@ those that it does not name go to its end. The answer has the line of each as `f
 - Files that are sent as `content` count towards the size of the call, which is 1 MiB in all. Over the API it is 1 MiB for
   `create_page` too, and 8 MiB for `write_page`.
 
+**A comment** takes one call, `add_comment`: about the whole page, about words of it that the assistant only quotes, or as an
+answer in a thread. It is Markdown: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` for somebody
+who is to be told. Only somebody who can open the page is told. Words that are on the page more than once are refused, and the
+answer shows the places. Code takes no comment, so words in a block of code are not found. An assistant reads comments as
+Markdown too. When it changes one, a link to a page or a person that the comment names already has to say the name of today,
+or mark its words as the author's own with `<!-- -->` before the `]`. Other words are refused, because they can be an older name,
+and the refusal says the name of today.
+
 **A file by itself** goes on a page with one call of `upload_file`, and the page shows it at its end:
 
 - `url` is the address of a file on the web. Zettel fetches it itself, of any kind and as large as an upload may be
@@ -168,15 +185,19 @@ nobody about it. If your assistant asks before it calls a tool, that is its own 
 
 - `run_read_tool` only reads, so you can allow it for good without allowing anything else.
 - `run_tool` runs every tool that the token may use, also those that share or delete for good.
-- `move_page` and `restore_page` also put a page where other people can read it. That takes a token with the scope
-  `full`, and the answer says who can read the page now and who could before. With `access_change` as `ask` nothing is
+- `move_pages` and `restore_pages` also put a page where other people can read it. That takes a
+  token with the scope `full`, and the answer says who can read the page now and who could before. With `access_change` as `ask` nothing is
   moved then. Where a public link would show the page, only you can agree to that, in Zettel.
+
+A page or a space is shared with somebody by their id, their email address or their name. If several people have that name,
+nothing is changed, and the answer lists them. It says afterwards who can do more or less than before, or only that it is
+done, if the owner of the token cannot open it any more.
 
 A call with an argument that the tool does not know is refused. The answer names it, says which one was probably meant,
 and lists those that there are.
 
-**An answer says what was there before.** `change_page` has the old title, icon and other names as `was`, and `move_page`
-and `restore_page` the old place. Sent back as it is, `was` undoes the change. That of `change_page` also says what the
+**An answer says what was there before.** `change_page` has the old title, icon and other names as `was`, and `move_pages`
+and `restore_pages` the old places. Sent back as it is, `was` undoes the change. That of `change_page` also says what the
 change made, so it is refused if somebody has changed the same since, and replaces nothing of theirs. `restore_version`
 with an `undo_version_id` undoes what was written. Text that was added is taken away by exchanging it for `""`, with some
 of the text around it if the page had the same before.
@@ -200,10 +221,12 @@ or was not allowed to read, is not in the list. The API has it as
 | Made a page                    | put it in the trash                                                  |
 | Copied a page                  | put the copy in the trash: the list names the copy, not the original |
 | Put a page in the trash        | restore it, as long as nobody has deleted it for good                |
-| Put several pages in the trash | restore them there: the list says that it was done, and not which    |
+| Put several pages in the trash | restore them there: the list says how many, and not which            |
+| Moved or tagged several pages  | the assistant was told how each was before: the list says how many   |
 | Moved a page                   | the list says where it was; not which page it stood after            |
 | Changed a title or an icon     | put it back: the list has what the page was called and its icon      |
 | Wrote on a page                | restore the version before it, in the history of the page            |
+| Changed a comment              | the answer to the assistant had what the comment said before         |
 | Shared or restricted a page    | in the share dialog. Whoever has read it meanwhile has read it       |
 | Deleted for good               | only from a backup                                                   |
 

@@ -26,6 +26,7 @@ mod inspect;
 mod last_used;
 mod once;
 mod one_moment;
+mod one_of_several;
 mod password;
 mod personal;
 pub mod previews;
@@ -58,6 +59,7 @@ pub use error::{Constraint, DbError, Refusal};
 pub use identity::{NewAccount, NewSession, ResetIssuer, SESSION_LIFETIME, SetupState};
 pub use inspect::{Table, Totals, Walk, is_unreadable};
 pub use once::{DoneAlready, NameOfChange, NamedChange, StepName, StepNumber};
+pub use one_of_several::{Candidate, Mixed, Named};
 pub use password::{NotAHash, PasswordHash, VerifiedPassword};
 pub use principal::{
     Arrival, Channel, ClientInfo, Credential, InstanceAdmin, Principal, Reach, SessionPrincipal,

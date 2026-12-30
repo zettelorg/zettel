@@ -82,6 +82,7 @@ pub(super) fn only_room(error: DbError) -> DbError {
         other @ (DbError::Unavailable(_)
         | DbError::Constraint { .. }
         | DbError::Refused(_)
+        | DbError::RefusedNamed { .. }
         | DbError::Internal(_)) => other,
     }
 }

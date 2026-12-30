@@ -7,13 +7,13 @@ use std::pin::Pin;
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    AiAgreement, AiKeyState, AiOverview, AiStanding, Block, BlockContent, Comment, CommentInput,
+    AddComment, AddedComment, AiAgreement, AiKeyState, AiOverview, AiStanding, Block, BlockContent,
     CommentSaid, FileList, Import, ImportStatus, Inline, KeptVersion, LinkPreviewList,
     LinkPreviewState, LoginRequest, MarkdownBody, Me, NotificationAbout, NotificationList,
     PageBody, PageId, PageList, PagePublicLinks, PreviewTitle, PublicBlock, PublicContent,
     PublicInline, PublicLink, PublicLinkAddress, PublicPage, PublicReach, SearchRequest,
-    SearchResponse, SearchSort, SessionKind, ShownAddress, Tag, ThreadList, ThreadWithComments,
-    Typing, Unread, VersionList, VersionMarkdown, VersionName, WorkspaceRole,
+    SearchResponse, SessionKind, ShownAddress, Tag, ThreadList, ThreadWithComments, Unread,
+    VersionList, VersionMarkdown, VersionName, WorkspaceRole,
 };
 use zettel_e2e::{Member, Person, Server, Site, shipped, typed, until};
 use zettel_test_support::TestDb;
@@ -225,9 +225,12 @@ impl<'a> There<'a> {
         let thread = self.guest.call("get_thread", &[&page, &thread.id]);
         let thread: ThreadWithComments = thread.get().await?;
         let said: Vec<&CommentSaid> = thread.comments.iter().map(|it| &it.said).collect();
-        let [question, answer] = shipped::THREAD.map(words);
-        let expected =
-            [question, answer].map(|line| line.try_into().map(|text| CommentSaid::Text { text }));
+        // There is nothing in these words that Markdown writes in another way.
+        let expected = shipped::THREAD.map(|line| {
+            let markdown = line.to_owned();
+            let text = words(line).try_into();
+            text.map(|text| CommentSaid::Text { text, markdown })
+        });
         let [question, answer] = expected;
         ensure!(said == [&question?, &answer?], "{said:?}");
         Ok(())
@@ -260,11 +263,13 @@ impl<'a> There<'a> {
         let [thread] = &threads.threads[..] else {
             anyhow::bail!("{threads:?}");
         };
-        let answer = CommentInput {
-            text: words("Then we sail.").try_into()?,
+        let answer = AddComment {
+            thread_id: Some(thread.id),
+            markdown: Some("Then we sail.".to_owned().try_into()?),
+            ..AddComment::default()
         };
-        let add = self.owner.call("add_comment", &[&page, &thread.id]);
-        let written: Comment = add.body(&answer).get().await?;
+        let add = self.owner.call("add_comment", &[&page]).body(&answer);
+        let written = add.get::<AddedComment>().await?.comment;
         for (who, name) in [(&self.member, "the member"), (&self.guest, "the guest")] {
             let told: NotificationList = who.call("list_notifications", &[]).get().await?;
             let [one] = &told.notifications[..] else {
@@ -361,11 +366,7 @@ impl<'a> There<'a> {
         let plan = self.page("Plan")?;
         let request = SearchRequest {
             text: typed(shipped::WORD)?,
-            typing: Typing::Complete,
-            filters: Vec::new(),
-            sort: SearchSort::Best,
-            after: None,
-            limit: None,
+            ..SearchRequest::default()
         };
         until("search finds the plan by a word of its text", async || {
             let search = self.member.call("search_pages", &[]).body(&request);

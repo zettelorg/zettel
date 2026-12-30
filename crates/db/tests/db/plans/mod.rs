@@ -7,7 +7,8 @@
 //! statement fails here, begin with the rows that it is about, and look the rest up one by one: a `LATERAL` with
 //! `OFFSET 0` keeps Postgres to that, and `has_level!` asks about a list without a join.
 //!
-//! **A new statement for a reader is asked in `asked.rs`,** or in `parts.rs` if its list comes in parts. If it names the
+//! **A new statement for a reader is asked in `asked.rs`,** in `parts.rs` if its list comes in parts, or in `several.rs`
+//! if it is about several pages. If it names the
 //! access lists that it asks about, `forms.rs` finds the one that is missing, as long as somebody asks for a page where that
 //! list counts: `Nest` in `filled.rs` has one with other readers on each step of the way.
 
@@ -16,6 +17,7 @@ mod filled;
 mod forms;
 mod heard;
 mod parts;
+mod several;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -104,7 +106,7 @@ impl Round {
         }
         match answer {
             Ok(answer) => Ok(Some(answer)),
-            Err(DbError::Refused(_)) => Ok(None),
+            Err(DbError::Refused(_) | DbError::RefusedNamed { .. }) => Ok(None),
             Err(error) => Err(error).with_context(|| format!("{who}: {what}")),
         }
     }
@@ -136,6 +138,7 @@ async fn everything(plans: Plans) -> Result<(BTreeMap<Asked, Work>, BTreeSet<Str
     asked::asks_the_assistant(&mut round, &filled, member).await?;
     for (who, scope) in [("owner", owner), ("member", member), ("program", program)] {
         asked::changes(&mut round, &filled, (who, scope)).await?;
+        several::changes(&mut round, &filled, (who, scope)).await?;
     }
     asked::shares(&mut round, &filled, owner).await?;
     asked::imports(&mut round, &filled, owner).await?;

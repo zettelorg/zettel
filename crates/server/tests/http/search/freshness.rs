@@ -82,7 +82,7 @@ async fn whatever_changes_is_found_by_what_it_is_now() -> Result<()> {
         .await?;
 
     let tag = format!("{}/{}", at("/tags"), tags.unused.0);
-    let tagged = filtered("", &json!([{ "filter": "tag", "tag_id": tags.unused }]));
+    let tagged = filtered("", &json!({ "tag_ids": [tags.unused] }));
     library.act(member, Method::PUT, &tag, Value::Null).await?;
     library.until(member, &tagged, has(page)).await?;
     library

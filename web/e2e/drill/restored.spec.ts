@@ -14,6 +14,7 @@ import {
   teamSpace,
   titleField,
 } from "../support/pages.ts";
+import { searchFor } from "../support/search.ts";
 
 /**
  * Somebody who has a page open while the server's backup is made and later put back. Not one of the specs
@@ -159,7 +160,7 @@ test("a backup that is put back has all that was saved before it, and offers wha
   const search = async (text: string) => {
     const { body } = await call(page, `POST ${W}/search`, {
       path: { workspace_id },
-      body: { text, typing: "complete", filters: [], sort: "best" },
+      body: searchFor(text),
     });
     return JSON.stringify(body);
   };

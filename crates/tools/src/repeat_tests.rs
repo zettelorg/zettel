@@ -32,7 +32,7 @@ async fn change(first: Vec<First>) -> (Result<Value, Failure>, Vec<Got>) {
 
 async fn change_at(fake: &FakeApi) -> Result<Value, Failure> {
     let tools = Tools::read(&catalog_of_the_api()).unwrap();
-    let call = ("trash_page", json!({ "page_id": PAGE }));
+    let call = ("trash_pages", json!({ "page_ids": [PAGE] }));
     run(&tools, call, &caller(TokenScope::Write), fake).await
 }
 
@@ -86,7 +86,7 @@ async fn what_an_earlier_try_has_made_is_done() {
     let (outer, ()) = outer.body(()).unwrap().into_parts();
     let tools = Tools::read(&catalog_of_the_api()).unwrap();
     let fake = FakeApi::default().first([before(page.clone())]);
-    let call = ("trash_page", json!({ "page_id": PAGE }));
+    let call = ("trash_pages", json!({ "page_ids": [PAGE] }));
     let told = run_from(&tools, call, &caller(TokenScope::Write), &fake, &outer).await;
     assert_eq!(told.unwrap()["made"], page);
     assert_eq!(keys(&fake.got()), BTreeSet::from([key]));

@@ -6,8 +6,7 @@ use proptest::sample::subsequence;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
 use zettel_api::{
-    CommentBody, CommentId, Inline, LinkHref, Mark, NewThread, PageId, ThreadState, ThreadTarget,
-    UserId,
+    CommentBody, CommentId, CommentSaid, Inline, LinkHref, Mark, PageId, ThreadState, UserId,
 };
 
 use super::{author, commented, said};
@@ -93,11 +92,7 @@ async fn whatever_is_taken_as_a_comment_is_stored_and_read_back_the_same() -> Re
     assert_eq!(taken.len(), 48, "too few lines are comments");
     let mut before: Option<&CommentBody> = None;
     for body in &taken {
-        let new = NewThread {
-            target: ThreadTarget::Page,
-            text: body.clone(),
-        };
-        let thread = db.create_thread(&stage.member, page, &new).await?;
+        let thread = db.create_thread(&stage.member, page, body).await?;
         assert_eq!(said(&thread.first), Some(body));
         let at = (page, thread.id);
         let answer = db.add_comment(&stage.guest, at, body).await?;
@@ -107,7 +102,7 @@ async fn whatever_is_taken_as_a_comment_is_stored_and_read_back_the_same() -> Re
         let changed = db
             .change_comment(&stage.guest, (page, thread.id, answer.id), other)
             .await?;
-        assert_eq!(said(&changed), Some(other));
+        assert_eq!(said(&changed.comment), Some(other));
         let whole = db.thread(&stage.owner, (page, thread.id), None).await?;
         let read: Vec<_> = whole.comments.iter().map(said).collect();
         assert_eq!(read, [Some(body), Some(other)]);
@@ -159,7 +154,8 @@ async fn a_body_that_cannot_be_read_spoils_nothing_but_itself() -> Result<()> {
     let healed = db
         .change_comment(&stage.guest, (page, comments.open, comments.answer), &again)
         .await?;
-    assert_eq!(said(&healed), Some(&again));
+    assert_eq!(healed.was, CommentSaid::Unreadable);
+    assert_eq!(said(&healed.comment), Some(&again));
     // Its author deletes it, and so does whoever has full access.
     assert_eq!(spoil(comments.answer, "[]").await?, 1);
     let _ = db

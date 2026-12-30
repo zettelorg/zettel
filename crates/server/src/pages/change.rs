@@ -19,7 +19,9 @@ use crate::{ApiError, AppState, content};
 ///
 /// `parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.
 /// That takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be
-/// in the other one. The page, its text and its `files` are stored together, or nothing is, and
+/// in the other one. `tags` are names: `list_tags` says which there are. A name that differs from one of those only in case
+/// or accents is that one, and any other makes a new tag, but not for a guest and not for a token for one space: they are
+/// told which name is unknown (`not_found`). The page, its text, its tags and its `files` are stored together, or nothing is, and
 /// `lost` names what of the text a page cannot hold. If one of the `files` does not come, there is no page, and the error says
 /// what to do. Leave the title out of the `markdown`: the page shows it above its
 /// text, and a first heading that says the same is left out. `page_trashed`: the parent is in the trash, or the page to
@@ -118,7 +120,8 @@ pub(crate) async fn change_page(
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
-        ("x-mcp" = json!("core")),
+        // `move_pages` does it too.
+        ("x-mcp" = json!("off")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -146,6 +149,7 @@ pub(crate) async fn move_page(
 
 /// Copies a page with its text and files next to the original, with or without the pages below it.
 ///
+/// `subpages` as `all` copies those too. Left out, they are not copied.
 /// It takes `edit` on the page or the space the original is in. Nobody's access is copied: the
 /// copy inherits from its parent, and the copy of a restricted page belongs to the caller alone.
 /// Links between the pages that are copied lead to the copies. Comments and older versions stay behind.

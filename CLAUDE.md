@@ -294,8 +294,14 @@ membership. Take locks in this order: the workspace, then `users`.
 
 **Whatever replaces something says what was there** (`was`), read in the same transaction and in the words of the request, so that it
 can be sent back as it is: `tree/edit.rs` for a title, an icon and other names, `tree/was.rs` for a place. For a program it is also
-in its line of `token_activity` (`note_old_page`, `note_old_place`), which shows it only to whoever can open the page still. A text
+in its line of `token_activity` (`note_swap`, `note_old_place`), which shows it only to whoever can open the page still, or how many pages there were (`tell_pages`). A text
 that is replaced is a version of the page, and the answer names it (`undo_version_id`).
+
+**A change of several things says which ones it refuses**: `all_or_none` (`crates/db/src/one_of_several.rs`) names all pages that
+are refused, each with its reason, `DbError::about` a tag or the place, and the answer has the field that it is in. The change of
+one page is the same code with one page in it, and its caller takes the name off with `about_the_only_one`. Every other writer
+waits meanwhile, so whatever is asked about the pages is one statement for all of them. Which of several pages go along with
+another one is asked in one place, `Nesting` in `crates/db/src/tree/several.rs`, and where they were in `tree/was.rs`.
 
 **A change happens once** (`crates/db/src/once`). Whoever sends one names it with the header `Change-Key`, and the
 transaction stores that name before anything else, so a request that arrives twice changes nothing the second time and is
@@ -315,6 +321,12 @@ Two routes with the same fields share the wire type and have a `TryFrom` each, a
 A field that may be left out is an `Option` with `#[serde(default, skip_serializing_if = …)]`, `#[schema(nullable = false)]` and
 `#[ts(optional)]`, or has a default and is read with `left_out`: `null` says the same as nothing. Where `null` has to say something the
 field is required and read with `decided`, and `few_fields_have_a_null_that_says_something` has the list, which does not grow.
+Clearing something is a word of its own: `icon: ""` (`IconOrNone`), `name: ""` (`VersionNameInput`), `level: "none"` (`GivenLevel`).
+A name in a request that is not one thing here (a person, a tag) fails as `DbError::RefusedNamed` with a `Named` of its own, which has
+the field and lists what the caller may see. What a tag's name means is said in one place, `KnownTags` in `crates/db/src/tags/by_name.rs`, for
+whoever puts it on a page and for a search. What a comment says comes as `markdown` or `text`, and `CommentWords` (`crates/api/src/saying.rs`) is the one reading of
+the two. A comment is read as `Reading::Remark`, with what it names already: other words on a link to that are refused (`OtherWords`), because they can be an older name. A model
+gets the Markdown alone, by the type of the answer (`crates/tools/src/comments.rs`).
 **Names that the document does not have are refused** in every body and every query, by one walk over the document
 (`crates/ops/src/known.rs`, asked by `http/known.rs` and by the tools). Only the routes that monitors and proxies ask take any query
 (`meta::takes_any_query`). No type says `deny_unknown_fields`, and no handler reads JSON but
@@ -334,6 +346,8 @@ no refusal tells anybody of it.
    `PageScoped`. A `POST` that only asks, such as a search, has the effect `read` and the gate
    `AnyMemberAsking`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. The
    rules and the list of verbs are in `crates/ops/src/rules.rs`; `gen` names each one that a route breaks.
+   A change below `/access` answers with `AccessChanged`, or `LevelSet` for one line of a list, or nothing, read before the commit: the caller may have
+   lost what they changed.
 3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400; a name in the query that the route
    does not have is refused before all of them, because the document tells everybody which there are):
    `State`; who calls: `Scoped<Gate>` in a workspace (gates in `auth/scoped.rs`), `CurrentSession`,
@@ -379,8 +393,8 @@ no refusal tells anybody of it.
    `content/with_files.rs` alone. On a page that is there each is a step (`NamedChange::step`), and a page that is not made has its files in the
    transaction that makes it: until then they are a `WaitsForPage` (`crates/db/src/files/ahead.rs`), which nobody sees and which goes if it is not taken.
    How long a route may take is `how_long` in `crates/server/src/openapi.rs`.
-6. If it takes a token, it is an MCP tool as well, unless it has `("x-mcp" = json!("off"))` because the tool of another route asks it too, as `upload_file` asks
-   `fetch_file` (`crates/tools/src/file.rs`; a test in `tools_tests.rs` has the list). `sweep/tools.rs` tries it with every wrong token. An answer with the text of a page or a file, or a search, goes in the
+6. If it takes a token, it is an MCP tool as well, unless it has `("x-mcp" = json!("off"))` because the tool of another route does it too: it asks this one as well, as `upload_file` asks
+   `fetch_file` (`crates/tools/src/file.rs`), or it does the same and more, as `move_pages` for `move_page`. A test in `tools_tests.rs` has each of these with the tool that stands for it. `sweep/tools.rs` tries it with every wrong token. An answer with the text of a page or a file, or a search, goes in the
    lists in `crates/server/src/activity/reads.rs`.
    The server's own assistant (`Channel::Assistant`) asks for a person, with their session, and never about a space that is
    closed to it. Only the routes on its list answer it (`crates/server/src/http/assistant.rs`, and `tests/http/sweep/assistant.txt`,
@@ -441,6 +455,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   (`onPage`): one that comes back is a card. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.
+- **Bodies:** where the app has its own idea of what a request says, one function in `web/src/api/` writes the body: `sayPlace`,
+  `sayGrant` (`grant.ts`), `sayFilters` (`search.ts`).
 - **Places:** the tree thinks of a place as a parent and an order (`PagePlace`). Only `web/src/api/place.ts` makes a request
   of it, and it always says the parent, also beside another page: that one can be somewhere else before somebody says yes.
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed

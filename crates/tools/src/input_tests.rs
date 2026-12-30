@@ -61,15 +61,15 @@ async fn arguments_go_where_the_route_wants_them() {
             none.clone(),
         ),
         (
-            "list_page_tree",
-            json!({ "after": ONE }),
-            format!("GET /api/workspaces/W/tree?after={ONE}"),
+            "list_tagged_pages",
+            json!({ "tag_id": TWO, "after": ONE }),
+            format!("GET /api/workspaces/W/tags/{TWO}/pages?after={ONE}"),
             none.clone(),
         ),
         (
-            "list_page_tree",
-            json!({ "after": null }),
-            "GET /api/workspaces/W/tree".to_owned(),
+            "list_tagged_pages",
+            json!({ "tag_id": TWO, "after": null }),
+            format!("GET /api/workspaces/W/tags/{TWO}/pages"),
             none,
         ),
         (
@@ -80,9 +80,9 @@ async fn arguments_go_where_the_route_wants_them() {
         ),
         (
             "change_space",
-            json!({ "space_id": ONE, "body": { "edit": "rename", "name": "Home" } }),
+            json!({ "space_id": ONE, "name": "Home", "icon": "" }),
             format!("PATCH /api/workspaces/W/spaces/{ONE}"),
-            json!({ "edit": "rename", "name": "Home" }),
+            json!({ "name": "Home", "icon": "" }),
         ),
     ] {
         assert_eq!(sent(name, arguments).await, (route, body), "{name}");
@@ -124,7 +124,11 @@ async fn an_argument_that_is_wrong_is_an_error_and_names_itself() {
             json!({ "workspace_id": ONE }),
             "workspace_id",
         ),
-        ("list_page_tree", json!({ "after": "x&after=y" }), "after"),
+        (
+            "list_tagged_pages",
+            json!({ "tag_id": TWO, "after": "x&after=y" }),
+            "after",
+        ),
         ("list_pages", json!({ "ids": ONE }), "ids"),
         ("list_pages", json!({ "ids": [ONE, "x"] }), "ids"),
         (
@@ -132,12 +136,6 @@ async fn an_argument_that_is_wrong_is_an_error_and_names_itself() {
             json!({ "space_id": ONE, "edit": "clear_icon" }),
             "edit",
         ),
-        (
-            "change_space",
-            json!({ "space_id": ONE, "body": "clear_icon" }),
-            "body",
-        ),
-        ("change_space", json!({ "space_id": ONE }), "body"),
     ] {
         assert_eq!(
             refused(name, arguments.clone()).await,
@@ -161,30 +159,25 @@ async fn an_id_reaches_the_address_only_as_an_id() {
 #[tokio::test]
 async fn a_page_goes_somewhere_else_by_plain_arguments() {
     let sent = async |name, arguments| sent(name, arguments).await.unwrap().1;
-    let to = json!({ "page_id": ONE, "parent_page_id": TWO });
-    assert_eq!(
-        sent("move_page", to.clone()).await,
-        json!({ "parent_page_id": TWO })
-    );
-    assert_eq!(
-        sent("restore_page", to).await,
-        json!({ "parent_page_id": TWO })
-    );
-    let back = json!({ "page_id": ONE });
-    assert_eq!(sent("restore_page", back).await, json!({}));
-    let beside = json!({ "page_id": ONE, "after_page_id": TWO, "access_change": "ask" });
-    assert_eq!(
-        sent("move_page", beside).await,
-        json!({ "after_page_id": TWO, "access_change": "ask" })
-    );
+    let to = json!({ "page_ids": [ONE], "parent_page_id": TWO });
+    let back = json!({ "page_ids": [ONE] });
+    let beside = json!({ "page_ids": [ONE], "after_page_id": TWO, "access_change": "ask" });
+    for (name, arguments) in [
+        ("move_pages", to.clone()),
+        ("restore_pages", to),
+        ("restore_pages", back),
+        ("move_pages", beside),
+    ] {
+        assert_eq!(sent(name, arguments.clone()).await, arguments, "{name}");
+    }
 }
 
 /// A client with the old definition hears what the argument is called now.
 #[tokio::test]
 async fn an_argument_of_before_says_what_it_is_now() {
     let parent = json!({ "in": "page", "page_id": TWO });
-    let old = json!({ "page_id": ONE, "parent": parent });
-    let failure = sent("move_page", old).await.unwrap_err().into_body();
+    let old = json!({ "page_ids": [ONE], "parent": parent });
+    let failure = sent("move_pages", old).await.unwrap_err().into_body();
     assert_eq!(failure["field"], "parent");
     let message = failure["message"].as_str().unwrap();
     assert!(

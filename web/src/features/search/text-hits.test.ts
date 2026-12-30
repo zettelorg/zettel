@@ -2,7 +2,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseText } from "@/api/boundary";
-import type { SearchFilter, SearchRequest, SearchResponse } from "@/api/types";
+import { sayFilters, type SearchFilter } from "@/api/search";
+import type { SearchRequest, SearchResponse } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { aNode } from "@/test/pages";
@@ -97,8 +98,8 @@ describe("asking the server for the text of pages", () => {
     hits.ask(asking("", [tagged]));
     await rest();
     expect(sent).toEqual([
-      { text: "soup ", typing: "in_progress", filters: [tagged], sort: "best" },
-      { text: "", typing: "in_progress", filters: [tagged], sort: "edited_newest" },
+      { text: "soup ", typing: "in_progress", ...sayFilters([tagged]), sort: "best" },
+      { text: "", typing: "in_progress", ...sayFilters([tagged]), sort: "edited_newest" },
     ]);
   });
 
@@ -239,17 +240,6 @@ describe("asking the server for the text of pages", () => {
     // The first request is given up as soon as the next key comes, not when its answer does.
     expect(first?.state.fetchStatus).toBe("idle");
     expect(first?.state.data).toBeUndefined();
-  });
-
-  it("sends no more filters than the server takes", async () => {
-    const { hits, sent } = setUp();
-    const many = Array.from({ length: 25 }, (_, days): SearchFilter => ({
-      filter: "edited",
-      within: { range: "last_days", days },
-    }));
-    hits.ask(asking("so", many));
-    await rest();
-    expect(sent[0]?.filters).toHaveLength(20);
   });
 
   it("keeps no answer from an index that was still being built", async () => {

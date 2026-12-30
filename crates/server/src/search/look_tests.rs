@@ -54,7 +54,7 @@ impl Kitchen {
 
     fn look(&self, search: serde_json::Value) -> Result<Look> {
         let request = serde_json::from_value(search)?;
-        let wanted = Wanted::read(request, OffsetDateTime::now_utc());
+        let wanted = Wanted::read(request, Vec::new(), OffsetDateTime::now_utc());
         let wanted = wanted.map_err(|error| anyhow!("{error:?}"))?;
         Ok(Look {
             lists: ReadableLists::new([self.list]),

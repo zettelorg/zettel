@@ -1,7 +1,7 @@
 import { Building2, UsersRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import type { AccessLevel, GrantChange, UserId } from "@/api/types";
+import type { AccessLevel, GivenLevel, UserId } from "@/api/types";
 import { Avatar, FormError, Icon, Select, Spinner, Tag } from "@/ui";
 
 import { granteeKey, type Directory, type Who } from "./grantees";
@@ -15,7 +15,7 @@ export interface LineEditing {
   pending: (row: string) => boolean;
   /** What was not done, by the key of the grantee, in whole sentences. */
   failures: ReadonlyMap<string, string>;
-  onChange: (line: Line, change: GrantChange) => void;
+  onChange: (line: Line, level: GivenLevel) => void;
   /** What "remove" is called: "Remove from this page". */
   removeLabel: string;
   /** A way out to offer under a refusal about this grantee. */
@@ -51,8 +51,8 @@ function Face({ who, name }: { who: Who; name: string }) {
   );
 }
 
-function toChange(choice: Choice): GrantChange {
-  return choice === "remove" ? { change: "remove" } : { change: "set", level: choice };
+function levelOf(choice: Choice): GivenLevel {
+  return choice === "remove" ? "none" : choice;
 }
 
 interface LevelControlProps {
@@ -88,7 +88,7 @@ function LevelControl({ line, value, choices, pending, editing }: LevelControlPr
         onValueChange={(choice) => {
           if (pending || choice === value) return;
           setAsked(choice);
-          editing.onChange(line, toChange(choice));
+          editing.onChange(line, levelOf(choice));
         }}
       />
     </span>

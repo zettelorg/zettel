@@ -57,6 +57,8 @@ mod names;
 mod pairs;
 mod parse;
 mod parts;
+mod reading;
+mod remark;
 mod render;
 mod rewrite;
 mod shown;
@@ -76,6 +78,8 @@ pub use files::{
 };
 pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
+pub use reading::{NamedThere, OtherWords, Reading, parse_as};
+pub use remark::{RemarkError, remark, render_remark};
 pub use render::{RenderError, Rendered, render, render_at};
 pub use rewrite::{Rewrite, RewriteError, Rewritten, count_places, rewrite};
 pub use weight::weigh_markdown;

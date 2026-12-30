@@ -13,7 +13,6 @@ mod reader;
 mod rebuild;
 mod shown;
 
-use uuid::Uuid;
 use zettel_api::PageId;
 
 pub use check::{Confirmed, PageFilters};
@@ -25,6 +24,7 @@ pub use reader::{OwnPage, Searcher};
 pub use shown::FoundPage;
 
 use crate::DbError;
+use crate::codec::uuids;
 use crate::write::WorkspaceTx;
 
 /// Has search read these pages again, after a change that is not in their own rows, such as a tag. Whatever
@@ -42,10 +42,6 @@ pub async fn touch_search(tx: &mut WorkspaceTx, pages: &[PageId]) -> Result<(), 
     .execute(tx.conn())
     .await?;
     Ok(())
-}
-
-fn uuids(pages: &[PageId]) -> Vec<Uuid> {
-    pages.iter().map(|page| page.0).collect()
 }
 
 #[cfg(test)]

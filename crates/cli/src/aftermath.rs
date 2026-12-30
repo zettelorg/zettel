@@ -114,6 +114,7 @@ mod tests {
             ("add_group_member", Some("ztl groups list")),
             ("create_page", Some("ztl pages list-tree")),
             ("move_page", Some("ztl pages get 7")),
+            ("trash_pages", Some("ztl pages list-trashed")),
             ("delete_page", Some("ztl pages get 7")),
             ("set_page_access", Some("ztl sharing page-access 7")),
             ("create_token", Some("ztl tokens list")),

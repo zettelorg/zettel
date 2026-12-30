@@ -191,7 +191,7 @@ async fn hears_nothing_of_comments(
         );
         // A word that no thing of the stage has: an answer that had it would be seen for that, too.
         let text = json!([{ "type": "text", "text": "SAID-0.", "marks": [] }]);
-        let first = json!({ "target": { "on": "page" }, "text": text });
+        let first = json!({ "text": text });
         let began = keeper
             .send(&stage.app, Method::POST, &threads, &first)
             .await?;

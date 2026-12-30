@@ -27,6 +27,7 @@ use utoipa_axum::routes;
 pub(crate) use copies::duplicate;
 pub(crate) use first::{create, first_document};
 pub(crate) use incoming::name_text;
+pub(crate) use markdown::parsed;
 pub(crate) use marking::{Words, start_thread_on, take_off};
 pub(crate) use memory::{Claim, ContentTurns, PATIENCE as MEMORY_PATIENCE, claim_for_visitor};
 pub(crate) use names::NameBook;

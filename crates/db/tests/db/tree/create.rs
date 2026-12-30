@@ -17,6 +17,7 @@ async fn a_new_page_is_where_and_what_was_asked_for() -> Result<()> {
     let asked = PageDraft {
         icon: icon.clone(),
         markdown: None,
+        tags: Vec::new(),
         ..new(NewPlace::last_in(below(root)), "  Fish ")?
     };
     let page = stage.db.create_page(&stage.member, &asked).await?;

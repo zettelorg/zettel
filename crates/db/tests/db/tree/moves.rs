@@ -4,8 +4,8 @@ use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, Grantee, NewPlace, PageId,
-    PageMove, PageRestore, ParentRef, Person, Placement,
+    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, ChangedPeople, GivenLevel,
+    Grantee, NewPlace, PageId, PageMove, PageRestore, ParentRef, Placement,
 };
 use zettel_test_support::fixtures::Tree;
 
@@ -530,14 +530,25 @@ async fn a_move_says_who_has_come_and_who_has_gone() -> Result<()> {
         .create(&stage.member, NewPlace::last_in(below(from)), "Bonus")
         .await?;
     let page = bonus.node.id;
-    let ids = |people: &[Person]| people.iter().map(|it| it.user_id).collect::<Vec<_>>();
+    let ids = |changed: &ChangedPeople| {
+        assert_eq!(changed.others, 0);
+        let people = changed.people.iter();
+        people.map(|it| it.person.user_id).collect::<Vec<_>>()
+    };
     let there = last_in(below(party), ACCEPT);
     let moved = db.move_page(&stage.member, page, &there).await?;
     let readers = moved.readers.context("nothing is said")?;
     assert_eq!((readers.before, readers.after), (2, 2));
     assert_eq!(ids(&readers.gained), [a.guest.id]);
     assert_eq!(ids(&readers.lost), [a.admin.id]);
-    assert!(!readers.gained[0].display_name.as_str().is_empty());
+    let [guest] = &readers.gained.people[..] else {
+        anyhow::bail!("one of them");
+    };
+    assert!(!guest.person.display_name.as_str().is_empty());
+    assert_eq!(
+        (guest.before, guest.after),
+        (GivenLevel::None, GivenLevel::View)
+    );
 
     // Taken out of the trash into another place, it is a move as well.
     db.trash_page(&stage.member, page).await?;

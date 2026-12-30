@@ -7,7 +7,8 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
 use zettel_api::{
-    AccessLevel, Grantee, PageId, ParentRef, RestrictKeep, SharingMode, WorkspaceRole,
+    AccessLevel, GivenLevel, Grantee, LevelSet, PageId, ParentRef, RestrictKeep, SharingMode,
+    WorkspaceRole,
 };
 use zettel_db::{Committed, Db, PageSet, Readers, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
@@ -252,6 +253,23 @@ enum Step {
     Inherit,
 }
 
+impl Step {
+    /// What somebody can do after it, if it was about one of these people, who are the first that it can be about.
+    fn left_with(&self, among: usize, can: &[Option<AccessLevel>]) -> Option<GivenLevel> {
+        match self {
+            Self::Set(who, _) | Self::Remove(who) => {
+                can.get(who % among).map(|level| GivenLevel::from(*level))
+            }
+            Self::Restrict(_) | Self::Inherit => None,
+        }
+    }
+}
+
+/// What the answer to a change of one line says that its person can do.
+fn said(set: LevelSet) -> Option<GivenLevel> {
+    set.now.map(|now| now.level)
+}
+
 fn steps(count: usize) -> Result<Vec<(usize, usize, Step)>> {
     let level = prop::sample::select(AccessLevel::ALL.to_vec());
     let step = prop_oneof![
@@ -270,7 +288,7 @@ fn steps(count: usize) -> Result<Vec<(usize, usize, Step)>> {
 
 /// Whatever people do with each other's pages: only somebody with full access changes anything, nobody
 /// who is not named by a change gains anything by it but through the page above, and at the end of each
-/// step somebody has full access to every page.
+/// step somebody has full access to every page. The answer to a change of one line says what its person can do then.
 #[tokio::test]
 async fn random_changes_never_leave_a_page_without_full_access_or_change_one_without_it()
 -> Result<()> {
@@ -312,14 +330,14 @@ async fn random_changes_never_leave_a_page_without_full_access_or_change_one_wit
         let outcome = match &step {
             Step::Set(to, level) => {
                 let wish = set(grantees[to % grantees.len()], *level);
-                db.set_page_grant(who, page, wish).await
+                db.set_page_grant(who, page, wish).await.map(said)
             }
             Step::Remove(from) => {
                 let wish = remove(grantees[from % grantees.len()]);
-                db.set_page_grant(who, page, wish).await
+                db.set_page_grant(who, page, wish).await.map(said)
             }
-            Step::Restrict(keep) => db.restrict_page(who, page, *keep).await,
-            Step::Inherit => db.inherit_page_access(who, page).await,
+            Step::Restrict(keep) => db.restrict_page(who, page, *keep).await.map(|_| None),
+            Step::Inherit => db.inherit_page_access(who, page).await.map(|_| None),
         };
         let mut after = Vec::new();
         for reader in &scopes {
@@ -329,8 +347,13 @@ async fn random_changes_never_leave_a_page_without_full_access_or_change_one_wit
             "{step:?} by {:?} with {had:?}: {before:?} to {after:?}",
             who.user_id()
         );
-        if outcome.is_ok() {
+        if let Ok(told) = outcome {
             done += 1;
+            let can = step.left_with(grantees.len(), &after);
+            assert!(
+                told.is_none() || can.is_none() || told == can,
+                "{told:?}: {what}"
+            );
             assert_eq!(had, Some(AccessLevel::Full), "{what}");
         } else {
             refused += 1;

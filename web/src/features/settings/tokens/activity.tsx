@@ -88,7 +88,7 @@ const note = "text-xs text-ink-muted";
 
 /** One change, as a sentence, with what became of it and how it can be put back. */
 function Line({ entry, around }: { entry: TokenActivity; around: Around }) {
-  const deed = deedOf(entry.operation);
+  const deed = deedOf(entry);
   const [before, after] = deedWords[becameOf(entry.outcome)](deed).split(PAGE);
   const outcome = outcomeWords(entry.outcome);
   const undo = undoHint(entry, around);
@@ -152,9 +152,9 @@ export function ActivitySection() {
   const entries = activity.data ?? [];
   // The subject of a line is a page only when the operation is about one.
   const nameOf = usePageNames(
-    entries.map(({ operation, subject, moved_from }) => ({
-      subject: deedOf(operation).did.includes(PAGE) ? subject : null,
-      moved_from,
+    entries.map((entry) => ({
+      subject: deedOf(entry).did.includes(PAGE) ? entry.subject : null,
+      moved_from: entry.moved_from,
     })),
   );
   // The names of the spaces, for where a page was. Who reads each is not asked for here.

@@ -103,7 +103,7 @@ async fn a_mention_that_goes_from_an_older_comment_leaves_nothing_to_who_answere
     db.change_comment(&stage.guest, first, &with).await?;
     let told = kinds([(owner, ON_PAGE), (member, MENTION)]);
     assert_eq!(told_of(&stage, thread.first.id).await?, told);
-    db.change_comment(&stage.guest, first, &new.text).await?;
+    db.change_comment(&stage.guest, first, &new).await?;
     let told = kinds([(owner, ON_PAGE)]);
     assert_eq!(told_of(&stage, thread.first.id).await?, told);
     stage.close().await

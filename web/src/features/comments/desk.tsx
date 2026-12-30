@@ -50,7 +50,7 @@ async function send(where: Where, { place, said }: Pick<Sent, "place" | "said">)
     case "page": {
       const thread = await request(`POST ${P}/threads`, {
         path: where,
-        body: { target: { on: "page" }, ...body },
+        body,
       });
       return { at: "page", thread };
     }
@@ -61,7 +61,7 @@ async function send(where: Where, { place, said }: Pick<Sent, "place" | "said">)
     }
     case "comment": {
       const path = { ...where, thread_id: place.thread, comment_id: place.comment };
-      const comment = await request(`PUT ${T}/comments/{comment_id}`, { path, body });
+      const { comment } = await request(`PUT ${T}/comments/{comment_id}`, { path, body });
       return { at: "comment", thread: place.thread, comment };
     }
   }

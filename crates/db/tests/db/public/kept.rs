@@ -210,6 +210,7 @@ async fn a_page_keeps_its_link_wherever_it_goes() -> Result<()> {
         title: "New".to_owned().try_into()?,
         icon: None,
         markdown: None,
+        tags: Vec::new(),
     };
     db.create_page(&owner, &new).await?;
     assert_eq!(titles_below(&db, &address).await?, ["Notes for Gus", "New"]);

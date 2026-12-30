@@ -361,7 +361,7 @@ pub enum Mark {
         background: Option<BlockColor>,
     },
     /// Where a comment thread of the page is. Whoever writes the text keeps it or moves it, and names no
-    /// thread that the page does not have: one is started with `create_thread`.
+    /// thread that the page does not have: one is started with `add_comment`.
     Comment {
         thread_id: ThreadId,
     },

@@ -1,12 +1,13 @@
 //! Spaces: the top level of a workspace. A page is always in one.
 
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::words::words;
-use crate::{AccessLevel, Icon, Position, SpaceId, SpaceName, UserId};
+use crate::{
+    AccessLevel, Icon, IconOrNone, ListEnd, Position, SpaceId, SpaceName, UserId, WrongField,
+};
 
 /// Who a space is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -61,14 +62,20 @@ pub struct SpaceAssistantInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NewSpace {
     pub name: SpaceName,
+    /// Left out, it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
     pub icon: Option<Icon>,
-    /// What everyone in the workspace but guests may do in it; `null` for invited people only.
+    /// What everyone in the workspace but guests may do in it. Left out, only you and whom you let in can open it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
     pub everyone: Option<AccessLevel>,
 }
 
 /// Where a team space goes among the others.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "to", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpaceOrder {
     First,
     Last,
@@ -76,51 +83,114 @@ pub enum SpaceOrder {
     After { space_id: SpaceId },
 }
 
-/// One change to a space.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema, TS)]
-#[serde(tag = "edit", rename_all = "snake_case")]
-pub enum SpaceEdit {
-    Rename { name: SpaceName },
-    SetIcon { icon: Icon },
-    ClearIcon,
-    Reorder { order: SpaceOrder },
+/// Changes of a space: all that are there, or none if one of them cannot be made. Whatever is left out stays as it is.
+/// Say at most one of `position`, `before_space_id` and `after_space_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
+pub struct ChangeSpace {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub name: Option<SpaceName>,
+    /// `""` takes the icon away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub icon: Option<IconOrNone>,
+    /// Puts it before all other team spaces, or after them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub position: Option<ListEnd>,
+    /// The team space to put it directly before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub before_space_id: Option<SpaceId>,
+    /// The team space to put it directly after.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub after_space_id: Option<SpaceId>,
 }
 
-/// Written out, because of a value that is wrong a derived one cannot say in which field it is: it reads
-/// the whole object before it knows which variant that is, and only then the fields.
-impl<'de> Deserialize<'de> for SpaceEdit {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "snake_case")]
-        enum Edit {
-            Rename,
-            SetIcon,
-            ClearIcon,
-            Reorder,
-        }
+/// What is to change about a space. `None` leaves it as it is, so the default changes nothing. No request says that: see
+/// [`ChangeSpace`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SpaceEdit {
+    pub name: Option<SpaceName>,
+    pub icon: Option<IconOrNone>,
+    pub order: Option<SpaceOrder>,
+}
 
-        #[derive(Deserialize)]
-        struct Fields {
-            edit: Edit,
-            name: Option<SpaceName>,
-            icon: Option<Icon>,
-            order: Option<SpaceOrder>,
-        }
+impl TryFrom<ChangeSpace> for SpaceEdit {
+    type Error = WrongField;
 
-        let fields = Fields::deserialize(deserializer)?;
-        let missing = D::Error::missing_field;
-        Ok(match fields.edit {
-            Edit::Rename => Self::Rename {
-                name: fields.name.ok_or_else(|| missing("name"))?,
+    fn try_from(said: ChangeSpace) -> Result<Self, WrongField> {
+        let ChangeSpace {
+            name,
+            icon,
+            position,
+            before_space_id,
+            after_space_id,
+        } = said;
+        let order = match (position, before_space_id, after_space_id) {
+            (None, None, None) => None,
+            (Some(ListEnd::First), None, None) => Some(SpaceOrder::First),
+            (Some(ListEnd::Last), None, None) => Some(SpaceOrder::Last),
+            (None, Some(space_id), None) => Some(SpaceOrder::Before { space_id }),
+            (None, None, Some(space_id)) => Some(SpaceOrder::After { space_id }),
+            (_, Some(_), Some(_)) => {
+                return Err(WrongField {
+                    field: "after_space_id",
+                    message: "say only one of `before_space_id` and `after_space_id`: each of them says the exact place",
+                });
+            }
+            (Some(_), _, _) => {
+                return Err(WrongField {
+                    field: "position",
+                    message: "leave out `position`: `before_space_id` and `after_space_id` say the exact place",
+                });
+            }
+        };
+        let edit = Self { name, icon, order };
+        if edit == Self::default() {
+            return Err(WrongField {
+                field: "name",
+                message: "say what to change, with `name`, `icon`, or one of `position`, `before_space_id` and \
+                          `after_space_id`",
+            });
+        }
+        Ok(edit)
+    }
+}
+
+/// How a program of ours says it.
+impl From<SpaceEdit> for ChangeSpace {
+    fn from(edit: SpaceEdit) -> Self {
+        let said = Self {
+            name: edit.name,
+            icon: edit.icon,
+            ..Self::default()
+        };
+        match edit.order {
+            None => said,
+            Some(SpaceOrder::First) => Self {
+                position: Some(ListEnd::First),
+                ..said
             },
-            Edit::SetIcon => Self::SetIcon {
-                icon: fields.icon.ok_or_else(|| missing("icon"))?,
+            Some(SpaceOrder::Last) => Self {
+                position: Some(ListEnd::Last),
+                ..said
             },
-            Edit::ClearIcon => Self::ClearIcon,
-            Edit::Reorder => Self::Reorder {
-                order: fields.order.ok_or_else(|| missing("order"))?,
+            Some(SpaceOrder::Before { space_id }) => Self {
+                before_space_id: Some(space_id),
+                ..said
             },
-        })
+            Some(SpaceOrder::After { space_id }) => Self {
+                after_space_id: Some(space_id),
+                ..said
+            },
+        }
     }
 }
 
@@ -128,7 +198,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     Space::export_all(config)?;
     NewSpace::export_all(config)?;
     SpaceAssistantInput::export_all(config)?;
-    SpaceEdit::export_all(config)
+    ChangeSpace::export_all(config)
 }
 
 #[cfg(test)]
@@ -157,43 +227,90 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_says_what_it_changes() {
-        let edit = json!({ "edit": "reorder", "order": { "to": "first" } });
-        let read: SpaceEdit = serde_json::from_value(edit).unwrap();
-        let first = SpaceOrder::First;
-        assert_eq!(read, SpaceEdit::Reorder { order: first });
-        let blank = json!({ "edit": "rename", "name": " " });
-        assert!(serde_json::from_value::<SpaceEdit>(blank).is_err());
+    fn several_things_change_at_once_and_what_is_not_named_stays() {
+        let space_id = SpaceId::generate();
+        let icon = |text: &str| IconOrNone::try_from(text.to_owned()).unwrap();
+        let name = SpaceName::try_from("Kitchen".to_owned()).unwrap();
+        let stays = SpaceEdit::default;
+        for (body, edit) in [
+            (
+                json!({ "name": "Kitchen", "icon": "🌱", "position": "first" }),
+                SpaceEdit {
+                    name: Some(name),
+                    icon: Some(icon("🌱")),
+                    order: Some(SpaceOrder::First),
+                },
+            ),
+            (
+                json!({ "icon": "" }),
+                SpaceEdit {
+                    icon: Some(icon("")),
+                    ..stays()
+                },
+            ),
+            (
+                json!({ "position": "last" }),
+                SpaceEdit {
+                    order: Some(SpaceOrder::Last),
+                    ..stays()
+                },
+            ),
+            (
+                json!({ "before_space_id": space_id }),
+                SpaceEdit {
+                    order: Some(SpaceOrder::Before { space_id }),
+                    ..stays()
+                },
+            ),
+            (
+                json!({ "after_space_id": space_id }),
+                SpaceEdit {
+                    order: Some(SpaceOrder::After { space_id }),
+                    ..stays()
+                },
+            ),
+        ] {
+            let said: ChangeSpace = serde_json::from_value(body.clone()).unwrap();
+            assert_eq!(SpaceEdit::try_from(said).unwrap(), edit, "{body}");
+            assert_eq!(serde_json::to_value(ChangeSpace::from(edit)).unwrap(), body);
+        }
     }
 
-    /// Reading is written by hand, and writing is not.
     #[test]
-    fn every_edit_is_read_as_it_is_written_and_needs_what_belongs_to_it() {
-        let name = SpaceName::try_from("Kitchen".to_owned()).unwrap();
-        let icon = Icon::try_from("🌱".to_owned()).unwrap();
-        let order = SpaceOrder::Before {
-            space_id: SpaceId::generate(),
-        };
-        for (edit, belongs) in [
-            (SpaceEdit::Rename { name }, Some("name")),
-            (SpaceEdit::SetIcon { icon }, Some("icon")),
-            (SpaceEdit::ClearIcon, None),
-            (SpaceEdit::Reorder { order }, Some("order")),
+    fn a_change_that_says_nothing_or_two_places_is_refused() {
+        let [one, other] = [(); 2].map(|()| SpaceId::generate());
+        for (body, field) in [
+            (json!({}), "name"),
+            (json!({ "name": null, "icon": null }), "name"),
+            (
+                json!({ "position": "first", "before_space_id": one }),
+                "position",
+            ),
+            (
+                json!({ "position": "last", "after_space_id": one }),
+                "position",
+            ),
+            (
+                json!({ "before_space_id": one, "after_space_id": other }),
+                "after_space_id",
+            ),
+            (
+                json!({ "position": "last", "before_space_id": one, "after_space_id": other }),
+                "after_space_id",
+            ),
         ] {
-            let mut written = serde_json::to_value(&edit).unwrap();
-            let read: SpaceEdit = serde_json::from_value(written.clone()).unwrap();
-            assert_eq!(read, edit);
-            let fields = written.as_object_mut().unwrap();
-            assert_eq!(fields.len(), 1 + usize::from(belongs.is_some()));
-            let Some(field) = belongs else {
-                continue;
-            };
-            fields.remove(field).unwrap();
-            let missing = serde_json::from_value::<SpaceEdit>(written).unwrap_err();
-            assert_eq!(missing.to_string(), format!("missing field `{field}`"));
+            let said: ChangeSpace = serde_json::from_value(body.clone()).unwrap();
+            let wrong = SpaceEdit::try_from(said).unwrap_err();
+            assert_eq!(wrong.field, field, "{body}");
         }
-        for not_an_edit in [json!({}), json!({ "edit": "delete" }), json!("clear_icon")] {
-            assert!(serde_json::from_value::<SpaceEdit>(not_an_edit).is_err());
+        for not_one in [json!({ "name": " " }), json!({ "icon": "a" })] {
+            assert!(serde_json::from_value::<ChangeSpace>(not_one).is_err());
         }
+    }
+
+    #[test]
+    fn a_new_space_needs_only_a_name() {
+        let new: NewSpace = serde_json::from_value(json!({ "name": "Kitchen" })).unwrap();
+        assert_eq!((new.icon, new.everyone), (None, None));
     }
 }

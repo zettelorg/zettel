@@ -11,8 +11,8 @@ use zettel_api::{
 use zettel_db::Scope;
 use zettel_doc::blocks::{KnownThreads, held};
 use zettel_doc::markdown::{
-    Exchange, Exchanged, Losses, NamesFingerprint, Occurs, ParseError, Parsed, RenderError,
-    Rewrite, RewriteError, Rewritten, count_places, parse, rewrite, weigh_markdown,
+    Exchange, Exchanged, Losses, NamesFingerprint, Occurs, ParseError, Parsed, Reading,
+    RenderError, Rewrite, RewriteError, Rewritten, count_places, parse_as, rewrite, weigh_markdown,
 };
 use zettel_doc::words::{Likeness, NotOne};
 
@@ -96,7 +96,9 @@ async fn written(
             under,
             expected,
         } => {
-            let Parsed { mut blocks, lost } = parsed(state, scope, markdown).await?;
+            let Parsed {
+                mut blocks, lost, ..
+            } = parsed(state, scope, markdown, Reading::Page).await?;
             blocks.extend(others);
             let expected = expected_of(&page, expected);
             let version = page.version(page.add(blocks, under, expected).await?);
@@ -127,22 +129,23 @@ fn expected_of(page: &Writing<'_>, read: Option<MarkdownVersion>) -> Expected {
 
 /// New Markdown as blocks. The memory for reading it is given back: what comes next asks again, by what the text has
 /// become.
-pub(super) async fn parsed(
+pub(crate) async fn parsed(
     state: &AppState,
     scope: &Scope,
     markdown: String,
+    reading: Reading,
 ) -> Result<Parsed, AppError> {
     let takes = weigh_markdown(&markdown);
     check_new(state, takes)?;
     let claim: Claim = claim(state, whose(scope), takes).await?;
-    let markdown: Arc<str> = markdown.into();
+    let (markdown, reading): (Arc<str>, _) = (markdown.into(), Arc::new(reading));
     let mut book = NameBook::new(state.db(), scope);
     loop {
         let (text, names) = (Arc::clone(&markdown), book.names().clone());
-        let claim = claim.clone();
+        let (claim, reading) = (claim.clone(), Arc::clone(&reading));
         let parsed = state.cpu().run(Lane::Interactive, move || {
             let _claim = claim;
-            parse(&text, &names)
+            parse_as(&text, &names, &reading)
         });
         let parsed = parsed.await?.map_err(|error| unreadable(&error))?;
         // Until all that it names is known.

@@ -19,6 +19,7 @@ async fn a_page_that_is_not_made_costs_nothing() -> Result<()> {
             title: title.clone(),
             icon: None,
             markdown: Some("many words ".repeat(MIB / 11 - 1)),
+            tags: Vec::new(),
         },
         files: Vec::new(),
     };
