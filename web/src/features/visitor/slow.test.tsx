@@ -22,7 +22,7 @@ const SOURCE = "venn-beta\nset A\nset B";
 
 const diagram: PublicBlock = {
   indent: 0,
-  content: { type: "code", language: "mermaid", text: SOURCE },
+  content: { type: "code", language: "mermaid", long_lines: "scroll", text: SOURCE },
 };
 
 it("a diagram that takes too long to draw is its source for a reader, with one line that says so and nothing to press", async () => {

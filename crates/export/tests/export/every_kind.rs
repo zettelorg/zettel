@@ -62,7 +62,7 @@ fn answer(kind: &str) -> Option<(&'static str, &'static str)> {
         ),
         "code" => (
             "```c++\nint a;\n",
-            "<pre data-language=\"c++\"><code>int a;\n</code></pre>",
+            "<pre data-language=\"c++\" class=\"wrap\"><code>int a;\n</code></pre>",
         ),
         // Its source in both, never markup. `html preview` is how Zettel knows the block again; every other
         // program reads a fence of code in the language `html`.
@@ -73,7 +73,8 @@ fn answer(kind: &str) -> Option<(&'static str, &'static str)> {
         "divider" => ("\n\n---\n\n![", "<hr>"),
         "image" => (
             "![A lighthouse](Trip/_files/map.png)",
-            "<figure><img src=\"Trip/_files/map.png\" alt=\"A lighthouse\" style=\"width: 50%\"></figure>",
+            "<figure class=\"center\"><img src=\"Trip/_files/map.png\" alt=\"A lighthouse\" style=\"width: 50%\">\
+             </figure>",
         ),
         "file" => (
             "\n[report.pdf]()\n",

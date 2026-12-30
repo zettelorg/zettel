@@ -16,7 +16,7 @@ vi.mock("@/features/blocks/written", (original) => {
 
 const code = (language: string | null, text: string): PublicBlock => ({
   indent: 0,
-  content: { type: "code", language, text },
+  content: { type: "code", language, long_lines: "scroll", text },
 });
 
 const line: PublicBlock = {

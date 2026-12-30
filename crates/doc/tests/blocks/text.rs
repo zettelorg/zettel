@@ -1,7 +1,8 @@
 //! The text for search, and what a page refers to.
 
 use zettel_api::{
-    Block, BlockContent, CellKind, CellSpan, HeadingLevel, Inline, TableCell, TableRow,
+    Block, BlockContent, CellKind, CellSpan, HeadingLevel, ImageAlign, Inline, LongLines,
+    TableCell, TableRow,
 };
 use zettel_doc::blocks::{SearchText, links};
 use zettel_text::BlockKind;
@@ -18,6 +19,7 @@ fn heading(line: &str) -> BlockContent {
 fn code(text: &str) -> BlockContent {
     BlockContent::Code {
         language: None,
+        long_lines: LongLines::default(),
         text: text.to_owned(),
     }
 }
@@ -88,6 +90,7 @@ fn each_part_of_a_page_is_a_line() {
             file_id: None,
             alt: "A lighthouse".to_owned(),
             width: None,
+            align: ImageAlign::default(),
         },
         BlockContent::File {
             file_id: None,
@@ -201,6 +204,7 @@ fn links_are_found_wherever_they_are() {
             file_id: Some(file(3)),
             alt: String::new(),
             width: None,
+            align: ImageAlign::default(),
         },
         BlockContent::File {
             file_id: Some(file_id()),

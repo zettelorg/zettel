@@ -44,13 +44,19 @@ async function heldUntilColoured(page: Page): Promise<number> {
   return longestHold(page);
 }
 
-/** Every line is broken where its block ends: nothing of it is beside the block, and no block is wider than another. */
-async function expectBroken(page: Page, shown: Locator): Promise<void> {
+/** Every line scrolls in its block: no block is as wide as its line, and none is wider than another. */
+async function expectScrolls(page: Page, shown: Locator): Promise<void> {
   await expect(shown.locator("pre")).toHaveCount(BLOCKS);
   const widths = await page.evaluate<[number, number][]>(WIDTHS);
-  const [first] = widths;
-  expect(first?.[0]).toBeGreaterThan(0);
-  expect(widths).toEqual(widths.map(() => [first?.[0], first?.[0]]));
+  const own = widths[0]?.[0] ?? 0;
+  expect(own).toBeGreaterThan(0);
+  for (const [block, inside] of widths) {
+    expect(block).toBe(own);
+    expect(inside).toBeGreaterThan(block);
+  }
+  // Nothing of a line makes the dialog itself wider than the window.
+  const dialog = `document.querySelector("[role=dialog] .rb")`;
+  expect(await page.evaluate<boolean>(`${dialog}.scrollWidth > ${dialog}.clientWidth`)).toBe(false);
 }
 
 /** Declares the test for the engine of the file that calls this. */
@@ -78,12 +84,12 @@ export function compares(): void {
       await expect(shown.locator("pre").first()).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 60_000 });
     const alone = await heldUntilColoured(page);
-    await expectBroken(page, shown);
+    await expectScrolls(page, shown);
 
     await versions.getByRole("switch", { name: "Compare with the page now" }).click();
     await expect(shown.locator("[data-change]")).toHaveCount(BLOCKS);
     const compared = await heldUntilColoured(page);
-    await expectBroken(page, shown);
+    await expectScrolls(page, shown);
 
     console.log(
       `the page was never held longer than ${alone.toFixed(0)} ms by the version, ` +

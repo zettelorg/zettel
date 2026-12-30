@@ -35,9 +35,9 @@ pub use archive::{
 pub use convert::ConvertedNote;
 pub use document::{
     Block, CalloutTone, CellKind, CodeBlock, Color, Document, EmbeddedImage, ExternalUrl, FileRef,
-    FileSource, HeadingLevel, ImageBlock, ImageSource, ImageWidth, Inline, InvalidImage,
-    InvalidUrl, LinkTarget, MAX_NESTING, Mark, Marks, NoteLinkText, Numbering, RasterFormat, Table,
-    TableCell, TableRow, TaskState, TextBlock, TextKind, TextRun,
+    FileSource, HeadingLevel, ImageAlign, ImageBlock, ImageSource, ImageWidth, Inline,
+    InvalidImage, InvalidUrl, LinkTarget, MAX_NESTING, Mark, Marks, NoteLinkText, Numbering,
+    RasterFormat, Table, TableCell, TableRow, TaskState, TextBlock, TextKind, TextRun,
 };
 pub use error::ImportError;
 pub use export::Export;

@@ -25,5 +25,5 @@ function scroll(event: KeyboardEvent<HTMLButtonElement>): void {
  * show the focus. There is nothing to see of the stop itself.
  */
 export function ScrollStop({ label }: { label: string }) {
-  return <button type="button" aria-label={label} className="rb-stop" onKeyDown={scroll} />;
+  return <button type="button" aria-label={label} className="rb-stop sr-only" onKeyDown={scroll} />;
 }

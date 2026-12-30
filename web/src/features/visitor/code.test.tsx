@@ -10,7 +10,7 @@ import { open, S, secret, shared } from "./testing";
 
 const code = (language: string | null, text: string): PublicBlock => ({
   indent: 0,
-  content: { type: "code", language, text },
+  content: { type: "code", language, long_lines: "scroll", text },
 });
 
 const RUST = 'fn main() {\n    let name = "Ana"; // who\n    println!("{name}");\n}';

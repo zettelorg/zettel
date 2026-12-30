@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use proptest::collection::vec;
 use proptest::prelude::*;
-use zettel_api::{Block, BlockColor, BlockContent, Inline, Mark, TableRow};
+use zettel_api::{Block, BlockColor, BlockContent, Inline, LongLines, Mark, TableRow};
 use zettel_doc::blocks::{read, replace};
 use zettel_doc::engine::{
     Attributes, ClientId, DocEngine, Edit, Element, MarkName, Node, NodePath, OctoEngine, Stored,
@@ -120,6 +120,7 @@ fn only_the_words_that_are_different_are_replaced() {
 fn code_is_changed_word_by_word() {
     let code = |text: &str| BlockContent::Code {
         language: None,
+        long_lines: LongLines::default(),
         text: text.to_owned(),
     };
     let element = Element::new("codeBlock")
@@ -146,6 +147,7 @@ fn code_never_has_marks() {
     };
     let code = |text: &str| BlockContent::Code {
         language: None,
+        long_lines: LongLines::default(),
         text: text.to_owned(),
     };
     let other = || element("a", vec![commented("old", "t").into()]);

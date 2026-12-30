@@ -13,6 +13,7 @@ fn a_picture_is_a_file_with_what_belongs_to_it_below() {
     };
     let narrow = ImageBlock {
         width: Some(Width::Percent(3)),
+        align: Some(Side::Right),
         ..image(ImageSource::Archive(file("a/dog.jpg")), "")
     };
     let embedded = EmbeddedImage::parse("data:image/png;base64,iVBORw==").unwrap();
@@ -27,23 +28,24 @@ fn a_picture_is_a_file_with_what_belongs_to_it_below() {
         ("dog.jpg", "image.png")
     );
     assert_eq!(dot.content, FileContent::Embedded(b"\x89PNG".to_vec()));
-    let picture = |file: &WantedFile, alt: &str, width: Option<u8>| BlockContent::Image {
+    let picture = |file: &WantedFile, alt: &str, width: Option<u8>, align| BlockContent::Image {
         file_id: Some(file.id),
         alt: alt.to_owned(),
         width: width.map(|percent| ImageWidth::try_from(percent).unwrap()),
+        align,
     };
     let address = "https://a.example/";
     let href = LinkHref::parse(address).unwrap();
     let expected = [
-        picture(dog, "a dog", Some(50)),
+        picture(dog, "a dog", Some(50), ImageAlign::Start),
         BlockContent::Paragraph {
             text: vec![marked(address, vec![Mark::Link { href }])],
         },
         BlockContent::Paragraph {
             text: vec![marked("Our dog", vec![Mark::Italic])],
         },
-        picture(dog, "", Some(10)),
-        picture(dot, "", None),
+        picture(dog, "", Some(10), ImageAlign::End),
+        picture(dot, "", None, ImageAlign::Start),
     ];
     let expected: Vec<_> = expected.iter().map(|content| (0, content)).collect();
     assert_eq!(contents(&draft), expected);

@@ -4,7 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::collection::vec;
 use proptest::prelude::*;
-use zettel_api::{Block, BlockContent, BlockId, CellSpan, Indent, Inline, Mark, MarkdownLoss};
+use zettel_api::{
+    Block, BlockContent, BlockId, CellSpan, ImageAlign, Indent, Inline, LongLines, Mark,
+    MarkdownLoss,
+};
 use zettel_doc::blocks::{read, replace, write};
 use zettel_doc::engine::{DocEngine, Edit, NodePath};
 use zettel_doc::markdown::{Losses, render};
@@ -54,6 +57,18 @@ fn extras(blocks: &[Block]) -> BTreeMap<(BlockId, MarkdownLoss, String), usize> 
         } = &block.content
         {
             add(MarkdownLoss::ImageWidth, format!("{width:?}"));
+        }
+        if let BlockContent::Image { align, .. } = &block.content
+            && *align != ImageAlign::Start
+        {
+            add(MarkdownLoss::ImageAlign, format!("{align:?}"));
+        }
+        if let BlockContent::Code {
+            long_lines: LongLines::Wrap,
+            ..
+        } = &block.content
+        {
+            add(MarkdownLoss::LongLines, "Wrap".to_owned());
         }
         if let BlockContent::Html {
             height: Some(height),

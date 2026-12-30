@@ -1,4 +1,4 @@
-import { act } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -91,6 +91,43 @@ describe("the menu of the block that somebody is writing in", () => {
     sync();
     expect(shown(a)).toEqual(["alpha", "charlie", "heading:so bravo and more"]);
     expect(shown(b)).toEqual(shown(a));
+  });
+});
+
+describe("what code and pictures have in the menu", () => {
+  const attr = ({ editor }: OpenPage, index: number, name: string): unknown =>
+    editor.state.doc.child(index).attrs[name];
+  const wrap = () => screen.findByRole("menuitemcheckbox", { name: "Wrap lines" });
+
+  it("breaks the long lines of code, and lets them scroll again", async () => {
+    const page = openPage(["codeBlock:let a"]);
+    caretAt(page, [0, 5]);
+    press(page, "Mod-/");
+    await userEvent.click(await wrap());
+    expect(attr(page, 0, "longLines")).toBe("wrap");
+    typeText(page, "b");
+    expect(shown(page)).toEqual(["codeBlock:let ab"]);
+    press(page, "Mod-/");
+    expect(await wrap()).toBeChecked();
+    await userEvent.click(await wrap());
+    expect(attr(page, 0, "longLines")).toBeNull();
+  });
+
+  it("puts a picture on its side", async () => {
+    const page = openPage(["a", "image:"]);
+    await fromGrip(page, 1, "Align", "Right");
+    expect(attr(page, 1, "align")).toBe("end");
+    await fromGrip(page, 1, "Align", "Left");
+    expect(attr(page, 1, "align")).toBeNull();
+  });
+
+  it("offers neither for a line of text", async () => {
+    const page = openPage(["a"]);
+    caretAt(page, [0, 1]);
+    press(page, "Mod-/");
+    await item("Duplicate");
+    expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Align" })).toBeNull();
   });
 });
 

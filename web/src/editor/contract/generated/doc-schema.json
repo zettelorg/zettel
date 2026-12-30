@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "nodes": {
     "codeBlock": {
       "group": "block",
@@ -10,6 +10,7 @@
         "id": null,
         "indent": 0,
         "language": null,
+        "longLines": null,
         "view": null
       }
     },
@@ -50,6 +51,7 @@
       "content": "",
       "marks": false,
       "attributes": {
+        "align": null,
         "alt": null,
         "fileId": null,
         "id": null,

@@ -6,7 +6,8 @@ use proptest::prelude::*;
 use proptest::sample::select;
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, CodeLanguage, HeadingLevel, HtmlHeight,
-    Icon, ImageWidth, Indent, Inline, LinkHref, Mark, TableCell, TableRow, TextKind, TodoState,
+    Icon, ImageAlign, ImageWidth, Indent, Inline, LinkHref, LongLines, Mark, TableCell, TableRow,
+    TextKind, TodoState,
 };
 
 use zettel_doc::blocks::write;
@@ -200,11 +201,14 @@ fn text_content(lossy: bool) -> impl Strategy<Value = BlockContent> {
     )
 }
 
-fn code() -> impl Strategy<Value = BlockContent> {
+fn code(lossy: bool) -> impl Strategy<Value = BlockContent> {
     let language = option::of(select(vec!["rust", "c++"]));
     let text = vec(words(), 0..4).prop_map(|lines| lines.join("\n"));
-    (language, text).prop_map(|(language, text)| BlockContent::Code {
+    let long_lines =
+        select(LongLines::ALL).prop_map(move |it| if lossy { it } else { LongLines::Scroll });
+    (language, long_lines, text).prop_map(|(language, long_lines, text)| BlockContent::Code {
         language: language.map(|name| CodeLanguage::try_from(name.to_owned()).unwrap()),
+        long_lines,
         text,
     })
 }
@@ -221,12 +225,15 @@ fn html(lossy: bool) -> impl Strategy<Value = BlockContent> {
 fn file(lossy: bool) -> impl Strategy<Value = BlockContent> {
     let width = option::of(10..=100_u8).prop_map(move |width| width.filter(|_| lossy));
     let id = option::of(Just(file_id()));
-    let image = (id.clone(), words(), width).prop_map(|(file_id, alt, width)| {
+    let align =
+        select(ImageAlign::ALL).prop_map(move |it| if lossy { it } else { ImageAlign::Start });
+    let image = (id.clone(), words(), width, align).prop_map(|(file_id, alt, width, align)| {
         let width = width.map(|width| ImageWidth::try_from(width).unwrap());
         BlockContent::Image {
             file_id,
             alt,
             width,
+            align,
         }
     });
     let file = (id, words()).prop_map(|(file_id, name)| BlockContent::File { file_id, name });
@@ -283,7 +290,7 @@ fn content(lossy: bool) -> BoxedStrategy<BlockContent> {
     };
     prop_oneof![
         10 => text_content(lossy),
-        1 => code(),
+        1 => code(lossy),
         1 => html(lossy),
         1 => Just(BlockContent::Divider),
         2 => file(lossy),

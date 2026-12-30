@@ -3,8 +3,8 @@
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use zettel_api::{
-    Block, BlockContent, CellKind, CodeLanguage, HeadingLevel, Icon, Inline, TableRow, TextKind,
-    TodoState,
+    Block, BlockContent, CellKind, CodeLanguage, HeadingLevel, Icon, ImageAlign, Inline, LongLines,
+    TableRow, TextKind, TodoState,
 };
 use zettel_doc::blocks::{ListNumber, ListNumbers};
 
@@ -199,13 +199,18 @@ impl Writer<'_, '_> {
                 let class = format!("c-{}", color.as_str());
                 self.callout(&class, icon.as_ref(), text, below);
             }
-            BlockContent::Code { language, text } => {
-                self.code(language.as_ref().map(CodeLanguage::as_str), text);
+            BlockContent::Code {
+                language,
+                long_lines,
+                text,
+            } => {
+                let language = language.as_ref().map(CodeLanguage::as_str);
+                self.code(language, *long_lines, text);
                 self.below(below);
             }
             // Its source, as code: what somebody wrote as HTML is never markup of this file.
             BlockContent::Html { text, .. } => {
-                self.code(Some("html"), text);
+                self.code(Some("html"), LongLines::Scroll, text);
                 self.below(below);
             }
             BlockContent::Divider => {
@@ -216,10 +221,11 @@ impl Writer<'_, '_> {
                 file_id,
                 alt,
                 width,
+                align,
             } => {
                 let target = file_id.map(|id| self.doc.file(id));
                 let width = width.map(|width| format!("width: {}%", width.get()));
-                self.image(target, alt, width.as_deref());
+                self.image(target, alt, width.as_deref(), *align);
                 self.below(below);
             }
             BlockContent::File { file_id, name } => {
@@ -252,12 +258,14 @@ impl Writer<'_, '_> {
     }
 
     /// Code as its letters. A diagram is its source too: nothing is drawn here.
-    fn code(&mut self, language: Option<&str>, text: &str) {
-        let language: Vec<_> = language
-            .map(|it| ("data-language", it))
-            .into_iter()
-            .collect();
-        self.out.open("pre", &language).open("code", &[]);
+    fn code(&mut self, language: Option<&str>, long_lines: LongLines, text: &str) {
+        let class = match long_lines {
+            LongLines::Scroll => None,
+            LongLines::Wrap => Some(("class", "wrap")),
+        };
+        let attributes = language.map(|it| ("data-language", it)).into_iter();
+        let attributes: Vec<_> = attributes.chain(class).collect();
+        self.out.open("pre", &attributes).open("code", &[]);
         self.out.text(text).close("code").close("pre");
     }
 
@@ -308,14 +316,25 @@ impl Writer<'_, '_> {
         self.out.close("div").close("aside");
     }
 
-    fn image(&mut self, target: Option<Target<'_>>, alt: &str, width: Option<&str>) {
+    fn image(
+        &mut self,
+        target: Option<Target<'_>>,
+        alt: &str,
+        width: Option<&str>,
+        align: ImageAlign,
+    ) {
+        let place: &[_] = match align {
+            ImageAlign::Start => &[],
+            ImageAlign::Center => &[("class", "center")],
+            ImageAlign::End => &[("class", "end")],
+        };
         let what = if alt.is_empty() { "Picture" } else { alt };
         match target {
             Some(Target::File(address)) => {
                 let mut attributes = vec![("src", address.as_str()), ("alt", alt)];
                 attributes.extend(width.map(|width| ("style", width)));
                 self.out
-                    .open("figure", &[])
+                    .open("figure", place)
                     .void("img", &attributes)
                     .close("figure");
             }

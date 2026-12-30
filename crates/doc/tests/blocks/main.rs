@@ -30,6 +30,8 @@ mod markdown_properties;
 #[cfg(test)]
 mod markdown_rewrite;
 #[cfg(test)]
+mod markdown_rewrite_code;
+#[cfg(test)]
 mod markdown_rewrite_html;
 #[cfg(test)]
 mod markdown_rewrite_properties;

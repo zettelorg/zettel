@@ -95,6 +95,10 @@ pre {
   border-radius: 0.5rem;
   background: var(--box);
 }
+pre.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 code {
   font:
     0.875em ui-monospace,
@@ -111,6 +115,12 @@ img {
 }
 figure {
   margin: 0.75rem 0;
+}
+figure.center {
+  text-align: center;
+}
+figure.end {
+  text-align: end;
 }
 table {
   border-collapse: collapse;

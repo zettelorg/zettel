@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use crate::document::{Block, ImageWidth, Inline, LinkTarget, Marks, TextBlock, TextKind, TextRun};
+use crate::document::{
+    Block, ImageAlign, ImageWidth, Inline, LinkTarget, Marks, TextBlock, TextKind, TextRun,
+};
 
 /// The formatting in force at some point in the markup.
 #[derive(Debug, Clone, Default)]
@@ -11,6 +13,8 @@ pub(super) struct Style {
     pub(super) link: Option<Arc<LinkTarget>>,
     /// The width of the figure around this point, which an image in it takes on.
     pub(super) figure_width: Option<ImageWidth>,
+    /// The side of that figure.
+    pub(super) figure_align: Option<ImageAlign>,
 }
 
 impl Style {

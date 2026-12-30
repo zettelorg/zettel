@@ -1,7 +1,8 @@
 //! From blocks to documents.
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, CellSpan, Inline, Mark, TableCell, TableRow,
+    Block, BlockColor, BlockContent, CellKind, CellSpan, Inline, LongLines, Mark, TableCell,
+    TableRow,
 };
 use zettel_doc::blocks::{SeedError, WriteError, read, seed, seed_again, write};
 use zettel_doc::engine::{AttrValue, ClientId, DocEngine, Element, Node, OctoEngine, Stored};
@@ -88,6 +89,7 @@ fn every_place_for_text_has_one_even_when_empty() {
         },
         BlockContent::Code {
             language: None,
+            long_lines: LongLines::default(),
             text: String::new(),
         },
         BlockContent::Table { rows: vec![row] },
@@ -244,6 +246,7 @@ fn a_seed_loads_as_the_page() {
 fn a_page_that_is_too_large_is_refused() {
     let content = BlockContent::Code {
         language: None,
+        long_lines: LongLines::default(),
         text: "a".repeat(17 << 20),
     };
     let error = seed(&[Block::new(content)]).unwrap_err();

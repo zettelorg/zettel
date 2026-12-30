@@ -24,6 +24,16 @@
     overflow-wrap: normal;
   }
 
+  /* Code whose long lines are broken: nothing of it scrolls. */
+  .blk[data-long-lines="wrap"] > .blk-code > pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .ProseMirror .blk[data-long-lines="wrap"] > .blk-code code {
+    min-inline-size: 0;
+  }
+
   /* The source of a picture that is shown, while it is closed. */
   .blk-code[data-closed] > pre {
     display: none;

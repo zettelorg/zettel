@@ -4,6 +4,7 @@ import { type BlockPart, type Portals, ReactBlockView } from "../blocks/portals"
 import { type BlockViewProps, control } from "../blocks/view";
 import type { MakeBlockView } from "../blocks/views";
 import { canEdit } from "../steps";
+import { isWrapped } from "./longLines";
 import { focusCode, selectAllCode } from "./caret";
 import type { CodeHeadProps } from "./CodeHead";
 import type { LazyFormat } from "../format/lazy";
@@ -29,10 +30,12 @@ export const NO_PICTURE = "What this shows could not be loaded";
 
 const SCROLLED = "Code. The arrow keys scroll it.";
 const ENTERED = "Code. The arrow keys scroll it, and Enter puts the caret in it.";
+const WRAPPED = "Code";
+const WRAPPED_ENTERED = "Code. Enter puts the caret in it.";
 
 /**
- * A block of code: a head with its language, and the code itself, which never wraps and always
- * reads from the left, whatever the language of the page. For code that is shown as what it makes,
+ * A block of code: a head with its language, and the code itself, whose long lines scroll or are
+ * broken, as the block says, and which always reads from the left, whatever the language of the page. For code that is shown as what it makes,
  * that stands in the head, and the code is there while it is open: for each person by themselves.
  */
 class CodeBlockView extends ReactBlockView {
@@ -74,6 +77,13 @@ class CodeBlockView extends ReactBlockView {
     super.destroy();
   }
 
+  /** What can be done from the stop in front of the code: there is nothing to scroll in broken lines. */
+  private stopName(): string {
+    const mayEdit = canEdit(this.editor);
+    if (isWrapped(this.node)) return mayEdit ? WRAPPED_ENTERED : WRAPPED;
+    return mayEdit ? ENTERED : SCROLLED;
+  }
+
   /**
    * Long lines scroll sideways, and what scrolls has to be reached by the Tab key. The code itself
    * cannot be the stop: a click on it would give the focus to that stop and not to the text, which
@@ -84,7 +94,7 @@ class CodeBlockView extends ReactBlockView {
   private wayIn(pre: HTMLElement): HTMLElement {
     const stop = control("button", "blk-code-keys");
     stop.tabIndex = 0;
-    const name = () => stop.setAttribute("aria-label", canEdit(this.editor) ? ENTERED : SCROLLED);
+    const name = () => stop.setAttribute("aria-label", this.stopName());
     name();
     // A page says that it may no longer be changed without telling its blocks.
     stop.addEventListener("focus", name);

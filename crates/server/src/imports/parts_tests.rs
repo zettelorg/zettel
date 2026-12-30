@@ -1,7 +1,9 @@
 //! Where a long note is divided, and that nothing of it is lost there.
 
 use proptest::prelude::*;
-use zettel_api::{BlockId, CellKind, CellSpan, Inline, LinkHref, Mark, TableCell, TableRow};
+use zettel_api::{
+    BlockId, CellKind, CellSpan, Inline, LinkHref, LongLines, Mark, TableCell, TableRow,
+};
 
 use super::*;
 use crate::imports::blocks::FileContent;
@@ -202,6 +204,7 @@ fn one_block_that_no_page_can_hold_is_too_much() {
         0,
         BlockContent::Code {
             language: None,
+            long_lines: LongLines::default(),
             text,
         },
     );
@@ -290,6 +293,7 @@ fn long_texts_are_divided_as_well() {
             0,
             BlockContent::Code {
                 language: None,
+                long_lines: LongLines::default(),
                 text,
             },
         )

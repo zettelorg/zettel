@@ -12,7 +12,7 @@ import { serve } from "./testing";
 const diagram = (text: string): Block => ({
   id: null,
   indent: 0,
-  content: { type: "code", language: "mermaid", text },
+  content: { type: "code", language: "mermaid", long_lines: "scroll", text },
 });
 
 const html = (text: string, height: number | null = null): Block => ({

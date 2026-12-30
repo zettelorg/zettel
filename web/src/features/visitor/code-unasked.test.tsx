@@ -21,7 +21,7 @@ vi.mock("@/ui/shown/code/spawn", async () => {
 
 const code = (language: string | null, text: string): PublicBlock => ({
   indent: 0,
-  content: { type: "code", language, text },
+  content: { type: "code", language, long_lines: "scroll", text },
 });
 
 // By itself in this file: once the worker is there, it reads all code that comes.

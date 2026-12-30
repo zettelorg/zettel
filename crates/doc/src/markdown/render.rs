@@ -1,8 +1,8 @@
 //! From blocks to Markdown.
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, HeadingLevel, Indent, Inline, LinkTarget, Mark, MarkdownLoss,
-    TableRow, TextKind, TodoState,
+    Block, BlockColor, BlockContent, HeadingLevel, ImageAlign, Indent, Inline, LinkTarget,
+    LongLines, Mark, MarkdownLoss, TableRow, TextKind, TodoState,
 };
 
 use super::escape::{Position, longest_run, push_address, push_text};
@@ -128,6 +128,36 @@ impl Shape {
     }
 }
 
+/// What of the look of a block Markdown has no word for.
+fn lost_look(content: &BlockContent) -> [Option<MarkdownLoss>; 2] {
+    match content {
+        BlockContent::Code { long_lines, .. } => {
+            let is_broken = *long_lines != LongLines::Scroll;
+            [is_broken.then_some(MarkdownLoss::LongLines), None]
+        }
+        BlockContent::Html { height, .. } => [height.map(|_| MarkdownLoss::HtmlHeight), None],
+        BlockContent::Image { width, align, .. } => [
+            width.map(|_| MarkdownLoss::ImageWidth),
+            (*align != ImageAlign::Start).then_some(MarkdownLoss::ImageAlign),
+        ],
+        BlockContent::Paragraph { .. }
+        | BlockContent::Heading { .. }
+        | BlockContent::Bulleted { .. }
+        | BlockContent::Numbered { .. }
+        | BlockContent::Todo { .. }
+        | BlockContent::Toggle { .. }
+        | BlockContent::Quote { .. }
+        | BlockContent::Callout { .. }
+        | BlockContent::Divider
+        | BlockContent::File { .. }
+        | BlockContent::PageLink { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
+        | BlockContent::Table { .. }
+        | BlockContent::Unsupported { .. } => [None, None],
+    }
+}
+
 struct Writer<'a> {
     /// Its last line has no line end yet.
     out: String,
@@ -156,6 +186,8 @@ impl Writer<'_> {
         if usize::from(indent) > self.hosts.len() {
             self.lost.insert(MarkdownLoss::Nesting);
         }
+        let look = lost_look(&block.content);
+        self.lost.extend(look.into_iter().flatten());
         let shown = self.shown_number(block);
         match &block.content {
             BlockContent::Paragraph { text } => self.paragraph(text),
@@ -190,25 +222,15 @@ impl Writer<'_> {
                 let empty = if icon.is_some() { "" } else { EMPTY };
                 self.host(indent, &Shape::quote(&first_line), text, empty);
             }
-            BlockContent::Code { language, text } => {
+            BlockContent::Code { language, text, .. } => {
                 let language = language.as_ref().map_or("", |language| language.as_str());
                 self.code(language, text)?;
             }
-            BlockContent::Html { height, text } => {
-                if height.is_some() {
-                    self.lost.insert(MarkdownLoss::HtmlHeight);
-                }
+            BlockContent::Html { text, .. } => {
                 self.code(HTML_BLOCK, text)?;
             }
             BlockContent::Divider => self.add("---"),
-            BlockContent::Image {
-                file_id,
-                alt,
-                width,
-            } => {
-                if width.is_some() {
-                    self.lost.insert(MarkdownLoss::ImageWidth);
-                }
+            BlockContent::Image { file_id, alt, .. } => {
                 let address = file_id.map(|file| self.book.places.file(file));
                 self.add(&format!("!{}", file_link(alt, address.as_deref())));
             }

@@ -253,7 +253,7 @@ docker compose logs --tail 20 zettel
 In that case put the backup from step 1 back, as [backup.md](backup.md#put-a-backup-back) says. What was written since
 the update is not in it.
 
-**Back to 0.1.1 or 0.1.0 from a later version:** the later one keeps the text of a page in a newer form from the first time that somebody
+**Back to 0.2.2 or an older version from a later one:** the later one keeps the text of a page in a newer form from the first time that somebody
 opens the page, whatever is on the page. A page that is made with its text is in that form from the start, opened or not: every copy of a
 page, and every page of an import. The older version cannot read that form. It shows each of those pages as damaged and changes nothing of
 their text. Nothing is lost, and nothing is wrong with them: update again, and the later version reads all of them as before. Do not recover

@@ -199,6 +199,11 @@ const ROWS: Record<StepName, Row> = {
       await userEvent.click(await screen.findByRole("option", { name: "Rust" }));
     },
   },
+  longLines: {
+    open: ["codeBlock:a"],
+    typed: "b",
+    act: () => userEvent.click(screen.getByRole("button", { name: "Wrap lines" })),
+  },
   view: {
     open: withHtml,
     typed: "b",
@@ -243,6 +248,11 @@ const ROWS: Record<StepName, Row> = {
     typed: "b",
     act: () =>
       void fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowLeft" }),
+  },
+  align: {
+    open: withPicture,
+    typed: "b",
+    act: () => userEvent.click(screen.getByRole("button", { name: "Centre" })),
   },
   description: {
     open: withPicture,

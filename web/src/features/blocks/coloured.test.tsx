@@ -21,7 +21,10 @@ const work = (code: string): ToWorker<Wanted> => ({
 });
 
 const code = (text: string) => (
-  <Coloured content={{ type: "code", language: "rust", text }} sources={noSources} />
+  <Coloured
+    content={{ type: "code", language: "rust", long_lines: "scroll", text }}
+    sources={noSources}
+  />
 );
 
 /** The worker answers the code that it has. */

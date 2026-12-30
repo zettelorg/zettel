@@ -3127,6 +3127,10 @@
                   }
                 ]
               },
+              "long_lines": {
+                "$ref": "#/components/schemas/LongLines",
+                "description": "Left out, they scroll."
+              },
               "text": {
                 "maxLength": 8388608,
                 "type": "string"
@@ -3192,6 +3196,10 @@
           },
           {
             "properties": {
+              "align": {
+                "$ref": "#/components/schemas/ImageAlign",
+                "description": "Left out, it is where the text begins."
+              },
               "alt": {
                 "maxLength": 8388608,
                 "type": "string"
@@ -5133,6 +5141,15 @@
         "minLength": 1,
         "type": "string"
       },
+      "ImageAlign": {
+        "description": "Where on its line a picture is that is narrower than the text.",
+        "enum": [
+          "start",
+          "center",
+          "end"
+        ],
+        "type": "string"
+      },
       "ImageWidth": {
         "description": "The width of an image in percent of the width of the text.",
         "format": "int32",
@@ -6897,6 +6914,14 @@
         ],
         "type": "object"
       },
+      "LongLines": {
+        "description": "What becomes of a line of code that is longer than its block is wide.",
+        "enum": [
+          "scroll",
+          "wrap"
+        ],
+        "type": "string"
+      },
       "Loss": {
         "description": "What somebody loses in a workspace who disconnects their account.",
         "oneOf": [
@@ -7497,12 +7522,14 @@
         "type": "object"
       },
       "MarkdownLoss": {
-        "description": "Something that Markdown cannot say, or a page cannot hold. The text it was about is always kept.\n\n- `color`: colours of text, and the grey of a callout, which Markdown has as blue.\n- `comment`: where a comment is.\n- `image_width`.\n- `html_height`.\n- `table_layout`: merged cells, rows of different lengths, header cells elsewhere than in the first\n  row or missing there, and tables without any cell.\n- `nesting`: children of a block that cannot have any in Markdown, and more levels than a page has.\n  They are on a level above.\n- `list_number`: a number that is over 999,999,999 or belongs to a to-do.\n- `unknown_block`: a block that this version does not know. Its text is a paragraph.\n- `address`: an address that no link can have, relative ones included.\n- `link_title`: what a link shows when the pointer is over it.\n- `link_definition`: an address that was defined and not used.\n- `image`: a picture from the web or within a line, which is a link.\n- `heading_level`: a heading below level 3, which is one of level 3.\n- `table_alignment`.\n- `code_info`: what stands behind the language of a code block.",
+        "description": "Something that Markdown cannot say, or a page cannot hold. The text it was about is always kept.\n\n- `color`: colours of text, and the grey of a callout, which Markdown has as blue.\n- `comment`: where a comment is.\n- `image_width`.\n- `image_align`: a picture that is not where the text begins.\n- `html_height`.\n- `long_lines`: code whose long lines are broken.\n- `table_layout`: merged cells, rows of different lengths, header cells elsewhere than in the first\n  row or missing there, and tables without any cell.\n- `nesting`: children of a block that cannot have any in Markdown, and more levels than a page has.\n  They are on a level above.\n- `list_number`: a number that is over 999,999,999 or belongs to a to-do.\n- `unknown_block`: a block that this version does not know. Its text is a paragraph.\n- `address`: an address that no link can have, relative ones included.\n- `link_title`: what a link shows when the pointer is over it.\n- `link_definition`: an address that was defined and not used.\n- `image`: a picture from the web or within a line, which is a link.\n- `heading_level`: a heading below level 3, which is one of level 3.\n- `table_alignment`.\n- `code_info`: what stands behind the language of a code block.",
         "enum": [
           "color",
           "comment",
           "image_width",
+          "image_align",
           "html_height",
+          "long_lines",
           "table_layout",
           "nesting",
           "list_number",
@@ -11144,6 +11171,9 @@
                   }
                 ]
               },
+              "long_lines": {
+                "$ref": "#/components/schemas/LongLines"
+              },
               "text": {
                 "type": "string"
               },
@@ -11155,6 +11185,7 @@
               }
             },
             "required": [
+              "long_lines",
               "text",
               "type"
             ],
@@ -11207,6 +11238,9 @@
           },
           {
             "properties": {
+              "align": {
+                "$ref": "#/components/schemas/ImageAlign"
+              },
               "alt": {
                 "type": "string"
               },
@@ -11240,6 +11274,7 @@
             },
             "required": [
               "alt",
+              "align",
               "type"
             ],
             "type": "object"

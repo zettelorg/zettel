@@ -1,6 +1,7 @@
 import {
   expect,
   type Browser,
+  type Cookie,
   type FileChooser,
   type Locator,
   type Page,
@@ -20,7 +21,7 @@ import {
 
 /**
  * What the browser tests of the blocks share: `blocks`, `blocks-caret`, `blocks-edits`,
- * `blocks-late`, `blocks-pasted`, `blocks-together` and `blocks-typing`. They run against the page of the app, in the image. Until a page has its text they
+ * `blocks-late`, `blocks-look`, `blocks-pasted`, `blocks-together` and `blocks-typing`. They run against the page of the app, in the image. Until a page has its text they
  * run on the editor's own page of a development server:
  *
  *   ZETTEL_EDITOR_PAGE='http://127.0.0.1:5227/__gallery?view=editor&page=empty' playwright test blocks
@@ -32,15 +33,24 @@ const TEST_PAGE = process.env["ZETTEL_EDITOR_PAGE"];
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 
+/** Ana's session from the first test of the file: a server takes only so many sign-ins in a minute. */
+let kept: Cookie[] = [];
+
 /**
- * Brings Ana to her workspace: the first time by setting the server up, after that by signing in,
- * since every test has a browser of its own. The server is asked which it is, and not a variable
- * here: after a failed test the next one runs in a new process, which knows nothing of the last.
+ * Brings Ana to her workspace: the first time by setting the server up, after that with the session of
+ * the test before, or by signing in, since every test has a browser of its own. The server is asked
+ * which it is, and not a variable here: after a failed test the next one runs in a new process, which
+ * knows nothing of the last.
  */
 async function arrive(page: Page): Promise<void> {
+  const context = page.context();
+  await context.addCookies(kept);
   const { body } = await call(page, "GET /api/session");
-  if (read(body, "state") === "setup_required") await claim(page, ana, "Family");
+  const state = read(body, "state");
+  if (state === "setup_required") await claim(page, ana, "Family");
+  else if (state === "authenticated") await page.goto("/");
   else await signIn(page, ana);
+  kept = await context.cookies();
 }
 
 const pickers = new WeakMap<Page, FileChooser[]>();

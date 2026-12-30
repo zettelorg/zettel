@@ -21,7 +21,7 @@ import { open, S, secret, shared } from "./testing";
 
 const diagram = (text: string): PublicBlock => ({
   indent: 0,
-  content: { type: "code", language: MERMAID, text },
+  content: { type: "code", language: MERMAID, long_lines: "scroll", text },
 });
 
 /** Somebody without an account opens a page with these blocks. The server is asked for the page alone. */
@@ -98,7 +98,7 @@ describe("a diagram on the page of a public link", () => {
   it("is code like any other while nothing is written in it, or in another language", () => {
     const { container } = visit(diagram("  \n"), {
       indent: 0,
-      content: { type: "code", language: "mermaids", text: FLOW },
+      content: { type: "code", language: "mermaids", long_lines: "scroll", text: FLOW },
     });
     return waitFor(() => expect(container.querySelectorAll("pre code")).toHaveLength(2)).then(
       () => {

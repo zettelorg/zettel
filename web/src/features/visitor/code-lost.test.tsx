@@ -28,7 +28,10 @@ vi.mock("@/ui/shown/code/spawn", () => ({
 
 const RUST = "fn main() {}";
 
-const block: PublicBlock = { indent: 0, content: { type: "code", language: "rust", text: RUST } };
+const block: PublicBlock = {
+  indent: 0,
+  content: { type: "code", language: "rust", long_lines: "scroll", text: RUST },
+};
 
 beforeEach(() => {
   worker.asked = 0;

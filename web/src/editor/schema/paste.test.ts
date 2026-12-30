@@ -115,8 +115,12 @@ it("brings back what was copied here", () => {
     { type: "textBlock", attrs: { kind: "todo", checked: true, indent: 1 } },
     { type: "textBlock", attrs: { kind: "callout", icon: "💡", color: "amber" } },
     { type: "textBlock", attrs: { kind: "numbered", start: 3 } },
-    { type: "image", attrs: { fileId: "f", alt: "A cat", width: 50 } },
-    { type: "codeBlock", attrs: { language: "rust" }, content: [{ type: "text", text: "a\nb" }] },
+    { type: "image", attrs: { fileId: "f", alt: "A cat", width: 50, align: "center" } },
+    {
+      type: "codeBlock",
+      attrs: { language: "rust", longLines: "wrap" },
+      content: [{ type: "text", text: "a\nb" }],
+    },
   ]);
   const withoutIds = ({ state }: typeof editor) =>
     state.doc.children.map(({ type, attrs, textContent }) => [

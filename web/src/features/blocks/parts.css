@@ -124,7 +124,7 @@
   }
 
   /* Code: a sunken fill. The box is as wide as its place, whatever is in it (`contain`), and a line
-     that is longer is broken where the box ends. Without that a browser asks a long line of many
+     that is longer scrolls in it, or is broken where it ends. Without that a browser asks a long line of many
      coloured pieces how narrow it could be, and one of them takes seconds for the answer. */
   .rb-code {
     flex: 1;
@@ -153,6 +153,10 @@
     overflow-wrap: anywhere;
   }
 
+  .rb-code > pre[data-scrolls] {
+    white-space: pre;
+  }
+
   /* In the place of what is on its way: as high as a small diagram, and as an HTML block with its
      head. */
   .rb-diagram-waiting {
@@ -169,6 +173,14 @@
     min-inline-size: 3rem;
     max-inline-size: 100%;
     margin: 0;
+  }
+
+  .rb-figure[data-align="center"] {
+    margin-inline: auto;
+  }
+
+  .rb-figure[data-align="end"] {
+    margin-inline-start: auto;
   }
 
   .rb-picture {
@@ -223,7 +235,6 @@
   .rb-table {
     flex: 1;
     min-inline-size: 0;
-    overflow-x: auto;
     border: 1px solid var(--line);
     border-radius: var(--radius-md);
   }
@@ -260,20 +271,12 @@
     border-inline-end: 0;
   }
 
-  /* Where the Tab key stops in something that scrolls: nothing to see, and no room taken. What it
-     stands in shows the focus for it. */
-  .rb-stop {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    margin: -1px;
-    padding: 0;
-    border: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  /* What is wider than its place: a table, and code whose long lines are not broken. */
+  .rb [data-scrolls] {
+    overflow-x: auto;
   }
 
+  /* The Tab key stops in it at something that is not to be seen (`ScrollStop`): it shows the focus for that. */
   [data-scrolls]:has(> .rb-stop:focus-visible) {
     outline: 2px solid var(--accent-text);
     outline-offset: -2px;

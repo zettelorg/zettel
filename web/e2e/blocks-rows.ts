@@ -137,6 +137,19 @@ export const ROWS: Record<StepName, Row> = {
       await expect(page.getByRole("checkbox", { name: "Done" })).toBeChecked();
     },
   },
+  longLines: {
+    page: ["```let a"],
+    late: {
+      begin: (page) => expect(page.getByRole("button", { name: "Wrap lines" })).toHaveCount(0),
+      meanwhile: (page) => page.locator('[data-block="codeBlock"] code'),
+      arrived: (page) => expect(page.getByRole("button", { name: "Wrap lines" })).toBeVisible(),
+    },
+    act: (page) => page.getByRole("button", { name: "Wrap lines" }).click(),
+    then: async (page) => {
+      expect(await shown(page)).toEqual(["codeBlock:let aX"]);
+      await expect(page.getByRole("button", { name: "Wrap lines", pressed: true })).toBeVisible();
+    },
+  },
   language: {
     page: ["```let a"],
     // Code is typed at once. What stands above it, which no key waits for, is drawn when it has come.
@@ -211,6 +224,19 @@ export const ROWS: Record<StepName, Row> = {
     then: async (page) => {
       expect(await shown(page)).toEqual(["one", "image:", "X"]);
       await expect(picture(page)).toHaveAttribute("data-width", /\d+/);
+    },
+  },
+  align: {
+    page: ["one"],
+    late: "drawn later",
+    act: async (page) => {
+      await withPicture(page);
+      await picture(page).getByRole("img").hover();
+      await picture(page).getByRole("button", { name: "Centre" }).click();
+    },
+    then: async (page) => {
+      expect(await shown(page)).toEqual(["one", "image:", "X"]);
+      await expect(picture(page)).toHaveAttribute("data-align", "center");
     },
   },
   // The picture is chosen while it is described, and a letter does not write over a picture.

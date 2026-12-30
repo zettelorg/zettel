@@ -9,7 +9,7 @@ import { serve } from "./testing";
 const code = (text: string): Block => ({
   id: null,
   indent: 0,
-  content: { type: "code", language: "python", text },
+  content: { type: "code", language: "python", long_lines: "scroll", text },
 });
 
 const SAME = "import os";

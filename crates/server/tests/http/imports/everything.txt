@@ -44,25 +44,25 @@ text "Bread" in "root": again, it is page 3
           callout {"color":"amber","icon":"⚠️","text":[{"marks":[],"text":"hot plate","type":"text"}]}
           toggle {"text":[{"marks":[],"text":"More","type":"text"}]}
             paragraph {"text":[{"marks":[],"text":"hidden","type":"text"}]}
-          code {"language":"rust","text":"fn main() {\n}"}
+          code {"language":"rust","long_lines":"scroll","text":"fn main() {\n}"}
           divider {}
           paragraph {"text":[{"marks":[{"type":"code"}],"text":"\\(a^2\\)","type":"text"}]}
           - warned [{"count": 2, "warning": "formatting_lost"}, {"count": 1, "warning": "comment_removed"}, {"count": 1, "warning": "custom_task_state"}, {"count": 1, "warning": "formula_as_text"}, {"count": 1, "warning": "heading_level_lost"}, {"count": 2, "warning": "color_changed"}]
         # "Tables" tables000000 imported
           paragraph {"text":[{"marks":[{"type":"italic"}],"text":"Plan","type":"text"}]}
           table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"Dish","type":"text"}]},{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"When","type":"text"}]},{"columns":1,"kind":"header","rows":1,"text":[]}]},{"cells":[{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Soup","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Monday","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"• hot","type":"text"},{"type":"line_break"},{"marks":[],"text":"• cold","type":"text"}]}]},{"cells":[{"columns":1,"kind":"data","rows":1,"text":[]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Tuesday","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[]}]}]}
-          image {"alt":"steam","file_id":"<steam.png>"}
+          image {"align":"start","alt":"steam","file_id":"<steam.png>"}
           - file "steam.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
           - warned [{"count": 2, "warning": "merged_cells"}, {"count": 3, "warning": "cell_flattened"}]
         # "Pictures" pictures0000 imported
-          image {"alt":"a pot","file_id":"<50% pot.png>","width":50}
+          image {"align":"start","alt":"a pot","file_id":"<50% pot.png>","width":50}
           paragraph {"text":[{"marks":[{"type":"italic"}],"text":"The pot","type":"text"}]}
           paragraph {"text":[{"marks":[],"text":"before","type":"text"}]}
-          image {"alt":"","file_id":"<image.png>"}
+          image {"align":"start","alt":"","file_id":"<image.png>"}
           paragraph {"text":[{"marks":[],"text":"after","type":"text"}]}
           paragraph {"text":[{"marks":[{"href":"https://pictures.example/cat.gif","type":"link"}],"text":"a cat","type":"text"}]}
-          image {"alt":"the photo","file_id":"<photo.png>"}
-          image {"alt":"torn"}
+          image {"align":"start","alt":"the photo","file_id":"<photo.png>"}
+          image {"align":"start","alt":"torn"}
           paragraph {"text":[{"marks":[{"href":"zettel:file/<list.txt>","type":"link"}],"text":"the list","type":"text"},{"marks":[],"text":" and another","type":"text"}]}
           - file "50% pot.png" image/png 14 ff95c8d35d4283378ee06dd5df83b58c
           - file "image.png" image/png 8 e9dd2797018cad79186e03e8c5aec8dc
@@ -78,9 +78,9 @@ text "Bread" in "root": again, it is page 3
         # "Board" board0000000 imported
           - warned [{"count": 1, "warning": "collection_layout_lost"}]
         # "Sketch" script000000 imported
-          code {"language":"rust","text":"fn main() {\n    println!(\"<b>\");\n}\n"}
+          code {"language":"rust","long_lines":"scroll","text":"fn main() {\n    println!(\"<b>\");\n}\n"}
         # "photo.png" photo0000000 imported
-          image {"alt":"photo.png","file_id":"<photo.png>"}
+          image {"align":"start","alt":"photo.png","file_id":"<photo.png>"}
           - file "photo.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
         # "paper.pdf" paper0000000 imported
           file {"file_id":"<paper.pdf>","name":"paper.pdf"}
@@ -91,7 +91,7 @@ text "Bread" in "root": again, it is page 3
         # "Missing" missing00000 failed
           - warned [{"count": 1, "warning": "missing_file"}]
         # "broken.png" brokenphoto0 imported
-          image {"alt":"broken.png"}
+          image {"align":"start","alt":"broken.png"}
           - warned [{"count": 1, "warning": "damaged_file"}]
         # "Canvas" canvas000000 imported
           paragraph {"text":[{"marks":[],"text":"Here","type":"text"}]}
@@ -99,7 +99,7 @@ text "Bread" in "root": again, it is page 3
           - file "Canvas.json" application/octet-stream 91 efe78dab27f697101918a91b423fe0a4
           - warned [{"count": 1, "warning": "drawing_as_text"}]
         # "Mermaid" mermaid00000 imported
-          code {"language":"mermaid","text":"graph TD;\n  Pot-->Stove;\n"}
+          code {"language":"mermaid","long_lines":"scroll","text":"graph TD;\n  Pot-->Stove;\n"}
           - warned [{"count": 1, "warning": "diagram_as_code"}]
         # "Mind map" mindmap00000 imported
           bulleted {"text":[{"marks":[],"text":"Dinner","type":"text"}]}
@@ -116,7 +116,7 @@ text "Bread" in "root": again, it is page 3
           - names <script000000>
           - warned [{"count": 1, "warning": "rendered_note_as_link"}]
         # "Search" search000000 imported
-          code {"text":"#food"}
+          code {"long_lines":"scroll","text":"#food"}
           - warned [{"count": 1, "warning": "search_as_text"}]
         # "Web view" webview00000 imported
           paragraph {"text":[{"marks":[{"href":"https://example.org/view","type":"link"}],"text":"https://example.org/view","type":"text"}]}

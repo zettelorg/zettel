@@ -1,4 +1,4 @@
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AllSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
@@ -81,6 +81,41 @@ describe("code that is wider than its block", () => {
     await userEvent.keyboard("{Enter}");
     expect(stop).toHaveFocus();
     expect(page.editor.view.hasFocus()).toBe(false);
+  });
+});
+
+describe("code whose long lines are broken", () => {
+  const button = () => screen.getByRole("button", { name: "Wrap lines" });
+
+  it("says so with a pressed button, which lets them scroll again", async () => {
+    const page = openCodePage(["codeBlock:let x"]);
+    caretAt(page, [0, 5]);
+    expect(await screen.findByRole("button", { name: "Wrap lines" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await userEvent.click(button());
+    expect(button()).toHaveAttribute("aria-pressed", "true");
+    expect(code(page)).toHaveAttribute("data-long-lines", "wrap");
+    // Whoever pressed it goes on writing where they were.
+    typeText(page, "!");
+    expect(shown(page)).toEqual(["codeBlock:let x!"]);
+    await userEvent.click(button());
+    expect(code(page)).not.toHaveAttribute("data-long-lines");
+  });
+
+  it("has nothing to scroll, and the stop in front of it does not promise that", async () => {
+    const page = openCodePage(["codeBlock:let x"]);
+    await userEvent.click(await screen.findByRole("button", { name: "Wrap lines" }));
+    const stop = code(page).querySelector<HTMLElement>("pre > button");
+    act(() => stop?.focus());
+    expect(stop).toHaveAccessibleName("Code. Enter puts the caret in it.");
+    act(() => stop?.blur());
+    act(() => page.editor.setEditable(false));
+    act(() => stop?.focus());
+    expect(stop).toHaveAccessibleName("Code");
+    // How it is shown is the page's, so a reader has no button for it.
+    expect(screen.queryByRole("button", { name: "Wrap lines" })).toBeNull();
   });
 });
 

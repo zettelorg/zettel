@@ -18,7 +18,7 @@ vi.mock("@/features/blocks/written", () => {
 // One block, which asks once: a file that is asked for again is none that this mock keeps away.
 const diagram: PublicBlock = {
   indent: 0,
-  content: { type: "code", language: "mermaid", text: FLOW },
+  content: { type: "code", language: "mermaid", long_lines: "scroll", text: FLOW },
 };
 
 it("a diagram is its source, whole and plain, when the file that shows such blocks cannot be fetched", async () => {

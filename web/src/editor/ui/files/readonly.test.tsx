@@ -118,6 +118,15 @@ describe("each change of a picture or a file is a step of undo of its own", () =
     expect(shown(page)).toEqual(["milk and bread", "image:"]);
   });
 
+  it("the place on its line", async () => {
+    const page = written({ align: "center" });
+    await userEvent.click(screen.getByRole("button", { name: "Left" }));
+    expect(attrsOf(page, 1)["align"]).toBeNull();
+    undo(page);
+    expect(attrsOf(page, 1)["align"]).toBe("center");
+    expect(shown(page)).toEqual(["milk and bread", "image:"]);
+  });
+
   it("the width", () => {
     const page = written({ width: 80 });
     fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowLeft" });

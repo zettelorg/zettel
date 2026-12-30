@@ -1,7 +1,9 @@
 //! How much a change is about.
 
 use proptest::prelude::*;
-use zettel_api::{Block, BlockContent, FileId, Inline, LinkHref, Mark, TodoState, UserId};
+use zettel_api::{
+    Block, BlockContent, FileId, ImageAlign, Inline, LinkHref, LongLines, Mark, TodoState, UserId,
+};
 use zettel_doc::blocks::Extent;
 
 use crate::generate::any_blocks;
@@ -143,6 +145,7 @@ fn a_comment_that_goes_and_a_link_that_leads_elsewhere_are_said() {
 fn all_letters_count_however_long_the_text() {
     let code = |text: String| BlockContent::Code {
         language: None,
+        long_lines: LongLines::default(),
         text,
     };
     let long = "x".repeat(3 << 20);
@@ -156,6 +159,7 @@ fn all_letters_count_however_long_the_text() {
         file_id: None,
         alt: "A cat".to_owned(),
         width: None,
+        align: ImageAlign::default(),
     };
     let have = vec![block("a", 0, image)];
     assert_eq!(Extent::between(&have, &[]).letters_gone, 5);
@@ -185,6 +189,7 @@ fn everything_that_is_no_text_is_said() {
         file_id: file(id),
         alt: "A cat".to_owned(),
         width: None,
+        align: ImageAlign::default(),
     };
     let todo = |state| BlockContent::Todo {
         text: vec![plain("paid")],
