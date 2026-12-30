@@ -12,6 +12,7 @@ use zettel_api::{
 
 use crate::DbError;
 use crate::codec::decode;
+use crate::tree::part;
 
 /// How many questions of a conversation one answer has at most.
 const PART: usize = WIRE_LIMITS.assistant_part_turns;
@@ -204,7 +205,7 @@ pub(super) async fn turns_before(
                   + (SELECT count(*) FROM ai_lookups l
                       WHERE l.workspace_id = t.workspace_id AND l.turn_id = t.id)) AS weight
              FROM ai_turns t
-            WHERE t.workspace_id = $1 AND t.conversation_id = $2 AND ($3::uuid IS NULL OR t.id < $3)
+            WHERE t.workspace_id = $1 AND t.conversation_id = $2 AND t.id < $3
             ORDER BY t.id DESC LIMIT $4
          ), weighed AS (
            SELECT id, sum(weight) OVER newest_first AS so_far, row_number() OVER newest_first AS place,
@@ -219,7 +220,7 @@ pub(super) async fn turns_before(
     )
     .bind(workspace.0)
     .bind(conversation.0)
-    .bind(before.map(|turn| turn.0))
+    .bind(part::before(before.map(|turn| turn.0)))
     .bind(i64::try_from(PART + 1).unwrap_or(i64::MAX))
     .bind(i64::try_from(WIRE_LIMITS.assistant_part_chars).unwrap_or(i64::MAX))
     .bind(PAGE_WEIGHT)

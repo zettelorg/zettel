@@ -5,7 +5,7 @@
 # sessions (`transaction`).
 #
 # It needs three machines and CloudNativePG 1.28 or newer. With fewer machines, write `instances: 1` and leave out
-# `affinity` and `postgresql`: then the only copies are your backups.
+# `affinity` and `synchronous`: then the only copies are your backups.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -19,6 +19,11 @@ spec:
     # An instance without a machine of its own waits for one, and does not go beside another.
     podAntiAffinityType: required
   postgresql:
+    parameters:
+      # A quarter of the memory below. Raise both together.
+      shared_buffers: 256MB
+      # Less to write for each save, and less to send to the other two.
+      wal_compression: lz4
     # What Zettel calls saved is on two machines by then, and only an instance that has all of it takes over.
     #
     # The price: every save waits for a second machine, which takes as long as the way there and back, and with only

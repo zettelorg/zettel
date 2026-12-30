@@ -36,7 +36,8 @@ impl Refusal {
 }
 
 /// `can_go_back`: what it was in is not in the trash. The partial index on `trash_root_id` serves this, and
-/// a page has a root exactly if it is in the trash.
+/// a page has a root exactly if it is in the trash. No index has the trash by time, so each part looks at all of it, and `$5`
+/// may be `NULL`: a value for the first part would spare nothing.
 const TRASH: &str = concat!(
     readable_cte!(),
     "SELECT p.id, p.title, p.icon, ",
@@ -110,7 +111,8 @@ impl Tops {
                SELECT p.id AS page, p.parent_id FROM pages p WHERE p.workspace_id = $1 AND p.id = ANY($2)
                UNION ALL
                SELECT up.page, p.parent_id FROM up
-                 JOIN pages p ON p.workspace_id = $1 AND p.id = up.parent_id
+                CROSS JOIN LATERAL (SELECT parent_id FROM pages
+                                     WHERE workspace_id = $1 AND id = up.parent_id OFFSET 0) p
              )
              SELECT DISTINCT page FROM up WHERE parent_id = ANY($2)",
         )

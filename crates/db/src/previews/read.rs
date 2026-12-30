@@ -73,13 +73,13 @@ impl Db {
         let rows: Vec<PreviewRow> = sqlx::query_as(concat!(
             "SELECT v.id, v.href, v.state, v.fetched_at, v.host, v.title, v.description, v.picture_id
                FROM link_previews v
-              WHERE v.workspace_id = $1 AND v.page_id = $2 AND ($3::uuid IS NULL OR v.id > $3) AND ",
+              WHERE v.workspace_id = $1 AND v.page_id = $2 AND v.id > $3 AND ",
             shown_preview!("v"),
             " ORDER BY v.id LIMIT $4"
         ))
         .bind(page.scope().workspace_id().0)
         .bind(page.page_id().0)
-        .bind(after.map(|preview| preview.0))
+        .bind(part::after(after.map(|preview| preview.0)))
         .bind(part::limit(PART))
         .fetch_all(&self.pool)
         .await?;

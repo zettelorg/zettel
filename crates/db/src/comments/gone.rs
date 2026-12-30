@@ -16,7 +16,7 @@ use super::write::vanished;
 use crate::body::BodyRef;
 use crate::inbox::{Gone, forget};
 use crate::steps::statement;
-use crate::tree::LivePage;
+use crate::tree::{LivePage, part};
 use crate::write::WorkspaceTx;
 use crate::{Db, DbError};
 
@@ -153,14 +153,14 @@ impl Db {
                FROM comment_marks_left l
                JOIN pages p ON p.workspace_id = l.workspace_id AND p.id = l.page_id AND p.trashed_at IS NULL
                JOIN workspaces w ON w.id = l.workspace_id AND w.deleted_at IS NULL
-              WHERE ($1::uuid IS NULL OR (l.page_id, l.thread_id) > ($1, $2))
+              WHERE (l.page_id, l.thread_id) > ($1, $2)
                 AND NOT EXISTS (SELECT 1 FROM comment_threads t
                                  WHERE t.workspace_id = l.workspace_id AND t.id = l.thread_id AND ",
             there!("t"),
             ") ORDER BY l.page_id, l.thread_id LIMIT $3",
         ))
-        .bind(after_page)
-        .bind(after_thread)
+        .bind(part::after(after_page))
+        .bind(part::after(after_thread))
         .bind(i64::from(limit));
         let left: Vec<(Uuid, Uuid, Uuid, Uuid)> = statement(left.fetch_all(&self.pool)).await?;
         let mark = |(workspace, page, thread, by)| {

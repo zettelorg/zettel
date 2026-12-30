@@ -29,6 +29,7 @@ mod lost;
 pub mod open_page;
 mod own_postgres;
 pub mod page_client;
+mod plans;
 mod proxy;
 #[cfg(unix)]
 pub mod shell;
@@ -44,6 +45,7 @@ pub use db_name::DbName;
 pub use lost::Stored;
 pub use own_postgres::{OwnPostgres, docker};
 pub use page_client::PageClient;
+pub use plans::looked_at;
 pub use proxy::Proxy;
 pub use template::{MIGRATOR, TEMPLATE_DB, build_template, migrations};
 pub use test_db::{TestDb, unreachable_pool};

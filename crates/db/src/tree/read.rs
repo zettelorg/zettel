@@ -11,7 +11,7 @@ use zettel_api::{
 use super::locate::placement;
 use super::way::{Way, WayRow, way};
 use super::{PageAccess, PageIds, part};
-use crate::access::{account, as_reader, named, readable_cte, readable_level};
+use crate::access::{account, as_reader, lists_on_the_way, named, readable_cte, readable_level};
 use crate::codec::decode;
 use crate::editor::{How, editor};
 use crate::tenancy::person;
@@ -41,10 +41,12 @@ const SHORT_PART: u16 = 100;
 /// public once (`public_pages_cte!`), and looks each page up there. The tree of 5,000 pages with one public link took
 /// 110 ms the first way, and takes 15 ms this way.
 ///
-/// `chosen` in the place of the last argument begins earlier: it is the whole query for the pages.
+/// `chosen` in the place of the last argument begins earlier: it is the whole query for the pages. `one` is for a single
+/// page: it asks about no lists but those on the way to it.
 macro_rules! nodes {
     (many $which:literal) => {
         nodes!(
+            read(readable_cte!()),
             public(
                 concat!(", ", $crate::public::public_pages_cte!("chosen")),
                 "p.id IN (SELECT id FROM public_pages)"
@@ -54,22 +56,47 @@ macro_rules! nodes {
             $which
         )
     };
+    (one $page:literal, $columns:expr, $joins:expr) => {
+        nodes!(
+            read(readable_cte!(among lists_on_the_way!($page))),
+            public("", $crate::public::is_public!("p.id")),
+            $columns,
+            $joins,
+            chosen(
+                "SELECT * FROM pages
+              WHERE workspace_id = $1 AND (access_list_id IN (SELECT id FROM readable)) IS TRUE AND id = ",
+                $page
+            )
+        )
+    };
     ($columns:expr, $joins:expr, $which:literal) => {
-        nodes!(public("", $crate::public::is_public!("p.id")), $columns, $joins, $which)
+        nodes!(
+            read(readable_cte!()),
+            public("", $crate::public::is_public!("p.id")),
+            $columns,
+            $joins,
+            $which
+        )
     };
     ($columns:expr, $joins:expr, chosen $chosen:tt) => {
-        nodes!(public("", $crate::public::is_public!("p.id")), $columns, $joins, chosen $chosen)
+        nodes!(
+            read(readable_cte!()),
+            public("", $crate::public::is_public!("p.id")),
+            $columns,
+            $joins,
+            chosen $chosen
+        )
     };
-    (public $public:tt, $columns:expr, $joins:expr, $which:literal) => {
-        nodes!(public $public, $columns, $joins, chosen (
+    (read $read:tt, public $public:tt, $columns:expr, $joins:expr, $which:literal) => {
+        nodes!(read $read, public $public, $columns, $joins, chosen (
             "SELECT * FROM pages
               WHERE workspace_id = $1 AND (access_list_id IN (SELECT id FROM readable)) IS TRUE AND ",
             $which
         ))
     };
-    (public ($found_once:expr, $is_public:expr), $columns:expr, $joins:expr, chosen ($($chosen:tt)+)) => {
+    (read ($readable:expr), public ($found_once:expr, $is_public:expr), $columns:expr, $joins:expr, chosen ($($chosen:tt)+)) => {
         concat!(
-            readable_cte!(),
+            $readable,
             ", chosen AS MATERIALIZED (",
             $($chosen)+,
             ")",
@@ -106,12 +133,13 @@ macro_rules! nodes {
 }
 pub(crate) use nodes;
 
-/// The query of [`Db::tree_page`]: what comes after the page `$5`, and `$6` pages at most.
+/// The query of [`Db::tree_page`]: what comes after the id `$5`, which is the lowest of all for the first part, and `$6`
+/// pages at most.
 macro_rules! tree_part {
     () => {
         nodes!(
             many
-            "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5)
+            "trashed_at IS NULL AND id > $5
                AND NOT EXISTS (
                      SELECT 1 FROM databases d
                        JOIN pages above ON above.workspace_id = $1 AND above.id = d.page_id
@@ -197,6 +225,7 @@ pub(super) async fn read_page(
     page: PageId,
 ) -> Result<Page, DbError> {
     let sql = nodes!(
+        one "$5",
         concat!(
             ", p.created_at, ",
             account!("p.created_by"),
@@ -209,8 +238,7 @@ pub(super) async fn read_page(
             named!("creator", "p.created_by"),
             named!("trasher", "p.trashed_by"),
             way!(joins)
-        ),
-        "id = $5"
+        )
     );
     let found = as_reader::<FullRow>(sql, scope).bind(page.0);
     let row = found.fetch_optional(conn).await?.ok_or(Refusal::NO_PAGE)?;
@@ -236,8 +264,8 @@ pub(super) async fn read_page(
 ///
 /// It goes through the pages with the tag in the order of their ids, and stops when it has enough. The two
 /// `OFFSET 0` keep the planner to that, or it may ask about every page of the workspace for a tag that is on
-/// five of them. Before the first `ANALYZE` it still reads the ids of all pages with the tag and sorts them, but
-/// no more than the ids.
+/// five of them. That they are of this workspace is asked last, though only its tags have a page there: asked together
+/// with the tag, there is a second index that seems to answer both, and Postgres reads all values of the workspace in it.
 pub(crate) async fn tagged_part(
     conn: impl PgExecutor<'_>,
     scope: &Scope,
@@ -249,19 +277,19 @@ pub(crate) async fn tagged_part(
         "",
         chosen(
             "SELECT p.* FROM (
-               SELECT v.page_id FROM property_values v
-                WHERE v.workspace_id = $1 AND v.option_id = $5 AND v.page_id > $6
+               SELECT v.workspace_id, v.page_id FROM property_values v
+                WHERE v.option_id = $5 AND v.page_id > $6
                 ORDER BY v.page_id OFFSET 0
              ) tagged CROSS JOIN LATERAL (
                SELECT * FROM pages
                 WHERE workspace_id = $1 AND id = tagged.page_id AND trashed_at IS NULL
                   AND (access_list_id IN (SELECT id FROM readable)) IS TRUE OFFSET 0
-             ) p ORDER BY tagged.page_id LIMIT $7"
+             ) p WHERE tagged.workspace_id = $1 ORDER BY tagged.page_id LIMIT $7"
         )
     );
     let rows = as_reader::<NodeRow>(sql, scope)
         .bind(tag.0)
-        .bind(after.map_or(Uuid::nil(), |page| page.0))
+        .bind(part::after(after.map(|page| page.0)))
         .bind(part::limit(SHORT_PART));
     let pages = seen_by(rows.fetch_all(conn).await?, scope)?;
     let (pages, next) = part::cut(pages, SHORT_PART, |page| page.id);
@@ -282,21 +310,21 @@ pub(crate) async fn linking_part(
         "",
         chosen(
             "SELECT p.* FROM (
-               SELECT l.source_page_id FROM page_link l JOIN pages target
-                   ON target.workspace_id = $1 AND target.id = l.target_page_id
-                  AND target.access_list_id IN (SELECT id FROM readable)
-                WHERE l.workspace_id = $1 AND l.target_page_id = $5 AND l.source_page_id > $6
+               SELECT l.workspace_id, l.source_page_id FROM page_link l
+                WHERE l.target_page_id = $5 AND l.source_page_id > $6
+                  AND (SELECT target.access_list_id IN (SELECT id FROM readable) FROM pages target
+                        WHERE target.workspace_id = $1 AND target.id = $5)
                 ORDER BY l.source_page_id OFFSET 0
              ) linking CROSS JOIN LATERAL (
                SELECT * FROM pages
                 WHERE workspace_id = $1 AND id = linking.source_page_id AND trashed_at IS NULL
                   AND (access_list_id IN (SELECT id FROM readable)) IS TRUE OFFSET 0
-             ) p ORDER BY linking.source_page_id LIMIT $7"
+             ) p WHERE linking.workspace_id = $1 ORDER BY linking.source_page_id LIMIT $7"
         )
     );
     let rows = as_reader::<NodeRow>(sql, page.scope())
         .bind(page.page_id().0)
-        .bind(after.map_or(Uuid::nil(), |page| page.0))
+        .bind(part::after(after.map(|page| page.0)))
         .bind(part::limit(SHORT_PART));
     let pages = seen_by(rows.fetch_all(conn).await?, page.scope())?;
     let (pages, next) = part::cut(pages, SHORT_PART, |page| page.id);
@@ -332,7 +360,7 @@ impl Db {
         after: Option<PageId>,
     ) -> Result<TreePage, DbError> {
         let sql = nodes!(
-            many "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5) ORDER BY id LIMIT $6"
+            many "trashed_at IS NULL AND id > $5 ORDER BY id LIMIT $6"
         );
         self.part_of_pages(sql, scope, after).await
     }
@@ -344,7 +372,7 @@ impl Db {
         after: Option<PageId>,
     ) -> Result<TreePage, DbError> {
         let rows = as_reader::<NodeRow>(sql, scope)
-            .bind(after.map(|page| page.0))
+            .bind(part::after(after.map(|page| page.0)))
             .bind(part::limit(PART));
         let pages = seen_by(rows.fetch_all(&self.pool).await?, scope)?;
         let (pages, next) = part::cut(pages, PART, |page| page.id);
@@ -384,6 +412,15 @@ impl Db {
     /// [`Refusal::NO_PAGE`] if they lost their access since. Otherwise fails if the query fails.
     pub async fn page(&self, access: &PageAccess) -> Result<Page, DbError> {
         read_page(&self.pool, access.scope(), access.page_id()).await
+    }
+
+    /// The same for whoever asks for nothing but the page: whether they can see it is asked with it.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_PAGE`] if there is no such page or the caller cannot see it. Otherwise fails if the query fails.
+    pub async fn page_for(&self, scope: &Scope, page: PageId) -> Result<Page, DbError> {
+        read_page(&self.pool, scope, page).await
     }
 }
 

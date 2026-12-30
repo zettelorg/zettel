@@ -22,7 +22,7 @@ use super::{Container, LivePage, relabel};
 use crate::access::list_in;
 use crate::body::Writer;
 use crate::codec::decode;
-use crate::editor::edited_by_caller;
+use crate::editor::{EditedBy, edit_columns, edit_values};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceSignal};
 
@@ -90,27 +90,30 @@ async fn copy_below(
         .into_iter()
         .map(|(source, copy)| (source.0, copy.0))
         .unzip();
-    let made = sqlx::query(
+    let (author, via, token) = EditedBy::Caller.values(tx.scope());
+    let made = sqlx::query(concat!(
         "WITH copy AS (SELECT * FROM unnest($2::uuid[], $3::uuid[]) AS pair (source, id))
          INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title,
-                            icon, created_by)
-         SELECT $1, copy.id, $4, above.id, p.position, $5, p.title, p.icon, $6
-           FROM copy
+                            icon, created_by, ",
+        edit_columns!(),
+        ") SELECT $1, copy.id, $4, above.id, p.position, $5, p.title, p.icon, $6, ",
+        edit_values!("$6", "$8", "$9"),
+        " FROM copy
            JOIN pages p ON p.workspace_id = $1 AND p.id = copy.source
            JOIN copy above ON above.source = p.parent_id
-          WHERE copy.source <> $7",
-    )
+          WHERE copy.source <> $7"
+    ))
     .bind(tx.scope().workspace_id().0)
     .bind(sources)
     .bind(copies)
     .bind(place.space_id().0)
     .bind(list.0)
-    .bind(tx.scope().user_id().0)
+    .bind(author)
     .bind(source.page_id().0)
+    .bind(via)
+    .bind(token)
     .execute(tx.conn())
     .await?;
-    let copies: Vec<PageId> = plan.pages().into_values().collect();
-    edited_by_caller(tx, &copies).await?;
     if usize::try_from(made.rows_affected()).ok() != Some(plan.below().len()) {
         let error = anyhow::anyhow!("a page to copy has a parent that is not copied");
         return Err(DbError::Internal(error));
@@ -196,7 +199,7 @@ async fn copy_root(
         title: &title_of_copy(&original.title)?,
         icon: original.icon.as_ref(),
     };
-    let list = insert(tx, place, draft).await?;
+    let list = insert(tx, place, draft, EditedBy::Caller).await?;
     if source.list().mode() == SharingMode::Restricted {
         return keep_to_the_caller(tx, copy).await;
     }

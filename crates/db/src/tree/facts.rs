@@ -44,7 +44,8 @@ struct FactsRow {
 /// The page `$5`, live or in the trash. The pages below it are counted up to `$6`, and the first `$7` are named.
 ///
 /// It is one statement, so that what the caller can read is worked out once, and reading a page takes one connection for
-/// all of it.
+/// all of it. It asks about every list of the workspace, and not among a few (`readable_cte!(among …)`): each page below
+/// can have its own, and to name those is to read all pages below, of which a database has a hundred thousand.
 const FACTS: &str = concat!(
     readable_cte!(),
     "SELECT p.title, p.icon, p.trashed_at IS NOT NULL AS is_trashed, p.updated_at, ",

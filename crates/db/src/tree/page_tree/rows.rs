@@ -22,6 +22,7 @@ use super::lists::Listed;
 use crate::access::{as_reader, in_order_of_spaces, readable_cte};
 use crate::codec::decode;
 use crate::tree::locate::placement;
+use crate::tree::part;
 use crate::{DbError, Scope};
 
 /// The top pages of the space `$space` that the caller can read, in no order, after a `FROM`: `k`, with what of
@@ -423,7 +424,7 @@ impl<'a> Look<'a> {
         let rows = as_reader::<PlacedRow>(DETACHED, self.scope)
             .bind(most_counted())
             .bind(space_id.map(|space| space.0))
-            .bind(behind.map_or(Uuid::nil(), |page| page.0))
+            .bind(part::after(behind.map(|page| page.0)))
             .bind(i32::from(most));
         let rows = rows.fetch_all(&mut *self.conn).await?.into_iter();
         let listed = rows.map(|row| {

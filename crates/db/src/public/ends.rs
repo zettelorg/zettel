@@ -33,7 +33,7 @@ use zettel_api::{AccessLevel, PageId, PublicReach, UserId, WorkspaceId};
 
 use super::marks::marks_changed;
 use super::shown::good_links_cte;
-use crate::access::as_person;
+use crate::access::{as_person, has_level};
 use crate::audit::{LinkEnd, record_apart};
 use crate::codec::decode;
 use crate::once::Unnamed;
@@ -93,7 +93,7 @@ async fn dead_links(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<V
     let mut dead = Vec::new();
     for keeper in keepers.into_iter().map(UserId) {
         let sql = concat!(
-            good_links_cte!(),
+            good_links_cte!("TRUE"),
             " SELECT l.id, l.page_id, l.shows, coalesce(l.ends_at <= now(), FALSE) AS is_over,
                      coalesce(p.trashed_at IS NOT NULL, TRUE) AS is_trashed,
                      coalesce(u.disabled_at IS NOT NULL AND NOT u.disabled_by_provider, TRUE) AS is_disabled
@@ -103,8 +103,9 @@ async fn dead_links(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<V
                WHERE l.workspace_id = $1 AND l.kept_by = $2
                  AND NOT (coalesce(u.disabled_by_provider, FALSE) AND coalesce(l.ends_at > now(), TRUE)
                           AND coalesce(p.trashed_at IS NULL, FALSE)
-                          AND EXISTS (SELECT 1 FROM readable r WHERE r.id = p.access_list_id AND r.level = 40))
-                 AND NOT EXISTS (SELECT 1 FROM good WHERE good.id = l.id)"
+                          AND ",
+            has_level!("p.access_list_id", "40"),
+            ") AND l.id NOT IN (SELECT id FROM good)"
         );
         let found: Vec<(Uuid, Uuid, String, bool, bool, bool)> =
             as_person(sql, workspace, keeper, AccessLevel::Full)

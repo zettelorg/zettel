@@ -18,6 +18,11 @@ pub(crate) const POOL_SIZE: u32 = 20;
 /// For bodies: four that save, one that tries again, and three that settle.
 pub(crate) const BODY_POOL_SIZE: u32 = 8;
 
+/// How long a connection stays open that nobody uses. It has the plans of its statements with it, which a new one has to
+/// make again. None is kept for longer (`min_connections`): the pool would open those again by itself after a break, in tries that
+/// take up to five minutes, and all that time whoever asks for a connection could have two fewer.
+const KEPT_IDLE: Duration = Duration::from_secs(30 * 60);
+
 /// Fail requests fast while the database is down instead of queueing them
 /// behind sqlx's 30 s default.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -74,7 +79,7 @@ pub async fn connect_to_inspect(database_url: &str) -> anyhow::Result<Db> {
         // one block cannot be read.
         ("enable_seqscan", "off"),
     ]);
-    let pool = connect_for(Use::Looks, options, INSPECTING).await?;
+    let pool = connect_with(pool_of(Use::Looks, INSPECTING), options).await?;
     Ok(Db::from_pool(pool))
 }
 
@@ -149,6 +154,20 @@ async fn refuse_other_tables(conn: &mut PgConnection) -> anyhow::Result<()> {
     }
 }
 
+/// How Postgres plans the statements of a server, on every connection.
+pub const PLANNER: [(&str, &str); 3] = [
+    // The planner expects far more access lists than there are, and Postgres then compiles queries that
+    // take a few milliseconds. The compiling takes several hundred.
+    ("jit", "off"),
+    // What it takes to read a block that is not beside the last one. By itself Postgres reckons with a disk that turns,
+    // four times as much as for the next one, and reads a whole table where a few looks into an index would do.
+    ("random_page_cost", "1.1"),
+    // One plan for all values of a statement, made when a connection first runs it. By itself Postgres makes one for the
+    // values of each of the first five times, which takes longer than the statement, and then the same one as this.
+    // So every statement has to be good with it: `tests/db/plans` compares the two.
+    ("plan_cache_mode", "force_generic_plan"),
+];
+
 /// `COMMIT` is answered when it is on the disk, and not before.
 pub(crate) const DURABLE: (&str, &str) = ("synchronous_commit", "on");
 
@@ -178,14 +197,9 @@ pub(crate) fn read_url(database_url: &str) -> anyhow::Result<PgConnectOptions> {
         "sslmode in DATABASE_URL, or PGSSLMODE, asks for TLS, and Zettel can speak to Postgres only without it. If \
          you trust the network in between, take it out or set it to disable"
     );
-    Ok(options.options([
-        // The planner expects far more access lists than there are, and Postgres then compiles queries that
-        // take a few milliseconds. The compiling takes several hundred.
-        ("jit", "off"),
-        // Even if the owner of the database has turned it off to have it faster: people are told "Saved",
-        // and which server may write has to be known after a crash as well.
-        DURABLE,
-    ]))
+    // Even if the owner of the database has turned it off to have it faster: people are told "Saved",
+    // and which server may write has to be known after a crash as well.
+    Ok(options.options(PLANNER).options([DURABLE]))
 }
 
 fn limited(options: PgConnectOptions) -> PgConnectOptions {
@@ -196,9 +210,10 @@ fn limited(options: PgConnectOptions) -> PgConnectOptions {
 pub(crate) async fn connect_pools(options: PgConnectOptions) -> anyhow::Result<Db> {
     let options = limited(options);
     let for_bodies = options.clone().options([BODY_LOCK_LIMIT]);
+    let pool = |connections| pool_of(Use::Changes, connections);
     Ok(Db::from_pools(
-        connect(options, POOL_SIZE).await?,
-        connect(for_bodies, BODY_POOL_SIZE).await?,
+        connect_with(pool(POOL_SIZE), options).await?,
+        connect_with(pool(BODY_POOL_SIZE), for_bodies).await?,
     ))
 }
 
@@ -255,18 +270,16 @@ pub(crate) async fn is_of_use(
     }
 }
 
-/// Connections for a program that changes something.
+/// Connections like those of a server, of which none stays open for itself.
+#[cfg(test)]
 pub(crate) async fn connect(options: PgConnectOptions, connections: u32) -> anyhow::Result<PgPool> {
-    connect_for(Use::Changes, options, connections).await
+    connect_with(pool_of(Use::Changes, connections), options).await
 }
 
-async fn connect_for(
-    purpose: Use,
-    options: PgConnectOptions,
-    connections: u32,
-) -> anyhow::Result<PgPool> {
+fn pool_of(purpose: Use, connections: u32) -> PgPoolOptions {
     PgPoolOptions::new()
         .max_connections(connections)
+        .idle_timeout(KEPT_IDLE)
         .acquire_timeout(ACQUIRE_TIMEOUT)
         .test_before_acquire(false)
         .after_connect(move |conn, _| Box::pin(is_of_use(conn, purpose, SIGN_OF_LIFE_NOW)))
@@ -282,9 +295,11 @@ async fn connect_for(
                 Ok(true)
             })
         })
-        .connect_with(options)
-        .await
-        .context("connecting to DATABASE_URL")
+}
+
+async fn connect_with(pool: PgPoolOptions, options: PgConnectOptions) -> anyhow::Result<PgPool> {
+    let connected = pool.connect_with(options).await;
+    connected.context("connecting to DATABASE_URL")
 }
 
 pub(crate) async fn refuse_old_server(conn: &mut PgConnection) -> anyhow::Result<()> {
@@ -330,6 +345,10 @@ mod tests {
             );
         }
 
+        for pool in [&db.pool, &db.body_pool] {
+            assert_eq!(pool.options().get_min_connections(), 0);
+        }
+
         let jit: String = sqlx::query_scalar("SHOW jit").fetch_one(&db.pool).await?;
         assert_eq!(jit, "off");
         // The database of the tests has it off.
@@ -338,6 +357,8 @@ mod tests {
             ("lock_timeout", "1000"),
             ("statement_timeout", "30000"),
             ("jit", "off"),
+            ("random_page_cost", "1.1"),
+            ("plan_cache_mode", "force_generic_plan"),
         ] {
             let found: String =
                 sqlx::query_scalar("SELECT setting FROM pg_settings WHERE name = $1")

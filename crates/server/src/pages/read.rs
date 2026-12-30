@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use serde::de::{Error as _, IntoDeserializer as _};
 use serde::{Deserialize, Deserializer};
-use zettel_api::{AccessLevel, Page, PageId, PageNode, TreePage, WorkspaceId};
+use zettel_api::{Page, PageId, PageNode, TreePage, WorkspaceId};
 use zettel_db::PageIds;
 
 use crate::AppState;
@@ -131,11 +131,7 @@ pub(crate) async fn get_page(
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<Json<Page>, AppError> {
-    let access = state
-        .db()
-        .page_access(&scope, page_id, AccessLevel::View)
-        .await?;
-    Ok(Json(state.db().page(&access).await?))
+    Ok(Json(state.db().page_for(&scope, page_id).await?))
 }
 
 #[cfg(test)]

@@ -33,6 +33,10 @@ pub enum Standing {
 
 /// By the same rules as `readable_cte!`, for many people and many pages: from each page's list up to the one that
 /// stands alone. A test compares the two.
+///
+/// The grants are looked up for each visit by itself, and `OFFSET 0` keeps Postgres to that. To find the best of
+/// everybody on every list first, and then join that, takes no more for a few visits. But Postgres cannot tell how many
+/// lists a recursive query gives, and has compared all of them with everybody.
 const STANDINGS: &str = concat!(
     "WITH RECURSIVE asked AS (
        SELECT * FROM unnest($2::uuid[], $3::uuid[], $4::smallint[], $5::uuid[])
@@ -49,34 +53,30 @@ const STANDINGS: &str = concat!(
      ), member AS (
        SELECT m.user_id, m.role FROM memberships m
         WHERE m.workspace_id = $1 AND m.user_id = ANY($2)
-     ), given AS (
-       SELECT c.list, g.user_id, g.group_id, g.level FROM chain c
-         JOIN access_grants g ON g.workspace_id = $1 AND g.access_list_id = c.id
-     ), named AS (
-       SELECT list, user_id, level FROM given WHERE user_id = ANY($2)
-       UNION ALL
-       SELECT given.list, gm.user_id, given.level FROM given
-         JOIN group_members gm ON gm.workspace_id = $1 AND gm.group_id = given.group_id
-        WHERE gm.user_id = ANY($2)
-       UNION ALL
-       SELECT given.list, m.user_id, given.level FROM given
-         JOIN member m ON m.role <> 'guest'
-        WHERE given.user_id IS NULL AND given.group_id IS NULL
-     ), best AS (
-       SELECT list, user_id, max(level) AS level FROM named GROUP BY list, user_id
      ), default_list AS (
        SELECT list, space_id, list = id AS is_own FROM chain WHERE page_id IS NULL
      )
      SELECT a.number, w.is_trashed,
-            LEAST(b.level, a.ceiling, ",
+            LEAST(best.level, a.ceiling, ",
     highest_level!("m.role"),
     ", CASE WHEN a.space_id IS NULL OR d.is_own THEN 40 ELSE 10 END)::smallint AS level
        FROM asked a
        JOIN member m ON m.user_id = a.user_id
        JOIN wanted w ON w.page_id = a.page_id
-       JOIN best b ON b.list = w.list AND b.user_id = a.user_id
+      CROSS JOIN LATERAL (
+        SELECT max(given.level) AS level FROM (
+          SELECT g.level FROM chain c
+            JOIN access_grants g ON g.workspace_id = $1 AND g.access_list_id = c.id
+           WHERE c.list = w.list
+             AND CASE WHEN g.user_id IS NOT NULL THEN g.user_id = a.user_id
+                      WHEN g.group_id IS NOT NULL THEN EXISTS (
+                        SELECT 1 FROM group_members gm
+                         WHERE gm.workspace_id = $1 AND gm.group_id = g.group_id AND gm.user_id = a.user_id)
+                      ELSE m.role <> 'guest' END OFFSET 0
+        ) given
+      ) best
        LEFT JOIN default_list d ON d.list = w.list AND d.space_id = a.space_id
-      WHERE a.space_id IS NULL OR d.space_id IS NOT NULL"
+      WHERE best.level IS NOT NULL AND (a.space_id IS NULL OR d.space_id IS NOT NULL)"
 );
 
 #[derive(FromRow)]

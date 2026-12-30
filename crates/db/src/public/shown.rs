@@ -22,18 +22,28 @@ pub(crate) use not_over;
 /// enabled, the page is not in the trash, and the link has not come to its date. What they can do is worked out by
 /// `readable_cte!`, like for everybody. What a visitor reads begins with it, and a link that is not among these is
 /// taken away (`ends.rs`).
+///
+/// It asks about the lists of the pages of their links alone, which are in `readable` then. `$of_these` says of a link `l`
+/// whether it is asked about, and is `TRUE` for all that `$2` keeps.
 macro_rules! good_links_cte {
-    () => {
+    ($of_these:literal) => {
         concat!(
-            $crate::access::readable_cte!(),
+            $crate::access::readable_cte!(among concat!(
+                "SELECT p.access_list_id FROM public_links l JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id
+                  WHERE l.workspace_id = $1 AND l.kept_by = $2 AND ",
+                $of_these
+            )),
             ", good AS (
                SELECT l.id, l.page_id, l.shows, l.secret_sha256, p.access_list_id
                  FROM public_links l
                  JOIN workspaces w ON w.id = $1 AND w.public_links AND w.deleted_at IS NULL
                  JOIN users u ON u.id = l.kept_by AND u.disabled_at IS NULL
                  JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id AND p.trashed_at IS NULL
-                 JOIN readable r ON r.id = p.access_list_id AND r.level = 40
                 WHERE l.workspace_id = $1 AND l.kept_by = $2 AND ",
+            $of_these,
+            " AND ",
+            $crate::access::has_level!("p.access_list_id", "40"),
+            " AND ",
             $crate::public::not_over!("l"),
             ")"
         )
@@ -54,10 +64,10 @@ pub(super) use good_links_cte;
 macro_rules! visited_cte {
     () => {
         concat!(
-            $crate::public::shown::good_links_cte!(),
+            $crate::public::shown::good_links_cte!("l.id = $5"),
             ", link AS MATERIALIZED (
                SELECT page_id, access_list_id, shows = 'page_and_below' AS has_below FROM good
-                WHERE id = $5 AND secret_sha256 = $6
+                WHERE secret_sha256 = $6
              ), lists AS (
                SELECT access_list_id AS id FROM link
                UNION
@@ -109,6 +119,9 @@ pub(super) use shown_cte;
 ///
 /// It says nothing about who asks, and names pages that they may not open. `$page` may be a column of the statement
 /// around it, such as `p.id`: nothing in here is called `p`.
+///
+/// Whether a page is restricted is asked as a value, which is one look into an index for each step. Asked with
+/// `NOT EXISTS` it becomes a join, for which Postgres reads all access lists of the workspace, for each page again.
 macro_rules! shows_page_cte {
     ($page:literal) => {
         concat!(
@@ -120,8 +133,8 @@ macro_rules! shows_page_cte {
                UNION ALL
                SELECT up.id, up.parent_id, above.distance + 1 FROM above
                  JOIN pages up ON up.workspace_id = $1 AND up.id = above.parent_id AND up.trashed_at IS NULL
-                WHERE NOT EXISTS (SELECT 1 FROM access_lists l
-                                   WHERE l.workspace_id = $1 AND l.page_id = above.id AND l.inherits_from IS NULL)
+                WHERE (SELECT l.inherits_from IS NULL FROM access_lists l
+                        WHERE l.workspace_id = $1 AND l.page_id = above.id) IS NOT TRUE
              ), public AS (
                SELECT l.page_id, above.distance, bool_or(l.shows = 'page_and_below') AS has_below FROM above
                  JOIN public_links l ON l.workspace_id = $1 AND l.page_id = above.id

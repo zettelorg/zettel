@@ -2,9 +2,9 @@ use anyhow::Result;
 use serde_json::Value;
 use zettel_api::PageId;
 use zettel_test_support::fixtures::AssistantWorld;
+use zettel_test_support::looked_at;
 
 use super::*;
-use crate::search::looked_at;
 use crate::write::tests::world;
 
 /// The pages that each of the two conversations has a number for.

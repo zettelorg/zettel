@@ -204,7 +204,7 @@ const ITEMS: &str = "SELECT n.ordinal, n.title, above.title AS above, n.note_typ
             AND above.import_id = n.import_id AND above.ordinal = n.parent_ordinal
       WHERE i.workspace_id = $1 AND (i.created_by = $2 OR $3) AND i.id = $4
         AND i.status NOT IN ('uploading', 'analysing')
-        AND ($5::text IS NULL OR n.state = $5) AND ($6::integer IS NULL OR n.ordinal > $6)
+        AND ($5::text IS NULL OR n.state = $5) AND n.ordinal > $6
         AND ($7::text IS NULL OR n.warnings @> jsonb_build_array(jsonb_build_object('warning', $7)))
       ORDER BY n.ordinal LIMIT $8";
 
@@ -334,7 +334,8 @@ impl Db {
         (state, warning): (Option<ImportItemFilter>, Option<ImportWarning>),
         after: Option<ItemOrdinal>,
     ) -> Result<ImportItems, DbError> {
-        let after = after.map(|after| i32::try_from(after.0).unwrap_or(i32::MAX));
+        // They count from 0.
+        let after = after.map_or(-1, |after| i32::try_from(after.0).unwrap_or(i32::MAX));
         let rows = as_viewer::<ItemRow>(ITEMS, scope)
             .bind(import.0)
             .bind(state.map(ImportItemFilter::as_str))

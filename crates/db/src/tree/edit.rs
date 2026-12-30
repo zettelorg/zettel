@@ -10,7 +10,7 @@ use super::LivePage;
 use super::announce::announce_changed;
 use super::read::read_page;
 use crate::codec::decode;
-use crate::editor::edited_by_caller;
+use crate::editor::{EditedBy, token_name};
 use crate::tenancy::note_swap;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
@@ -20,13 +20,20 @@ const NOW: &str = "SELECT title, icon, other_names FROM pages WHERE workspace_id
 
 /// All that a change says, in one statement.
 ///
-/// `updated_at` says when the title or the text was last edited. Search and the date that people see rest
-/// on it, so the title that is there already leaves it alone, and an icon and other names always do. Search is told of
-/// those by its trigger.
-const EDIT: &str = "UPDATE pages
+/// `updated_at` says when the title or the text was last edited, and beside it is who has done that. Search and the
+/// date that people see rest on it, so the title that is there already leaves all of it alone, and an icon and other
+/// names always do. Search is told of those by its trigger.
+const EDIT: &str = concat!(
+    "UPDATE pages
     SET title = $3, icon = $4, other_names = $5,
-        updated_at = CASE WHEN title = $3 THEN updated_at ELSE now() END
-  WHERE workspace_id = $1 AND id = $2";
+        updated_at = CASE WHEN title = $3 THEN updated_at ELSE now() END,
+        edited_by = CASE WHEN title = $3 THEN edited_by ELSE $6 END,
+        edited_via = CASE WHEN title = $3 THEN edited_via ELSE $7 END,
+        edited_token = CASE WHEN title = $3 THEN edited_token ELSE ",
+    token_name!("$8"),
+    " END
+  WHERE workspace_id = $1 AND id = $2"
+);
 
 impl Refusal {
     /// For a new title in the place of one that the caller did not expect. It does not say which: they may
@@ -97,12 +104,16 @@ pub(super) async fn store(
     let new_icon = after(&icon, edit.icon(), PartialEq::eq, Refusal::ICON_CHANGED)?;
     let new_names = edit.other_names();
     let new_names = after(&names, new_names, PartialEq::eq, Refusal::NAMES_CHANGED)?;
+    let (author, via, token) = EditedBy::Caller.values(tx.scope());
     sqlx::query(EDIT)
         .bind(ids.0)
         .bind(ids.1)
         .bind(new_title.as_str())
         .bind(new_icon.icon().map(Icon::as_str))
         .bind(texts(&new_names))
+        .bind(author)
+        .bind(via)
+        .bind(token)
         .execute(tx.conn())
         .await?;
     let swap = PageSwap {
@@ -110,9 +121,6 @@ pub(super) async fn store(
         icon: Swap::between(icon, new_icon),
         other_names: Swap::between(names, new_names),
     };
-    if swap.title.is_some() {
-        edited_by_caller(tx, &[page.page_id()]).await?;
-    }
     announce_changed(tx, [(page.page_id(), page.list().effective())]);
     Ok(swap)
 }

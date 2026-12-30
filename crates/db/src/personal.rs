@@ -6,7 +6,7 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, Favorite, PageId, PageOrder, Position, RecentPage};
 
-use crate::access::{as_reader, readable_cte};
+use crate::access::{as_reader, list_of, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::read_all;
 use crate::tree::{Other, Place, place};
@@ -177,6 +177,7 @@ impl Db {
     ///
     /// Fails if the query fails.
     pub async fn recent(&self, scope: &Scope) -> Result<Vec<RecentPage>, DbError> {
+        // From the last one back, until there are enough: the two `OFFSET 0` keep Postgres to that.
         let rows: Vec<VisitRow> = as_reader(
             concat!(
                 readable_cte!(),
@@ -184,10 +185,14 @@ impl Db {
                         least(4294967295, 1000 * ",
                 score_now!("$5"),
                 ")::bigint AS score_milli
-                   FROM page_visits v
-                   JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
-                   JOIN readable r ON r.id = p.access_list_id
-                  WHERE v.workspace_id = $1 AND v.user_id = $2 AND p.trashed_at IS NULL
+                   FROM (
+                     SELECT * FROM page_visits WHERE workspace_id = $1 AND user_id = $2
+                      ORDER BY visited_at DESC, page_id DESC OFFSET 0
+                   ) v CROSS JOIN LATERAL (
+                     SELECT 1 FROM pages p
+                      WHERE p.workspace_id = $1 AND p.id = v.page_id AND p.trashed_at IS NULL
+                        AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE OFFSET 0
+                   ) p
                   ORDER BY v.visited_at DESC, v.page_id DESC LIMIT $6"
             ),
             scope,
@@ -218,7 +223,7 @@ impl Db {
     async fn record_visit_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
         let visited: Option<(bool,)> = as_reader(
             concat!(
-                readable_cte!(),
+                readable_cte!(among list_of!("$5")),
                 ", visit AS (
                    INSERT INTO page_visits AS v (workspace_id, user_id, page_id, visited_at, score)
                    SELECT $1, $2, p.id, now(), 1 FROM pages p JOIN readable r ON r.id = p.access_list_id

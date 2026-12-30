@@ -3,9 +3,9 @@ use anyhow::{Context as _, Result};
 use serde_json::Value;
 use zettel_api::{ParentRef, PublicLinkId, PublicLinkSettings};
 use zettel_test_support::fixtures::{PageWorld, Tree};
+use zettel_test_support::looked_at;
 
 use super::*;
-use crate::search::looked_at;
 use crate::write::tests::{scope, world};
 
 fn below(page_id: PageId) -> ParentRef {

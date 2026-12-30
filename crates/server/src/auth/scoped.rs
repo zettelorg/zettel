@@ -10,7 +10,7 @@ use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
 use zettel_db::{Authority, Credential, DbError, Principal, Reach, Refusal, Scope};
 use zettel_ops::Effect;
 
-use super::principal::principal;
+use super::principal::arrival;
 use crate::app_error::AppError;
 use crate::openapi::operation;
 use crate::{AppState, activity, http};
@@ -131,19 +131,16 @@ async fn enter<G: Gate>(
     state: &AppState,
     one_space: OneSpace,
 ) -> Result<Scope, AppError> {
-    let caller = principal(parts, state)
-        .await?
-        .ok_or(Refusal::SIGN_IN_FIRST)?;
+    // Something that is no id names no workspace.
+    let asked = Path::<InWorkspace>::from_request_parts(parts, state).await;
+    let asked = asked.ok().map(|Path(route)| route.workspace_id);
+    let arrival = arrival(parts, state, asked).await?;
+    let arrival = arrival.ok_or(Refusal::SIGN_IN_FIRST)?;
     // The routes of the assistant are a list, and it holds here as well as in front of every route.
-    if let Credential::Assistant { .. } = caller.credential() {
+    if let Credential::Assistant { .. } = arrival.caller().credential() {
         http::on_its_list(&parts.method, &parts.extensions)?;
     }
-    // Something that is no id names no workspace.
-    let Ok(Path(InWorkspace { workspace_id })) = Path::from_request_parts(parts, state).await
-    else {
-        return Err(Refusal::NO_WORKSPACE.into());
-    };
-    let scope = state.db().enter(&caller, workspace_id).await?;
+    let (caller, scope) = state.db().let_in(arrival).await?;
     if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space) {
         return Err(not_let_in(&caller, &scope, parts, state, refusal.into()).await);
     }

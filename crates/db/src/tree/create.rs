@@ -12,7 +12,7 @@ use super::place::parent_at;
 use super::read::read_page;
 use crate::access::list_in;
 use crate::body::{FirstBody, Writer, seed_bodies};
-use crate::editor::edited_by_caller;
+use crate::editor::{EditedBy, edit_columns, edit_values};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
 
@@ -31,14 +31,19 @@ pub(super) async fn insert(
     tx: &mut WorkspaceTx,
     place: &Container,
     draft: Draft<'_>,
+    by: EditedBy,
 ) -> Result<AccessListId, DbError> {
     place.belongs_to(tx)?;
     let list = list_in(tx, place).await?;
-    sqlx::query(
+    let (author, via, token) = by.values(tx.scope());
+    sqlx::query(concat!(
         "INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title,
-                            icon, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-    )
+                            icon, created_by, ",
+        edit_columns!(),
+        ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, ",
+        edit_values!("$9", "$10", "$11"),
+        ")"
+    ))
     .bind(tx.scope().workspace_id().0)
     .bind(draft.id.0)
     .bind(place.space_id().0)
@@ -47,10 +52,11 @@ pub(super) async fn insert(
     .bind(list.0)
     .bind(draft.title.as_str())
     .bind(draft.icon.map(Icon::as_str))
-    .bind(tx.scope().user_id().0)
+    .bind(author)
+    .bind(via)
+    .bind(token)
     .execute(tx.conn())
     .await?;
-    edited_by_caller(tx, &[draft.id]).await?;
     Ok(list)
 }
 
@@ -114,7 +120,7 @@ impl Db {
             title: &new.title,
             icon: new.icon.as_ref(),
         };
-        let list = insert(&mut tx, &place, draft).await?;
+        let list = insert(&mut tx, &place, draft, EditedBy::Caller).await?;
         if let Some((writer, body)) = text {
             seed_bodies(&mut tx, writer, &[(id, body)]).await?;
         }

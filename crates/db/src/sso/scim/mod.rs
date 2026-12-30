@@ -125,6 +125,17 @@ pub enum ScimWanted {
     Named(String),
 }
 
+impl ScimWanted {
+    /// What it looks for, as the `$2` of the statements for it. An id is read from it again there.
+    fn value(&self) -> Option<String> {
+        match self {
+            Self::All => None,
+            Self::Id(id) => Some(id.to_string()),
+            Self::External(value) | Self::Named(value) => Some(value.clone()),
+        }
+    }
+}
+
 /// A piece of the list, and how long it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScimPage<T> {

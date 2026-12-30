@@ -41,11 +41,25 @@ impl From<GroupRow> for ScimGroup {
     }
 }
 
-/// Every group on the list of `$1`: with the id `$2`, the provider's id `$3` or the name `$4`, if one of them is there.
+/// How a statement about groups on the list of `$1` begins. `$which` says which of them are meant.
 macro_rules! listed {
-    () => {
-        " FROM scim_groups g WHERE g.issuer = $1 AND ($2::uuid IS NULL OR g.id = $2)
-             AND ($3::text IS NULL OR g.external_id = $3) AND ($4::text IS NULL OR lower(g.name) = lower($4))"
+    ($which:literal) => {
+        concat!(
+            "SELECT g.id, g.external_id, g.name,
+                    ARRAY(SELECT m.person_id FROM scim_members m WHERE m.group_id = g.id ORDER BY 1) AS members
+               FROM scim_groups g WHERE g.issuer = $1 AND ",
+            $which
+        )
+    };
+}
+
+/// Two statements about these groups, as those about people have it in `person.rs`.
+macro_rules! pieces {
+    ($which:literal) => {
+        (
+            concat!("SELECT count(*) FROM (", listed!($which), ") found"),
+            concat!(listed!($which), " ORDER BY g.id OFFSET $3 LIMIT $4"),
+        )
     };
 }
 
@@ -139,34 +153,25 @@ impl Db {
         wanted: &ScimWanted,
         (after, most): (u32, u32),
     ) -> Result<ScimPage<ScimGroup>, DbError> {
-        let (id, external, named) = match wanted {
-            ScimWanted::All => (None, None, None),
-            ScimWanted::Id(id) => (Some(*id), None, None),
-            ScimWanted::External(id) => (None, Some(id.as_str()), None),
-            ScimWanted::Named(name) => (None, None, Some(name.as_str())),
+        let (count, piece) = match wanted {
+            ScimWanted::All => pieces!("$2::text IS NULL"),
+            ScimWanted::Id(_) => pieces!("g.id = $2::text::uuid"),
+            ScimWanted::External(_) => pieces!("g.external_id = $2"),
+            ScimWanted::Named(_) => pieces!("lower(g.name) = lower($2)"),
         };
         let mut conn = self.pool.acquire().await?;
-        let total: i64 = sqlx::query_scalar(concat!("SELECT count(*)", listed!()))
+        let total: i64 = sqlx::query_scalar(count)
             .bind(&caller.issuer)
-            .bind(id)
-            .bind(external)
-            .bind(named)
+            .bind(wanted.value())
             .fetch_one(&mut *conn)
             .await?;
-        let rows: Vec<GroupRow> = sqlx::query_as(concat!(
-            "SELECT g.id, g.external_id, g.name,
-                    ARRAY(SELECT m.person_id FROM scim_members m WHERE m.group_id = g.id ORDER BY 1) AS members",
-            listed!(),
-            " ORDER BY g.id OFFSET $5 LIMIT $6"
-        ))
-        .bind(&caller.issuer)
-        .bind(id)
-        .bind(external)
-        .bind(named)
-        .bind(i64::from(after))
-        .bind(i64::from(most))
-        .fetch_all(&mut *conn)
-        .await?;
+        let rows: Vec<GroupRow> = sqlx::query_as(piece)
+            .bind(&caller.issuer)
+            .bind(wanted.value())
+            .bind(i64::from(after))
+            .bind(i64::from(most))
+            .fetch_all(&mut *conn)
+            .await?;
         Ok(ScimPage {
             total: total.unsigned_abs(),
             items: rows.into_iter().map(ScimGroup::from).collect(),
@@ -179,15 +184,11 @@ async fn group(
     caller: &ScimCaller,
     id: Uuid,
 ) -> Result<ScimGroup, DbError> {
-    let row: Option<GroupRow> = sqlx::query_as(
-        "SELECT g.id, g.external_id, g.name,
-                ARRAY(SELECT m.person_id FROM scim_members m WHERE m.group_id = g.id ORDER BY 1) AS members
-           FROM scim_groups g WHERE g.issuer = $1 AND g.id = $2",
-    )
-    .bind(&caller.issuer)
-    .bind(id)
-    .fetch_optional(conn)
-    .await?;
+    let row: Option<GroupRow> = sqlx::query_as(listed!("g.id = $2"))
+        .bind(&caller.issuer)
+        .bind(id)
+        .fetch_optional(conn)
+        .await?;
     Ok(row.ok_or(NOBODY)?.into())
 }
 

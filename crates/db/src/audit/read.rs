@@ -9,6 +9,7 @@ use super::{LinkEnd, VIA_MCP, VIA_REST, VIA_SESSION};
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::person;
+use crate::tree::part;
 use crate::{Db, DbError, Scope};
 
 fn via(word: &str, token: Option<String>) -> Result<AuditVia, DbError> {
@@ -209,7 +210,7 @@ impl WorkspaceRow {
 /// Where a page starts: the id that all of its entries are older than. Ids grow with time, so they
 /// are the order as well, and two entries of the same moment still have one.
 pub(crate) fn older_than(before: Option<AuditEntryId>) -> Uuid {
-    before.map_or(Uuid::max(), |entry| entry.0)
+    part::before(before.map(|entry| entry.0))
 }
 
 /// The `LIMIT` of a query for [`page`]: the 100 entries of a page, and one more that tells whether

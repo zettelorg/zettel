@@ -111,6 +111,7 @@ pub struct Visited {
 }
 
 /// A statement that begins with `visited_cte!`.
+#[track_caller]
 pub(super) fn as_visitor<T>(
     sql: &'static str,
     visitor: &Visitor,
@@ -121,6 +122,7 @@ where
     with_link(sql, &visitor.link)
 }
 
+#[track_caller]
 fn with_link<T>(sql: &'static str, link: &Link) -> QueryAs<'static, Postgres, T, PgArguments>
 where
     T: for<'r> FromRow<'r, PgRow>,

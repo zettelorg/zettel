@@ -215,3 +215,44 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
     assert_eq!(again.created_at, made.updated_at, "when it was made stays");
     stage.close().await
 }
+
+/// Who edited each page called `$1` last, by which way and with which token.
+const WRITTEN: &str = "SELECT concat_ws(' ', u.email, p.edited_via, p.edited_token) FROM pages p
+                         LEFT JOIN users u ON u.id = p.edited_by WHERE p.title = $1";
+
+/// Whoever makes a page or gives it another title is written down with it, and what they came by. The title that is
+/// there already is no edit, so nobody new is written down for it.
+#[tokio::test]
+async fn who_edited_a_page_is_stored_with_the_edit() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, member, pages) = (&stage.db, &stage.member, &stage.pages);
+    let program = stage.program_for(pages.team.id).await?;
+    let person = stage.world.a.member.email.clone();
+    let by_program = format!("{person} rest Script");
+    let written = async |title: &str| {
+        let lines = stage.test_db.texts(WRITTEN, &[title]).await?;
+        anyhow::Ok(lines.into_iter().flatten().collect::<Vec<_>>())
+    };
+    let page = stage
+        .create(&program, NewPlace::last_in(pages.team.top()), "Soup")
+        .await?;
+    let page = page.node.id;
+    assert_eq!(written("Soup").await?, [by_program.as_str()]);
+
+    db.edit_page(member, page, &title("Stew")?).await?;
+    assert_eq!(written("Stew").await?, [person.as_str()]);
+    db.edit_page(&program, page, &title("Stew")?).await?;
+    assert_eq!(written("Stew").await?, [person.as_str()], "nothing changed");
+    db.edit_page(&program, page, &title("Goulash")?).await?;
+    assert_eq!(written("Goulash").await?, [by_program.as_str()]);
+
+    // A copy is by whoever made it, with the pages below it.
+    stage
+        .create(&program, NewPlace::last_in(below(page)), "Dumplings")
+        .await?;
+    copy_pages(db, member, page, SubpageCopy::All).await?;
+    let mut both = written("Dumplings").await?;
+    both.sort();
+    assert_eq!(both, [person, by_program]);
+    stage.close().await
+}

@@ -16,7 +16,7 @@ use crate::{DbError, Refusal, Scope};
 
 /// A space as its reader finds it, if they do.
 const SPACE: &str = concat!(
-    readable_cte!(),
+    readable_cte!(among "SELECT id FROM access_lists WHERE workspace_id = $1 AND space_id = $5 AND page_id IS NULL"),
     "SELECT s.kind, s.owner_id, dl.id AS access_list_id, r.level
        FROM spaces s
        JOIN access_lists dl ON dl.workspace_id = $1 AND dl.space_id = s.id AND dl.page_id IS NULL

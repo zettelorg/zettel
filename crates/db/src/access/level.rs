@@ -1,6 +1,7 @@
 //! What a person may do with the pages of each access list.
 
 use std::collections::HashMap;
+use std::panic::Location;
 
 use sqlx::Postgres;
 use sqlx::postgres::{PgArguments, PgRow};
@@ -44,36 +45,145 @@ pub(crate) use highest_level;
 /// asked about with `IN`: joined, it is estimated at millions of rows, and Postgres spends 0.2 s on
 /// compiling the statement. And `readable` keeps its `GROUP BY`: without one it is merged into what
 /// follows, and the level is computed for every page instead of every list.
+///
+/// **For a few pages it asks about their lists alone:** `readable_cte!(among $lists)`, where `$lists` is a query for the
+/// ids of lists, with values of the statement. Whether somebody can read a list rests on that list and those that it
+/// inherits from, so nothing else is looked at, however many lists the workspace has. `readable` has rows for these and no
+/// others. **To the statement, a list that `$lists` leaves out is one that nobody can read.** So name every list that it
+/// asks about: for what a page shows of its place that is [`lists_around`], and for the way to it [`lists_on_the_way`].
+/// `tests/db/plans` asks each statement again with every list of the workspace among them, and the rows have to be the
+/// same. `tests/db/access/among.rs` compares the two forms for random people.
 macro_rules! readable_cte {
     () => {
+        $crate::access::readable_of!("", "access_lists", "")
+    };
+    (among $lists:expr) => {
+        $crate::access::readable_of!(
+            concat!(
+                "asked AS (
+           SELECT l.workspace_id, l.id, l.inherits_from, l.space_id, l.page_id FROM access_lists l
+            WHERE l.workspace_id = $1 AND l.id = ANY(ARRAY(",
+                $lists,
+                "))
+           UNION
+           SELECT l.workspace_id, l.id, l.inherits_from, l.space_id, l.page_id FROM asked
+             JOIN access_lists l ON l.workspace_id = $1 AND l.id = asked.inherits_from
+         ), "
+            ),
+            "asked",
+            " AND g.access_list_id = ANY(ARRAY(SELECT id FROM asked))"
+        )
+    };
+}
+pub(crate) use readable_cte;
+
+/// The list of the page `$page`, for `readable_cte!(among …)`: for a statement that asks whether it can be read, and says
+/// nothing of where it is.
+macro_rules! list_of {
+    ($page:literal) => {
         concat!(
-            "WITH RECURSIVE me AS (
+            "SELECT access_list_id FROM pages WHERE workspace_id = $1 AND id = ",
+            $page
+        )
+    };
+}
+pub(crate) use list_of;
+
+/// The lists that decide what the reader of the page `$page` may know of it and of where it is, for
+/// `readable_cte!(among …)`: its own, that of the page above it, and that of its space.
+macro_rules! lists_around {
+    ($page:literal) => {
+        concat!(
+            "SELECT p.access_list_id FROM pages p WHERE p.workspace_id = $1 AND p.id = ",
+            $page,
+            "
+            UNION ALL
+            SELECT up.access_list_id FROM pages p JOIN pages up ON up.workspace_id = $1 AND up.id = p.parent_id
+             WHERE p.workspace_id = $1 AND p.id = ",
+            $page,
+            "
+            UNION ALL
+            SELECT top.id FROM pages p
+              JOIN access_lists top ON top.workspace_id = $1 AND top.space_id = p.space_id AND top.page_id IS NULL
+             WHERE p.workspace_id = $1 AND p.id = ",
+            $page
+        )
+    };
+}
+pub(crate) use lists_around;
+
+/// The lists that decide what the reader of the page `$page` may know of the whole way to it, for
+/// `readable_cte!(among …)`: its own, those of all pages above it, and that of its space.
+macro_rules! lists_on_the_way {
+    ($page:literal) => {
+        concat!(
+            "WITH RECURSIVE way AS (
+              SELECT p.parent_id, p.access_list_id FROM pages p WHERE p.workspace_id = $1 AND p.id = ",
+            $page,
+            "
+              UNION ALL
+              SELECT up.parent_id, up.access_list_id
+                FROM way JOIN pages up ON up.workspace_id = $1 AND up.id = way.parent_id
+            )
+            SELECT access_list_id FROM way
+            UNION ALL
+            SELECT top.id FROM pages p
+              JOIN access_lists top ON top.workspace_id = $1 AND top.space_id = p.space_id AND top.page_id IS NULL
+             WHERE p.workspace_id = $1 AND p.id = ",
+            $page
+        )
+    };
+}
+pub(crate) use lists_on_the_way;
+
+/// The rule of [`readable_cte`], which is the only one to use it, about the lists that are in `$lists`. `$before` makes
+/// that, unless it is the table, and `$on_these` is what says of a grant `g` that it is on one of them.
+macro_rules! readable_of {
+    ($before:expr, $lists:literal, $on_these:literal) => {
+        concat!(
+            "WITH RECURSIVE ",
+            $before,
+            "me AS (
            SELECT m.role FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2
          ), granted AS (
            SELECT g.access_list_id AS id, g.level FROM access_grants g
-            WHERE g.workspace_id = $1 AND g.user_id = $2
+            WHERE g.workspace_id = $1 AND g.user_id = $2",
+            $on_these,
+            "
            UNION ALL
            SELECT g.access_list_id, g.level
              FROM group_members gm
-             JOIN access_grants g ON g.workspace_id = $1 AND g.group_id = gm.group_id
+             JOIN access_grants g ON g.workspace_id = $1 AND g.group_id = gm.group_id",
+            $on_these,
+            "
             WHERE gm.workspace_id = $1 AND gm.user_id = $2
            UNION ALL
            SELECT g.access_list_id, g.level FROM access_grants g
-            WHERE g.workspace_id = $1 AND g.user_id IS NULL AND g.group_id IS NULL
+            WHERE g.workspace_id = $1 AND g.user_id IS NULL AND g.group_id IS NULL",
+            $on_these,
+            "
               AND EXISTS (SELECT 1 FROM me WHERE me.role <> 'guest')
          ), mine AS (
            SELECT id, level FROM granted
            UNION
            SELECT l.id, mine.level FROM mine
-             JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = mine.id
+             JOIN ",
+            $lists,
+            " l ON l.workspace_id = $1 AND l.inherits_from = mine.id
          ), inside AS (
-           SELECT l.id, FALSE AS adds_people FROM access_lists l
+           SELECT l.id, FALSE AS adds_people FROM ",
+            $lists,
+            " l
             WHERE l.workspace_id = $1 AND l.space_id = ANY($4::uuid[]) AND l.page_id IS NULL
            UNION
            SELECT l.id, TRUE FROM inside
-             JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = inside.id
+             JOIN ",
+            $lists,
+            " l ON l.workspace_id = $1 AND l.inherits_from = inside.id
          ), open_to_assistant AS (
-           SELECT l.id FROM access_lists l
+           SELECT l.id FROM ",
+            $lists,
+            " l
              JOIN spaces s ON s.workspace_id = $1 AND s.id = l.space_id
             WHERE l.workspace_id = $1 AND ",
             $crate::access::for_assistant!(),
@@ -97,7 +207,7 @@ macro_rules! readable_cte {
         )
     };
 }
-pub(crate) use readable_cte;
+pub(crate) use readable_of;
 
 /// Whether the credential of a statement that begins with [`readable_cte`] goes wherever its person may:
 /// it is that of a person at a browser, or of a program for the whole workspace. See [`reach_value`].
@@ -200,8 +310,28 @@ macro_rules! readable_level {
 }
 pub(crate) use readable_level;
 
+/// Whether the caller of a statement that begins with [`readable_cte`] has `$level` or more on the list `$list`: false
+/// for a list that they cannot read, and for none.
+///
+/// It looks the list up in a table that is made once. A join with `readable` says the same, but Postgres cannot tell how
+/// many lists that has. With one plan for all values, which it makes for a statement that runs often, it has read every
+/// page of a workspace that way to say something about a single one.
+macro_rules! has_level {
+    ($list:literal, $level:literal) => {
+        concat!(
+            "(",
+            $list,
+            " IN (SELECT id FROM readable WHERE level >= ",
+            $level,
+            ")) IS TRUE"
+        )
+    };
+}
+pub(crate) use has_level;
+
 /// A statement that begins with [`readable_cte`], for what the caller sees now: a member, or a program
 /// that acts for one.
+#[track_caller]
 pub(crate) fn as_reader<T>(
     sql: &'static str,
     scope: &Scope,
@@ -215,6 +345,7 @@ where
 
 /// The same for somebody who does not call, and so is confined to nothing: whoever made an invite, for
 /// example.
+#[track_caller]
 pub(crate) fn as_person<T>(
     sql: &'static str,
     workspace: WorkspaceId,
@@ -230,6 +361,7 @@ where
 /// The same for the assistant of `person`, whoever asks: what it would be given for them at this moment, which
 /// is what they can read in the spaces that are open to it. Whoever decides what may go to a provider asks
 /// this way, and not as the person, who reads more.
+#[track_caller]
 pub(crate) fn as_assistant_of<T>(
     sql: &'static str,
     workspace: WorkspaceId,
@@ -242,7 +374,12 @@ where
     as_member(sql, workspace, person, ceiling).bind(reach_value(Reach::OpenToAssistant))
 }
 
+/// Where a statement was asked that begins with [`readable_cte`], for whoever listens at this level. By it the test in
+/// `tests/db/plans` knows that it has tried every one.
+const ASKED: &str = "zettel_db::asked";
+
 /// Without the reach, which each caller has to add.
+#[track_caller]
 fn as_member<T>(
     sql: &'static str,
     workspace: WorkspaceId,
@@ -252,6 +389,8 @@ fn as_member<T>(
 where
     T: for<'r> sqlx::FromRow<'r, PgRow>,
 {
+    let at = Location::caller();
+    tracing::trace!(target: ASKED, at = %format_args!("{}:{}", at.file(), at.line()));
     sqlx::query_as(sql)
         .bind(workspace.0)
         .bind(person.0)

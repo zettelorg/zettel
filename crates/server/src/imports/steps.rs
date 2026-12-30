@@ -434,7 +434,7 @@ impl Worker {
                 let before = memo.made;
                 memo.made += count;
                 if before < MANY && memo.made >= MANY {
-                    in_time(self.db.count_new_pages()).await?;
+                    self.db.count_new_pages().await;
                 }
                 let id = job.import_id().0;
                 tracing::debug!(import = %id, count, took = ?begun.elapsed(), "an import has got on");

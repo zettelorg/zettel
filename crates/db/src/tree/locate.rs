@@ -7,7 +7,7 @@ use sqlx::{FromRow, PgExecutor, Row as _};
 use uuid::Uuid;
 use zettel_api::{AccessLevel, AccessListId, ApiErrorCode, PageId, ParentRef, Placement, SpaceId};
 
-use crate::access::{PageList, as_reader, readable_cte};
+use crate::access::{PageList, as_reader, lists_around, readable_cte};
 use crate::codec::decode;
 use crate::scope::is_let_in;
 use crate::{Db, DbError, NamedChange, Refusal, Scope};
@@ -49,12 +49,12 @@ macro_rules! found_page {
 }
 
 /// A page as its reader finds it, if they do.
-const PAGE: &str = concat!(readable_cte!(), found_page!());
+const PAGE: &str = concat!(readable_cte!(among lists_around!("$5")), found_page!());
 
 /// The same, and with it whether what the reader came in with is good still, and their role now. It has one
 /// row whatever there is: the page is in it if they can read it. `$6` and `$7` are what they came in with.
 const PAGE_AGAIN: &str = concat!(
-    readable_cte!(),
+    readable_cte!(among lists_around!("$5")),
     ", found AS (",
     found_page!(),
     ") SELECT ",
