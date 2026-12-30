@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{DisplayName, EmailAddress, UserId};
 
+use super::asking::{SealedRefreshToken, let_in_again};
 use crate::identity::locks::lock_enabled;
 use crate::{Actor, DbError, InstanceAudit};
 
@@ -26,6 +27,8 @@ pub struct ProviderPerson<'a> {
     /// Empty also when the provider says nothing about groups, or nothing that can be read: a claim
     /// that is missing never counts in somebody's favour.
     pub groups: &'a [String],
+    /// For asking the provider about them again, if it gave something for that.
+    pub refresh: Option<&'a SealedRefreshToken>,
 }
 
 /// Without the claims, so that it can be logged.
@@ -57,6 +60,9 @@ impl ProviderPerson<'_> {
 
     /// Finds the account and locks it. While it waited for the lock, a password reset or the person
     /// may have disconnected it, so it looks again afterwards.
+    ///
+    /// The provider has let the person in. So an account that is disabled because it had let them go is enabled again
+    /// here, if the caller commits.
     pub(super) async fn find(&self, conn: &mut PgConnection) -> Result<Known, DbError> {
         let Some(user) = self.account(conn).await? else {
             return Ok(Known::Unknown);
@@ -65,7 +71,7 @@ impl ProviderPerson<'_> {
         if self.account(conn).await? != Some(user) {
             return Ok(Known::Unknown);
         }
-        Ok(if is_enabled {
+        Ok(if is_enabled || let_in_again(conn, user).await? {
             Known::As(user)
         } else {
             Known::Disabled
@@ -123,18 +129,37 @@ impl ProviderPerson<'_> {
         Ok(())
     }
 
-    /// Writes down what the provider says now, and logs a change of what its group gives.
+    /// Writes down what the provider says at a sign-in, and logs a change of what its group gives.
     pub(super) async fn update(
         &self,
         conn: &mut PgConnection,
         user: UserId,
         admin_group: Option<&str>,
     ) -> Result<(), DbError> {
+        sqlx::query(
+            "UPDATE identities SET last_used_at = now() WHERE issuer = $1 AND subject = $2",
+        )
+        .bind(self.issuer)
+        .bind(self.subject)
+        .execute(&mut *conn)
+        .await?;
+        self.follow(conn, user, admin_group, true).await
+    }
+
+    /// The same for what it says when it is asked about them again, which is no sign-in. If it `is_known` which groups
+    /// they are in, not being in the one of the admins ends that role.
+    pub(super) async fn follow(
+        &self,
+        conn: &mut PgConnection,
+        user: UserId,
+        admin_group: Option<&str>,
+        is_known: bool,
+    ) -> Result<(), DbError> {
         self.rename(&mut *conn, user).await?;
         let is_in = |group: &&str| self.groups.iter().any(|name| name == group);
         let (was_admin, is_admin): (bool, bool) = sqlx::query_as(
             "UPDATE identities
-                SET admin_group = $3, email = coalesce($4, email), last_used_at = now()
+                SET admin_group = CASE WHEN $5 THEN $3 ELSE admin_group END, email = coalesce($4, email)
               WHERE issuer = $1 AND subject = $2
              RETURNING old.admin_group IS NOT NULL, new.admin_group IS NOT NULL",
         )
@@ -142,6 +167,7 @@ impl ProviderPerson<'_> {
         .bind(self.subject)
         .bind(admin_group.filter(is_in))
         .bind(self.email.map(EmailAddress::as_str))
+        .bind(is_known)
         .fetch_one(&mut *conn)
         .await?;
         let entry = match (was_admin, is_admin) {

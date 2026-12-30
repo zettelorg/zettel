@@ -294,6 +294,9 @@
               "at": {
                 "$ref": "#/components/schemas/Timestamp"
               },
+              "by": {
+                "$ref": "#/components/schemas/DisabledBy"
+              },
               "status": {
                 "enum": [
                   "disabled"
@@ -303,6 +306,7 @@
             },
             "required": [
               "at",
+              "by",
               "status"
             ],
             "type": "object"
@@ -2372,6 +2376,8 @@
           "ai_connection_deleted",
           "sso_admin_granted",
           "sso_admin_revoked",
+          "sso_account_disabled",
+          "sso_account_enabled",
           "workspace_renamed",
           "member_joined",
           "member_joined_by_group",
@@ -4121,6 +4127,14 @@
         "enum": [
           "ascending",
           "descending"
+        ],
+        "type": "string"
+      },
+      "DisabledBy": {
+        "description": "Who disabled an account.",
+        "enum": [
+          "admin",
+          "provider"
         ],
         "type": "string"
       },
@@ -10313,6 +10327,88 @@
           }
         ]
       },
+      "ProviderChanges": {
+        "description": "When something that changes at the provider counts here: somebody leaves a group, gets another name, or is\ndeactivated.",
+        "oneOf": [
+          {
+            "description": "When they next sign in through it. The scope `offline_access`, with which the server could ask again without\nthem, is not among those that it asks for.",
+            "properties": {
+              "count": {
+                "enum": [
+                  "at_sign_in"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The same, although the scope is there: the server has no secret key, with which it would keep what it asks with.",
+            "properties": {
+              "count": {
+                "enum": [
+                  "without_secret_key"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Within minutes: the server asks about people again.",
+            "properties": {
+              "count": {
+                "enum": [
+                  "within_minutes"
+                ],
+                "type": "string"
+              },
+              "heard_at": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Timestamp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "others": {
+                "description": "Enabled accounts that are connected, and about whom nobody can ask before they sign in again.",
+                "items": {
+                  "$ref": "#/components/schemas/UnlinkedAccount"
+                },
+                "type": "array"
+              },
+              "people": {
+                "description": "About how many.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "trouble": {
+                "description": "Why nobody can be asked about right now. Nobody loses anything meanwhile.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "people",
+              "others",
+              "count"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ProviderCheck": {
         "description": "Whether the provider answers the way it should.",
         "oneOf": [
@@ -13837,6 +13933,9 @@
               "null"
             ]
           },
+          "changes": {
+            "$ref": "#/components/schemas/ProviderChanges"
+          },
           "check": {
             "$ref": "#/components/schemas/ProviderCheck"
           },
@@ -13894,7 +13993,8 @@
           "workspaces",
           "groups",
           "session_days",
-          "check"
+          "check",
+          "changes"
         ],
         "type": "object"
       },

@@ -83,6 +83,10 @@ export const sentences = {
     `${subject} became a server admin through a group at the sign-in provider.`,
   sso_admin_revoked: ({ subject }) =>
     `${subject} stopped being a server admin through the sign-in provider.`,
+  sso_account_disabled: ({ subject }) =>
+    `The account of ${subject} was disabled, because the sign-in provider let them go.`,
+  sso_account_enabled: ({ subject }) =>
+    `The account of ${subject} was enabled again, because they signed in through the sign-in provider.`,
   ai_connection_added: ({ actor, detail }) =>
     `${actor} connected a provider of language models: ${detail}.`,
   ai_connection_changed: ({ actor, detail }) =>

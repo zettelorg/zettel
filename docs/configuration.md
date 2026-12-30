@@ -576,8 +576,14 @@ What Zettel asks the provider to tell it about somebody.
 - **Default:** `openid profile email`
 - **Values:** words with a space between them. `openid` has to be one of them. Some providers tell the groups of a person only with `groups` as well; authentik does
   so by itself.
-- **Example:** `ZETTEL_OIDC_SCOPES=openid profile email groups`
-- **Depends on:** `ZETTEL_OIDC_ISSUER`
+- **Example:** `ZETTEL_OIDC_SCOPES=openid profile email offline_access`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`. `offline_access` does something only with a [`ZETTEL_SECRET_KEY`](#zettel_secret_key).
+
+**With `offline_access` changes at the provider count within minutes,** and not only when somebody signs in the next time. The provider then gives the server a refresh
+token with each sign-in, and the server asks with it again every few minutes: whoever leaves a group loses what it gave them, and whoever is deactivated has their account
+disabled, with all sessions and API tokens. [authentik.md](authentik.md#6-how-changes-in-authentik-reach-zettel) says what that takes at the provider, and what happens if
+it does not answer. Add it only if your provider knows that scope and lets this server have it: some refuse every sign-in that asks for one they do not know. It has to give a
+token that outlives the session there, for a day at least. A provider that gives none changes nothing, and **Server admin → Single sign-on** says so.
 
 ```console
 ZETTEL_OIDC_SCOPES=profile email
@@ -619,7 +625,7 @@ Which groups of the provider join which workspaces, when somebody signs in throu
 - **Depends on:** `ZETTEL_OIDC_ISSUER`, and on a provider that tells the groups of a person: `ZETTEL_OIDC_SCOPES`.
 
 Without `:follow` a rule lets people in who are not in the workspace, and that is all: it removes nobody and changes no role. With it, somebody who is no longer in the
-group loses what the rule gave them when they next sign in through the provider, and has the role of the rule for as long as they are in the group. What somebody in the
+group loses what the rule gave them when they next sign in through the provider, or within minutes with [`offline_access`](#zettel_oidc_scopes), and has the role of the rule for as long as they are in the group. What somebody in the
 workspace gave them by hand stays. If the provider names no group of theirs at all, nothing is taken away.
 [authentik.md](authentik.md#5-how-to-take-access-away) says how to take somebody out, and why everybody should be in one common group.
 
@@ -646,7 +652,7 @@ Which groups of the provider fill which groups of a workspace. Pages are shared 
 - **Depends on:** `ZETTEL_OIDC_ISSUER`, and on a provider that tells the groups of a person: `ZETTEL_OIDC_SCOPES`. It lets nobody into the workspace: that takes
   `ZETTEL_OIDC_WORKSPACES`, or an invite.
 
-When somebody signs in through the provider, a rule puts them into the group, or takes them out again if it had put them in. Whoever was in the group by hand before stays. While there is
+When somebody signs in through the provider, and every few minutes with [`offline_access`](#zettel_oidc_scopes), a rule puts them into the group, or takes them out again if it had put them in. Whoever was in the group by hand before stays. While there is
 such a rule nobody can add somebody to the group by hand, rename it or delete it. [authentik.md](authentik.md#rules-for-groups) has the details.
 
 ```console
@@ -661,7 +667,7 @@ If the workspace has no such group, the log says `ZETTEL_OIDC_GROUPS names no gr
 After how many days somebody who signed in through the provider has to do so again.
 
 - **Default:** `7`
-- **Values:** a whole number from 1 to 180. Groups are read when somebody signs in, so this is also how long somebody keeps what a group gave after leaving it, such as the role of a server admin.
+- **Values:** a whole number from 1 to 180. Without `offline_access` in `ZETTEL_OIDC_SCOPES`, groups are read only when somebody signs in, so this is also how long somebody keeps what a group gave after leaving it, such as the role of a server admin.
 - **Example:** `ZETTEL_OIDC_SESSION_DAYS=30`
 - **Depends on:** `ZETTEL_OIDC_ISSUER`
 
@@ -829,12 +835,13 @@ Error: ZETTEL_EMBEDS="no" must be on or off, or true or false
 
 Server admins connect a provider of language models in the browser, under **Server admin**, then **Assistant**. [assistant.md](assistant.md) says how, and
 what leaves your server then. Here is what the server needs to keep the key of such a provider. The same key keeps the addresses of
-[public links](#pages-for-everybody), so that they can be copied again.
+[public links](#pages-for-everybody), so that they can be copied again, and what the server asks the [sign-in provider](#zettel_oidc_scopes) with.
 
 ### `ZETTEL_SECRET_KEY`
 
-What the server seals two things with before it stores them: the keys of providers, and the address of each public link. It is not in the database, so a copy of
-the database, such as a backup, gives nobody these keys, and opens no page by a link.
+What the server seals three things with before it stores them: the keys of providers of language models, the address of each public link, and the refresh token of each person who
+signs in through a provider that gives one (`offline_access`). It is not in the database, so a copy of the database, such as a backup, gives nobody these keys, opens no page by a link, and
+asks no provider about anybody.
 
 - **Default:** none. The server keeps no keys then, and the address of a public link is shown once, when it is made. A provider that asks for no key, such as a model on your own machine, works without it.
 - **Values:** 64 hexadecimal digits, which `openssl rand -hex 32` makes
@@ -845,6 +852,7 @@ With another one, or without it, the server starts, and everything else works. E
 Every public link goes on opening its page, because a visitor is found by a checksum of the address, which needs no key. Only copying is over. A link
 that was made under no key, or any link on a server without one, says in the share dialog that its address cannot be copied, and offers a new address, which ends the old one. One
 that was made under another key still has **Copy address**, and says the same only once somebody has tried it.
+What the server asked the sign-in provider with does not open either: it is given up, and each person's next sign-in brings another one.
 [`zettel verify`](#zettel-verify) reads this variable too, and names each connection and each public link whose key or address does not open with it.
 
 **Whoever has both the database and this key reads every page that has a public link**, as long as that link works, because the two together give its

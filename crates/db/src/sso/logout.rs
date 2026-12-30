@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::SessionId;
 
+use super::asking::ask_soon;
 use crate::once::Unnamed;
 use crate::write::retry;
 use crate::{AccountSignal, Db, DbError};
@@ -58,6 +59,9 @@ impl Db {
     /// Ends the sessions that `ended` names. Also forgets what somebody who logged in there was about to
     /// connect, because saying yes would begin such a session. Says how many there were of both.
     ///
+    /// If the server asks this provider about people again, it does so soon for whoever is named: maybe they did not
+    /// sign out, and are gone.
+    ///
     /// Only sessions that began before `issued_at`, give or take a minute: a token may arrive late, and
     /// authentik keeps the name of a session after its end.
     ///
@@ -88,11 +92,11 @@ impl Db {
         let before = OffsetDateTime::from(issued_at) + CLOCK_SKEW;
         let mut tx = self.write(Unnamed::Machine).await?;
         lock_accounts(tx.conn(), issuer, ended).await?;
-        let sessions: Vec<Uuid> = sqlx::query_scalar(
+        let sessions: Vec<(Uuid, String)> = sqlx::query_as(
             "DELETE FROM sessions s USING sso_sessions o
               WHERE o.session_id = s.id AND o.issuer = $1 AND s.created_at < $4
                 AND (o.sid = $2 OR (o.subject = $3 AND (o.sid IS NULL OR $2 IS NULL)))
-             RETURNING s.id",
+             RETURNING s.id, o.subject",
         )
         .bind(issuer)
         .bind(ended.sid())
@@ -113,7 +117,10 @@ impl Db {
         .await?
         .rows_affected();
         let count = questions.saturating_add(u64::try_from(sessions.len()).unwrap_or(u64::MAX));
-        for id in sessions {
+        let known = sessions.iter().map(|(_, subject)| subject.as_str());
+        let known: Vec<&str> = known.chain(ended.subject()).collect();
+        ask_soon(tx.conn(), issuer, &known).await?;
+        for (id, _) in sessions {
             tx.signal(AccountSignal::SessionEnded(SessionId(id)));
         }
         tx.commit().await?;

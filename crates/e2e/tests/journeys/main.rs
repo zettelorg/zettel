@@ -30,6 +30,7 @@ mod settings;
 mod slow_network;
 mod sso;
 mod sso_groups;
+mod sso_in_step;
 mod stopping;
 mod tags;
 mod two_servers;

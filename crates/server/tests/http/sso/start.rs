@@ -8,7 +8,7 @@ use zettel_oidc_mock::{Endpoint, Misbehaviour, Trouble};
 use zettel_server::sso::AutoRedirect;
 use zettel_server::{Config, PublicUrl};
 
-use super::rig::{Browser, CALLBACK, Rig, START, again, link, settings, sign_in};
+use super::rig::{Browser, CALLBACK, Rig, SCOPES, START, again, link, settings, sign_in};
 use crate::support::App;
 
 #[tokio::test]
@@ -197,7 +197,7 @@ async fn the_host_header_changes_no_address() -> Result<()> {
     let SsoRedirect { url } = answer.json()?;
     assert!(!url.contains("evil"), "{url}");
     let own = Config::for_tests().public_url.link(CALLBACK);
-    assert!(settings(&rig.provider, &own).is_ok());
+    assert!(settings(&rig.provider, &own, SCOPES).is_ok());
     let encoded = own.replace(':', "%3A").replace('/', "%2F");
     assert!(url.contains(&encoded), "{url}");
 

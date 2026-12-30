@@ -115,7 +115,8 @@ pub use account::{
 };
 pub use activity::{ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenVia};
 pub use admin::{
-    AccountRole, AccountStatus, AdminUser, AdminWorkspace, CopyableLink, UpdateUser, UserChange,
+    AccountRole, AccountStatus, AdminUser, AdminWorkspace, CopyableLink, DisabledBy, UpdateUser,
+    UserChange,
 };
 pub use ai::{
     AiAddress, AiAgreement, AiAgreementInput, AiCheck, AiCheckInput, AiChoice, AiConnection,
@@ -233,8 +234,8 @@ pub use space::{
 pub use sso::{
     AccountSignIn, ConfirmConnection, ConnectionKind, Disconnect, GroupEffect, GroupFill,
     GroupRule, LinkState, Loss, NewAccounts, PasswordSignIn, PasswordState, PendingConnection,
-    ProviderCheck, ProviderGift, ProviderLink, SignInMethods, SsoFailure, SsoOverview, SsoProvider,
-    SsoRedirect, SsoSettings, StartSso, UnlinkedAccount,
+    ProviderChanges, ProviderCheck, ProviderGift, ProviderLink, SignInMethods, SsoFailure,
+    SsoOverview, SsoProvider, SsoRedirect, SsoSettings, StartSso, UnlinkedAccount,
 };
 pub use tags::{NewTag, Tag, TagEdit, TagName};
 pub use text::{

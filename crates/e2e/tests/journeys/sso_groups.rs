@@ -13,7 +13,10 @@ use super::sso::{me, sign_in};
 const NOT_ALLOWED: u16 = 4403;
 
 /// Until `is_it`: other people do things in the workspace as well.
-async fn hears_at_last(socket: &mut Client, is_it: impl Fn(&Heard) -> bool) -> Result<()> {
+pub(crate) async fn hears_at_last(
+    socket: &mut Client,
+    is_it: impl Fn(&Heard) -> bool,
+) -> Result<()> {
     loop {
         let heard = socket.next().await?;
         if is_it(&heard) {

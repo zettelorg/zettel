@@ -7,8 +7,8 @@ use zettel_api::{
     ConnectionId, DisplayName, EmailAddress, InstanceRole, SessionKind, SsoFailure, UserId,
 };
 use zettel_db::sso::{
-    Admit, AttemptState, Connecting, NewPurpose, PendingSecret, ProviderPerson, SsoOutcome,
-    SsoPurpose, SsoRules, SsoSession,
+    Admit, AttemptState, Connecting, NewPurpose, PendingSecret, ProviderPerson, SealedRefreshToken,
+    SsoOutcome, SsoPurpose, SsoRules, SsoSession,
 };
 use zettel_db::{ClientInfo, Db, NewSession, SecretHash, SessionPrincipal, SessionSecret};
 use zettel_test_support::TestDb;
@@ -27,6 +27,7 @@ pub(super) struct Claims {
     pub(super) email: Option<EmailAddress>,
     pub(super) name: Option<DisplayName>,
     pub(super) groups: Vec<String>,
+    pub(super) refresh: Option<SealedRefreshToken>,
 }
 
 impl Claims {
@@ -40,6 +41,7 @@ impl Claims {
             email: Some(email.try_into()?),
             name: Some(name.to_owned().try_into()?),
             groups: Vec::new(),
+            refresh: None,
         })
     }
 
@@ -57,6 +59,7 @@ impl Claims {
             display_name: self.name.as_ref(),
             name: self.name.as_ref(),
             groups: &self.groups,
+            refresh: self.refresh.as_ref(),
         }
     }
 }

@@ -1,4 +1,4 @@
-import type { AccountRole, AccountStatus, AdminUser, UserChange } from "@/api/types";
+import type { AccountRole, AccountStatus, AdminUser, DisabledBy, UserChange } from "@/api/types";
 import type { Question } from "@/features/settings";
 
 /** Whether the account is the viewer's own: some changes mean something else then. */
@@ -110,17 +110,24 @@ export const roles: Record<AccountRole, { badge: string | null; changes: readonl
 
 type Status = AccountStatus["status"];
 
-export const statuses: Record<Status, { badge: string | null; change: UserChange }> = {
-  enabled: { badge: null, change: "disable" },
-  disabled: { badge: "Disabled", change: "enable" },
+/** Whether an admin enables or disables an account that is as it is. */
+const opposite: Record<Status, UserChange> = { enabled: "disable", disabled: "enable" };
+
+/** What a disabled account is shown as, by who disabled it. */
+const disabled: Record<DisabledBy, string> = {
+  admin: "Disabled",
+  provider: "Disabled by the sign-in provider",
 };
+
+export const standing = (account: AccountStatus): string | null =>
+  account.status === "disabled" ? disabled[account.by] : null;
 
 /** What the server refuses when it is done to one's own account. */
 const notToOneself: readonly UserChange[] = ["disable", "make_admin"];
 
 /** The changes on offer for an account, the most drastic last. */
 export function changesFor(user: AdminUser, whose: Whose): readonly UserChange[] {
-  const all = [...roles[user.instance_role].changes, statuses[user.account.status].change];
+  const all = [...roles[user.instance_role].changes, opposite[user.account.status]];
   return whose === "own" ? all.filter((change) => !notToOneself.includes(change)) : all;
 }
 

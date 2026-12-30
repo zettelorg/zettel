@@ -139,6 +139,7 @@ export function settings(changes: Partial<SsoSettings> = {}): SsoSettings {
     groups: [],
     session_days: 7,
     check: { state: "working" },
+    changes: { count: "at_sign_in" },
     ...changes,
   };
 }

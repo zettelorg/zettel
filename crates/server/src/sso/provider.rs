@@ -6,10 +6,12 @@ use zettel_api::ProviderKey;
 use zettel_db::sso::SsoRules;
 use zettel_oidc::Client;
 
+use super::asking::Trouble;
 use super::logouts::RecentLogouts;
 use super::{PROVIDER, SsoConfig};
 use crate::AppState;
 use crate::app_error::AppError;
+use crate::vault::{SecretKey, Vault};
 use zettel_api::ApiErrorCode;
 
 const SECONDS_IN_A_DAY: u64 = 24 * 60 * 60;
@@ -21,16 +23,26 @@ pub struct SsoProviderState {
     config: SsoConfig,
     client: Client,
     pub(super) logouts: RecentLogouts,
+    /// What the tokens for asking about people again are sealed with. `None`: nobody is asked about.
+    vault: Option<Vault>,
+    /// Why nobody could be asked about, the last time.
+    pub(super) trouble: Trouble,
 }
 
 impl SsoProviderState {
     /// Does not ask the provider for anything: it may be down while this server starts.
-    pub(crate) fn new(config: SsoConfig) -> Self {
+    ///
+    /// It asks about people again only if the settings ask the provider for that (`offline_access`), and only with a
+    /// secret key: what it asks with is as good as a password, and is stored.
+    pub(crate) fn new(config: SsoConfig, secret_key: Option<&SecretKey>) -> Self {
         let client = Client::new(config.settings.clone());
+        let secret_key = secret_key.filter(|_| config.settings.asks_to_ask_again());
         Self {
             config,
             client,
             logouts: RecentLogouts::default(),
+            vault: secret_key.map(Vault::new),
+            trouble: Trouble::default(),
         }
     }
 
@@ -42,6 +54,11 @@ impl SsoProviderState {
     #[must_use]
     pub fn client(&self) -> &Client {
         &self.client
+    }
+
+    /// What opens the tokens, if the provider is asked about people again.
+    pub(super) fn vault(&self) -> Option<&Vault> {
+        self.vault.as_ref()
     }
 
     pub(super) fn rules(&self) -> SsoRules {

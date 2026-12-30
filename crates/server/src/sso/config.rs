@@ -80,6 +80,7 @@ impl SsoConfig {
             issuer: &self.issuer,
             admin_group: self.admin_group.as_deref(),
             fills: &self.groups,
+            is_asked_again: self.settings.asks_to_ask_again(),
         }
     }
 

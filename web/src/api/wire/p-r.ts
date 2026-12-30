@@ -27,6 +27,7 @@ export type { Person } from "../generated/Person";
 export type { Placement } from "../generated/Placement";
 export type { Position } from "../generated/Position";
 export type { PresentPerson } from "../generated/PresentPerson";
+export type { ProviderChanges } from "../generated/ProviderChanges";
 export type { ProviderCheck } from "../generated/ProviderCheck";
 export type { ProviderKey } from "../generated/ProviderKey";
 export type { ProviderLink } from "../generated/ProviderLink";

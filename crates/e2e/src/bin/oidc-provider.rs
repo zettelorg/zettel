@@ -3,15 +3,17 @@
 //! `oidc-provider <redirect address> <person>…` says on its first line who it is, as JSON. A person is written
 //! `<name>[:<group>,…[:<email>]]`, and has `<name>@example.test` without an address. Then it reads lines.
 //! `logout <name> <address>`: that person has logged out here, and the server at that address is told. It answers
-//! with the status. `person <person>`: that person is as written from now on, of which nobody is told. It answers
-//! `done`. It ends when nobody can say anything to it any more.
+//! with the status. `person <person>`: that person is as written from now on, of which nobody is told.
+//! `deactivate <name>`: that person is gone, of which nobody is told either. `lose-answers`: whatever is asked of its
+//! token endpoint is done, and nobody hears the answer, until `behave`. `no-grace`: a refresh token that was used is good
+//! for nothing at once. They answer `done`. `asked`: how often its token endpoint was asked. It ends when nobody can say anything to it any more.
 
 use std::io::Write as _;
 
 use anyhow::{Context as _, Result};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 use zettel_e2e::ProviderIdentity;
-use zettel_oidc_mock::{CLIENT_ID, Ended, MockProvider, Persona};
+use zettel_oidc_mock::{CLIENT_ID, Ended, Misbehaviour, MockProvider, Persona};
 
 fn person(argument: &str) -> Persona {
     let mut parts = argument.splitn(3, ':');
@@ -42,6 +44,23 @@ async fn obey(provider: &MockProvider, line: &str) -> Result<String> {
             provider.welcome(person(described));
             Ok("done".to_owned())
         }
+        ["deactivate", name] => {
+            provider.deactivate(&Persona::new(name));
+            Ok("done".to_owned())
+        }
+        ["lose-answers"] => {
+            provider.misbehave(Misbehaviour::LosesTheAnswer);
+            Ok("done".to_owned())
+        }
+        ["behave"] => {
+            provider.behave();
+            Ok("done".to_owned())
+        }
+        ["no-grace"] => {
+            provider.give_no_grace();
+            Ok("done".to_owned())
+        }
+        ["asked"] => Ok(provider.requests().token.to_string()),
         _ => anyhow::bail!("not something to do: {line}"),
     }
 }

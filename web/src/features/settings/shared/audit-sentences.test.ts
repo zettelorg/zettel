@@ -42,6 +42,16 @@ describe("what the audit log says", () => {
     ],
     ["sso_admin_revoked", null, "Cy stopped being a server admin through the sign-in provider."],
     [
+      "sso_account_disabled",
+      null,
+      "The account of Cy was disabled, because the sign-in provider let them go.",
+    ],
+    [
+      "sso_account_enabled",
+      null,
+      "The account of Cy was enabled again, because they signed in through the sign-in provider.",
+    ],
+    [
       "ai_connection_added",
       "Claude (https://api.example.org)",
       "Ana connected a provider of language models: Claude (https://api.example.org).",
@@ -153,7 +163,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(67);
+    expect(Object.keys(sentences)).toHaveLength(69);
   });
 
   it.each<[AuditAction, string | null, string | null, string]>([

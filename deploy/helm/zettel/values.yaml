@@ -77,9 +77,10 @@ controllers:
           # Whether pages show videos and maps of other sites, once their reader has agreed: on (default) or off.
           # ZETTEL_EMBEDS: "off"
           #
-          # What the keys of language model providers and the addresses of public links are sealed with before they
-          # are stored: 64 hexadecimal digits, which `openssl rand -hex 32` makes. From a Secret, or in a file. Without
-          # it no provider with a key is connected, and the address of a public link is shown once.
+          # What the keys of language model providers, the addresses of public links and what the sign-in provider is
+          # asked with are sealed with before they are stored: 64 hexadecimal digits, which `openssl rand -hex 32`
+          # makes. From a Secret, or in a file. Without it no provider with a key is connected, the address of a public
+          # link is shown once, and changes at the sign-in provider count only at the next sign-in.
           # ZETTEL_SECRET_KEY:
           #   valueFrom: { secretKeyRef: { name: zettel, key: secret-key } }
           # ZETTEL_SECRET_KEY_FILE: /run/secrets/zettel-key
@@ -96,8 +97,9 @@ controllers:
           # ZETTEL_OIDC_CLIENT_SECRET_FILE: /run/secrets/zettel-oidc
           # What the button calls the provider.
           # ZETTEL_OIDC_NAME: authentik
-          # What the provider is asked for. Some tell the groups of a person only with `groups` as well.
-          # ZETTEL_OIDC_SCOPES: openid profile email groups
+          # What the provider is asked for. With `offline_access` changes there count within minutes, if there is a
+          # ZETTEL_SECRET_KEY. Some tell the groups of a person only with `groups` as well.
+          # ZETTEL_OIDC_SCOPES: openid profile email offline_access
           # Who gets an account at the first sign-in: invited (default) or anyone.
           # ZETTEL_OIDC_NEW_ACCOUNTS: anyone
           # The group of the provider whose members are admins of this server.

@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use zettel_api::{EmailAddress, SsoFailure, UserId, WorkspaceSlug};
 
+use super::asking::keep_token;
 use super::person::{Known, ProviderPerson};
 use crate::identity::sessions::{end_replaced, insert_session};
 use crate::once::Unnamed;
@@ -93,6 +94,7 @@ impl Db {
         person
             .update(tx.conn(), user, rules.admin_group.as_deref())
             .await?;
+        keep_token(tx.conn(), person).await?;
         begin_session(tx.conn(), person, user, rules, session).await?;
         tx.commit().await?;
         Ok(SsoOutcome::Done(user))

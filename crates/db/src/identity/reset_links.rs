@@ -48,7 +48,7 @@ impl Db {
         .bind(user.0)
         .bind(match actor {
             Actor::Account(admin) => Some(admin.0),
-            Actor::CommandLine => None,
+            Actor::CommandLine | Actor::Provider => None,
         })
         .fetch_one(tx.conn())
         .await?;

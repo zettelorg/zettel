@@ -35,6 +35,10 @@ pub enum AuditAction {
     /// The provider's group makes the account an admin, in sessions that begin there.
     SsoAdminGranted,
     SsoAdminRevoked,
+    /// The provider has let the person go.
+    SsoAccountDisabled,
+    /// The same person signed in there again.
+    SsoAccountEnabled,
     // A workspace's log.
     WorkspaceRenamed,
     MemberJoined,
@@ -135,6 +139,8 @@ words! {
         AiConnectionDeleted = "ai_connection_deleted",
         SsoAdminGranted = "sso_admin_granted",
         SsoAdminRevoked = "sso_admin_revoked",
+        SsoAccountDisabled = "sso_account_disabled",
+        SsoAccountEnabled = "sso_account_enabled",
         WorkspaceRenamed = "workspace_renamed",
         MemberJoined = "member_joined",
         MemberJoinedByGroup = "member_joined_by_group",

@@ -2,6 +2,7 @@
 import type { GroupFill } from "./GroupFill";
 import type { GroupRule } from "./GroupRule";
 import type { NewAccounts } from "./NewAccounts";
+import type { ProviderChanges } from "./ProviderChanges";
 import type { ProviderCheck } from "./ProviderCheck";
 import type { ProviderKey } from "./ProviderKey";
 import type { ProviderName } from "./ProviderName";
@@ -29,4 +30,4 @@ admin_group: string | null, workspaces: Array<GroupRule>, groups: Array<GroupFil
 /**
  * How long a session that began at the provider lasts.
  */
-session_days: number, check: ProviderCheck, };
+session_days: number, check: ProviderCheck, changes: ProviderChanges, };

@@ -18,7 +18,7 @@ import {
 } from "@/features/settings";
 import { Badge, Button, Callout, MenuItem } from "@/ui";
 
-import { changes, changesFor, resetQuestion, roles, statuses, type Whose } from "./changes";
+import { changes, changesFor, resetQuestion, roles, standing, type Whose } from "./changes";
 import { AdminFrame } from "./frame";
 import { useChangeUser, useResetLink, useUsers, type AccountChange } from "./use-users";
 
@@ -32,7 +32,7 @@ const nothing: Asking = { kind: "nothing" };
 
 function UserBadges({ user, own }: { user: AdminUser; own: boolean }) {
   const role = roles[user.instance_role].badge;
-  const status = statuses[user.account.status].badge;
+  const status = standing(user.account);
   return (
     <>
       {own && <Badge tone="neutral">You</Badge>}

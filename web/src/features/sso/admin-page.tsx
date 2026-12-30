@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { KeyRound } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -22,8 +21,9 @@ import {
   Spinner,
   type BadgeTone,
 } from "@/ui";
-import { textLink } from "@/lib/auth-page";
 
+import { Accounts } from "./accounts-table";
+import { Changes, Leaving } from "./admin-changes";
 import { Rules } from "./admin-rules";
 import { LoadFailure } from "./parts";
 import { useSsoOverview } from "./use-sso-overview";
@@ -134,6 +134,7 @@ function Provider(props: ProviderProps) {
       >
         <Rules settings={settings} password={password} />
       </Section>
+      <Changes changes={settings.changes} provider={name} />
     </>
   );
 }
@@ -183,57 +184,9 @@ function Unlinked(props: UnlinkedProps) {
       ) : (
         <div className="grid gap-4">
           <Note {...props} />
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-line text-left text-xs text-ink-muted">
-                <th scope="col" className="h-row pr-4 font-medium">
-                  Name
-                </th>
-                <th scope="col" className="h-row font-medium">
-                  Email address
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {accounts.map(({ user_id: id, display_name: name, email }) => (
-                <tr key={id} className="border-b border-line">
-                  <th scope="row" className="py-2.5 pr-4 text-left font-medium wrap-anywhere">
-                    {name}
-                  </th>
-                  <td className="py-2.5 wrap-anywhere text-ink-muted">{email}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <Accounts accounts={accounts} />
         </div>
       )}
-    </Section>
-  );
-}
-
-/** What deactivating somebody at the provider leaves running here, by whose password works. */
-const stillRunning = {
-  everyone:
-    "It does not end sessions that began with a password, it does not stop them signing in with a password, and it does not stop their API tokens.",
-  admins:
-    "It does not stop their API tokens, and an admin of this server can still sign in with a password and keeps the sessions that began with one.",
-} as const satisfies Record<PasswordSignIn, string>;
-
-/** The provider decides who may sign in through it, and nothing else about an account here. */
-function Leaving({ password, provider }: { password: PasswordSignIn; provider: ProviderName }) {
-  return (
-    <Section title="When somebody leaves">
-      <div className="grid max-w-[64ch] gap-3">
-        <Callout tone="warn" title={`Deactivating them in ${provider} is not enough`}>
-          Deactivating someone in {provider} ends the sessions they began there, within seconds.{" "}
-          {stillRunning[password]} Disable their account here too: that ends all of it.
-        </Callout>
-        <p className="text-sm">
-          <Link to="/admin/users" className={textLink}>
-            Disable an account under Users
-          </Link>
-        </p>
-      </div>
     </Section>
   );
 }
@@ -291,7 +244,7 @@ function Overview() {
         />
       ))}
       <Unlinked accounts={unlinked} password={password} provider={first.name} />
-      <Leaving password={password} provider={first.name} />
+      <Leaving password={password} provider={first.name} changes={first.changes} />
     </>
   );
 }

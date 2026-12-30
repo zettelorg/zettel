@@ -1,0 +1,224 @@
+//! What happens to somebody whom the provider has let go, and how they come back.
+
+use anyhow::{Context as _, Result};
+use zettel_api::{
+    AccountStatus, DisabledBy, InstanceRole, PasswordSignIn, SsoFailure, TokenScope, UserChange,
+};
+use zettel_db::sso::{Admit, Refused};
+use zettel_db::{AccountSignal, Channel, Committed, SecretHash};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{Actor, ISSUER, World};
+
+use super::{Says, Watched, give_token, known, passes, token};
+use crate::sso::support::{Claims, Server, by_secret, secret, user, why};
+use crate::support::{handle, session};
+
+/// Everything that lets her in ends, whatever it began with. Her place in the workspace is left alone, and so is
+/// everybody else.
+#[tokio::test]
+async fn all_that_lets_them_in_ends_at_once_and_nothing_else() -> Result<()> {
+    let test = TestDb::new().await?;
+    let world = World::create(&test).await?;
+    let (db, pool) = (&handle(&test), test.pool());
+    let (cleo, other) = (&world.a.member, &world.a.owner);
+    for actor in [cleo, other] {
+        actor.connect(pool, ISSUER, None).await?;
+        give_token(&test, actor).await?;
+    }
+    let phone = cleo.elsewhere(pool).await?;
+    phone.began_at(pool, ISSUER).await?;
+    let program = world.a.api_token(&test, cleo, TokenScope::Write);
+    let program = SecretHash::of(&program.await?.try_into()?);
+    let members = "SELECT user_id::text || role FROM memberships ORDER BY 1";
+    let before = test.texts(members, &[]).await?;
+
+    passes(&test, "6 minutes", &cleo.subject()).await?;
+    let first = db.ask_about(ISSUER).await?.context("nobody")?;
+    assert_eq!(db.was_refused(&first).await?, Refused::Open);
+    assert!(session(db, cleo).await?.is_some(), "nothing is certain yet");
+    let witness = db.ask_about(ISSUER).await?.context("no witness")?;
+    let claims = Claims {
+        subject: other.subject(),
+        ..Claims::of("Owner")?
+    };
+    db.still_there(&witness, &claims.person(), (None, None))
+        .await?;
+    assert_eq!(
+        db.ask_about(ISSUER).await?,
+        None,
+        "it may be for a moment only"
+    );
+    passes(&test, "1 minute", "").await?;
+    let mut signals = db.signals();
+    let second = db.ask_about(ISSUER).await?.context("not again")?;
+    assert_eq!(second.user_id(), cleo.id);
+    assert_eq!(db.was_refused(&second).await?, Refused::Disabled);
+
+    let told = AccountSignal::UserDisabled(cleo.id);
+    assert_eq!(*signals.try_recv()?, Committed::Account(vec![told]));
+    assert!(session(db, cleo).await?.is_none());
+    assert!(session(db, &phone).await?.is_none());
+    let by_program = db.principal_by_token(&program, Channel::Rest);
+    assert!(by_program.await?.is_none());
+    assert!(session(db, other).await?.is_some());
+    assert_eq!(test.texts(members, &[]).await?, before);
+    let log = "SELECT action || ' ' || (subject_id = $1::uuid) || ' ' || (actor_id IS NULL)
+                 FROM instance_audit_log";
+    assert_eq!(
+        test.texts(log, &[&cleo.id.0.to_string()]).await?,
+        [Some("sso_account_disabled true true".to_owned())]
+    );
+
+    // An answer that comes twice changes nothing more.
+    assert_eq!(db.was_refused(&second).await?, Refused::TooLate);
+    test.close().await
+}
+
+/// The provider is wrong, or it has let them in again. Signing in there is all that it takes, and everything is there.
+#[tokio::test]
+async fn whoever_signs_in_there_again_has_their_account_back() -> Result<()> {
+    let people = Watched::new(&["Ben", "Cleo"]).await?;
+    let gone = |name: &str| {
+        if name == "Cleo" {
+            Says::Refused
+        } else {
+            Says::Known
+        }
+    };
+    passes(
+        &people.server.test,
+        "6 minutes",
+        &people.actor("Cleo")?.subject(),
+    )
+    .await?;
+    people.two_rounds(gone).await?;
+    people.assert_enabled(&["Ben"]).await?;
+
+    let mut claims = Claims::of("Cleo")?;
+    claims.refresh = Some(token(3));
+    let back = people.server.sign_in(&claims, Admit::Known, 1).await?;
+    assert_eq!(user(back)?, people.actor("Cleo")?.id);
+    people.assert_enabled(&["Ben", "Cleo"]).await?;
+    assert!(by_secret(people.db(), &secret(1)).await?.is_some());
+    assert_eq!(people.with_token().await?, ["Ben", "Cleo"]);
+    assert_eq!(
+        people.server.log().await?,
+        [
+            "sso_account_disabled Cleo by another",
+            "sso_account_enabled Cleo by another"
+        ]
+    );
+    people.close().await
+}
+
+/// What an admin says goes: the provider does not enable an account that one of them disabled, also if the provider
+/// had let the person go before.
+#[tokio::test]
+async fn an_account_that_an_admin_disabled_stays_disabled() -> Result<()> {
+    let people = Watched::new(&["Ben", "Cleo"]).await?;
+    let (db, policy) = (people.db(), PasswordSignIn::Everyone);
+    let root = people.server.principal(&people.server.root).await?;
+    let root = root.instance_admin().context("an admin")?;
+    let by = async |actor: &Actor| {
+        let users = db.users(&root).await?;
+        let user = users.into_iter().find(|user| user.id == actor.id);
+        anyhow::Ok(match user.context("no account")?.account {
+            AccountStatus::Enabled => None,
+            AccountStatus::Disabled { by, .. } => Some(by),
+        })
+    };
+    let (ben, cleo) = (people.actor("Ben")?, people.actor("Cleo")?);
+    passes(&people.server.test, "6 minutes", &cleo.subject()).await?;
+    let gone = |name: &str| {
+        if name == "Cleo" {
+            Says::Refused
+        } else {
+            Says::Known
+        }
+    };
+    people.two_rounds(gone).await?;
+    assert_eq!(by(cleo).await?, Some(DisabledBy::Provider));
+    for actor in [ben, cleo] {
+        db.change_user(&root, actor.id, UserChange::Disable, policy)
+            .await?;
+        assert_eq!(by(actor).await?, Some(DisabledBy::Admin));
+    }
+    for (name, n) in [("Ben", 1), ("Cleo", 2)] {
+        let claims = Claims::of(name)?;
+        let refused = people.server.sign_in(&claims, Admit::Anyone, n).await?;
+        assert_eq!(why(refused), Some(SsoFailure::AccountDisabled));
+    }
+    people.assert_enabled(&[]).await?;
+
+    // And an admin enables one that the provider let go.
+    db.change_user(&root, cleo.id, UserChange::Enable, policy)
+        .await?;
+    assert_eq!(by(cleo).await?, None);
+    people.close().await
+}
+
+/// A mistake at the provider must leave somebody who can put it right. She is signed out where she came in by the
+/// provider, and her password is good.
+#[tokio::test]
+async fn the_last_admin_keeps_their_account() -> Result<()> {
+    let server = Server::new().await?;
+    let (db, pool) = (&server.db, server.test.pool());
+    let root = &server.root;
+    let phone = root.elsewhere(pool).await?;
+    let ben = Actor::create(pool, "Ben", InstanceRole::Admin).await?;
+    for actor in [root, &server.ana, &ben] {
+        actor.connect(pool, ISSUER, None).await?;
+        give_token(&server.test, actor).await?;
+    }
+    phone.began_at(pool, ISSUER).await?;
+
+    // While there are two of them, neither is the last.
+    for (admin, expected) in [(&ben, Refused::Disabled), (root, Refused::LastAdmin)] {
+        passes(&server.test, "6 minutes", &admin.subject()).await?;
+        let first = db.ask_about(ISSUER).await?.context("nobody")?;
+        assert_eq!(first.user_id(), admin.id);
+        assert_eq!(db.was_refused(&first).await?, Refused::Open);
+        let witness = db.ask_about(ISSUER).await?.context("no witness")?;
+        let subject = witness.subject().to_owned();
+        let claims = Claims {
+            subject,
+            ..Claims::of("Ana")?
+        };
+        db.still_there(&witness, &claims.person(), (None, None))
+            .await?;
+        passes(&server.test, "1 minute", "").await?;
+        let second = db.ask_about(ISSUER).await?.context("not again")?;
+        assert_eq!(db.was_refused(&second).await?, expected);
+    }
+    assert!(session(db, root).await?.is_some());
+    assert!(session(db, &phone).await?.is_none());
+    server.test.close().await
+}
+
+#[tokio::test]
+async fn whoever_signed_in_meanwhile_is_not_let_go_by_an_older_answer() -> Result<()> {
+    let people = Watched::new(&["Ben", "Cleo"]).await?;
+    passes(
+        &people.server.test,
+        "6 minutes",
+        &people.actor("Cleo")?.subject(),
+    )
+    .await?;
+    let first = people.next_is("Cleo").await?;
+    people.db().was_refused(&first).await?;
+    let ben = people.next_is("Ben").await?;
+    people.known(&ben).await?;
+    people.passes("1 minute").await?;
+    let second = people.next_is("Cleo").await?;
+    let mut claims = Claims::of("Cleo")?;
+    claims.refresh = Some(token(3));
+    user(people.server.sign_in(&claims, Admit::Known, 1).await?)?;
+    assert_eq!(people.db().was_refused(&second).await?, Refused::TooLate);
+    people.assert_enabled(&["Ben", "Cleo"]).await?;
+    people.passes("6 minutes").await?;
+    assert_eq!(
+        people.round(|_| Says::Known).await?,
+        [known("Ben"), known("Cleo")]
+    );
+    people.close().await
+}

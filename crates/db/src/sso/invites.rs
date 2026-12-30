@@ -3,6 +3,7 @@
 use sqlx::PgConnection;
 use zettel_api::{InviteToken, SsoFailure, UserId, WorkspaceSlug};
 
+use super::asking::keep_token;
 use super::person::ProviderPerson;
 use super::sign_in::{Admit, SsoOutcome, SsoRules, SsoSession, account_of, begin_session};
 use crate::codec::decode;
@@ -93,6 +94,7 @@ impl Db {
             }
             joined => joined?,
         };
+        keep_token(tx.conn(), person).await?;
         begin_session(tx.conn(), person, user, rules, session).await?;
         tx.commit().await?;
         Ok(Accepted::By(user, slug))

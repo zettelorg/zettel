@@ -1,5 +1,6 @@
 //! Signing in through another service.
 
+mod asking;
 mod attempts;
 mod connection;
 mod disconnect;

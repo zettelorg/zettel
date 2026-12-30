@@ -8,11 +8,14 @@
 //! connection (`identities.admin_group`), and never copied to the account. `principal.rs` counts it
 //! only in sessions that began at that provider. `users.instance_role` holds what other admins gave.
 //!
+//! What the provider says is not only heard when somebody signs in: `asking` asks it again, without them.
+//!
 //! Between a request and what it leads to lie a trip to the provider, a question, or a body that is
 //! slow to arrive. So every change here locks the account first and looks again: is it enabled, is the
 //! session still there, is the password still the one that was checked?
 
 pub(crate) mod accounts;
+mod asking;
 mod attempts;
 mod connection;
 mod invites;
@@ -25,6 +28,7 @@ mod rules;
 mod settle;
 mod sign_in;
 
+pub use asking::{AskedAbout, Asking, Heard, LEASE, OFTEN, Refused, SELDOM, SealedRefreshToken};
 pub use attempts::{AttemptState, NewPurpose, SsoAttempt, SsoPurpose};
 pub use links::{ConfirmedBy, HeldConnection, PendingSecret};
 pub use logout::ProviderLogout;

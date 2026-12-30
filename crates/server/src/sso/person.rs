@@ -1,7 +1,7 @@
 //! What this server takes from the claims of the provider.
 
 use zettel_api::{DisplayName, EmailAddress};
-use zettel_db::sso::{KnownGroups, ProviderPerson};
+use zettel_db::sso::{KnownGroups, ProviderPerson, SealedRefreshToken};
 use zettel_oidc::{Groups, Person, Profile};
 
 /// Somebody whose token was verified, with the claims in this server's own types.
@@ -10,10 +10,12 @@ pub(super) struct Newcomer {
     email: Option<EmailAddress>,
     display_name: Option<DisplayName>,
     name: Option<DisplayName>,
+    /// For asking about them again.
+    refresh: Option<SealedRefreshToken>,
 }
 
 impl Newcomer {
-    pub(super) fn new(person: Person) -> Self {
+    pub(super) fn new(person: Person, refresh: Option<SealedRefreshToken>) -> Self {
         let address = person
             .profile
             .email
@@ -29,6 +31,7 @@ impl Newcomer {
             display_name: display_name(&person.profile, email.as_ref()),
             name: person.profile.name.as_deref().and_then(as_name),
             email,
+            refresh,
             person,
         }
     }
@@ -54,6 +57,7 @@ impl Newcomer {
                 Groups::Of(names) => names,
                 Groups::Missing | Groups::Malformed => &[],
             },
+            refresh: self.refresh.as_ref(),
         }
     }
 }

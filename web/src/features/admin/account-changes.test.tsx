@@ -13,7 +13,10 @@ import { act, ana, ben, cy, dee, path, row, serve, url } from "./users-setup";
 describe("changing an account", () => {
   it("disables one after saying what that does, and shows it once the server has", async () => {
     const user = userEvent.setup();
-    const disabled = { ...ben, account: { status: "disabled", at: daysFromNow(0) } } as const;
+    const disabled = {
+      ...ben,
+      account: { status: "disabled", at: daysFromNow(0), by: "admin" },
+    } as const;
     const { api, change } = serve({
       "PATCH /api/admin/users/{user_id}": () => {
         change([ana, disabled, cy, dee]);

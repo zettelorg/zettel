@@ -9,6 +9,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{ConnectionId, ConnectionKind, EmailAddress, SsoFailure, UserId, is_hex_secret};
 
+use super::asking::{SealedRefreshToken, keep_token};
 use super::person::ProviderPerson;
 use super::proof::{Connecting, Proof};
 use super::sign_in::{SsoOutcome, SsoRules, SsoSession, begin_session};
@@ -92,6 +93,7 @@ struct HeldRow {
     sid: Option<String>,
     email: Option<String>,
     auth_time: OffsetDateTime,
+    refresh_sealed: Option<Vec<u8>>,
 }
 
 impl Db {
@@ -130,8 +132,9 @@ impl Db {
         }
         sqlx::query(
             "INSERT INTO sso_pending_links (id, secret_sha256, user_id, session_id, password_sha256,
-                                            issuer, subject, sid, email, auth_time, expires_at)
-             VALUES ($10, $1, $2, $3, $4, $5, $6, $7, $8, $9, now() + interval '10 minutes')",
+                                            issuer, subject, sid, email, auth_time, refresh_sealed,
+                                            expires_at)
+             VALUES ($10, $1, $2, $3, $4, $5, $6, $7, $8, $9, $11, now() + interval '10 minutes')",
         )
         .bind(secret.as_bytes())
         .bind(connecting.user.0)
@@ -143,6 +146,7 @@ impl Db {
         .bind(person.email.map(EmailAddress::as_str))
         .bind(OffsetDateTime::from(logged_in_at))
         .bind(ConnectionId::generate().0)
+        .bind(person.refresh.map(SealedRefreshToken::as_bytes))
         .execute(tx.conn())
         .await?;
         tx.commit().await?;
@@ -223,6 +227,7 @@ impl Db {
         }
         take_held(tx.conn(), secret).await?;
         let email = row.email.map(decode).transpose()?;
+        let refresh = row.refresh_sealed.map(SealedRefreshToken::new);
         let person = ProviderPerson {
             issuer,
             subject: &row.subject,
@@ -231,10 +236,12 @@ impl Db {
             display_name: None,
             name: None,
             groups: &[],
+            refresh: refresh.as_ref(),
         };
         if !person.connect(tx.conn(), user, None).await? {
             return Err(Refusal::CONNECTED_ALREADY.into());
         }
+        keep_token(tx.conn(), &person).await?;
         InstanceAudit::SsoConnected { user }
             .record(tx.conn(), Actor::Account(user))
             .await?;
@@ -280,7 +287,7 @@ async fn read_held(
     question: ConnectionId,
 ) -> Result<HeldRow, DbError> {
     let row: Option<HeldRow> = sqlx::query_as(
-        "SELECT user_id, session_id, password_sha256, subject, sid, email, auth_time
+        "SELECT user_id, session_id, password_sha256, subject, sid, email, auth_time, refresh_sealed
            FROM sso_pending_links
           WHERE secret_sha256 = $1 AND issuer = $2 AND id = $3 AND expires_at > now()",
     )

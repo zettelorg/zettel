@@ -35,7 +35,7 @@ export const cy = aUser(3, {
   display_name: "Cy",
   email: "cy@example.org",
   instance_role: "user",
-  account: { status: "disabled", at: daysFromNow(-1) },
+  account: { status: "disabled", at: daysFromNow(-1), by: "admin" },
   last_seen_at: null,
 });
 export const dee = aUser(4, { display_name: "Dee", email: "dee@example.org" });

@@ -15,7 +15,17 @@ use crate::{
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum AccountStatus {
     Enabled,
-    Disabled { at: Timestamp },
+    Disabled { at: Timestamp, by: DisabledBy },
+}
+
+/// Who disabled an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum DisabledBy {
+    /// An admin of the server, who alone can enable it again.
+    Admin,
+    /// The sign-in provider has let the person go. Signing in there again enables the account.
+    Provider,
 }
 
 /// What an account may do on the whole server, and who says so.
@@ -97,7 +107,8 @@ mod tests {
 
     #[test]
     fn a_status_is_tagged_and_carries_its_data() {
-        let json = json!({ "status": "disabled", "at": "2026-12-25T15:00:00.000000Z" });
+        let json =
+            json!({ "status": "disabled", "at": "2026-12-25T15:00:00.000000Z", "by": "admin" });
         let status: AccountStatus = serde_json::from_value(json.clone()).unwrap();
         assert!(matches!(status, AccountStatus::Disabled { .. }));
         assert_eq!(serde_json::to_value(status).unwrap(), json);

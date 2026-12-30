@@ -2,8 +2,10 @@
 
 use axum::Json;
 use axum::extract::State;
-use zettel_api::{ProviderCheck, SsoOverview, SsoSettings};
+use zettel_api::{ProviderChanges, ProviderCheck, SsoOverview, SsoSettings};
+use zettel_db::InstanceAdmin;
 
+use super::provider::SsoProviderState;
 use super::{PROVIDER, SsoConfig, key};
 use crate::AppState;
 use crate::app_error::AppError;
@@ -36,9 +38,10 @@ pub(crate) async fn get_sso_overview(
             unlinked: Vec::new(),
         }));
     };
-    let (checked, unlinked) = tokio::join!(
+    let (checked, unlinked, changes) = tokio::join!(
         sso.client().check(),
         state.db().unlinked_accounts(&admin, &sso.config().issuer),
+        changes(&state, sso, &admin),
     );
     let check = match checked {
         Ok(()) => ProviderCheck::Working,
@@ -48,7 +51,7 @@ pub(crate) async fn get_sso_overview(
     };
     Ok(Json(SsoOverview {
         password,
-        providers: vec![settings(&state, sso.config(), check)?],
+        providers: vec![settings(&state, sso.config(), check, changes?)?],
         unlinked: unlinked?,
     }))
 }
@@ -57,6 +60,7 @@ fn settings(
     state: &AppState,
     config: &SsoConfig,
     check: ProviderCheck,
+    changes: ProviderChanges,
 ) -> Result<SsoSettings, AppError> {
     let public_url = &state.config().public_url;
     let route = |name: &str| public_url.link(&format!("/api/auth/sso/{PROVIDER}/{name}"));
@@ -73,5 +77,27 @@ fn settings(
         groups: config.groups.clone(),
         session_days: config.session_days,
         check,
+        changes,
+    })
+}
+
+async fn changes(
+    state: &AppState,
+    sso: &SsoProviderState,
+    admin: &InstanceAdmin,
+) -> Result<ProviderChanges, AppError> {
+    let config = sso.config();
+    if !config.settings.asks_to_ask_again() {
+        return Ok(ProviderChanges::AtSignIn);
+    }
+    if sso.vault().is_none() {
+        return Ok(ProviderChanges::WithoutSecretKey);
+    }
+    let asked = state.db().asked_about(admin, &config.issuer).await?;
+    Ok(ProviderChanges::WithinMinutes {
+        people: asked.people,
+        heard_at: asked.heard_at.map(Into::into),
+        trouble: sso.trouble.now(),
+        others: asked.others,
     })
 }

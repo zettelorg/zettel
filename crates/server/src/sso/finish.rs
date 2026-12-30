@@ -8,13 +8,13 @@ use zettel_db::sso::{
     SsoSession, Unknown,
 };
 use zettel_db::{DbError, SecretHash, SessionSecret};
-use zettel_oidc::{Answer, FreshLogin, Login, Returned, SignIn};
+use zettel_oidc::{Answer, FreshLogin, Login, Person, RefreshToken, Returned, SignIn};
 
 use super::landing::Landing;
 use super::person::Newcomer;
 use super::provider::SsoProviderState;
 use super::start::FRESH;
-use super::{cookie, logouts};
+use super::{cookie, logouts, tokens};
 use crate::app_error::AppError;
 use crate::auth::random_bytes;
 use crate::http::Client;
@@ -60,16 +60,19 @@ impl Finish<'_> {
         match (attempt.purpose, answer) {
             (SsoPurpose::SignIn(path), Some(Answer::AnyLogin(returned))) => {
                 let it = self.redeem(returned, code, issuer).await?;
-                self.sign_in(path, Newcomer::new(it.person), None).await
+                self.sign_in(path, self.newcomer(it.person, it.refresh), None)
+                    .await
             }
             (SsoPurpose::Again(path), Some(Answer::FreshLogin(returned))) => {
                 let it = self.redeem(returned, code, issuer).await?;
                 let at = require_fresh(&it, attempt.began)?;
-                self.sign_in(path, Newcomer::new(it.person), Some(at)).await
+                self.sign_in(path, self.newcomer(it.person, it.refresh), Some(at))
+                    .await
             }
             (SsoPurpose::Invite(invite), Some(Answer::AnyLogin(returned))) => {
                 let it = self.redeem(returned, code, issuer).await?;
-                self.accept(&invite, &Newcomer::new(it.person)).await
+                self.accept(&invite, &self.newcomer(it.person, it.refresh))
+                    .await
             }
             (
                 SsoPurpose::Link(connecting) | SsoPurpose::PasswordLink(connecting),
@@ -77,7 +80,8 @@ impl Finish<'_> {
             ) => {
                 let it = self.redeem(returned, code, issuer).await?;
                 let at = require_fresh(&it, attempt.began)?;
-                self.ask(&connecting, Newcomer::new(it.person), at).await
+                self.ask(&connecting, self.newcomer(it.person, it.refresh), at)
+                    .await
             }
             (SsoPurpose::SignIn(_) | SsoPurpose::Invite(_), Some(Answer::FreshLogin(_)) | None)
             | (
@@ -85,6 +89,19 @@ impl Finish<'_> {
                 Some(Answer::AnyLogin(_)) | None,
             ) => Err(SsoFailure::Expired),
         }
+    }
+
+    /// With what the provider can be asked with about them again, if it gave something for that. If it cannot be sealed,
+    /// they sign in all the same.
+    fn newcomer(&self, person: Person, refresh: Option<RefreshToken>) -> Newcomer {
+        let sealed = self.provider.vault().zip(refresh);
+        let sealed =
+            sealed.map(|(vault, token)| tokens::seal(vault, &token, person.subject.as_str()));
+        let sealed = sealed.transpose().unwrap_or_else(|error| {
+            tracing::error!(?error, "what the provider can be asked with was not kept");
+            None
+        });
+        Newcomer::new(person, sealed)
     }
 
     async fn redeem<L: Login>(

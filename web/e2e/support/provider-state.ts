@@ -1,0 +1,81 @@
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+
+/** What the provider of `provider.ts` knows and keeps. */
+
+/** Somebody the provider knows. Its sign-in page has one button for each, named by `name`. */
+interface Known {
+  name: string;
+  email: string;
+  groups: readonly string[];
+}
+
+/** Ana and Cy get accounts in the tests. Sam is known to the provider and to nobody else. */
+export const known = {
+  ana: { name: "Ana", email: "ana@sso.example.org", groups: [] },
+  cy: { name: "Cy", email: "cy@sso.example.org", groups: [] },
+  sam: { name: "Sam", email: "sam@sso.example.org", groups: [] },
+} as const satisfies Record<string, Known>;
+
+export type Who = keyof typeof known;
+
+export const everyone: readonly Who[] = ["ana", "cy", "sam"];
+export const readWho = (text: string | null): Who | null =>
+  everyone.find((who) => who === text) ?? null;
+
+/** What a sign-in asked for, kept here from the first request to the last. */
+export interface Attempt {
+  state: string;
+  nonce: string;
+  challenge: string;
+}
+
+/** Somebody the provider has logged in, in one browser. Its cookie holds the key to this. */
+export interface Session {
+  who: Who;
+  /** The provider's own name for the session, which its tokens carry. */
+  sid: string;
+  /** When the person logged in here, in seconds. */
+  since: number;
+}
+
+export interface Grant extends Attempt {
+  session: Session;
+}
+
+export const random = () => randomBytes(16).toString("hex");
+const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+export const seconds = () => Math.floor(Date.now() / 1000);
+
+/** What one running provider keeps: its key, and who is on the way through it or logged in. */
+export interface State {
+  /** Signs a token of this `typ` with the provider's key. */
+  token: (type: string, claims: object) => string;
+  /** The public half of that key, as the provider publishes it. */
+  keys: object;
+  attempts: Map<string, Attempt>;
+  grants: Map<string, Grant>;
+  /** The browsers the provider knows somebody in, by the key in their cookie. */
+  sessions: Map<string, Session>;
+  /** For whoever asks about somebody again: see `refresh`. */
+  refreshes: Map<string, Session>;
+  /** Whoever was deactivated. */
+  gone: Set<Who>;
+}
+
+/** A provider's own state, with a signing key made for this run. */
+export function newState(): State {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const kid = random();
+  return {
+    token: (type, claims) => {
+      const content = `${encode({ alg: "EdDSA", typ: type, kid })}.${encode(claims)}`;
+      return `${content}.${sign(null, Buffer.from(content), privateKey).toString("base64url")}`;
+    },
+    keys: { keys: [{ ...publicKey.export({ format: "jwk" }), kid, alg: "EdDSA", use: "sig" }] },
+    attempts: new Map(),
+    grants: new Map(),
+    sessions: new Map(),
+    refreshes: new Map(),
+    gone: new Set(),
+  };
+}

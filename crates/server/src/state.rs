@@ -68,7 +68,9 @@ impl AppState {
     #[must_use]
     pub fn new(db: Db, config: Config) -> Self {
         zettel_tls::use_ring();
-        let sso = config.sso.clone().map(SsoProviderState::new);
+        let secret_key = config.secret_key.as_ref();
+        let sso = config.sso.clone();
+        let sso = sso.map(|sso| SsoProviderState::new(sso, secret_key));
         let cpu = Cpu::default();
         let fetcher = config.link_previews.fetcher();
         let db = db.with_new_workspaces(new_workspaces(&config));

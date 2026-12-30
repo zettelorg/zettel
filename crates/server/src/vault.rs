@@ -40,6 +40,8 @@ pub(crate) enum Sealing {
     ProviderKeys,
     /// The secrets in the addresses of public links.
     LinkAddresses,
+    /// What the sign-in provider is asked with about people again.
+    RefreshTokens,
 }
 
 impl Sealing {
@@ -48,6 +50,7 @@ impl Sealing {
         match self {
             Self::ProviderKeys => b"keys of the assistant's connections",
             Self::LinkAddresses => b"addresses of public links",
+            Self::RefreshTokens => b"refresh tokens of the sign-in provider",
         }
     }
 }

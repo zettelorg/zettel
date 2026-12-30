@@ -120,6 +120,8 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::SsoDisconnected
         | A::SsoAdminGranted
         | A::SsoAdminRevoked
+        | A::SsoAccountDisabled
+        | A::SsoAccountEnabled
         | A::WorkspaceRenamed
         | A::MemberJoined
         | A::MemberJoinedByGroup

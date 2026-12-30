@@ -80,7 +80,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/install.md](docs/install.md): run it with Docker, let others in, update it, and go back.
 - [docs/kubernetes.md](docs/kubernetes.md): the same on Kubernetes, with Helm or Flux.
 - [docs/configuration.md](docs/configuration.md): every setting, and the commands for whoever runs a server.
-- [docs/authentik.md](docs/authentik.md): sign in with authentik, step by step, and what that does not do for you.
+- [docs/authentik.md](docs/authentik.md): sign in with authentik, step by step, and how groups and people there stay in step with Zettel.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.

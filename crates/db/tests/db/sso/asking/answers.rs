@@ -1,0 +1,201 @@
+//! What an answer changes, and where the tokens come from and go to.
+
+use anyhow::{Context as _, Result};
+use zettel_api::{DisplayName, PasswordSignIn};
+use zettel_db::sso::{Admit, ConfirmedBy, Heard, KnownGroups, NewPurpose, Provider};
+use zettel_test_support::fixtures::ISSUER;
+
+use super::{Says, Watched, known, token};
+use crate::sso::support::{Claims, GROUP, Server, pending, user};
+
+fn names(names: &[&str]) -> Vec<String> {
+    names.iter().map(|&name| name.to_owned()).collect()
+}
+
+const PERSON: &str = "SELECT u.display_name || ' ' || coalesce(i.admin_group, '-') || ' '
+                             || coalesce(i.last_used_at::text, 'never')
+                        FROM identities i JOIN users u ON u.id = i.user_id";
+
+/// As after a sign-in, but for the time of the last one. Without groups nobody stops being an admin.
+#[tokio::test]
+async fn what_the_provider_says_counts_as_after_a_sign_in() -> Result<()> {
+    let people = Watched::new(&["Ben"]).await?;
+    let ask = async |name: &str, groups: &[&str]| {
+        people.passes("6 minutes").await?;
+        let asking = people.next().await?.context("nobody")?;
+        let mut claims = Claims::of("Ben")?;
+        claims.name = Some(DisplayName::try_from(name.to_owned())?);
+        claims.groups = names(groups);
+        let known = KnownGroups::new(&claims.groups);
+        let said = claims.person();
+        let heard = people
+            .db()
+            .still_there(&asking, &said, (known, Some(GROUP)));
+        assert_eq!(heard.await?, Heard::InTime);
+        let person = people.server.test.texts(PERSON, &[]).await?.pop();
+        person.flatten().context("no person")
+    };
+    assert_eq!(ask("Ben", &["cooks"]).await?, "Ben - never");
+    assert_eq!(
+        ask("Benjamin", &["cooks", GROUP]).await?,
+        format!("Benjamin {GROUP} never")
+    );
+    assert_eq!(
+        ask("Benjamin", &[]).await?,
+        format!("Benjamin {GROUP} never")
+    );
+    assert_eq!(ask("Benjamin", &["cooks"]).await?, "Benjamin - never");
+
+    // He has chosen his own name since.
+    let own = "UPDATE users SET display_name = 'Benny' WHERE display_name = 'Benjamin'";
+    people.server.test.run(own, &[]).await?;
+    assert_eq!(ask("Ben", &["cooks"]).await?, "Benny - never");
+    assert_eq!(
+        people.server.log().await?,
+        ["sso_admin_granted Benjamin", "sso_admin_revoked Benjamin"]
+            .map(|line| line.replace("Benjamin", "Benny"))
+    );
+    people.close().await
+}
+
+/// Many providers give another token each time, and some never do.
+#[tokio::test]
+async fn the_next_token_takes_the_place_of_the_one_before() -> Result<()> {
+    let people = Watched::new(&["Ben"]).await?;
+    let mut claims = Claims::of("Ben")?;
+    let mut last = b"token".to_vec();
+    for next in [Some(token(1)), None, Some(token(2))] {
+        people.passes("6 minutes").await?;
+        let asking = people.next().await?.context("nobody")?;
+        assert_eq!(asking.token().as_bytes(), last);
+        claims.refresh = next.clone();
+        let said = claims.person();
+        let answered = people.db().still_there(&asking, &said, (None, None));
+        assert_eq!(answered.await?, Heard::InTime);
+        last = next.map_or(last, |next| next.as_bytes().to_vec());
+        // The same answer again is about a token that is not there any more.
+        let twice = people.db().still_there(&asking, &said, (None, None));
+        assert_eq!(twice.await?, Heard::TooLate);
+    }
+    people.passes("6 minutes").await?;
+    let asking = people.next().await?.context("nobody")?;
+    people
+        .db()
+        .was_answered_badly(&asking, Some(&token(4)))
+        .await?;
+    people.passes("6 minutes").await?;
+    let asking = people.next().await?.context("nobody")?;
+    assert_eq!(*asking.token(), token(4));
+    people.db().give_token_up(&asking).await?;
+    assert_eq!(people.with_token().await?, Vec::<String>::new());
+    people.close().await
+}
+
+/// The wish for a token can be taken out of the address of a sign-in. Whoever does that is asked about all the same.
+#[tokio::test]
+async fn a_sign_in_without_a_token_keeps_the_one_from_before() -> Result<()> {
+    let server = Server::new().await?;
+    let mut claims = Claims::of("Ben")?;
+    let stored = async || {
+        let sql = "SELECT encode(sealed, 'hex') FROM sso_refresh_tokens";
+        server.test.texts(sql, &[]).await
+    };
+    user(server.sign_in(&claims, Admit::Anyone, 1).await?)?;
+    assert_eq!(stored().await?, []);
+    claims.refresh = Some(token(1));
+    user(server.sign_in(&claims, Admit::Anyone, 2).await?)?;
+    assert_eq!(stored().await?, [Some("01".repeat(40))]);
+    claims.refresh = None;
+    user(server.sign_in(&claims, Admit::Anyone, 3).await?)?;
+    assert_eq!(stored().await?, [Some("01".repeat(40))]);
+    server.test.close().await
+}
+
+/// Whoever connects an account that has a password never signed in through the provider yet, and is asked about from
+/// then on.
+#[tokio::test]
+async fn connecting_an_account_keeps_the_token() -> Result<()> {
+    let server = Server::new().await?;
+    let ana = server.principal(&server.ana).await?;
+    let connecting = server.connecting(NewPurpose::Link(&ana)).await?;
+    let mut claims = server.claims()?;
+    claims.refresh = Some(token(5));
+    user(server.hold(&connecting, &claims).await?)?;
+    let tokens = "SELECT encode(sealed, 'hex') FROM sso_refresh_tokens";
+    assert_eq!(server.count(tokens).await?, 0, "she has not said yes");
+    let question = server.question().await?;
+    let by = ConfirmedBy::Session(&ana);
+    server
+        .db
+        .confirm_connection(&pending(1), ISSUER, question, by)
+        .await?;
+    assert_eq!(
+        server.test.texts(tokens, &[]).await?,
+        [Some("05".repeat(40))]
+    );
+    server.test.close().await
+}
+
+/// A provider that is not asked any more, and another one, have no use for what is there.
+#[tokio::test]
+async fn a_server_that_does_not_ask_keeps_no_tokens() -> Result<()> {
+    for (issuer, is_asked_again, kept) in [
+        (Some(ISSUER), true, 1),
+        (Some(ISSUER), false, 0),
+        (Some("https://other.example.org/"), true, 0),
+        (None, false, 0),
+    ] {
+        let people = Watched::new(&["Ben"]).await?;
+        let provider = issuer.map(|issuer| Provider {
+            issuer,
+            admin_group: None,
+            fills: &[],
+            is_asked_again,
+        });
+        let policy = PasswordSignIn::Everyone;
+        people.db().settle_sso(provider, policy).await?;
+        assert_eq!(people.with_token().await?.len(), kept, "{issuer:?}");
+        people.close().await?;
+    }
+    Ok(())
+}
+
+/// The provider's address changed, and `zettel sso-move-issuer` was run.
+#[tokio::test]
+async fn tokens_move_with_the_name_of_the_provider() -> Result<()> {
+    let people = Watched::new(&["Ben"]).await?;
+    let new = "https://sso.example.org/";
+    assert_eq!(people.db().move_issuer(ISSUER, new).await?, 1);
+    people.passes("6 minutes").await?;
+    assert!(people.next().await?.is_none());
+    assert!(people.db().ask_about(new).await?.is_some());
+    people.close().await
+}
+
+#[tokio::test]
+async fn admins_see_whom_nobody_can_ask_about() -> Result<()> {
+    let people = Watched::new(&["Ben", "Cleo", "Dan"]).await?;
+    let root = people.server.principal(&people.server.root).await?;
+    let root = root.instance_admin().context("an admin")?;
+    let seen = async || {
+        let it = people.db().asked_about(&root, ISSUER).await?;
+        let others = it.others.iter().map(|one| one.display_name.as_str());
+        let others: Vec<String> = others.map(str::to_owned).collect();
+        anyhow::Ok((it.people, it.heard_at.is_some(), others))
+    };
+    assert_eq!(seen().await?, (3, false, names(&[])));
+    people.passes("6 minutes").await?;
+    let ben = people.next().await?.context("nobody")?;
+    people.db().give_token_up(&ben).await?;
+    let gone = people.name_of(&ben)?.to_owned();
+    assert_eq!(seen().await?, (2, false, vec![gone.clone()]));
+    let heard = people.round(|_| Says::Known).await?;
+    assert_eq!(heard.len(), 2);
+    assert!(!heard.contains(&known("Root")));
+    assert_eq!(seen().await?, (2, true, vec![gone]));
+    // Refused, and nobody knows yet what that means.
+    people.passes("6 minutes").await?;
+    people.round(|_| Says::Refused).await?;
+    assert_eq!(seen().await?.2.len(), 3);
+    people.close().await
+}

@@ -39,6 +39,7 @@ async fn start(db: &Db, fills: &[GroupFill]) -> Result<()> {
         issuer: ISSUER,
         admin_group: None,
         fills,
+        is_asked_again: false,
     };
     let everyone = PasswordSignIn::Everyone;
     db.settle_sso(Some(provider), everyone).await?;

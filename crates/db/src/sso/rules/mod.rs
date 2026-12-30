@@ -1,6 +1,6 @@
 //! What somebody has because of their groups at the provider: `ZETTEL_OIDC_WORKSPACES` and `ZETTEL_OIDC_GROUPS`.
 //!
-//! It is looked at each time they sign in there, and only then. What to do is decided in `decide.rs`. It is
+//! It is looked at each time they sign in there, and each time the server asks about them again (`asking`). What to do is decided in `decide.rs`. It is
 //! done by the functions that an admin's click runs too, so it announces and closes the same.
 
 mod apply;

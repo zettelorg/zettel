@@ -7,6 +7,7 @@ import type {
   InviteRole,
   NewAccounts,
   PasswordSignIn,
+  ProviderChanges,
   ProviderName,
   SsoSettings,
 } from "@/api/types";
@@ -106,13 +107,21 @@ function workspacesSetting(rules: readonly GroupRule[]): string {
   return `ZETTEL_OIDC_WORKSPACES=${written.join(", ")}`;
 }
 
-function WorkspaceRules({
-  rules,
-  provider,
-}: {
-  rules: readonly GroupRule[];
+/** When the groups of somebody are looked at. */
+const looked = {
+  at_sign_in: "when somebody signs in, not before",
+  without_secret_key: "when somebody signs in, not before",
+  within_minutes: "when somebody signs in, and every few minutes from then on",
+} as const satisfies Record<ProviderChanges["count"], string>;
+
+interface RulesOf<Rule> {
+  rules: readonly Rule[];
   provider: ProviderName;
-}) {
+  /** See `looked`. */
+  when: string;
+}
+
+function WorkspaceRules({ rules, provider, when }: RulesOf<GroupRule>) {
   if (rules.length === 0) {
     return <Rule>No group at {provider} adds anyone to a workspace.</Rule>;
   }
@@ -125,9 +134,9 @@ function WorkspaceRules({
       ))}
       {rules.some(({ effect }) => effect === "follow") && (
         <Aside>
-          The groups are looked at when somebody signs in through {provider}, not before. Whoever is
-          in the group no more loses what the rule gave them then, unless {provider} names no group
-          of theirs at all: that takes nothing away. What somebody in the workspace gave them stays.
+          The groups are looked at {when}. Whoever is in the group no more loses what the rule gave
+          them then, unless {provider} names no group of theirs at all: that takes nothing away.
+          What somebody in the workspace gave them stays.
         </Aside>
       )}
       {rules.some(({ effect }) => effect === "add") && (
@@ -164,7 +173,7 @@ function FillRule({
   );
 }
 
-function FillRules({ rules, provider }: { rules: readonly GroupFill[]; provider: ProviderName }) {
+function FillRules({ rules, provider, when }: RulesOf<GroupFill>) {
   if (rules.length === 0) return null;
   const written = rules.map(({ group, workspace, fills }) => `${group}=${workspace}:${fills}`);
   return (
@@ -176,8 +185,8 @@ function FillRules({ rules, provider }: { rules: readonly GroupFill[]; provider:
       ))}
       <Aside>
         Somebody has to make such a group first. From then on nobody can be put in by hand. The
-        groups at {provider} are looked at when somebody signs in, not before. Whoever was in the
-        group before the rule stays, until somebody takes them out in the workspace.
+        groups at {provider} are looked at {when}. Whoever was in the group before the rule stays,
+        until somebody takes them out in the workspace.
       </Aside>
     </Rule>
   );
@@ -194,6 +203,7 @@ export interface RulesProps {
  */
 export function Rules({ settings, password }: RulesProps) {
   const { name, admin_group: adminGroup, session_days: days } = settings;
+  const when = looked[settings.changes.count];
   return (
     <ul className="divide-y divide-line border-t border-line">
       <Rule setting={`ZETTEL_OIDC_NEW_ACCOUNTS=${settings.new_accounts}`}>
@@ -207,14 +217,20 @@ export function Rules({ settings, password }: RulesProps) {
           Members of the group <Name>{adminGroup}</Name> are admins of this server while they are
           signed in through {name}.
           <Aside>
-            Somebody taken out of the group stays an admin in a session that is open, until they
-            next sign in through {name}: {inDays(days)} at most. To end it at once, also remove
-            their admin role under Users.
+            {settings.changes.count === "within_minutes" ? (
+              <>Somebody taken out of the group is an admin no more within minutes.</>
+            ) : (
+              <>
+                Somebody taken out of the group stays an admin in a session that is open, until they
+                next sign in through {name}: {inDays(days)} at most.
+              </>
+            )}{" "}
+            To end it at once, also remove their admin role under Users.
           </Aside>
         </Rule>
       )}
-      <WorkspaceRules rules={settings.workspaces} provider={name} />
-      <FillRules rules={settings.groups} provider={name} />
+      <WorkspaceRules rules={settings.workspaces} provider={name} when={when} />
+      <FillRules rules={settings.groups} provider={name} when={when} />
       <Rule setting={`ZETTEL_OIDC_SESSION_DAYS=${days}`}>
         A session that began at {name} ends after {inDays(days)}. Signing in again takes one click.
       </Rule>

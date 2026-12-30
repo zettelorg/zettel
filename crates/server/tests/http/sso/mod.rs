@@ -1,6 +1,7 @@
 //! Signing in through a provider, with one that runs next to the test.
 
 mod account;
+mod asking;
 mod callback;
 mod connect;
 mod elsewhere;

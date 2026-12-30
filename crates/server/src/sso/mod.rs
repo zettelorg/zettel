@@ -5,6 +5,7 @@
 
 mod account;
 mod admin;
+mod asking;
 mod callback;
 mod config;
 mod connect;
@@ -19,7 +20,9 @@ pub mod policy;
 mod provider;
 mod rules;
 mod start;
+mod tokens;
 
+pub use asking::run_sso_questions;
 pub use config::{AutoRedirect, SsoConfig};
 pub use provider::SsoProviderState;
 

@@ -309,6 +309,13 @@ pub enum InstanceAudit<'a> {
     SsoAdminRevoked {
         user: UserId,
     },
+    /// The provider has let the person go, and the account is disabled until they sign in there again.
+    SsoAccountDisabled {
+        user: UserId,
+    },
+    SsoAccountEnabled {
+        user: UserId,
+    },
     /// A connection to a provider of language models, and where it goes. Never its key.
     AiConnectionAdded {
         id: AiConnectionId,
@@ -336,13 +343,15 @@ pub enum Actor {
     Account(UserId),
     /// Someone with access to the machine.
     CommandLine,
+    /// The sign-in provider, when this server asked it.
+    Provider,
 }
 
 impl Actor {
     fn id(self) -> Option<Uuid> {
         match self {
             Self::Account(user) => Some(user.0),
-            Self::CommandLine => None,
+            Self::CommandLine | Self::Provider => None,
         }
     }
 }
@@ -551,6 +560,8 @@ impl InstanceAudit<'_> {
             Self::SsoDisconnected { user } => plain(A::SsoDisconnected, user.0),
             Self::SsoAdminGranted { user } => plain(A::SsoAdminGranted, user.0),
             Self::SsoAdminRevoked { user } => plain(A::SsoAdminRevoked, user.0),
+            Self::SsoAccountDisabled { user } => plain(A::SsoAccountDisabled, user.0),
+            Self::SsoAccountEnabled { user } => plain(A::SsoAccountEnabled, user.0),
             Self::AiConnectionAdded { id, name, origin } => {
                 detailed(A::AiConnectionAdded, id.0, &at(name.as_str(), origin))
             }

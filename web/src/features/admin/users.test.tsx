@@ -5,7 +5,20 @@ import { describe, expect, it } from "vitest";
 import { daysFromNow } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
 
-import { act, actionsFor, ana, ben, dee, eli, path, row, secret, serve, url } from "./users-setup";
+import {
+  act,
+  actionsFor,
+  ana,
+  ben,
+  cy,
+  dee,
+  eli,
+  path,
+  row,
+  secret,
+  serve,
+  url,
+} from "./users-setup";
 
 describe("the pages about the server", () => {
   it("are Users, Workspaces, Audit log, Single sign-on and Assistant", async () => {
@@ -41,6 +54,20 @@ describe("the list of accounts", () => {
     expect(await row("Ben")).toHaveTextContent("3 days ago");
     expect(within(await row("Cy")).getByText("Disabled")).toBeInTheDocument();
     expect(await row("Cy")).toHaveTextContent("Never");
+  });
+
+  it("says when it was the sign-in provider that disabled an account", async () => {
+    const { change } = serve();
+    change([
+      ana,
+      { ...ben, account: { status: "disabled", at: daysFromNow(0), by: "provider" } },
+      cy,
+    ]);
+    renderApp(path);
+    expect(
+      within(await row("Ben")).getByText("Disabled by the sign-in provider"),
+    ).toBeInTheDocument();
+    expect(within(await row("Cy")).getByText("Disabled")).toBeInTheDocument();
   });
 
   it("offers each account what its state allows", async () => {
