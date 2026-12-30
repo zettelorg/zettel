@@ -185,9 +185,9 @@ A call with an argument that the tool does not know is refused. The answer names
 and lists those that there are.
 
 **An answer says what was there before.** `change_page` has the old title, icon and other names as `was`, and `move_pages`
-and `restore_pages` the old places. Sent back as it is, `was` undoes the change. That of `change_page` also says what the
-change made, so it is refused if somebody has changed the same since, and replaces nothing of theirs. `restore_version`
-with an `undo_version_id` undoes what was written. Text that was added is taken away by exchanging it for `""`, with some
+and `restore_pages` the old places. Sent back as it is, `was` undoes the change: to `change_page` what that gave, and each
+entry of the other two to `move_pages`. That of `change_page` also says what the change made, so it is refused if
+somebody has changed the same since, and replaces nothing of theirs. `restore_version` with an `undo_version_id` undoes what was written. Text that was added is taken away by exchanging it for `""`, with some
 of the text around it if the page had the same before.
 
 **What an assistant has read can leave through its other tools**, a browser or a shell for example, and Zettel cannot see

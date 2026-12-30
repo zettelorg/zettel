@@ -8,6 +8,7 @@ use zettel_api::{
     WorkspaceId,
 };
 
+use crate::activity::name_pages;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
@@ -22,7 +23,7 @@ use crate::{ApiError, AppState};
 /// named first. One that is below another one of them goes along with that and stays in it (`went_along`): to have it
 /// beside the other one, move it by itself. It takes `edit` on each page and on where they go. A move that changes who can
 /// see a page takes `full` on it as well, for a token the scope `full`, and the answer says then who has come and who has
-/// gone (`readers`). With `access_change` as `ask` it moves nothing then, and answers `access_would_change`. `was` says
+/// gone (`readers`: the first 25 of them, and how many others). With `access_change` as `ask` it moves nothing then, and answers `access_would_change`. `was` says
 /// where the pages were: to undo the move, call this again with each of its entries, as it is.
 ///
 /// An error about some of the pages has the field `page_ids` and the code of the first one, and names all of these in
@@ -60,6 +61,7 @@ pub(crate) async fn move_pages(
     Query(Publishing { public }): Query<Publishing>,
     Body(to): Body<MovePages>,
 ) -> Result<Json<MovedPages>, AppError> {
+    name_pages(&state, &scope, &to.page_ids).await?;
     let scope = scope.publishing(public);
     let to = PagesMove::try_from(to)?;
     Ok(Json(state.db().move_pages(&scope, &to).await?))
@@ -97,6 +99,7 @@ pub(crate) async fn trash_pages(
     PageScoped(scope, _): PageScoped<AnyMember>,
     Body(pages): Body<TrashPages>,
 ) -> Result<StatusCode, AppError> {
+    name_pages(&state, &scope, &pages.page_ids).await?;
     let pages = SeveralPages::try_from(pages)?;
     state.db().trash_pages(&scope, &pages).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -108,7 +111,9 @@ pub(crate) async fn trash_pages(
 /// `after_page_id` they go to that place, in the order of `page_ids` and by the rules of `move_pages`,
 /// `access_would_change` included. A page that is named twice counts once. One that is below another one of them stays in
 /// that: it comes back with it (`went_along`), or goes back into it if it was put in the trash by itself. It takes `edit`
-/// on each page.
+/// on each page. If other people can see them there, the answer says who has come and who has gone
+/// (`readers`: the first 25 of them, and how many others). `was` says where they were, if they went to another place: to undo that,
+/// send each entry to `move_pages`, as it is.
 ///
 /// An error about some of the pages has the field `page_ids` and the code of the first one, and names all of these in
 /// `message`, each with its reason: `not_found` for those that are not there or that you cannot see, `conflict` for
@@ -144,6 +149,7 @@ pub(crate) async fn restore_pages(
     Query(Publishing { public }): Query<Publishing>,
     Body(to): Body<MovePages>,
 ) -> Result<Json<MovedPages>, AppError> {
+    name_pages(&state, &scope, &to.page_ids).await?;
     let scope = scope.publishing(public);
     let to = PagesRestore::try_from(to)?;
     Ok(Json(state.db().restore_pages(&scope, &to).await?))

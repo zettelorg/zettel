@@ -104,7 +104,7 @@ pub(crate) async fn change_page(
 /// `parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.
 /// If one of the first two is sent with one of the last two, the page beside which it goes has to be there still, or
 /// nothing is moved (`bad_request`). It takes `edit` on the page and on where it goes. A move that changes who can see the page takes `full` on it as well, for a token the scope
-/// `full`, and the answer says then who has come and who has gone (`readers`). With `access_change` as `ask` it moves
+/// `full`, and the answer says then who has come and who has gone (`readers`: the first 25 of them, and how many others). With `access_change` as `ask` it moves
 /// nothing then, and answers `access_would_change`. If a public link shows the page there, and did not before, that takes
 /// `full` as well and is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself.
 /// `page_trashed`: the page, its new parent or the page to go before or after is in the trash. `too_many_pages`: more pages would go to another space, or

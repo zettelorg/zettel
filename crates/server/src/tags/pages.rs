@@ -9,6 +9,7 @@ use zettel_api::{
 };
 
 use super::TagPath;
+use crate::activity::name_pages;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
@@ -163,7 +164,8 @@ pub(crate) async fn untag_page(
 /// `add` are the names of tags that all of the pages have afterwards, `remove` those that none of them has. A name that
 /// differs from that of a tag only in case or accents is that tag. Any other name in `add` makes a new tag, but not for a
 /// guest and not for a token for one space: they can use the tags that they see, and are told which name is unknown
-/// (`not_found`). A name in `remove` that is no tag changes nothing. A page that is named twice counts once, and what is
+/// (`not_found`). A name in `remove` that is no tag changes nothing, and one that differs from
+/// several tags only in accents takes all of them off. A page that is named twice counts once, and what is
 /// below a page is not changed with it. It takes `edit` on each page. The answer has the tags of every page now, and `was`
 /// where they were others.
 ///
@@ -197,6 +199,7 @@ pub(crate) async fn tag_pages(
     PageScoped(scope, _): PageScoped<AnyMember>,
     Body(change): Body<TagPages>,
 ) -> Result<Json<TaggedPages>, AppError> {
+    name_pages(&state, &scope, &change.page_ids).await?;
     let change = PagesTagging::try_from(change)?;
     Ok(Json(state.db().tag_pages(&scope, &change).await?))
 }

@@ -91,7 +91,8 @@ pub(crate) async fn trash_page(
 /// `access_would_change` included. `would_be_public`: a public link would show it there, and only a person can agree to
 /// that. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
 /// `too_many_pages`: more pages would go to another space, or get other readers, than one move takes along.
-/// `readers` in the answer says who reads the page now and who did before. It is only there if the page takes its access
+/// `readers` in the answer says who reads the page now and did not before, and who does not any more: the first 25 of
+/// them, and how many others. It is only there if the page takes its access
 /// from another place now, and says nothing about pages below that have lists of their own. `was` is where it was, if it
 /// goes to another place.
 #[utoipa::path(
