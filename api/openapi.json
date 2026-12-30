@@ -13178,9 +13178,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
           }
         },
         "required": [
+          "user_id",
           "display_name",
           "account",
           "groups"
@@ -14764,6 +14768,12 @@
             },
             "type": "array"
           },
+          "people_count": {
+            "description": "For how many people that is: one can join a workspace and two of its groups.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "place": {
             "$ref": "#/components/schemas/SsoRulePlace"
           },
@@ -14772,7 +14782,7 @@
             "type": "string"
           },
           "unknown": {
-            "description": "Connected accounts whose groups nobody knows yet, if a rule about this workspace names a group: it looks at them\nat their next sign-in.",
+            "description": "Connected accounts whose groups nobody knows yet, if a rule about this workspace names a group: it looks at them\nat their next sign-in, or within minutes if the server can ask the provider about them again.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -14783,6 +14793,7 @@
           "place",
           "effects",
           "effect_count",
+          "people_count",
           "unknown"
         ],
         "type": "object"
@@ -23387,7 +23398,7 @@
     },
     "/api/workspaces/{workspace_id}/groups/{group_id}": {
       "delete": {
-        "description": "`conflict`: the sign-in provider fills it. That ends with the rule in the settings of the server.",
+        "description": "`conflict`: the sign-in provider fills it. That ends with the rule, which is in the settings of the server or was set\nby an admin of the server in the browser.",
         "operationId": "delete_group",
         "parameters": [
           {

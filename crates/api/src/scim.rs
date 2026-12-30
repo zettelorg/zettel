@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-use crate::{DisplayName, EmailAddress, ScimSecret, Timestamp};
+use crate::{DisplayName, EmailAddress, ScimSecret, Timestamp, UserId};
 
 /// What the provider needs, and whether it may.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -48,6 +48,7 @@ pub struct ScimAccess {
 /// Somebody from whom the list would take something.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct ScimHeld {
+    pub user_id: UserId,
     pub display_name: DisplayName,
     pub account: ScimHeldAccount,
     /// The groups of the provider that they have left. They lose what rules gave them for these.

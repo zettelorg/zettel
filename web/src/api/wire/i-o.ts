@@ -103,3 +103,5 @@ export type { OptionName } from "../generated/OptionName";
 export type { OptionPlace } from "../generated/OptionPlace";
 export type { OtherPages } from "../generated/OtherPages";
 export type { NewSsoRule } from "../generated/NewSsoRule";
+export type { NewScimSecret } from "../generated/NewScimSecret";
+export type { OldScimSecret } from "../generated/OldScimSecret";

@@ -42,8 +42,9 @@ struct WaitingRow {
 }
 
 impl Db {
-    /// Lets whoever has `secret` write the list. `before` says what becomes of the one that was good until now. The list
-    /// stays.
+    /// Lets whoever has `secret` write the list. `before` says what becomes of the one that was good until now. If the
+    /// provider has not used the last one yet, that is the one before it: the last one may be one that nobody has seen. The
+    /// list stays.
     ///
     /// # Errors
     ///
@@ -69,7 +70,7 @@ impl Db {
         sqlx::query(
             "INSERT INTO scim_access (token_sha256, made_by) VALUES ($1, $2)
              ON CONFLICT (singleton) DO UPDATE
-                SET old_token_sha256 = CASE WHEN $3 THEN scim_access.token_sha256 END,
+                SET old_token_sha256 = CASE WHEN $3 THEN coalesce(scim_access.old_token_sha256, scim_access.token_sha256) END,
                     token_sha256 = excluded.token_sha256, made_by = excluded.made_by, made_at = now(),
                     last_used_at = NULL",
         )

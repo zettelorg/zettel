@@ -182,3 +182,5 @@ export type { GroupCount } from "../generated/GroupCount";
 export type { GroupKey } from "../generated/GroupKey";
 export type { Hold } from "../generated/Hold";
 export type { ChangeSsoRules } from "../generated/ChangeSsoRules";
+export type { CreatedScimSecret } from "../generated/CreatedScimSecret";
+export type { DecideScimHeld } from "../generated/DecideScimHeld";

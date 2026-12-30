@@ -221,6 +221,26 @@ async fn a_group_is_sent_whole_or_in_parts() -> Result<()> {
     it.close().await
 }
 
+/// Two groups are never one, whatever is sent.
+#[tokio::test]
+async fn an_id_of_the_provider_is_for_one_group() -> Result<()> {
+    let it = Listed::new().await?;
+    let mut ids = Vec::new();
+    for name in ["cooks", "bakers", "cooks"] {
+        let sent = json!({ "externalId": format!("id of {name}"), "displayName": name });
+        let made = body(&it.ask(Method::POST, "/Groups", Some(sent)).await?)?;
+        ids.push(made["id"].as_str().context("no id")?.to_owned());
+    }
+    assert_eq!(ids[0], ids[2]);
+    let path = format!("/Groups/{}", ids[1]);
+    for (id, status) in [("id of cooks".to_owned(), 409), ("x".repeat(256), 400)] {
+        let sent = json!({ "Operations": [{ "op": "replace", "value": { "externalId": id } }] });
+        let answer = it.ask(Method::PATCH, &path, Some(sent)).await?;
+        assert_eq!(answer.status.as_u16(), status, "{answer:?}");
+    }
+    it.close().await
+}
+
 /// What a provider asks for before it sends anything.
 #[tokio::test]
 async fn the_server_says_what_it_can_do() -> Result<()> {

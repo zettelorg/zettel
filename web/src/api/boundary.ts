@@ -35,6 +35,7 @@ import type {
   PublicLinkId,
   PublicLinkSecret,
   ResetToken,
+  ScimSecret,
   SearchCursor,
   SessionId,
   SetupToken,
@@ -142,6 +143,7 @@ interface WireTexts {
   Position: Position;
   PublicLinkSecret: PublicLinkSecret;
   ResetToken: ResetToken;
+  ScimSecret: ScimSecret;
   SearchCursor: SearchCursor;
   SetupToken: SetupToken;
   TrashCursor: TrashCursor;
@@ -170,6 +172,8 @@ const shapes = {
   Position: /^[0-9A-Za-z]{2,200}$/,
   PublicLinkSecret: token,
   ResetToken: token,
+  // The same: a person carries it to their sign-in provider, and never back.
+  ScimSecret: token,
   // The server makes every one, and reads its own. Here it is only what a test's server answers with.
   SearchCursor: /^[0-9A-Za-z_=-]{1,200}$/,
   SetupToken: token,

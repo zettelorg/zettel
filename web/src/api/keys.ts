@@ -21,6 +21,8 @@ export const keys = {
   adminSso: ["admin", "sso"],
   /** The rules of single sign-on that were set in the browser. */
   adminSsoRules: ["admin", "sso-rules"],
+  /** What the provider says by itself about people. */
+  adminScim: ["admin", "scim"],
   adminAssistant: ["admin", "assistant"],
   signInMethods: ["sign-in-methods"],
   /** What the server is and offers. It is the same for everybody. */

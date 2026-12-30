@@ -21,6 +21,12 @@ async fn a_secret_is_replaced_without_a_gap() -> Result<()> {
         .await?;
     assert!(good(1).await && good(1).await);
     assert!(server.access().await?.is_replaced);
+    // Nobody has seen the new one, because the answer got lost, and the admin makes another.
+    db.make_scim_secret(root, &secret(4), OldScimSecret::UntilTheNewOneIsUsed)
+        .await?;
+    db.make_scim_secret(root, &secret(2), OldScimSecret::UntilTheNewOneIsUsed)
+        .await?;
+    assert!(good(1).await && !good(4).await);
     server.add("Cleo").await?;
     assert!(good(2).await && !good(1).await && good(2).await);
     assert!(!server.access().await?.is_replaced);
@@ -35,7 +41,7 @@ async fn a_secret_is_replaced_without_a_gap() -> Result<()> {
     assert!(!good(2).await && good(3).await);
     assert_eq!(server.accounts().await?, ["Cleo"], "the list goes on");
     let log = "SELECT action FROM instance_audit_log WHERE action LIKE 'scim%'";
-    assert_eq!(server.test.texts(log, &[]).await?.len(), 3);
+    assert_eq!(server.test.texts(log, &[]).await?.len(), 5);
     server.test.close().await
 }
 

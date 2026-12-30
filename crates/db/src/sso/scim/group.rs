@@ -17,6 +17,11 @@ const NO_NAME: Refusal = Refusal::new(
     "a group needs a displayName: that is what the rules call it",
 );
 
+const ANOTHER_GROUP: Refusal = Refusal::new(
+    ApiErrorCode::Conflict,
+    "another group on the list has this externalId",
+);
+
 /// The names of the groups that people are in, by the id that they have on the list.
 pub(super) type Names = BTreeMap<Uuid, BTreeSet<String>>;
 
@@ -207,6 +212,19 @@ async fn alter(
     id: Uuid,
     change: &ScimGroupChange,
 ) -> Result<(), DbError> {
+    if let Some(external) = &change.external_id {
+        let is_taken: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM scim_groups WHERE issuer = $1 AND external_id = $2 AND id <> $3)",
+        )
+        .bind(issuer)
+        .bind(external)
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await?;
+        if is_taken {
+            return Err(ANOTHER_GROUP.into());
+        }
+    }
     let mut people: BTreeSet<Uuid> = members(&mut *conn, id).await?.into_iter().collect();
     for step in &change.members {
         let (ScimMembers::Add(some) | ScimMembers::Remove(some) | ScimMembers::Are(some)) = step;

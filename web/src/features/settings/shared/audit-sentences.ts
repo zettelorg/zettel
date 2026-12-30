@@ -74,8 +74,7 @@ export const sentences = {
     `${actor} took the server admin role from ${subject}.`,
   reset_link_created: ({ actor, subject }) => `${actor} made a password reset link for ${subject}.`,
   password_reset: ({ subject }) => `${subject} chose a new password with a reset link.`,
-  sso_account_created: ({ subject }) =>
-    `${subject} got an account by signing in with single sign-on.`,
+  sso_account_created: ({ subject }) => `${subject} got an account through the sign-in provider.`,
   sso_connected: ({ subject }) => `${subject} connected their account to single sign-on.`,
   sso_disconnected: ({ subject }) =>
     `The account of ${subject} was disconnected from single sign-on.`,
@@ -94,6 +93,12 @@ export const sentences = {
   sso_rule_removed: ({ actor, detail }) =>
     `${actor} removed the rule ${detail} for groups of the sign-in provider.`,
   sso_rule_applied: ({ subject, detail }) => `${subject} ${detail}.`,
+  scim_secret_made: ({ actor }) =>
+    `${actor} made a secret with which the sign-in provider can send its people and groups.`,
+  scim_turned_off: ({ actor }) =>
+    `${actor} ended that the sign-in provider can send its people and groups.`,
+  scim_held_decided: ({ actor, detail }) =>
+    `${actor} decided about people from whom the provider’s list would take something: ${detail}.`,
   ai_connection_added: ({ actor, detail }) =>
     `${actor} connected a provider of language models: ${detail}.`,
   ai_connection_changed: ({ actor, detail }) =>

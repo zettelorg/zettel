@@ -15,6 +15,8 @@ import type {
   InviteToken,
   LinkState,
   PasswordState,
+  ScimAccess,
+  ScimSettings,
   SignInMethods,
   SsoOverview,
   SsoProvider,
@@ -156,3 +158,14 @@ export function unlinked(n: number, name: string): UnlinkedAccount {
     email: `${name.toLowerCase()}@home.example`,
   };
 }
+
+/** What the page asks for besides the overview, on a server where nobody has set any of it. */
+export const nothingElse = {
+  "GET /api/admin/sso/rules": () => [],
+  "GET /api/admin/sso/scim": () => scim(null),
+};
+
+export const scim = (access: ScimAccess | null): ScimSettings => ({
+  address: "https://notes.example.org/api/scim/v2",
+  access,
+});

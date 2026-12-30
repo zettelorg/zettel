@@ -32,7 +32,7 @@ describe("what the audit log says", () => {
     ["user_admin_removed", null, "Ana took the server admin role from Cy."],
     ["reset_link_created", null, "Ana made a password reset link for Cy."],
     ["password_reset", null, "Cy chose a new password with a reset link."],
-    ["sso_account_created", null, "Cy got an account by signing in with single sign-on."],
+    ["sso_account_created", null, "Cy got an account through the sign-in provider."],
     ["sso_connected", null, "Cy connected their account to single sign-on."],
     ["sso_disconnected", null, "The account of Cy was disconnected from single sign-on."],
     [
@@ -70,6 +70,21 @@ describe("what the audit log says", () => {
       "sso_rule_applied",
       "joined home as member, by the rule staff (all)=home:member",
       "Cy joined home as member, by the rule staff (all)=home:member.",
+    ],
+    [
+      "scim_secret_made",
+      null,
+      "Ana made a secret with which the sign-in provider can send its people and groups.",
+    ],
+    [
+      "scim_turned_off",
+      null,
+      "Ana ended that the sign-in provider can send its people and groups.",
+    ],
+    [
+      "scim_held_decided",
+      "applied 5 people",
+      "Ana decided about people from whom the provider’s list would take something: applied 5 people.",
     ],
     [
       "ai_connection_added",
@@ -183,7 +198,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(73);
+    expect(Object.keys(sentences)).toHaveLength(76);
   });
 
   it.each<[AuditAction, string | null, string | null, string]>([

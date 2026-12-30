@@ -12,6 +12,7 @@ export type SecretKind =
   | "reset_link"
   | "api_token"
   | "public_link"
+  | "provider_secret"
   | "link_address";
 
 /**
@@ -67,6 +68,13 @@ const texts: Record<SecretKind, SecretTexts> = {
     once: "Anybody who has this address can read the page, without an account. Give it to whoever should read it.",
     lost: "You can copy it again from the list of links, for as long as you have full access to the page.",
     closing: null,
+  },
+  provider_secret: {
+    title: "Copy the secret for the provider",
+    label: "Secret",
+    once: "This secret is shown only this once. Copy it now to the sign-in provider, which calls it the token.",
+    lost: "If it gets lost, make a new one here.",
+    closing: "Close without the secret? It cannot be shown again.",
   },
   api_token: {
     title: "Copy your new token",

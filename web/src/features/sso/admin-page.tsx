@@ -27,6 +27,7 @@ import { Changes, Leaving } from "./admin-changes";
 import { Rules } from "./admin-rules";
 import { BrowserRules } from "./browser-rules";
 import { LoadFailure } from "./parts";
+import { Scim } from "./scim-section";
 import { useSsoOverview } from "./use-sso-overview";
 
 function Fact({ label, children }: { label: string; children: string }) {
@@ -137,6 +138,7 @@ function Provider(props: ProviderProps) {
       </Section>
       <BrowserRules provider={name} />
       <Changes changes={settings.changes} provider={name} />
+      <Scim provider={name} />
     </>
   );
 }
@@ -254,14 +256,15 @@ function Overview() {
 /**
  * Single sign-on for the server's admins: whether the provider answers, what it has to be told
  * about this server, the rules in words, who has not connected yet, and what deactivating somebody
- * at the provider does not end. Only the rules in `browser-rules.tsx` can be changed here.
+ * at the provider does not end. Only the rules in `browser-rules.tsx`, and whether the provider may
+ * send its list (`scim-section.tsx`), can be changed here.
  */
 export function SsoAdminPage() {
   return (
     <AdminFrame>
       <SettingsPage
         title="Single sign-on"
-        description="Signing in through a provider such as authentik. It is set up in the server’s environment and read when the server starts, so this page changes only the rules about groups that were set here."
+        description="Signing in through a provider such as authentik. It is set up in the server’s environment and read when the server starts, so this page changes only the rules about groups that were set here, and whether the provider may send its people by itself."
       >
         <Overview />
       </SettingsPage>

@@ -31,11 +31,11 @@ fn steps(members: Vec<Members>) -> Vec<ScimMembers> {
 
 /// A group that is sent as a whole. Without a list of members they stay as they are: authentik sends them one by one.
 fn whole(sent: GroupIn) -> Result<ScimGroupChange, ScimError> {
-    let name = sent.called()?;
+    let (external_id, name) = (sent.known_as()?, sent.called()?);
     let members = sent.members.into_iter();
     let members = members.map(|all| Members::Are(all.into_iter().map(|it| it.value).collect()));
     Ok(ScimGroupChange {
-        external_id: sent.externalid,
+        external_id,
         name,
         members: steps(members.collect()),
     })
@@ -106,13 +106,14 @@ pub(super) async fn patch(
     Sent(body): Sent,
 ) -> Result<StatusCode, ScimError> {
     let sent = patch::of_group(body)?;
-    let name = GroupIn {
+    let called = GroupIn {
+        externalid: sent.externalid,
         displayname: sent.displayname,
-        ..GroupIn::default()
+        members: None,
     };
     let change = ScimGroupChange {
-        external_id: sent.externalid,
-        name: name.called()?,
+        external_id: called.known_as()?,
+        name: called.called()?,
         members: steps(sent.members),
     };
     state

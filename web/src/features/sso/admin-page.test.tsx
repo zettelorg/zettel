@@ -8,7 +8,7 @@ import { testSlug } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
-import { overview, settings, unlinked } from "./testing";
+import { nothingElse, overview, settings, unlinked } from "./testing";
 
 const OVERVIEW = "GET /api/admin/sso";
 
@@ -16,7 +16,7 @@ function open(answer: () => SsoOverview | ReturnType<typeof apiFailure>) {
   const api = mockApi({
     "GET /api/session": () => signedIn({ instance_role: "admin" }),
     [OVERVIEW]: answer,
-    "GET /api/admin/sso/rules": () => [],
+    ...nothingElse,
   });
   return { api, user: userEvent.setup(), ...renderApp("/admin/sso") };
 }

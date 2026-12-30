@@ -139,6 +139,7 @@ impl Sweep {
             for (row, (_, account, groups)) in rows.iter().zip(&held) {
                 if row.user_id == user {
                     shown.push(ScimHeld {
+                        user_id: UserId(user),
                         display_name: decode(row.display_name.clone())?,
                         account: *account,
                         groups: groups.iter().cloned().collect(),

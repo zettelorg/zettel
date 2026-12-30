@@ -7,6 +7,7 @@ import { textLink } from "@/lib/auth-page";
 import { Callout } from "@/ui";
 
 import { Accounts } from "./accounts-table";
+import { useScim } from "./use-scim";
 
 type WithinMinutes = Extract<ProviderChanges, { count: "within_minutes" }>;
 
@@ -152,11 +153,25 @@ interface LeavingProps {
   changes: ProviderChanges;
 }
 
+/** Whoever is on the provider's own list is out at once, whether this server can ask about them or not. */
+function OnTheList({ provider }: { provider: ProviderName }) {
+  const access = useScim().data?.access ?? null;
+  if (access === null || access.known === 0) return null;
+  return (
+    <p className="text-base text-pretty">
+      Whoever is on the list that {provider} sends has their account suspended as soon as it says
+      that they are not active, with every session, their password and their API tokens.
+      {access.unlisted > 0 && " “People from " + provider + "” says how many are not on it."}
+    </p>
+  );
+}
+
 /** Whether deactivating somebody at the provider is enough, or an admin has to do more here. */
 export function Leaving({ password, provider, changes }: LeavingProps) {
   return (
     <Section title="When somebody leaves">
       <div className="grid max-w-[64ch] gap-3">
+        <OnTheList provider={provider} />
         {changes.count === "within_minutes" ? (
           <>
             <NotEnough changes={changes} provider={provider} />

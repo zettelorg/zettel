@@ -21,6 +21,10 @@ pub(super) const NO_SUBJECT: Unusable = unusable(
     "invalidValue",
     "externalId has to be what the provider calls the person in its ID tokens (`sub`): 1 to 255 visible ASCII characters",
 );
+const NO_ID: Unusable = unusable(
+    "invalidValue",
+    "the externalId of a group has at most 255 characters on one line",
+);
 pub(super) const NO_NAME: Unusable = unusable(
     "invalidValue",
     "a group needs a displayName of 1 to 500 characters on one line",
@@ -170,6 +174,17 @@ pub(super) struct GroupIn {
 }
 
 impl GroupIn {
+    /// The provider's id for it.
+    pub(super) fn known_as(&self) -> Result<Option<String>, Unusable> {
+        let Some(id) = says(self.externalid.as_deref()) else {
+            return Ok(None);
+        };
+        if id.chars().count() > 255 || id.chars().any(char::is_control) {
+            return Err(NO_ID);
+        }
+        Ok(Some(id.to_owned()))
+    }
+
     /// What the provider calls it, letter by letter as in its ID tokens.
     pub(super) fn called(&self) -> Result<Option<String>, Unusable> {
         let Some(name) = says(self.displayname.as_deref()) else {
