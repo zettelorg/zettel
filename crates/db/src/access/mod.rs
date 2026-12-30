@@ -15,6 +15,7 @@ mod lists;
 mod orphans;
 mod readers;
 mod restrict;
+mod sharee;
 mod space_order;
 mod spaces;
 mod standing;

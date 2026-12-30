@@ -15,13 +15,13 @@ use std::sync::LazyLock;
 use anyhow::anyhow;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Comment, CommentBody, CommentId, Made, NewThread, PageId, Thread,
-    ThreadAnchor, ThreadId, ThreadState, ThreadTarget, UserId, WIRE_LIMITS,
+    AccessLevel, ApiErrorCode, ChangedComment, Comment, CommentBody, CommentId, CommentSaid, Made,
+    PageId, Thread, ThreadAnchor, ThreadId, ThreadState, UserId, WIRE_LIMITS,
 };
 
 use super::gone::{LeftInText, MarkLeft, one_row, remove_comment, remove_thread};
-use super::read::{Said, people_of, said_in, there, this_thread, thread_of};
-use super::rows::read_body;
+use super::read::{Said, names_of, said_in, there, this_thread, thread_of};
+use super::rows::{named, read_body, told};
 use super::told::{Written, tell_people};
 use crate::body::BodyRef;
 use crate::codec::decode;
@@ -42,8 +42,6 @@ static TOO_MANY_THREADS: LazyLock<String> = LazyLock::new(|| {
     let most = WIRE_LIMITS.page_threads;
     format!("a page has at most {most} comment threads")
 });
-
-const NOT_ABOUT_A_PAGE: &str = "a thread about words of a page is made with its mark";
 
 static TOO_MANY_COMMENTS: LazyLock<String> = LazyLock::new(|| {
     let most = WIRE_LIMITS.thread_comments;
@@ -221,7 +219,7 @@ async fn thread_now(tx: &mut WorkspaceTx, at: (PageId, ThreadId)) -> Result<Thre
     let scope = tx.scope().clone();
     let found = thread_of(tx.conn(), &scope, at, Said::BothEnds).await?;
     let found = found.ok_or_else(vanished)?;
-    let names = people_of(tx.conn(), &scope, slice::from_ref(&found)).await?;
+    let names = names_of(tx, &scope, &named(slice::from_ref(&found))).await?;
     found.thread(&names)
 }
 
@@ -234,8 +232,18 @@ async fn comment_now(
     let scope = tx.scope().clone();
     let found = thread_of(tx.conn(), &scope, at, Said::Only(comment)).await?;
     let found = found.ok_or_else(vanished)?;
-    let names = people_of(tx.conn(), &scope, slice::from_ref(&found)).await?;
+    let names = names_of(tx, &scope, &named(slice::from_ref(&found))).await?;
     found.comments(&names).pop().ok_or_else(vanished)
+}
+
+/// What a comment said until now, for whoever changes it.
+async fn said_before(
+    tx: &mut WorkspaceTx,
+    body: Option<&CommentBody>,
+) -> Result<CommentSaid, DbError> {
+    let scope = tx.scope().clone();
+    let named = body.map(CommentBody::named).unwrap_or_default();
+    Ok(told(body, &names_of(tx, &scope, &named).await?))
 }
 
 /// The last step of every change to the comments of a page: whoever reads the page hears that it has changed.
@@ -261,7 +269,7 @@ impl Db {
     }
 
     /// Starts a thread about a page with its first comment, for whoever may comment there. One about words of
-    /// the page is started with [`Db::place_thread`], and is an error here.
+    /// the page is started with [`Db::place_thread`]: its rows are written with the mark on its words, and not without.
     ///
     /// # Errors
     ///
@@ -271,23 +279,18 @@ impl Db {
         &self,
         scope: &Scope,
         page: PageId,
-        new: &NewThread,
+        says: &CommentBody,
     ) -> Result<Thread, DbError> {
-        retry(|| self.create_thread_once(scope, page, new)).await
+        retry(|| self.create_thread_once(scope, page, says)).await
     }
 
     async fn create_thread_once(
         &self,
         scope: &Scope,
         page: PageId,
-        new: &NewThread,
+        says: &CommentBody,
     ) -> Result<Thread, DbError> {
-        let anchor = match &new.target {
-            ThreadTarget::Page => ThreadAnchor::Page,
-            // Its rows are written with the mark on its words, and not without: `Db::place_thread`.
-            ThreadTarget::Text { .. } => return Err(DbError::Internal(anyhow!(NOT_ABOUT_A_PAGE))),
-        };
-        let body = to_store(&new.text)?;
+        let body = to_store(says)?;
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
         let on_their_way = self.placings.on_their_way(page, None);
@@ -300,12 +303,11 @@ impl Db {
         .bind(scope.workspace_id().0)
         .bind(thread.0)
         .bind(page.0)
-        .bind(anchor.kind())
+        .bind(ThreadAnchor::Page.kind())
         .bind(scope.user_id().0)
         .execute(tx.conn())
         .await?;
         let comment = add(&mut tx, &live, thread, &body, self.clock).await?;
-        let says = &new.text;
         let wrote = Written::Said { says };
         tell_people(&mut tx, &live, (thread, comment), wrote).await?;
         tx.tell_made(Made::Thread { thread_id: thread });
@@ -360,7 +362,7 @@ impl Db {
     }
 
     /// Has a comment say something else, for whoever wrote it and may still comment on the page. The same
-    /// words again change nothing.
+    /// words again change nothing. The answer has what it said before too.
     ///
     /// # Errors
     ///
@@ -371,7 +373,7 @@ impl Db {
         scope: &Scope,
         (page, thread, comment): (PageId, ThreadId, CommentId),
         body: &CommentBody,
-    ) -> Result<Comment, DbError> {
+    ) -> Result<ChangedComment, DbError> {
         retry(|| self.change_comment_once(scope, (page, thread, comment), body)).await
     }
 
@@ -380,7 +382,7 @@ impl Db {
         scope: &Scope,
         (page, thread, comment): (PageId, ThreadId, CommentId),
         body: &CommentBody,
-    ) -> Result<Comment, DbError> {
+    ) -> Result<ChangedComment, DbError> {
         let json = to_store(body)?;
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
@@ -389,9 +391,11 @@ impl Db {
         if author != scope.user_id() {
             return Err(NOT_THE_AUTHOR.into());
         }
+        let was = said_before(&mut tx, before.as_ref()).await?;
         // What could not be read is said anew by any words.
         if before.as_ref() == Some(body) {
-            return comment_now(&mut tx, (page, thread), comment).await;
+            let comment = comment_now(&mut tx, (page, thread), comment).await?;
+            return Ok(ChangedComment { comment, was });
         }
         let through = scope.through();
         // The words are those of this program from now on, or of no program.
@@ -418,9 +422,9 @@ impl Db {
             says: body,
         };
         tell_people(&mut tx, &live, (thread, comment), wrote).await?;
-        let changed = comment_now(&mut tx, (page, thread), comment).await?;
+        let comment = comment_now(&mut tx, (page, thread), comment).await?;
         commit_on(tx, &live).await?;
-        Ok(changed)
+        Ok(ChangedComment { comment, was })
     }
 
     /// Resolves a thread or opens it again, for whoever may comment on the page. The state that it has

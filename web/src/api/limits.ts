@@ -18,7 +18,7 @@ export const limits = {
   other_names: 10,
   other_name_chars: 200,
   search_text_chars: 500,
-  search_filters: 20,
+  search_named: 20,
   id_chars: 200,
   id_alphabet: "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
   comment_range_units: 5_000,

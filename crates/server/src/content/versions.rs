@@ -273,7 +273,7 @@ async fn with_the_page(
 
 /// Gives an older version of a page a name, or takes the name away.
 ///
-/// A version with a name is kept as long as the page. Without one it can be deleted because of its age, within the
+/// `name` as `""` takes it away. A version with a name is kept as long as the page. Without one it can be deleted because of its age, within the
 /// hour.
 #[utoipa::path(
     put,
@@ -306,9 +306,9 @@ pub(crate) async fn rename_version(
     }): PathParams<VersionPath>,
     Body(RenameVersion { name }): Body<RenameVersion>,
 ) -> Result<StatusCode, AppError> {
-    let renamed = state
-        .db()
-        .rename_version(&scope, page_id, version_id, name.as_ref());
-    renamed.await?;
+    let name = Option::from(name);
+    let db = state.db();
+    db.rename_version(&scope, page_id, version_id, name.as_ref())
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }

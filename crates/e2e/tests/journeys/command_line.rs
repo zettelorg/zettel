@@ -100,13 +100,10 @@ async fn a_new_server_is_set_up_and_filled_from_a_shell() -> Result<()> {
 
     // A space for a group, which the guest is in.
     let group: Group = json(&ana, "groups create --name Cooks").await?;
-    let space = "spaces create --name Kitchen --no-icon --no-everyone --yes";
+    let space = "spaces create --name Kitchen --yes";
     let space: Space = json(&ana, space).await?;
     let (group, id, user) = (group.id.0, space.id.0, guest.user_id.0);
-    let share = format!(
-        "spaces set-access {id} --grantee.kind group --grantee.group-id {group} \
-         --change.change set --change.level edit --yes"
-    );
+    let share = format!("spaces set-access {id} --group-id {group} --level edit --yes");
     ana.run(&share).await?.printed();
     assert_eq!(json::<Vec<Space>>(&cleo, "spaces list").await?, []);
     let join = format!("groups add-member {group} {user} --yes");
@@ -241,7 +238,7 @@ async fn a_page_is_made_moved_shared_trashed_restored_and_deleted() -> Result<()
     let person = sign_in(&stage.server, &a.owner.email, "a").await?;
     let guest = sign_in(&stage.server, &a.guest.email, "a").await?;
     let (admin, _) = program(&stage.server, &person, TokenScope::Admin).await?;
-    let space = "spaces create --name Kitchen --no-icon --everyone edit --yes";
+    let space = "spaces create --name Kitchen --everyone edit --yes";
     let space: Space = json(&admin, space).await?;
     let recipes: Page = json(&admin, &page_in(space.id, "Recipes")).await?;
     let soup: Page = json(&admin, &page_in(space.id, "Soup")).await?;
@@ -262,13 +259,10 @@ async fn a_page_is_made_moved_shared_trashed_restored_and_deleted() -> Result<()
     assert!(late.failed(6).contains("ztl pages get"), "{late:?}");
 
     // Sharing asks first, and there is nobody to answer.
-    let to = a.guest.id.0;
+    let to = &a.guest.email;
     let get = format!("pages get {soup}");
     guest.run(&get).await?.failed(5);
-    let share = format!(
-        "sharing set-page-access {soup} --grantee.kind user --grantee.user-id {to} \
-         --change.change set --change.level view"
-    );
+    let share = format!("sharing set-page-access {soup} --email {to} --level view");
     let asked = admin.run(&share).await?;
     assert!(asked.failed(2).contains("--yes"), "{asked:?}");
     guest.run(&get).await?.failed(5);

@@ -28,6 +28,8 @@ const LEFT_OUT: Record<string, string> = {
   "POST /api/admin/sso/scim/secret": "nothing is typed, and a new secret ends the last one",
   "POST /api/admin/assistant/connections": "the key of the provider is written down nowhere",
   "POST /api/workspaces/{workspace_id}/assistant/conversations": "it begins empty",
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/comments":
+    "for programs: the app starts a thread, or answers in one",
   "POST /api/workspaces/{workspace_id}/imports": "a file: one import runs at a time",
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/files":
     "a file: one that no block names is seen nowhere",

@@ -47,7 +47,7 @@ async fn whoever_writes_a_page_and_searches_at_once_finds_it_or_hears_that_it_is
     let page = stage.pages.child;
     for word in ["marigold", "zinnia", "lighthouse"] {
         stage.write(page, append(word)).await?.json::<Value>()?;
-        let search = json!({ "text": word, "filters": [], "sort": "best" });
+        let search = json!({ "text": word, "sort": "best" });
         until("the word is found", async || {
             let at = uri(&stage.world.a, "/search");
             let answer = send(
@@ -78,7 +78,7 @@ async fn a_program_is_not_told_that_the_text_of_its_person_is_missing() -> Resul
     let (a, member) = (&stage.world.a, stage.member());
     let secret = a.api_token(&stage.db, member, TokenScope::Read).await?;
     let state = async || {
-        let search = json!({ "text": "marigold", "filters": [], "sort": "best" });
+        let search = json!({ "text": "marigold", "sort": "best" });
         let at = uri(a, "/search");
         let answer = send_with_token(&stage.app, &secret, Method::POST, &at, search);
         anyhow::Ok(answer.await?.json::<SearchResponse>()?.index)

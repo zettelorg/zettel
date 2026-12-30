@@ -10,12 +10,15 @@ use crate::body::left_out;
 use crate::lists::up_to;
 use crate::newtypes::wire_bytes;
 use crate::text::{is_single_line, wire_text};
-use crate::{Day, PageId, PageNode, PageTitle, SpaceId, SpaceName, TagId, Timestamp, UserId};
+use crate::{
+    Day, PageId, PageNode, PageTitle, SpaceId, SpaceName, TagId, TagName, Timestamp, UserId,
+    WrongField,
+};
 
 wire_text! {
     /// What somebody typed into the search, as they typed it: white space at the end says that the last word
     /// is whole. May be empty.
-    #[derive(Debug)]
+    #[derive(Debug, Default)]
     SearchText {
         what: "text to search for",
         rule: "characters on one line",
@@ -53,33 +56,6 @@ pub enum SearchSort {
     CreatedOldest,
 }
 
-/// Which pages to look at. One that names something the reader cannot see leaves nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "filter", rename_all = "snake_case")]
-pub enum SearchFilter {
-    /// Pages below this one, at any depth.
-    Below {
-        page_id: PageId,
-    },
-    Space {
-        space_id: SpaceId,
-    },
-    Tag {
-        tag_id: TagId,
-    },
-    CreatedBy {
-        user_id: UserId,
-    },
-    Edited {
-        within: DateRange,
-    },
-    Created {
-        within: DateRange,
-    },
-    /// Looks for the words in titles and other names only.
-    TitleOnly,
-}
-
 /// Some days, in UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "range", rename_all = "snake_case")]
@@ -94,6 +70,41 @@ pub enum DateRange {
         from: Day,
         to: Day,
     },
+}
+
+/// Some days in UTC: from a first one, to a last one, or between two. The named ones are part of it, and there is always
+/// one, because only [`DaySpan::read`] makes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DaySpan {
+    from: Option<Day>,
+    to: Option<Day>,
+}
+
+impl DaySpan {
+    /// What two fields of a request mean. `None` if neither says anything.
+    fn read(
+        from: Option<Day>,
+        to: Option<Day>,
+        backwards: WrongField,
+    ) -> Result<Option<Self>, WrongField> {
+        if from.zip(to).is_some_and(|(from, to)| from > to) {
+            return Err(backwards);
+        }
+        let is_said = from.is_some() || to.is_some();
+        Ok(is_said.then_some(Self { from, to }))
+    }
+
+    /// The first day, if the days do not begin with the calendar.
+    #[must_use]
+    pub fn from(self) -> Option<Day> {
+        self.from
+    }
+
+    /// The last day, if they have an end.
+    #[must_use]
+    pub fn to(self) -> Option<Day> {
+        self.to
+    }
 }
 
 wire_bytes! {
@@ -182,16 +193,60 @@ small_number! {
     SearchLimit(u8, "u8"), "the limit of a search", 1..=20
 }
 
-/// Only the text is needed. A program, or somebody at a shell, seldom has more to say.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+/// What to search for, and where. Nothing of it is needed: without any of it, it is a list of the pages that were edited
+/// last. A page has to fit everything that is said. Of the things in one list it has to fit one, and `tags` and `tag_ids`
+/// are one list. One that names something the reader cannot see fits no page.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 pub struct SearchRequest {
+    /// The words to look for. Left out, whatever else is said makes the list.
+    #[serde(default, deserialize_with = "left_out")]
     pub text: SearchText,
     /// Left out, it is `complete`.
     #[serde(default, deserialize_with = "left_out")]
     pub typing: Typing,
-    /// At most 20. Filters of one kind widen each other, and different kinds narrow. Left out, there are none.
-    #[serde(default, deserialize_with = "some_filters")]
-    pub filters: Vec<SearchFilter>,
+    /// Pages below one of these, at any depth. At most 20.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub below_page_ids: Vec<PageId>,
+    /// At most 20.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub space_ids: Vec<SpaceId>,
+    /// Pages with one of these tags. At most 20.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub tag_ids: Vec<TagId>,
+    /// Tags by name, in any case. At most 20.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub tags: Vec<TagName>,
+    /// Pages that one of these people has made. At most 20.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub created_by_ids: Vec<UserId>,
+    /// Edited last on this day or later, in UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub edited_from: Option<Day>,
+    /// Edited last on this day or before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub edited_to: Option<Day>,
+    /// Made on this day or later, in UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub created_from: Option<Day>,
+    /// Made on this day or before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub created_to: Option<Day>,
+    /// `true` looks for the words in titles and other names only.
+    #[serde(default, deserialize_with = "left_out")]
+    pub title_only: bool,
     /// Left out, it is `best`.
     #[serde(default, deserialize_with = "left_out")]
     pub sort: SearchSort,
@@ -208,11 +263,40 @@ pub struct SearchRequest {
 }
 
 impl SearchRequest {
-    pub const MAX_FILTERS: usize = 20;
+    /// How many things one of its lists names at most.
+    pub const MAX_NAMED: usize = 20;
+
+    /// On which days a page was edited last.
+    ///
+    /// # Errors
+    ///
+    /// If they end before they begin.
+    pub fn edited(&self) -> Result<Option<DaySpan>, WrongField> {
+        let backwards = WrongField {
+            field: "edited_from",
+            message: "`edited_from` is after `edited_to`: no day is between them",
+        };
+        DaySpan::read(self.edited_from, self.edited_to, backwards)
+    }
+
+    /// On which days it was made.
+    ///
+    /// # Errors
+    ///
+    /// If they end before they begin.
+    pub fn created(&self) -> Result<Option<DaySpan>, WrongField> {
+        let backwards = WrongField {
+            field: "created_from",
+            message: "`created_from` is after `created_to`: no day is between them",
+        };
+        DaySpan::read(self.created_from, self.created_to, backwards)
+    }
 }
 
-fn some_filters<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<SearchFilter>, D::Error> {
-    up_to(json, SearchRequest::MAX_FILTERS, "filters")
+fn some_things<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    json: D,
+) -> Result<Vec<T>, D::Error> {
+    up_to(json, SearchRequest::MAX_NAMED, "of them")
 }
 
 /// How a piece of text is shown: `matched` is what somebody looked for.
@@ -399,32 +483,70 @@ mod tests {
     }
 
     #[test]
-    fn a_search_has_a_bounded_number_of_filters() {
-        for (count, is_fine) in [(0, true), (20, true), (21, false)] {
-            let filters = vec![json!({ "filter": "title_only" }); count];
-            let search = json!({ "text": "", "typing": "complete", "filters": filters, "sort": "best",
-                                 "after": null });
-            let read = serde_json::from_value::<SearchRequest>(search);
-            assert_eq!(read.is_ok(), is_fine, "{count}: {read:?}");
+    fn a_list_of_a_search_names_a_bounded_number_of_things() {
+        let id = PageId::generate().0;
+        for (field, one) in [
+            ("below_page_ids", json!(id)),
+            ("space_ids", json!(id)),
+            ("tag_ids", json!(id)),
+            ("tags", json!("Soup")),
+            ("created_by_ids", json!(id)),
+        ] {
+            for (count, is_fine) in [(0, true), (20, true), (21, false)] {
+                let search = json!({ field: vec![one.clone(); count] });
+                let read = serde_json::from_value::<SearchRequest>(search);
+                assert_eq!(read.is_ok(), is_fine, "{field} {count}: {read:?}");
+            }
         }
     }
 
     #[test]
-    fn a_text_is_enough() {
-        let read: SearchRequest = serde_json::from_value(json!({ "text": "soup" })).unwrap();
-        let expected = SearchRequest {
-            text: SearchText::try_from("soup".to_owned()).unwrap(),
-            typing: Typing::Complete,
-            filters: Vec::new(),
-            sort: SearchSort::Best,
-            after: None,
-            limit: None,
-        };
-        assert_eq!(read, expected);
-        let null = json!({ "text": "soup", "after": null, "typing": null, "filters": null, "sort": null, "limit": null });
-        let read: SearchRequest = serde_json::from_value(null).unwrap();
-        assert_eq!(read, expected);
-        assert!(serde_json::from_value::<SearchRequest>(json!({})).is_err());
+    fn nothing_of_a_search_is_needed() {
+        let read: SearchRequest = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(read, SearchRequest::default());
+        let null = json!({
+            "text": null, "typing": null, "below_page_ids": null, "space_ids": null, "tag_ids": null, "tags": null,
+            "created_by_ids": null, "edited_from": null, "edited_to": null, "created_from": null, "created_to": null,
+            "title_only": null, "sort": null, "after": null, "limit": null,
+        });
+        assert_eq!(serde_json::from_value::<SearchRequest>(null).unwrap(), read);
+    }
+
+    #[test]
+    fn either_day_can_stand_alone_and_they_are_in_order() {
+        let day = |text: &str| serde_json::from_value::<Day>(json!(text)).unwrap();
+        let (first, last) = (day("2026-01-01"), day("2026-12-31"));
+        for (from, to, is_fine) in [
+            (Some(first), None, true),
+            (None, Some(last), true),
+            (Some(first), Some(last), true),
+            (Some(first), Some(first), true),
+            (Some(last), Some(first), false),
+        ] {
+            let edited = SearchRequest {
+                edited_from: from,
+                edited_to: to,
+                ..SearchRequest::default()
+            };
+            let created = SearchRequest {
+                created_from: from,
+                created_to: to,
+                ..SearchRequest::default()
+            };
+            for (read, field) in [
+                (edited.edited(), "edited_from"),
+                (created.created(), "created_from"),
+            ] {
+                match read {
+                    Ok(span) => {
+                        let span = span.unwrap();
+                        assert_eq!((span.from(), span.to(), true), (from, to, is_fine));
+                    }
+                    Err(wrong) => assert_eq!((wrong.field, false), (field, is_fine)),
+                }
+            }
+            assert_eq!(edited.created(), Ok(None));
+        }
     }
 
     #[test]

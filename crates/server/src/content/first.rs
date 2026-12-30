@@ -60,6 +60,7 @@ fn is_certain(error: &DbError) -> bool {
         DbError::Unavailable(_)
         | DbError::Constraint { .. }
         | DbError::Refused(_)
+        | DbError::Unmatched(_)
         | DbError::Internal(_) => true,
     }
 }

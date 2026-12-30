@@ -77,7 +77,7 @@ export function useRename(tag: Tag) {
     send: (name) =>
       request(`PATCH ${W}/tags/{tag_id}`, {
         path: { workspace_id: workspace.id, tag_id: tag.id },
-        body: { edit: "rename", name },
+        body: { name },
       }),
     notDone: () => `“${tag.name}” was not renamed.`,
     unknown: () => `We don't know if “${tag.name}” was renamed.`,
@@ -103,7 +103,7 @@ export function useRecolor(tag: Tag) {
     send: (color) =>
       request(`PATCH ${W}/tags/{tag_id}`, {
         path: { workspace_id: workspace.id, tag_id: tag.id },
-        body: { edit: "set_color", color },
+        body: { color },
       }),
     notDone: () => `The colour of “${tag.name}” was not changed.`,
     unknown: () => `We don't know if the colour of “${tag.name}” was changed.`,

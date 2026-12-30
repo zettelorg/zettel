@@ -107,3 +107,5 @@ export type { OtherPages } from "../generated/OtherPages";
 export type { NewSsoRule } from "../generated/NewSsoRule";
 export type { NewScimSecret } from "../generated/NewScimSecret";
 export type { OldScimSecret } from "../generated/OldScimSecret";
+export type { IconInput } from "../generated/IconInput";
+export type { LevelsChange } from "../generated/LevelsChange";

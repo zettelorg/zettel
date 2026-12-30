@@ -1,12 +1,11 @@
 //! Tags on pages.
 
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::newtypes::wire_name;
-use crate::{BlockColor, TagId};
+use crate::{BlockColor, TagId, WrongField};
 
 wire_name! {
     /// What a tag is called: a single line. White space around it is removed. Two tags of a workspace may
@@ -32,49 +31,76 @@ pub struct NewTag {
     pub color: Option<BlockColor>,
 }
 
-/// One change to a tag, on every page that has it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema, TS)]
-#[serde(tag = "edit", rename_all = "snake_case")]
-pub enum TagEdit {
-    Rename { name: TagName },
-    SetColor { color: BlockColor },
+/// Changes of a tag, on every page that has it: both, or none if one of them cannot be made. Whatever is left out stays
+/// as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
+pub struct ChangeTag {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub name: Option<TagName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub color: Option<BlockColor>,
 }
 
-/// Written out for the same reason as that of [`SpaceEdit`](crate::SpaceEdit): so that a value that is wrong
-/// is named.
-impl<'de> Deserialize<'de> for TagEdit {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "snake_case")]
-        enum Edit {
-            Rename,
-            SetColor,
-        }
+/// What is to change about a tag. There is always something.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TagEdit {
+    Rename { name: TagName },
+    Recolor { color: BlockColor },
+    Both { name: TagName, color: BlockColor },
+}
 
-        #[derive(Deserialize)]
-        struct Fields {
-            edit: Edit,
-            name: Option<TagName>,
-            color: Option<BlockColor>,
+impl TagEdit {
+    #[must_use]
+    pub fn name(&self) -> Option<&TagName> {
+        match self {
+            Self::Rename { name } | Self::Both { name, .. } => Some(name),
+            Self::Recolor { .. } => None,
         }
+    }
 
-        let fields = Fields::deserialize(deserializer)?;
-        let missing = D::Error::missing_field;
-        Ok(match fields.edit {
-            Edit::Rename => Self::Rename {
-                name: fields.name.ok_or_else(|| missing("name"))?,
-            },
-            Edit::SetColor => Self::SetColor {
-                color: fields.color.ok_or_else(|| missing("color"))?,
-            },
-        })
+    #[must_use]
+    pub fn color(&self) -> Option<BlockColor> {
+        match self {
+            Self::Recolor { color } | Self::Both { color, .. } => Some(*color),
+            Self::Rename { .. } => None,
+        }
+    }
+}
+
+impl TryFrom<ChangeTag> for TagEdit {
+    type Error = WrongField;
+
+    fn try_from(ChangeTag { name, color }: ChangeTag) -> Result<Self, WrongField> {
+        match (name, color) {
+            (Some(name), Some(color)) => Ok(Self::Both { name, color }),
+            (Some(name), None) => Ok(Self::Rename { name }),
+            (None, Some(color)) => Ok(Self::Recolor { color }),
+            (None, None) => Err(WrongField {
+                field: "name",
+                message: "say what to change, with `name`, `color` or both",
+            }),
+        }
+    }
+}
+
+/// How a program of ours says it.
+impl From<TagEdit> for ChangeTag {
+    fn from(edit: TagEdit) -> Self {
+        Self {
+            name: edit.name().cloned(),
+            color: edit.color(),
+        }
     }
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     Tag::export_all(config)?;
     NewTag::export_all(config)?;
-    TagEdit::export_all(config)
+    ChangeTag::export_all(config)
 }
 
 #[cfg(test)]
@@ -84,24 +110,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_edit_is_read_as_it_is_written_and_needs_what_belongs_to_it() {
-        let name = TagName::try_from("Soup".to_owned()).unwrap();
-        let color = BlockColor::Amber;
-        for (edit, field) in [
-            (TagEdit::Rename { name }, "name"),
-            (TagEdit::SetColor { color }, "color"),
+    fn a_change_says_one_thing_or_both_and_never_nothing() {
+        let read = |body| TagEdit::try_from(serde_json::from_value::<ChangeTag>(body).unwrap());
+        for body in [
+            json!({ "name": "Soup" }),
+            json!({ "color": "amber" }),
+            json!({ "name": "Soup", "color": "amber" }),
         ] {
-            let mut written = serde_json::to_value(&edit).unwrap();
-            assert_eq!(
-                serde_json::from_value::<TagEdit>(written.clone()).unwrap(),
-                edit
-            );
-            written.as_object_mut().unwrap().remove(field).unwrap();
-            let missing = serde_json::from_value::<TagEdit>(written).unwrap_err();
-            assert_eq!(missing.to_string(), format!("missing field `{field}`"));
+            let edit = read(body.clone()).unwrap();
+            assert_eq!(serde_json::to_value(ChangeTag::from(edit)).unwrap(), body);
         }
-        for not_an_edit in [json!({}), json!({ "edit": "delete" }), json!("rename")] {
-            assert!(serde_json::from_value::<TagEdit>(not_an_edit).is_err());
+        for nothing in [json!({}), json!({ "name": null, "color": null })] {
+            assert_eq!(read(nothing).unwrap_err().field, "name");
         }
+        let blank = json!({ "name": " ", "color": "amber" });
+        assert!(serde_json::from_value::<ChangeTag>(blank).is_err());
     }
 }

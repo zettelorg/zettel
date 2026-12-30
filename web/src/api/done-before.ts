@@ -94,6 +94,12 @@ const samePage = ({
   input: { path: { workspace_id: WorkspaceId; page_id: PageId } };
 }) => page(ask, path.workspace_id, path.page_id);
 
+/**
+ * Who can do more or less than before is not known any more, and no screen says it: each asks for the list of who has
+ * access again.
+ */
+const accessChanged = () => Promise.resolve({ readers: null });
+
 /** How the server writes a title that was sent. */
 const asTitle = (text: string) => text.trim().normalize("NFC");
 
@@ -222,8 +228,10 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": nothing,
   "POST /api/workspaces/{workspace_id}/pages": ({ ask, input, made }) =>
     page(ask, input.path.workspace_id, idOf.page(made)),
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": nothing,
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": nothing,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": accessChanged,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": accessChanged,
+  // For programs: a person starts a thread, or answers in one.
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/comments": never,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate": async (done) => {
     const copy = await page(done.ask, done.input.path.workspace_id, idOf.page(done.made));
     const skipped_restricted = done.made?.kind === "copy" ? done.made.skipped_restricted : 0;
@@ -288,7 +296,7 @@ const answers: { [Route in Change]: Again<Route> } = {
     ask("GET /api/workspaces/{workspace_id}/notifications/count", {
       path: { workspace_id: path.workspace_id },
     }),
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": nothing,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": accessChanged,
   // The text of a page is written by its editor, over a socket. These are for programs.
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": never,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
@@ -298,10 +306,12 @@ const answers: { [Route in Change]: Again<Route> } = {
     input: { path },
   }) => (await linksOf(ask, path)).find((link) => link.id === path.link_id),
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}": ({
-    ask,
-    input: { path },
-  }) => comment(ask, path, path.comment_id),
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
+    async ({ ask, input: { path } }) => {
+      const now = await comment(ask, path, path.comment_id);
+      // What it said before is lost with the answer. No screen shows it.
+      return now && { comment: now, was: { kind: "unreadable" } };
+    },
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/state": async ({
     ask,
     input: { path },
@@ -309,7 +319,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
   "PUT /api/workspaces/{workspace_id}/public-links": nothing,
-  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": nothing,
+  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": accessChanged,
   "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/assistant": ({ ask, input }) =>
     space(ask, input.path.workspace_id, input.path.space_id),
 };

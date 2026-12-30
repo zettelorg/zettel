@@ -123,46 +123,64 @@ async fn a_question_shows_what_is_agreed_to() {
     home.keep_session(&server.address);
     let secret = home.path("secret");
     home.write("secret", "s3cret");
-    home.write(
-        "body",
-        r#"{ "grantee": { "kind": "everyone" }, "change": { "change": "set", "level": "full" } }"#,
-    );
+    home.write("body", r#"{ "everyone": true, "level": "full" }"#);
     let body = home.path("body");
     let (secret, body) = (secret.display(), body.display());
     for (command, lines) in [
         (
-            "sharing set-page-access ID --change.change set --change.level full --grantee.kind everyone".to_owned(),
-            vec!["change.change: set", "change.level: full", "grantee.kind: everyone"],
+            "sharing set-page-access ID --everyone true --level full".to_owned(),
+            vec!["everyone: true", "level: full"],
         ),
         (
             format!("sharing set-page-access ID --body {body}"),
-            vec!["change.level: full", "grantee.kind: everyone"],
+            vec!["everyone: true", "level: full"],
         ),
-        ("members change-role ID --role owner".to_owned(), vec!["role: owner"]),
         (
-            "tokens create --name Script --scope admin --lifetime year --reach.kind workspace".to_owned(),
-            vec!["scope: admin", "lifetime: year", "reach.kind: workspace", "name: Script"],
+            "members change-role ID --role owner".to_owned(),
+            vec!["role: owner"],
         ),
-        ("spaces create --name x --no-icon --no-everyone".to_owned(), vec!["everyone: nothing"]),
-        ("workspaces delete --confirm family".to_owned(), vec!["confirm: family"]),
+        (
+            "tokens create --name Script --scope admin --lifetime year --reach.kind workspace"
+                .to_owned(),
+            vec![
+                "scope: admin",
+                "lifetime: year",
+                "reach.kind: workspace",
+                "name: Script",
+            ],
+        ),
+        (
+            "spaces create --name x --everyone view".to_owned(),
+            vec!["everyone: view"],
+        ),
+        (
+            "workspaces delete --confirm family".to_owned(),
+            vec!["confirm: family"],
+        ),
         (
             format!("session reset-password --token-file {secret} --password-file {secret}"),
             vec!["password: (not shown)", "token: (not shown)"],
         ),
         (
             format!("raw PUT /api/workspaces/W/pages/P/access --body {body}"),
-            vec!["PUT /api/workspaces/W/pages/P/access", "change.level: full"],
+            vec!["PUT /api/workspaces/W/pages/P/access", "level: full"],
         ),
         (
             format!("raw DELETE /api/new?a=b --body {body}"),
-            vec!["DELETE /api/new?a=b", "grantee: (this ztl does not know what this is)"],
+            vec![
+                "DELETE /api/new?a=b",
+                "everyone: (this ztl does not know what this is)",
+            ],
         ),
     ] {
         let mut terminal = home.at_terminal(&command.replace("ID", ID));
         terminal.wait_for("Go on? [y/N] ");
         let screen = terminal.screen();
         for line in lines {
-            assert!(screen.contains(&format!("  {line}\n")), "{line} is not in {screen}");
+            assert!(
+                screen.contains(&format!("  {line}\n")),
+                "{line} is not in {screen}"
+            );
         }
         assert!(!screen.contains("s3cret"), "{screen}");
         terminal.types("n\n");

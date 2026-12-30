@@ -42,7 +42,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "PATCH /api/workspaces/{workspace_id}/tags/{tag_id}",
             path: seen_by_all,
             query: no_query,
-            body: |_| json!({ "edit": "rename", "name": "Begin here" }),
+            body: |_| json!({ "name": "Begin here", "color": "rose" }),
             caller: Caller::Member,
             success: StatusCode::OK,
         },

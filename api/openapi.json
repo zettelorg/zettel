@@ -37,6 +37,23 @@
         ],
         "type": "string"
       },
+      "AccessChanged": {
+        "description": "The access is changed. That is certain, whatever else this says.",
+        "properties": {
+          "readers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LevelsChange",
+                "description": "Who can do more or less because of it. `null` if you cannot open it any more yourself, and are told nothing\nabout it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "AccessEntry": {
         "description": "One line of a share dialog: somebody who is on a list that counts for a page or a space.",
         "properties": {
@@ -365,6 +382,45 @@
             "type": "object"
           }
         ]
+      },
+      "AddComment": {
+        "additionalProperties": false,
+        "description": "A comment on a page: an answer in the thread `thread_id`, or a new thread, about the words `quote` or about the whole\npage. It says `markdown` or `text`, one of them.",
+        "properties": {
+          "markdown": {
+            "$ref": "#/components/schemas/CommentMarkdown"
+          },
+          "quote": {
+            "$ref": "#/components/schemas/QuotedWords",
+            "description": "The words of the page that it is about, copied from there. They have to be in one place alone."
+          },
+          "text": {
+            "$ref": "#/components/schemas/CommentBody",
+            "description": "The same as `markdown` as pieces of a line, for a program that has them."
+          },
+          "thread_id": {
+            "$ref": "#/components/schemas/ThreadId",
+            "description": "The thread that it answers in."
+          }
+        },
+        "type": "object"
+      },
+      "AddedComment": {
+        "description": "A comment that was just written.",
+        "properties": {
+          "comment": {
+            "$ref": "#/components/schemas/Comment"
+          },
+          "thread_id": {
+            "$ref": "#/components/schemas/ThreadId",
+            "description": "The thread that it is in. Send it as `thread_id` to answer there."
+          }
+        },
+        "required": [
+          "thread_id",
+          "comment"
+        ],
+        "type": "object"
       },
       "AdminUser": {
         "description": "An account as an instance admin sees it.",
@@ -3458,6 +3514,32 @@
         ],
         "type": "object"
       },
+      "ChangeSpace": {
+        "additionalProperties": false,
+        "description": "Changes of a space: all that are there, or none if one of them cannot be made. Whatever is left out stays as it is.\nSay at most one of `position`, `before_space_id` and `after_space_id`.",
+        "properties": {
+          "after_space_id": {
+            "$ref": "#/components/schemas/SpaceId",
+            "description": "The team space to put it directly after."
+          },
+          "before_space_id": {
+            "$ref": "#/components/schemas/SpaceId",
+            "description": "The team space to put it directly before."
+          },
+          "icon": {
+            "$ref": "#/components/schemas/IconInput",
+            "description": "`\"\"` takes the icon away."
+          },
+          "name": {
+            "$ref": "#/components/schemas/SpaceName"
+          },
+          "position": {
+            "$ref": "#/components/schemas/ListEnd",
+            "description": "Puts it before all other team spaces, or after them."
+          }
+        },
+        "type": "object"
+      },
       "ChangeSsoRules": {
         "additionalProperties": false,
         "description": "A change of the rules, by somebody who was shown what it does.",
@@ -3473,6 +3555,56 @@
         "required": [
           "edit",
           "seen"
+        ],
+        "type": "object"
+      },
+      "ChangeTag": {
+        "additionalProperties": false,
+        "description": "Changes of a tag, on every page that has it: both, or none if one of them cannot be made. Whatever is left out stays\nas it is.",
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/BlockColor"
+          },
+          "name": {
+            "$ref": "#/components/schemas/TagName"
+          }
+        },
+        "type": "object"
+      },
+      "ChangedComment": {
+        "description": "A comment that says something else now.",
+        "properties": {
+          "comment": {
+            "$ref": "#/components/schemas/Comment"
+          },
+          "was": {
+            "$ref": "#/components/schemas/CommentSaid",
+            "description": "What it said before. Send its `markdown` to undo the change."
+          }
+        },
+        "required": [
+          "comment",
+          "was"
+        ],
+        "type": "object"
+      },
+      "ChangedLevel": {
+        "description": "Somebody whose level has changed, whatever gives it to them: their name on a list, a group, or everyone.",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/GivenLevel"
+          },
+          "before": {
+            "$ref": "#/components/schemas/GivenLevel"
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          }
+        },
+        "required": [
+          "person",
+          "before",
+          "after"
         ],
         "type": "object"
       },
@@ -3774,16 +3906,24 @@
       },
       "CommentInput": {
         "additionalProperties": false,
-        "description": "A comment to add to a thread, or what a comment says from now on.",
+        "description": "What a comment says, or says from now on: `markdown` or `text`, one of them.",
         "properties": {
+          "markdown": {
+            "$ref": "#/components/schemas/CommentMarkdown"
+          },
           "text": {
-            "$ref": "#/components/schemas/CommentBody"
+            "$ref": "#/components/schemas/CommentBody",
+            "description": "The same as pieces of a line, for a program that has them."
           }
         },
-        "required": [
-          "text"
-        ],
         "type": "object"
+      },
+      "CommentMarkdown": {
+        "description": "A comment in Markdown: paragraphs of text with bold, italic, code and links, mentions as\n`[@Name](zettel:user/<id>)` and pages as `[Title](zettel:page/<id>)`. No headings, lists, tables or pictures.",
+        "format": "several-lines",
+        "maxLength": 65536,
+        "minLength": 1,
+        "type": "string"
       },
       "CommentQuote": {
         "description": "The words of a page that a thread is about, as they were when the page was last read with them: one line.",
@@ -3805,12 +3945,17 @@
                 ],
                 "type": "string"
               },
+              "markdown": {
+                "description": "The same as Markdown, with the names of pages and people that the reader can see.",
+                "type": "string"
+              },
               "text": {
                 "$ref": "#/components/schemas/CommentBody"
               }
             },
             "required": [
               "text",
+              "markdown",
               "kind"
             ],
             "type": "object"
@@ -4489,12 +4634,10 @@
         "additionalProperties": false,
         "properties": {
           "subpages": {
-            "$ref": "#/components/schemas/SubpageCopy"
+            "$ref": "#/components/schemas/SubpageCopy",
+            "description": "Left out, it is `none`."
           }
         },
-        "required": [
-          "subpages"
-        ],
         "type": "object"
       },
       "DuplicatedPage": {
@@ -4787,49 +4930,21 @@
           }
         ]
       },
-      "GrantChange": {
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "change": {
-                "enum": [
-                  "set"
-                ],
-                "type": "string"
-              },
-              "level": {
-                "$ref": "#/components/schemas/AccessLevel"
-              }
-            },
-            "required": [
-              "level",
-              "change"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "change": {
-                "enum": [
-                  "remove"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "change"
-            ],
-            "type": "object"
-          }
-        ]
+      "GivenLevel": {
+        "description": "What somebody may do with a page or a space, `none` included. Each level includes the ones before it.",
+        "enum": [
+          "none",
+          "view",
+          "comment",
+          "edit",
+          "full"
+        ],
+        "type": "string"
       },
       "Grantee": {
         "description": "Who a page or a space is shared with.",
         "oneOf": [
           {
-            "additionalProperties": false,
             "description": "Every member of the workspace who is not a guest.",
             "properties": {
               "kind": {
@@ -4845,7 +4960,6 @@
             "type": "object"
           },
           {
-            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -4864,7 +4978,6 @@
             "type": "object"
           },
           {
-            "additionalProperties": false,
             "properties": {
               "group_id": {
                 "$ref": "#/components/schemas/GroupId"
@@ -5206,6 +5319,13 @@
         "format": "emoji",
         "maxLength": 16,
         "minLength": 1,
+        "type": "string"
+      },
+      "IconInput": {
+        "description": "The emoji to put in front of a page or a space, or `\"\"` for none.",
+        "format": "emoji",
+        "maxLength": 16,
+        "minLength": 0,
         "type": "string"
       },
       "ImageWidth": {
@@ -6673,6 +6793,44 @@
         ],
         "type": "object"
       },
+      "LevelsChange": {
+        "description": "Who can do more or less with a page or a space than before.",
+        "properties": {
+          "after": {
+            "description": "How many can open it now.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "before": {
+            "description": "How many people could open it before.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "less": {
+            "description": "Who can do less now. `after` is `none` for whoever cannot open it any more.",
+            "items": {
+              "$ref": "#/components/schemas/ChangedLevel"
+            },
+            "type": "array"
+          },
+          "more": {
+            "description": "Who can do more now. `before` is `none` for whoever could not open it.",
+            "items": {
+              "$ref": "#/components/schemas/ChangedLevel"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "more",
+          "less"
+        ],
+        "type": "object"
+      },
       "LinkHref": {
         "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
         "format": "link-address",
@@ -7551,7 +7709,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Where a comment thread of the page is. Whoever writes the text keeps it or moves it, and names no\nthread that the page does not have: one is started with `create_thread`.",
+            "description": "Where a comment thread of the page is. Whoever writes the text keeps it or moves it, and names no\nthread that the page does not have: one is started with `add_comment`.",
             "properties": {
               "thread_id": {
                 "$ref": "#/components/schemas/ThreadId"
@@ -8264,25 +8422,12 @@
         "description": "A new team space. Whoever makes it has full access.",
         "properties": {
           "everyone": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/AccessLevel",
-                "description": "What everyone in the workspace but guests may do in it; `null` for invited people only."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "What everyone in the workspace but guests may do in it. Left out, only you and whom you let in can open it."
           },
           "icon": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Icon"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/Icon",
+            "description": "Left out, it has none."
           },
           "name": {
             "$ref": "#/components/schemas/SpaceName"
@@ -8386,19 +8531,22 @@
       },
       "NewThread": {
         "additionalProperties": false,
-        "description": "A thread to start, with its first comment.",
+        "description": "A thread to start, with its first comment. With `start` and `end` it is about the words between these two places,\nand without them about the whole page. It says `markdown` or `text`, one of them.",
         "properties": {
-          "target": {
-            "$ref": "#/components/schemas/ThreadTarget"
+          "end": {
+            "$ref": "#/components/schemas/DocAnchor"
+          },
+          "markdown": {
+            "$ref": "#/components/schemas/CommentMarkdown"
+          },
+          "start": {
+            "$ref": "#/components/schemas/DocAnchor"
           },
           "text": {
-            "$ref": "#/components/schemas/CommentBody"
+            "$ref": "#/components/schemas/CommentBody",
+            "description": "The same as pieces of a line, for a program that has them."
           }
         },
-        "required": [
-          "target",
-          "text"
-        ],
         "type": "object"
       },
       "NewView": {
@@ -12286,6 +12434,13 @@
         ],
         "type": "object"
       },
+      "QuotedWords": {
+        "description": "Words of a page, as they are read or as Markdown: of one paragraph, list item, heading or cell.",
+        "format": "several-lines",
+        "maxLength": 10000,
+        "minLength": 1,
+        "type": "string"
+      },
       "ReadAs": {
         "description": "How a word was read, if not as it was typed. Every word is on a page of this part.",
         "properties": {
@@ -12492,15 +12647,8 @@
         "additionalProperties": false,
         "properties": {
           "name": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/VersionName",
-                "description": "`null` takes the name away, which has to be said: the version may be deleted then."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/VersionNameInput",
+            "description": "`\"\"` takes the name away. The version may be deleted then, like any other without one."
           }
         },
         "required": [
@@ -12633,12 +12781,10 @@
         "additionalProperties": false,
         "properties": {
           "keep": {
-            "$ref": "#/components/schemas/RestrictKeep"
+            "$ref": "#/components/schemas/RestrictKeep",
+            "description": "Left out, it is `current_people`."
           }
         },
-        "required": [
-          "keep"
-        ],
         "type": "object"
       },
       "ReturnPath": {
@@ -13636,142 +13782,6 @@
         "pattern": "^[0-9a-f]{66}$",
         "type": "string"
       },
-      "SearchFilter": {
-        "description": "Which pages to look at. One that names something the reader cannot see leaves nothing.",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "description": "Pages below this one, at any depth.",
-            "properties": {
-              "filter": {
-                "enum": [
-                  "below"
-                ],
-                "type": "string"
-              },
-              "page_id": {
-                "$ref": "#/components/schemas/PageId"
-              }
-            },
-            "required": [
-              "page_id",
-              "filter"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "filter": {
-                "enum": [
-                  "space"
-                ],
-                "type": "string"
-              },
-              "space_id": {
-                "$ref": "#/components/schemas/SpaceId"
-              }
-            },
-            "required": [
-              "space_id",
-              "filter"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "filter": {
-                "enum": [
-                  "tag"
-                ],
-                "type": "string"
-              },
-              "tag_id": {
-                "$ref": "#/components/schemas/TagId"
-              }
-            },
-            "required": [
-              "tag_id",
-              "filter"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "filter": {
-                "enum": [
-                  "created_by"
-                ],
-                "type": "string"
-              },
-              "user_id": {
-                "$ref": "#/components/schemas/UserId"
-              }
-            },
-            "required": [
-              "user_id",
-              "filter"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "filter": {
-                "enum": [
-                  "edited"
-                ],
-                "type": "string"
-              },
-              "within": {
-                "$ref": "#/components/schemas/DateRange"
-              }
-            },
-            "required": [
-              "within",
-              "filter"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "filter": {
-                "enum": [
-                  "created"
-                ],
-                "type": "string"
-              },
-              "within": {
-                "$ref": "#/components/schemas/DateRange"
-              }
-            },
-            "required": [
-              "within",
-              "filter"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Looks for the words in titles and other names only.",
-            "properties": {
-              "filter": {
-                "enum": [
-                  "title_only"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "filter"
-            ],
-            "type": "object"
-          }
-        ]
-      },
       "SearchHit": {
         "description": "A page that was found.",
         "properties": {
@@ -13931,18 +13941,43 @@
       },
       "SearchRequest": {
         "additionalProperties": false,
-        "description": "Only the text is needed. A program, or somebody at a shell, seldom has more to say.",
+        "description": "What to search for, and where. Nothing of it is needed: without any of it, it is a list of the pages that were edited\nlast. A page has to fit everything that is said. Of the things in one list it has to fit one, and `tags` and `tag_ids`\nare one list. One that names something the reader cannot see fits no page.",
         "properties": {
           "after": {
             "$ref": "#/components/schemas/SearchCursor",
             "description": "The `next` of the part before this one. Left out, it is the first part."
           },
-          "filters": {
-            "description": "At most 20. Filters of one kind widen each other, and different kinds narrow. Left out, there are none.",
+          "below_page_ids": {
+            "description": "Pages below one of these, at any depth. At most 20.",
             "items": {
-              "$ref": "#/components/schemas/SearchFilter"
+              "$ref": "#/components/schemas/PageId"
             },
+            "maxItems": 20,
             "type": "array"
+          },
+          "created_by_ids": {
+            "description": "Pages that one of these people has made. At most 20.",
+            "items": {
+              "$ref": "#/components/schemas/UserId"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "created_from": {
+            "$ref": "#/components/schemas/Day",
+            "description": "Made on this day or later, in UTC."
+          },
+          "created_to": {
+            "$ref": "#/components/schemas/Day",
+            "description": "Made on this day or before."
+          },
+          "edited_from": {
+            "$ref": "#/components/schemas/Day",
+            "description": "Edited last on this day or later, in UTC."
+          },
+          "edited_to": {
+            "$ref": "#/components/schemas/Day",
+            "description": "Edited last on this day or before."
           },
           "limit": {
             "$ref": "#/components/schemas/SearchLimit",
@@ -13952,17 +13987,43 @@
             "$ref": "#/components/schemas/SearchSort",
             "description": "Left out, it is `best`."
           },
+          "space_ids": {
+            "description": "At most 20.",
+            "items": {
+              "$ref": "#/components/schemas/SpaceId"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "tag_ids": {
+            "description": "Pages with one of these tags. At most 20.",
+            "items": {
+              "$ref": "#/components/schemas/TagId"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "tags": {
+            "description": "Tags by name, in any case. At most 20.",
+            "items": {
+              "$ref": "#/components/schemas/TagName"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
           "text": {
-            "$ref": "#/components/schemas/SearchText"
+            "$ref": "#/components/schemas/SearchText",
+            "description": "The words to look for. Left out, whatever else is said makes the list."
+          },
+          "title_only": {
+            "description": "`true` looks for the words in titles and other names only.",
+            "type": "boolean"
           },
           "typing": {
             "$ref": "#/components/schemas/Typing",
             "description": "Left out, it is `complete`."
           }
         },
-        "required": [
-          "text"
-        ],
         "type": "object"
       },
       "SearchResponse": {
@@ -14236,6 +14297,40 @@
           }
         ]
       },
+      "SetAccess": {
+        "additionalProperties": false,
+        "description": "Gives somebody access to a page or a space, changes their level, or takes it away. Say who it is with exactly one of\n`user_id`, `group_id`, `email`, `person` and `everyone`.",
+        "properties": {
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress",
+            "description": "A member, by their email address."
+          },
+          "everyone": {
+            "description": "`true` for everybody in the workspace but guests.",
+            "type": "boolean"
+          },
+          "group_id": {
+            "$ref": "#/components/schemas/GroupId",
+            "description": "A group of the workspace."
+          },
+          "level": {
+            "$ref": "#/components/schemas/GivenLevel",
+            "description": "What they may do then. `none` takes away what this page or space itself gives them."
+          },
+          "person": {
+            "$ref": "#/components/schemas/DisplayName",
+            "description": "A member, by their whole name, in capitals or not. If nobody or more than one is called that, nothing is changed\nand the refusal lists who it can be."
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId",
+            "description": "A member of the workspace."
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "type": "object"
+      },
       "SetFavorite": {
         "additionalProperties": false,
         "description": "Where a favourite goes among the others. `before` and `after` name another favourite.",
@@ -14246,23 +14341,6 @@
         },
         "required": [
           "order"
-        ],
-        "type": "object"
-      },
-      "SetGrant": {
-        "additionalProperties": false,
-        "description": "One change to who can open a page or a space.",
-        "properties": {
-          "change": {
-            "$ref": "#/components/schemas/GrantChange"
-          },
-          "grantee": {
-            "$ref": "#/components/schemas/Grantee"
-          }
-        },
-        "required": [
-          "grantee",
-          "change"
         ],
         "type": "object"
       },
@@ -14570,83 +14648,6 @@
         ],
         "type": "object"
       },
-      "SpaceEdit": {
-        "description": "One change to a space.",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "edit": {
-                "enum": [
-                  "rename"
-                ],
-                "type": "string"
-              },
-              "name": {
-                "$ref": "#/components/schemas/SpaceName"
-              }
-            },
-            "required": [
-              "name",
-              "edit"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "edit": {
-                "enum": [
-                  "set_icon"
-                ],
-                "type": "string"
-              },
-              "icon": {
-                "$ref": "#/components/schemas/Icon"
-              }
-            },
-            "required": [
-              "icon",
-              "edit"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "edit": {
-                "enum": [
-                  "clear_icon"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "edit"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "edit": {
-                "enum": [
-                  "reorder"
-                ],
-                "type": "string"
-              },
-              "order": {
-                "$ref": "#/components/schemas/SpaceOrder"
-              }
-            },
-            "required": [
-              "order",
-              "edit"
-            ],
-            "type": "object"
-          }
-        ]
-      },
       "SpaceId": {
         "description": "A space.",
         "format": "uuid",
@@ -14704,79 +14705,6 @@
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
-      },
-      "SpaceOrder": {
-        "description": "Where a team space goes among the others.",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "to": {
-                "enum": [
-                  "first"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "to"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "to": {
-                "enum": [
-                  "last"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "to"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "space_id": {
-                "$ref": "#/components/schemas/SpaceId"
-              },
-              "to": {
-                "enum": [
-                  "before"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "space_id",
-              "to"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "space_id": {
-                "$ref": "#/components/schemas/SpaceId"
-              },
-              "to": {
-                "enum": [
-                  "after"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "space_id",
-              "to"
-            ],
-            "type": "object"
-          }
-        ]
       },
       "SpaceSharing": {
         "description": "Who can open a space.",
@@ -15687,49 +15615,6 @@
         ],
         "type": "object"
       },
-      "TagEdit": {
-        "description": "One change to a tag, on every page that has it.",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "edit": {
-                "enum": [
-                  "rename"
-                ],
-                "type": "string"
-              },
-              "name": {
-                "$ref": "#/components/schemas/TagName"
-              }
-            },
-            "required": [
-              "name",
-              "edit"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "color": {
-                "$ref": "#/components/schemas/BlockColor"
-              },
-              "edit": {
-                "enum": [
-                  "set_color"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "color",
-              "edit"
-            ],
-            "type": "object"
-          }
-        ]
-      },
       "TagId": {
         "description": "A tag.",
         "format": "uuid",
@@ -16129,51 +16014,6 @@
             "required": [
               "at",
               "state"
-            ],
-            "type": "object"
-          }
-        ]
-      },
-      "ThreadTarget": {
-        "description": "What a new thread is about.",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "description": "The whole page.",
-            "properties": {
-              "on": {
-                "enum": [
-                  "page"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "on"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "description": "The words between two places in the text of the page, as it is when the server has stored everything\nthat the sender typed. At most 5,000 UTF-16 units in 100 pieces of text, and no more than 20 threads\non one letter. Code takes no comment: of a selection across it, the text around it is what the thread\nis about.",
-            "properties": {
-              "end": {
-                "$ref": "#/components/schemas/DocAnchor"
-              },
-              "on": {
-                "enum": [
-                  "text"
-                ],
-                "type": "string"
-              },
-              "start": {
-                "$ref": "#/components/schemas/DocAnchor"
-              }
-            },
-            "required": [
-              "start",
-              "end",
-              "on"
             ],
             "type": "object"
           }
@@ -17272,6 +17112,14 @@
         "maxLength": 100,
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "VersionNameInput": {
+        "description": "What to call a version of a page, or `\"\"` to take its name away.",
+        "format": "single-line",
+        "maxLength": 100,
+        "minLength": 0,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "View": {
@@ -26385,7 +26233,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "It counts for the pages below as well, but for those with a restricted list of their own.\n`inherited_access_is_wider`: they would keep more than this through the page or the space\nabove; restrict the page instead. `last_full_access`: nobody would have full access.\n`conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.\n`not_found` also for a person or a group that is not in the workspace.",
+        "description": "It counts for the pages below as well, but for those with a restricted list of their own.\nWho it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and\n`everyone` as `true`, and `level` as `none` takes access away. The answer says who can do more or less than before\n(`readers`), or only that it is done, if the caller cannot open it any more. `inherited_access_is_wider`: they would keep more than this through the page or the space\nabove; restrict the page instead. `last_full_access`: nobody would have full access.\n`conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.\n`not_found` also for a person or a group that is not in the workspace. `bad_request`: several people have the name,\nand are listed.",
         "operationId": "set_page_access",
         "parameters": [
           {
@@ -26418,14 +26266,21 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetGrant"
+                "$ref": "#/components/schemas/SetAccess"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessChanged"
+                }
+              }
+            },
             "description": "The access is changed"
           },
           "400": {
@@ -26471,7 +26326,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": {
       "post": {
-        "description": "`page_trashed`: the page is in the trash. `would_be_public`: a public link would show the page then.",
+        "description": "The answer says who can do more or less than before (`readers`), or only that it is done, if the caller cannot open the\npage any more. `page_trashed`: the page is in the trash. `would_be_public`: a public link would show the page then.",
         "operationId": "inherit_page_access",
         "parameters": [
           {
@@ -26510,7 +26365,14 @@
           }
         ],
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessChanged"
+                }
+              }
+            },
             "description": "The access is changed"
           },
           "400": {
@@ -26553,7 +26415,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": {
       "post": {
-        "description": "`page_trashed`: the page is in the trash.",
+        "description": "`keep` says who can open it then: `current_people`, everybody who can now, or `only_me`. The answer says who can do\nless than before (`readers`). `page_trashed`: the page is in the trash.",
         "operationId": "restrict_page",
         "parameters": [
           {
@@ -26593,7 +26455,14 @@
           "required": true
         },
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessChanged"
+                }
+              }
+            },
             "description": "The access is changed"
           },
           "400": {
@@ -27038,6 +26907,100 @@
         "x-token": "none"
       }
     },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/comments": {
+      "post": {
+        "description": "Say it in `markdown`: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` mentions\nsomebody, who is told. With `quote` it is about these words of the page, for example\n`{\"quote\": \"next Tuesday\", \"markdown\": \"The 14th?\"}`: copy them as `read_page` has them, from one paragraph, list item\nor cell, and enough of them that they are there only once. With `thread_id` it answers in that thread. With neither it\nis about the whole page. It takes the level `comment` on the page, and the text of the page stays as it is.\n`bad_request` about `quote`: these words are nowhere on the page or in several places, which the message shows, or they\nare too many. `conflict`: the thread is resolved and has to be opened again first, or the page, the thread or the words\nhave as many comments as they may have. `page_trashed`: the page is in the trash. `page_busy` and `rate_limited`: try\nagain later.",
+        "operationId": "add_comment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddComment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedComment"
+                }
+              }
+            },
+            "description": "The new comment, and the thread that it is in"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Comments on a page, on some words of it, or in a thread that is there.",
+        "tags": [
+          "comments"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-in-space": true,
+        "x-level": "comment",
+        "x-token": "write"
+      }
+    },
     "/api/workspaces/{workspace_id}/pages/{page_id}/database": {
       "post": {
         "description": "Not built yet: whoever it lets in is answered `internal` (500).\n\nIts text stays. There is no way back but moving the rows out. A page that is a database already stays\nas it is. `page_trashed`: the page is in the trash. `too_many_pages`: it has more than 50,000 pages\nbelow it.",
@@ -27121,7 +27084,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
       "post": {
-        "description": "It takes `edit` on the page or the space the original is in. Nobody's access is copied: the\ncopy inherits from its parent, and the copy of a restricted page belongs to the caller alone.\nLinks between the pages that are copied lead to the copies. Comments and older versions stay behind.\n`forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages or 64 MiB\nof text. `page_trashed`: the page is in the trash. `page_damaged`: the text of one of the pages has to be\nrecovered first.",
+        "description": "`subpages` as `all` copies those too. Left out, they are not copied.\nIt takes `edit` on the page or the space the original is in. Nobody's access is copied: the\ncopy inherits from its parent, and the copy of a restricted page belongs to the caller alone.\nLinks between the pages that are copied lead to the copies. Comments and older versions stay behind.\n`forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages or 64 MiB\nof text. `page_trashed`: the page is in the trash. `page_damaged`: the text of one of the pages has to be\nrecovered first.",
         "operationId": "duplicate_page",
         "parameters": [
           {
@@ -29986,7 +29949,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a\npublic link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,\nwhich is the most.\n\nWith `target.on` = `text` the thread is about the words between `start` and `end`, which get its mark:\nnothing else of the page changes, and nobody has edited it by that. Each is a place in the text as an\neditor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark\nare stored together or not at all, and the answer comes when they are. `bad_request` about `target`: one\nof them is no place, there is no text between them that takes a comment, or it is more than 5,000\nUTF-16 units, as a browser counts characters, or in more than 100 pieces of text. `conflict`: the page does not have these places, or some of the words\nhave 20 threads already. `page_busy` and `rate_limited`: try again later.",
+        "description": "It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a\npublic link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,\nwhich is the most.\n\nWith `start` and `end` the thread is about the words between them, which get its mark:\nnothing else of the page changes, and nobody has edited it by that. Each is a place in the text as an\neditor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark\nare stored together or not at all, and the answer comes when they are. `bad_request` about `start`: one\nof them is no place, there is no text between them that takes a comment, or it is more than 5,000\nUTF-16 units, as a browser counts characters, or in more than 100 pieces of text. `conflict`: the page does not have these places, or some of the words\nhave 20 threads already. `page_busy` and `rate_limited`: try again later.",
         "operationId": "create_thread",
         "parameters": [
           {
@@ -30075,6 +30038,7 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "comment",
+        "x-mcp": "off",
         "x-token": "write"
       }
     },
@@ -30245,7 +30209,7 @@
     "/api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments": {
       "post": {
         "description": "It takes the level `comment` on the page. `page_trashed`: the page is in the trash. `conflict`: the thread\nis resolved and has to be opened again first, or it has 100 comments, which is the most.",
-        "operationId": "add_comment",
+        "operationId": "answer_thread",
         "parameters": [
           {
             "in": "path",
@@ -30333,7 +30297,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Adds a comment to a thread of a page.",
+        "summary": "Answers in a comment thread of a page.",
         "tags": [
           "comments"
         ],
@@ -30341,6 +30305,7 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "comment",
+        "x-mcp": "off",
         "x-token": "write"
       }
     },
@@ -30433,7 +30398,7 @@
         "x-token": "full"
       },
       "put": {
-        "description": "The same words again change nothing. `forbidden`: somebody else wrote it, whatever the caller may do with\nthe page. `page_trashed`: the page is in the trash.",
+        "description": "Say the whole comment anew, in `markdown` or as `text`. The answer has what it said before (`was`). The same words\nagain change nothing. `forbidden`: somebody else wrote it, whatever the caller may do with\nthe page. `page_trashed`: the page is in the trash.",
         "operationId": "change_comment",
         "parameters": [
           {
@@ -30493,11 +30458,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Comment"
+                  "$ref": "#/components/schemas/ChangedComment"
                 }
               }
             },
-            "description": "The comment as it is now"
+            "description": "The comment as it is now, and what it said before"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -31043,7 +31008,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": {
       "put": {
-        "description": "A version with a name is kept as long as the page. Without one it can be deleted because of its age, within the\nhour.",
+        "description": "`name` as `\"\"` takes it away. A version with a name is kept as long as the page. Without one it can be deleted because of its age, within the\nhour.",
         "operationId": "rename_version",
         "parameters": [
           {
@@ -32180,7 +32145,7 @@
     },
     "/api/workspaces/{workspace_id}/search": {
       "post": {
-        "description": "Without any text, it lists the newest pages that the filters leave. A filter that names something the\ncaller cannot see leaves none. A POST, so that no address says what somebody looks for. To go on, send the\nsame search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters, or\n`after` is from another search. `search_too_broad`: it matches too much to look through.",
+        "description": "Every field may be left out, and a page has to fit all that are there. Without `text` it lists the pages that were\nedited last. Of the things in one list a page has to fit one: `{\"text\": \"invoice\", \"tags\": [\"Taxes\", \"2026\"],\n\"edited_from\": \"2026-12-01\"}` finds pages with either tag. Something that the caller cannot see fits no page, but a\nname in `tags` that is none is refused. A day is one in UTC, and either end may stand alone. A POST, so that no address\nsays what somebody looks for. To go on, send the same search with the `next` of the answer as its `after`.\n`bad_request`: there is no tag of that name, a list names more than 20 things, or `after` is from another search.\n`search_too_broad`: it matches too much to look through.",
         "operationId": "search_pages",
         "parameters": [
           {
@@ -32459,6 +32424,7 @@
         "x-token": "read"
       },
       "post": {
+        "description": "Without `everyone` nobody else can open it until they are let in with `set_space_access`.",
         "operationId": "create_space",
         "parameters": [
           {
@@ -32613,7 +32579,7 @@
         "x-token": "full"
       },
       "patch": {
-        "description": "`conflict`: a private space keeps its name, and has no place among the others. `bad_request`:\n`before` or `after` names a space the caller cannot open.",
+        "description": "What is left out stays as it is, and if one of them cannot be done, none is. `icon` as `\"\"` takes the icon away. For\nits place say `position`, or `before_space_id` or `after_space_id` with the other space. `conflict`: a private space\nkeeps its name, and has no place among the others. `bad_request`: `before_space_id` or `after_space_id` is no team\nspace that the caller can open.",
         "operationId": "change_space",
         "parameters": [
           {
@@ -32646,7 +32612,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SpaceEdit"
+                "$ref": "#/components/schemas/ChangeSpace"
               }
             }
           },
@@ -32694,7 +32660,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Renames a space, changes its icon, or moves it among the others.",
+        "summary": "Renames a space, changes its icon and moves it among the others: one of them, or several at once.",
         "tags": [
           "spaces"
         ],
@@ -32770,7 +32736,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "`last_full_access`: nobody would have full access. `conflict`: a private space cannot be\nshared. `not_found` also for a person or a group that is not in the workspace.",
+        "description": "Who it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and\n`everyone` as `true`, and `level` as `none` takes access away. The answer says who can do more or less than before\n(`readers`), or only that it is done, if the caller cannot open it any more. `last_full_access`: nobody would have\nfull access. `conflict`: a private space cannot be shared, and a guest cannot have full access. `not_found` also for\na person or a group that is not in the workspace. `bad_request`: several people have the name, and are listed.",
         "operationId": "set_space_access",
         "parameters": [
           {
@@ -32803,14 +32769,21 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetGrant"
+                "$ref": "#/components/schemas/SetAccess"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessChanged"
+                }
+              }
+            },
             "description": "The access is changed"
           },
           "400": {
@@ -33315,7 +33288,7 @@
         "x-token": "admin"
       },
       "patch": {
-        "description": "`conflict`: there is another one with this name, whatever its case (`field` is `name`).",
+        "description": "What is left out stays as it is. `conflict`: there is another one with this name, whatever its case (`field` is `name`).",
         "operationId": "change_tag",
         "parameters": [
           {
@@ -33348,7 +33321,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TagEdit"
+                "$ref": "#/components/schemas/ChangeTag"
               }
             }
           },
@@ -33396,7 +33369,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Gives a tag another name or colour, on every page that has it.",
+        "summary": "Gives a tag another name, another colour, or both, on every page that has it.",
         "tags": [
           "tags"
         ],

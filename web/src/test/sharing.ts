@@ -1,5 +1,13 @@
 import { parseText } from "../api/boundary";
-import type { Group, Member, Page, PublicLink, Space, WorkspaceRole } from "../api/types";
+import type {
+  AccessChanged,
+  Group,
+  Member,
+  Page,
+  PublicLink,
+  Space,
+  WorkspaceRole,
+} from "../api/types";
 import type { MockHandlers } from "./api-mock";
 import { daysFromNow, testId, testTime } from "./ids";
 
@@ -117,3 +125,6 @@ export function aPublicLink(changes: Partial<PublicLink> = {}): PublicLink {
     ...changes,
   };
 }
+
+/** What the server answers to a change of access. What the app shows comes with the list that it asks for again. */
+export const accessChanged: AccessChanged = { readers: null };

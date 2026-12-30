@@ -80,7 +80,7 @@ pub(crate) async fn write(stage: &Stage) -> Result<()> {
     let before = kept.find(|version| version.cause == VersionCause::BeforeReplace);
     let before = before.context("nothing was kept of the first plan")?.id;
     let name = RenameVersion {
-        name: Some(typed(shipped::VERSION)?),
+        name: typed(shipped::VERSION)?,
     };
     let rename = owner.call("rename_version", &[&pages.root, &before]);
     rename.body(&name).done().await?;

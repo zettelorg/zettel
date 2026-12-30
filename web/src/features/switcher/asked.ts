@@ -63,7 +63,7 @@ export class Asked {
     this.box = read.box.slice(lead);
     this.words = lead > 0 ? read.text.trimStart() : read.text;
     this.open = read.open === null ? null : { ...read.open, at: read.open.at - lead };
-    this.chips = withChips(this.chips, read.chips).slice(0, limits.search_filters);
+    this.chips = withChips(this.chips, read.chips).slice(0, limits.search_named);
     this.unread = read.unread;
     this.pending = read.pending;
     this.#at = Math.max(0, read.caret - lead);

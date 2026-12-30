@@ -171,6 +171,7 @@ async fn not_let_in(
             DbError::Unavailable(_)
             | DbError::OutcomeUnknown(_)
             | DbError::Constraint { .. }
+            | DbError::Unmatched(_)
             | DbError::Internal(_),
         )
         | AppError::BadRequest { .. }

@@ -75,11 +75,12 @@ async fn changes(way: Way) -> Result<()> {
     assert!(owner.titles().await?.contains(&"Money".to_owned()));
 
     write_and_attach(&desk, budget).await?;
+    comment_on_words(&desk, budget).await?;
 
     let share = json!({
         "page_id": stage.pages.restricted,
-        "grantee": { "kind": "user", "user_id": a.guest.id },
-        "change": { "change": "set", "level": "view" },
+        "email": a.guest.email,
+        "level": "view",
     });
     let guest = stage.member(&a.guest)?;
     let mut waiting = guest.listen().await?;
@@ -89,6 +90,38 @@ async fn changes(way: Way) -> Result<()> {
     waiting.next().await?;
     assert!(guest.titles().await?.contains(&"Salaries".to_owned()));
     stage.end().await
+}
+
+/// A comment about words that it only quotes, and an answer to that, each in one call.
+async fn comment_on_words(desk: &Desk, below: PageId) -> Result<()> {
+    let page = json!({ "parent_page_id": below, "title": "Sailing", "markdown": "We leave **next Tuesday**." });
+    let Told::Done(made) = desk.call("create_page", page).await? else {
+        anyhow::bail!("there is no page");
+    };
+    let page = &made["node"]["id"];
+    let asks =
+        json!({ "page_id": page, "quote": "leave next Tuesday", "markdown": "Is that *sure*?" });
+    let asked = desk.call("add_comment", asks).await?;
+    let Told::Done(asked) = asked else {
+        anyhow::bail!("{asked:?}");
+    };
+    let thread = &asked["thread_id"];
+    let answer = json!({ "page_id": page, "thread_id": thread, "markdown": "It is." });
+    let answered = desk.call("add_comment", answer).await?;
+    assert_eq!(answered.code(), "done", "{answered:?}");
+    let read = json!({ "page_id": page, "thread_id": thread });
+    let read = desk.call("get_thread", read).await?;
+    let Told::Done(read) = read else {
+        anyhow::bail!("{read:?}");
+    };
+    assert_eq!(read["thread"]["anchor"]["kind"], "text", "{read}");
+    let said = read["comments"].as_array().into_iter().flatten();
+    let said: Vec<_> = said.map(|it| &it["said"]["markdown"]).collect();
+    assert_eq!(said, ["Is that *sure*?", "It is."]);
+    let nowhere = json!({ "page_id": page, "quote": "arrive", "markdown": "?" });
+    let nowhere = desk.call("add_comment", nowhere).await?;
+    assert_eq!(nowhere.code(), "bad_request", "{nowhere:?}");
+    Ok(())
 }
 
 /// A page with its text, and a file on it, each in one call. Also by way of `ztl mcp`, which passes

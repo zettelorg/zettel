@@ -144,7 +144,8 @@ export const deeds: Record<string, Deed> = {
   ...properties,
   ...databases,
   create_thread: deed("started a comment thread on {page}", "start a comment thread on {page}"),
-  add_comment: deed(
+  add_comment: deed("wrote a comment on a page", "write a comment on a page"),
+  answer_thread: deed(
     "answered in a comment thread on a page",
     "answer in a comment thread on a page",
   ),

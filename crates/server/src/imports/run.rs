@@ -297,7 +297,9 @@ impl Worker {
             }
             // Looking for the next one finds it out as well, and says so.
             Halt::Database(DbError::Internal(cause)) if cause.is::<Fenced>() => return Next::Look,
-            Halt::Database(error @ (DbError::Internal(_) | DbError::Constraint { .. })) => {
+            Halt::Database(
+                error @ (DbError::Internal(_) | DbError::Constraint { .. } | DbError::Unmatched(_)),
+            ) => {
                 match in_time(self.db.is_import_due(job)).await {
                     // Its archive was deleted while it was read.
                     Ok(false) => return Next::Look,

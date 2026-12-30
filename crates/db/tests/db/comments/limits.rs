@@ -3,7 +3,7 @@
 use anyhow::Result;
 use zettel_api::{ApiErrorCode, WIRE_LIMITS};
 
-use super::{body, commented, count, new};
+use super::{body, commented, count};
 use crate::support::refused_as;
 
 #[tokio::test]
@@ -23,7 +23,7 @@ async fn a_page_has_room_for_2000_threads() -> Result<()> {
     let [workspace, page_id, author] = &ids;
     let values = [workspace.as_str(), page_id, author];
     stage.test_db.run(fill, &values).await?;
-    db.create_thread(&stage.guest, page, &new("The last one.")?)
+    db.create_thread(&stage.guest, page, &body("The last one.")?)
         .await?;
     let on_the_page =
         "SELECT count(*)::text FROM comment_threads t JOIN pages p ON p.id = t.page_id
@@ -31,12 +31,12 @@ async fn a_page_has_room_for_2000_threads() -> Result<()> {
     let most = u32::try_from(WIRE_LIMITS.page_threads)?;
     assert_eq!(count(&stage, on_the_page).await?, most);
     let over = db
-        .create_thread(&stage.guest, page, &new("One more.")?)
+        .create_thread(&stage.guest, page, &body("One more.")?)
         .await;
     assert_eq!(refused_as(over), Some(ApiErrorCode::Conflict));
     // Resolved ones count as well, and another page has room.
     assert_eq!(count(&stage, on_the_page).await?, most);
-    db.create_thread(&stage.member, stage.pages.root, &new("Here.")?)
+    db.create_thread(&stage.member, stage.pages.root, &body("Here.")?)
         .await?;
     stage.close().await
 }

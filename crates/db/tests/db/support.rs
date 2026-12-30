@@ -53,6 +53,7 @@ pub(crate) async fn scope(db: &Db, actor: &Actor, workspace: WorkspaceId) -> Res
 pub(crate) fn refused_as<T>(result: Result<T, DbError>) -> Option<ApiErrorCode> {
     match result {
         Err(DbError::Refused(refusal)) => Some(refusal.code),
+        Err(DbError::Unmatched(unmatched)) => Some(unmatched.code),
         Ok(_)
         | Err(
             DbError::Constraint { .. }

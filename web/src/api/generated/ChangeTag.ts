@@ -3,6 +3,7 @@ import type { BlockColor } from "./BlockColor";
 import type { TagName } from "./TagName";
 
 /**
- * One change to a tag, on every page that has it.
+ * Changes of a tag, on every page that has it: both, or none if one of them cannot be made. Whatever is left out stays
+ * as it is.
  */
-export type TagEdit = { "edit": "rename", name: TagName, } | { "edit": "set_color", color: BlockColor, };
+export type ChangeTag = { name?: TagName, color?: BlockColor, };

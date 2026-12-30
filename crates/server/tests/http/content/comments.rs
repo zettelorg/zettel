@@ -22,8 +22,7 @@ fn line(text: &str) -> Value {
 
 /// A thread about the words between two places.
 fn between(start: &str, end: &str) -> Value {
-    let target = json!({ "on": "text", "start": start, "end": end });
-    json!({ "target": target, "text": line("What about this?") })
+    json!({ "start": start, "end": end, "text": line("What about this?") })
 }
 
 fn about_all() -> Value {
@@ -218,13 +217,13 @@ async fn words_that_take_no_comment_are_refused_and_nothing_is_left() -> Result<
             between("ff", END),
             400,
             ApiErrorCode::BadRequest,
-            Some("target"),
+            Some("start"),
         ),
         (
             between(START, "0102"),
             400,
             ApiErrorCode::BadRequest,
-            Some("target"),
+            Some("start"),
         ),
         // Places that this page does not have.
         (
@@ -244,7 +243,7 @@ async fn words_that_take_no_comment_are_refused_and_nothing_is_left() -> Result<
             between(END, START),
             400,
             ApiErrorCode::BadRequest,
-            Some("target"),
+            Some("start"),
         ),
     ] {
         let refused = stage.start(guest, page, thread.clone()).await?;
@@ -269,7 +268,7 @@ async fn words_that_take_no_comment_are_refused_and_nothing_is_left() -> Result<
     let before = stage.stored(page).await?;
     let refused = stage.start(guest, page, about_all()).await?;
     assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
-    assert_eq!(refused.error()?.field.as_deref(), Some("target"));
+    assert_eq!(refused.error()?.field.as_deref(), Some("start"));
     assert_eq!(stage.stored(page).await?, before);
     stage.has(page, &[]).await?;
     let before = stage.stored(page).await?;
@@ -439,3 +438,4 @@ async fn text_that_comes_back_has_the_marks_of_threads_that_are_there() -> Resul
 }
 
 mod not_there;
+mod quotes;

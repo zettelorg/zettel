@@ -30,6 +30,7 @@ const writtenFrom = {
   write: [
     "add_column",
     "add_comment",
+    "answer_thread",
     "change_comment",
     "change_option",
     "change_page",

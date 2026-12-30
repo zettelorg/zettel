@@ -42,6 +42,7 @@ pub(crate) fn code<T>(result: Result<T, DbError>) -> Option<ApiErrorCode> {
     match result {
         Err(DbError::Refused(refusal)) => Some(refusal.code),
         Err(DbError::Constraint { constraint, .. }) => Some(constraint.code()),
+        Err(DbError::Unmatched(unmatched)) => Some(unmatched.code),
         Ok(_)
         | Err(DbError::Unavailable(_) | DbError::OutcomeUnknown(_) | DbError::Internal(_)) => None,
     }

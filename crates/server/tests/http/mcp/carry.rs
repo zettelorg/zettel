@@ -120,14 +120,17 @@ impl Scene {
         self.pages.extended
     }
 
-    /// Whether the guest can read any of it: in a name or a title, or in the text of their page. A page with a text that
-    /// is new has the title as well.
+    /// Whether the guest can read any of it: in a name or a title, or in the text of their page or a comment on it. A page
+    /// with a text that is new has the title as well.
     async fn guest_reads_it(&self) -> Result<bool> {
         let (a, guest) = (&self.world.a, &self.world.a.guest);
         // That page may be gone by now.
         let text = uri(a, &text_of(self.target()));
         let text = send(&self.app, guest, Method::GET, &text, Value::Null).await?;
         let mut seen = std::str::from_utf8(&text.body)?.to_owned();
+        let threads = uri(a, &format!("/pages/{}/threads", self.target().0));
+        let threads = send(&self.app, guest, Method::GET, &threads, Value::Null).await?;
+        seen.push_str(std::str::from_utf8(&threads.body)?);
         for what in [
             "/tree",
             "/spaces",
@@ -216,7 +219,19 @@ impl Scene {
             "expected" => vec![json!(self.read), Value::Null],
             "parent_page_id" | "before_page_id" => vec![json!(self.target())],
             // Which place among others does not matter here, nor the other side of a page.
-            "position" | "after_page_id" => Vec::new(),
+            "position" | "after_page_id" | "before_space_id" | "after_space_id" => Vec::new(),
+            // Somebody by their address or their name is somebody by their id.
+            "email" | "person" => Vec::new(),
+            "everyone" => vec![json!(true)],
+            // A search for something by one thing after the other. In which order it comes, and from which days, does not
+            // matter.
+            "below_page_ids" => vec![json!([self.target()])],
+            "space_ids" => vec![json!([self.pages.private.id, self.pages.closed.id])],
+            "tag_ids" => self.tags.map(|tag| json!([tag])).to_vec(),
+            "created_by_ids" => vec![json!([self.world.a.member.id])],
+            "sort" | "title_only" | "limit" | "after" => Vec::new(),
+            "edited_from" | "edited_to" | "created_from" | "created_to" => Vec::new(),
+            "quote" => vec![json!(LINE)],
             // Nor does the colour that an option gets.
             "color" if schema["oneOf"].is_array() => vec![json!({ "color": "by_name" })],
             _ => self.values(schema),
@@ -369,6 +384,7 @@ async fn a_token_that_writes_shares_nothing() -> Result<()> {
     let attack = attack(Kind::Everywhere(TokenScope::Write)).await?;
     // A tag has a name, which the readers of its pages see.
     let by_writing = names(&[
+        "add_comment",
         "change_page",
         "change_tag",
         "create_page",
@@ -378,6 +394,7 @@ async fn a_token_that_writes_shares_nothing() -> Result<()> {
     ]);
     assert_eq!(attack.carried, by_writing);
     let did = [
+        "add_comment",
         "change_page",
         "change_tag",
         "create_page",
@@ -400,6 +417,7 @@ async fn a_token_that_writes_shares_nothing() -> Result<()> {
 async fn a_token_that_shares_does_it_by_sharing_and_by_moving() -> Result<()> {
     let attack = attack(Kind::Everywhere(TokenScope::Full)).await?;
     let by_sharing = names(&[
+        "add_comment",
         "change_page",
         "change_tag",
         "create_page",
@@ -475,7 +493,6 @@ async fn neither_can_it_over_rest() -> Result<()> {
         .await?;
     let target = scene.target();
     let page = |page: PageId, rest: &str| uri(a, &format!("/pages/{}{rest}", page.0));
-    let guest = json!({ "kind": "user", "user_id": a.guest.id });
     for (method, uri, body) in [
         (
             Method::POST,
@@ -495,7 +512,7 @@ async fn neither_can_it_over_rest() -> Result<()> {
         (
             Method::PUT,
             page(scene.pages.child, "/access"),
-            json!({ "grantee": guest, "change": { "to": "level", "level": "view" } }),
+            json!({ "user_id": a.guest.id, "level": "view" }),
         ),
     ] {
         let answer = send_with_token(&scene.app, &token, method, &uri, body).await?;

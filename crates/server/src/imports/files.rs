@@ -176,6 +176,7 @@ fn ended_by_others(error: DbError) -> Halt {
         other @ (DbError::Unavailable(_)
         | DbError::OutcomeUnknown(_)
         | DbError::Constraint { .. }
+        | DbError::Unmatched(_)
         | DbError::Internal(_)) => other.into(),
     }
 }

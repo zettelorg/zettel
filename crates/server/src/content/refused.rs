@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use zettel_api::ApiErrorCode;
-use zettel_collab::{CloseReason, EditRefused};
+use zettel_collab::{CloseReason, EditRefused, QuoteRefused};
 use zettel_db::{DbError, Refusal};
 use zettel_doc::blocks::{COMMENT_RANGE, WriteError};
 use zettel_doc::engine::EditRefusal;
@@ -47,35 +47,59 @@ static WORDS_FULL: LazyLock<String> = LazyLock::new(|| {
     format!("some of these words have {most} comment threads, which is the most")
 });
 
-/// What is wrong with the words that somebody wants to comment on.
-fn about_target(message: &str) -> AppError {
-    AppError::BadRequest {
-        message: message.to_owned(),
-        field: Some("target".to_owned()),
+/// How somebody has said which words they want to comment on, for what is wrong with that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WordsBy {
+    /// With `start` and `end`.
+    Places,
+    /// With `quote`.
+    Quote,
+}
+
+impl WordsBy {
+    /// What is wrong with these words.
+    fn wrong(self, message: impl Into<String>) -> AppError {
+        let field = match self {
+            Self::Places => "start",
+            Self::Quote => "quote",
+        };
+        AppError::BadRequest {
+            message: message.into(),
+            field: Some(field.to_owned()),
+        }
     }
 }
 
 /// For two ends of which one is no place in a document.
 pub(super) fn no_place() -> AppError {
-    about_target(
+    WordsBy::Places.wrong(
         "`start` and `end` are places in the text, as an editor names the ends of a selection",
     )
 }
 
+/// Why the words that somebody has quoted are not found.
+pub(super) fn not_quoted(why: QuoteRefused) -> AppError {
+    match why {
+        QuoteRefused::Quote(error) => WordsBy::Quote.wrong(error.to_string()),
+        QuoteRefused::Page(why) => refused(why, Reached::Nothing),
+    }
+}
+
 /// Why the words of a new comment thread were not marked. Then the page is as it was, and the thread is not
 /// there.
-pub(super) fn not_marked(why: EditRefused) -> AppError {
+pub(super) fn not_marked(why: EditRefused, words: WordsBy) -> AppError {
     let about_words = match &why {
         EditRefused::Refused(EditRefusal::RangeGone) => Some(WORDS_GONE.into()),
         EditRefused::Refused(EditRefusal::TooManyMarks { .. }) => Some(AppError::refused(
             ApiErrorCode::Conflict,
             WORDS_FULL.as_str(),
         )),
-        EditRefused::Refused(EditRefusal::EmptyRange) => Some(about_target(
-            "there is no text between `start` and `end` that takes a comment",
-        )),
-        EditRefused::Refused(EditRefusal::RangeTooLong { most }) => Some(about_target(&format!(
-            "a comment is about at most {} characters in {} pieces of text: select less",
+        EditRefused::Refused(EditRefusal::EmptyRange) => Some(words.wrong(match words {
+            WordsBy::Places => "there is no text between `start` and `end` that takes a comment",
+            WordsBy::Quote => "there is no text in the quote that takes a comment",
+        })),
+        EditRefused::Refused(EditRefusal::RangeTooLong { most }) => Some(words.wrong(format!(
+            "a comment is about at most {} characters in {} pieces of text: take fewer words",
             most.units, most.texts,
         ))),
         // What a mark is refused for as any other edit is.
@@ -194,6 +218,8 @@ fn ended(why: CloseReason) -> AppError {
 
 #[cfg(test)]
 mod tests {
+    use zettel_doc::words::QuoteError;
+
     use super::*;
     use crate::ApiError;
 
@@ -218,31 +244,38 @@ mod tests {
     #[test]
     fn words_that_take_no_comment_are_refused_by_what_is_wrong_with_them() {
         let most = zettel_doc::blocks::COMMENT_RANGE;
-        for (refusal, expected, field) in [
-            (EditRefusal::RangeGone, ApiErrorCode::Conflict, None),
+        for (refusal, expected, is_about_them) in [
+            (EditRefusal::RangeGone, ApiErrorCode::Conflict, false),
             (
                 EditRefusal::TooManyMarks { most },
                 ApiErrorCode::Conflict,
-                None,
+                false,
             ),
-            (
-                EditRefusal::EmptyRange,
-                ApiErrorCode::BadRequest,
-                Some("target"),
-            ),
+            (EditRefusal::EmptyRange, ApiErrorCode::BadRequest, true),
             (
                 EditRefusal::RangeTooLong { most },
                 ApiErrorCode::BadRequest,
-                Some("target"),
+                true,
             ),
         ] {
-            let error = not_marked(EditRefused::Refused(refusal.clone()));
-            assert_eq!(about(&error).as_deref(), field, "{refusal:?}");
-            assert_eq!(ApiError::from(error).code(), expected, "{refusal:?}");
+            for (words, field) in [(WordsBy::Places, "start"), (WordsBy::Quote, "quote")] {
+                let error = not_marked(EditRefused::Refused(refusal.clone()), words);
+                let field = is_about_them.then_some(field);
+                assert_eq!(about(&error).as_deref(), field, "{refusal:?}");
+                assert_eq!(ApiError::from(error).code(), expected, "{refusal:?}");
+            }
         }
-        let busy = ApiError::from(not_marked(EditRefused::Busy));
+        let busy = ApiError::from(not_marked(EditRefused::Busy, WordsBy::Quote));
         assert_eq!(busy.code(), ApiErrorCode::PageBusy);
-        assert_eq!(about(&no_place()).as_deref(), Some("target"));
+        assert_eq!(about(&no_place()).as_deref(), Some("start"));
+    }
+
+    #[test]
+    fn a_quote_that_is_not_found_is_about_the_quote_and_a_busy_page_is_not() {
+        let gone = not_quoted(QuoteError::NoText.into());
+        assert_eq!(about(&gone).as_deref(), Some("quote"));
+        let busy = not_quoted(EditRefused::Busy.into());
+        assert_eq!(ApiError::from(busy).code(), ApiErrorCode::PageBusy);
     }
 
     /// The part of the request that an error is about.

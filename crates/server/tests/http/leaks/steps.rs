@@ -139,11 +139,11 @@ impl Steps {
         let at = format!("/tags/{}", self.tag(truth, caller)?.id);
         let step = match what {
             8 => {
-                let body = json!({ "edit": "rename", "name": self.name("TAG") });
+                let body = json!({ "name": self.name("TAG") });
                 self.step("rename a tag", Method::PATCH, &at, body, Gain::Nobody)
             }
             9 => {
-                let body = json!({ "edit": "set_color", "color": color });
+                let body = json!({ "color": color });
                 self.step("colour a tag", Method::PATCH, &at, body, Gain::Nobody)
             }
             _ => {
@@ -356,18 +356,16 @@ impl Steps {
             .iter()
             .filter(|it| it.0 == self.workspace)
             .collect();
-        let grantee = match (self.chance.below(5), self.chance.of(&groups)) {
-            (0, _) => json!({ "kind": "everyone" }),
-            (1, Some(group)) => json!({ "kind": "group", "group_id": group.1 }),
-            _ => json!({ "kind": "user", "user_id": self.chance.of(callers)?.user }),
-        };
-        let change = if self.chance.one_in(3) {
-            json!({ "change": "remove" })
+        let level = if self.chance.one_in(3) {
+            "none"
         } else {
-            let level = self.chance.word(&["view", "comment", "edit", "full"]);
-            json!({ "change": "set", "level": level })
+            self.chance.word(&["view", "comment", "edit", "full"])
         };
-        Some(json!({ "grantee": grantee, "change": change }))
+        Some(match (self.chance.below(5), self.chance.of(&groups)) {
+            (0, _) => json!({ "everyone": true, "level": level }),
+            (1, Some(group)) => json!({ "group_id": group.1, "level": level }),
+            _ => json!({ "user_id": self.chance.of(callers)?.user, "level": level }),
+        })
     }
 
     /// Who a page or a space is shared with.

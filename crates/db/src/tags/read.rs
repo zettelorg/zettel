@@ -2,14 +2,14 @@
 
 use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
-use zettel_api::{PageId, PageList, SearchText, Tag, TagId, WorkspaceId};
+use zettel_api::{ApiErrorCode, PageId, PageList, SearchText, Tag, TagId, TagName, WorkspaceId};
 use zettel_text::FoldedName;
 
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::read_all;
 use crate::tree::tagged_part;
-use crate::{Constraint, Db, DbError, PageAccess, Scope};
+use crate::{Constraint, Db, DbError, PageAccess, Scope, Unmatched};
 
 /// `WITH … seen AS (…)`, which has the tags that the caller may know of: all of them for a member who is no
 /// guest, and for everybody else, a program for one space and the assistant among them, those on a page that
@@ -52,6 +52,36 @@ impl TryFrom<TagRow> for Tag {
             name: decode(row.name)?,
             color: decode(row.color.as_str())?,
         })
+    }
+}
+
+/// How many tags a refusal lists.
+const MOST_LISTED: usize = 10;
+
+/// For a name that no tag has which the caller may know of, with those that have it as a part of theirs.
+fn no_such_tag<'a>(
+    name: &TagName,
+    wanted: &FoldedName,
+    tags: impl Iterator<Item = (&'a Tag, &'a FoldedName)>,
+) -> Unmatched {
+    let alike = tags.filter(|(_, folded)| folded.contains(wanted));
+    let alike: Vec<String> = alike
+        .take(MOST_LISTED)
+        .map(|(tag, _)| format!("\"{}\"", tag.name.as_str()))
+        .collect();
+    let name = name.as_str();
+    let message = if alike.is_empty() {
+        format!("you can see no tag that is called \"{name}\"")
+    } else {
+        let alike = alike.join(", ");
+        format!(
+            "you can see no tag that is called \"{name}\", but these have that in their name: {alike}"
+        )
+    };
+    Unmatched {
+        code: ApiErrorCode::BadRequest,
+        field: "tags",
+        message,
     }
 }
 
@@ -112,6 +142,51 @@ impl Db {
         let mut tags = self.tags(scope).await?;
         tags.retain(|tag| FoldedName::of(tag.name.as_str()).contains(&part));
         Ok(tags)
+    }
+
+    /// The tags with these names, of those that [`Db::tags`] gives the caller: whatever their case, or, if there is none,
+    /// whatever their accents. Several can differ in those, and all are meant then.
+    ///
+    /// # Errors
+    ///
+    /// `bad_request` as [`Unmatched`] for a name that no such tag has. It does not say whether there is one that the
+    /// caller may not know of, and lists only what they may. Otherwise fails if the query fails.
+    pub async fn tags_called(
+        &self,
+        scope: &Scope,
+        names: &[TagName],
+    ) -> Result<Vec<TagId>, DbError> {
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let tags = self.tags(scope).await?;
+        let folded: Vec<FoldedName> = tags
+            .iter()
+            .map(|tag| FoldedName::of(tag.name.as_str()))
+            .collect();
+        let mut found = Vec::new();
+        for name in names {
+            let lower = name.as_str().to_lowercase();
+            let same = tags
+                .iter()
+                .find(|tag| tag.name.as_str().to_lowercase() == lower);
+            if let Some(tag) = same {
+                found.push(tag.id);
+                continue;
+            }
+            let wanted = FoldedName::of(name.as_str());
+            let before = found.len();
+            let alike = tags.iter().zip(&folded);
+            found.extend(
+                alike
+                    .filter(|(_, is)| **is == wanted)
+                    .map(|(tag, _)| tag.id),
+            );
+            if found.len() == before {
+                return Err(no_such_tag(name, &wanted, tags.iter().zip(&folded)).into());
+            }
+        }
+        Ok(found)
     }
 
     /// The live pages with a tag that the caller can see, by id: the first 100, or those that follow `after`.

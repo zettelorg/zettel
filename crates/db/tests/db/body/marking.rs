@@ -6,8 +6,8 @@ use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, Block, BlockContent, CommentBody, Inline, Mark, NewThread, NotificationId,
-    PageId, ThreadAnchor, ThreadId, ThreadState, ThreadTarget, Unread, WIRE_LIMITS,
+    ApiErrorCode, Block, BlockContent, CommentBody, Inline, Mark, NotificationId, PageId,
+    ThreadAnchor, ThreadId, ThreadState, Unread, WIRE_LIMITS,
 };
 use zettel_collab::{Batch, EditName, LogSeq, Plan, Position, Receipt, SaveResult};
 use zettel_db::body::{PageContent, Projection};
@@ -287,10 +287,7 @@ async fn what_is_told_of_words_is_new_once_the_thread_is_there() -> Result<()> {
     let placed = place(&server, page).await?;
     let hidden = newest().await?;
     let mark = marked(&server, page, placed.id(), 7).await?;
-    let about_page = NewThread {
-        target: ThreadTarget::Page,
-        text: says(&server)?,
-    };
+    let about_page = says(&server)?;
     db.create_thread(&server.scope, page, &about_page).await?;
     let seen = newest().await?;
     assert!(hidden < seen);
@@ -427,10 +424,7 @@ async fn a_page_counts_the_threads_that_are_there_and_those_on_their_way() -> Re
     server.write(page, &["Some words"]).await?;
     let most = WIRE_LIMITS.page_threads;
     let about_page = async || {
-        let new = zettel_api::NewThread {
-            target: zettel_api::ThreadTarget::Page,
-            text: says(&server)?,
-        };
+        let new = says(&server)?;
         anyhow::Ok(db.create_thread(&server.scope, page, &new).await)
     };
 
@@ -476,10 +470,7 @@ async fn the_threads_beside_a_new_one_are_those_that_are_there_or_on_their_way()
     }
     let _ = db.delete_thread(&owner, (page, made[0])).await?;
     nobodys(&server, page).await?;
-    let about_page = zettel_api::NewThread {
-        target: zettel_api::ThreadTarget::Page,
-        text: says(&server)?,
-    };
+    let about_page = says(&server)?;
     db.create_thread(&server.scope, page, &about_page).await?;
 
     let new = place(&server, page).await?;
@@ -529,10 +520,7 @@ async fn a_deleted_thread_writes_down_what_it_leaves_in_the_text() -> Result<()>
     let found = (left.body(), left.thread(), left.deleted_by());
     assert_eq!(found, (body, thread, server.member()));
 
-    let about_page = zettel_api::NewThread {
-        target: zettel_api::ThreadTarget::Page,
-        text: says(&server)?,
-    };
+    let about_page = says(&server)?;
     let about_page = db.create_thread(&server.scope, page, &about_page).await?;
     let nothing = db.delete_thread(&owner, (page, about_page.id)).await?;
     assert_eq!(nothing, LeftInText::Nothing);

@@ -7,6 +7,7 @@ import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
 import { ShareButton } from "./ShareButton";
+import { accessChanged } from "@/test/sharing";
 import {
   anEntry,
   ben,
@@ -52,7 +53,7 @@ describe("changing a level", () => {
     const { api, change } = serveSharing(restricted, {
       [`PUT ${P}/access`]: () => {
         change(benAt("edit"));
-        return null;
+        return accessChanged;
       },
     });
     const { user } = await open();
@@ -61,7 +62,7 @@ describe("changing a level", () => {
     await waitFor(() => expect(api.calls(`PUT ${P}/access`)).toHaveLength(1));
     expect(api.calls(`PUT ${P}/access`)[0]).toMatchObject({
       path,
-      body: { grantee: { kind: "user", user_id: ben }, change: { change: "set", level: "edit" } },
+      body: { user_id: ben, level: "edit" },
     });
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Access for Ben" })).toHaveTextContent(
@@ -76,7 +77,7 @@ describe("changing a level", () => {
     const { api } = serveSharing(restricted, {
       [`PUT ${P}/access`]: async () => {
         await answer.promise;
-        return null;
+        return accessChanged;
       },
     });
     const { user } = await open();
@@ -119,7 +120,7 @@ describe("changing a level", () => {
           mode: "restricted",
           entries: restricted.entries.filter(({ name }) => name !== "Design"),
         });
-        return null;
+        return accessChanged;
       },
     });
     const { user } = await open();
@@ -129,8 +130,8 @@ describe("changing a level", () => {
       expect(screen.queryByRole("combobox", { name: "Access for Design" })).not.toBeInTheDocument(),
     );
     expect(api.calls(`PUT ${P}/access`)[0]?.body).toEqual({
-      grantee: { kind: "group", group_id: design },
-      change: { change: "remove" },
+      group_id: design,
+      level: "none",
     });
   });
 
@@ -139,7 +140,7 @@ describe("changing a level", () => {
     const { api } = serveSharing(restricted, {
       [`PUT ${P}/access`]: async () => {
         await answer.promise;
-        return null;
+        return accessChanged;
       },
     });
     const { user } = await open();
@@ -199,7 +200,7 @@ describe("a refusal that the dialog explains itself", () => {
     serveSharing(restricted, {
       [`PUT ${P}/access`]: () => {
         gone = true;
-        return null;
+        return accessChanged;
       },
       [`GET ${P}/access`]: () => (gone ? apiFailure("not_found") : restricted),
     });
@@ -225,7 +226,7 @@ describe("adding somebody", () => {
     const { api, change } = serveSharing(restricted, {
       [`PUT ${P}/access`]: () => {
         change(withCy);
-        return null;
+        return accessChanged;
       },
     });
     const { user, dialog } = await open();
@@ -239,7 +240,7 @@ describe("adding somebody", () => {
     );
     expect(api.calls(`PUT ${P}/access`)[0]).toMatchObject({
       path,
-      body: { grantee: { kind: "user", user_id: cy }, change: { change: "set", level: "edit" } },
+      body: { user_id: cy, level: "edit" },
     });
     expect(within(dialog).getByRole("textbox", { name: "Add people or groups" })).toHaveValue("");
   });
@@ -249,7 +250,7 @@ describe("adding somebody", () => {
     serveSharing(restricted, {
       [`PUT ${P}/access`]: async () => {
         await answer.promise;
-        return null;
+        return accessChanged;
       },
     });
     const { user, dialog } = await open();
@@ -275,7 +276,7 @@ describe("adding somebody", () => {
   it("adds everyone in the workspace, and a group, by their grantee", async () => {
     const { api } = serveSharing(
       { mode: "restricted", entries: restricted.entries.slice(0, 3) },
-      { [`PUT ${P}/access`]: () => null },
+      { [`PUT ${P}/access`]: () => accessChanged },
     );
     const { user, dialog } = await open();
     const field = within(dialog).getByRole("textbox", { name: "Add people or groups" });
@@ -296,8 +297,8 @@ describe("adding somebody", () => {
 
     await waitFor(() => expect(api.calls(`PUT ${P}/access`)).toHaveLength(2));
     expect(api.calls(`PUT ${P}/access`).map(({ body }) => body)).toEqual([
-      { grantee: { kind: "everyone" }, change: { change: "set", level: "view" } },
-      { grantee: { kind: "group", group_id: design }, change: { change: "set", level: "view" } },
+      { everyone: true, level: "view" },
+      { group_id: design, level: "view" },
     ]);
   });
 

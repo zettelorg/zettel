@@ -198,8 +198,15 @@ async fn a_space_is_named_only_to_whoever_can_open_it() -> Result<()> {
         .create_space(&admin, &new_space("Layoffs", None)?)
         .await?;
     let to = SpaceName::try_from("Spring plans".to_owned())?;
-    db.edit_space(&admin, made.id, &SpaceEdit::Rename { name: to })
-        .await?;
+    db.edit_space(
+        &admin,
+        made.id,
+        &SpaceEdit {
+            name: Some(to),
+            ..SpaceEdit::default()
+        },
+    )
+    .await?;
     let guest = person(&world.a.guest);
     db.set_space_grant(&admin, made.id, set(guest, AccessLevel::View))
         .await?;

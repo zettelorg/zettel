@@ -18,8 +18,8 @@ use anyhow::{Result, ensure};
 use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
 use zettel_api::{
-    CommentBody, CommentId, Inline, NewThread, Notification, NotificationId, NotificationKind,
-    NotificationState, PageId, ThreadTarget, Unread, UserId,
+    CommentBody, CommentId, Inline, Notification, NotificationId, NotificationKind,
+    NotificationState, PageId, Unread, UserId,
 };
 use zettel_db::{Committed, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::{CommentWorld, words};
@@ -48,11 +48,8 @@ fn mentioning(text: &str, people: &[UserId]) -> Result<CommentBody> {
 }
 
 /// A new thread about a whole page that mentions these people.
-fn thread_for(text: &str, people: &[UserId]) -> Result<NewThread> {
-    Ok(NewThread {
-        target: ThreadTarget::Page,
-        text: mentioning(text, people)?,
-    })
+fn thread_for(text: &str, people: &[UserId]) -> Result<CommentBody> {
+    mentioning(text, people)
 }
 
 /// Who has a notification of a comment and of which kind, as the table has it, whatever they can open.

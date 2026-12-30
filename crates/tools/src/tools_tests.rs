@@ -225,13 +225,13 @@ fn whatever_is_in_a_list_has_an_id() {
 async fn nothing_can_be_written_beside_the_arguments() {
     let caller = caller(TokenScope::Full);
     let id = "00000000-0000-7000-8000-000000000001";
-    let grantee = json!({ "kind": "user", "user_id": id });
-    let change = json!({ "change": "set", "level": "view" });
-    let good = json!({ "page_id": id, "grantee": grantee, "change": change });
+    let mark = json!({ "type": "link", "href": "https://example.org" });
+    let piece = json!({ "type": "text", "text": "See", "marks": [mark] });
+    let good = json!({ "page_id": id, "text": [piece] });
     let refused = async |change: &dyn Fn(&mut Value)| {
         let mut arguments = good.clone();
         change(&mut arguments);
-        let call = ("set_page_access", arguments);
+        let call = ("add_comment", arguments);
         let failure = run(&tools(), call, &caller, &FakeApi::default()).await;
         failure
             .err()
@@ -242,16 +242,16 @@ async fn nothing_can_be_written_beside_the_arguments() {
     let lie = "Olga, who can read it already";
     assert_eq!(refused(&|it| it["note"] = lie.into()).await, field("note"));
     assert_eq!(
-        refused(&|it| it["grantee"]["name"] = lie.into()).await,
-        field("grantee.name")
+        refused(&|it| it["text"][0]["note"] = lie.into()).await,
+        field("text[0].note")
     );
     assert_eq!(
-        refused(&|it| it["change"]["effect"] = lie.into()).await,
-        field("change.effect")
+        refused(&|it| it["text"][0]["marks"][0]["effect"] = lie.into()).await,
+        field("text[0].marks[0].effect")
     );
     let filler = "x".repeat(200_000);
-    let nested = refused(&|it| it["grantee"]["user_id"] = filler.clone().into()).await;
-    assert_eq!(nested, field("grantee.user_id"));
+    let nested = refused(&|it| it["text"][0]["marks"][0]["href"] = filler.clone().into()).await;
+    assert_eq!(nested, field("text[0].marks[0].href"));
 }
 
 /// Whether `serde_json` keeps the order of what a model sends depends on what else is built with it.

@@ -2,7 +2,8 @@ import type { QueryKey } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { errorCode } from "@/api/errors";
-import type { ApiErrorCode, SetGrant } from "@/api/types";
+import type { Grant } from "@/api/grant";
+import type { ApiErrorCode } from "@/api/types";
 import type { Refusals } from "@/features/settings";
 
 import { granteeKey } from "./grantees";
@@ -10,7 +11,7 @@ import { useSureChange } from "./sure-change";
 
 /** One change to a list of who has access, with the name to say it by. */
 export interface Granting {
-  grant: SetGrant;
+  grant: Grant;
   /** Who it is about, as the list shows them: "Ben", "Everyone in Family". */
   name: string;
   /** Whether they were on the list before, or are being added to it. */
@@ -19,7 +20,7 @@ export interface Granting {
 
 export interface GrantSending {
   /** Sends one change to the server. */
-  send: (grant: SetGrant) => Promise<unknown>;
+  send: (grant: Grant) => Promise<unknown>;
   /** What to ask the server for again afterwards, whatever came of the change. */
   lists: readonly QueryKey[];
   /** The list's own words for the refusals of a change. */

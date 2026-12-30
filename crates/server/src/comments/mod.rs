@@ -3,6 +3,7 @@
 //! Whoever can open a page reads its comments, and a visitor with a public link never does: there is no route
 //! for them here, and what they get of a page has no field for comments.
 
+mod remarks;
 mod said;
 mod threads;
 
@@ -33,6 +34,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(threads::list_threads, threads::create_thread))
         .routes(routes!(threads::get_thread, threads::delete_thread))
         .routes(routes!(threads::set_thread_state))
-        .routes(routes!(said::add_comment))
+        .routes(routes!(remarks::add_comment))
+        .routes(routes!(said::answer_thread))
         .routes(routes!(said::change_comment, said::delete_comment))
 }

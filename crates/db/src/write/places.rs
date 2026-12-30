@@ -189,6 +189,7 @@ impl Entrance {
             | DbError::OutcomeUnknown(_)
             | DbError::Constraint { .. }
             | DbError::Refused(_)
+            | DbError::Unmatched(_)
             | DbError::Internal(_)) => error,
         }
     }

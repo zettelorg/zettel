@@ -4,12 +4,15 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, GrantChange, Grantee, GroupId, PageId, SetGrant,
-    SharingMode, UserId, WorkspaceId, WorkspaceRole,
+    AccessChanged, AccessLevel, AccessListId, ApiErrorCode, GrantChange, GrantWish, Grantee,
+    GroupId, PageId, SetGrant, SharingMode, UserId, WorkspaceId, WorkspaceRole,
 };
 
 use super::orphans::require_held;
-use super::{PageList, as_person, chain_cte, prune_page_invites, readable_cte, readers_of};
+use super::sharee;
+use super::{
+    PageList, WhoReads, as_person, chain_cte, prune_page_invites, readable_cte, readers_of,
+};
 use crate::codec::decode;
 use crate::tenancy::{NO_GROUP, NO_MEMBER};
 use crate::tree::{LivePage, relabel};
@@ -119,7 +122,7 @@ pub(super) async fn ungrant(
     Ok(())
 }
 
-/// Does what somebody asked for, on one list. Call [`check_grantee`] first.
+/// Does what somebody asked for, on one list. Ask [`granted`] first.
 pub(super) async fn change_grant(
     tx: &mut WorkspaceTx,
     list: AccessListId,
@@ -131,9 +134,20 @@ pub(super) async fn change_grant(
     }
 }
 
+/// Finds who is meant, and refuses what [`check_grantee`] refuses. What a request asks for becomes a [`SetGrant`] only
+/// here.
+pub(super) async fn granted(tx: &mut WorkspaceTx, wish: &GrantWish) -> Result<SetGrant, DbError> {
+    let wish = SetGrant {
+        grantee: sharee::found(tx, &wish.who).await?,
+        change: wish.change,
+    };
+    check_grantee(tx, wish).await?;
+    Ok(wish)
+}
+
 /// Refuses a person or a group that is not in the workspace, whatever is to be done with them, and full
 /// access for a guest, who would never have it.
-pub(super) async fn check_grantee(tx: &mut WorkspaceTx, wish: SetGrant) -> Result<(), DbError> {
+async fn check_grantee(tx: &mut WorkspaceTx, wish: SetGrant) -> Result<(), DbError> {
     match wish.grantee {
         Grantee::Everyone => Ok(()),
         Grantee::User { user_id } => {
@@ -272,32 +286,35 @@ async fn level_on(
 
 impl Db {
     /// Shares a page with somebody, changes their level, or stops sharing it with them. It counts for the
-    /// pages below that do not stand alone.
+    /// pages below that do not stand alone. The answer says who can do more or less with this page then.
     ///
     /// # Errors
     ///
     /// [`Refusal::NO_PAGE`], [`Refusal::LEVEL_TOO_LOW`] below full access, [`Refusal::PAGE_TRASHED`].
-    /// `not_found` for somebody who is not in the workspace, `conflict` for full access for a guest,
+    /// `not_found` for somebody who is not in the workspace, `bad_request` for a name that several people have,
+    /// `conflict` for full access for a guest,
     /// `inherited_access_is_wider` if they would keep more than this from what is above, and
     /// `last_full_access` if nobody would have full access. Otherwise fails if a query fails.
     pub async fn set_page_grant(
         &self,
         scope: &Scope,
         page: PageId,
-        wish: SetGrant,
-    ) -> Result<(), DbError> {
-        retry(|| self.set_page_grant_once(scope, page, wish)).await
+        wish: impl Into<GrantWish>,
+    ) -> Result<AccessChanged, DbError> {
+        let wish = wish.into();
+        retry(|| self.set_page_grant_once(scope, page, &wish)).await
     }
 
     async fn set_page_grant_once(
         &self,
         scope: &Scope,
         page: PageId,
-        wish: SetGrant,
-    ) -> Result<(), DbError> {
+        wish: &GrantWish,
+    ) -> Result<AccessChanged, DbError> {
         let mut tx = self.write_in(scope).await?;
         let mut page = tx.live_page(page, AccessLevel::Full).await?;
-        check_grantee(&mut tx, wish).await?;
+        let wish = granted(&mut tx, wish).await?;
+        let before = WhoReads::on(&mut tx, page.list().effective()).await?;
         match wish.change {
             GrantChange::Set { level } => {
                 if let Some(above) = page.list().above()
@@ -311,21 +328,26 @@ impl Db {
         }
         let list = page.list().effective();
         let readers = readers_of(&mut tx, wish.grantee).await?;
-        commit_access(tx, list, readers).await
+        commit_access(tx, list, (before, readers)).await
     }
 }
 
-/// The last step of every change to who can open something. `list` is the one that decides there now.
+/// The last step of every change to who can open something. `list` is the one that decides there now, and `before` who
+/// could open it when the change began.
 ///
 /// Refuses if nobody has full access any more. Otherwise ends the invites that rested on access that is
-/// gone, announces whom the change touches, and commits.
+/// gone, announces whom the change touches (`readers`), and commits. What it answers with is read before that: nobody
+/// can look afterwards who has taken away their own access.
 pub(super) async fn commit_access(
     mut tx: WorkspaceTx,
     list: AccessListId,
-    readers: Readers,
-) -> Result<(), DbError> {
+    (before, readers): (WhoReads, Readers),
+) -> Result<AccessChanged, DbError> {
     require_held(&mut tx, list).await?;
     prune_page_invites(&mut tx).await?;
     tx.access_changed(readers);
-    tx.commit().await
+    let now = WhoReads::on(&mut tx, list).await?;
+    let changed = before.changed_to(&now, &mut tx).await?;
+    tx.commit().await?;
+    Ok(changed)
 }

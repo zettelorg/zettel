@@ -160,7 +160,7 @@ async fn append(
 
 /// New Markdown as blocks. The memory for reading it is given back: what comes next asks again, by what the text has
 /// become.
-pub(super) async fn parsed(
+pub(crate) async fn parsed(
     state: &AppState,
     scope: &Scope,
     markdown: String,

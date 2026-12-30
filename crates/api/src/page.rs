@@ -7,6 +7,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::body::left_out;
 use crate::lists::{a_few, a_few_if_any};
 use crate::newtypes::branded;
 use crate::{
@@ -310,15 +311,20 @@ impl<'de> Deserialize<'de> for PageEdit {
 
 /// What happens to the pages below one that is duplicated: `none` leaves them out, `all` copies them too,
 /// but for those with a restricted access list of their own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SubpageCopy {
+    #[default]
     None,
     All,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct DuplicatePage {
+    /// Left out, it is `none`.
+    #[serde(default, deserialize_with = "left_out")]
     pub subpages: SubpageCopy,
 }
 

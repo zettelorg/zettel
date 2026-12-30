@@ -33,6 +33,9 @@ pub enum DbError {
     /// rights do not allow it.
     #[error("{}", .0.message)]
     Refused(Refusal),
+    /// What the request calls by a name is not one thing here: there is none, or there are several.
+    #[error("{}", .0.message)]
+    Unmatched(Unmatched),
     /// Any other failure: a query error, a row that violates an invariant, or
     /// a violated constraint that [`Constraint`] does not list.
     #[error("database operation failed")]
@@ -51,6 +54,22 @@ impl Refusal {
     #[must_use]
     pub const fn new(code: ApiErrorCode, message: &'static str) -> Self {
         Self { code, message }
+    }
+}
+
+/// A refusal that lists what a name in the request can mean, so that whoever sent it can say which. Its message holds
+/// only what the caller may see anyway: whoever makes one says how that is held.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unmatched {
+    pub code: ApiErrorCode,
+    /// The part of the request with the name.
+    pub field: &'static str,
+    pub message: String,
+}
+
+impl From<Unmatched> for DbError {
+    fn from(unmatched: Unmatched) -> Self {
+        Self::Unmatched(unmatched)
     }
 }
 
@@ -262,7 +281,8 @@ impl DbError {
             Self::Unavailable(_)
             | Self::OutcomeUnknown(_)
             | Self::Constraint { .. }
-            | Self::Refused(_) => None,
+            | Self::Refused(_)
+            | Self::Unmatched(_) => None,
         }
     }
 
@@ -289,6 +309,7 @@ impl DbError {
             Self::OutcomeUnknown(_)
             | Self::Constraint { .. }
             | Self::Refused(_)
+            | Self::Unmatched(_)
             | Self::Internal(_) => None,
         }
     }

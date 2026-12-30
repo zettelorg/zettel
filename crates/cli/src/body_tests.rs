@@ -53,12 +53,24 @@ fn flags_make_the_body_that_the_route_takes() {
             json!({ "after_page_id": ID }),
         ),
         (
-            "spaces create --name Kitchen --no-icon --everyone edit",
-            json!({ "name": "Kitchen", "icon": null, "everyone": "edit" }),
+            "spaces create --name Kitchen --everyone edit",
+            json!({ "name": "Kitchen", "everyone": "edit" }),
         ),
         (
-            "spaces set-access ID --grantee.kind user --grantee.user-id ID --change.change set --change.level view",
-            json!({ "grantee": { "kind": "user", "user_id": ID }, "change": { "change": "set", "level": "view" } }),
+            "spaces change ID --name Kitchen --icon= --before-space-id ID",
+            json!({ "name": "Kitchen", "icon": "", "before_space_id": ID }),
+        ),
+        (
+            "spaces set-access ID --user-id ID --level view",
+            json!({ "user_id": ID, "level": "view" }),
+        ),
+        (
+            "sharing set-page-access ID --everyone true --level none",
+            json!({ "everyone": true, "level": "none" }),
+        ),
+        (
+            "pages search --text soup --tags Recipes --tags Dinner --edited-from 2026-12-01",
+            json!({ "text": "soup", "tags": ["Recipes", "Dinner"], "edited_from": "2026-12-01" }),
         ),
         (
             "favorites set ID --order.to before --order.page-id ID",
@@ -87,8 +99,8 @@ fn what_was_not_said_is_asked_for_and_not_filled_in() {
     for (line, want) in [
         ("groups create", "say --name <NAME>"),
         (
-            "spaces create --name Kitchen --everyone edit",
-            "say --icon <ICON> or --no-icon",
+            "admin start-assistant-check ID",
+            "say --model <MODEL> or --no-model",
         ),
         (
             "pages change ID",
@@ -134,8 +146,8 @@ fn flags_that_do_not_go_together_are_refused() {
             "--order.page-id does not go with --order.to last",
         ),
         (
-            "spaces create --name Kitchen --icon 🌳 --no-icon --no-everyone",
-            "say --icon <ICON> or --no-icon, not both",
+            "admin start-assistant-check ID --model sonnet --no-model",
+            "say --model <MODEL> or --no-model, not both",
         ),
     ] {
         assert_eq!(refused(line), want, "{line}");

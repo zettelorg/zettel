@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { errorMessage } from "@/api/errors";
+import { sayGrant, type Grant } from "@/api/grant";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { SetGrant, Space, SpaceSharing } from "@/api/types";
+import type { Space, SpaceSharing } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { refusals } from "@/features/settings";
 import {
@@ -38,10 +39,10 @@ function Sharing({ space, sharing, access }: ListProps) {
   // What the reader may do is said with the list, which is newer than the row that opened this.
   const mayChange = atLeastLevel(sharing.mine.level, "full");
   const grants = useGrants({
-    send: (grant: SetGrant) =>
+    send: (grant: Grant) =>
       request("PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access", {
         path: { workspace_id: id, space_id: space.id },
-        body: grant,
+        body: sayGrant(grant),
       }),
     // The reader's own level in the space is in the list of spaces.
     lists: [keys.spaceAccess(id, space.id), keys.spaces(id)],

@@ -6,8 +6,12 @@ import type { SpaceName } from "./SpaceName";
 /**
  * A new team space. Whoever makes it has full access.
  */
-export type NewSpace = { name: SpaceName, icon: Icon | null, 
+export type NewSpace = { name: SpaceName, 
 /**
- * What everyone in the workspace but guests may do in it; `null` for invited people only.
+ * Left out, it has none.
  */
-everyone: AccessLevel | null, };
+icon?: Icon, 
+/**
+ * What everyone in the workspace but guests may do in it. Left out, only you and whom you let in can open it.
+ */
+everyone?: AccessLevel, };

@@ -196,6 +196,33 @@ wire_text! {
 }
 
 wire_text! {
+    /// The emoji to put in front of a page or a space, or `""` for none.
+    #[derive(Debug)]
+    IconInput {
+        what: "icon",
+        rule: "characters that show an emoji, or \"\" for none",
+        format: "emoji",
+        chars: 0..=16,
+        normalize: |raw| raw,
+        accept: |text| text.is_empty() || is_icon(text),
+        read: as_str,
+        typescript: (type = "string"),
+    }
+}
+
+impl From<IconInput> for Option<Icon> {
+    fn from(input: IconInput) -> Self {
+        (!input.0.is_empty()).then_some(Icon(input.0))
+    }
+}
+
+impl From<Option<Icon>> for IconInput {
+    fn from(icon: Option<Icon>) -> Self {
+        Self(icon.map(String::from).unwrap_or_default())
+    }
+}
+
+wire_text! {
     /// Where something stands among its siblings: compare as text, byte by byte. The server makes
     /// every position.
     #[derive(Debug, PartialOrd, Ord)]
@@ -418,6 +445,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     OtherName::export_all(config)?;
     InviteLabel::export_all(config)?;
     Icon::export_all(config)?;
+    IconInput::export_all(config)?;
     Position::export_all(config)?;
     NewPassword::export_all(config)?;
     PasswordInput::export_all(config)

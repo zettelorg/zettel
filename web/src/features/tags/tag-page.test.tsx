@@ -162,7 +162,7 @@ describe("changing a tag", () => {
 
     api.mock({
       [`PATCH ${W}/tags/{tag_id}`]: ({ body }) => {
-        const next = { ...work, name: body.edit === "rename" ? body.name : work.name };
+        const next = { ...work, name: body.name ?? work.name };
         server.put(next);
         return next;
       },
@@ -174,10 +174,7 @@ describe("changing a tag", () => {
     await user.click(within(dialog).getByRole("button", { name: "Rename" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Job" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(api.calls(`PATCH ${W}/tags/{tag_id}`).at(-1)?.body).toEqual({
-      edit: "rename",
-      name: "Job",
-    });
+    expect(api.calls(`PATCH ${W}/tags/{tag_id}`).at(-1)?.body).toEqual({ name: "Job" });
   });
 
   it("says in the form that nobody knows whether the tag was renamed, when no answer came", async () => {

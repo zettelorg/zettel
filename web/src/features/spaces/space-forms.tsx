@@ -72,13 +72,14 @@ export function NewSpaceDialog({ onClose }: { onClose: () => void }) {
   const create = useCreateSpace();
   const problem = problemIn(create.error, { inputs });
   const labels = openingLabels(workspace.name);
+  const { everyone } = openings[opening];
   const submit = () =>
     draft.storedBy(
       create.mutateAsync(
         {
           name: name.trim(),
-          icon: icon.trim() === "" ? null : icon.trim(),
-          everyone: openings[opening].everyone,
+          ...(icon.trim() !== "" && { icon: icon.trim() }),
+          ...(everyone !== null && { everyone }),
         },
         { onSuccess: onClose },
       ),
@@ -140,12 +141,7 @@ export function RenameSpaceDialog({ space, onClose }: SpaceDialogProps) {
       ready={typed !== "" && typed !== space.name}
       error={unknownOutcome(save.error) ?? messageAt(problem, "form")}
       onSubmit={() =>
-        draft.storedBy(
-          save.mutateAsync(
-            { space, edit: { edit: "rename", name: typed } },
-            { onSuccess: onClose },
-          ),
-        )
+        draft.storedBy(save.mutateAsync({ space, edit: { name: typed } }, { onSuccess: onClose }))
       }
       onClose={onClose}
       draft={draft}
@@ -177,10 +173,8 @@ export function SpaceIconDialog({ space, onClose }: SpaceDialogProps) {
       error={unknownOutcome(change.error) ?? messageAt(problem, "form")}
       onSubmit={() =>
         change.mutate(
-          {
-            space,
-            edit: typed === "" ? { edit: "clear_icon" } : { edit: "set_icon", icon: typed },
-          },
+          // An empty text takes the icon away.
+          { space, edit: { icon: typed } },
           { onSuccess: onClose },
         )
       }

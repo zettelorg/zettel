@@ -63,7 +63,7 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
         Change::Tag(TagChange::Make) => ("create_tag", json!({ "name": title, "color": "blue" })),
         Change::Tag(TagChange::Rename(tag)) => (
             "change_tag",
-            json!({ "tag_id": book.tag_id(tag), "body": { "edit": "rename", "name": title } }),
+            json!({ "tag_id": book.tag_id(tag), "name": title }),
         ),
         Change::Tag(TagChange::Delete(tag)) => {
             ("delete_tag", json!({ "tag_id": book.tag_id(tag) }))

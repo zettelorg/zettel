@@ -10,7 +10,7 @@ use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use zettel_api::{ApiErrorCode, WrongField};
-use zettel_db::{DbError, NotBuilt, Refusal};
+use zettel_db::{DbError, NotBuilt, Refusal, Unmatched};
 
 use crate::auth::HashError;
 use crate::http::LostConnection;
@@ -88,7 +88,8 @@ impl AppError {
                 DbError::Unavailable(_)
                 | DbError::OutcomeUnknown(_)
                 | DbError::Constraint { .. }
-                | DbError::Refused(_),
+                | DbError::Refused(_)
+                | DbError::Unmatched(_),
             )
             | Self::BadRequest { .. }
             | Self::RateLimited { .. }
@@ -247,6 +248,11 @@ impl From<AppError> for ApiError {
             AppError::Database(DbError::Refused(refusal)) => {
                 Self::new(refusal.code, refusal.message)
             }
+            AppError::Database(DbError::Unmatched(Unmatched {
+                code,
+                field,
+                message,
+            })) => Self::new(code, message).about(field.to_owned()),
             AppError::Database(DbError::Internal(cause)) | AppError::Internal(cause) => {
                 tracing::error!(error = ?cause, "request failed");
                 Self::internal()

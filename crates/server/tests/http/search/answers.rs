@@ -183,12 +183,6 @@ async fn filters_narrow_what_is_found_and_list_pages_without_words() -> Result<(
     let (p, a) = (&library.pages, &library.world.a);
     let tags = TagWorld::create(&library.db, a, p).await?;
     let member = library.member();
-    let tag = |tag: zettel_api::TagId| json!({ "filter": "tag", "tag_id": tag });
-    let below = json!({ "filter": "below", "page_id": p.root });
-    let mine = json!({ "filter": "created_by", "user_id": member.id });
-    let space = json!({ "filter": "space", "space_id": p.closed.id });
-    let today = json!({ "filter": "edited", "within": { "range": "today" } });
-    let old = json!({ "filter": "created", "within": { "range": "between", "from": "2020-01-01", "to": "2020-12-31" } });
     let sorted = |mut titles: Vec<String>| {
         titles.sort_unstable();
         titles
@@ -196,26 +190,44 @@ async fn filters_narrow_what_is_found_and_list_pages_without_words() -> Result<(
     for (text, filters, expected) in [
         (
             "",
-            json!([tag(tags.read_me)]),
+            json!({ "tag_ids": [tags.read_me] }),
             vec!["Budget", "Notes for Gus"],
         ),
-        ("notes", json!([tag(tags.read_me)]), vec!["Notes for Gus"]),
+        (
+            "notes",
+            json!({ "tags": ["READ ME"] }),
+            vec!["Notes for Gus"],
+        ),
+        // By its name or by its id, it is one of the tags.
         (
             "",
-            json!([tag(tags.read_me), tag(tags.personnel)]),
+            json!({ "tags": ["Read me"], "tag_ids": [tags.personnel] }),
             vec!["Budget", "Notes for Gus", "Salaries"],
         ),
-        ("", json!([below, tag(tags.personnel)]), vec!["Salaries"]),
-        ("", json!([mine]), vec!["Diary"]),
-        ("", json!([mine, below]), vec![]),
+        (
+            "",
+            json!({ "below_page_ids": [p.root], "tag_ids": [tags.personnel] }),
+            vec!["Salaries"],
+        ),
+        ("", json!({ "created_by_ids": [member.id] }), vec!["Diary"]),
+        (
+            "",
+            json!({ "created_by_ids": [member.id], "below_page_ids": [p.root] }),
+            vec![],
+        ),
         // The member reads one page there, and not the space.
-        ("", json!([space]), vec![]),
+        ("", json!({ "space_ids": [p.closed.id] }), vec![]),
         (
             "plan",
-            json!([today, { "filter": "title_only" }]),
+            json!({ "edited_from": "2020-01-01", "title_only": true }),
             vec!["Plan"],
         ),
-        ("", json!([old]), vec![]),
+        ("plan", json!({ "edited_to": "2020-12-31" }), vec![]),
+        (
+            "",
+            json!({ "created_from": "2020-01-01", "created_to": "2020-12-31" }),
+            vec![],
+        ),
     ] {
         let found = library.titles(member, &filtered(text, &filters)).await?;
         assert_eq!(sorted(found), expected, "{text:?} {filters}");
@@ -224,9 +236,20 @@ async fn filters_narrow_what_is_found_and_list_pages_without_words() -> Result<(
         query("x"),
         &json!({ "after": format!("02{}", "0".repeat(64)) }),
     );
-    let refused = library.ask(member, &wrong).await?;
-    assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
-    assert_eq!(refused.error()?.field.as_deref(), Some("after"));
+    let no_tag = filtered("", &json!({ "tags": ["Nowhere"] }));
+    let backwards = json!({ "edited_from": "2026-01-02", "edited_to": "2026-01-01" });
+    // What was sent before is not left out without a word.
+    let old = json!({ "filters": [{ "filter": "title_only" }] });
+    for (search, field) in [
+        (wrong, "after"),
+        (no_tag, "tags"),
+        (filtered("", &backwards), "edited_from"),
+        (filtered("", &old), "filters"),
+    ] {
+        let refused = library.ask(member, &search).await?;
+        assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
+        assert_eq!(refused.error()?.field.as_deref(), Some(field), "{search}");
+    }
     library.close().await
 }
 

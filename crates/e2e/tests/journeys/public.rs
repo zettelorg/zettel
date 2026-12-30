@@ -102,7 +102,7 @@ async fn a_neighbour_reads_what_the_family_writes() -> Result<()> {
     let restrict = owner.call("restrict_page", &[&cakes]);
     restrict
         .body(&zettel_api::RestrictPage { keep })
-        .done()
+        .get::<zettel_api::AccessChanged>()
         .await?;
     let hidden = neighbour.call("get_public_page", &[&address, &cakes]);
     let hidden = refused(hidden.get::<PublicPage>().await)?;

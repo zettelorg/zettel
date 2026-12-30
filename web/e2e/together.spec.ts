@@ -56,7 +56,7 @@ async function restrictToMyself(page: Page, name: string): Promise<void> {
   await dialog.getByRole("radio", { name: "Only me" }).check();
   const done = page.waitForResponse((answer) => answer.url().endsWith("/access/restrict"));
   await dialog.getByRole("button", { name: "Restrict page" }).click();
-  expect((await done).status()).toBe(204);
+  expect((await done).status()).toBe(200);
 }
 
 test("1. what Ana writes and renames is in Bob's sidebar, breadcrumbs and window without a reload", async ({

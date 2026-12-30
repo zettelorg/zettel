@@ -71,6 +71,7 @@ pub(crate) fn code(error: &DbError) -> Option<ApiErrorCode> {
         DbError::Constraint { .. }
         | DbError::Unavailable(_)
         | DbError::OutcomeUnknown(_)
+        | DbError::Unmatched(_)
         | DbError::Internal(_) => None,
     }
 }

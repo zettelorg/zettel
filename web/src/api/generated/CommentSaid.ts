@@ -4,4 +4,8 @@ import type { CommentBody } from "./CommentBody";
 /**
  * What a comment says, as far as it can be read.
  */
-export type CommentSaid = { "kind": "text", text: CommentBody, } | { "kind": "unreadable" };
+export type CommentSaid = { "kind": "text", text: CommentBody, 
+/**
+ * The same as Markdown, with the names of pages and people that the reader can see.
+ */
+markdown: string, } | { "kind": "unreadable" };

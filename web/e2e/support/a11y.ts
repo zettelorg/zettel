@@ -90,7 +90,7 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
     path: { ...path, page_id: mine },
     body: { keep: "only_me" },
   });
-  expect(restricted.status).toBe(204);
+  expect(restricted.status).toBe(200);
   const invite = await call(page, `POST ${W}/invites`, {
     path,
     body: { role: "member", label: "Dora", lifetime: "week" },
@@ -225,11 +225,11 @@ async function makeWorld({ page, browser }: { page: Page; browser: Browser }): P
   const shared = await call(page, `PUT ${W}/pages/{page_id}/access`, {
     path: { ...path, page_id: idIn(made.page) },
     body: {
-      grantee: { kind: "user", user_id: (await whoAmI(guests)).id },
-      change: { change: "set", level: "comment" },
+      user_id: (await whoAmI(guests)).id,
+      level: "comment",
     },
   });
-  expect(shared.status).toBe(204);
+  expect(shared.status).toBe(200);
   const dans = await joinFamily(page, browser, dan, "member");
   await makePage(dans, "Diary", { in: "space", space_id: await ownSpace(dans) });
   const { id: user_id } = await whoAmI(dans);

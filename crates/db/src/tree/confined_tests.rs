@@ -15,6 +15,7 @@ fn refusal<T>(result: Result<T, DbError>) -> Option<Refusal> {
             DbError::Constraint { .. }
             | DbError::Unavailable(_)
             | DbError::OutcomeUnknown(_)
+            | DbError::Unmatched(_)
             | DbError::Internal(_),
         ) => None,
     }

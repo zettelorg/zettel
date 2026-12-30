@@ -2,8 +2,7 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
-use zettel_api::{SetGrant, SpaceId, SpaceSharing, WorkspaceId};
+use zettel_api::{AccessChanged, GrantWish, SetAccess, SpaceId, SpaceSharing, WorkspaceId};
 
 use crate::app_error::AppError;
 use crate::auth::{FullMember, FullMemberWithFull, Scoped};
@@ -42,8 +41,11 @@ pub(crate) async fn get_space_access(
 
 /// Gives someone access to a space, changes their level, or takes it away.
 ///
-/// `last_full_access`: nobody would have full access. `conflict`: a private space cannot be
-/// shared. `not_found` also for a person or a group that is not in the workspace.
+/// Who it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and
+/// `everyone` as `true`, and `level` as `none` takes access away. The answer says who can do more or less than before
+/// (`readers`), or only that it is done, if the caller cannot open it any more. `last_full_access`: nobody would have
+/// full access. `conflict`: a private space cannot be shared, and a guest cannot have full access. `not_found` also for
+/// a person or a group that is not in the workspace. `bad_request`: several people have the name, and are listed.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/spaces/{space_id}/access",
@@ -58,9 +60,9 @@ pub(crate) async fn get_space_access(
         ("workspace_id" = WorkspaceId, Path),
         ("space_id" = SpaceId, Path),
     ),
-    request_body = SetGrant,
+    request_body = SetAccess,
     responses(
-        (status = 204, description = "The access is changed"),
+        (status = 200, description = "The access is changed", body = AccessChanged),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -69,8 +71,9 @@ pub(crate) async fn set_space_access(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberWithFull>,
     PathParams(SpacePath { space_id }): PathParams<SpacePath>,
-    Body(body): Body<SetGrant>,
-) -> Result<StatusCode, AppError> {
-    state.db().set_space_grant(&scope, space_id, body).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Body(body): Body<SetAccess>,
+) -> Result<Json<AccessChanged>, AppError> {
+    let wish = GrantWish::try_from(body)?;
+    let changed = state.db().set_space_grant(&scope, space_id, wish).await?;
+    Ok(Json(changed))
 }

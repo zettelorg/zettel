@@ -245,6 +245,7 @@ fn failed(error: DbError) -> Goodbye {
         DbError::Constraint { .. }
         | DbError::Unavailable(_)
         | DbError::OutcomeUnknown(_)
+        | DbError::Unmatched(_)
         | DbError::Internal(_) => {
             tracing::warn!(error = ?anyhow::Error::from(error), "an event socket ends");
             Goodbye::Failed

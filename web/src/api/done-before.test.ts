@@ -190,7 +190,7 @@ describe("a change that the server has made before", () => {
     const comment = (id: CommentId): Comment => ({
       id,
       by: { kind: "gone" },
-      said: { kind: "text", text },
+      said: { kind: "text", text, markdown: "Is the cabin booked?" },
       created_at: testTime("2026-12-25T15:00:00Z"),
       edited_at: null,
     });
@@ -220,7 +220,7 @@ describe("a change that the server has made before", () => {
     });
     const path = { workspace_id, page_id };
     const body = { text };
-    const began = request(`POST ${T}`, { path, body: { target: { on: "page" }, ...body } });
+    const began = request(`POST ${T}`, { path, body });
     expect(await began).toEqual(thread);
     const said = request(`POST ${T}/{thread_id}/comments`, { path: { ...path, thread_id }, body });
     expect(await said).toEqual(answer);
