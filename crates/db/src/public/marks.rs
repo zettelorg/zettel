@@ -19,7 +19,6 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{AccessListId, PageId, PublicReach, WorkspaceId};
 
-use super::shown::marked_cte;
 use crate::write::WorkspaceTx;
 use crate::{DbError, PageSet, WorkspaceSignal};
 
@@ -36,7 +35,7 @@ pub(super) fn reach_with(has_below: bool) -> PublicReach {
 /// itself, and with [`PublicReach::PageAndBelow`] the pages below it down to those that are restricted. Pages in the
 /// trash are not among them: nobody is told that one of those is public.
 ///
-/// It goes from the link down (`marked_cte!`). `tests/db/public/told.rs` compares that with `shows_page_cte!`.
+/// This is `shows_page_cte!` the other way round, from the link down. `tests/db/public/told.rs` compares the two.
 pub(crate) async fn marks_changed(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
@@ -50,11 +49,19 @@ pub(crate) async fn marks_changed(
         .iter()
         .map(|(_, reach)| *reach == PublicReach::PageAndBelow)
         .collect();
-    let marked: Vec<(Uuid, Uuid)> = sqlx::query_as(concat!(
-        "WITH RECURSIVE ",
-        marked_cte!("unnest($2::uuid[], $3::boolean[]) AS l (page_id, has_below)"),
-        " SELECT DISTINCT id, access_list_id FROM marked"
-    ))
+    let marked: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "WITH RECURSIVE marked AS (
+           SELECT p.id, p.access_list_id, l.has_below
+             FROM unnest($2::uuid[], $3::boolean[]) AS l (page_id, has_below)
+             JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id AND p.trashed_at IS NULL
+           UNION
+           SELECT p.id, p.access_list_id, TRUE FROM marked
+             JOIN pages p ON p.workspace_id = $1 AND p.parent_id = marked.id AND p.trashed_at IS NULL
+            WHERE marked.has_below
+              AND NOT EXISTS (SELECT 1 FROM access_lists a
+                               WHERE a.workspace_id = $1 AND a.page_id = p.id AND a.inherits_from IS NULL)
+         ) SELECT DISTINCT id, access_list_id FROM marked",
+    )
     .bind(workspace.0)
     .bind(pages)
     .bind(below)

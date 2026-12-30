@@ -148,55 +148,68 @@ macro_rules! is_public {
 }
 pub(crate) use is_public;
 
-/// `marked AS (…)`: the live pages that links show, as `(id, access_list_id, has_below)`, from the page of each link
-/// down to those that are restricted. For after a `WITH RECURSIVE`, in the workspace `$1`.
+/// From which page `$page` takes what is public there, if any: from the one above it, but not if it is restricted. For
+/// `around` in [`public_pages_cte`], which needs it twice.
 ///
-/// `$links` is what to select the links from: `(page_id, has_below)` by the name of `l`. Whether a link has come to its
-/// date is for whoever names it. A page can be there twice, with and without what is below it.
-///
-/// This is `shows_page_cte!` the other way round, for many pages at once. `tests/db/tree/worlds.rs` compares the two.
-///
-/// The restricted pages are looked up in a table that is made once: they are few, and to ask about each page by itself
-/// took a third of the time.
-macro_rules! marked_cte {
-    ($links:expr) => {
+/// The restricted pages are looked up in a table that is made once: they are few, and the pages asked about are thousands.
+macro_rules! takes_from {
+    ($page:literal) => {
         concat!(
-            "marked AS (
-               SELECT m.id, m.access_list_id, l.has_below FROM ",
-            $links,
-            " JOIN pages m ON m.workspace_id = $1 AND m.id = l.page_id AND m.trashed_at IS NULL
-               UNION
-               SELECT m.id, m.access_list_id, TRUE FROM marked
-                 JOIN pages m ON m.workspace_id = $1 AND m.parent_id = marked.id AND m.trashed_at IS NULL
-                WHERE marked.has_below
-                  AND (m.id IN (SELECT a.page_id FROM access_lists a
-                                 WHERE a.workspace_id = $1 AND a.page_id IS NOT NULL AND a.inherits_from IS NULL))
-                      IS NOT TRUE
-             )"
+            "CASE WHEN ",
+            $page,
+            ".id IN (SELECT l.page_id FROM access_lists l
+                      WHERE l.workspace_id = $1 AND l.page_id IS NOT NULL AND l.inherits_from IS NULL)
+                  THEN NULL ELSE ",
+            $page,
+            ".parent_id END"
         )
     };
 }
-pub(crate) use marked_cte;
+pub(crate) use takes_from;
 
-/// `marked AS (…), public_pages AS (…)`: the ids of all live pages of the workspace `$1` that a public link shows, for
-/// the people of the workspace. For after a `WITH RECURSIVE`.
+/// `around AS (…), shown AS (…), public_pages AS (…)`: `public_pages` has the ids of all pages that a public link of the
+/// workspace `$1` shows, for the people of the workspace, among those of the query `$pages` and the pages above them.
+/// For after a `WITH RECURSIVE`, in a statement about thousands of pages: `is_public!` asks about one.
 ///
-/// It costs as much as there are such pages, and next to nothing without links. So it is for a statement about
-/// thousands of pages, and `shows_page_cte!` for one about a few. Like that one it names pages that whoever asks may
-/// not open.
+/// This is `shows_page_cte!` for many pages at once, and `tests/db/tree/worlds.rs` compares the two. Like that one it
+/// names pages that whoever asks may not open.
 ///
-/// `GROUP BY` is for the planner. It cannot tell how much `marked` gives, and expects so much of it with many links
-/// that it would not make a table to look the pages up in, but read all of them again for each page that is asked about.
+/// - `around` has `$pages` and whatever is above them, each once, as far up as something can be public below it. Then
+///   `shown` goes down from the links, and only there. So the cost is that of the pages that are asked about, and not
+///   of all that the links show. Without links it is next to nothing.
+/// - `shown` can have a page twice: `has_below` is whether what is below it is public, too.
+///
+/// Two things are for the planner. `OFFSET 0` has it look up the pages above one by one, and not read the whole
+/// workspace for them. And it cannot tell how much `shown` gives, and expects so much of it that it would not make a
+/// table to look the pages up in, but read all of it again for each page: it does with `GROUP BY`, and
+/// `tree/read_tests.rs` counts that.
 macro_rules! public_pages_cte {
-    () => {
+    ($pages:literal) => {
         concat!(
-            $crate::public::marked_cte!(concat!(
-                "(SELECT pl.page_id, pl.shows = 'page_and_below' AS has_below FROM public_links pl
-                   WHERE pl.workspace_id = $1 AND ",
-                $crate::public::not_over!("pl"),
-                ") l"
-            )),
-            ", public_pages AS MATERIALIZED (SELECT id FROM marked GROUP BY id)"
+            "around AS (
+               SELECT here.id, ",
+            $crate::public::takes_from!("here"),
+            " AS takes_from FROM ",
+            $pages,
+            " here
+                WHERE here.trashed_at IS NULL AND EXISTS (SELECT 1 FROM public_links WHERE workspace_id = $1)
+               UNION
+               SELECT up.id, ",
+            $crate::public::takes_from!("up"),
+            " FROM around CROSS JOIN LATERAL (
+                 SELECT above.id, above.parent_id FROM pages above
+                  WHERE above.workspace_id = $1 AND above.id = around.takes_from AND above.trashed_at IS NULL
+                 OFFSET 0
+               ) up
+             ), shown AS (
+               SELECT around.id, l.shows = 'page_and_below' AS has_below FROM public_links l
+                 JOIN around ON around.id = l.page_id
+                WHERE l.workspace_id = $1 AND ",
+            $crate::public::not_over!("l"),
+            " UNION
+               SELECT around.id, TRUE FROM shown JOIN around ON around.takes_from = shown.id
+                WHERE shown.has_below
+             ), public_pages AS MATERIALIZED (SELECT id FROM shown GROUP BY id)"
         )
     };
 }

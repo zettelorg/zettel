@@ -36,16 +36,16 @@ const SHORT_PART: u16 = 100;
 /// - The level comes from [`readable_level`], for the same reason.
 ///
 /// Whether a public link shows a page is asked of each one by the rule that is there for a single page
-/// (`is_public!`). `many` with nothing but the last argument is for thousands of pages: it finds all that are public
-/// once (`public_pages_cte!`), and looks each page up among them. The tree of 5,000 pages with one public link took
-/// 150 ms the first way, and takes 7 ms this way.
+/// (`is_public!`). `many` with nothing but the last argument is for thousands of pages: it finds those of them that are
+/// public once (`public_pages_cte!`), and looks each page up there. The tree of 5,000 pages with one public link took
+/// 110 ms the first way, and takes 15 ms this way.
 ///
 /// `chosen` in the place of the last argument begins earlier: it is the whole query for the pages.
 macro_rules! nodes {
     (many $which:literal) => {
         nodes!(
             public(
-                concat!(", ", $crate::public::public_pages_cte!()),
+                concat!(", ", $crate::public::public_pages_cte!("chosen")),
                 "p.id IN (SELECT id FROM public_pages)"
             ),
             "",
@@ -104,6 +104,22 @@ macro_rules! nodes {
     };
 }
 pub(crate) use nodes;
+
+/// The query of [`Db::tree_page`]: what comes after the page `$5`, and `$6` pages at most.
+macro_rules! tree_part {
+    () => {
+        nodes!(
+            many
+            "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5)
+               AND NOT EXISTS (
+                     SELECT 1 FROM databases d
+                       JOIN pages above ON above.workspace_id = $1 AND above.id = d.page_id
+                      WHERE d.workspace_id = $1 AND d.page_id = pages.parent_id
+                        AND (above.access_list_id IN (SELECT id FROM readable)) IS TRUE)
+             ORDER BY id LIMIT $6"
+        )
+    };
+}
 
 /// `parent_id` may be hidden from the reader, and `space_id` and `position` are `None` if they are.
 #[derive(FromRow)]
@@ -293,17 +309,7 @@ impl Db {
         scope: &Scope,
         after: Option<PageId>,
     ) -> Result<TreePage, DbError> {
-        let sql = nodes!(
-            many
-            "trashed_at IS NULL AND ($5::uuid IS NULL OR id > $5)
-               AND NOT EXISTS (
-                     SELECT 1 FROM databases d
-                       JOIN pages above ON above.workspace_id = $1 AND above.id = d.page_id
-                      WHERE d.workspace_id = $1 AND d.page_id = pages.parent_id
-                        AND (above.access_list_id IN (SELECT id FROM readable)) IS TRUE)
-             ORDER BY id LIMIT $6"
-        );
-        self.part_of_pages(sql, scope, after).await
+        self.part_of_pages(tree_part!(), scope, after).await
     }
 
     /// Every live page the caller can see, the rows of databases too, by id: the first 5,000, or those that
@@ -372,3 +378,7 @@ impl Db {
         read_page(&self.pool, access.scope(), access.page_id()).await
     }
 }
+
+#[cfg(test)]
+#[path = "read_tests.rs"]
+mod tests;
