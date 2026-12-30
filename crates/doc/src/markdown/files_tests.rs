@@ -3,7 +3,7 @@ use uuid::Uuid;
 use zettel_api::{FileId, FileName};
 
 use super::*;
-use crate::markdown::{Losses, Names, Parsed, parse, render};
+use crate::markdown::{Losses, Parsed, render};
 
 fn file(id: u128, name: &str, kind: FileKind) -> StoredFile {
     StoredFile {
@@ -26,10 +26,10 @@ fn address(id: u128) -> String {
     format!("zettel:file/{}", Uuid::from_u128(id))
 }
 
-/// The text once its files are stored, and how many of them it does not name.
+/// The text once its files are stored, and how many of them it does not show.
 fn filled(markdown: &str) -> (String, usize) {
     let text = WithFiles::read(markdown.to_owned(), 2).unwrap();
-    let Filled { mut texts, others } = fill(&[text], &files());
+    let Filled { mut texts, others } = fill(&[text], &files()).unwrap();
     (texts.remove(0), others.len())
 }
 
@@ -77,6 +77,18 @@ fn a_file_goes_where_the_text_names_it() {
         ("a\n\n[map]: file:0", format!("a\n\n[map]: {one}"), 2),
         // The author took a document for a picture.
         ("x ![a](file:1) y", format!("x [a]({two}) y"), 1),
+        (
+            "Look!![plan](file:1)",
+            format!("Look!<!-- -->[plan]({two})"),
+            1,
+        ),
+        ("\\![plan](file:1)", format!("\\![plan]({two})"), 1),
+        ("\\!![plan](file:1)", format!("\\!<!-- -->[plan]({two})"), 1),
+        ("![a][p]\n\n[p]: file:1", format!("[a][p]\n\n[p]: {two}"), 1),
+        // Without its `!` the picture would be a link, and end the one that it is in.
+        ("[![a](file:1)](file:0)", format!("[![a]({two})]({one})"), 1),
+        // Written in a way that is not found here: the address stays, which no link of a page can have.
+        ("![a](file\\:0)", "![a](file\\:0)".to_owned(), 2),
     ] {
         assert_eq!(filled(markdown), (expected, others), "{markdown}");
     }
@@ -109,6 +121,46 @@ fn a_file_that_did_not_come_is_named_in_the_refusal() {
     let missing = |number, count| Some(NoSuchFile { number, count });
     assert_eq!(read("![a](file:0) [b](file:2)", 2), missing(2, 2));
     assert_eq!(read("![a](file:0)", 0), missing(0, 0));
+    for (count, words) in [
+        (0, "no file came with it"),
+        (1, "one file came with it, which is `file:0`"),
+        (2, "2 files came with it: the first is `file:0`"),
+    ] {
+        let said = NoSuchFile { number: 7, count }.to_string();
+        assert_eq!(said, format!("the text names `file:7`, and {words}"));
+    }
+}
+
+/// What makes no page has none that could show a file.
+#[test]
+fn a_text_that_is_too_much_for_a_page_is_refused() {
+    let text = WithFiles::read("- a\n".repeat(20_001), 2).unwrap();
+    let refused = fill(&[text], &files());
+    assert!(matches!(refused, Err(ParseError::TooManyBlocks { .. })));
+}
+
+/// The files that somebody sees on a page with this Markdown and these blocks after it. This looks at the blocks by itself,
+/// or it would only repeat what `fill` thinks.
+fn seen_on(markdown: &str, others: &[Block]) -> BTreeSet<FileId> {
+    let mut blocks = parse(markdown, &Names::default()).unwrap().blocks;
+    blocks.extend_from_slice(others);
+    let written = serde_json::to_string(&blocks).unwrap();
+    let is_seen = |file: &StoredFile| {
+        let id = Some(file.id);
+        let is_block = |block: &Block| match file.kind {
+            FileKind::Image => matches!(
+                &block.content,
+                BlockContent::Image { file_id, .. } | BlockContent::File { file_id, .. } if *file_id == id
+            ),
+            FileKind::Audio | FileKind::Video | FileKind::Document => {
+                matches!(&block.content, BlockContent::File { file_id, .. } if *file_id == id)
+            }
+        };
+        let in_a_line = format!("\"href\":\"{}\"", LinkHref::file(file.id).as_str());
+        blocks.iter().any(is_block) || written.contains(&in_a_line)
+    };
+    let seen = files().into_iter().filter(is_seen);
+    seen.map(|file| file.id).collect()
 }
 
 /// As the pieces of one change are.
@@ -117,7 +169,7 @@ fn several_texts_share_the_files() {
     let texts = ["![a](file:0)", "nothing"];
     let texts = texts.map(|text| WithFiles::read(text.to_owned(), 2).unwrap());
     let [map, plan] = files();
-    let filled = fill(&texts, &[map, plan.clone()]);
+    let filled = fill(&texts, &[map, plan.clone()]).unwrap();
     assert_eq!(
         filled.texts,
         [format!("![a]({})", address(1)), "nothing".to_owned()]
@@ -133,6 +185,10 @@ fn kind() -> impl Strategy<Value = FileKind> {
         Just(FileKind::Document),
     ]
 }
+
+/// Links and pictures, also with another `!` before them, inside of each other, and with their address elsewhere, among signs
+/// that change what they are.
+const TEXT_WITH_FILES: &str = "(!{0,2}\\[[a-c]{0,2}\\]\\(file:[01]\\)|!?\\[!{0,2}\\[a\\]\\(file:[01]\\)\\]\\(file:[01]\\)|!{0,2}\\[a\\]\\[[pq]\\]|\n\n\\[[pq]\\]: file:[01]\n\n|[a-c`*!\\\\\n ]|\\]|\\[|\\(){0,12}";
 
 proptest! {
     /// Whoever writes the line that they were told shows the file, whatever it is called. And the block that the server
@@ -158,17 +214,21 @@ proptest! {
         prop_assert_eq!(written.markdown.trim_end_matches('\n'), line);
     }
 
-    /// Every file that came is shown, and the text around the addresses is as it was.
+    /// Every file that came is seen on the page, and none is at the end that the text shows. The text around the addresses is
+    /// as it was.
     #[test]
-    fn no_file_is_left_out(text in "(!?\\[[a-c]{0,2}\\]\\(file:[01]\\)|[a-c`*\n ]|\\]|\\[|\\(){0,12}") {
+    fn no_file_is_left_out(text in TEXT_WITH_FILES) {
         let read = WithFiles::read(text.clone(), 2).unwrap();
-        let named = read.shown.clone();
-        let filled = fill(&[read], &files());
-        prop_assert_eq!(filled.others.len(), 2 - named.len());
-        for number in named {
-            prop_assert!(filled.texts[0].contains(&address(number as u128 + 1)));
+        let Filled { texts, others } = fill(&[read], &files()).unwrap();
+        let all: BTreeSet<_> = files().map(|file| file.id).into();
+        prop_assert_eq!(seen_on(&texts[0], &others), all, "{}", texts[0]);
+        let shown = seen_on(&texts[0], &[]);
+        for block in &others {
+            let at_the_end = links(std::slice::from_ref(block)).files;
+            prop_assert!(shown.is_disjoint(&at_the_end), "{}", texts[0]);
         }
-        let back = filled.texts[0].replace(&address(1), "file:0").replace(&address(2), "file:1");
-        prop_assert_eq!(back.replace('!', ""), text.replace('!', ""));
+        let back = texts[0].replace(&address(1), "file:0").replace(&address(2), "file:1");
+        let back = back.replace(SEPARATOR, "").replace('!', "");
+        prop_assert_eq!(back, text.replace('!', ""));
     }
 }

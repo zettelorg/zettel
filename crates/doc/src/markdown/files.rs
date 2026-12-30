@@ -6,13 +6,16 @@
 //! What stands in code is no link, and stays.
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::ops::Range;
 
 use pulldown_cmark::{Event, LinkType, Tag, TagEnd};
-use zettel_api::{Block, BlockContent, FileKind, LinkHref, StoredFile};
+use zettel_api::{Block, BlockContent, FileId, FileKind, LinkHref, StoredFile, UploadedFile};
 
-use super::parse::parser;
+use super::parse::{ParseError, parse, parser};
 use super::render::file_link;
+use super::{Names, SEPARATOR};
+use crate::blocks::links;
 
 /// How the text names a file that comes with it.
 const SENT_ALONG: &str = "file:";
@@ -25,6 +28,25 @@ pub fn file_line(file: &StoredFile) -> String {
     match shown_as(file.kind) {
         Shown::Picture => format!("!{link}"),
         Shown::Link => link,
+    }
+}
+
+/// What is told about a file that was put on a page just now, with the line that shows it. Nothing else makes one.
+#[must_use]
+pub fn uploaded(file: StoredFile) -> UploadedFile {
+    let markdown = file_line(&file);
+    let StoredFile {
+        id,
+        name,
+        kind,
+        size_bytes,
+    } = file;
+    UploadedFile {
+        id,
+        name,
+        kind,
+        size_bytes,
+        markdown,
     }
 }
 
@@ -57,10 +79,24 @@ fn shown_as(kind: FileKind) -> Shown {
 
 /// A text names a file that did not come with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the text names `file:{number}`, and {count} files came with it: the first is `file:0`")]
 pub struct NoSuchFile {
     pub number: usize,
     pub count: usize,
+}
+
+impl fmt::Display for NoSuchFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { number, count } = self;
+        write!(f, "the text names `{SENT_ALONG}{number}`, and ")?;
+        match count {
+            0 => write!(f, "no file came with it"),
+            1 => write!(f, "one file came with it, which is `{SENT_ALONG}0`"),
+            _ => write!(
+                f,
+                "{count} files came with it: the first is `{SENT_ALONG}0`"
+            ),
+        }
+    }
 }
 
 /// Where a text has the address of a file that came with it.
@@ -68,8 +104,13 @@ pub struct NoSuchFile {
 struct Place {
     address: Range<usize>,
     number: usize,
-    /// The `!` that makes a picture of the link, if it has one.
-    picture: Option<usize>,
+}
+
+/// Where a text has the `!` that makes a picture of a link to such a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PictureSign {
+    at: usize,
+    number: usize,
 }
 
 /// Markdown whose author has sent files along, and which names none that did not come. So whoever has one of these can
@@ -77,10 +118,7 @@ struct Place {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WithFiles {
     markdown: String,
-    places: Vec<Place>,
-    /// The files that a page with this text shows. A picture inside of a link is not among them: a page keeps the link
-    /// alone.
-    shown: BTreeSet<usize>,
+    found: Found,
 }
 
 impl WithFiles {
@@ -90,30 +128,33 @@ impl WithFiles {
     ///
     /// If it names another one.
     pub fn read(markdown: String, count: usize) -> Result<Self, NoSuchFile> {
-        let Found { places, shown } = find(&markdown);
-        match places.iter().find(|place| place.number >= count) {
+        let found = find(&markdown);
+        match found.places.iter().find(|place| place.number >= count) {
             Some(&Place { number, .. }) => Err(NoSuchFile { number, count }),
-            None => Ok(Self {
-                markdown,
-                places,
-                shown,
-            }),
+            None => Ok(Self { markdown, found }),
         }
     }
 
     /// The text as a page can have it, now that the files are stored.
     fn filled(&self, files: &[StoredFile]) -> String {
         // There are as many files as `read` was told: `fill` is the only way here.
-        let known = self.places.iter();
+        let known = self.found.places.iter();
         let known = known.filter_map(|place| Some((place, files.get(place.number)?)));
-        let mut changes: Vec<(Range<usize>, String)> = Vec::new();
-        for (place, file) in known {
+        let mut changes: Vec<(Range<usize>, String)> = known
+            .map(|(place, file)| {
+                let address = LinkHref::file(file.id).as_str().to_owned();
+                (place.address.clone(), address)
+            })
+            .collect();
+        for &PictureSign { at, number } in &self.found.pictures {
             // A block for a picture shows nothing of a file that is none.
-            if let (Some(sign), Shown::Link) = (place.picture, shown_as(file.kind)) {
-                changes.push((sign..sign + 1, String::new()));
+            let is_none = |file: &StoredFile| shown_as(file.kind) == Shown::Link;
+            if files.get(number).is_some_and(is_none) {
+                // Another `!` before it is text, and must not take the place of this one.
+                let is_after_another = self.markdown[..at].ends_with('!');
+                let between = if is_after_another { SEPARATOR } else { "" };
+                changes.push((at..at + 1, between.to_owned()));
             }
-            let address = LinkHref::file(file.id).as_str().to_owned();
-            changes.push((place.address.clone(), address));
         }
         changes.sort_by_key(|(range, _)| range.start);
         let mut text = String::with_capacity(self.markdown.len());
@@ -136,17 +177,39 @@ pub struct Filled {
     pub others: Vec<Block>,
 }
 
-/// Puts files into the texts that they came with, in the order in which they came. Each is shown: where a text names it,
-/// or else by one of [`Filled::others`].
-#[must_use]
-pub fn fill(texts: &[WithFiles], files: &[StoredFile]) -> Filled {
-    let is_shown = |number| texts.iter().any(|text| text.shown.contains(&number));
-    let others = files.iter().enumerate();
-    let others = others.filter(|(number, _)| !is_shown(*number));
-    Filled {
-        texts: texts.iter().map(|text| text.filled(files)).collect(),
-        others: others.map(|(_, file)| file_block(file)).collect(),
+/// Puts files into the texts that they came with, in the order in which they came. Each is shown: by a text that names it,
+/// or else by one of [`Filled::others`]. Which of them a text shows is read from the text as it is then, and not from what
+/// its author wrote: so whatever Markdown makes of it, no file is missing.
+///
+/// # Errors
+///
+/// If one of the texts cannot be read, as [`parse`] says.
+pub fn fill(texts: &[WithFiles], files: &[StoredFile]) -> Result<Filled, ParseError> {
+    let texts: Vec<String> = texts.iter().map(|text| text.filled(files)).collect();
+    let mut shown = BTreeSet::new();
+    for text in &texts {
+        shown.extend(shown_in(text, files)?);
     }
+    let others = files.iter().filter(|file| !shown.contains(&file.id));
+    let others = others.map(file_block).collect();
+    Ok(Filled { texts, others })
+}
+
+/// The files that a page with this text shows as what they are. A block for a picture shows nothing of any other file.
+fn shown_in(markdown: &str, files: &[StoredFile]) -> Result<BTreeSet<FileId>, ParseError> {
+    let shows_nothing = |block: &Block| {
+        let BlockContent::Image {
+            file_id: Some(id), ..
+        } = &block.content
+        else {
+            return false;
+        };
+        let mut files = files.iter();
+        files.any(|file| file.id == *id && shown_as(file.kind) == Shown::Link)
+    };
+    let mut blocks = parse(markdown, &Names::default())?.blocks;
+    blocks.retain(|block| !shows_nothing(block));
+    Ok(links(&blocks).files)
 }
 
 /// The number in `file:0`.
@@ -169,9 +232,12 @@ struct Open {
 }
 
 /// What a text says about the files that came with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Found {
     places: Vec<Place>,
-    shown: BTreeSet<usize>,
+    /// Not of a picture inside of a link or of another picture: a page keeps the outer one alone, which would end where the
+    /// inner one became a link.
+    pictures: Vec<PictureSign>,
 }
 
 /// Every address of a file that came with the text: in a link or a picture, or where a link has its address elsewhere
@@ -187,7 +253,7 @@ fn find(markdown: &str) -> Found {
             place(markdown, span.start + end + 2..span.end, number)
         })
         .collect();
-    let mut shown = BTreeSet::new();
+    let mut pictures = Vec::new();
     let mut open: Vec<Open> = Vec::new();
     for (event, source) in parser.into_offset_iter() {
         let end = source.end;
@@ -210,21 +276,14 @@ fn find(markdown: &str) -> Found {
         }
         if matches!(event, Event::End(TagEnd::Link | TagEnd::Image)) {
             let Some(link) = open.pop() else { continue };
-            let place = link.place(markdown);
-            // Written in a way that is not understood here, it has no place, and what it names is not shown.
-            let is_known = link.kind != LinkType::Inline || place.is_some();
-            if open.is_empty() && is_known {
-                shown.extend(link.number);
-            }
-            places.extend(place);
+            places.extend(link.place(markdown));
+            pictures.extend(link.picture().filter(|_| open.is_empty()));
         }
         if let Some(link) = open.last_mut() {
             link.text_end = link.text_end.max(end.min(link.source.end));
         }
     }
-    let has_place = |number: &usize| places.iter().any(|place| place.number == *number);
-    shown.retain(has_place);
-    Found { places, shown }
+    Found { places, pictures }
 }
 
 impl Open {
@@ -248,11 +307,13 @@ impl Open {
         }
         let after = markdown.get(self.text_end..self.source.end)?;
         let begin = self.text_end + after.find("](")? + 2;
-        let place = place(markdown, begin..self.source.end, self.number?)?;
-        Some(Place {
-            picture: self.is_picture.then_some(self.source.start),
-            ..place
-        })
+        place(markdown, begin..self.source.end, self.number?)
+    }
+
+    /// Its `!`, if it is a picture of a file that came with the text.
+    fn picture(&self) -> Option<PictureSign> {
+        let (at, number) = (self.source.start, self.number?);
+        self.is_picture.then_some(PictureSign { at, number })
     }
 }
 
@@ -267,7 +328,6 @@ fn place(markdown: &str, within: Range<usize>, number: usize) -> Option<Place> {
     address.starts_with(&wanted).then(|| Place {
         address: start..start + wanted.len(),
         number,
-        picture: None,
     })
 }
 
