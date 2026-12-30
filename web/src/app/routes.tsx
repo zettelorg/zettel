@@ -1,40 +1,17 @@
-import {
-  createRootRoute,
-  createRoute,
-  lazyRouteComponent,
-  notFound,
-  redirect,
-} from "@tanstack/react-router";
+import { createRoute, lazyRouteComponent, notFound, redirect } from "@tanstack/react-router";
 
-import { takeLinkFragment } from "@/lib/link-fragment";
-
-import { askEarly } from "./ask-early";
 import * as code from "./code";
+import { entrances } from "./entrances";
 import { requireMe, toStart } from "./entry";
 import { importSearch } from "./import-search";
 import { landing } from "./landing";
-import { loginSearch, ssoSearch } from "./login-search";
-import { forgetCopies, restoreCache } from "./persist";
+import { ssoSearch } from "./login-search";
 import { queryClient } from "./query-client";
-import { RootLayout } from "./root-layout";
-import { latestSession } from "./session";
+import { root } from "./root-route";
 import { WorkspaceLayout } from "./workspace";
 
 /** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
 const unseen = () => undefined;
-
-const root = createRootRoute({
-  beforeLoad: async ({ location }) => {
-    // Before anything is asked or loaded, so that the secret of a link is gone from the address
-    // even when the server does not answer.
-    takeLinkFragment(location);
-    askEarly(location.pathname, code);
-    // Who is signed in may be on this browser's disk, with the pages they were looking at.
-    await restoreCache();
-    return { session: await latestSession() };
-  },
-  component: RootLayout,
-});
 
 const start = createRoute({
   getParentRoute: () => root,
@@ -42,70 +19,6 @@ const start = createRoute({
   beforeLoad: ({ context, location }) => {
     throw toStart(requireMe(context.session, location.href));
   },
-});
-
-const setup = createRoute({
-  getParentRoute: () => root,
-  path: "/setup",
-  component: lazyRouteComponent(code.auth, "SetupPage"),
-});
-
-const login = createRoute({
-  getParentRoute: () => root,
-  path: "/login",
-  validateSearch: loginSearch,
-  beforeLoad: ({ context, search }) => {
-    // A provider's sign-in ended at a disabled account: what this browser kept of it goes.
-    if (search.sso === "account_disabled") void forgetCopies();
-    const { state } = context.session;
-    if (state === "setup_required") throw redirect({ to: "/setup" });
-    if (state !== "authenticated") return;
-    // Still signed in, so nobody sees the sign-in page that would say why signing in again failed.
-    const { sso: failure } = search;
-    if (failure !== undefined) {
-      void code
-        .sso()
-        .then(({ announceFailure }) => announceFailure(failure, queryClient))
-        .catch(() => undefined);
-    }
-    throw redirect({ href: search.next ?? "/" });
-  },
-  component: lazyRouteComponent(code.auth, "LoginPage"),
-});
-
-const reset = createRoute({
-  getParentRoute: () => root,
-  path: "/reset",
-  component: lazyRouteComponent(code.auth, "ResetPage"),
-});
-
-const invite = createRoute({
-  getParentRoute: () => root,
-  path: "/invite",
-  component: lazyRouteComponent(code.auth, "InvitePage"),
-});
-
-/** The question before an account is connected. Whoever comes with a password is not signed in yet. */
-const connect = createRoute({
-  getParentRoute: () => root,
-  path: "/connect",
-  component: lazyRouteComponent(code.sso, "ConnectPage"),
-});
-
-/**
- * What the desktop app opens in the browser of the system, to sign in there for the app, and the
- * question before the app is let in. Who is signed in in the browser has nothing to do with it.
- */
-const appSignIn = createRoute({
-  getParentRoute: () => root,
-  path: "/app-sign-in",
-  component: lazyRouteComponent(code.sso, "AppSignInPage"),
-});
-
-const appQuestion = createRoute({
-  getParentRoute: () => root,
-  path: "/app-sign-in/question",
-  component: lazyRouteComponent(code.sso, "AppQuestionPage"),
 });
 
 /** Everything below needs someone signed in, and gets them as `context.me`. */
@@ -370,13 +283,7 @@ const settingsPages = [
 
 export const routeTree = root.addChildren([
   start,
-  setup,
-  login,
-  reset,
-  invite,
-  connect,
-  appSignIn,
-  appQuestion,
+  ...entrances,
   signedIn.addChildren([
     noWorkspace,
     quickNote,

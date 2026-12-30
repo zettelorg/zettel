@@ -21,7 +21,7 @@ export interface Made {
 
 /** One thing that a person can have in front of them. */
 export interface Screen {
-  /** The route in `src/app/routes.tsx`: `tooling/screens.test.ts` fails for one that is not here. */
+  /** The route in `src/app/entrances.ts` or `src/app/routes.tsx`: `tooling/screens.test.ts` fails for one that is not here. */
   route: string;
   /** What is open on it, for a screen that is here more than once. */
   name?: string;

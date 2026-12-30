@@ -17,10 +17,13 @@ const all = [...openapi.matchAll(/"pattern": ("(?:[^"\\]|\\.)*")/g)]
 const isOfBytes = ({ source }: RegExp) => source.startsWith("^[0-9a-f]{");
 const patterns = all.filter((pattern) => !isOfBytes(pattern) && !lines.test(pattern.source));
 
-it("documents versions of a page, and a place in the results of a search, as a fixed number of hex digits", () => {
+it("documents what only the server and the desktop app read as a fixed number of hex digits", () => {
   const versions = all.filter(isOfBytes);
   expect(versions.map(({ source }) => source).toSorted()).toEqual([
     "^[0-9a-f]{48}$",
+    // A sign-in to the desktop app has two of these: its challenge and its state.
+    "^[0-9a-f]{64}$",
+    "^[0-9a-f]{64}$",
     "^[0-9a-f]{64}$",
     "^[0-9a-f]{66}$",
   ]);
