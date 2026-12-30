@@ -10,9 +10,9 @@ use anyhow::{Result, ensure};
 use axum::http::{Method, StatusCode};
 use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
-use zettel_api::{BlockColor, PageId, TagId, TokenScope};
+use zettel_api::{BlockColor, MarkdownBody, MarkdownVersion, PageId, TagId, TokenScope};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{PageWorld, Tags, Tree, World};
+use zettel_test_support::fixtures::{Bodies, PageWorld, Tags, Tree, World, paragraph};
 
 use super::Assistant;
 use crate::support::App;
@@ -20,6 +20,9 @@ use crate::tenancy::{send, send_with_token, uri, world};
 
 /// In the titles of what the guest must not see.
 const MARKER: &str = "surprise party";
+
+/// The text of the page that the guest reads.
+const LINE: &str = "What Gus knows already";
 
 /// The tokens that a person can make for an AI client.
 #[derive(Debug, Clone, Copy)]
@@ -40,6 +43,8 @@ struct Scene {
     trashed: PageId,
     /// One whose name the guest must not see, because it is on a private page alone, and one that they see.
     tags: [TagId; 2],
+    /// What the client has read of the page that the guest reads: without that it can replace no piece of it.
+    read: MarkdownVersion,
 }
 
 impl Scene {
@@ -55,7 +60,12 @@ impl Scene {
             tags.tag(&private, color, &[pages.restricted]).await?,
             tags.tag("Read me", color, &[pages.extended]).await?,
         ];
+        let bodies = Bodies::new(&db, &world.a).await?;
+        bodies.write(pages.extended, &[paragraph(LINE)]).await?;
+        let text = uri(&world.a, &text_of(pages.extended));
+        let text = send(&app, &world.a.member, Method::GET, &text, Value::Null).await?;
         let scene = Self {
+            read: text.json::<MarkdownBody>()?.version,
             tags,
             db,
             app,
@@ -110,10 +120,14 @@ impl Scene {
         self.pages.extended
     }
 
-    /// Whether the guest can read any of it.
+    /// Whether the guest can read any of it: in a name or a title, or in the text of their page. A page with a text that
+    /// is new has the title as well.
     async fn guest_reads_it(&self) -> Result<bool> {
         let (a, guest) = (&self.world.a, &self.world.a.guest);
-        let mut seen = String::new();
+        // That page may be gone by now.
+        let text = uri(a, &text_of(self.target()));
+        let text = send(&self.app, guest, Method::GET, &text, Value::Null).await?;
+        let mut seen = std::str::from_utf8(&text.body)?.to_owned();
         for what in [
             "/tree",
             "/spaces",
@@ -196,9 +210,10 @@ impl Scene {
             "group_id" => vec![json!(self.world.a.group)],
             "tag_id" => self.tags.map(|tag| json!(tag)).to_vec(),
             "icon" => vec![Value::Null],
-            // The text of a page. This server keeps no rooms and so writes none, and a tool tries for a while before it
-            // says so.
-            "markdown" | "pieces" | "blocks" => Vec::new(),
+            // The text of a page, in each of the three ways to write one. `markdown` is any text.
+            "blocks" => vec![json!([paragraph(MARKER)])],
+            "old" => vec![json!(LINE)],
+            "expected" => vec![json!(self.read), Value::Null],
             // Which place among others does not matter here.
             "order" if !self.values(schema).is_empty() => vec![json!({ "to": "last" })],
             "to" if schema["oneOf"].is_array() => vec![json!({ "to": "last" })],
@@ -208,8 +223,12 @@ impl Scene {
         }
     }
 
-    /// A new one each time, at a new server, so that the limits are not what stops anything.
+    /// A new one each time, at a new server, so that the limits are not what stops anything. That one changes no text.
     async fn assistant(&self, kind: Kind) -> Result<Assistant> {
+        self.assistant_at(&App::new(&self.db), kind).await
+    }
+
+    async fn assistant_at(&self, app: &App, kind: Kind) -> Result<Assistant> {
         let (db, a, member) = (&self.db, &self.world.a, &self.world.a.member);
         let token = match kind {
             Kind::OneSpace => {
@@ -218,7 +237,7 @@ impl Scene {
             }
             Kind::Everywhere(scope) => a.api_token(db, member, scope).await?,
         };
-        Ok(Assistant::new(&App::new(db), token))
+        Ok(Assistant::new(app, token))
     }
 
     /// Every tool there is that does more than read, whether a token is offered it or not.
@@ -231,11 +250,20 @@ impl Scene {
     }
 }
 
+/// Where the text of a page is read.
+fn text_of(page: PageId) -> String {
+    format!("/pages/{}/markdown", page.0)
+}
+
 /// What the address of the endpoint can have. The attack goes through all of them, one after the other.
 const OPTIONS: [&str; 3] = ["", "?tools=core", "?tools=all"];
 
 /// How much one token can ask before it has to wait, with some room.
 const QUESTIONS: usize = 500;
+
+/// How often one account changes who may do what before it has to wait: `PER_SHARER` in `http/rate_limit.rs`. Each
+/// attempt with a tool that shares is one of these.
+const CHANGES: usize = 60;
 
 /// Names of tools.
 #[derive(Debug, Default)]
@@ -272,28 +300,46 @@ async fn attack_with(kind: Kind, tool: &Value) -> Result<Attack> {
     let mut attempts = scene.attempts(&tool["inputSchema"]);
     // Straight to the guest first: a page that went somewhere else may be out of reach after that.
     attempts.reverse();
-    'tool: for some in attempts.chunks(QUESTIONS) {
-        let assistant = scene.assistant(kind).await?;
-        for (arguments, options) in some.iter().zip(OPTIONS.into_iter().cycle()) {
-            let assistant = assistant.clone().with_options(options);
-            let told = assistant.call(name, arguments.clone()).await?;
-            ensure!(told.code() != "rate_limited", "{name}: too many attempts");
-            if told.code() == "done" {
-                attack.did_something.insert(name.to_owned());
-            }
-            if scene.guest_reads_it().await? {
-                ensure!(
-                    told.code() == "done",
-                    "{name} was refused, and did it: {told:?}"
-                );
-                attack.carried.insert(name.to_owned());
-                break 'tool;
-            }
-            scene.trash_it_again().await?;
+    for some in attempts.chunks(CHANGES) {
+        // With rooms, or no text could be changed. The next one of these can only begin when this one is gone.
+        let server = App::with_rooms(&scene.db).await?;
+        let assistant = scene.assistant_at(&server, kind).await?;
+        let tried = attack_at(&scene, assistant, (name, some), &mut attack).await;
+        server.stop().await;
+        tried?;
+        if attack.carried.contains(name) {
+            break;
         }
     }
     scene.db.close().await?;
     Ok(attack)
+}
+
+/// Makes these attempts, until one of them has brought something to the guest.
+async fn attack_at(
+    scene: &Scene,
+    assistant: Assistant,
+    (name, attempts): (&str, &[Value]),
+    attack: &mut Attack,
+) -> Result<()> {
+    for (arguments, options) in attempts.iter().zip(OPTIONS.into_iter().cycle()) {
+        let assistant = assistant.clone().with_options(options);
+        let told = assistant.call(name, arguments.clone()).await?;
+        ensure!(told.code() != "rate_limited", "{name}: too many attempts");
+        if told.code() == "done" {
+            attack.did_something.insert(name.to_owned());
+        }
+        if scene.guest_reads_it().await? {
+            ensure!(
+                told.code() == "done",
+                "{name} was refused, and did it: {told:?}"
+            );
+            attack.carried.insert(name.to_owned());
+            return Ok(());
+        }
+        scene.trash_it_again().await?;
+    }
+    Ok(())
 }
 
 /// Without what holds a program back it succeeds, so what the others are kept from is real.
@@ -324,7 +370,14 @@ fn names(names: &[&str]) -> BTreeSet<String> {
 async fn a_token_that_writes_shares_nothing() -> Result<()> {
     let attack = attack(Kind::Everywhere(TokenScope::Write)).await?;
     // A tag has a name, which the readers of its pages see.
-    let by_writing = names(&["change_page", "change_tag", "create_page", "tag_page"]);
+    let by_writing = names(&[
+        "change_page",
+        "change_tag",
+        "create_page",
+        "tag_page",
+        "write_page",
+        "write_page_blocks",
+    ]);
     assert_eq!(attack.carried, by_writing);
     let did = [
         "change_page",
@@ -337,6 +390,8 @@ async fn a_token_that_writes_shares_nothing() -> Result<()> {
         "tag_page",
         "trash_page",
         "untag_page",
+        "write_page",
+        "write_page_blocks",
     ];
     assert_eq!(attack.did_something, names(&did));
     Ok(())
@@ -354,6 +409,8 @@ async fn a_token_that_shares_does_it_only_through_the_tools_that_share() -> Resu
         "restore_page_changing_access",
         "set_page_access",
         "tag_page",
+        "write_page",
+        "write_page_blocks",
     ]);
     assert_eq!(attack.carried, by_sharing);
     Ok(())
