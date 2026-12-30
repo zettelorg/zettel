@@ -4,11 +4,12 @@ use std::future::poll_fn;
 use std::pin::{Pin, pin};
 use std::time::Duration;
 
+use bytes::Bytes;
 use hyper::body::{Body as _, Incoming};
 use hyper::client::conn::http1;
 use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::rt::{Read, Write};
-use hyper::{Request, Response, StatusCode};
+use hyper::{Request, StatusCode};
 use url::Url;
 
 use crate::Failure;
@@ -21,55 +22,157 @@ const NAME: HeaderValue = HeaderValue::from_static("Zettel link preview");
 const HEAD_BYTES: usize = 64 * 1024;
 const HEADERS: usize = 100;
 
-/// How long to wait for more of an answer.
+/// How long to wait for more of an answer that is read into memory.
 pub(crate) const SILENCE: Duration = Duration::from_secs(5);
 
-/// What is asked for.
+/// What is done with an answer that is there. It is a part of the step: an answer that cannot be used is a step that came
+/// to nothing.
+pub(crate) trait Take: Send + Sync {
+    type Taken: Send;
+
+    /// What is asked for.
+    fn accept(&self) -> &'static str;
+
+    fn take(&self, coming: Coming) -> impl Future<Output = Result<Self::Taken, Failure>> + Send;
+}
+
+/// An answer that is read into memory.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Wish {
+pub(crate) struct Wish<'a> {
     pub(crate) accept: &'static str,
     /// The most bytes of the answer.
     pub(crate) most: usize,
     /// Whether what has come so far is all that is needed. It is asked after each piece, with how much of it is new.
     pub(crate) is_enough: fn(&[u8], usize) -> bool,
+    pub(crate) meter: &'a Meter,
 }
 
-/// What came of it.
+/// All of an answer that was needed.
 #[derive(Debug)]
-pub(crate) enum Answer {
-    Found {
-        headers: HeaderMap,
-        body: Vec<u8>,
-    },
+pub(crate) struct Whole {
+    pub(crate) headers: HeaderMap,
+    pub(crate) body: Vec<u8>,
+}
+
+impl Take for Wish<'_> {
+    type Taken = Whole;
+
+    fn accept(&self) -> &'static str {
+        self.accept
+    }
+
+    async fn take(&self, mut coming: Coming) -> Result<Whole, Failure> {
+        let mut body = Vec::new();
+        loop {
+            let piece = tokio::time::timeout(SILENCE, coming.next()).await;
+            let Some(piece) = piece.map_err(|_elapsed| Failure::TooSlow)?? else {
+                break;
+            };
+            self.meter.add(piece.len());
+            if body.len() + piece.len() > self.most {
+                return Err(Failure::TooLarge);
+            }
+            body.extend_from_slice(&piece);
+            if (self.is_enough)(&body, piece.len()) {
+                break;
+            }
+        }
+        let headers = coming.headers;
+        Ok(Whole { headers, body })
+    }
+}
+
+/// What came of a request.
+#[derive(Debug)]
+pub(crate) enum Answer<T> {
+    Found(T),
     /// It is somewhere else.
     Elsewhere(Url),
 }
 
+/// The connection. It does nothing by itself, and is not to go on when nobody waits for it: no task has it, and whoever
+/// waits for the answer moves it.
+type Moving = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// An answer whose head is there, and whose body comes while somebody asks for it. The connection ends when this is
+/// dropped.
+pub(crate) struct Coming {
+    pub(crate) headers: HeaderMap,
+    body: Incoming,
+    /// `None` once it is closed. What has arrived before that can still be read.
+    line: Option<Moving>,
+    /// A connection whose other end is dropped takes no answer to its end.
+    _sender: http1::SendRequest<String>,
+}
+
+impl Coming {
+    /// The next piece of the body, or `None` at its end. It can be given up at any time, and nothing is lost.
+    pub(crate) async fn next(&mut self) -> Result<Option<Bytes>, Failure> {
+        loop {
+            let frame = poll_fn(|context| Pin::new(&mut self.body).poll_frame(context));
+            let frame = moved(&mut self.line, frame).await;
+            let Some(frame) = frame else {
+                return Ok(None);
+            };
+            // What comes behind a body says nothing about it.
+            if let Ok(piece) = frame.map_err(broken)?.into_data() {
+                return Ok(Some(piece));
+            }
+        }
+    }
+
+    /// How many bytes there will be, if the other server says so. Then exactly as many come, or it is an error.
+    pub(crate) fn size(&self) -> Option<u64> {
+        self.body.size_hint().exact()
+    }
+}
+
+/// Waits for `work`, and moves the connection that it waits for.
+async fn moved<T>(line: &mut Option<Moving>, work: impl Future<Output = T>) -> T {
+    let mut work = pin!(work);
+    if let Some(open) = line {
+        tokio::select! {
+            done = &mut work => return done,
+            () = open => {}
+        }
+        *line = None;
+    }
+    work.await
+}
+
 /// Asks for `url` on a connection that is open.
-pub(crate) async fn ask<S>(
-    stream: S,
-    url: &Url,
-    wish: Wish,
-    meter: &Meter,
-) -> Result<Answer, Failure>
+pub(crate) async fn ask<S, T>(stream: S, url: &Url, to: &T) -> Result<Answer<T::Taken>, Failure>
 where
     S: Read + Write + Unpin + Send + 'static,
+    T: Take,
 {
-    let request = request(url, wish)?;
+    let request = request(url, to.accept())?;
     let mut line = http1::Builder::new();
     line.max_buf_size(HEAD_BYTES).max_headers(HEADERS);
     let (mut sender, line) = line.handshake(stream).await.map_err(broken)?;
-    let mut asking = pin!(async {
-        let response = sender.send_request(request).await.map_err(broken)?;
-        read(url, response, wish, meter).await
+    let line: Moving = Box::pin(async move {
+        // How it ended, whoever reads the answer finds out.
+        let _ = line.await;
     });
-    // The connection does nothing by itself, and is not to go on when nobody waits for it: no task has it.
-    tokio::select! {
-        answer = &mut asking => return answer,
-        _closed = line => {}
+    let mut line = Some(line);
+    let response = moved(&mut line, sender.send_request(request)).await;
+    let (parts, body) = response.map_err(broken)?.into_parts();
+    if let Some(next) = sent_on(url, parts.status, &parts.headers)? {
+        return Ok(Answer::Elsewhere(next));
     }
-    // What has arrived before it was closed can still be read.
-    asking.await
+    if parts.status != StatusCode::OK {
+        return Err(Failure::Answered(parts.status.as_u16()));
+    }
+    if is_packed(&parts.headers) {
+        return Err(Failure::NotThere);
+    }
+    let coming = Coming {
+        headers: parts.headers,
+        body,
+        line,
+        _sender: sender,
+    };
+    Ok(Answer::Found(to.take(coming).await?))
 }
 
 /// Not what the library says: that may have the address in it.
@@ -77,58 +180,20 @@ fn broken(_: hyper::Error) -> Failure {
     Failure::NotReached
 }
 
-fn request(url: &Url, wish: Wish) -> Result<Request<String>, Failure> {
+fn request(url: &Url, accept: &'static str) -> Result<Request<String>, Failure> {
     let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
     // With the port, if it is not the usual one, and without a name and a password.
     let host = &url[url::Position::BeforeHost..url::Position::AfterPort];
     let request = Request::get(path)
         .header(header::HOST, host)
         .header(header::USER_AGENT, NAME)
-        .header(header::ACCEPT, wish.accept)
+        .header(header::ACCEPT, accept)
         // A few bytes could become very many.
         .header(header::ACCEPT_ENCODING, "identity")
         .header(header::CONNECTION, "close");
     request
         .body(String::new())
         .map_err(|_odd| Failure::Unsuitable)
-}
-
-async fn read(
-    url: &Url,
-    response: Response<Incoming>,
-    wish: Wish,
-    meter: &Meter,
-) -> Result<Answer, Failure> {
-    let (parts, mut body) = response.into_parts();
-    if let Some(next) = sent_on(url, parts.status, &parts.headers)? {
-        return Ok(Answer::Elsewhere(next));
-    }
-    if parts.status != StatusCode::OK || is_packed(&parts.headers) {
-        return Err(Failure::NotThere);
-    }
-    let mut bytes = Vec::new();
-    loop {
-        let frame = poll_fn(|context| Pin::new(&mut body).poll_frame(context));
-        let frame = tokio::time::timeout(SILENCE, frame).await;
-        let Some(frame) = frame.map_err(|_elapsed| Failure::TooSlow)? else {
-            break;
-        };
-        let Ok(piece) = frame.map_err(broken)?.into_data() else {
-            continue;
-        };
-        meter.add(piece.len());
-        if bytes.len() + piece.len() > wish.most {
-            return Err(Failure::TooLarge);
-        }
-        bytes.extend_from_slice(&piece);
-        if (wish.is_enough)(&bytes, piece.len()) {
-            break;
-        }
-    }
-    Ok(Answer::Found {
-        headers: parts.headers,
-        body: bytes,
-    })
 }
 
 fn sent_on(url: &Url, status: StatusCode, headers: &HeaderMap) -> Result<Option<Url>, Failure> {

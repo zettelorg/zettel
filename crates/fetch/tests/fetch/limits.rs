@@ -133,7 +133,7 @@ async fn what_is_no_page_is_none() {
         (Reply::ok("application/json", "{}"), Failure::NotThere),
         (
             Reply::Bytes(b"HTTP/1.1 404 Not Found\r\ncontent-type: text/html\r\n\r\n".to_vec()),
-            Failure::NotThere,
+            Failure::Answered(404),
         ),
         (
             Reply::Bytes(b"HTTP/1.1 302 Found\r\n\r\n".to_vec()),

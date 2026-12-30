@@ -80,10 +80,10 @@ async fn a_certificate_has_to_be_for_the_name() {
     let found = trusting
         .page(link("https://other.example.org/"), &meter)
         .await;
-    assert_eq!(found.err(), Some(Failure::NotReached));
+    assert_eq!(found.err(), Some(Failure::NotTrusted));
     // The system knows nothing of a certificate that a test has made.
     let found = page(&internet, Rules::default(), "https://example.org/").await;
-    assert_eq!(found.err(), Some(Failure::NotReached));
+    assert_eq!(found.err(), Some(Failure::NotTrusted));
     assert_eq!(internet.requests().len(), before, "nothing was said");
 }
 

@@ -1,4 +1,4 @@
-//! Fetches what is behind an address that somebody else has chosen, for the preview of a link.
+//! Fetches what is behind an address that somebody else has chosen: for the preview of a link, or a file that goes on a page.
 //!
 //! Whoever chooses the address must not reach what only this server can reach, nor find out about it. So:
 //!
@@ -7,7 +7,8 @@
 //!   else. A redirect is a new address, and is looked at like the first. The types hold that: a [`Network`] connects
 //!   only to a [`Reachable`], which only the rules of `zettel-reach` make, and which has no name in it.
 //! - Only public addresses, unless the admin of the server has listed others: see [`Allowed`].
-//! - Everything has a limit: time, size, redirects. Nothing is unpacked.
+//! - Everything has a limit: time, size, redirects. Nothing is unpacked. Only a [`Download`] has no limit but that its answer
+//!   begins in time: it is not kept here, and whoever takes it counts its bytes.
 //! - A step that comes to nothing takes the same time whatever the reason, so that time does not tell a name of the
 //!   server's network from one that nobody has.
 //! - Nothing goes along: no cookie, no referrer, no proxy of the environment.
@@ -15,6 +16,7 @@
 //!
 //! What comes back are strings of a stranger. This crate finds them in the page, and never makes markup of them.
 
+mod download;
 mod exchange;
 mod fetcher;
 mod head;
@@ -22,6 +24,7 @@ mod network;
 mod page;
 mod tls;
 
+pub use download::Download;
 pub use fetcher::{Fetcher, Meter, PictureBytes, STEP_TIME};
 pub use network::{Connection, Line, Network};
 pub use page::{Described, Page};
@@ -31,8 +34,8 @@ pub use zettel_reach::{
     Allowed, BadEntry, BadRange, Own, Range, Reachable, Rules, Schemes, ranges,
 };
 
-/// Why nothing came of it. For the log and for counting. Whoever asked is not told: the differences say how the
-/// network of the server answers.
+/// Why nothing came of it. Whoever asked for a preview is not told: the differences say how the network of the server
+/// answers. Whoever asked for a file is, because without the reason they cannot choose another address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Failure {
     /// It leads, or was sent on, to where this server does not go.
@@ -41,9 +44,18 @@ pub enum Failure {
     /// Not `http` or `https`, `http` where only `https` is allowed, or an unusual port.
     #[error("the scheme or the port is not allowed")]
     Unsuitable,
-    /// No such name, nobody answers, a certificate that nobody vouches for, or no HTTP.
+    /// Nobody has this name.
+    #[error("there is no such name")]
+    NoSuchName,
+    /// Nobody answers, or not with HTTP.
     #[error("nothing answered")]
     NotReached,
+    /// The certificate is for another name, or nobody vouches for it.
+    #[error("the certificate cannot be trusted")]
+    NotTrusted,
+    /// There is a server, and it says something else than that it has this.
+    #[error("the answer was {0}")]
+    Answered(u16),
     #[error("it took too long")]
     TooSlow,
     #[error("it is too large")]

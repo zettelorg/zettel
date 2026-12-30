@@ -16,7 +16,8 @@ use tracing::subscriber::NoSubscriber;
 use url::{Host, Url};
 use zettel_reach::{Rules, Scheme, Target, Trail, Whereabouts};
 
-use crate::exchange::{Answer, Wish, ask, text};
+use crate::download::{AnyFile, Download};
+use crate::exchange::{Answer, Take, Whole, Wish, ask, text};
 use crate::head::ends_here;
 use crate::network::{Connection, System};
 use crate::tls::Tls;
@@ -26,6 +27,9 @@ use crate::{Failure, Network, Page};
 const PAGE_TIME: Duration = Duration::from_secs(10);
 /// The same for a picture.
 const PICTURE_TIME: Duration = Duration::from_secs(8);
+/// Until the answer with a file begins, with all that it is sent on to. How fast the file itself has to come is for
+/// whoever takes it to say.
+const FILE_TIME: Duration = Duration::from_secs(15);
 /// For the addresses of a name and to connect to one of them, both together. Also the least that a step takes which
 /// comes to nothing, whatever the reason: `Fetcher::step` waits for it.
 pub const STEP_TIME: Duration = Duration::from_secs(4);
@@ -39,17 +43,24 @@ const REDIRECTS: usize = 5;
 const PAGE_BYTES: usize = 2 * 1024 * 1024;
 const PICTURE_BYTES: usize = 3 * 1024 * 1024;
 
-const PAGE: Wish = Wish {
-    accept: "text/html,application/xhtml+xml",
-    most: PAGE_BYTES,
-    is_enough: ends_here,
-};
+/// The head of a page.
+fn page_wish(meter: &Meter) -> Wish<'_> {
+    Wish {
+        accept: "text/html,application/xhtml+xml",
+        most: PAGE_BYTES,
+        is_enough: ends_here,
+        meter,
+    }
+}
 
-const PICTURE: Wish = Wish {
-    accept: "image/avif,image/webp,image/png,image/jpeg,image/gif",
-    most: PICTURE_BYTES,
-    is_enough: |_, _| false,
-};
+fn picture_wish(meter: &Meter) -> Wish<'_> {
+    Wish {
+        accept: "image/avif,image/webp,image/png,image/jpeg,image/gif",
+        most: PICTURE_BYTES,
+        is_enough: |_, _| false,
+        meter,
+    }
+}
 
 /// Counts the bytes that came, also when nothing came of them.
 #[derive(Debug, Default)]
@@ -108,7 +119,8 @@ impl Fetcher {
     ///
     /// See [`Failure`].
     pub async fn page(&self, address: Url, meter: &Meter) -> Result<Page, Failure> {
-        let (url, headers, body) = self.follow(address, PAGE, PAGE_TIME, meter).await?;
+        let wish = page_wish(meter);
+        let (url, Whole { headers, body }) = self.follow(address, &wish, PAGE_TIME).await?;
         let kind = text(&headers, &header::CONTENT_TYPE).unwrap_or("text/html");
         Page::new(url, kind, body).ok_or(Failure::NotThere)
     }
@@ -119,25 +131,37 @@ impl Fetcher {
     ///
     /// See [`Failure`].
     pub async fn picture(&self, url: Url, meter: &Meter) -> Result<PictureBytes, Failure> {
-        let (_, _, body) = self.follow(url, PICTURE, PICTURE_TIME, meter).await?;
+        let wish = picture_wish(meter);
+        let (_, Whole { body, .. }) = self.follow(url, &wish, PICTURE_TIME).await?;
         Ok(body.into())
     }
 
-    async fn follow(
+    /// The file at `address`, of any kind and size, as soon as its answer begins. Its bytes come while somebody asks for
+    /// them.
+    ///
+    /// # Errors
+    ///
+    /// See [`Failure`].
+    pub async fn file(&self, address: Url) -> Result<Download, Failure> {
+        let (url, coming) = self.follow(address, &AnyFile, FILE_TIME).await?;
+        Ok(Download::new(url, coming))
+    }
+
+    /// Goes from one address to the next until there is an answer, and does with that what `to` says.
+    async fn follow<T: Take>(
         &self,
         first: Url,
-        wish: Wish,
+        to: &T,
         limit: Duration,
-        meter: &Meter,
-    ) -> Result<(Url, header::HeaderMap, Vec<u8>), Failure> {
+    ) -> Result<(Url, T::Taken), Failure> {
         let all = async {
             let (mut url, mut trail) = (first, Trail::default());
             for _ in 0..=REDIRECTS {
                 // Each address anew, the one of a redirect like the first.
-                let (answer, after) = self.step(&url, trail, (wish, meter)).await?;
+                let (answer, after) = self.step(&url, trail, to).await?;
                 trail = after;
                 match answer {
-                    Answer::Found { headers, body } => return Ok((url, headers, body)),
+                    Answer::Found(taken) => return Ok((url, taken)),
                     Answer::Elsewhere(next) => url = next,
                 }
             }
@@ -158,27 +182,27 @@ impl Fetcher {
     ///
     /// Once there is a connection, the time is that of whoever answers there: a site that says nothing after it
     /// took the connection shows that it is there.
-    async fn step(
+    async fn step<T: Take>(
         &self,
         url: &Url,
         trail: Trail,
-        wish: (Wish, &Meter),
-    ) -> Result<(Answer, Trail), Failure> {
+        to: &T,
+    ) -> Result<(Answer<T::Taken>, Trail), Failure> {
         let began = Instant::now();
-        let done = self.try_step(url, trail, wish, began).await;
+        let done = self.try_step(url, trail, to, began).await;
         if done.is_err() {
             sleep_until(began + STEP_TIME).await;
         }
         done
     }
 
-    async fn try_step(
+    async fn try_step<T: Take>(
         &self,
         url: &Url,
         trail: Trail,
-        (wish, meter): (Wish, &Meter),
+        to: &T,
         began: Instant,
-    ) -> Result<(Answer, Trail), Failure> {
+    ) -> Result<(Answer<T::Taken>, Trail), Failure> {
         let target = Target::read(url)?;
         // Before what is kept from the log, because it is the one thing here that an admin has to read about.
         let tls = match target.scheme() {
@@ -188,11 +212,11 @@ impl Fetcher {
         let asking = async {
             let line = self.connect(&target, trail, began).await?;
             let Some((tls, name)) = tls else {
-                return ask(TokioIo::new(line), url, wish, meter).await;
+                return ask(TokioIo::new(line), url, to).await;
             };
             let line = tls.connect(name, line).await;
-            let line = line.map_err(|_untrusted| Failure::NotReached)?;
-            ask(TokioIo::new(line), url, wish, meter).await
+            let line = line.map_err(|_untrusted| Failure::NotTrusted)?;
+            ask(TokioIo::new(line), url, to).await
         };
         // The libraries would write the address into the log.
         let answer = asking.with_subscriber(NoSubscriber::default()).await?;
@@ -234,8 +258,9 @@ impl Fetcher {
         };
         let found = timeout_at(began + STEP_TIME, self.network.look_up(&name)).await;
         match found {
-            Ok(Ok(found)) => Ok(found),
-            Ok(Err(_)) | Err(_) => Err(Failure::NotReached),
+            Ok(Ok(found)) if !found.is_empty() => Ok(found),
+            Ok(Ok(_) | Err(_)) => Err(Failure::NoSuchName),
+            Err(_elapsed) => Err(Failure::NotReached),
         }
     }
 }

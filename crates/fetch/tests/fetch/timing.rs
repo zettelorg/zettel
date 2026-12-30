@@ -17,7 +17,7 @@ const DEAD_ENDS: [(&str, Failure); 10] = [
     ("http://slow.example.org/", Failure::NotAllowed),
     // One whose name servers never answer.
     ("http://silent.example.org/", Failure::NotReached),
-    ("http://nobody.example.org/", Failure::NotReached),
+    ("http://nobody.example.org/", Failure::NoSuchName),
     // A name of the server's own network: nobody is asked about it.
     ("http://db/", Failure::NotAllowed),
     ("http://10.0.0.1/", Failure::NotAllowed),
