@@ -8,9 +8,9 @@ use bytes::{Bytes, BytesMut};
 use futures_util::{Stream, stream};
 use tokio::sync::mpsc;
 use zettel_api::FileId;
-use zettel_db::DbError;
 use zettel_db::files::{CHUNK_BYTES, Incoming, PutError, Stored};
 use zettel_db::imports::ImportJob;
+use zettel_db::{DbError, in_time};
 use zettel_import::{ArchiveError, ImportError};
 
 use super::blocks::FileContent;
@@ -136,7 +136,7 @@ pub(super) async fn store_files(
     let wanted = drafted.iter().flat_map(Drafted::files);
     let wanted: Vec<_> = wanted.collect();
     let sizes: Vec<u64> = wanted.iter().map(|file| kept.session.size(file)).collect();
-    let room = worker.db.take_import_room(job, &sizes).await?;
+    let room = in_time(worker.db.take_import_room(job, &sizes)).await?;
     let room = room.ok_or(Halt::Over)?;
     let mut arrivals = Arrivals::default();
     for (file, incoming) in wanted.into_iter().zip(room) {

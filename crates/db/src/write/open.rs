@@ -3,7 +3,8 @@
 use zettel_api::WorkspaceId;
 
 use super::attempts::began;
-use super::commit::{Open, Row};
+use super::commit::Open;
+use super::places::Lane;
 use super::{LockedTx, TxId, WorkspaceTx, WriteTx};
 use crate::approval::Told;
 use crate::identity::disabling::lock_admins;
@@ -20,9 +21,10 @@ enum First {
 impl Db {
     /// A transaction outside any workspace, in the name of `by`.
     pub(crate) async fn write(&self, by: impl Into<By>) -> Result<WriteTx, DbError> {
-        let pool = (self, &self.pool);
+        let by = by.into();
+        let entrance = self.places.enter(Lane::Requests, by.change())?;
         Ok(WriteTx {
-            open: Open::begin(pool, by.into(), None, Row::Locked, began()).await?,
+            open: Open::begin((self, entrance), by, None, began()).await?,
             signals: Vec::new(),
         })
     }
@@ -54,10 +56,12 @@ impl Db {
         first: First,
     ) -> Result<LockedTx, DbError> {
         let began = began();
+        // Before the wait for the others: the same request may come again meanwhile.
+        let entrance = self.places.enter(Lane::Requests, by.change())?;
         // Before a connection is taken: see `queue.rs`.
-        let turn = self.queue.turn(workspace).await?;
-        let pool = (self, &self.pool);
-        let mut open = Open::begin(pool, by, Some(turn), Row::Locked, began).await?;
+        let turn = self.queue.turn(workspace).await;
+        let turn = turn.map_err(|error| entrance.explain(error))?;
+        let mut open = Open::begin((self, entrance), by, Some(turn), began).await?;
         match first {
             First::Nothing => {}
             First::Settings => lock_admins(open.conn()).await?,
@@ -69,7 +73,8 @@ impl Db {
         )
         .bind(workspace.0)
         .fetch_optional(open.conn())
-        .await?;
+        .await
+        .map_err(|error| open.place.explain(error.into()))?;
         found.ok_or(Refusal::NO_WORKSPACE)?;
         Ok(LockedTx {
             open,

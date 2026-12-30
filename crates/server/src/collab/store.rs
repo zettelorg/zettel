@@ -92,7 +92,8 @@ pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
     }
 }
 
-/// The database, with the right to write bodies in it.
+/// The database, with the right to write bodies in it. Rooms and the work in the background wait for its answers, and
+/// each of these functions of [`Db`] ends in time by itself.
 #[derive(Debug, Clone)]
 pub struct WriterDb {
     db: Db,

@@ -16,6 +16,7 @@ use zettel_api::{
 
 use super::{ImportJob, Progress};
 use crate::codec::decode;
+use crate::steps::statement;
 use crate::{Db, DbError};
 
 /// A note as the list of the export describes it.
@@ -317,7 +318,8 @@ impl Db {
     }
 
     /// Completes the report, once every note is read, and so makes the import ready to be started. Before that it
-    /// finds out which attachments no page would show, and which of these are only copies.
+    /// finds out which attachments no page would show, and which of these are only copies. Each statement is a step of its
+    /// own: there can be 100,000 notes.
     ///
     /// # Errors
     ///
@@ -325,7 +327,7 @@ impl Db {
     pub async fn finish_analysis(&self, job: &ImportJob) -> Result<Progress, DbError> {
         // An attachment that several notes name is one. The window sorts them, which takes no longer because Postgres
         // does not know yet how many there are.
-        sqlx::query(
+        let judged = sqlx::query(
             "WITH named AS (
                SELECT n.ordinal, own ->> 0 AS id, (own ->> 1)::bigint AS size, own ->> 0 = ANY(n.copies) AS is_copy,
                       FALSE AS is_shown
@@ -350,19 +352,17 @@ impl Db {
                   AND (u.ids IS NOT NULL OR u.has_copies)",
         )
         .bind(job.workspace.0)
-        .bind(job.import.0)
-        .execute(&self.pool)
-        .await?;
-        let counted: Counted = sqlx::query_as(
+        .bind(job.import.0);
+        statement(judged.execute(&self.pool)).await?;
+        let counted = sqlx::query_as(
             "SELECT coalesce(sum(file_count), 0)::bigint AS files,
                     coalesce(sum(cardinality(unlinked)), 0)::bigint AS unlinked,
                     coalesce(sum(cardinality(copies)), 0)::bigint AS copies
                FROM import_items WHERE workspace_id = $1 AND import_id = $2",
         )
         .bind(job.workspace.0)
-        .bind(job.import.0)
-        .fetch_one(&self.pool)
-        .await?;
+        .bind(job.import.0);
+        let counted: Counted = statement(counted.fetch_one(&self.pool)).await?;
         let states = [ImportItemFilter::Pending, ImportItemFilter::Skipped];
         let warnings = self.warning_totals(job, &states).await?;
         let Some(mut report) = self.listed_report(job).await? else {
@@ -391,19 +391,18 @@ impl Db {
         );
         let ready = ready.bind(job.workspace.0).bind(job.import.0);
         let ready = ready.bind(json(&report)?).bind(job.taken_by);
-        Ok(Progress::of(ready.execute(&self.pool).await?))
+        Ok(Progress::of(statement(ready.execute(&self.pool)).await?))
     }
 
     /// What [`Db::finish_listing`] has stored, while the analysis goes on.
     async fn listed_report(&self, job: &ImportJob) -> Result<Option<ImportReport>, DbError> {
-        let report: Option<String> = sqlx::query_scalar(
+        let report = sqlx::query_scalar(
             "SELECT report::text FROM imports
               WHERE workspace_id = $1 AND id = $2 AND status = 'analysing' AND report IS NOT NULL",
         )
         .bind(job.workspace.0)
-        .bind(job.import.0)
-        .fetch_optional(&self.pool)
-        .await?;
+        .bind(job.import.0);
+        let report: Option<String> = statement(report.fetch_optional(&self.pool)).await?;
         let report = report.map(|report| serde_json::from_str(&report));
         report
             .transpose()
@@ -417,16 +416,15 @@ impl Db {
         states: &[ImportItemFilter],
     ) -> Result<BTreeMap<ImportWarning, WarningTotal>, DbError> {
         let states = states.iter().map(|state| state.as_str());
-        let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        let rows = sqlx::query_as(
             "SELECT it ->> 'warning', sum((it ->> 'count')::bigint)::bigint, count(*)
                FROM import_items n CROSS JOIN LATERAL jsonb_array_elements(n.warnings) AS it
               WHERE n.workspace_id = $1 AND n.import_id = $2 AND n.state = ANY($3) GROUP BY 1",
         )
         .bind(job.workspace.0)
         .bind(job.import.0)
-        .bind(states.collect::<Vec<_>>())
-        .fetch_all(&self.pool)
-        .await?;
+        .bind(states.collect::<Vec<_>>());
+        let rows: Vec<(String, i64, i64)> = statement(rows.fetch_all(&self.pool)).await?;
         let totals = rows.into_iter().map(|(warning, count, notes)| {
             let warning: ImportWarning = decode(warning.as_str())?;
             let total = WarningTotal {

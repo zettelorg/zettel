@@ -8,11 +8,12 @@ use zettel_api::{AccessListId, Block, BodyPoint};
 use zettel_collab::Position;
 use zettel_doc::blocks::SearchText;
 
-use super::column::{generation_column, in_time, point, seq_column};
+use super::column::{generation_column, point, seq_column};
 use super::json::{ContentColumns, read_blocks};
 use super::open::{FIRST, unwritten};
 use super::{BodyRef, Writer};
 use crate::comments::store_standing;
+use crate::steps::in_time;
 use crate::write::ApartTx;
 use crate::{Db, DbError, PageSet, WorkspaceSignal};
 

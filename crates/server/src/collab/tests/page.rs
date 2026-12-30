@@ -6,10 +6,10 @@ use axum::body::Bytes;
 use uuid::Uuid;
 use zettel_api::UserId;
 use zettel_collab::{
-    Batch, Generation, LogEntry, LogSeq, Note, NoteChange, NoteKey, SaveResult, StoredBody,
-    StoredUpdate, WriterEpoch,
+    Batch, Generation, LogEntry, LogSeq, Note, NoteChange, NoteKey, Position, SaveResult,
+    StoredBody, StoredUpdate, WriterEpoch,
 };
-use zettel_db::body::{DamagedBody, NewRevision, Projection};
+use zettel_db::body::{DamagedBody, NewBody, NewRevision, Projection};
 use zettel_doc::engine::ClientId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +79,22 @@ impl Page {
             snapshot: self.snapshot.clone(),
             log: log.collect(),
         }
+    }
+
+    /// The page has a new document from now on.
+    pub(super) fn start_over(&mut self, new: NewBody, writer: WriterEpoch) -> Position {
+        let start = LogEntry {
+            seq: LogSeq::START,
+            writer,
+        };
+        *self = Self {
+            generation: Generation::new(self.generation.get() + 1),
+            snapshot: Some(new.snapshot.into_bytes().into()),
+            snapshot_at: start,
+            revisions: std::mem::take(&mut self.revisions),
+            ..Self::new()
+        };
+        Position::new(self.generation, start)
     }
 
     /// Why nothing can be saved here now, if so.

@@ -35,6 +35,7 @@ mod inspect;
 mod json;
 mod links;
 mod lock;
+mod looking;
 mod notes;
 mod open;
 mod projection;

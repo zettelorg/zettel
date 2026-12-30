@@ -24,7 +24,7 @@ use crate::imports::gate;
 const ON_EACH: u32 = 4;
 
 /// Where a page is.
-fn at(stage: &Stage, page: PageId) -> Address {
+pub(crate) fn at(stage: &Stage, page: PageId) -> Address {
     Address {
         server: stage.server.settings().address(),
         workspace: stage.world.a.id,

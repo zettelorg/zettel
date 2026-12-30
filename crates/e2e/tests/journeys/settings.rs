@@ -206,10 +206,17 @@ async fn a_value_that_is_no_text_is_not_ignored() -> Result<()> {
     Ok(())
 }
 
-/// What is not there cannot be waited for either: whoever starts the server learns of it.
+/// Somebody has typed the command, and learns soon that nothing is there. A server says the same in its log and waits.
 #[tokio::test]
-async fn without_a_database_the_server_does_not_start() -> Result<()> {
-    let run = complete()?.run(&[]).await?;
+async fn without_a_database_a_command_ends_and_a_server_waits() -> Result<()> {
+    let mut server = complete()?.spawn()?;
+    server.says("nothing answers at 127.0.0.1:1,").await?;
+    assert!(!server.log().contains("hunter2"), "{}", server.log());
+    // Nobody has to kill it meanwhile.
+    server.terminate()?;
+    assert!(server.ends().await?.success());
+
+    let run = complete()?.run(&["migrate"]).await?;
     assert_ne!(run.code, 0);
     let said = last_words(&run.err)?;
     assert!(said.contains("127.0.0.1:1,"), "{said}");

@@ -12,7 +12,8 @@ use uuid::Uuid;
 use zettel_api::WorkspaceId;
 
 use super::store::{BlobRef, ByteRange, CHUNK_BYTES, Keys, PutError};
-use crate::write::retry;
+use crate::steps::statement;
+use crate::write::{retry, waits_for_nothing};
 use crate::{Db, DbError, Refusal};
 
 const CHUNK: u64 = CHUNK_BYTES as u64;
@@ -73,21 +74,20 @@ async fn turn(db: &Db) -> Result<SemaphorePermit<'_>, DbError> {
 /// waits, and sees them. For why the state is said like this see `give_up` in `incoming.rs`.
 async fn insert(db: &Db, blob: &BlobRef, seq: i32, data: &[u8]) -> Result<(), DbError> {
     let _turn = turn(db).await?;
-    let stored = sqlx::query(
+    let stored = sqlx::query(concat!(
         "WITH blob AS (SELECT 1 FROM blobs b WHERE b.workspace_id = $1 AND b.id = $2
                           AND b.state NOT IN ('ready', 'archive', 'picture')
                           AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = $1 AND w.deleted_at IS NULL)
                           FOR KEY SHARE OF b)
          INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)
-         SELECT $1, $2, $3, $4 FROM blob
-          WHERE set_config('synchronous_commit', 'off', TRUE) IS NOT NULL",
-    )
+         SELECT $1, $2, $3, $4 FROM blob WHERE ",
+        waits_for_nothing!(),
+    ))
     .bind(blob.workspace.0)
     .bind(blob.id)
     .bind(seq)
-    .bind(data)
-    .execute(&db.pool)
-    .await?;
+    .bind(data);
+    let stored = statement(stored.execute(&db.pool)).await?;
     if stored.rows_affected() == 1 {
         Ok(())
     } else {
@@ -170,7 +170,7 @@ pub(super) fn read(
 async fn fetch(db: &Db, workspace: WorkspaceId, id: Uuid, slice: Slice) -> Result<Bytes, DbError> {
     let _turn = turn(db).await?;
     let int = |number: u64| i32::try_from(number).map_err(|error| DbError::Internal(error.into()));
-    let found: Option<Vec<u8>> = sqlx::query_scalar(
+    let found = sqlx::query_scalar(
         "SELECT substring(data FROM $4 FOR $5) FROM blob_chunks
           WHERE workspace_id = $1 AND blob_id = $2 AND seq = $3",
     )
@@ -178,9 +178,8 @@ async fn fetch(db: &Db, workspace: WorkspaceId, id: Uuid, slice: Slice) -> Resul
     .bind(id)
     .bind(int(slice.seq)?)
     .bind(int(slice.from + 1)?)
-    .bind(int(slice.length)?)
-    .fetch_optional(&db.pool)
-    .await?;
+    .bind(int(slice.length)?);
+    let found: Option<Vec<u8>> = statement(found.fetch_optional(&db.pool)).await?;
     match found {
         Some(bytes) if bytes.len() as u64 == slice.length => Ok(bytes.into()),
         Some(_) | None => Err(DbError::Internal(anyhow!(

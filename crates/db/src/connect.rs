@@ -2,26 +2,27 @@
 
 use std::time::Duration;
 
-use anyhow::{Context as _, anyhow, bail, ensure};
+use anyhow::{Context as _, bail, ensure};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
-use sqlx::{Connection as _, PgConnection, PgPool};
+use sqlx::{Connection as _, PgConnection, PgPool, Row as _};
 
 use crate::Db;
 use crate::body::known_migrations;
+use crate::reach::{FOR_A_COMMAND, SPECIAL, may_be_cut, reach};
 
 /// The oldest Postgres the SQL here runs on, as `server_version_num` writes it.
 const OLDEST_SERVER: i32 = 180_000;
 
-const POOL_SIZE: u32 = 20;
+pub(crate) const POOL_SIZE: u32 = 20;
 
 /// For bodies: four that save, one that tries again, and three that settle.
-const BODY_POOL_SIZE: u32 = 8;
+pub(crate) const BODY_POOL_SIZE: u32 = 8;
 
 /// Fail requests fast while the database is down instead of queueing them
 /// behind sqlx's 30 s default.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The longest a statement may run, `COMMIT` included.
+/// The longest a statement may run. The `COMMIT` of a change has no such limit: see `write/lasting.rs`.
 pub(crate) const STATEMENT_LIMIT: Duration = Duration::from_secs(30);
 
 /// Limits on every connection that serves requests: nothing waits forever, and
@@ -49,7 +50,7 @@ const BODY_LOCK_LIMIT: (&str, &str) = ("lock_timeout", "1s");
 /// version of Zettel.
 pub async fn connect_to_change(database_url: &str) -> anyhow::Result<Db> {
     let options = read_url(database_url)?;
-    require_this_version(database_url, &options).await?;
+    require_this_version(database_url, &options, Use::Changes).await?;
     connect_pools(options).await
 }
 
@@ -65,7 +66,7 @@ const INSPECTING: u32 = 6;
 /// version of Zettel.
 pub async fn connect_to_inspect(database_url: &str) -> anyhow::Result<Db> {
     let options = read_url(database_url)?.options([("default_transaction_read_only", "on")]);
-    require_this_version(database_url, &options).await?;
+    require_this_version(database_url, &options, Use::Looks).await?;
     let options = limited(options).options([
         // Reading a large table once takes minutes. Reading a page has a limit of its own.
         ("statement_timeout", "0"),
@@ -73,14 +74,16 @@ pub async fn connect_to_inspect(database_url: &str) -> anyhow::Result<Db> {
         // one block cannot be read.
         ("enable_seqscan", "off"),
     ]);
-    Ok(Db::from_pool(connect(options, INSPECTING).await?))
+    let pool = connect_for(Use::Looks, options, INSPECTING).await?;
+    Ok(Db::from_pool(pool))
 }
 
 async fn require_this_version(
     database_url: &str,
     options: &PgConnectOptions,
+    purpose: Use,
 ) -> anyhow::Result<()> {
-    let mut one = connect_first(database_url, options).await?;
+    let mut one = reach(database_url, options, purpose, FOR_A_COMMAND).await?;
     refuse_old_server(&mut one).await?;
     refuse_other_tables(&mut one).await?;
     one.close().await.context("closing a connection")
@@ -149,18 +152,6 @@ async fn refuse_other_tables(conn: &mut PgConnection) -> anyhow::Result<()> {
 /// `COMMIT` is answered when it is on the disk, and not before.
 pub(crate) const DURABLE: (&str, &str) = ("synchronous_commit", "on");
 
-/// What to try if the address looks as if it ends in the middle of the password.
-const SPECIAL: &str =
-    "If the password has a /, ? or # in it, write %2F, %3F or %23 instead: the address ends there";
-
-/// Whether there is an `@` after the part of the address that has the host. Then what looks like the host and the
-/// port may be the user and the beginning of the password, and must not be shown.
-fn may_be_cut(database_url: &str) -> bool {
-    let address = database_url.split_once("://").map(|(_, rest)| rest);
-    let rest = address.and_then(|rest| rest.split_once(['/', '?', '#']));
-    rest.is_some_and(|(_, rest)| rest.contains('@'))
-}
-
 /// The settings that every connection has. The driver takes a URL with any scheme, and would look for Postgres
 /// where a MySQL is.
 pub(crate) fn read_url(database_url: &str) -> anyhow::Result<PgConnectOptions> {
@@ -197,51 +188,6 @@ pub(crate) fn read_url(database_url: &str) -> anyhow::Result<PgConnectOptions> {
     ]))
 }
 
-/// A connection of no pool and without the limits: a migration may take long. While Postgres starts, this
-/// tries for as long as a pool does.
-pub(crate) async fn connect_one(options: PgConnectOptions) -> anyhow::Result<PgConnection> {
-    let pool = connect(options, 1).await?;
-    let conn = pool.acquire().await.context("connecting to DATABASE_URL")?;
-    Ok(conn.detach())
-}
-
-/// How long the last try may take that finds out why there is no connection.
-const LAST_TRY: Duration = Duration::from_secs(1);
-
-/// The first connection of a program, whose failure somebody reads who has just written the settings. A pool only
-/// says that its time was up, whatever it ran into, so this looks once more.
-pub(crate) async fn connect_first(
-    database_url: &str,
-    options: &PgConnectOptions,
-) -> anyhow::Result<PgConnection> {
-    let error = match connect_one(options.clone()).await {
-        Ok(conn) => return Ok(conn),
-        Err(error) => error,
-    };
-    if !matches!(error.downcast_ref(), Some(sqlx::Error::PoolTimedOut)) {
-        return Err(error);
-    }
-    let silent = nothing_answers(database_url, options);
-    match tokio::time::timeout(LAST_TRY, PgConnection::connect_with(options)).await {
-        Ok(Ok(conn)) => Ok(conn),
-        Ok(Err(error @ sqlx::Error::Io(_))) => Err(anyhow::Error::from(error).context(silent)),
-        // It does answer: it is still starting, or has no connection left.
-        Ok(Err(error)) => Err(anyhow::Error::from(error).context("connecting to DATABASE_URL")),
-        Err(_elapsed) => Err(anyhow!(silent)),
-    }
-}
-
-fn nothing_answers(database_url: &str, options: &PgConnectOptions) -> String {
-    if may_be_cut(database_url) {
-        return format!("nothing answers where DATABASE_URL leads. {SPECIAL}");
-    }
-    format!(
-        "nothing answers at {}:{}, where DATABASE_URL leads. Is Postgres running there, and can this machine reach it?",
-        options.get_host(),
-        options.get_port()
-    )
-}
-
 fn limited(options: PgConnectOptions) -> PgConnectOptions {
     options.options(LIMITS.map(|(name, limit)| (name, format!("{}ms", limit.as_millis()))))
 }
@@ -263,23 +209,79 @@ pub(crate) const SIGN_OF_LIFE: Duration = Duration::from_secs(if cfg!(test) { 1 
 /// the next one is tried, and not each dead connection makes one request or one save fail.
 const SIGN_OF_LIFE_NOW: Duration = Duration::from_secs(1);
 
-/// Asks a connection for a sign of life. sqlx does so too, but waits for as long as it takes, and a
-/// connection whose other end went silent would be missing from the pool until the operating system gives
-/// up on it, many minutes later. An error makes the pool close it.
-async fn is_alive(conn: &mut PgConnection, limit: Duration) -> Result<bool, sqlx::Error> {
-    match tokio::time::timeout(limit, conn.ping()).await {
-        Ok(answer) => answer.map(|()| true),
-        Err(elapsed) => Err(sqlx::Error::Io(elapsed.into())),
+/// What a program does on its connections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Use {
+    /// It changes something. A server that takes no changes is of no use to it, however well it answers.
+    Changes,
+    /// It only looks, so any server will do, and its own connections change nothing either.
+    Looks,
+}
+
+/// Postgres answers, and takes no changes: it is the copy of another one, or was the first one until a moment ago.
+/// After a while the same address most likely leads to the one that does take them.
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error(
+    "this Postgres takes no changes now, as a copy of another one does, or one that was just replaced"
+)]
+pub(crate) struct ReadOnly;
+
+/// As an error of the connection, because that is what is wrong: the pool closes it, and the next one may lead to
+/// another server.
+impl From<ReadOnly> for sqlx::Error {
+    fn from(read_only: ReadOnly) -> Self {
+        Self::Io(std::io::Error::other(read_only))
     }
 }
 
+/// Asks a connection for a sign of life, and in the same round trip whether what it leads to can still be used for
+/// `purpose`. sqlx asks for the first as well, but waits for as long as it takes, and a connection whose other end went
+/// silent would be missing from the pool until the operating system gives up on it, many minutes later. The second
+/// nobody else asks: a server that was replaced goes on to answer, and every change on it would fail for as long as the
+/// connection is kept. An error makes the pool close it.
+pub(crate) async fn is_of_use(
+    conn: &mut PgConnection,
+    purpose: Use,
+    limit: Duration,
+) -> Result<(), sqlx::Error> {
+    // Not prepared, so it is one round trip also on a connection that is new.
+    let asked = sqlx::raw_sql("SHOW transaction_read_only").fetch_one(conn);
+    let answer = tokio::time::timeout(limit, asked).await;
+    let answer = answer.map_err(|elapsed| sqlx::Error::Io(elapsed.into()))??;
+    let read_only: String = answer.try_get(0)?;
+    match purpose {
+        Use::Changes if read_only != "off" => Err(ReadOnly.into()),
+        Use::Changes | Use::Looks => Ok(()),
+    }
+}
+
+/// Connections for a program that changes something.
 pub(crate) async fn connect(options: PgConnectOptions, connections: u32) -> anyhow::Result<PgPool> {
+    connect_for(Use::Changes, options, connections).await
+}
+
+async fn connect_for(
+    purpose: Use,
+    options: PgConnectOptions,
+    connections: u32,
+) -> anyhow::Result<PgPool> {
     PgPoolOptions::new()
         .max_connections(connections)
         .acquire_timeout(ACQUIRE_TIMEOUT)
         .test_before_acquire(false)
-        .before_acquire(|conn, _| Box::pin(is_alive(conn, SIGN_OF_LIFE_NOW)))
-        .after_release(|conn, _| Box::pin(is_alive(conn, SIGN_OF_LIFE)))
+        .after_connect(move |conn, _| Box::pin(is_of_use(conn, purpose, SIGN_OF_LIFE_NOW)))
+        .before_acquire(move |conn, _| {
+            Box::pin(async move {
+                is_of_use(conn, purpose, SIGN_OF_LIFE_NOW).await?;
+                Ok(true)
+            })
+        })
+        .after_release(move |conn, _| {
+            Box::pin(async move {
+                is_of_use(conn, purpose, SIGN_OF_LIFE).await?;
+                Ok(true)
+            })
+        })
         .connect_with(options)
         .await
         .context("connecting to DATABASE_URL")
@@ -305,12 +307,12 @@ fn require_version(version: i32) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::AsyncWriteExt as _;
     use zettel_api::WorkspaceId;
     use zettel_test_support::TestDb;
 
     use super::*;
     use crate::DbError;
+    use crate::write::MOST_LEFT_BEHIND;
 
     #[tokio::test]
     async fn waiting_for_a_lock_ends_as_unavailable() -> anyhow::Result<()> {
@@ -387,63 +389,6 @@ mod tests {
     }
 
     #[test]
-    fn a_password_that_ends_the_address_is_explained_and_not_shown() {
-        for cut in ["/", "?", "#"] {
-            let error = read_url(&format!("postgres://a:hunter{cut}2@db/a")).unwrap_err();
-            let error = format!("{error:#}");
-            assert!(
-                error.contains("%23") && !error.contains("hunter"),
-                "{error}"
-            );
-            // Its beginning looks like a port.
-            let url = format!("postgres://a:4711{cut}2@db/a");
-            let error = nothing_answers(&url, &read_url(&url).unwrap());
-            assert!(error.contains("%23") && !error.contains("4711"), "{error}");
-        }
-        let url = "postgres://a:hunter2@db:4711/a";
-        let error = nothing_answers(url, &read_url(url).unwrap());
-        assert!(
-            error.contains(" db:4711,") && !error.contains("hunter2"),
-            "{error}"
-        );
-    }
-
-    /// Somebody who listens like Postgres, and has only this answer.
-    async fn refusal_of_one_who_says(answer: &[u8]) -> anyhow::Result<String> {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-        let url = format!("postgres://a:hunter2@{}/a", listener.local_addr()?);
-        let answering = async {
-            let mut open = Vec::new();
-            loop {
-                let (mut stream, _) = listener.accept().await?;
-                stream.write_all(answer).await?;
-                open.push(stream);
-            }
-        };
-        let options = read_url(&url)?;
-        let error = tokio::select! {
-            connected = connect_first(&url, &options) => connected.err().context("it connected")?,
-            ended = answering => return ended,
-        };
-        Ok(format!("{error:#}"))
-    }
-
-    #[tokio::test]
-    async fn a_server_that_is_not_ready_is_not_taken_for_one_that_is_not_there()
-    -> anyhow::Result<()> {
-        let mut starting = vec![b'E', 0, 0, 0, 53];
-        starting.extend(b"SFATAL\0VFATAL\0C57P03\0Mthe system is starting up\0\0");
-        let (starting, silent) = tokio::try_join!(
-            refusal_of_one_who_says(&starting),
-            refusal_of_one_who_says(&[])
-        )?;
-        assert!(starting.contains("is starting up"), "{starting}");
-        assert!(!starting.contains("nothing answers"), "{starting}");
-        assert!(silent.contains("nothing answers at 127.0.0.1:"), "{silent}");
-        Ok(())
-    }
-
-    #[test]
     fn only_an_address_that_insists_on_tls_is_refused() {
         for (mode, is_fine) in [
             ("disable", true),
@@ -469,5 +414,7 @@ mod tests {
         // One more for the lock of the server.
         let connections = format!("Up to {} connections", POOL_SIZE + BODY_POOL_SIZE + 1);
         assert!(reference.contains(&connections), "{connections}");
+        let left_behind = format!("up to {MOST_LEFT_BEHIND} more");
+        assert!(reference.contains(&left_behind), "{left_behind}");
     }
 }

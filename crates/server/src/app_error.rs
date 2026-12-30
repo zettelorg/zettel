@@ -13,7 +13,11 @@ use zettel_api::ApiErrorCode;
 use zettel_db::{DbError, NotBuilt, Refusal};
 
 use crate::auth::HashError;
+use crate::http::LostConnection;
 use crate::{ApiError, CpuPanic};
+
+/// What a client is told while the database is away, starts again, or is too busy for what was asked.
+const NO_DATABASE: &str = "the database does not answer at the moment, try again in a few seconds";
 
 /// Why a request failed.
 #[derive(Debug, thiserror::Error)]
@@ -90,6 +94,20 @@ impl AppError {
             | Self::RateLimited { .. }
             | Self::PageBusy
             | Self::SearchUnavailable(_) => false,
+        }
+    }
+
+    /// Whether the database went away in the middle of it, so that the same can work over another connection. Whoever
+    /// only reads may ask at once: see `http/again.rs`.
+    fn has_lost_its_connection(&self) -> bool {
+        match self {
+            Self::Within { error, .. } => error.has_lost_its_connection(),
+            Self::Database(error) => error.is_lost_connection(),
+            Self::BadRequest { .. }
+            | Self::RateLimited { .. }
+            | Self::PageBusy
+            | Self::SearchUnavailable(_)
+            | Self::Internal(_) => false,
         }
     }
 
@@ -187,13 +205,13 @@ impl From<AppError> for ApiError {
                 tracing::error!(error = ?cause, "a search has no answer");
                 Self::new(
                     ApiErrorCode::Unavailable,
-                    "search is not available, try again",
+                    "search is not available at the moment, try again in a few seconds",
                 )
             }
             AppError::Within { parent, error } => Self::from(*error).within(parent),
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");
-                Self::new(ApiErrorCode::Unavailable, "database unavailable")
+                Self::new(ApiErrorCode::Unavailable, NO_DATABASE)
             }
             AppError::Database(DbError::OutcomeUnknown(cause)) => {
                 tracing::error!(error = ?cause, "a change may or may not be stored");
@@ -220,9 +238,13 @@ impl From<AppError> for ApiError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let is_stub = self.is_stub();
+        let has_lost_its_connection = self.has_lost_its_connection();
         let mut response = ApiError::from(self).into_response();
         if is_stub {
             response.extensions_mut().insert(NotBuilt);
+        }
+        if has_lost_its_connection {
+            response.extensions_mut().insert(LostConnection);
         }
         response
     }
@@ -326,7 +348,7 @@ mod tests {
         assert_eq!(internal, ApiError::internal());
         assert_eq!(
             sent(DbError::Unavailable(cause())),
-            ApiError::new(ApiErrorCode::Unavailable, "database unavailable")
+            ApiError::new(ApiErrorCode::Unavailable, NO_DATABASE)
         );
     }
 }

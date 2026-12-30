@@ -10,6 +10,7 @@ use uuid::Uuid;
 use zettel_api::{ApiErrorCode, ImportId, WorkspaceId};
 
 use super::store::{BlobRef, BlobStore, CHUNK_BYTES, Stored};
+use crate::steps::statement;
 use crate::write::WorkspaceTx;
 use crate::{Db, DbError, Refusal};
 
@@ -65,14 +66,13 @@ impl Incoming {
 
     /// Fails unless exactly what was announced is stored.
     pub(crate) async fn check(&self, stored: &Stored) -> Result<(), DbError> {
-        let (chunks, size): (i64, i64) = sqlx::query_as(
+        let there = sqlx::query_as(
             "SELECT count(*), coalesce(sum(octet_length(data)), 0) FROM blob_chunks
               WHERE workspace_id = $1 AND blob_id = $2",
         )
         .bind(self.blob.workspace.0)
-        .bind(self.blob.id)
-        .fetch_one(&self.db.pool)
-        .await?;
+        .bind(self.blob.id);
+        let (chunks, size): (i64, i64) = statement(there.fetch_one(&self.db.pool)).await?;
         let expected = self.announced.div_ceil(CHUNK_BYTES as u64);
         let is_whole = stored.size == self.announced
             && size.unsigned_abs() == self.announced
@@ -211,11 +211,10 @@ async fn give_up_for_sure(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
 async fn give_up(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
     // Said like this, it looks up one row by its key. For `state = 'uploading'` Postgres may go through all of them
     // instead, each time, as long as it does not know that there are many.
-    sqlx::query("DELETE FROM blobs WHERE workspace_id = $1 AND id = $2 AND state NOT IN ('ready', 'archive', 'picture')")
+    let gone = sqlx::query("DELETE FROM blobs WHERE workspace_id = $1 AND id = $2 AND state NOT IN ('ready', 'archive', 'picture')")
         .bind(blob.workspace.0)
-        .bind(blob.id)
-        .execute(&db.pool)
-        .await?;
+        .bind(blob.id);
+    statement(gone.execute(&db.pool)).await?;
     // Also if there was none: it may have been dropped because the workspace had the same bytes.
     db.dropped.notify_one();
     Ok(())
@@ -366,14 +365,13 @@ impl Db {
                 AND (b.created_at, b.id) > ($2, $3)
               ORDER BY b.created_at, b.id LIMIT $4",
         );
-        Ok(dead
+        let dead = dead
             .bind(DEAD_AFTER.as_secs_f64())
             .bind(last.0)
             .bind(last.1)
             .bind(LISTED)
-            .bind(f64::from(LEAST_SPEED))
-            .fetch_all(&self.pool)
-            .await?)
+            .bind(f64::from(LEAST_SPEED));
+        statement(dead.fetch_all(&self.pool)).await
     }
 }
 

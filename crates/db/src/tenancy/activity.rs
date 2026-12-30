@@ -17,7 +17,7 @@ use super::read_all;
 use crate::access::{as_reader, readable_cte};
 use crate::audit::{PAGE_ROWS, without_the_extra_row};
 use crate::codec::decode;
-use crate::write::WorkspaceTx;
+use crate::write::{WorkspaceTx, waits_for_nothing};
 use crate::{Db, DbError, Refusal, Scope};
 
 /// `token_activity.outcome` of a change that was made. All others are the code of an error.
@@ -47,19 +47,12 @@ pub(crate) async fn mark_done(
 }
 
 /// What is new comes before what the request named: the line about a copy is about the copy.
-const STORE_OUTCOME: &str = "UPDATE token_activity
-    SET outcome = $3, subject_id = coalesce($4, subject_id) WHERE workspace_id = $1 AND id = $2";
-
-/// One line for all refusals of a token, a way in, an operation and a reason within an hour. It names what
-/// they were about only as long as that was always the same thing.
-const COUNT_REFUSAL: &str = "INSERT INTO token_activity AS a
-       (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id, outcome, refused_in)
-    SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6, $7, date_trunc('hour', now(), 'UTC')
-      FROM api_tokens t WHERE t.workspace_id = $1 AND t.id = $2
-    ON CONFLICT (workspace_id, token_id, via, operation, outcome, refused_in) WHERE refused_in IS NOT NULL
-    DO UPDATE SET attempts = least(a.attempts::bigint + 1, 2147483647),
-                  subject_id = CASE WHEN a.subject_id IS NOT DISTINCT FROM EXCLUDED.subject_id
-                                    THEN a.subject_id END";
+macro_rules! store_outcome {
+    () => {
+        "UPDATE token_activity
+            SET outcome = $3, subject_id = coalesce($4, subject_id) WHERE workspace_id = $1 AND id = $2"
+    };
+}
 
 /// How many outcomes wait at most, with everything else that is written after an answer. Those of others
 /// stay open.
@@ -189,12 +182,14 @@ impl Db {
             workspace: scope.workspace_id(),
             id: TokenActivityId::generate(),
         };
-        let written = sqlx::query(
+        // The change waits for the line, if it is made.
+        let written = sqlx::query(concat!(
             "INSERT INTO token_activity
                 (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id, outcome)
              SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6, $7 FROM api_tokens t
-              WHERE t.workspace_id = $1 AND t.id = $2",
-        )
+              WHERE t.workspace_id = $1 AND t.id = $2 AND ",
+            waits_for_nothing!(),
+        ))
         .bind(line.workspace.0)
         .bind(token.0)
         .bind(line.id.0)
@@ -236,6 +231,20 @@ impl Db {
         subject: Option<Uuid>,
         code: ApiErrorCode,
     ) {
+        /// One line for all refusals of a token, a way in, an operation and a reason within an hour. It names what
+        /// they were about only as long as that was always the same thing.
+        const COUNT_REFUSAL: &str = concat!(
+            "INSERT INTO token_activity AS a
+       (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id, outcome, refused_in)
+            SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6, $7, date_trunc('hour', now(), 'UTC')
+              FROM api_tokens t WHERE t.workspace_id = $1 AND t.id = $2 AND ",
+            waits_for_nothing!(),
+            "
+            ON CONFLICT (workspace_id, token_id, via, operation, outcome, refused_in) WHERE refused_in IS NOT NULL
+            DO UPDATE SET attempts = least(a.attempts::bigint + 1, 2147483647),
+                          subject_id = CASE WHEN a.subject_id IS NOT DISTINCT FROM EXCLUDED.subject_id
+                                    THEN a.subject_id END"
+        );
         let (via, Some(token)) = scope.via() else {
             return;
         };
@@ -263,11 +272,14 @@ impl Db {
     pub fn forget_activity(&self, line: ActivityLine) {
         let pool = self.pool.clone();
         self.write_later(async move {
-            sqlx::query("DELETE FROM token_activity WHERE workspace_id = $1 AND id = $2")
-                .bind(line.workspace.0)
-                .bind(line.id.0)
-                .execute(&pool)
-                .await?;
+            sqlx::query(concat!(
+                "DELETE FROM token_activity WHERE workspace_id = $1 AND id = $2 AND ",
+                waits_for_nothing!(),
+            ))
+            .bind(line.workspace.0)
+            .bind(line.id.0)
+            .execute(&pool)
+            .await?;
             Ok(())
         });
     }
@@ -342,7 +354,7 @@ impl Db {
         let column = |of: fn(&NewReads) -> Uuid| new.iter().map(of).collect::<Vec<_>>();
         let count =
             |of: fn(&NewReads) -> u32| new.iter().map(|it| i64::from(of(it))).collect::<Vec<_>>();
-        sqlx::query(
+        sqlx::query(concat!(
             "INSERT INTO token_reads AS r
                 (workspace_id, token_id, day, user_id, token_name, pages, searches)
              SELECT t.workspace_id, t.id, (now() AT TIME ZONE 'UTC')::date, t.user_id, t.name,
@@ -351,12 +363,15 @@ impl Db {
                       AS n (workspace_id, token_id, user_id, pages, searches)
                JOIN api_tokens t ON t.workspace_id = n.workspace_id AND t.id = n.token_id
                                 AND t.user_id = n.user_id
+              WHERE ",
+            waits_for_nothing!(),
+            "
               ORDER BY t.workspace_id, t.id
              ON CONFLICT (workspace_id, token_id, day) DO UPDATE
                 SET token_name = EXCLUDED.token_name,
                     pages = least(r.pages::bigint + EXCLUDED.pages, 2147483647),
                     searches = least(r.searches::bigint + EXCLUDED.searches, 2147483647)",
-        )
+        ))
         .bind(column(|it| it.workspace_id.0))
         .bind(column(|it| it.token_id.0))
         .bind(column(|it| it.user_id.0))
@@ -390,7 +405,7 @@ async fn store_outcome(
     line: ActivityLine,
     word: &'static str,
 ) -> Result<(), DbError> {
-    sqlx::query(STORE_OUTCOME)
+    sqlx::query(concat!(store_outcome!(), " AND ", waits_for_nothing!()))
         .bind(line.workspace.0)
         .bind(line.id.0)
         .bind(word)
@@ -406,7 +421,7 @@ pub(crate) async fn note_done(tx: &mut WorkspaceTx, made: Option<Uuid>) -> Resul
     let Some(line) = tx.scope().activity() else {
         return Ok(());
     };
-    sqlx::query(STORE_OUTCOME)
+    sqlx::query(store_outcome!())
         .bind(line.workspace.0)
         .bind(line.id.0)
         .bind(DONE)

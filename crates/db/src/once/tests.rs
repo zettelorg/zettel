@@ -1,12 +1,14 @@
 //! Two transactions with one name. These are here because only this crate can hold one open.
 
 use anyhow::{Context as _, Result};
+use sqlx::postgres::PgConnectOptions;
 use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, ChangeKey, DisplayName};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, World};
+use zettel_test_support::{TestDb, until};
 
 use super::{By, NamedChange};
+use crate::connect::connect;
 use crate::write::WorkspaceTx;
 use crate::write::tests::{Trigger, code, on_commit, rename, workspace_name, world};
 use crate::{ClientInfo, Db, DbError, Scope, SecretHash, SessionPrincipal, SessionSecret};
@@ -112,6 +114,60 @@ async fn a_commit_without_an_answer_is_done_when_somebody_asks_again() -> Result
     let again = again.err().context("it was let in")?;
     assert_eq!(code(&again), Some(ApiErrorCode::AlreadyDone), "{again:?}");
     assert_eq!(workspace_name(&db, world.a.id).await?, "Stalled");
+    test_db.close().await
+}
+
+/// Another connection of the same browser sends it again while the first one is still at work in the workspace, and waits
+/// for its turn longer than it can. The first one may be stored after that.
+#[tokio::test]
+async fn whoever_waits_too_long_for_the_same_change_hears_that_it_may_be_stored() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let same = owner(&db, &world, ChangeKey::generate()).await?;
+    let another = owner(&db, &world, ChangeKey::generate()).await?;
+    let first = db.write_in(&same).await?;
+    let (again, other) = tokio::join!(db.write_in(&same), db.write_in(&another));
+    assert!(
+        matches!(again, Err(DbError::OutcomeUnknown(_))),
+        "{again:?}"
+    );
+    // Of this one it is certain that nothing was stored.
+    assert!(matches!(other, Err(DbError::Unavailable(_))), "{other:?}");
+    first.commit().await?;
+    let again = db.write_in(&same).await.err().context("it was let in")?;
+    assert_eq!(code(&again), Some(ApiErrorCode::AlreadyDone));
+    test_db.close().await
+}
+
+/// The copies of the database are away, so the first one goes on waiting for longer than the second one can wait for it.
+/// It is stored in the end, so nobody may hear that nothing was.
+#[tokio::test]
+async fn a_change_that_is_still_being_made_is_not_said_to_be_undone() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let owner = owner(&db, &world, ChangeKey::generate()).await?;
+    on_commit(&test_db, Trigger::Held).await?;
+    let mut first = db.write_in(&owner).await?;
+    rename(&mut first, "Stalled").await?;
+    let unknown = |answer: Option<DbError>| matches!(answer, Some(DbError::OutcomeUnknown(_)));
+    assert!(unknown(first.commit().await.err()));
+    // The same server knows it by itself, also for a request that is refused before it writes.
+    assert!(unknown(db.write_in(&owner).await.err()));
+    let caller = person(&db, &world.a.owner, ChangeKey::generate()).await?;
+    assert!(db.done_already(&caller.into()).await?.is_none());
+    let named = owner.change().context("it has a name")?;
+    assert!(unknown(db.done_already_by_somebody(named).await.err()));
+    // And one that was started since finds the name in the database, where it waits.
+    let options = PgConnectOptions::clone(&test_db.pool().connect_options());
+    let options = options.options([("lock_timeout", "300ms")]);
+    let next = Db::from_pool(connect(options, 2).await?);
+    let again = next.write_in(&owner).await.err();
+    assert!(unknown(again));
+    test_db.open_door().await?;
+    until("it is known that it was made", async || {
+        let again = db.write_in(&owner).await.err();
+        Ok(again.is_some_and(|error| code(&error) == Some(ApiErrorCode::AlreadyDone)))
+    })
+    .await?;
+    next.close().await;
     test_db.close().await
 }
 

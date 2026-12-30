@@ -5,8 +5,8 @@ use uuid::Uuid;
 use zettel_api::{PageId, WorkspaceId};
 
 use super::BodyRef;
-use super::column::in_time;
 use super::projection::PROJECTOR_VERSION;
+use crate::steps::in_time;
 use crate::{Db, DbError};
 
 /// A page that something has to be done for.

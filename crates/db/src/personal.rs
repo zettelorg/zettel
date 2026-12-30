@@ -10,7 +10,7 @@ use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::read_all;
 use crate::tree::{Other, Place, place};
-use crate::write::{WorkspaceTx, retry};
+use crate::write::{WorkspaceTx, retry, waits_for_nothing};
 use crate::{Db, DbError, Refusal, Scope, WorkspaceSignal};
 
 /// After this time, a visit counts half.
@@ -222,7 +222,9 @@ impl Db {
                 ", visit AS (
                    INSERT INTO page_visits AS v (workspace_id, user_id, page_id, visited_at, score)
                    SELECT $1, $2, p.id, now(), 1 FROM pages p JOIN readable r ON r.id = p.access_list_id
-                    WHERE p.workspace_id = $1 AND p.id = $5
+                    WHERE p.workspace_id = $1 AND p.id = $5 AND ",
+                waits_for_nothing!(),
+                "
                    ON CONFLICT (workspace_id, user_id, page_id) DO UPDATE
                      SET visited_at = greatest(v.visited_at, now()),
                          score = CASE WHEN v.visited_at > now() - interval '1 minute' THEN v.score

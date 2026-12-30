@@ -2,6 +2,7 @@
 
 mod failing;
 mod life;
+mod silent;
 mod turns;
 mod visitors;
 

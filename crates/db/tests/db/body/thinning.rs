@@ -111,6 +111,43 @@ async fn a_page_with_thousands_of_versions_keeps_what_the_schedule_says() -> Res
     server.close().await
 }
 
+/// A program writes a page anew three times within ten minutes. What it was told is the way back stays for a week, and what
+/// a person had written before that for 90 days.
+#[tokio::test]
+async fn the_ways_back_from_several_replaces_stay_as_long_as_they_are_worth_it() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.restricted;
+    many(&server, page, 5).await?;
+    for sql in [
+        // All of the same ten minutes.
+        "UPDATE page_revision SET created_at = date_trunc('day', now()) - interval '1 hour' + make_interval(secs => seq)
+          WHERE page_id = $1",
+        "UPDATE page_revision SET cause = 'before_replace' WHERE page_id = $1 AND seq IN (2, 3, 4)",
+        "UPDATE page_revision SET contributor_vias = '{mcp}', contributor_tokens = '{Claude}' WHERE page_id = $1 AND seq > 2",
+    ] {
+        server.run(sql, page).await?;
+    }
+    let left = async || {
+        let left = "SELECT seq::text FROM page_revision WHERE page_id = $1::uuid ORDER BY seq";
+        let left = server.test_db.texts(left, &[&page.0.to_string()]).await?;
+        anyhow::Ok(left.into_iter().flatten().collect::<Vec<_>>().join(" "))
+    };
+    // On the first day, then after 1, 5, 8 and 60 days, and at last after 100.
+    for (more, expected) in [
+        (0, "2 3 4 5"),
+        (1, "2 3 4 5"),
+        (4, "2 3 4 5"),
+        (3, "2 5"),
+        (52, "2 5"),
+        (40, "5"),
+    ] {
+        wait(server.test_db.pool(), page, more * A_DAY).await?;
+        thin(server.db(), server.writer()).await?;
+        assert_eq!(left().await?, expected, "{more} days more");
+    }
+    server.close().await
+}
+
 /// The rows of versions that this connection has read so far, in the table and in its indexes.
 async fn read(pool: &PgPool) -> Result<i64> {
     sqlx::query("SELECT pg_stat_force_next_flush()")

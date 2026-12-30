@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::steps::statement;
 use crate::{Db, DbError};
 use patience::{FIRST_PAUSE, Size, Waiting};
 
@@ -97,15 +98,14 @@ const OF_WORKSPACE: [&str; 4] = [
 impl Deleted {
     /// Everything that is left to remove, what was deleted first at the beginning, and workspaces before pages.
     async fn all(db: &Db) -> Result<Vec<Self>, DbError> {
-        let found: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        let found = sqlx::query_as(
             "SELECT workspace_id, list FROM (
                SELECT id AS workspace_id, NULL::uuid AS list, deleted_at FROM workspaces WHERE deleted_at IS NOT NULL
                UNION ALL
                SELECT workspace_id, id, deleted_at FROM access_lists WHERE deleted_at IS NOT NULL
              ) AS deleted ORDER BY list IS NOT NULL, deleted_at",
-        )
-        .fetch_all(&db.pool)
-        .await?;
+        );
+        let found: Vec<(Uuid, Option<Uuid>)> = statement(found.fetch_all(&db.pool)).await?;
         let deleted = found.into_iter().map(|(workspace, list)| match list {
             None => Self::Workspace(workspace),
             Some(list) => Self::Pages { workspace, list },
@@ -133,12 +133,13 @@ impl Deleted {
             .bind(workspace)
             .bind(list),
         };
-        Ok(marked.fetch_optional(conn).await?.is_some())
+        Ok(statement(marked.fetch_optional(conn)).await?.is_some())
     }
 
-    /// Removes some of it. `false` when nothing is left.
+    /// Removes some of it. `false` when nothing is left. Each statement has an end of its own: there are many, and a
+    /// workspace that is large takes long.
     async fn step(self, db: &Db, size: Size) -> Result<bool, DbError> {
-        let mut tx = db.pool.begin().await?;
+        let mut tx = statement(db.pool.begin()).await?;
         let conn = &mut *tx;
         // Nothing is ever removed that nobody has deleted, whoever calls this.
         if !self.is_marked(conn).await? {
@@ -155,7 +156,7 @@ impl Deleted {
                     || remove_rest(conn, id, size).await?
             }
         };
-        tx.commit().await?;
+        statement(tx.commit()).await?;
         Ok(is_more)
     }
 
@@ -181,12 +182,11 @@ async fn remove_pages(
     (workspace, list): (Uuid, Option<Uuid>),
     size: Size,
 ) -> Result<bool, DbError> {
-    let pages: Vec<Uuid> = sqlx::query_scalar(lowest)
+    let pages = sqlx::query_scalar(lowest)
         .bind(workspace)
         .bind(list)
-        .bind(size.pages())
-        .fetch_all(&mut *conn)
-        .await?;
+        .bind(size.pages());
+    let pages: Vec<Uuid> = statement(pages.fetch_all(&mut *conn)).await?;
     if pages.is_empty() {
         return Ok(false);
     }
@@ -195,15 +195,17 @@ async fn remove_pages(
             .bind(workspace)
             .bind(size.rows())
             .bind(&pages);
-        if is_full(some.execute(&mut *conn).await?.rows_affected(), size) {
+        if is_full(
+            statement(some.execute(&mut *conn)).await?.rows_affected(),
+            size,
+        ) {
             return Ok(true);
         }
     }
-    sqlx::query("DELETE FROM pages WHERE workspace_id = $1 AND id = ANY($2)")
+    let empty = sqlx::query("DELETE FROM pages WHERE workspace_id = $1 AND id = ANY($2)")
         .bind(workspace)
-        .bind(&pages)
-        .execute(conn)
-        .await?;
+        .bind(&pages);
+    statement(empty.execute(conn)).await?;
     Ok(true)
 }
 
@@ -215,14 +217,15 @@ async fn remove_rest(
 ) -> Result<bool, DbError> {
     for some in OF_WORKSPACE {
         let some = sqlx::query(some).bind(workspace).bind(size.rows());
-        if is_full(some.execute(&mut *conn).await?.rows_affected(), size) {
+        if is_full(
+            statement(some.execute(&mut *conn)).await?.rows_affected(),
+            size,
+        ) {
             return Ok(true);
         }
     }
-    sqlx::query("DELETE FROM workspaces WHERE id = $1")
-        .bind(workspace)
-        .execute(conn)
-        .await?;
+    let empty = sqlx::query("DELETE FROM workspaces WHERE id = $1").bind(workspace);
+    statement(empty.execute(conn)).await?;
     Ok(false)
 }
 

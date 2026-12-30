@@ -56,8 +56,8 @@ pub struct KeptVersion {
     /// When it was kept.
     pub at: Timestamp,
     /// One with a name stays for as long as the page does. Of those without one the last of every ten minutes stays for
-    /// a day, of every hour for a week, of every day for 90 days, and then of every month. For the first day one from
-    /// before a restore or a replacement stays beside the automatic ones that follow it.
+    /// a day, of every hour for a week, of every day for 90 days, and then of every month. One from before a restore or
+    /// a replacement stays beside those that follow it: for a week, and for 90 days if a person had written something in it.
     pub name: Option<VersionName>,
     pub cause: VersionCause,
     /// What the page was called then. Restoring a version does not bring it back.

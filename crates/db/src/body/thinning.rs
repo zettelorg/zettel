@@ -7,15 +7,17 @@
 //!
 //! - The newest version of a page has no next one, and stays.
 //! - One with a name stays. For those before it, it is the next one like any other.
-//! - One that was kept because the text was about to be replaced is the only way back from that. On the first day it
-//!   goes only if the next one was kept for such a reason as well, and not because the new text got a version of its own a
-//!   minute later.
+//! - One that was kept because the text was about to be replaced is the only way back from that, and whoever replaced it
+//!   was told so. For a week it stays whatever comes after it. After that it stays until it is 90 days old if a person has
+//!   changed the text since the version before it. If only programs have, it goes by the schedule like any other: a
+//!   program that writes a page anew every ten minutes would keep thousands. What a person had written is in the first
+//!   version of such a row, and that one stays.
 //! - Whoever has contributed to a version that goes has contributed to the next one that stays.
 //!
 //! `page_revision.thinned` is the last step that has looked at a version. A step reads the versions that have become old
 //! enough for it since, with the next one of each, and nothing else.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use sqlx::types::time::OffsetDateTime;
@@ -24,12 +26,36 @@ use uuid::Uuid;
 use zettel_api::VersionCause;
 
 use super::Writer;
-use super::column::in_time;
 use crate::codec::decode;
+use crate::steps::in_time;
 use crate::{Db, DbError};
 
 /// How many versions one call looks at for each step.
 const MOST: i32 = 2_000;
+
+/// Why a version is there, and who has written what is in it, as far as that decides how long it stays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    /// People or programs were writing, and some time had passed.
+    AsTimePasses,
+    /// The text was about to be replaced: this is the way back to what a person had written.
+    AsTheWayBackToAPerson,
+    /// The same, and only programs had written since the version before.
+    AsTheWayBackToAProgram,
+}
+
+impl Kept {
+    /// Whether it stays in a step that leaves one of each such stretch, although a later one is of the same.
+    fn outlasts(self, stretch: Stretch) -> bool {
+        match (self, stretch) {
+            (Self::AsTimePasses, _)
+            | (Self::AsTheWayBackToAProgram, Stretch::Day)
+            | (_, Stretch::Month) => false,
+            (Self::AsTheWayBackToAPerson, Stretch::Day)
+            | (_, Stretch::TenMinutes | Stretch::Hour) => true,
+        }
+    }
+}
 
 /// Of what one version stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,19 +104,10 @@ struct Due {
     created_at: OffsetDateTime,
     cause: String,
     is_named: bool,
+    /// A person has written something since the version before, and not only programs.
+    by_a_person: bool,
     next_id: Option<Uuid>,
     next_at: Option<OffsetDateTime>,
-    next_cause: Option<String>,
-}
-
-/// What becomes of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Verdict {
-    /// Until the step after this one.
-    Stays(i16),
-    Goes {
-        next: Uuid,
-    },
 }
 
 impl Due {
@@ -103,22 +120,29 @@ impl Due {
         last.unwrap_or((1, Stretch::TenMinutes))
     }
 
-    fn verdict(&self) -> Result<Verdict, DbError> {
-        let (number, stretch) = self.step();
-        let stays = Ok(Verdict::Stays(number));
-        let (Some(next), Some(next_at), Some(next_cause)) =
-            (self.next_id, self.next_at, &self.next_cause)
-        else {
-            return stays;
-        };
-        let is_auto =
-            |cause: &str| Ok::<_, DbError>(decode::<_, VersionCause>(cause)? == VersionCause::Auto);
-        let is_way_back = number == 1 && !is_auto(&self.cause)? && is_auto(next_cause)?;
+    fn kept(&self, by_a_person: bool) -> Result<Kept, DbError> {
+        Ok(match (decode(self.cause.as_str())?, by_a_person) {
+            (VersionCause::Auto, _) => Kept::AsTimePasses,
+            (
+                VersionCause::BeforeRestore
+                | VersionCause::BeforeReplace
+                | VersionCause::BeforeRestart,
+                true,
+            ) => Kept::AsTheWayBackToAPerson,
+            (
+                VersionCause::BeforeRestore
+                | VersionCause::BeforeReplace
+                | VersionCause::BeforeRestart,
+                false,
+            ) => Kept::AsTheWayBackToAProgram,
+        })
+    }
+
+    /// The version that takes its place in a step that leaves one of each `stretch`. `None`: it stays.
+    fn goes_for(&self, kept: Kept, stretch: Stretch) -> Option<Uuid> {
+        let (next, next_at) = (self.next_id?, self.next_at?);
         let is_same = stretch.of(self.created_at) == stretch.of(next_at);
-        if self.is_named || is_way_back || !is_same {
-            return stays;
-        }
-        Ok(Verdict::Goes { next })
+        (is_same && !self.is_named && !kept.outlasts(stretch)).then_some(next)
     }
 }
 
@@ -132,15 +156,16 @@ struct Plan {
 
 impl Plan {
     fn of(mut due: Vec<Due>) -> Result<Self, DbError> {
-        // The last ones first: what becomes of the next version is known then.
         due.sort_by_key(|it| (it.page_id, it.generation, it.seq));
+        let verdicts = verdicts(&due)?;
         let mut plan = Self::default();
         let mut heirs: HashMap<Uuid, Uuid> = HashMap::new();
-        for version in due.iter().rev() {
+        // The last ones first: what becomes of the next version is known then.
+        for (version, goes_for) in due.iter().zip(verdicts).rev() {
             let (workspace, id) = (version.workspace_id, version.id);
-            match version.verdict()? {
-                Verdict::Stays(step) => plan.stay.push((workspace, id, step)),
-                Verdict::Goes { next } => {
+            match goes_for {
+                None => plan.stay.push((workspace, id, version.step().0)),
+                Some(next) => {
                     let heir = heirs.get(&next).copied().unwrap_or(next);
                     heirs.insert(id, heir);
                     plan.gone.push((workspace, id, heir));
@@ -198,6 +223,25 @@ impl Plan {
     }
 }
 
+/// The version that each goes for, if it goes. The first ones first: what a person has written in a version that goes is in
+/// the next one from then on, and that may be the way back to it.
+///
+/// Whether that counts is decided by the step of a week, whatever step a version is at: the next one is looked at when it is
+/// a week old, and the server may have been off until now.
+fn verdicts(due: &[Due]) -> Result<Vec<Option<Uuid>>, DbError> {
+    let mut inherit: HashSet<Uuid> = HashSet::new();
+    due.iter()
+        .map(|version| {
+            let by_a_person = version.by_a_person || inherit.contains(&version.id);
+            let kept = version.kept(by_a_person)?;
+            if by_a_person {
+                inherit.extend(version.goes_for(kept, Stretch::Day));
+            }
+            Ok(version.goes_for(kept, version.step().1))
+        })
+        .collect()
+}
+
 fn columns<A, B, C>(rows: impl IntoIterator<Item = (A, B, C)>) -> (Vec<A>, Vec<B>, Vec<C>) {
     let mut columns = (Vec::new(), Vec::new(), Vec::new());
     for (a, b, c) in rows {
@@ -245,16 +289,18 @@ async fn due(conn: &mut PgConnection) -> Result<Vec<Due>, DbError> {
     // next version is looked for by its page alone, which is in one workspace: with both, Postgres reads all versions of
     // the page if it does not know yet how many there are.
     let due = sqlx::query_as(
-        "SELECT now() AS now, v.*, next.id AS next_id, next.created_at AS next_at, next.cause AS next_cause
+        "SELECT now() AS now, v.*, next.id AS next_id, next.created_at AS next_at
            FROM unnest($1::float8[]) WITH ORDINALITY AS step (age, number)
           CROSS JOIN LATERAL (
-                SELECT workspace_id, page_id, id, generation, seq, created_at, cause, name IS NOT NULL AS is_named
+                SELECT workspace_id, page_id, id, generation, seq, created_at, cause, name IS NOT NULL AS is_named,
+                       EXISTS (SELECT 1 FROM unnest(contributors, contributor_vias) AS who (person, via)
+                                WHERE who.person IS NOT NULL AND who.via IS NULL) AS by_a_person
                   FROM page_revision
                  WHERE thinned = step.number - 1 AND thinned < 4
                    AND created_at <= now() - make_interval(secs => step.age)
                  ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED) v
            LEFT JOIN LATERAL (
-                SELECT n.id, n.created_at, n.cause FROM page_revision n
+                SELECT n.id, n.created_at FROM page_revision n
                  WHERE n.page_id = v.page_id AND (n.generation, n.seq) > (v.generation, v.seq)
                  ORDER BY n.generation, n.seq LIMIT 1) next ON TRUE",
     );

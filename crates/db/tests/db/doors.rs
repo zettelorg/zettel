@@ -95,11 +95,8 @@ fn a_transaction_begins_in_one_place() -> Result<()> {
         // What is on pages, by the server itself: it stores what a room has taken, or what follows from it.
         // Nobody asks for one of these by a request. The names of edits are stored with them: see `once/edits.rs`.
         "body/cleanup.rs: clean_log",
-        "body/damage.rs: mark_damaged",
+        "body/looking.rs: begin_with_nothing_typed",
         "body/open.rs: find_body",
-        "body/open.rs: lock_settled",
-        "body/open.rs: make_row",
-        "body/open.rs: raise_schema",
         "body/revisions.rs: capture_revision_now",
         "body/revisions.rs: forget_revision",
         "body/save.rs: write_batches",
@@ -112,6 +109,50 @@ fn a_transaction_begins_in_one_place() -> Result<()> {
         "removal.rs: step",
     ]);
     assert_eq!(found, listed, "use `Db::write` or `Db::write_in`");
+    Ok(())
+}
+
+/// What such a transaction stores can be lost with the machine of the database, although its `COMMIT` was answered. So it
+/// has nothing in it that somebody has typed or was told is saved.
+#[test]
+fn whatever_does_not_wait_for_the_copies_of_the_database_is_listed() -> Result<()> {
+    let mut found = BTreeSet::new();
+    for (name, code) in sources()? {
+        for (function, text) in functions(&code) {
+            let ways = ["begin_with_nothing_typed(&", "waits_for_nothing!()"];
+            if ways.iter().any(|way| text.contains(way)) {
+                found.insert(format!("{name}: {function}"));
+            }
+        }
+        let is_elsewhere = code.contains("synchronous_commit");
+        if is_elsewhere {
+            found.insert(format!("{name}: synchronous_commit"));
+        }
+    }
+    let listed = set([
+        // Opening a page: a lock, an empty document, and what the server would find out again.
+        "body/damage.rs: mark_damaged",
+        "body/open.rs: lock_settled",
+        "body/open.rs: make_row",
+        "body/open.rs: raise_schema",
+        // Notes about who was here, and what programs have read or tried.
+        "last_used.rs: write_note",
+        "personal.rs: record_visit_once",
+        "public/opened.rs: add_opened",
+        "tenancy/activity.rs: add_token_reads",
+        "tenancy/activity.rs: begin_activity",
+        "tenancy/activity.rs: count_refusal",
+        "tenancy/activity.rs: forget_activity",
+        "tenancy/activity.rs: store_outcome",
+        // The bytes of a file, before the change that makes a file of them. That one waits for them too.
+        "files/pg_chunks.rs: insert",
+        // Where it is said, and that it is on for everything else.
+        "body/looking.rs: synchronous_commit",
+        "body/sessions.rs: synchronous_commit",
+        "connect.rs: synchronous_commit",
+        "write/lasting.rs: synchronous_commit",
+    ]);
+    assert_eq!(found, listed);
     Ok(())
 }
 
@@ -152,7 +193,6 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "sso/settle.rs: Machine",
         "sso/sign_in.rs: SigningIn",
         "write/apart.rs: Machine",
-        "write/commit.rs: Machine",
     ]);
     assert_eq!(found, listed);
     Ok(())

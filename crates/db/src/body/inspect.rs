@@ -4,10 +4,10 @@ use uuid::Uuid;
 use zettel_api::{PageId, WorkspaceId};
 use zettel_collab::StoredBody;
 
-use super::column::in_time;
 use super::open::Found;
 use super::{BodyRef, Damage};
 use crate::inspect::{Walk, Way, count_blocks, in_block};
+use crate::steps::in_time;
 use crate::{Db, DbError};
 
 /// What is stored of the text of a page.

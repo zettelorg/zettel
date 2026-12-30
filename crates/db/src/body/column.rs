@@ -1,25 +1,11 @@
 //! From the numbers of `zettel-collab` to columns, and back.
 
-use std::time::Duration;
-
 use uuid::Uuid;
 use zettel_api::BodyPoint;
 use zettel_collab::{Generation, LogEntry, LogSeq, Position, WriterEpoch};
 
 use crate::DbError;
 use crate::codec::decode;
-
-/// How long anything here may take, waiting included. A connection whose other end went silent never
-/// answers, and there are few of them. Longer than Postgres lets one statement run.
-const LIMIT: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 40 });
-
-/// Gives up what takes too long, and undoes it. The pool then closes the connection if that is silent.
-pub(super) async fn in_time<T>(
-    work: impl Future<Output = Result<T, DbError>>,
-) -> Result<T, DbError> {
-    let done = tokio::time::timeout(LIMIT, work).await;
-    done.unwrap_or_else(|late| Err(DbError::Unavailable(late.into())))
-}
 
 pub(crate) fn generation_column(generation: Generation) -> Result<i32, DbError> {
     decode(generation.get())

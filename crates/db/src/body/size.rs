@@ -2,6 +2,7 @@
 
 use super::BodyRef;
 use crate::codec::decode;
+use crate::steps::statement;
 use crate::{Db, DbError};
 
 impl Db {
@@ -12,7 +13,7 @@ impl Db {
     ///
     /// Fails if the query fails.
     pub async fn body_bytes(&self, body: &BodyRef) -> Result<usize, DbError> {
-        let bytes: Option<i64> = sqlx::query_scalar(
+        let bytes = sqlx::query_scalar(
             "SELECT coalesce(octet_length(d.snapshot), 0) + coalesce((
                        SELECT sum(octet_length(u.data)) FROM page_doc_update u
                         WHERE u.workspace_id = d.workspace_id AND u.page_id = d.page_id
@@ -20,9 +21,8 @@ impl Db {
                FROM page_doc d WHERE d.workspace_id = $1 AND d.page_id = $2",
         )
         .bind(body.workspace.0)
-        .bind(body.page.0)
-        .fetch_optional(&self.pool)
-        .await?;
+        .bind(body.page.0);
+        let bytes: Option<i64> = statement(bytes.fetch_optional(&self.pool)).await?;
         decode(bytes.unwrap_or(0))
     }
 }

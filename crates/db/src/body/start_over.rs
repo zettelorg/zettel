@@ -7,13 +7,14 @@ use zettel_collab::{Generation, LogEntry, LogSeq, Position, StartOverReason};
 use zettel_doc::engine::Snapshot;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
-use super::column::{generation, generation_column, in_time, seq_column};
+use super::column::{generation, generation_column, seq_column};
 use super::json::ContentColumns;
 use super::projection::{LockedPage, date_page, lock_page, store_content};
 use super::revisions::store_revision;
 use super::{Beginning, BodyRef, NewRevision, PageContent, TextChange, Writer, notes};
 use crate::codec::decode;
 use crate::error::is_corrupted;
+use crate::steps::in_time;
 use crate::write::retry;
 use crate::{Db, DbError, Scope, WorkspaceSignal};
 

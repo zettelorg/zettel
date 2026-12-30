@@ -63,6 +63,14 @@ fn every_error_code_round_trips_through_its_status() {
     assert_eq!(ApiError::internal().code(), ApiErrorCode::Internal);
 }
 
+/// Whoever hears it is to try again, and the answer says when: for the browser, `ztl` and AI clients alike.
+#[test]
+fn whatever_passes_by_itself_says_when_to_try_again() {
+    let away = ApiError::new(ApiErrorCode::Unavailable, "x").into_response();
+    let sent = away.headers().get(header::RETRY_AFTER);
+    assert_eq!(sent.map(|value| value.as_bytes()), Some(&b"2"[..]));
+}
+
 #[test]
 fn a_rate_limit_says_how_long_to_wait() {
     for (wait, seconds) in [(0, "1"), (1, "1"), (1000, "1"), (1001, "2"), (90_000, "90")] {

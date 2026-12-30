@@ -1,5 +1,6 @@
 //! What happens to every request and response, whatever the route.
 
+mod again;
 mod arrival;
 mod assistant;
 pub(crate) mod buckets;
@@ -27,6 +28,7 @@ mod upgrade;
 mod values;
 mod visits;
 
+pub(crate) use again::LostConnection;
 pub(crate) use assistant::{on_its_list, only_its_reads};
 pub(crate) use callers::{Place, ProviderTurn, admit};
 pub(crate) use client_ip::client_info;
@@ -75,6 +77,8 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
     // that order, and its answer goes back the other way: a panic and a timeout get the headers of
     // any answer, and the log covers all.
     let app = app
+        // Next to the routes: nothing around them counts the second try as another request.
+        .layer(from_fn(again::read_again))
         .layer(from_fn_with_state(state.clone(), once::name_change))
         .layer(from_fn_with_state(state.clone(), activity::follow))
         .layer(from_fn_with_state(state.clone(), admit))

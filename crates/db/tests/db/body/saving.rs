@@ -106,7 +106,7 @@ async fn a_page_that_is_gone_or_has_another_document_ends_alone() -> Result<()> 
     let [(_, one), (_, two), (_, three)] = three(&server).await?;
     let pages = &server.pages;
     server
-        .run("DELETE FROM page_doc WHERE page_id = $1", pages.restricted)
+        .run("DELETE FROM pages WHERE id = $1", pages.restricted)
         .await?;
     server
         .run(
@@ -118,6 +118,29 @@ async fn a_page_that_is_gone_or_has_another_document_ends_alone() -> Result<()> 
     let expected = [SaveResult::Gone, SaveResult::Replaced, SaveResult::Saved];
     assert_eq!(saved, expected);
     assert_eq!(server.log(pages.child).await?, [(1, 1), (1, 2)]);
+    server.close().await
+}
+
+/// Nobody waited until the copies of the database had the empty document, and one of them has taken over. The page is
+/// there, so what somebody types in it is stored, and nobody hears that it is gone.
+#[tokio::test]
+async fn an_empty_document_that_was_lost_is_made_again_by_the_first_save() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.restricted;
+    let (_, first) = typed(&server, page).await?;
+    server
+        .run("DELETE FROM page_doc WHERE page_id = $1", page)
+        .await?;
+    let mut other = server.test_db.pool().begin().await?;
+    sqlx::query("SELECT 1 FROM pages WHERE id = $1 FOR UPDATE")
+        .bind(page.0)
+        .execute(&mut *other)
+        .await?;
+    // Whoever deletes the page has it like this, and may let go of it.
+    assert_eq!(server.save(&[&first]).await?, [SaveResult::Locked]);
+    other.rollback().await?;
+    assert_eq!(server.save(&[&first]).await?, [SaveResult::Saved]);
+    assert_eq!(server.lines(page).await?, ["New"]);
     server.close().await
 }
 

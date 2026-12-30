@@ -8,19 +8,21 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sqlx::{FromRow, PgConnection, Postgres, Transaction};
+use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
-use zettel_collab::{Batch, BatchOutcome, Row, SaveResult};
+use zettel_collab::{Batch, BatchOutcome, LogSeq, Row, SaveResult};
+use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
 use super::column::{generation_column, seq_column};
 use super::notes::NoteColumns;
+use super::open::FIRST;
 use super::rows::{ClientColumns, RowColumns};
 use super::writer::Fenced;
 use super::{Damage, Writer};
 use crate::codec::decode;
 use crate::comments::{Confirmed, confirm_marks, confirmed};
-use crate::error::is_undone;
 use crate::once::store_receipts;
+use crate::write::{Lane, Ready};
 use crate::{Db, DbError};
 
 /// How long a save may take before its `COMMIT`, and how long that may take to answer. Together shorter
@@ -119,10 +121,18 @@ impl Db {
     ) -> Result<Vec<BatchOutcome>, SaveError> {
         let writing = self.write_batches(writer, batches);
         let written = tokio::time::timeout(LIMIT_BEFORE_COMMIT, writing).await;
-        let (tx, results, there) =
+        let (ready, results, there) =
             written.map_err(|late| SaveError::Failed(DbError::Unavailable(late.into())))??;
         if results.contains(&SaveResult::Saved) {
-            commit(tx).await?;
+            // Only its answer says that anything is stored.
+            let committed = self.commit_body(ready, COMMIT_LIMIT).await;
+            committed.map_err(|error| match error {
+                DbError::OutcomeUnknown(_) => SaveError::Unclear(error),
+                DbError::Unavailable(_)
+                | DbError::Constraint { .. }
+                | DbError::Refused(_)
+                | DbError::Internal(_) => SaveError::Failed(error),
+            })?;
             // Whoever asked for a comment about words may be gone: the save says that it is there.
             self.tell_placed(there);
         }
@@ -136,14 +146,14 @@ impl Db {
         &self,
         writer: &Writer,
         batches: &[Arc<Batch>],
-    ) -> Result<
-        (
-            Transaction<'static, Postgres>,
-            Vec<SaveResult>,
-            Vec<Confirmed>,
-        ),
-        DbError,
-    > {
+    ) -> Result<(Ready, Vec<SaveResult>, Vec<Confirmed>), DbError> {
+        // Before a connection: while nobody knows what became of too many saves, this one is held back.
+        let patience = self.body_pool.options().get_acquire_timeout();
+        let place = self
+            .places
+            .enter(Lane::Bodies, None)?
+            .place(patience)
+            .await?;
         let mut tx = self.body_pool.begin().await?;
         writer.hold(&mut tx).await?;
         let mut save = Save {
@@ -152,17 +162,7 @@ impl Db {
         };
         save.write(&mut tx, writer).await?;
         let there = save.marked(&mut tx).await?;
-        Ok((tx, save.results, there))
-    }
-}
-
-/// Only its answer says that anything is stored.
-async fn commit(tx: Transaction<'static, Postgres>) -> Result<(), SaveError> {
-    match tokio::time::timeout(COMMIT_LIMIT, tx.commit()).await {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(error)) if is_undone(&error) => Err(SaveError::Failed(error.into())),
-        Ok(Err(error)) => Err(SaveError::Unclear(error.into())),
-        Err(late) => Err(SaveError::Unclear(DbError::OutcomeUnknown(late.into()))),
+        Ok((Ready::make(tx, place).await?, save.results, there))
     }
 }
 
@@ -203,6 +203,39 @@ impl<'a> Save<'a> {
 
     /// Locks those pages that nobody else has locked.
     async fn lock(&self, conn: &mut PgConnection) -> Result<Vec<LockedRow>, DbError> {
+        let locked = self.lock_rows(conn).await?;
+        if locked.len() < self.batches.len() && self.make_lost_rows(conn).await? {
+            return self.lock_rows(conn).await;
+        }
+        Ok(locked)
+    }
+
+    /// Makes the first documents that are missing of pages which are there. Whoever opened such a page did not wait until
+    /// the copies of the database had its empty document, and one of them has taken over without it (`looking.rs`). What
+    /// was typed in it since must not be lost with it. A page that somebody is deleting is not waited for.
+    async fn make_lost_rows(&self, conn: &mut PgConnection) -> Result<bool, DbError> {
+        let (workspaces, pages) = self.pages();
+        let made = sqlx::query(
+            "INSERT INTO page_doc (workspace_id, page_id, snapshot_writer, schema_version)
+             SELECT p.workspace_id, p.id, p.id, $4
+               FROM pages p JOIN unnest($1::uuid[], $2::uuid[], $3::bool[]) AS b (workspace_id, page_id, is_first)
+                 ON p.workspace_id = b.workspace_id AND p.id = b.page_id
+              WHERE b.is_first
+                AND NOT EXISTS (SELECT 1 FROM page_doc d
+                                 WHERE d.workspace_id = p.workspace_id AND d.page_id = p.id)
+                FOR KEY SHARE OF p SKIP LOCKED
+             ON CONFLICT (workspace_id, page_id) DO NOTHING",
+        )
+        .bind(workspaces)
+        .bind(pages)
+        .bind(self.are_first())
+        .bind(decode::<_, i32>(DOC_SCHEMA_VERSION)?)
+        .execute(conn)
+        .await?;
+        Ok(made.rows_affected() > 0)
+    }
+
+    async fn lock_rows(&self, conn: &mut PgConnection) -> Result<Vec<LockedRow>, DbError> {
         let (workspaces, pages) = self.pages();
         let locked = sqlx::query_as(
             "SELECT b.number, d.generation, d.damage, d.snapshot_seq
@@ -223,7 +256,17 @@ impl<'a> Save<'a> {
         bodies.map(|body| (body.workspace.0, body.page.0)).unzip()
     }
 
-    /// Tells pages that are gone from those that somebody else has locked.
+    /// Which of the batches begin the first document of their page. Before one of those nothing was saved there.
+    fn are_first(&self) -> Vec<bool> {
+        let first = LogSeq::new(1);
+        let batches = self.batches.iter();
+        batches
+            .map(|batch| batch.body().generation == FIRST && batch.first() == first)
+            .collect()
+    }
+
+    /// Tells pages that are gone from those that somebody else has locked. One whose first document could not be made
+    /// again now, because somebody has the page itself, is not gone before that one says so.
     async fn look_for_gone(
         &mut self,
         conn: &mut PgConnection,
@@ -235,12 +278,16 @@ impl<'a> Save<'a> {
         let (workspaces, pages) = self.pages();
         let gone: Vec<i64> = sqlx::query_scalar(
             "SELECT b.number
-               FROM unnest($1::uuid[], $2::uuid[]) WITH ORDINALITY AS b (workspace_id, page_id, number)
+               FROM unnest($1::uuid[], $2::uuid[], $3::bool[])
+                    WITH ORDINALITY AS b (workspace_id, page_id, is_first, number)
               WHERE NOT EXISTS (SELECT 1 FROM page_doc d
-                                 WHERE d.workspace_id = b.workspace_id AND d.page_id = b.page_id)",
+                                 WHERE d.workspace_id = b.workspace_id AND d.page_id = b.page_id)
+                AND NOT (b.is_first AND EXISTS (
+                         SELECT 1 FROM pages p WHERE p.workspace_id = b.workspace_id AND p.id = b.page_id))",
         )
         .bind(workspaces)
         .bind(pages)
+        .bind(self.are_first())
         .fetch_all(conn)
         .await?;
         for number in gone {

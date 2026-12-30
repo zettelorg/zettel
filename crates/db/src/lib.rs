@@ -33,6 +33,7 @@ mod principal;
 pub mod properties;
 pub mod public;
 mod queue;
+mod reach;
 mod refusals;
 mod removal;
 pub mod rows;
@@ -42,6 +43,7 @@ mod secret;
 mod signal;
 pub mod sql;
 pub mod sso;
+mod steps;
 mod stub;
 pub mod tags;
 mod tenancy;
@@ -64,6 +66,7 @@ pub use removal::Removed;
 pub use scope::{Authority, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
 pub use signal::{AccountSignal, Committed, KnownTo, PageSet, Readers, WorkspaceSignal};
+pub use steps::in_time;
 pub use stub::NotBuilt;
 pub use tenancy::{ActivityLine, Intent, Invitee, NewReads, NewWorkspaceRules, WorkspaceMakers};
 pub use tree::{PageAccess, PageIds, PagePlace};
@@ -84,6 +87,7 @@ use crate::public::{AddressKeeping, Opened};
 use crate::queue::Queue;
 use crate::removal::Removals;
 use crate::signal::Hub;
+use crate::write::Places;
 
 /// How long [`Db::close`] waits for commits that are still running. More than one may take.
 const CLOSE_LIMIT: Duration = Duration::from_secs(15);
@@ -110,6 +114,8 @@ pub struct Db {
     removals: Removals,
     hub: Hub,
     queue: Queue,
+    /// How many changes are on their way, and of which nobody knows the end: see `write/places.rs`.
+    places: Places,
     last_used: LastUsed,
     /// How often public links were opened, until it is stored.
     opened: Opened,
@@ -150,6 +156,7 @@ impl Db {
             removals: Removals::default(),
             hub: Hub::new(),
             queue: Queue::default(),
+            places: Places::default(),
             last_used: LastUsed::default(),
             opened: Opened::default(),
             public_links: PublicLinksSwitch::On,
@@ -198,6 +205,12 @@ impl Db {
     pub async fn ping(&self) -> Result<(), DbError> {
         sqlx::query("SELECT 1").execute(&self.pool).await?;
         Ok(())
+    }
+
+    /// Whether every connection for requests is in use, so that nobody else gets one before somebody is done.
+    #[must_use]
+    pub fn is_busy(&self) -> bool {
+        self.pool.num_idle() == 0 && self.pool.size() >= self.pool.options().get_max_connections()
     }
 
     /// Everything committed from now on, in the order it was committed within each workspace. A

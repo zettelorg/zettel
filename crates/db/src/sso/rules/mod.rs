@@ -44,6 +44,7 @@ pub(super) use rows::store_fills;
 
 pub use stored::AllRules;
 
+use crate::steps::in_time;
 use crate::{Db, DbError};
 use apply::Follower;
 
@@ -120,7 +121,7 @@ impl Db {
         let mut all = all.clone();
         let mut unknown = self.follow_groups(user, all.rules(), groups).await?;
         for _ in 0..AGAIN {
-            let now = self.sso_rules_with(settings).await?;
+            let now = in_time(self.sso_rules_with(settings)).await?;
             if now == all {
                 break;
             }
@@ -136,7 +137,7 @@ impl Db {
     /// `groups` is `None` if the provider did not say which groups they are in. Then only a rule for everyone
     /// lets them in where they are not, and nothing else changes.
     ///
-    /// Each workspace is one transaction. For somebody for whom nothing changes, which is the usual case, all of
+    /// Each workspace is one transaction, and a step of its own. For somebody for whom nothing changes, which is the usual case, all of
     /// it are queries without a lock.
     ///
     /// # Errors
@@ -150,8 +151,11 @@ impl Db {
     ) -> Result<Unknown, DbError> {
         let slugs = rules.slugs();
         let places = {
-            let mut conn = self.pool.acquire().await?;
-            places(&mut conn, user, &slugs, rules).await?
+            let looks = async {
+                let mut conn = self.pool.acquire().await?;
+                places(&mut conn, user, &slugs, rules).await
+            };
+            in_time(looks).await?
         };
         let (mut unknown, mut done) = (Unknown::default(), Ok(()));
         for slug in slugs {
@@ -161,7 +165,7 @@ impl Db {
             };
             let follower = Follower::new(user, groups, slug, rules);
             unknown.groups.extend(follower.missing(place));
-            done = done.and(self.follow_in(&follower, place).await);
+            done = done.and(in_time(self.follow_in(&follower, place)).await);
         }
         done.map(|()| unknown)
     }

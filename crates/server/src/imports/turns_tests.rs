@@ -20,10 +20,10 @@ async fn a_turn_is_long_enough_to_be_worth_opening_the_export() -> Result<()> {
     let first = rig.upload(&zip).await?;
     let secret = SessionSecret::parse(&rig.world.b.owner.session_token).context("no secret")?;
     let secret = SecretHash::of(&secret);
-    let db = &rig.worker.db;
+    let db = &rig.db;
     let caller = db.principal_by_session(&secret, ClientInfo::default());
     let caller = caller.await?.context("not signed in")?.into();
-    let scope = rig.worker.db.enter(&caller, theirs).await?;
+    let scope = rig.db.enter(&caller, theirs).await?;
     rig.upload_as(&scope, &zip).await?;
     rig.turn().await;
     // As if it had taken an hour.

@@ -1,7 +1,7 @@
 //! Deleting what no browser needs any more.
 
 use super::Writer;
-use super::column::in_time;
+use crate::steps::in_time;
 use crate::{Db, DbError};
 
 /// How many rows one call deletes of each kind.

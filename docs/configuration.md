@@ -333,8 +333,11 @@ Error: DATABASE_URL is not a Postgres URL. If the password has a /, ? or # in it
 - **A direct connection, or a pooler that keeps sessions apart.** With PgBouncer that is `pool_mode = session`, and with CloudNativePG a `Pooler` with
   `poolMode: session`. With `transaction` it does not start.
 - **A network that you trust.** Zettel speaks to Postgres without encryption, so an address that insists on TLS does not work.
-- **Up to 29 connections.** Postgres allows 100 unless somebody has changed that.
+- **Up to 29 connections.** Postgres allows 100 unless somebody has changed that. While it waits for its copies on other machines, up to 20 more
+  stay open there, until those machines are back.
 - **One server.** A second one on the same database waits for half a minute, and stops.
+- **If Postgres copies itself to other machines,** Zettel calls something saved once Postgres does. With `synchronous_standby_names` that is when the other machines have it too, and while they
+  are away nothing is called saved. People can still read then, and what they type waits in their browser. Without it, what people were told is saved can be lost with the first machine.
 
 ### What it says when Postgres is the reason
 
@@ -357,8 +360,9 @@ DATABASE_URL=postgres://zettel:password@db.example.org:5432/zettel?sslmode=requi
 Error: sslmode in DATABASE_URL, or PGSSLMODE, asks for TLS, and Zettel can speak to Postgres only without it. If you trust the network in between, take it out or set it to disable
 ```
 
-Nothing answers at that address. It tries for some seconds. The host or the port is wrong, a firewall is in between, or Postgres is not running. If a firewall swallows what
-is sent, there is nothing below the first line:
+Nothing answers at that address. The host or the port is wrong, a firewall is in between, or Postgres is not running. After a power cut Postgres can be there later than Zettel. So the
+server tries for 5 minutes before it ends, and says in its log why it waits: at once, and then about every 5 seconds, as `waiting for Postgres: ` with the same words. A command such as
+`zettel migrate` tries for some seconds. If a firewall swallows what is sent, there is nothing below the first line:
 
 ```text
 Error: nothing answers at db.example.org:5432, where DATABASE_URL leads. Is Postgres running there, and can this machine reach it?
@@ -374,15 +378,16 @@ Another server still runs on this database, or [`zettel migrate`](#zettel-migrat
 Error: another Zettel server is running on this database, or `zettel migrate` is at work in it. Stop the server first, or wait for `zettel migrate` to end: two servers would overwrite what people type
 ```
 
-Below `connecting to DATABASE_URL` and `Caused by` there can also be:
+Below `Caused by` there can also be the following. The server waits for the first two in the same way, and the others end it at once:
 
-| It says                                                                                     | which means                                                                              |
-| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `failed to lookup address information: Name or service not known`                           | There is no host with this name, as far as this machine knows.                           |
-| `password authentication failed for user "zettel"`                                          | The user or the password is wrong.                                                       |
-| `database "zettel" does not exist`                                                          | Postgres is there, and the database is not. Make it: Zettel only makes the tables in it. |
-| `permission denied for schema public`                                                       | The user may not make tables. Let it own the database.                                   |
-| `migration 20990101000000 was previously applied but is missing in the resolved migrations` | A newer Zettel has changed this database. Update, or put a backup back.                  |
+| It says                                                                                     | which means                                                                                |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `failed to lookup address information: Name or service not known`                           | There is no host with this name, as far as this machine knows.                             |
+| `this Postgres takes no changes now`                                                        | It is a copy of another one, or was replaced by one. The address has to lead to the first. |
+| `password authentication failed for user "zettel"`                                          | The user or the password is wrong.                                                         |
+| `database "zettel" does not exist`                                                          | Postgres is there, and the database is not. Make it: Zettel only makes the tables in it.   |
+| `permission denied for schema public`                                                       | The user may not make tables. Let it own the database.                                     |
+| `migration 20990101000000 was previously applied but is missing in the resolved migrations` | A newer Zettel has changed this database. Update, or put a backup back.                    |
 
 ## Who gets in
 
@@ -1046,8 +1051,11 @@ For whatever watches over your machines, without signing in:
 | Address       | It answers                                                                                                                      |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `/api/health` | 200 as long as the server runs. `status` is `ok`, or `degraded` if the database does not answer. Restarting would not help then |
-| `/api/ready`  | 200 if people can work, and 503 while the database does not answer                                                              |
+| `/api/ready`  | 200 if people can work, also while the database is busy, and 503 while it does not answer or takes no changes                   |
 | `/api/info`   | the version                                                                                                                     |
+
+On Kubernetes, `/api/health` is right for the readiness probe too, and `/api/ready` is for monitoring only: there is one Zettel, so nobody
+else could take its requests while the database is away. [kubernetes.md](kubernetes.md#what-the-chart-does) says more.
 
 ## What the container image sets by itself
 
@@ -1137,7 +1145,7 @@ They are in the database, in the only row of the table `instance_settings`. Ther
 On Kubernetes with CloudNativePG, this allows files of 1 GiB:
 
 ```sh
-kubectl exec zettel-db-1 --container postgres -- psql --dbname zettel --command 'UPDATE instance_settings SET max_file_bytes = 1024 * 1024 * 1024'
+kubectl exec "$(kubectl get cluster zettel-db --output jsonpath='{.status.currentPrimary}')" --container postgres -- psql --dbname zettel --command 'UPDATE instance_settings SET max_file_bytes = 1024 * 1024 * 1024'
 ```
 
 ## The commands of the program

@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use zettel_api::{ApiErrorCode, ImportId, ImportProblem};
 use zettel_db::body::{Fenced, Writer};
 use zettel_db::imports::{ImportJob, ImportStage, Progress};
-use zettel_db::{Db, DbError, Refusal};
+use zettel_db::{Db, DbError, Refusal, in_time};
 use zettel_import::ImportError;
 
 use super::archive::problem;
@@ -178,7 +178,7 @@ impl Worker {
     }
 
     async fn run(&self) {
-        while let Err(error) = self.db.end_interrupted_uploads().await {
+        while let Err(error) = in_time(self.db.end_interrupted_uploads()).await {
             tracing::warn!(?error, "cannot end the imports that broke off yet");
             sleep(TRY_AGAIN).await;
         }
@@ -196,8 +196,11 @@ impl Worker {
     async fn turn(&self, between: &mut Between) -> Next {
         let going_on = between.turn.filter(|turn| between.goes_on(turn));
         let claimed = match going_on {
-            Some(turn) => self.db.claim_same_import(&self.writer, turn.import).await,
-            None => self.db.claim_import(&self.writer).await,
+            Some(turn) => {
+                let claiming = in_time(self.db.claim_same_import(&self.writer, turn.import));
+                claiming.await
+            }
+            None => in_time(self.db.claim_import(&self.writer)).await,
         };
         match claimed {
             Ok(Some(job)) => {
@@ -271,7 +274,7 @@ impl Worker {
     async fn is_over(&self, job: &ImportJob) {
         loop {
             sleep(ASK_AGAIN).await;
-            if let Ok(false) = self.db.is_import_due(job).await {
+            if let Ok(false) = in_time(self.db.is_import_due(job)).await {
                 return;
             }
         }
@@ -295,7 +298,7 @@ impl Worker {
             // Looking for the next one finds it out as well, and says so.
             Halt::Database(DbError::Internal(cause)) if cause.is::<Fenced>() => return Next::Look,
             Halt::Database(error @ (DbError::Internal(_) | DbError::Constraint { .. })) => {
-                match self.db.is_import_due(job).await {
+                match in_time(self.db.is_import_due(job)).await {
                     // Its archive was deleted while it was read.
                     Ok(false) => return Next::Look,
                     Ok(true) => tracing::error!(import = %id, ?error, "an import has failed"),
@@ -311,10 +314,10 @@ impl Worker {
         let ended = match job.stage {
             ImportStage::Listing { .. }
             | ImportStage::Reading { .. }
-            | ImportStage::Running { .. } => self.db.fail_import(job, problem).await,
+            | ImportStage::Running { .. } => in_time(self.db.fail_import(job, problem)).await,
             // It is over already, and trying the same for ever would not help.
             ImportStage::Linking { .. } | ImportStage::Clearing => {
-                self.db.leave_it_at_that(job).await
+                in_time(self.db.leave_it_at_that(job)).await
             }
         };
         match ended {

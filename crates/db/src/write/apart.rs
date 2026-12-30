@@ -4,7 +4,8 @@ use sqlx::PgConnection;
 use zettel_api::WorkspaceId;
 
 use super::attempts::began;
-use super::commit::{Open, Row};
+use super::commit::Open;
+use super::places::Lane;
 use crate::once::Unnamed;
 use crate::{Committed, Db, DbError, WorkspaceSignal};
 
@@ -43,14 +44,9 @@ impl Db {
     /// By the server itself, for what a room has taken long ago. What somebody asks for is not written this
     /// way: it would have no name (see `once`).
     pub(crate) async fn write_apart(&self, workspace: WorkspaceId) -> Result<ApartTx, DbError> {
-        let open = Open::begin(
-            (self, &self.body_pool),
-            Unnamed::Machine.into(),
-            None,
-            Row::NotLocked,
-            began(),
-        )
-        .await?;
+        let entrance = self.places.enter(Lane::Bodies, None)?;
+        let by = Unnamed::Machine.into();
+        let open = Open::begin((self, entrance), by, None, began()).await?;
         Ok(ApartTx {
             open,
             workspace,

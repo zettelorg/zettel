@@ -9,6 +9,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use super::store::{BlobStore, Keys};
+use crate::steps::{in_time, statement};
 use crate::{Db, DbError};
 
 /// How many blobs are looked at together.
@@ -36,22 +37,21 @@ impl Db {
         let mut emptied = 0;
         loop {
             // Those of one store.
-            let dropped: Vec<Dropped> = sqlx::query_as(
+            let dropped = sqlx::query_as(
                 "SELECT d.workspace_id, d.blob_id, s.kind
                    FROM dropped_blobs d JOIN blob_stores s ON s.id = d.store_id
                   WHERE d.store_id = (SELECT min(store_id) FROM dropped_blobs)
                   ORDER BY d.workspace_id, d.blob_id LIMIT $1",
             )
-            .bind(LISTED)
-            .fetch_all(&self.pool)
-            .await?;
+            .bind(LISTED);
+            let dropped: Vec<Dropped> = statement(dropped.fetch_all(&self.pool)).await?;
             let Some(first) = dropped.first() else {
                 return Ok(emptied);
             };
             let store = BlobStore::of_kind(&first.kind, self)?;
             let mut keys = Keys::default();
             keys.extend(dropped.iter().map(|gone| (gone.workspace_id, gone.blob_id)));
-            emptied += store.delete_part(&keys).await?;
+            emptied += in_time(store.delete_part(&keys)).await?;
         }
     }
 }

@@ -32,6 +32,7 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgConnection;
 use zettel_api::{ApiErrorCode, ChangeKey, Made, UserId, WorkspaceId};
 
+use crate::error::is_locked;
 use crate::{DbError, InstanceAdmin, Refusal, Scope, SessionPrincipal};
 
 /// How many names are kept for one account, however many it uses in a day. The oldest go first.
@@ -121,6 +122,16 @@ pub(crate) enum Unnamed {
     Machine,
 }
 
+impl By {
+    /// How the change is named, if it is.
+    pub(crate) fn change(self) -> Option<NamedChange> {
+        match self {
+            Self::Account(_, change) | Self::Holder(change) => change,
+            Self::Nobody => None,
+        }
+    }
+}
+
 impl From<Unnamed> for By {
     fn from(_why: Unnamed) -> Self {
         Self::Nobody
@@ -190,7 +201,8 @@ impl Claim {
     /// Stores the name of the change that `user` asks for. Waits for another transaction with the same name.
     ///
     /// Refuses as [`Refusal::DONE_ALREADY`] a change that was made, and as [`Refusal::KEY_USED`] a key that
-    /// belongs to another one.
+    /// belongs to another one. If the other transaction is not over in time, nobody knows whether the change is made: it
+    /// may be in its `COMMIT`, which can take long. That is not a failure after which nothing was stored.
     async fn take(
         conn: &mut PgConnection,
         user: UserId,
@@ -219,7 +231,14 @@ impl Claim {
         .bind(KEPT - 1)
         .bind(DROPPED)
         .execute(&mut *conn)
-        .await?;
+        .await;
+        let new = new.map_err(|error| match is_locked(&error) {
+            true => {
+                let error = anyhow::Error::from(error);
+                DbError::OutcomeUnknown(error.context("the same change is still being made"))
+            }
+            false => error.into(),
+        })?;
         if new.rows_affected() == 1 {
             return Ok(Self { user, key });
         }

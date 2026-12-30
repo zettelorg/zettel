@@ -10,7 +10,7 @@ use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use zettel_api::{UserId, WorkspaceId};
-use zettel_db::Db;
+use zettel_db::{Db, in_time};
 
 use super::desk::Desk;
 use super::keeper;
@@ -149,7 +149,7 @@ impl Shared {
     async fn take_folder(&self, cache: PathBuf) -> anyhow::Result<Folder> {
         let folder = Folder::take(cache).await?;
         // Afterwards: a workspace that is new then gets its folder later.
-        let workspaces = match self.db.all_workspaces().await {
+        let workspaces = match in_time(self.db.all_workspaces()).await {
             Ok(workspaces) => workspaces,
             Err(error) => {
                 // What nobody needs stays until the next start, and that is all.

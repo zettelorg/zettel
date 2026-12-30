@@ -12,6 +12,7 @@ use super::{ImportJob, Progress};
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::codec::decode;
 use crate::files::{Incoming, NewFile, Purpose, Stored, put_on_pages};
+use crate::steps::{in_time, statement};
 use crate::tags::tag_new_pages;
 use crate::tree::{ImportedPlace, Landed, insert_imported};
 use crate::write::{WorkspaceTx, retry};
@@ -209,6 +210,8 @@ impl Db {
     /// Makes these pages with what is on them, and writes down that they are made, in one transaction. A
     /// note that is no longer pending is left out, so doing it again does nothing.
     ///
+    /// Each look at a file is a step of its own, and then the transaction: there can be 100 files.
+    ///
     /// # Errors
     ///
     /// What refuses a new page in the root page of the import: that may be gone, or its importer may have lost
@@ -228,7 +231,7 @@ impl Db {
             // Before the lock: nobody else can change it.
             file.incoming.check(&file.stored).await?;
         }
-        retry(|| self.commit_import_pages_once(writer, job, pages)).await
+        in_time(retry(|| self.commit_import_pages_once(writer, job, pages))).await
     }
 
     async fn commit_import_pages_once(
@@ -290,7 +293,7 @@ impl Db {
                FROM import_items WHERE workspace_id = $1 AND import_id = $2",
         );
         let counts = counts.bind(job.workspace.0).bind(job.import.0);
-        let counts = counts.fetch_one(&self.pool).await?;
+        let counts = statement(counts.fetch_one(&self.pool)).await?;
         // Of a page that was there before there is only what is wrong with it now.
         let made = [
             ImportItemFilter::Imported,

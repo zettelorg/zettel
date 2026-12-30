@@ -12,6 +12,7 @@ use super::{ImportJob, ImportStage, Progress};
 use crate::access::{as_person, readable_cte};
 use crate::codec::decode;
 use crate::once::Unnamed;
+use crate::steps::{in_time, statement};
 use crate::write::retry;
 use crate::{Db, DbError, Refusal};
 
@@ -190,7 +191,7 @@ impl Db {
         Ok(Some(ItemOrdinal(decode(last)?)))
     }
 
-    /// Ends a run whose pages are all there, and their links as well.
+    /// Ends a run whose pages are all there, and their links as well. Each statement is a step of its own.
     ///
     /// # Errors
     ///
@@ -201,10 +202,10 @@ impl Db {
             let dead = dead
                 .bind(job.import.0)
                 .bind(ImportWarning::LinkUnresolved.as_str());
-            dead.fetch_all(&self.pool).await?;
+            statement(dead.fetch_all(&self.pool)).await?;
         }
         let outcome = self.import_outcome(job).await?;
-        self.end_as_done(job, &outcome).await
+        in_time(self.end_as_done(job, &outcome)).await
     }
 
     /// Writes down that nothing is to be done any more for an import that is over, at the stage that it is at.

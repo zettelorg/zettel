@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
-use zettel_db::DbError;
+use zettel_db::{Db, DbError, in_time};
 
 use crate::AppState;
 use crate::sso::SsoProviderState;
@@ -31,8 +31,9 @@ pub async fn follow_the_list(state: AppState, stop: CancellationToken) {
     let Some(provider) = state.sso().cloned() else {
         return;
     };
+    let db = state.db().clone();
     while !stop.is_cancelled() {
-        let pause = match some(&state, &provider, &stop).await {
+        let pause = match some(&db, &provider, &stop).await {
             Ok(true) => continue,
             Ok(false) => LOOK_AGAIN,
             Err(error) => {
@@ -50,32 +51,34 @@ pub async fn follow_the_list(state: AppState, stop: CancellationToken) {
 
 /// `false` if there was nobody.
 async fn some(
-    state: &AppState,
+    db: &Db,
     provider: &SsoProviderState,
     stop: &CancellationToken,
 ) -> Result<bool, DbError> {
-    let (db, config) = (state.db(), provider.config());
-    let due = db.due_to_follow(&config.issuer, AT_ONCE).await?;
+    let config = provider.config();
+    let due = in_time(db.due_to_follow(&config.issuer, AT_ONCE)).await?;
     if due.is_empty() {
         db.empty_given_up().await?;
         return Ok(false);
     }
     let settings = config.group_rules();
-    let rules = db.sso_rules_with(settings).await?;
+    let rules = in_time(db.sso_rules_with(settings)).await?;
     let mut failed = Ok(true);
     for person in &due {
         if stop.is_cancelled() {
             break;
         }
         let groups = Some(person.groups());
-        match db
-            .follow_all_rules(person.user, (settings, &rules), groups)
-            .await
-        {
-            Ok(_unknown) => db.was_followed(&config.issuer, person).await?,
+        let followed = db.follow_all_rules(person.user, (settings, &rules), groups);
+        match followed.await {
+            Ok(_unknown) => {
+                let done = in_time(db.was_followed(&config.issuer, person));
+                done.await?;
+            }
             Err(error) => {
                 // They go to the end, so that nobody else waits for them for ever.
-                db.is_due_later(&config.issuer, person).await?;
+                let later = in_time(db.is_due_later(&config.issuer, person));
+                later.await?;
                 failed = Err(error);
             }
         }

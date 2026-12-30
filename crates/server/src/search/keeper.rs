@@ -11,6 +11,7 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use tokio::time::Instant;
 use zettel_api::PageId;
+use zettel_db::in_time;
 use zettel_index::{Broken, Cause, Index};
 
 use super::copy::{Copy, Difference, Role, Store, Trouble};
@@ -452,7 +453,7 @@ impl Keeper {
     }
 
     async fn are_missing(&mut self, pages: &[PageId]) {
-        let lists = self.shared.db.lists_of(self.desk.workspace, pages).await;
+        let lists = in_time(self.shared.db.lists_of(self.desk.workspace, pages)).await;
         match (lists, &mut self.live) {
             (Ok(pages), Some(live)) => live.copy.backlog.extend(pages),
             // Then nobody can search either. The comparison finds the same pages.

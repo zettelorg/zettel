@@ -146,13 +146,6 @@ pub enum PageSet {
 }
 
 impl Committed {
-    pub(crate) fn workspace_id(&self) -> Option<WorkspaceId> {
-        match self {
-            Self::Account(_) | Self::Resync => None,
-            Self::Workspace { id, .. } => Some(*id),
-        }
-    }
-
     fn is_silent(&self) -> bool {
         match self {
             Self::Account(signals) => signals.is_empty(),

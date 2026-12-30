@@ -37,6 +37,7 @@ use crate::access::as_person;
 use crate::audit::{LinkEnd, record_apart};
 use crate::codec::decode;
 use crate::once::Unnamed;
+use crate::steps::{in_time, statement};
 use crate::write::{WorkspaceTx, WriteTx};
 use crate::{Db, DbError, PageSet, Refusal, WorkspaceAudit, WorkspaceSignal};
 
@@ -242,13 +243,11 @@ impl Db {
 
     /// The same for every workspace. Returns how many links it were.
     pub(crate) async fn end_all_dead_links(&self) -> Result<u64, DbError> {
-        let workspaces: Vec<Uuid> =
-            sqlx::query_scalar("SELECT DISTINCT workspace_id FROM public_links")
-                .fetch_all(&self.pool)
-                .await?;
+        let workspaces = sqlx::query_scalar("SELECT DISTINCT workspace_id FROM public_links");
+        let workspaces: Vec<Uuid> = statement(workspaces.fetch_all(&self.pool)).await?;
         let mut ended = 0;
         for workspace in workspaces.into_iter().map(WorkspaceId) {
-            ended += self.end_dead_links_now(workspace).await?;
+            ended += in_time(self.end_dead_links_now(workspace)).await?;
         }
         Ok(ended)
     }

@@ -57,7 +57,9 @@
 mod apart;
 mod attempts;
 mod commit;
+mod lasting;
 mod open;
+mod places;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -79,8 +81,12 @@ use crate::{
 };
 pub(crate) use apart::ApartTx;
 pub(crate) use attempts::retry;
+use commit::Open;
 pub use commit::WRITE_LIMIT;
-use commit::{Open, Row};
+pub(crate) use lasting::{Ready, waits_for_nothing};
+#[cfg(test)]
+pub(crate) use places::MOST_LEFT_BEHIND;
+pub(crate) use places::{Lane, Places};
 
 /// A write to accounts and sessions, outside any workspace.
 #[derive(Debug)]
@@ -153,7 +159,6 @@ impl WriteTx {
         .await?;
         // Nobody else knows the id yet, so this does not wait.
         self.open.turn = Some(self.open.db.queue.turn(workspace).await?);
-        self.open.row = Row::New;
         let general = open_general(self.conn(), workspace, creator).await?;
         let entry = InstanceAudit::WorkspaceCreated { workspace, name };
         entry.record(self.conn(), Actor::Account(creator)).await?;

@@ -17,6 +17,10 @@ use utoipa::{IntoResponses, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode, Made};
 use zettel_db::Refusal;
 
+/// In how many seconds to try again what is `unavailable`. Postgres is back within some seconds after a restart, and
+/// whoever comes too early hears the same once more.
+const UNAVAILABLE_FOR: u64 = 2;
+
 /// A failed API request: a machine-readable code plus a human message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiError {
@@ -31,14 +35,14 @@ pub struct ApiError {
 }
 
 impl ApiError {
-    /// An error with an explicit code.
+    /// An error with an explicit code. One that passes by itself says when to try again.
     pub fn new(code: ApiErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
             field: None,
             made: None,
-            retry_after: None,
+            retry_after: (code == ApiErrorCode::Unavailable).then_some(UNAVAILABLE_FOR),
         }
     }
 

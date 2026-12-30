@@ -226,6 +226,9 @@ impl Constraint {
 
 impl From<sqlx::Error> for DbError {
     fn from(error: sqlx::Error) -> Self {
+        if let Some(room) = lacks_room(&error) {
+            return Self::Unavailable(anyhow::Error::from(error).context(room));
+        }
         if is_unavailable(&error) {
             return Self::Unavailable(error.into());
         }
@@ -266,15 +269,27 @@ impl DbError {
     /// Whether Postgres undid the transaction only because of what others were doing at the same
     /// time, so that the same work can succeed at once.
     pub(crate) fn is_retryable(&self) -> bool {
+        self.passing()
+            .and_then(sql_state)
+            .is_some_and(|state| RETRYABLE.contains(&state.as_ref()))
+    }
+
+    /// Whether the connection was lost in the middle of the work. A lost `COMMIT` of a change is
+    /// [`DbError::OutcomeUnknown`] instead, so what this is about can be done again: on another connection.
+    #[must_use]
+    pub fn is_lost_connection(&self) -> bool {
+        self.passing().is_some_and(is_lost)
+    }
+
+    /// What the database or the way to it said that could not do the work at that moment. Nothing, if somebody here
+    /// gave up waiting for it.
+    fn passing(&self) -> Option<&sqlx::Error> {
         match self {
-            Self::Unavailable(cause) => cause
-                .downcast_ref()
-                .and_then(sql_state)
-                .is_some_and(|state| RETRYABLE.contains(&state.as_ref())),
+            Self::Unavailable(cause) => cause.downcast_ref(),
             Self::OutcomeUnknown(_)
             | Self::Constraint { .. }
             | Self::Refused(_)
-            | Self::Internal(_) => false,
+            | Self::Internal(_) => None,
         }
     }
 }
@@ -282,16 +297,9 @@ impl DbError {
 impl DbError {
     /// Whether Postgres has given up a statement because it took longer than it may: `query_canceled`.
     pub(crate) fn took_too_long(&self) -> bool {
-        match self {
-            Self::Unavailable(cause) => cause
-                .downcast_ref()
-                .and_then(sql_state)
-                .is_some_and(|state| state == "57014"),
-            Self::OutcomeUnknown(_)
-            | Self::Constraint { .. }
-            | Self::Refused(_)
-            | Self::Internal(_) => false,
-        }
+        self.passing()
+            .and_then(sql_state)
+            .is_some_and(|state| state == "57014")
     }
 }
 
@@ -300,10 +308,32 @@ const RETRYABLE: [&str; 2] = ["40P01", "40001"];
 
 /// Answers of a server that is alive but could not do the work now: a full connection table,
 /// `lock_not_available`, `query_canceled` (the statement timeout), an idle transaction that was
-/// ended, and a server that is starting or stopping.
-const TEMPORARY: [&str; 7] = [
-    "53300", "55P03", "57014", "25P03", "57P01", "57P02", "57P03",
+/// ended, a server that is starting or stopping, and `read_only_sql_transaction` of one that was just replaced by
+/// another.
+const TEMPORARY: [&str; 8] = [
+    "53300", "55P03", "57014", "25P03", "57P01", "57P02", "57P03", "25006",
 ];
+
+/// Postgres has no room to work in. Nothing is wrong with what was asked, and somebody has to make room, so the log
+/// says which it is.
+fn lacks_room(error: &sqlx::Error) -> Option<&'static str> {
+    match sql_state(error)?.as_ref() {
+        "53100" => Some("the disk of the database is full"),
+        "53200" => Some("the database has no memory left"),
+        _ => None,
+    }
+}
+
+/// `admin_shutdown` and `crash_shutdown`, with which Postgres ends a session. Class 08 is `connection_exception`.
+const ENDED: [&str; 2] = ["57P01", "57P02"];
+
+/// Whether the connection is gone. Whatever was open on it is undone, if its `COMMIT` was not sent.
+fn is_lost(error: &sqlx::Error) -> bool {
+    match sql_state(error) {
+        Some(state) => state.starts_with("08") || ENDED.contains(&state.as_ref()),
+        None => matches!(error, sqlx::Error::Io(_)),
+    }
+}
 
 /// Whether Postgres could not read what it had stored: `data_corrupted`. A part of a long value is missing,
 /// or a page of a table is not what was written.
@@ -354,11 +384,12 @@ fn sql_state(error: &sqlx::Error) -> Option<Cow<'_, str>> {
 }
 
 /// Failures of the connection or of the moment, as opposed to errors in a query.
-fn is_unavailable(error: &sqlx::Error) -> bool {
+pub(crate) fn is_unavailable(error: &sqlx::Error) -> bool {
     match sql_state(error) {
         Some(state) => {
             // Class 08 is `connection_exception`.
             state.starts_with("08")
+                || lacks_room(error).is_some()
                 || TEMPORARY.contains(&state.as_ref())
                 || RETRYABLE.contains(&state.as_ref())
         }
@@ -380,6 +411,19 @@ mod tests {
 
     use super::*;
 
+    /// The error that Postgres gives with this code.
+    async fn raised(db: &TestDb, state: &str) -> Result<sqlx::Error> {
+        let raise =
+            "DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE = current_setting('test.state'); END $$";
+        let mut conn = db.pool().acquire().await?;
+        sqlx::query("SELECT set_config('test.state', $1, false)")
+            .bind(state)
+            .execute(&mut *conn)
+            .await?;
+        let error = sqlx::query(raise).execute(&mut *conn).await.err();
+        error.context("it did not fail")
+    }
+
     #[tokio::test]
     async fn only_an_error_that_says_so_means_that_nothing_was_stored() -> Result<()> {
         let db = TestDb::new().await?;
@@ -396,18 +440,39 @@ mod tests {
             ("08006", false),
             ("XX000", false),
         ] {
-            let raise = "DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE = current_setting('test.state'); END $$";
-            let mut conn = db.pool().acquire().await?;
-            sqlx::query("SELECT set_config('test.state', $1, false)")
-                .bind(state)
-                .execute(&mut *conn)
-                .await?;
-            let error = sqlx::query(raise).execute(&mut *conn).await.err();
-            let error = error.context("it did not fail")?;
+            let error = raised(&db, state).await?;
             assert_eq!(sql_state(&error).as_deref(), Some(state));
             assert_eq!(is_undone(&error), certain, "{state}");
         }
         assert!(!is_undone(&sqlx::Error::WorkerCrashed));
+        db.close().await
+    }
+
+    /// Somebody has to make room, and until then everything can be asked again.
+    #[tokio::test]
+    async fn what_passes_is_no_bug_and_only_a_lost_connection_is_one() -> Result<()> {
+        let db = TestDb::new().await?;
+        for (state, words, is_lost) in [
+            ("53100", "the disk of the database is full", false),
+            ("53200", "the database has no memory left", false),
+            ("25006", "", false),
+            ("40P01", "", false),
+            ("55P03", "", false),
+            ("08006", "", true),
+            ("57P01", "", true),
+        ] {
+            let error = DbError::from(raised(&db, state).await?);
+            assert_eq!(error.is_lost_connection(), is_lost, "{state}");
+            assert_eq!(error.is_retryable(), state == "40P01", "{state}");
+            let DbError::Unavailable(cause) = error else {
+                anyhow::bail!("{state} is {error:?}");
+            };
+            assert!(cause.to_string().contains(words), "{state}: {cause}");
+        }
+        // Whoever waited for these has waited long enough.
+        for error in [sqlx::Error::PoolTimedOut, sqlx::Error::PoolClosed] {
+            assert!(!DbError::from(error).is_lost_connection());
+        }
         db.close().await
     }
 

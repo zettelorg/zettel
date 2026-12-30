@@ -15,11 +15,13 @@ use zettel_collab::{
 use zettel_doc::engine::ClientId;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
-use super::column::{entry, generation, generation_column, in_time, seq};
+use super::column::{entry, generation, generation_column, seq};
+use super::looking::begin_with_nothing_typed;
 use super::projection::PROJECTOR_VERSION;
 use super::{BodyRef, Damage, DamagedBody, Writer, notes};
 use crate::codec::decode;
 use crate::error::{is_corrupted, is_locked};
+use crate::steps::{in_time, statement};
 use crate::{Db, DbError};
 
 /// What there was when a body was read.
@@ -358,7 +360,7 @@ impl Db {
         let began = Instant::now();
         loop {
             // Not `REPEATABLE READ`: that would show what was there before this got the lock.
-            let mut tx = self.pool.begin().await?;
+            let mut tx = begin_with_nothing_typed(&self.pool).await?;
             writer.hold(&mut tx).await?;
             let locked = sqlx::query(
                 "SELECT 1 FROM page_doc WHERE workspace_id = $1 AND page_id = $2 FOR SHARE NOWAIT",
@@ -421,9 +423,10 @@ impl Db {
     }
 
     /// Gives a page its first document, which is empty. Two that do this at once make one. `false`: there is
-    /// no such page.
+    /// no such page. If the row is lost with the machine of the database before anything was typed, the first save makes
+    /// it again: see `Save::lock`.
     async fn make_row(&self, writer: &Writer, body: &BodyRef) -> Result<bool, DbError> {
-        let mut tx = self.body_pool.begin().await?;
+        let mut tx = begin_with_nothing_typed(&self.body_pool).await?;
         writer.hold(&mut tx).await?;
         // With the lock on the page, one that is being deleted is waited for, and then not found.
         sqlx::query(
@@ -445,7 +448,7 @@ impl Db {
     /// From now on people may type what only this version of the schema has, and an older server must not take
     /// it for something that it knows.
     async fn raise_schema(&self, writer: &Writer, body: &BodyRef, to: u32) -> Result<(), DbError> {
-        let mut tx = self.body_pool.begin().await?;
+        let mut tx = begin_with_nothing_typed(&self.body_pool).await?;
         writer.hold(&mut tx).await?;
         sqlx::query(
             "UPDATE page_doc SET schema_version = $3
@@ -477,9 +480,8 @@ impl Db {
         .bind(body.workspace.0)
         .bind(body.page.0)
         .bind(generation_column(generation)?)
-        .bind(decode::<_, i64>(client.get())?)
-        .fetch_optional(&self.pool)
-        .await?;
+        .bind(decode::<_, i64>(client.get())?);
+        let owner: Option<_> = statement(owner.fetch_optional(&self.pool)).await?;
         Ok(owner.map(UserId))
     }
 }

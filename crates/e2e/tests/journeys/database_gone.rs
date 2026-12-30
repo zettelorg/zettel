@@ -3,10 +3,14 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
-use zettel_api::{ApiErrorCode, Health, HealthStatus, TokenScope, WorkspaceEvent};
-use zettel_e2e::{Commit, Fault, Person, Rounds, Settings, Stage, Wire, refused, rounds, until};
-use zettel_test_support::TestDb;
+use zettel_api::{ApiErrorCode, Health, HealthStatus, PageId, TokenScope, WorkspaceEvent};
+use zettel_e2e::{
+    Commit, Fault, Person, Rounds, Settings, Stage, Wire, free_address, refused, rounds, until,
+};
+use zettel_test_support::{OwnPostgres, TestDb};
 
+use crate::typing::at;
+use crate::typing::typist::read;
 use crate::writing::{Fate, Writer, everybody_writes};
 
 /// A server that reaches Postgres by way of the wire.
@@ -15,6 +19,13 @@ async fn stage() -> Result<(Stage, Wire)> {
     let wire = Wire::to(db.server()).await?;
     let settings = Settings::new(&db.url_through(wire.address()))?;
     Ok((Stage::with(db, &settings).await?, wire))
+}
+
+/// Whether somebody has opened the page before.
+async fn has_document(stage: &Stage, page: PageId) -> Result<bool> {
+    let sql = "SELECT 'yes' FROM page_doc WHERE page_id = $1::uuid";
+    let found = stage.db.texts(sql, &[&page.0.to_string()]).await?;
+    Ok(!found.is_empty())
 }
 
 /// Without anybody doing anything about it.
@@ -165,6 +176,119 @@ async fn a_postgres_that_says_nothing_does_not_hold_the_server_up_for_ever() -> 
     recovers(&stage).await?;
     assert!(!is_stored(&stage, "Hello?").await?);
     owner.write_page(top, "Hello").await?;
+    stage.end().await
+}
+
+/// After a power cut the server is there first. It must not have to be started again until the time is right.
+#[tokio::test]
+async fn a_server_that_is_started_before_postgres_waits_for_it() -> Result<()> {
+    let db = TestDb::new().await?;
+    let mut wire = Wire::to(db.server()).await?;
+    wire.cut().await;
+    let settings = Settings::new(&db.url_through(wire.address()))?;
+    let server = settings.spawn()?;
+    server
+        .says("waiting for Postgres: nothing answers at")
+        .await?;
+    wire.mend().await?;
+    server.says("listening addr=").await?;
+    let stranger = Person::stranger(server.url())?;
+    let ready = stranger.call("get_readiness", &[]).get::<Health>().await?;
+    assert_eq!(ready.status, HealthStatus::Ok);
+    server.stop().await?;
+    db.close().await
+}
+
+/// As after a failover: the address leads to a server that answers everything and takes no change. One that was
+/// connected to it before must not stay there.
+#[tokio::test]
+async fn a_postgres_that_takes_no_changes_counts_as_gone() -> Result<()> {
+    let db = TestDb::new().await?;
+    let url = format!("{}&application_name=zettel-e2e", db.url());
+    let stage = Stage::with(db, &Settings::new(&url)?).await?;
+    let (owner, top) = (stage.member(&stage.world.a.owner)?, stage.pages.team.top());
+    owner.write_page(top, "Before").await?;
+    let replaced = "DO $$ BEGIN EXECUTE format(
+        'ALTER DATABASE %I SET default_transaction_read_only = on', current_database()); END $$";
+    stage.db.run(replaced, &[]).await?;
+    let ended = stage.db.texts(TERMINATE, &[]).await?;
+    ensure!(!ended.is_empty(), "there was no connection");
+    let written = refused(owner.write_page(top, "Nowhere").await);
+    assert_eq!(written?, ApiErrorCode::Unavailable);
+    let stranger = Person::stranger(stage.server.url())?;
+    let ready = stranger.call("get_readiness", &[]).get::<Health>().await;
+    assert_eq!(refused(ready)?, ApiErrorCode::Unavailable);
+
+    let found = "DO $$ BEGIN EXECUTE format(
+        'ALTER DATABASE %I RESET default_transaction_read_only', current_database()); END $$";
+    stage.db.run(found, &[]).await?;
+    recovers(&stage).await?;
+    owner.write_page(top, "After").await?;
+    assert!(!is_stored(&stage, "Nowhere").await?);
+    stage.end().await
+}
+
+/// Postgres has the change and waits for its copies on other machines, which are away. Until they have it, it could be
+/// lost with this one, so nobody is told that it is saved.
+///
+/// This needs Docker, also where the other tests have a Postgres without it.
+#[tokio::test]
+async fn nothing_is_called_saved_that_is_on_one_machine_alone() -> Result<()> {
+    let postgres = OwnPostgres::start(free_address()?.port()).await?;
+    let db = postgres.database().await?;
+    let settings = Settings::new(&db.url())?;
+    let mut stage = Stage::with(db, &settings).await?;
+    let (opened, new) = (stage.pages.root, stage.pages.child);
+    read(at(&stage, opened), &stage.world.a.member).await?;
+    // Nobody has it open in the next server.
+    stage.server.kill().await?;
+    stage.server = settings.start().await?;
+    let (owner, top) = (stage.member(&stage.world.a.owner)?, stage.pages.team.top());
+    for sql in [
+        "ALTER SYSTEM SET synchronous_standby_names = 'away'",
+        "SELECT pg_reload_conf()",
+    ] {
+        stage.db.run(sql, &[]).await?;
+    }
+    // Postgres reads its settings again in its own time. The first page that is not answered is the one that waits.
+    let mut number = 0;
+    let (title, refusal) = loop {
+        number += 1;
+        let title = format!("Page {number}");
+        match owner.write_page(top, &title).await {
+            Ok(_) => assert!(is_stored(&stage, &title).await?, "{title}"),
+            Err(refusal) => break (title, refusal),
+        }
+    };
+    assert_eq!(
+        refused(Err::<(), _>(refusal))?,
+        ApiErrorCode::OutcomeUnknown
+    );
+    let waiting = "SELECT pid::text FROM pg_stat_activity WHERE wait_event = 'SyncRep'";
+    assert!(!stage.db.texts(waiting, &[]).await?.is_empty());
+    assert!(!is_stored(&stage, &title).await?, "it is shown as saved");
+    assert!(!owner.titles().await?.contains(&title));
+    // The server is not ill, and people open pages, also one that never was. Postgres would end the wait for its copies
+    // after 30 seconds, and the browser gives up sooner.
+    recovers(&stage).await?;
+    assert!(has_document(&stage, opened).await? && !has_document(&stage, new).await?);
+    for page in [opened, new] {
+        let reading = read(at(&stage, page), &stage.world.a.member);
+        let read = tokio::time::timeout(Duration::from_secs(20), reading).await;
+        read.with_context(|| format!("{page:?} does not open"))??;
+    }
+    assert!(has_document(&stage, new).await?);
+    let still = stage.db.texts(waiting, &[]).await?;
+    assert!(!still.is_empty(), "the change is stored by now");
+
+    for sql in [
+        "ALTER SYSTEM RESET synchronous_standby_names",
+        "SELECT pg_reload_conf()",
+    ] {
+        stage.db.run(sql, &[]).await?;
+    }
+    until("it is stored", async || is_stored(&stage, &title).await).await?;
+    owner.write_page(top, "The next one").await?;
     stage.end().await
 }
 

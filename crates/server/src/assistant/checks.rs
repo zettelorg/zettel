@@ -17,7 +17,7 @@ use zettel_api::{
     AiAddress, AiCheck, AiConnectionId, AiFailure, AiLongText, AiModel, AiModelCheck, AiModelList,
     AiModelName, AiModelResult, AiSaid, AiTools, AiTrouble,
 };
-use zettel_db::InstanceAdmin;
+use zettel_db::{InstanceAdmin, in_time};
 
 use crate::AppState;
 
@@ -163,9 +163,9 @@ async fn run(state: &AppState, admin: &InstanceAdmin, wanted: &Wanted, token: &C
     if !found.is_empty() {
         let noted = state
             .db()
-            .note_ai_models(admin, wanted.id, &wanted.address, &found)
-            .await;
-        if let Err(error) = noted {
+            .note_ai_models(admin, wanted.id, &wanted.address, &found);
+        // Until it is over nobody else can use this turn.
+        if let Err(error) = in_time(noted).await {
             tracing::warn!("what a check has found out is not stored: {error:#}");
         }
     }

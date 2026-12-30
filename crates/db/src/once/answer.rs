@@ -65,11 +65,13 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// Fails if a query fails.
+    /// [`DbError::OutcomeUnknown`] if nobody knows it yet. Otherwise fails if a query fails.
     pub async fn done_already(&self, caller: &Principal) -> Result<Option<DoneAlready>, DbError> {
-        let Some(NamedChange { key, request }) = caller.change() else {
+        let Some(change) = caller.change() else {
             return Ok(None);
         };
+        self.places.is_over(change)?;
+        let NamedChange { key, request } = change;
         let row: Option<DoneRow> = sqlx::query_as(
             "SELECT made_kind, made_id, made_in, made_count FROM done_changes
               WHERE user_id = $1 AND key_sha256 = $2 AND request_sha256 = $3",
@@ -93,11 +95,13 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// Fails if the query fails.
+    /// As for [`Db::done_already`].
     pub async fn done_already_by_somebody(
         &self,
-        NamedChange { key, request }: NamedChange,
+        change: NamedChange,
     ) -> Result<Option<DoneAlready>, DbError> {
+        self.places.is_over(change)?;
+        let NamedChange { key, request } = change;
         let is_done: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM done_changes
                              WHERE key_sha256 = $1 AND request_sha256 = $2)",

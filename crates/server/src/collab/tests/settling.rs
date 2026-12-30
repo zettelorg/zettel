@@ -173,6 +173,45 @@ async fn a_page_that_starts_over_without_an_answer_finds_out() -> Result<()> {
     Ok(())
 }
 
+/// The database waits for its copies with the new document, for as long as they are away. All that time it shows the old
+/// one. Whoever were let back into that would type for nothing.
+#[tokio::test]
+async fn nobody_is_let_back_in_before_it_is_certain_which_document_a_page_has() -> Result<()> {
+    let rig = Rig::with_policy(1, few_clients()).await?;
+    rig.store.hold_restarts();
+    let mut tabs = Vec::new();
+    for client in 1..=5 {
+        tabs.push(type_as(&rig, client).await?);
+    }
+    let mut ana = tabs.pop().unwrap();
+    let id = rig.bodies[0].page_id();
+    passes(Duration::from_secs(60)).await;
+    assert!(rig.store.is_landing(id), "it does not start over");
+    assert!(rig.rooms().registry.has(rig.bodies[0]), "the room is over");
+    rig.store.land();
+    // With the old document it would never hear that.
+    assert_eq!(ana.end().await?, CloseReason::StartedOver);
+    assert_eq!(ana.browser.unsettled(), 0);
+    let may_edit = PageServerMessage::Level {
+        level: AccessLevel::Edit,
+    };
+    let view = PageServerMessage::Level {
+        level: AccessLevel::View,
+    };
+    let mut said = ana.browser.said.iter();
+    let last = said.rfind(|said| [&may_edit, &view].contains(said));
+    assert_eq!(last, Some(&view), "she was told that she may type again");
+    let mut again = rig.join(0, ana.account, Browser::new(77)?).await?;
+    assert_eq!(again.lines().len(), 5);
+    again.write("in the new document").await?;
+    again.saved().await?;
+    page(&rig, 0, |page| {
+        assert_eq!(page.generation, Generation::new(2));
+        assert_eq!(stored_lines(&page.content()).len(), 6);
+    });
+    Ok(())
+}
+
 #[tokio::test]
 async fn whoever_is_there_when_a_page_starts_over_loses_nothing() -> Result<()> {
     let rig = Rig::with_policy(1, few_clients()).await?;
@@ -245,6 +284,22 @@ async fn a_new_server_finishes_what_the_last_one_has_left() -> Result<()> {
     assert!(!next.rooms().registry.has(rig.bodies[1]), "it stays open");
     assert!(rig.store.cleaned() > 0);
     assert!(rig.store.thinned() > 0);
+    Ok(())
+}
+
+/// The next look would be in an hour.
+#[tokio::test]
+async fn what_a_server_could_not_look_for_is_looked_for_again_soon() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    rig.store.go_away(true);
+    let next = rig.next_server();
+    passes(Duration::from_secs(30)).await;
+    assert_eq!(rig.store.cleaned(), 0, "nothing answers");
+    rig.store.go_away(false);
+    passes(Duration::from_secs(60)).await;
+    assert!(rig.store.cleaned() > 0);
+    assert!(rig.store.thinned() > 0);
+    drop(next);
     Ok(())
 }
 
