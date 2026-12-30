@@ -314,7 +314,7 @@ There are three reasons:
 - **The list takes something from many people at once.** That is what a wrong filter in authentik looks like. Within an hour three people may be suspended, or a quarter of those who use an
   account by the list if that is more, and as many may lose something because they have left a group. The two are counted apart, and a group that no rule names does not count.
 - **Somebody was not sent while all others were.** When authentik deletes somebody, it says so once. If Zettel is stopped at that moment, or a backup is put back afterwards, nobody
-  says it again. Zettel can only see that somebody is missing after a full synchronisation: that is at most four hours later, or a few minutes after you have started one. Nobody is
+  says it again. Zettel can only see that somebody is missing after a full synchronisation: that is at most four hours later, or whenever you start one, and about ten minutes after it is through. Nobody is
   suspended because of that alone, because a request can get lost. **So look at the page after such a thing.**
 - **A group on the list does not have somebody who has something because of it,** and authentik has never said that they left it: they may have left before the list began.
 
