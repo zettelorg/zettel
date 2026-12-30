@@ -255,7 +255,7 @@ Tasks [detached database 00000000-0000-7000-8000-000000000008] +7 rows";
         assert!(text[1].starts_with(&missing), "{text:?}");
         // A later part has only the list that was too long.
         let later = json!({ "page_ids": [number(1)], "after": "x" });
-        assert_eq!(named(later.as_object().unwrap()), []);
+        assert!(named(later.as_object().unwrap()).is_empty());
         let first = json!({ "page_ids": [number(1)], "after": null });
         assert_eq!(named(first.as_object().unwrap()), [ids[0]]);
     }
