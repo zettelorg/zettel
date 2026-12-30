@@ -221,7 +221,13 @@ file with the name of the last migration. Give that file a variant of `Shipped` 
 run the tests of upgrades (`mise run test:rust:e2e`), and commit the list, the file and the variant together. From then
 on those migrations cannot change, and that file is never made again or edited: it is what a server of that release
 left. A release without a new migration needs no new file and no new variant: the script finds that the newest
-migration has shipped, checks the list, and leaves everything as it is.
+migration has shipped, checks the list, and leaves the data as it is.
+
+**The API of the release** is kept by the same command, as `crates/e2e/shipped/openapi.json`: the document of the tag that
+`.release-please-manifest.json` names. `crates/ops/tests/since_release` compares it with the one of today. A route, a parameter, a field, a
+variant or a word that is gone, one that has to be sent now, and a value of another type would break what people have written for that release,
+so the test fails for each that is not in `accepted.rs` there, with the reason why it has to go. What can stay a while is marked as `deprecated`
+instead: it works as before, no AI assistant is shown it, and `ztl` says so in its help. After a release that list is empty again.
 
 The script fills the server of the checkout, so the checkout has to have the schema of the release. If a migration has
 landed since, run it in a checkout of the release's tag and bring `crates/e2e/shipped/` over.

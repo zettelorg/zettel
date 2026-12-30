@@ -41,6 +41,7 @@ glob = [
 ]
 exclude = [
   "api/openapi.json",
+  "crates/e2e/shipped/openapi.json",
   "web/src/api/generated/**",
   "web/src/editor/contract/generated/**",
   "CHANGELOG.md",
