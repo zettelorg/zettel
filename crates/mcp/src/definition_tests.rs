@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use zettel_api::{SpaceId, TokenScope};
 use zettel_ops::Exposure;
 

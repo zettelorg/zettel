@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, MovePage, NewPage,
-    PageEdit, PageOrder, ParentRef, PublicAbove, PublicLinkEnding, PublicLinkPage,
-    PublicLinkSettings, PublicLinksSwitch, PublicReach, RestrictKeep, SetGrant, TokenScope,
+    PageOrder, ParentRef, PublicAbove, PublicLinkEnding, PublicLinkPage, PublicLinkSettings,
+    PublicLinksSwitch, PublicReach, SetGrant,
 };
 use zettel_db::{Db, Scope};
 use zettel_test_support::fixtures::{PageWorld, PublicLinks, Tree};
@@ -15,7 +15,7 @@ use super::{
     ALONE, FOR_EVER, address, end, end_all, is_no_page, log, new_address, publish, publish_as,
     title, visitor,
 };
-use crate::support::{eventually, refused_as, scope, token_scope, world};
+use crate::support::{eventually, refused_as, scope, world};
 
 /// Lets somebody do everything.
 pub(super) fn full(to: &Scope) -> SetGrant {

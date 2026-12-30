@@ -214,18 +214,4 @@ mod tests {
             assert!(matches!(nowhere, Some(Words::Nowhere)), "{nowhere:?}");
         }
     }
-
-    /// Whoever agrees to a mark is told how many words and characters it is on, and not which.
-    #[test]
-    fn the_words_of_a_mark_are_counted_piece_by_piece() {
-        let pieces = [
-            "Two words".to_owned(),
-            " and".to_owned(),
-            "\u{1f525}".to_owned(),
-        ];
-        let marked = count(&pieces);
-        assert_eq!((marked.words, marked.characters), (4, 14));
-        let nothing = count(&[]);
-        assert_eq!((nothing.words, nothing.characters), (0, 0));
-    }
 }

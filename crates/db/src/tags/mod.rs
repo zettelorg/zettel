@@ -7,6 +7,6 @@
 mod read;
 mod write;
 
-pub(crate) use read::{lists_with_tag, seen_tags};
+pub(crate) use read::seen_tags;
 pub(crate) use write::tag_new_pages;
 pub use write::{MOST_TAGS_ON_A_PAGE, ensure_tags};

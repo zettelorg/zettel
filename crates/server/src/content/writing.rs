@@ -183,7 +183,7 @@ impl<'a> Writing<'a> {
             let known = self.threads().await?;
             let (wanted, note) = change.make(&current, &known, &claim).await?;
             let wanted = (wanted, known);
-            match (self.put(change, current, wanted, claim).await?, expected) {
+            match (self.put(C::KEPT, current, wanted, claim).await?, expected) {
                 (Some((at, kept)), _) => return Ok(Replaced { at, kept, note }),
                 (None, Expected::Version(_)) => return Err(BODY_CHANGED.into()),
                 (None, Expected::Any) => {}
@@ -193,10 +193,10 @@ impl<'a> Writing<'a> {
         Err(AppError::PageBusy)
     }
 
-    /// `None`: the page is not `current` any more, and nothing was changed.
-    async fn put<C: Change>(
+    /// `None`: the page is not `current` any more, and nothing was changed. `why`: of the version that is kept.
+    async fn put(
         &self,
-        change: &C,
+        why: VersionCause,
         current: Arc<Content>,
         (wanted, known): (Wanted, KnownThreads),
         claim: Claim,
@@ -219,7 +219,7 @@ impl<'a> Writing<'a> {
             // Nobody else who replaces something finds the version of this try and rests on it, in case it is taken back.
             let _turn = replacing(self.state, self.id()).await?;
             let kept = match is_changed {
-                true => self.keep(current, C::KEPT).await?,
+                true => self.keep(current, why).await?,
                 false => None,
             };
             let edited = self.edit(|tell| Plan::replace(at, blocks, known, tell));

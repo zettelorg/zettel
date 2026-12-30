@@ -1,12 +1,12 @@
 //! What people were told of a comment, after its words changed.
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use zettel_api::{AccessLevel, GrantChange, Grantee, NotificationState, SetGrant, Unread};
 
 use super::{
     MENTION, ON_PAGE, REPLY, hear, ids, inbox, kinds, mentioning, stored, thread_for, told_of,
 };
-use crate::tree::support::{Stage, announced, refusal};
+use crate::tree::support::{Stage, announced};
 
 const READ: NotificationState = NotificationState::Read;
 

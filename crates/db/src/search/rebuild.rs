@@ -17,7 +17,7 @@ impl Db {
     }
 
     async fn ask_for_new_index_once(&self, scope: &Scope) -> Result<(), DbError> {
-        let mut tx = self.write_in(scope).await?;
+        let tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Admin)?;
         tx.commit().await
     }

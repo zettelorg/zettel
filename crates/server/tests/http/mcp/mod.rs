@@ -12,9 +12,7 @@ mod scene;
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{ChangeKey, TokenScope};
-use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, Fixture};
+use zettel_api::ChangeKey;
 
 use crate::support::{Answer, App, Call};
 

@@ -1,8 +1,6 @@
 use zettel_api::{SpaceId, TokenScope};
 
 use super::*;
-use crate::definition::listed;
-use crate::options::Options;
 use crate::testing::{
     FakeApi, caller, catalog_of_the_api, catalog_once_all_is_built, run, run_with,
 };
@@ -261,12 +259,8 @@ async fn a_tool_that_agrees_to_new_readers_is_in_vain_without_a_token_that_share
     let arguments = json!({ "page_id": id, "body": { "to": "original" } });
     let call = json!({ "name": "restore_page_changing_access", "arguments": arguments });
     for scope in TokenScope::ALL {
-        let answer = run(
-            &tools(),
-            ("run_tool", call.clone()),
-            &caller(*scope),
-            &FakeApi::default(),
-        );
+        let (tools, caller, fake) = (tools(), caller(*scope), FakeApi::default());
+        let answer = run(&tools, ("run_tool", call.clone()), &caller, &fake);
         let refused = answer.await.err().map(|failure| failure.code().to_owned());
         let expected = (*scope < TokenScope::Full).then(|| "not_with_this_token".to_owned());
         assert_eq!(refused, expected, "{scope:?}");
