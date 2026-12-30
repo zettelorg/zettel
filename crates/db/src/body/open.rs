@@ -337,8 +337,7 @@ impl Db {
 
     /// All of it as it was at one moment. It may be read while others write.
     pub(super) async fn find_body(&self, body: &BodyRef) -> Result<Found, DbError> {
-        let begin = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
-        let tx = self.pool.begin_with(begin).await?;
+        let tx = self.one_moment().await?;
         self.find_in(tx, body).await
     }
 

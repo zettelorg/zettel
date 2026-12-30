@@ -26,6 +26,7 @@ pub mod inbox;
 mod inspect;
 mod last_used;
 mod once;
+mod one_moment;
 mod password;
 mod personal;
 pub mod previews;

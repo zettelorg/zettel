@@ -92,11 +92,12 @@ fn a_transaction_begins_in_one_place() -> Result<()> {
     }
     let listed = set([
         "write/commit.rs: begin",
+        // Only reads.
+        "one_moment.rs: one_moment",
         // What is on pages, by the server itself: it stores what a room has taken, or what follows from it.
         // Nobody asks for one of these by a request. The names of edits are stored with them: see `once/edits.rs`.
         "body/cleanup.rs: clean_log",
         "body/damage.rs: mark_damaged",
-        "body/open.rs: find_body",
         "body/open.rs: lock_settled",
         "body/open.rs: make_row",
         "body/open.rs: raise_schema",
