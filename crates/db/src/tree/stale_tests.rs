@@ -12,6 +12,7 @@ use super::order::position_in;
 use super::trash::Tops;
 use super::{edit, position};
 use crate::DbError;
+use crate::editor::EditedBy;
 use crate::public::Publicity;
 use crate::write::tests::{scope, world};
 
@@ -58,7 +59,9 @@ async fn nothing_changes_by_what_another_transaction_read() -> Result<()> {
     assert!(is_a_bug(
         relocate(&mut tx, moved, &to, Publicity::NotPublic).await
     ));
-    assert!(is_a_bug(insert(&mut tx, &place, draft).await));
+    assert!(is_a_bug(
+        insert(&mut tx, &place, draft, EditedBy::Caller).await
+    ));
     let last = PageOrder::Last;
     assert!(is_a_bug(position_in(&mut tx, &place, last, None).await));
     let here = tx.container(pages.team.top(), full).await?;

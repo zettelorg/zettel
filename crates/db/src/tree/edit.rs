@@ -7,20 +7,26 @@ use zettel_api::{
 use super::LivePage;
 use super::announce::announce_changed;
 use super::read::read_page;
-use crate::editor::edited_by_caller;
+use crate::editor::{EditedBy, token_name};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
 
-/// `updated_at` says when the title or the text was last edited. Search and the date that people see rest
-/// on it, so the title that is there already leaves it alone.
+/// `updated_at` says when the title or the text was last edited, and beside it is who has done that. Search and the
+/// date that people see rest on it, so the title that is there already leaves all of it alone.
 ///
 /// Changes no row if the page has a title that is not in `$4`. To ask for the title it has is no change, and so
 /// always fine.
-const SET_TITLE: &str = "UPDATE pages
-    SET title = $3, updated_at = CASE WHEN title = $3 THEN updated_at ELSE now() END
+const SET_TITLE: &str = concat!(
+    "UPDATE pages
+    SET title = $3, updated_at = CASE WHEN title = $3 THEN updated_at ELSE now() END,
+        edited_by = CASE WHEN title = $3 THEN edited_by ELSE $5 END,
+        edited_via = CASE WHEN title = $3 THEN edited_via ELSE $6 END,
+        edited_token = CASE WHEN title = $3 THEN edited_token ELSE ",
+    token_name!("$7"),
+    " END
   WHERE workspace_id = $1 AND id = $2
-    AND ($4::text[] IS NULL OR title = ANY($4) OR title = $3)
-  RETURNING old.title <> new.title";
+    AND ($4::text[] IS NULL OR title = ANY($4) OR title = $3)"
+);
 
 const SET_ICON: &str = "UPDATE pages SET icon = $3 WHERE workspace_id = $1 AND id = $2";
 
@@ -67,16 +73,20 @@ async fn set_title(
         let known = known.as_slice().iter().map(PageTitle::as_str);
         known.collect::<Vec<_>>()
     });
-    let is_edited: Option<bool> = sqlx::query_scalar(SET_TITLE)
+    let (author, via, token) = EditedBy::Caller.values(tx.scope());
+    let stored = sqlx::query(SET_TITLE)
         .bind(tx.scope().workspace_id().0)
         .bind(page.page_id().0)
         .bind(title.as_str())
         .bind(expected)
-        .fetch_optional(tx.conn())
+        .bind(author)
+        .bind(via)
+        .bind(token)
+        .execute(tx.conn())
         .await?;
     // The page itself is there: it was read under the lock.
-    if is_edited.ok_or(Refusal::TITLE_CHANGED)? {
-        edited_by_caller(tx, &[page.page_id()]).await?;
+    if stored.rows_affected() == 0 {
+        return Err(Refusal::TITLE_CHANGED.into());
     }
     Ok(())
 }

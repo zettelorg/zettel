@@ -12,6 +12,7 @@ use zettel_test_support::fixtures::{PageWorld, Tree};
 use zettel_test_support::looked_at;
 
 use super::*;
+use crate::editor::EditedBy;
 use crate::tree::create::{Draft, insert};
 use crate::write::tests::{scope, world};
 use crate::{Db, Scope};
@@ -169,7 +170,7 @@ impl Run<'_> {
                     title: &PageTitle::try_from("New".to_owned())?,
                     icon: None,
                 };
-                insert(&mut tx, container, draft).await?;
+                insert(&mut tx, container, draft, EditedBy::Caller).await?;
                 self.all.push(id);
             }
             Some(page)
