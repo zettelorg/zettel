@@ -301,16 +301,16 @@ pub(crate) async fn linking_part(
         "",
         chosen(
             "SELECT p.* FROM (
-               SELECT l.source_page_id FROM page_link l JOIN pages target
-                   ON target.workspace_id = $1 AND target.id = l.target_page_id
-                  AND target.access_list_id IN (SELECT id FROM readable)
-                WHERE l.workspace_id = $1 AND l.target_page_id = $5 AND l.source_page_id > $6
+               SELECT l.workspace_id, l.source_page_id FROM page_link l
+                WHERE l.target_page_id = $5 AND l.source_page_id > $6
+                  AND (SELECT target.access_list_id IN (SELECT id FROM readable) FROM pages target
+                        WHERE target.workspace_id = $1 AND target.id = $5)
                 ORDER BY l.source_page_id OFFSET 0
              ) linking CROSS JOIN LATERAL (
                SELECT * FROM pages
                 WHERE workspace_id = $1 AND id = linking.source_page_id AND trashed_at IS NULL
                   AND (access_list_id IN (SELECT id FROM readable)) IS TRUE OFFSET 0
-             ) p ORDER BY linking.source_page_id LIMIT $7"
+             ) p WHERE linking.workspace_id = $1 ORDER BY linking.source_page_id LIMIT $7"
         )
     );
     let rows = as_reader::<NodeRow>(sql, page.scope())
