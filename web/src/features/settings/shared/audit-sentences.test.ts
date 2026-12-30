@@ -49,7 +49,7 @@ describe("what the audit log says", () => {
     [
       "sso_account_enabled",
       null,
-      "The account of Cy was enabled again, because they signed in through the sign-in provider.",
+      "The account of Cy was enabled again, because the sign-in provider lets them in again.",
     ],
     [
       "ai_connection_added",

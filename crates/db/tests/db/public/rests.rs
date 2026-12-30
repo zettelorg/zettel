@@ -3,14 +3,15 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, Grantee, MovePage, PageId, PageOrder,
-    ParentRef, PasswordSignIn, PublicLinkStanding, UserChange,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, GroupId, MovePage,
+    PageId, PageOrder, ParentRef, PasswordSignIn, PublicLinkStanding, PublicLinksSwitch,
+    RestrictKeep, SetGrant, UserChange, WorkspaceRole,
 };
 use zettel_db::{Db, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree, World};
 
-use super::{Hash, end_all, publish, visitor};
+use super::{Hash, end_all, log, publish, visitor};
 use crate::support::{refused_as, scope, session, world};
 
 /// The member keeps the links of the page that they alone can open and of one that everybody writes on.
@@ -119,42 +120,120 @@ async fn a_page_below_one_whose_link_rests_becomes_public_only_with_a_yes() -> R
     stage.test_db.close().await
 }
 
-/// What ends a link by somebody's word ends one that rests as well.
-#[tokio::test]
-async fn a_link_that_rests_ends_like_any_other() -> Result<()> {
-    for how in [
-        "ended",
-        "in the trash",
-        "its date",
-        "keeper removed",
-        "keeper disabled by an admin",
-    ] {
-        let stage = Stage::new().await?;
-        let (db, owner) = (&stage.db, &stage.owner);
-        let user = stage.member.user_id();
-        stage.is_suspended(true).await?;
+/// The ways in which whoever keeps a link stops answering for it. A withdrawal counts while they are gone as well.
+const WAYS: [&str; 14] = [
+    "ended",
+    "in the trash",
+    "in the trash with what is above",
+    "its date",
+    "only an editor",
+    "restricted to somebody else",
+    "shared like what is above",
+    "out of the group",
+    "without the group",
+    "moved away",
+    "a guest",
+    "not in the workspace",
+    "links turned off",
+    "disabled by an admin",
+];
+
+impl Stage {
+    /// The page `sheets` is in `beds`, and has the access of that. The link of the first is looked at.
+    async fn ends(&self, how: &str, group: GroupId, sheets: PageId) -> Result<()> {
+        let (db, owner, beds) = (&self.db, &self.owner, self.beds);
+        let user_id = self.member.user_id();
         match how {
-            "ended" => end_all(db, owner, stage.beds).await?,
-            "in the trash" => db.trash_page(owner, stage.beds).await?,
+            "ended" => end_all(db, owner, sheets).await?,
+            "in the trash" => db.trash_page(owner, sheets).await?,
+            "in the trash with what is above" => db.trash_page(owner, beds).await?,
             "its date" => {
                 let past = "UPDATE public_links SET ends_at = now() - interval '1 second'";
-                stage.test_db.run(past, &[]).await?;
+                self.test_db.run(past, &[]).await?;
                 db.clean_up().await;
             }
-            "keeper removed" => db.remove_member(owner, user).await?,
-            _ => {
-                let admin = session(db, &stage.world.instance_admin).await?;
+            "only an editor" => {
+                let wish = SetGrant {
+                    grantee: Grantee::Group { group_id: group },
+                    change: GrantChange::Set {
+                        level: AccessLevel::Edit,
+                    },
+                };
+                db.set_page_grant(owner, beds, wish).await?;
+            }
+            "restricted to somebody else" => {
+                db.restrict_page(owner, sheets, RestrictKeep::OnlyMe)
+                    .await?;
+            }
+            "shared like what is above" => db.inherit_page_access(owner, beds).await?,
+            "out of the group" => {
+                db.remove_group_member(owner, group, user_id).await?;
+            }
+            "without the group" => db.delete_group(owner, group).await?,
+            "moved away" => {
+                let to = MovePage {
+                    parent: self.pages.team.top(),
+                    order: PageOrder::Last,
+                    access_change: AccessChangeConsent::Accept,
+                };
+                db.move_page(owner, sheets, &to).await?;
+            }
+            "a guest" => drop(db.change_role(owner, user_id, WorkspaceRole::Guest).await?),
+            "not in the workspace" => db.remove_member(owner, user_id).await?,
+            "links turned off" => drop(db.set_public_links(owner, PublicLinksSwitch::Off).await?),
+            "disabled by an admin" => {
+                let admin = session(db, &self.world.instance_admin).await?;
                 let admin = admin.context("not signed in")?.instance_admin();
                 let admin = admin.context("no admin")?;
                 let policy = PasswordSignIn::Everyone;
-                db.change_user(&admin, user, UserChange::Disable, policy)
+                db.change_user(&admin, user_id, UserChange::Disable, policy)
                     .await?;
             }
+            other => anyhow::bail!("{other}?"),
         }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_link_that_rests_ends_like_any_other() -> Result<()> {
+    for how in WAYS {
+        let stage = Stage::new().await?;
+        let (test_db, db, a) = (&stage.test_db, &stage.db, &stage.world.a);
+        // The right comes from a group.
+        let group = a.group_of(test_db, "Board", &[&a.member]).await?;
+        let by_group = "UPDATE access_grants SET user_id = NULL, group_id = $1::uuid
+                         WHERE user_id = $2::uuid AND access_list_id =
+                               (SELECT access_list_id FROM pages WHERE id = $3::uuid)";
+        let [group_id, member, beds] =
+            [group.0, a.member.id.0, stage.beds.0].map(|id| id.to_string());
+        test_db.run(by_group, &[&group_id, &member, &beds]).await?;
+        let tree = Tree::new(test_db, a);
+        let page_id = stage.beds;
+        let sheets = tree.page(ParentRef::Page { page_id }, "Sheets").await?;
+        let (_, link) = publish(db, &stage.member, sheets).await?;
+        assert!(stage.opens(&link).await?);
+
+        stage.is_suspended(true).await?;
+        stage.somebody_loses_access().await?;
         let left = "SELECT id::text FROM public_links WHERE page_id = $1::uuid";
-        let page = stage.beds.0.to_string();
-        let left = stage.test_db.texts(left, &[&page]).await?;
-        assert!(left.is_empty(), "{how}: it still rests");
+        let left = async || test_db.texts(left, &[&sheets.0.to_string()]).await;
+        assert_eq!(left().await?.len(), 1, "{how}: it has ended already");
+        stage.ends(how, group, sheets).await.context(how)?;
+        assert_eq!(left().await?.len(), 0, "{how}: it still rests");
+        let last = log(test_db).await?;
+        let why = match how {
+            "ended" => "withdrawn",
+            "in the trash" | "in the trash with what is above" => "page_trashed",
+            "its date" => "expired",
+            "links turned off" => "turned_off",
+            "disabled by an admin" => "keeper_disabled",
+            _ => "keeper_lost_access",
+        };
+        let is_said = last
+            .iter()
+            .any(|line| line.ends_with(&format!("public_link_ended {why}")));
+        assert!(is_said, "{how}: {last:?}");
         stage.test_db.close().await?;
     }
     Ok(())

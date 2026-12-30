@@ -44,18 +44,6 @@ pub(crate) async fn forget_attempts(conn: &mut PgConnection, user: UserId) -> Re
     Ok(())
 }
 
-/// Forgets what the provider would be asked with about somebody whom it refused, for an account that an admin enables.
-pub(crate) async fn forget_refused(conn: &mut PgConnection, user: UserId) -> Result<(), DbError> {
-    sqlx::query(
-        "DELETE FROM sso_refresh_tokens t USING identities i
-          WHERE i.issuer = t.issuer AND i.subject = t.subject AND i.user_id = $1 AND t.refused_at IS NOT NULL",
-    )
-    .bind(user.0)
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
 /// Disconnects the account from every provider, and does what [`forget_attempts`] does. For a
 /// password reset, which is how somebody takes their account back: what an intruder connected must
 /// not let them in again.

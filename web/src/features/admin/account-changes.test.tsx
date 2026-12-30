@@ -29,7 +29,7 @@ describe("changing an account", () => {
     await act(user, "Ben", "Disable account…");
     const dialog = await screen.findByRole("alertdialog", { name: "Disable the account of Ben?" });
     expect(dialog).toHaveTextContent(
-      "Signs Ben out everywhere and stops their API tokens. Their workspaces, roles and pages stay, and you can enable the account again. If the account was broken into, also make a reset link before you enable it again. An intruder may have connected a sign-in of their own, and only a password reset removes that.",
+      "Signs Ben out everywhere and stops their API tokens. Their workspaces, roles and pages stay, and an admin of this server can enable the account again. Nobody else can, nor the sign-in provider. The public links that they keep end for good. If the account was broken into, also make a reset link before you enable it again. An intruder may have connected a sign-in of their own, and only a password reset removes that.",
     );
     expect(api.calls("PATCH /api/admin/users/{user_id}")).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Disable account" }));

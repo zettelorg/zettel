@@ -73,6 +73,7 @@ describe("when a change at the provider counts", () => {
     expect(leaving).toHaveTextContent(/^When somebody leavesDeactivate them in authentik\./);
     expect(leaving).toHaveTextContent(/their password and their API tokens/);
     expect(leaving).toHaveTextContent(/Only the last admin of this server keeps their account/);
+    expect(leaving).toHaveTextContent(/Then look at the list under “Changes at authentik”/);
     expect(leaving).not.toHaveTextContent(/not enough/);
 
     const list = await rules();

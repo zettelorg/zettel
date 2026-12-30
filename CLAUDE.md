@@ -352,7 +352,7 @@ one transaction that commits: a second one would be told that it is done.
 says what the link shows. What a visitor gets has types of its own (`crates/api/src/public.rs`): a new kind of block is
 decided about in `crates/server/src/public/text.rs`. A new route for them is taught to `tests/http/leaks/visitors.rs`. A link
 ends for good as soon as nobody with full access answers for it: a transaction that announces less access looks for such links when it commits
-(`crates/db/src/public/ends.rs`), so nobody has to think of it, but the announcement has to be there. Only the link of somebody whom the sign-in provider has let go rests instead, until they are back. Whatever puts a page that was there before
+(`crates/db/src/public/ends.rs`), so nobody has to think of it, but the announcement has to be there. The link of somebody whom the sign-in provider has let go rests until they are back, and ends all the same if they lose full access meanwhile. Whatever puts a page that was there before
 in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on. Whoever can open a page is
 told when a link begins to show it or stops, so that the mark on it is right without a reload: `agree_to_publish` and the end of a link say so
 themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`), always: a page has

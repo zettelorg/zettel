@@ -16,7 +16,7 @@
 //! **One kind of link rests and does not end:** that of somebody whom the sign-in provider has let go
 //! (`users.disabled_by_provider`). It opens nothing, because it is not good, and it is good again when they are back.
 //! The provider can be wrong, and then nobody's word had ended anything. If an admin disables the account by hand,
-//! somebody takes the page away, or its keeper is taken out of the workspace, it ends like any other. A page that has one still counts as public wherever that is
+//! its keeper loses their full access to the page in any way, or the page goes, it ends like any other. A page that has one still counts as public wherever that is
 //! asked (`shows_page_cte!`): whoever puts a page below it is asked now, because nobody is when the link wakes.
 //!
 //! Whichever way a link ends, the readers of the pages that it showed are told to read them again, also when another
@@ -95,14 +95,14 @@ async fn dead_links(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<V
             good_links_cte!(),
             " SELECT l.id, l.page_id, l.shows, coalesce(l.ends_at <= now(), FALSE) AS is_over,
                      coalesce(p.trashed_at IS NOT NULL, TRUE) AS is_trashed,
-                     coalesce(u.disabled_at IS NOT NULL, TRUE) AS is_disabled
+                     coalesce(u.disabled_at IS NOT NULL AND NOT u.disabled_by_provider, TRUE) AS is_disabled
                 FROM public_links l
                 LEFT JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id
                 LEFT JOIN users u ON u.id = l.kept_by
                WHERE l.workspace_id = $1 AND l.kept_by = $2
                  AND NOT (coalesce(u.disabled_by_provider, FALSE) AND coalesce(l.ends_at > now(), TRUE)
                           AND coalesce(p.trashed_at IS NULL, FALSE)
-                          AND EXISTS (SELECT 1 FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2))
+                          AND EXISTS (SELECT 1 FROM readable r WHERE r.id = p.access_list_id AND r.level = 40))
                  AND NOT EXISTS (SELECT 1 FROM good WHERE good.id = l.id)"
         );
         let found: Vec<(Uuid, Uuid, String, bool, bool, bool)> =

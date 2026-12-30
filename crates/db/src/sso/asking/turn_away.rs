@@ -4,6 +4,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{DisabledBy, SessionId, UserId};
 
+use super::due::FRESH;
 use super::{Asking, Refused};
 use crate::identity::disabling::{disable_account, enable_account, is_last_admin, lock_admins};
 use crate::identity::locks::lock_enabled;
@@ -39,6 +40,15 @@ impl Db {
             return Ok(Refused::TooLate);
         }
         let refused = if is_last_admin(tx.conn(), user).await? {
+            // They stay enabled, so this refusal is not one to begin with: it would be proven again in a minute.
+            sqlx::query(
+                "UPDATE sso_refresh_tokens SET last_refused_at = now() - $3 WHERE issuer = $1 AND subject = $2",
+            )
+            .bind(&asking.issuer)
+            .bind(&asking.subject)
+            .bind(FRESH)
+            .execute(tx.conn())
+            .await?;
             end_sessions_from(&mut tx, user, &asking.issuer).await?;
             Refused::LastAdmin
         } else {

@@ -82,7 +82,7 @@ impl Asking {
         found
     }
 
-    /// Until every token was taken once more.
+    /// Until every token was taken once more, but for those that were refused before.
     async fn asks_about_everybody(&self) -> Result<()> {
         let before = self.stored().await?;
         self.asks_until("everybody was asked about", async || {
@@ -93,7 +93,8 @@ impl Asking {
     }
 
     async fn stored(&self) -> Result<Vec<Option<String>>> {
-        let sql = "SELECT encode(sealed, 'escape') FROM sso_refresh_tokens";
+        let sql =
+            "SELECT encode(sealed, 'escape') FROM sso_refresh_tokens WHERE refused_at IS NULL";
         self.0.db.texts(sql, &[]).await
     }
 
@@ -186,8 +187,9 @@ async fn an_answer_without_groups_takes_nothing_away() -> Result<()> {
 #[tokio::test]
 async fn whoever_is_deactivated_is_out_and_nobody_else() -> Result<()> {
     let it = Asking::new().await?;
-    let mut cy = it.signs_in("cy", &["family"]).await?;
+    // He came before her, so he can show that her refusal is about her.
     let mut dan = it.signs_in("dan", &["family"]).await?;
+    let mut cy = it.signs_in("cy", &["family"]).await?;
     let new = json!({ "name": "script", "scope": "write", "lifetime": "week",
                       "reach": { "kind": "workspace", "mcp": "refused" } });
     let me = it.0.me(&mut cy).await?.context("signed in")?;
@@ -207,8 +209,6 @@ async fn whoever_is_deactivated_is_out_and_nobody_else() -> Result<()> {
     };
     assert_eq!(program().await?, 200);
 
-    // Dan signed in after her token was given. The next one is younger than that, and he can show something about it.
-    it.asks_about_everybody().await?;
     it.0.provider.deactivate(&Persona::new("cy"));
     let refused = "SELECT subject FROM sso_refresh_tokens WHERE refused_at IS NOT NULL";
     it.asks_until("she is refused", async || {
@@ -229,6 +229,32 @@ async fn whoever_is_deactivated_is_out_and_nobody_else() -> Result<()> {
     let mut back = it.signs_in("cy", &["family"]).await?;
     assert_eq!(roles(&it.0.me(&mut back).await?.context("out")?), [FAMILY]);
     assert_eq!(program().await?, 200);
+    it.close().await
+}
+
+/// A provider that ends all that came of a sign-in after a fixed time does so to whoever came first, then to the next
+/// one, and all of them are at work.
+#[tokio::test]
+async fn a_provider_that_ends_old_grants_signs_nobody_out() -> Result<()> {
+    let it = Asking::new().await?;
+    let mut people = Vec::new();
+    for name in ["cy", "dan", "eve"] {
+        people.push(it.signs_in(name, &["family"]).await?);
+    }
+    for ended in 1..=2 {
+        it.0.provider.end_oldest_grant();
+        let refused = "SELECT subject FROM sso_refresh_tokens WHERE refused_at IS NOT NULL";
+        it.asks_until("the next one is refused", async || {
+            Ok(it.0.count(refused).await? == ended)
+        })
+        .await?;
+        for _ in 0..3 {
+            it.asks_about_everybody().await?;
+        }
+        for browser in &mut people {
+            assert!(it.is_signed_in(browser).await?, "after {ended}");
+        }
+    }
     it.close().await
 }
 

@@ -147,15 +147,15 @@ impl Watched {
         Ok(self.server.test.texts(sql, &[name]).await?.is_empty())
     }
 
-    /// Whoever the provider refuses, while it takes the token of somebody who had signed in before theirs was given.
+    /// Whoever the provider refuses, while it takes the token of somebody who had signed in before them.
     async fn can_be_known_to_be_gone(&self) -> Result<BTreeSet<String>> {
         let sql = "SELECT u.display_name FROM sso_refresh_tokens t
                      JOIN identities i USING (issuer, subject) JOIN users u ON u.id = i.user_id
                     WHERE t.refused_at IS NOT NULL AND NOT t.maybe_used
                       AND EXISTS (SELECT 1 FROM sso_refresh_tokens w
-                                   WHERE w.refused_at IS NULL AND w.signed_in_at < t.given_at
-                                     AND (t.refused_at - t.given_at <= interval '1 hour'
-                                          OR w.accepted_age >= t.refused_at - t.given_at))";
+                                   WHERE w.refused_at IS NULL AND w.signed_in_at < t.signed_in_at
+                                     AND (t.last_refused_at - t.given_at <= interval '1 hour'
+                                          OR w.accepted_age >= t.last_refused_at - t.given_at))";
         let names = self.server.test.texts(sql, &[]).await?;
         Ok(names.into_iter().flatten().collect())
     }
@@ -188,10 +188,11 @@ async fn give_token(test: &TestDb, actor: &Actor) -> Result<()> {
     Ok(())
 }
 
-/// Puts all that is written down about asking into the past, or only what is about `subject`.
+/// Puts all that is written down about asking into the past, or only what is about `subject`, who has then waited that much
+/// longer than the others, and signed in when they did.
 async fn passes(test: &TestDb, time: &str, subject: &str) -> Result<()> {
     let sql = "UPDATE sso_refresh_tokens
-                  SET signed_in_at = signed_in_at - $1::text::interval,
+                  SET signed_in_at = signed_in_at - CASE WHEN $2 = '' THEN $1::text::interval ELSE interval '0' END,
                       given_at = given_at - $1::text::interval, accepted_at = accepted_at - $1::text::interval,
                       asked_at = asked_at - $1::text::interval, refused_at = refused_at - $1::text::interval,
                       last_refused_at = last_refused_at - $1::text::interval,

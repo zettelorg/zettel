@@ -345,7 +345,7 @@ async fn start_session_of(
 ) -> Result<(), DbError> {
     match by {
         // They go on with the session that they have.
-        ConfirmedBy::Session(_) => keep_token(tx.conn(), person).await,
+        ConfirmedBy::Session(_) => keep_token(tx.conn(), user, person).await,
         ConfirmedBy::Password { rules, session } => {
             let session = SsoSession {
                 logged_in_at: Some(auth_time.into()),

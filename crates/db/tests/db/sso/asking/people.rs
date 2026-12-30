@@ -2,11 +2,11 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccountStatus, DisabledBy, InstanceRole, PasswordSignIn, PublicLinkSecret, SsoFailure,
-    TokenScope, UserChange,
+    AccountStatus, DisabledBy, InstanceRole, NewPassword, PasswordSignIn, PublicLinkSecret,
+    ResetToken, SsoFailure, TokenScope, UserChange,
 };
 use zettel_db::sso::{Admit, Refused};
-use zettel_db::{AccountSignal, Channel, Committed, SecretHash};
+use zettel_db::{AccountSignal, Channel, Committed, PasswordHash, ResetIssuer, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, ISSUER, PageWorld, PublicWorld, World};
 
@@ -22,7 +22,7 @@ async fn all_that_lets_them_in_ends_at_once_and_nothing_else() -> Result<()> {
     let world = World::create(&test).await?;
     let (db, pool) = (&handle(&test), test.pool());
     let (cleo, other) = (&world.a.member, &world.a.owner);
-    for actor in [cleo, other] {
+    for actor in [other, cleo] {
         actor.connect(pool, ISSUER, None).await?;
         give_token(&test, actor).await?;
     }
@@ -87,7 +87,7 @@ async fn public_links_rest_until_whoever_keeps_them_is_back() -> Result<()> {
     let root = root.instance_admin().context("an admin")?;
     let policy = PasswordSignIn::Everyone;
     let (cleo, other) = (&world.a.member, &world.a.owner);
-    for actor in [cleo, other] {
+    for actor in [other, cleo] {
         actor.connect(pool, ISSUER, None).await?;
         give_token(&test, actor).await?;
     }
@@ -146,6 +146,13 @@ async fn public_links_rest_until_whoever_keeps_them_is_back() -> Result<()> {
 /// An admin enables somebody whom the provider refuses. That stands until they sign in there.
 #[tokio::test]
 async fn whoever_an_admin_enables_is_not_let_go_again() -> Result<()> {
+    for is_away_in_between in [false, true] {
+        enabled_by_an_admin(is_away_in_between).await?;
+    }
+    Ok(())
+}
+
+async fn enabled_by_an_admin(is_away_in_between: bool) -> Result<()> {
     let people = Watched::new(&["Ben", "Cleo"]).await?;
     let root = people.server.principal(&people.server.root).await?;
     let root = root.instance_admin().context("an admin")?;
@@ -159,6 +166,12 @@ async fn whoever_an_admin_enables_is_not_let_go_again() -> Result<()> {
     people.passes("6 minutes").await?;
     people.two_rounds(gone).await?;
     people.assert_enabled(&["Ben"]).await?;
+    if is_away_in_between {
+        people.passes("46 minutes").await?;
+        while let Some(asking) = people.next().await? {
+            people.db().was_not_asked(&asking).await?;
+        }
+    }
     let cleo = people.actor("Cleo")?.id;
     let policy = PasswordSignIn::Everyone;
     people
@@ -170,6 +183,99 @@ async fn whoever_an_admin_enables_is_not_let_go_again() -> Result<()> {
         people.two_rounds(gone).await?;
     }
     people.assert_enabled(&["Ben", "Cleo"]).await?;
+    people.close().await
+}
+
+/// Her browser asked for no token this time. That she signed in says more than a refusal of the one from before.
+#[tokio::test]
+async fn a_sign_in_without_a_token_outweighs_a_refusal_of_the_older_one() -> Result<()> {
+    for how_far in 0..3 {
+        let people = Watched::new(&["Ben", "Cleo"]).await?;
+        let gone = |name: &str| {
+            if name == "Cleo" {
+                Says::Refused
+            } else {
+                Says::Known
+            }
+        };
+        people.passes("6 minutes").await?;
+        // Nobody knows yet that her token is good for nothing, or it was refused once, or she was let go for it.
+        if how_far > 0 {
+            people.round(gone).await?;
+        }
+        if how_far > 1 {
+            people.passes("1 minute").await?;
+            people.round(gone).await?;
+            people.assert_enabled(&["Ben"]).await?;
+        }
+        let claims = Claims::of("Cleo")?;
+        user(people.server.sign_in(&claims, Admit::Known, 1).await?)?;
+        for _ in 0..5 {
+            people.two_rounds(gone).await?;
+            people.passes("46 minutes").await?;
+        }
+        people.assert_enabled(&["Ben", "Cleo"]).await?;
+        assert_eq!(people.with_token().await?, ["Ben"], "{how_far}");
+        people.close().await?;
+    }
+    Ok(())
+}
+
+/// An answer that was under way when she signed in is about the time before.
+#[tokio::test]
+async fn an_answer_from_before_a_sign_in_without_a_token_comes_too_late() -> Result<()> {
+    let people = Watched::new(&["Ben", "Cleo"]).await?;
+    people.passes("6 minutes").await?;
+    people
+        .round(|name| {
+            if name == "Cleo" {
+                Says::Refused
+            } else {
+                Says::Known
+            }
+        })
+        .await?;
+    people.passes("1 minute").await?;
+    let second = people.next_is("Cleo").await?;
+    let claims = Claims::of("Cleo")?;
+    user(people.server.sign_in(&claims, Admit::Known, 1).await?)?;
+    assert_eq!(people.db().was_refused(&second).await?, Refused::TooLate);
+    people.assert_enabled(&["Ben", "Cleo"]).await?;
+    people.close().await
+}
+
+/// The link disconnects the account from the provider, which could never give it back then.
+#[tokio::test]
+async fn a_reset_link_takes_a_suspended_account_from_the_provider() -> Result<()> {
+    let people = Watched::new(&["Ben", "Cleo"]).await?;
+    let root = people.server.principal(&people.server.root).await?;
+    let root = root.instance_admin().context("an admin")?;
+    let cleo = people.actor("Cleo")?.id;
+    let link: ResetToken = "5".repeat(64).try_into()?;
+    let hash = SecretHash::of(&link);
+    people
+        .db()
+        .create_reset(ResetIssuer::Admin(&root, cleo), &hash)
+        .await?;
+    people.passes("6 minutes").await?;
+    people
+        .two_rounds(|name| {
+            if name == "Cleo" {
+                Says::Refused
+            } else {
+                Says::Known
+            }
+        })
+        .await?;
+    assert_eq!(people.suspended().await?.len(), 1);
+    let password = PasswordHash::of(&NewPassword::try_from("correct horse".to_owned())?);
+    people.db().reset_password(&hash, &password, None).await?;
+    let users = people.db().users(&root).await?;
+    let she = users.iter().find(|user| user.id == cleo);
+    let AccountStatus::Disabled { by, .. } = she.context("no Cleo")?.account else {
+        anyhow::bail!("the link enabled her");
+    };
+    assert_eq!(by, DisabledBy::Admin);
     people.close().await
 }
 
@@ -265,7 +371,7 @@ async fn the_last_admin_keeps_their_account() -> Result<()> {
     let root = &server.root;
     let phone = root.elsewhere(pool).await?;
     let ben = Actor::create(pool, "Ben", InstanceRole::Admin).await?;
-    for actor in [root, &server.ana, &ben] {
+    for actor in [&server.ana, root, &ben] {
         actor.connect(pool, ISSUER, None).await?;
         give_token(&server.test, actor).await?;
     }
@@ -288,6 +394,11 @@ async fn the_last_admin_keeps_their_account() -> Result<()> {
         passes(&server.test, "1 minute", "").await?;
         let second = db.ask_about(ISSUER).await?.context("not again")?;
         assert_eq!(db.was_refused(&second).await?, expected);
+    }
+    // She is asked about again in a while, and nobody else is because of her.
+    for _ in 0..3 {
+        assert_eq!(db.ask_about(ISSUER).await?, None, "again already");
+        passes(&server.test, "1 minute", "").await?;
     }
     assert!(session(db, root).await?.is_some());
     assert!(session(db, &phone).await?.is_none());

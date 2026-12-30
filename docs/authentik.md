@@ -215,9 +215,12 @@ somebody signs in, and a deactivated person keeps API tokens and sessions that b
 **What Zettel does when it is not certain.** authentik gives the same answer for somebody who was deactivated, for a token that is too old, for one that was used
 before, and while the grant type _Refresh Token_ is missing at its provider. So Zettel disables nobody because of one such answer:
 
-- It asks about others, and a minute later about the same person once more. In between, authentik has to know somebody else who was connected before. If the person's token was older than an hour, it has to take one that was at least as old. So if
-  it refuses everybody, nothing happens to anybody, however long that lasts, and it never counts against somebody what happens to the others.
-- **With only one connected person nobody can tell,** so nothing happens to them. Connect your own account as well (section 3), or disable that account by hand.
+- It asks about others, and a minute later about the same person once more. In between, authentik has to know somebody else who had signed in before that person did, and if
+  the person's token was older than an hour, by one that was at least as old. So if it refuses everybody, nothing happens to anybody, however long that lasts, and it never
+  counts against somebody what happens to the others.
+- **For whoever signed in longest ago nobody can tell,** nor for the only one who is connected, so nothing happens to them. After you have deactivated somebody, look at the
+  page above: if they are on its list, disable their account by hand. Connect your own account as well (section 3), so that there is somebody
+  else.
 - When you set authentik's provider up anew, everybody has to sign in once more before they can be asked about. Nothing happens to them until then.
 - If authentik is away, or answers with something else, nothing happens. Zettel asks less and less often, up to once a minute, and the page above says why.
 - If Zettel was stopped in the middle of a question, was off for more than an hour, or runs on a restored backup, it may not find out. Then it leaves the

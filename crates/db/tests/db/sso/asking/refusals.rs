@@ -253,6 +253,44 @@ async fn a_token_as_old_that_is_taken_shows_that_age_is_no_reason() -> Result<()
     Ok(())
 }
 
+/// It refused everybody for days, and took nobody's token for so long that hers is too old now. Ben came in time.
+#[tokio::test]
+async fn a_token_that_got_too_old_while_everybody_was_refused_says_nothing() -> Result<()> {
+    let people = Watched::new(&["Ben", "Cleo"]).await?;
+    people.passes("6 minutes").await?;
+    people.two_rounds(|_| Says::Refused).await?;
+    people.passes("3 days").await?;
+    let subject = people.actor("Cleo")?.subject();
+    let later = "UPDATE sso_refresh_tokens SET next_at = now() + interval '5 hours'
+                  WHERE subject = $1";
+    people.server.test.run(later, &[&subject]).await?;
+    assert_eq!(people.round(|_| Says::Known).await?, [known("Ben")]);
+    people.passes("5 hours").await?;
+    for _ in 0..5 {
+        people.two_rounds(without("Cleo")).await?;
+        people.passes("46 minutes").await?;
+    }
+    people.assert_enabled(&["Ben", "Cleo"]).await?;
+    people.close().await
+}
+
+/// Some providers end all that came of a sign-in after a fixed time, however often its token was renewed. Cleo signed in
+/// before the others, so it is her turn first.
+#[tokio::test]
+async fn whoever_signed_in_first_may_only_have_to_do_so_again() -> Result<()> {
+    let people = Watched::new(&["Cleo", "Ben", "Dan"]).await?;
+    for _ in 0..3 {
+        people.passes("46 minutes").await?;
+        people.two_rounds(|_| Says::Known).await?;
+    }
+    for _ in 0..5 {
+        people.passes("46 minutes").await?;
+        people.two_rounds(without("Cleo")).await?;
+    }
+    people.assert_enabled(&["Ben", "Cleo", "Dan"]).await?;
+    people.close().await
+}
+
 /// With nobody else to ask about, nobody can tell a person who is gone from a provider that refuses everybody.
 #[tokio::test]
 async fn whoever_is_the_only_one_is_never_let_go() -> Result<()> {

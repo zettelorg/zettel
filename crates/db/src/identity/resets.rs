@@ -116,6 +116,11 @@ impl Db {
                 .await?;
         forget_links_made_by(tx.conn(), user).await?;
         forget_identities(tx.conn(), user).await?;
+        // The provider cannot give the account back any more: only an admin can.
+        sqlx::query("UPDATE users SET disabled_by_provider = FALSE WHERE id = $1")
+            .bind(user.0)
+            .execute(tx.conn())
+            .await?;
         for (workspace, ended) in end_all_invites_of(tx.conn(), user).await? {
             record_apart(tx.conn(), workspace, &ended, Some(user)).await?;
         }

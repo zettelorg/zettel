@@ -149,6 +149,14 @@ impl MockProvider {
         self.shared.state().refreshes.grace = Duration::ZERO;
     }
 
+    /// Ends all that came of the sign-in that is longest ago, however often its token was renewed. Some providers do so
+    /// after a fixed time, such as Keycloak with a maximum for offline sessions.
+    pub fn end_oldest_grant(&self) {
+        let tokens = &mut self.shared.state().refreshes.tokens;
+        let oldest = tokens.values().map(|it| it.family).min();
+        tokens.retain(|_, it| Some(it.family) != oldest);
+    }
+
     /// Forgets every refresh token, as when they are too old, or when the provider was set up anew.
     pub fn forget_refresh_tokens(&self) {
         self.shared.state().refreshes.tokens.clear();

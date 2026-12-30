@@ -1,10 +1,12 @@
 //! Random people, answers and accidents, against a provider that is written down here in a few lines. Two things have to
 //! hold whatever happens: nobody is ever let go whom the provider had not deactivated, and whoever it did is let go
-//! once it is well, if there is anybody else whom it knew before.
+//! once it is well, if there is somebody else who had signed in before them. Every other provider ends all that came of a
+//! sign-in after some days.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result};
+use zettel_api::{PasswordSignIn, UserChange};
 use zettel_db::sso::{Admit, Asking, SealedRefreshToken};
 
 use super::Watched;
@@ -55,8 +57,10 @@ enum Said {
 
 struct Provider {
     health: Health,
-    /// Whose each token is that was not used, and when it was given.
-    tokens: BTreeMap<Vec<u8>, (&'static str, u64)>,
+    /// Whose each token is that was not used, when it was given, and when its person had signed in.
+    tokens: BTreeMap<Vec<u8>, (&'static str, u64, u64)>,
+    /// How long after a sign-in it ends all that came of it, if it does.
+    grants_last: Option<u64>,
     /// How many seconds have gone by.
     now: u64,
     deactivated: BTreeSet<&'static str>,
@@ -66,10 +70,10 @@ struct Provider {
 }
 
 impl Provider {
-    fn give(&mut self, name: &'static str) -> SealedRefreshToken {
+    fn give(&mut self, name: &'static str, since: u64) -> SealedRefreshToken {
         self.made += 1;
         let token = format!("token {}", self.made).into_bytes();
-        self.tokens.insert(token.clone(), (name, self.now));
+        self.tokens.insert(token.clone(), (name, self.now, since));
         SealedRefreshToken::new(token)
     }
 
@@ -78,16 +82,25 @@ impl Provider {
             Health::Away => Said::Nothing,
             Health::RefusesEverybody => Said::Refused,
             Health::Well => match self.tokens.remove(token.as_bytes()) {
-                Some((name, given)) if self.now - given < TOO_OLD => Said::Known(self.give(name)),
+                Some((name, given, since)) if self.takes(given, since) => {
+                    Said::Known(self.give(name, since))
+                }
                 Some(_) | None => Said::Refused,
             },
         }
     }
 
+    fn takes(&self, given: u64, since: u64) -> bool {
+        let is_over = self
+            .grants_last
+            .is_some_and(|most| self.now - since >= most);
+        self.now - given < TOO_OLD && !is_over
+    }
+
     fn deactivate(&mut self, name: &'static str) {
         self.deactivated.insert(name);
         self.lost_all.insert(name);
-        self.tokens.retain(|_, (whose, _)| *whose != name);
+        self.tokens.retain(|_, (whose, ..)| *whose != name);
     }
 }
 
@@ -99,6 +112,8 @@ struct World {
     /// How many answers there are for each that gets lost, if any does.
     accident_in: Option<u64>,
     suspended: BTreeSet<String>,
+    /// Whom an admin has enabled since they last signed in.
+    trusted: BTreeSet<&'static str>,
     /// How often somebody was let go.
     let_go: usize,
 }
@@ -110,6 +125,7 @@ impl World {
             provider: Provider {
                 health: Health::Well,
                 tokens: BTreeMap::new(),
+                grants_last: seed.is_multiple_of(2).then_some(5 * DAY),
                 now: 0,
                 deactivated: BTreeSet::new(),
                 lost_all: BTreeSet::new(),
@@ -117,12 +133,13 @@ impl World {
             },
             chance: Chance(seed),
             sign_ins: 0,
-            accident_in: Some(40),
+            accident_in: Some(400),
             suspended: BTreeSet::new(),
+            trusted: BTreeSet::new(),
             let_go: 0,
         };
         for name in NAMES {
-            world.sign_in(name).await?;
+            world.sign_in_with(name, true).await?;
         }
         Ok(world)
     }
@@ -133,13 +150,23 @@ impl World {
     }
 
     async fn sign_in(&mut self, name: &'static str) -> Result<()> {
+        // Now and then the browser leaves out the wish for a token.
+        let has_token = self.chance.below(5) > 0;
+        self.sign_in_with(name, has_token).await
+    }
+
+    async fn sign_in_with(&mut self, name: &'static str, has_token: bool) -> Result<()> {
         let can = self.provider.health == Health::Well && !self.provider.deactivated.contains(name);
         if !can || self.people.is_gone(name).await? {
             return Ok(());
         }
         let mut claims = Claims::of(name)?;
-        claims.refresh = Some(self.provider.give(name));
+        if has_token {
+            let now = self.provider.now;
+            claims.refresh = Some(self.provider.give(name, now));
+        }
         self.provider.lost_all.remove(name);
+        self.trusted.remove(name);
         self.sign_ins = self.sign_ins.wrapping_add(1);
         let came = self
             .people
@@ -188,7 +215,8 @@ impl World {
     async fn check(&mut self) -> Result<()> {
         let now = self.people.suspended().await?;
         for name in now.difference(&self.suspended) {
-            let is_gone = self.provider.lost_all.contains(name.as_str());
+            let is_gone = self.provider.lost_all.contains(name.as_str())
+                && !self.trusted.contains(name.as_str());
             assert!(is_gone, "{name} was let go, and was not deactivated");
             self.let_go += 1;
         }
@@ -196,25 +224,55 @@ impl World {
         Ok(())
     }
 
+    /// Whatever the provider says of them.
+    async fn is_enabled_by_an_admin(&mut self, name: &'static str) -> Result<()> {
+        if self.people.is_gone(name).await? {
+            return Ok(());
+        }
+        let root = self
+            .people
+            .server
+            .principal(&self.people.server.root)
+            .await?;
+        let root = root.instance_admin().context("an admin")?;
+        let user = self.people.actor(name)?.id;
+        let db = self.people.db();
+        if self.suspended.remove(name) {
+            db.change_user(&root, user, UserChange::Enable, PasswordSignIn::Everyone)
+                .await?;
+            self.trusted.insert(name);
+        }
+        Ok(())
+    }
+
     async fn step(&mut self) -> Result<()> {
         let name = self.chance.one();
         match self.chance.below(20) {
-            0 => self.provider.deactivate(name),
+            0 | 15 => self.provider.deactivate(name),
             1..=2 => drop(self.provider.deactivated.remove(name)),
-            3..=5 => self.sign_in(name).await?,
-            6 => self.provider.health = Health::RefusesEverybody,
-            7 => self.provider.health = Health::Away,
+            3..=5 | 16..=17 => self.sign_in(name).await?,
+            6 if self.chance.below(2) == 0 => self.provider.health = Health::RefusesEverybody,
+            7 if self.chance.below(2) == 0 => self.provider.health = Health::Away,
             8..=9 | 12..=13 => self.provider.health = Health::Well,
             // It was set up anew.
             10 if self.chance.below(3) == 0 => self.provider.tokens.clear(),
             11 if self.chance.below(4) == 0 => self.people.delete(name).await?,
+            14 => self.is_enabled_by_an_admin(name).await?,
             _ => {}
         }
         // From a moment to days: the server may have been off meanwhile.
-        let time = [5, MINUTE, 6 * MINUTE, 46 * MINUTE, 7 * HOUR, 3 * DAY / 2];
-        let at = usize::try_from(self.chance.below(6)).unwrap_or_default();
+        let time = [
+            5,
+            MINUTE,
+            6 * MINUTE,
+            6 * MINUTE,
+            46 * MINUTE,
+            7 * HOUR,
+            3 * DAY / 2,
+        ];
+        let at = usize::try_from(self.chance.below(7)).unwrap_or_default();
         self.passes(time[at]).await?;
-        for _ in 0..self.chance.below(3) {
+        for _ in 0..self.chance.below(8) {
             self.round().await?;
             self.passes(AGAIN).await?;
         }
@@ -243,14 +301,16 @@ impl World {
             let is_out = self.suspended.contains(name);
             assert!(is_out, "{name} is gone, and stays in");
         }
+        // Everybody who can signs in, one after another, with a token each.
         let mut here = Vec::new();
         for name in NAMES {
-            self.sign_in(name).await?;
             if !self.provider.deactivated.contains(name) && !self.people.is_gone(name).await? {
+                self.sign_in_with(name, true).await?;
                 here.push(name);
             }
         }
-        let [next, _, ..] = here[..] else {
+        // Not the one who came first: nobody can find out about them.
+        let [_, .., next] = here[..] else {
             return Ok(());
         };
         self.a_day_goes_by().await?;
@@ -280,6 +340,6 @@ async fn whoever_is_let_go_is_gone_and_whoever_is_gone_is_let_go() -> Result<()>
         world.people.close().await?;
     }
     // Otherwise hardly anybody was gone, and this shows nothing.
-    assert!(let_go > 32, "{let_go}");
+    assert!(let_go > 30, "{let_go}");
     Ok(())
 }

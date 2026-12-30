@@ -189,7 +189,7 @@ pub(super) async fn begin_session(
     rules: &SsoRules,
     session: SsoSession<'_>,
 ) -> Result<(), DbError> {
-    keep_token(&mut *conn, person).await?;
+    keep_token(&mut *conn, user, person).await?;
     let id = insert_session(&mut *conn, user, session.new).await?;
     sqlx::query("UPDATE sessions SET expires_at = now() + $2 WHERE id = $1")
         .bind(id.0)

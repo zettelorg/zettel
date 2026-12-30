@@ -24,7 +24,8 @@ pub enum AccountStatus {
 pub enum DisabledBy {
     /// An admin of the server, who alone can enable it again.
     Admin,
-    /// The sign-in provider has let the person go. Signing in there again enables the account.
+    /// The sign-in provider has let the person go. The account is enabled again when they sign in there, when the
+    /// provider knows them again as the server asks, or by an admin.
     Provider,
 }
 

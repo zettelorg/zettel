@@ -47,7 +47,8 @@ export const changes: Record<UserChange, ChangeTexts> = {
       description: (
         <>
           Signs {name} out everywhere and stops their API tokens. Their workspaces, roles and pages
-          stay, and you can enable the account again.{" "}
+          stay, and an admin of this server can enable the account again. Nobody else can, nor the
+          sign-in provider. The public links that they keep end for good.{" "}
           <strong className="font-semibold text-ink">
             If the account was broken into, also make a reset link before you enable it again.
           </strong>{" "}

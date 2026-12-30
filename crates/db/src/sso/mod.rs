@@ -28,6 +28,7 @@ mod rules;
 mod settle;
 mod sign_in;
 
+pub(crate) use asking::distrust_token;
 pub use asking::{AskedAbout, Asking, Heard, LEASE, OFTEN, Refused, SELDOM, SealedRefreshToken};
 pub use attempts::{AttemptState, NewPurpose, SsoAttempt, SsoPurpose};
 pub use links::{ConfirmedBy, HeldConnection, PendingSecret};

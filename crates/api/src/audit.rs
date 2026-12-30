@@ -37,7 +37,7 @@ pub enum AuditAction {
     SsoAdminRevoked,
     /// The provider has let the person go.
     SsoAccountDisabled,
-    /// The same person signed in there again.
+    /// The same person signed in there again, or the provider knew them again when the server asked.
     SsoAccountEnabled,
     // A workspace's log.
     WorkspaceRenamed,

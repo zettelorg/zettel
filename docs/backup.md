@@ -53,7 +53,8 @@ If you have something that watches over your machine already, let it run this on
 The search index needs no backup. It is in a volume of its own, `search-index`, and Zettel makes whatever is missing there from the database.
 
 **Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there. If it has a `ZETTEL_SECRET_KEY`, keep that copy in
-another place than the backup: whoever has both can read the keys of your providers, and gets the address of every public link, which opens its page.
+another place than the backup: whoever has both can read the keys of your providers, gets the address of every public link, which opens its page, and can ask your sign-in
+provider about people as this server does.
 
 ## Try a backup out
 
@@ -124,6 +125,12 @@ Whoever signed in after the backup has to sign in again. Whoever made an account
 that said so is gone as well. If there may be one, start Zettel with public links turned off: `ZETTEL_PUBLIC_LINKS=off` in `.env`, before `restore.sh`. Then no link
 opens anything. Go through the list of public links in the settings of each workspace (**Public links**), and end those that should not be there. To be sure
 without looking, turn public links off for the workspace and on again: that ends all of its links for good. Take the line out of `.env` when you are done, and run `docker compose up --detach --wait`.
+
+### People who are gone
+
+**An account that was disabled since the backup is enabled again**, with its password and its API tokens. Disable it once more under **Server admin → Users**.
+If Zettel asks your sign-in provider about people again (`offline_access`), it may not find out by itself who was deactivated there meanwhile. Look at the list under
+**Server admin → Single sign-on**, and disable by hand who is gone. [authentik.md](authentik.md#6-how-changes-in-authentik-reach-zettel) says why.
 
 ### The way back
 

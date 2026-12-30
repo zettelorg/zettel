@@ -14,7 +14,7 @@ const AGAIN: Duration = Duration::from_secs(60);
 
 /// How long after a refusal it can still be shown to be about the person. After that it takes another one, and all of it
 /// begins anew. Longer than [`AGAIN`] and what comes between.
-const FRESH: Duration = Duration::from_secs(10 * 60);
+pub(super) const FRESH: Duration = Duration::from_secs(10 * 60);
 
 #[derive(sqlx::FromRow)]
 struct DueRow {
@@ -55,7 +55,7 @@ impl Db {
     ///
     /// Fails if the query fails.
     pub async fn ask_about(&self, issuer: &str) -> Result<Option<Asking>, DbError> {
-        // `known`: everybody at the provider `$1` who can be asked about, with how old a refused token was. `tried`: whoever
+        // `known`: everybody at the provider `$1` who can be asked about, with how old a refused token was when it was refused last. `tried`: whoever
         // was refused a moment ago, unless they are suspended already. `shown`: those of them whose refusal is not about
         // everybody, because somebody was accepted since who could show that (`could_show`). `proven`: who is to be
         // asked about once more, and then a refusal counts. As long as somebody is tried and nothing is shown, whoever
@@ -67,7 +67,7 @@ impl Db {
             "WITH known AS MATERIALIZED (
        SELECT t.issuer, t.subject, t.signed_in_at, t.given_at, t.accepted_at, t.accepted_age, t.refused_at,
               t.last_refused_at, t.next_at, u.disabled_by_provider AS is_suspended,
-              t.refused_at - t.given_at AS refused_age, u.id AS user_id,
+              t.last_refused_at - t.given_at AS refused_age, u.id AS user_id,
               EXISTS (SELECT 1 FROM sessions s
                        WHERE s.user_id = u.id AND s.expires_at > now()
                          AND s.last_seen_at > now() - interval '30 days')
@@ -84,7 +84,7 @@ impl Db {
               coalesce(w.accepted_at > t.last_refused_at
                        AND (t.refused_age <= $2 OR w.accepted_age >= t.refused_age), FALSE) AS has_shown
          FROM tried t JOIN known w
-           ON w.refused_at IS NULL AND w.signed_in_at < t.given_at
+           ON w.refused_at IS NULL AND w.signed_in_at < t.signed_in_at
           AND (t.refused_age <= $2 OR greatest(w.accepted_age, now() - w.given_at) >= t.refused_age)
      ), shown AS MATERIALIZED (
        SELECT subject FROM could_show WHERE has_shown

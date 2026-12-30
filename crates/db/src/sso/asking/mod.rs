@@ -16,9 +16,10 @@
 //! *There is one rule for it*, about this person and the provider, and never about how many others there are:
 //!
 //! 1. The provider refuses the person's token.
-//! 2. After that, it takes the token of somebody else who had signed in before the person's token was given. If that is
-//!    older than [`YOUNG`], it has taken one from them that was at least as old. So it is well, it has not forgotten the
-//!    tokens of that time, and they are not too old. Others are asked about at once for that.
+//! 2. After that, it takes the token of somebody else who had signed in before the person did. If the person's is older
+//!    than [`YOUNG`], it has taken one from them that was at least as old. So it is well, it has not forgotten the
+//!    tokens of that time, it does not end them at that age, and it does not end them so long after a sign-in, however
+//!    often they are renewed. Others are asked about at once for that.
 //! 3. It refuses the person's token again, a minute after the first refusal.
 //!
 //! All of it within ten minutes, or it begins anew with the next refusal. A token that may have been used before says
@@ -27,11 +28,29 @@
 //!
 //! **Nothing is counted, and nothing is concluded from somebody not being there.** Others sign in again, are deleted or
 //! refused for reasons of their own, and none of that may turn "in doubt" into "gone". What happens to them can only
-//! take evidence away. So with only one person nobody can find out, and they stay in. `tests/db/sso/asking/chance.rs`
+//! take evidence away. So nobody can find out about whoever signed in longest ago, nor about the only one there is, and
+//! they stay in, listed for admins (`overview.rs`). `tests/db/sso/asking/chance.rs`
 //! tries that with random people and accidents.
 //!
 //! What cannot be found out keeps the person in: they are listed for admins as somebody who is not asked about, until
 //! the provider knows them again or they sign in.
+//!
+//! **What can meet whom.** An account is enabled, suspended or disabled by an admin. In each of the three:
+//!
+//! | What happens | enabled | suspended | disabled by an admin |
+//! | --- | --- | --- | --- |
+//! | they sign in at the provider | another token, and all begins anew; without one, see `distrust_token` | the same, and all of it is back | nothing: they are turned away |
+//! | the provider knows them | goes on, with their name and groups of now | all of it is back | nobody asks; an answer under way changes only the token |
+//! | it refuses them | the rule above; the last admin loses only the sessions from there | asked again after 45 minutes, later after 6 hours | an answer under way changes nothing |
+//! | no answer, or a bad one | what a refusal began is over; if the token may be used up, the next refusal gives it up | the same; without a token only a sign-in or an admin brings them back | as for a refusal |
+//! | an admin enables | nothing | enabled, and `distrust_token` | the same |
+//! | an admin disables | links and reset links end | the same, and they do not come back by themselves | nothing |
+//! | a reset link is used | the connection and the token go | the same, so it counts as disabled by an admin | the connection and the token go |
+//! | they disconnect | the connection and the token go | they cannot | they cannot |
+//! | the keeper of a link loses the page | it ends | it ends (`public/ends.rs`) | it has ended |
+//! | a server starts again | whoever was being asked about is asked again after [`LEASE`], and `maybe_used` | the same | nothing |
+//! | a backup is put back | the next refusal gives the token up | the same | nothing |
+//! | the provider begins anew, or is another one | refused until they sign in; the tokens of another one are deleted | the same | nothing |
 //!
 //! **A crash.** A server says that it is asking before it does, in the database. If it is gone, the next one asks again
 //! after [`LEASE`], which is within the time that a provider such as authentik still takes a used token.
@@ -63,7 +82,8 @@ pub const OFTEN: Duration = Duration::from_secs(5 * 60);
 /// How often everybody else is.
 pub const SELDOM: Duration = Duration::from_secs(45 * 60);
 
-/// No provider is taken to end a token that is younger than this. More than [`SELDOM`].
+/// No provider is taken to end a token because of its age that is younger than this. More than [`SELDOM`]. How long ago
+/// the person signed in is another matter: some end all that came of a sign-in after a fixed time.
 const YOUNG: Duration = Duration::from_secs(60 * 60);
 
 /// How long a server may take to ask. After that it is taken to be gone. Longer than the client of the provider
@@ -144,13 +164,15 @@ impl fmt::Debug for Asking {
 
 /// Keeps the token that came with a sign-in, in the place of the one before. The caller has locked the account and
 /// the connection is there. One that came without a token keeps the one from before: the address of a sign-in passes
-/// through the browser, and whoever takes the wish for a token out of it must not get rid of being asked about.
+/// through the browser, and whoever takes the wish for a token out of it must not get rid of being asked about. But that
+/// one is older than the sign-in, and says nothing any more if it is refused.
 pub(super) async fn keep_token(
     conn: &mut PgConnection,
+    user: UserId,
     person: &ProviderPerson<'_>,
 ) -> Result<(), DbError> {
     let Some(token) = person.refresh else {
-        return Ok(());
+        return distrust_token(conn, user).await;
     };
     sqlx::query(
         "INSERT INTO sso_refresh_tokens (issuer, subject, id, sealed, kept_in)
@@ -164,6 +186,22 @@ pub(super) async fn keep_token(
     .bind(person.subject)
     .bind(Uuid::now_v7())
     .bind(token.as_bytes())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Somebody else has a better word about the person than a refusal of the token that is there: they have signed in at the
+/// provider since, or an admin of the server has enabled their account. The provider is asked with it at once. If it
+/// takes it, all is as ever. If not, the token is given up and nothing happens to the person, as with one that may
+/// have been used before (`maybe_used`). An answer that is under way comes too late.
+pub(crate) async fn distrust_token(conn: &mut PgConnection, user: UserId) -> Result<(), DbError> {
+    sqlx::query(
+        "UPDATE sso_refresh_tokens t
+            SET id = gen_random_uuid(), maybe_used = TRUE, refused_at = NULL, last_refused_at = NULL, next_at = now()
+           FROM identities i WHERE i.issuer = t.issuer AND i.subject = t.subject AND i.user_id = $1",
+    )
+    .bind(user.0)
     .execute(conn)
     .await?;
     Ok(())

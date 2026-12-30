@@ -309,7 +309,7 @@ pub enum InstanceAudit<'a> {
     SsoAdminRevoked {
         user: UserId,
     },
-    /// The provider has let the person go, and the account is disabled until they sign in there again.
+    /// The provider has let the person go, and the account is disabled until it knows them again.
     SsoAccountDisabled {
         user: UserId,
     },

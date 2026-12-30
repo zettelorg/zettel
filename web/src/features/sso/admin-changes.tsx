@@ -173,6 +173,12 @@ export function Leaving({ password, provider, changes }: LeavingProps) {
               account, so that somebody can still get in. To end everything at once, disable the
               account here.
             </p>
+            <p className="text-base text-pretty">
+              Then look at the list under “Changes at {provider}”. Whoever is still on it was not
+              found to be gone, and keeps what they have until you disable their account here. That
+              is so for whoever signed in through {provider} longest ago: nobody else can show that
+              it is about them.
+            </p>
           </>
         ) : (
           <Callout tone="warn" title={`Deactivating them in ${provider} is not enough`}>

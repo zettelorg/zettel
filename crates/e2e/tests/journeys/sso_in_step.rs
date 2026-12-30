@@ -50,7 +50,7 @@ async fn six_minutes_later(db: &TestDb) -> Result<()> {
     Ok(())
 }
 
-/// Until the provider has said something new about everybody, or refused to.
+/// Until the provider has taken everybody's token again. Whoever it refuses keeps this waiting.
 async fn everybody_was_asked_about(db: &TestDb) -> Result<()> {
     let left = "SELECT subject FROM sso_refresh_tokens
                  WHERE coalesce(accepted_at, given_at) < now() - interval '5 minutes'";
@@ -71,8 +71,9 @@ async fn whoever_leaves_or_is_deactivated_loses_what_they_have_open() -> Result<
         group_id: stage.world.a.group,
     };
     owner.share(bread, bakers, AccessLevel::Edit).await?;
-    let cleo = signs_in(&stage, &provider, "cleo").await?;
+    // He came first, so he can show that a refusal of hers is about her.
     let sam = signs_in(&stage, &provider, "sam").await?;
+    let cleo = signs_in(&stage, &provider, "cleo").await?;
     let events = cleo.listen().await?;
     let mut for_bakers = cleo.open_page(bread, 1).await?;
     let mut for_everyone = cleo.open_page(stage.pages.root, 2).await?;
