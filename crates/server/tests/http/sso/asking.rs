@@ -212,7 +212,7 @@ async fn whoever_is_deactivated_is_out_and_nobody_else() -> Result<()> {
     it.0.db.run(long_ago, &[]).await?;
     let mut cy = it.signs_in("cy", &["family"]).await?;
     let new = json!({ "name": "script", "scope": "write", "lifetime": "week",
-                      "reach": { "kind": "workspace", "mcp": "refused" } });
+                      "reach": { "kind": "workspace" } });
     let me = it.0.me(&mut cy).await?.context("signed in")?;
     let workspace = me.workspaces.first().context("no workspace")?.id.0;
     let uri = format!("/api/workspaces/{workspace}/tokens");
@@ -261,7 +261,7 @@ async fn whoever_is_the_only_one_is_out_by_the_word_of_the_provider() -> Result<
     let mut cy = it.signs_in("cy", &["family"]).await?;
     let who = Persona::new("cy");
     let new = json!({ "name": "script", "scope": "read", "lifetime": "week",
-                      "reach": { "kind": "workspace", "mcp": "refused" } });
+                      "reach": { "kind": "workspace" } });
     let me = it.0.me(&mut cy).await?.context("signed in")?;
     let workspace = me.workspaces.first().context("no workspace")?.id.0;
     let uri = format!("/api/workspaces/{workspace}/tokens");

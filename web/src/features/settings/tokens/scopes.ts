@@ -36,17 +36,6 @@ const means: Record<TokenScope, (workspace: string) => string> = {
     ),
 };
 
-/**
- * What each scope lets whoever holds the token do beyond the scope before it and beyond copying
- * what it reads, for the warning about AI assistants. Nothing for a token that only reads.
- */
-export const adds: Record<TokenScope, readonly string[]> = {
-  read: [],
-  write: ["replace or remove what is written on pages", "move pages or put them in the trash"],
-  full: ["share pages and spaces with other people", "delete pages and spaces for good"],
-  admin: ["change people's roles and who is in which group"],
-};
-
 /** What to know before a scope is given to an AI assistant, where there is something. */
 const forAssistants: Record<TokenScope, string | null> = {
   read: null,
@@ -80,10 +69,8 @@ export const scopes: Record<TokenScope, ScopeTexts> = {
 };
 
 /** From least to most. */
-export const scopeOrder = ["read", "write", "full", "admin"] as const satisfies TokenScope[];
-
-const forEveryone = scopeOrder.filter((scope) => scope !== "admin");
-const forAdmins = scopeOrder;
+const forAdmins = ["read", "write", "full", "admin"] as const satisfies TokenScope[];
+const forEveryone = forAdmins.filter((scope) => scope !== "admin");
 
 /** The scopes someone with `role` may give a token. The admin scope needs an admin's role. */
 export function scopesFor(role: WorkspaceRole): readonly TokenScope[] {

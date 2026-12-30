@@ -10,7 +10,6 @@ use zettel_api::{SpaceId, TokenScope, WorkspaceId};
 #[derive(Debug, Clone)]
 pub struct Caller {
     pub workspace_id: WorkspaceId,
-    /// The one that counts here, which may be less than the token's own.
     pub scope: TokenScope,
     /// The only space the token is for.
     pub reach: Option<SpaceId>,

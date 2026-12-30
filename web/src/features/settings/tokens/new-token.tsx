@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { REMAKE } from "@/api/errors";
 import { messageAt } from "@/api/form-problem";
-import type { McpWrites, TokenLifetime, TokenScope } from "@/api/types";
+import type { TokenLifetime, TokenScope } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { Select, TextField } from "@/ui";
 
@@ -21,19 +21,17 @@ export interface NewTokenDialogProps {
 }
 
 /**
- * A name, what the token may do, where, and for how long. It starts with the least it can do, the
- * place has to be chosen, and an AI assistant writes everywhere with it only if its maker says so.
+ * A name, what the token may do, where, and for how long. It starts with the least it can do, and the
+ * place has to be chosen.
  */
 export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
   const workspace = useWorkspace();
   const [name, setName] = useState("");
   const [scope, setScope] = useState<TokenScope>("read");
   const [where, setWhere] = useState<Where>({ kind: "unset" });
-  const [mcp, setMcp] = useState<McpWrites>("refused");
   const spaces = useSpaceChoices(true);
   // A place that was chosen counts only while the spaces are there to choose from.
-  const reach =
-    fitsInSpace[scope] && spaces.status !== "ready" ? null : chosenReach(scope, where, mcp);
+  const reach = fitsInSpace[scope] && spaces.status !== "ready" ? null : chosenReach(scope, where);
   const [lifetime, setLifetime] = useState<TokenLifetime>("quarter");
   const create = useCreateToken(onCreated);
   const whileHere = useWhileHere();
@@ -89,8 +87,6 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
         where={where}
         onWhereChange={setWhere}
         spaces={spaces}
-        mcp={mcp}
-        onMcpChange={setMcp}
         error={messageAt(problem, "reach")}
       />
       <Select

@@ -5,7 +5,7 @@ use axum::response::Response;
 
 use crate::support::{Fake, Home, ID, SESSION, Seen, current_token, error, json, token};
 
-const EVERYWHERE: &str = r#"{"kind":"workspace","mcp":"refused"}"#;
+const EVERYWHERE: &str = r#"{"kind":"workspace","mcp":"allowed"}"#;
 pub(crate) const CONFIG: &str = "config/ztl/config.toml";
 pub(crate) const CREDENTIALS: &str = "config/ztl/credentials.toml";
 
@@ -58,7 +58,7 @@ async fn a_token_is_checked_and_then_kept_for_its_server() {
         ran.printed(),
         format!(
             "profile: home\nserver: {}\nname: Backup\nof: Ana, now member\nworkspace: Family (family)\n\
-             scope: read\nmay at most: read\nover MCP at most: read\nwhere: whatever its owner can open\n\
+             scope: read\nmay at most: read\nwhere: whatever its owner can open\n\
              expires: 2027-01-01 10:00 UTC\n",
             server.address
         )

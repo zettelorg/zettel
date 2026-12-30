@@ -156,8 +156,7 @@ describe("a new token", () => {
         body: {
           name: "Sync",
           scope: "write",
-          // Nobody ticked the box, so an AI assistant with this token only reads.
-          reach: { kind: "workspace", mcp: "refused" },
+          reach: { kind: "workspace" },
           lifetime: "year",
         },
       },

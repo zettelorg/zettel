@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use zettel_api::{ChangeKey, TokenScope};
 use zettel_test_support::fixtures::PageWorld;
 
-use super::{Assistant, Told, trusted};
+use super::{Assistant, Told};
 use crate::tenancy::world;
 
 /// The question what a change would do is undone, so it uses no key up.
@@ -13,7 +13,10 @@ use crate::tenancy::world;
 async fn a_call_with_one_key_is_done_once_and_says_what_it_made() -> Result<()> {
     let (db, world, app) = world().await?;
     let pages = PageWorld::create(&db, &world.a).await?;
-    let token = trusted(&db, &world.a, &world.a.member, TokenScope::Write).await?;
+    let token = world
+        .a
+        .api_token(&db, &world.a.member, TokenScope::Write)
+        .await?;
     let assistant = Assistant::new(&app, &token).with_key(ChangeKey::generate());
     let mut page = json!({ "parent": { "in": "page", "page_id": pages.root },
                            "order": { "to": "last" }, "title": "Soup", "icon": null });

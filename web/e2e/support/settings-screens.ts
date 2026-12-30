@@ -123,16 +123,6 @@ export const settingsScreens: readonly Screen[] = [
   { route: settings("tokens"), name: "new", open: dialogOf("New token") },
   {
     route: settings("tokens"),
-    name: "new, for AI assistants everywhere",
-    open: async (page) => {
-      const form = await newToken(page);
-      await choose(page, form, "What it may do", "Read and write");
-      await form.getByRole("checkbox", { name: /^AI assistants may write/ }).check();
-      return form.getByRole("note").filter({ hasText: "An AI client with this token" });
-    },
-  },
-  {
-    route: settings("tokens"),
     name: "a new one, and which program to connect with it",
     open: async (page) => {
       const form = await newToken(page);

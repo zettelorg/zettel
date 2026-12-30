@@ -19,7 +19,7 @@ use zettel_test_support::{TestDb, until_equal};
 
 use super::world::{Credential, World, swapped, tenant_rows};
 use super::{Case, Promise, Sweep, promises};
-use crate::mcp::{Assistant, Told, runner_of, trusted};
+use crate::mcp::{Assistant, Told, runner_of};
 use crate::support::App;
 
 /// The cases of one area. Each area is a test of its own, so that they run side by side: together they would
@@ -109,7 +109,7 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
 /// The definitions that a token with every right gets: all tools there are.
 async fn definitions(sweep: &Sweep<'_>) -> Result<Vec<Value>> {
     let (a, both) = (&sweep.world.a, &sweep.world.both);
-    let token = trusted(&sweep.db, a, both, TokenScope::Admin).await?;
+    let token = a.api_token(&sweep.db, both, TokenScope::Admin).await?;
     Assistant::new(&sweep.app, token).tools().await
 }
 
@@ -148,7 +148,7 @@ async fn too_weak(sweep: &Sweep<'_>, needed: TokenScope, in_space: bool) -> Resu
     };
     let mut attempts = Vec::new();
     for scope in TokenScope::ALL.iter().filter(|scope| **scope < needed) {
-        let token = trusted(db, &world.a, both, *scope).await?;
+        let token = world.a.api_token(db, both, *scope).await?;
         attempts.push(attempt(format!("the scope {}", scope.as_str()), token));
     }
     if needed > TokenScope::Read {
@@ -187,9 +187,9 @@ async fn attempts(sweep: &Sweep<'_>) -> Result<Vec<Attempt>> {
         ids(here) != ids(there)
     };
     if names_something {
-        let of_b = trusted(db, &world.b, both, TokenScope::Admin).await?;
+        let of_b = world.b.api_token(db, both, TokenScope::Admin).await?;
         attempts.push(elsewhere("a token of B", of_b, world.clone()));
-        let of_a = trusted(db, &world.a, both, TokenScope::Admin).await?;
+        let of_a = world.a.api_token(db, both, TokenScope::Admin).await?;
         attempts.push(elsewhere("ids of B", of_a, swapped(world)));
         let space: SpaceId = world.pages.closed.id;
         let scope = needed.min(TokenScope::Write);
@@ -354,7 +354,7 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Val
     );
 
     let needed = sweep.promise.token.context("it takes no token")?;
-    let token = trusted(&sweep.db, a, &sweep.world.both, needed).await?;
+    let token = a.api_token(&sweep.db, &sweep.world.both, needed).await?;
     let assistant = Assistant::new(&sweep.app, &token);
     let arguments = arguments(sweep.case, &sweep.world, &definition)?;
     // The way that a client goes, also for what succeeds: its line and its place in the activity are those of

@@ -7,8 +7,8 @@ use zettel_doc::blocks;
 use zettel_test_support::fixtures::{Bodies, PageWorld, World, paragraph};
 use zettel_test_support::{TestDb, until_equal};
 
+use super::Assistant;
 use super::lines::{line, say};
-use super::{Assistant, trusted};
 use crate::support::App;
 
 /// `Budget` has ten lines, and an assistant of the member may write.
@@ -30,7 +30,10 @@ impl Scene {
         // As the server stores it: every block has an id.
         bodies.draw(pages.child, blocks::write(&lines)?).await?;
         let app = App::with_rooms(&db).await?;
-        let token = trusted(&db, &world.a, &world.a.member, TokenScope::Write).await?;
+        let token = world
+            .a
+            .api_token(&db, &world.a.member, TokenScope::Write)
+            .await?;
         Ok(Self {
             assistant: Assistant::new(&app, token),
             db,

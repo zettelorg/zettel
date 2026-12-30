@@ -11,8 +11,7 @@ pub(crate) fn instructions(tools: &Tools, caller: &Caller) -> String {
     };
     let may = match caller.scope {
         TokenScope::Read => {
-            "read, and change nothing. To write, its owner makes another token: for one space, or with \
-             consent that AI clients write everywhere"
+            "read, and change nothing. To write, its owner makes another token that may"
         }
         TokenScope::Write => "read and write, but not share, and not delete for good",
         TokenScope::Full | TokenScope::Admin => {

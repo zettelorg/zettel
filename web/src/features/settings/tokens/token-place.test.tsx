@@ -110,8 +110,6 @@ describe("where a new token may go", () => {
     expect(form).toHaveTextContent(
       "It sees and writes this space only, without its restricted pages. What it writes there is read by 5 people, 1 of them a guest. Pages there that somebody from outside the space was invited to are read, and not changed.",
     );
-    // Nothing to ask about AI assistants: in one space they write as the token may.
-    expect(within(form).queryByRole("checkbox")).not.toBeInTheDocument();
     await user.click(within(form).getByRole("button", { name: "Create token" }));
 
     await screen.findByRole("dialog", { name: "Copy your new token" });
@@ -143,7 +141,7 @@ describe("where a new token may go", () => {
     await screen.findByRole("dialog", { name: "Copy your new token" });
     expect(api.calls(`POST ${W}/tokens`)[0]?.body).toMatchObject({
       scope: "full",
-      reach: { kind: "workspace", mcp: "refused" },
+      reach: { kind: "workspace" },
     });
   });
 

@@ -6,7 +6,7 @@ use zettel_api::{AccessLevel, Grantee, PageId, ParentRef, SpaceId, TokenScope, W
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, BodyWorld, PageWorld, Tree, World};
 
-use super::{Assistant, Told, trusted};
+use super::{Assistant, Told};
 use crate::support::App;
 use crate::tenancy::world;
 
@@ -30,7 +30,11 @@ impl Scene {
     }
 
     pub(super) async fn assistant(&self, of: &Actor) -> Result<Assistant> {
-        let token = trusted(&self.db, &self.world.a, of, TokenScope::Admin).await?;
+        let token = self
+            .world
+            .a
+            .api_token(&self.db, of, TokenScope::Admin)
+            .await?;
         Ok(Assistant::new(&self.app, token))
     }
 }

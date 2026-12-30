@@ -52,10 +52,6 @@ impl TokenLifetime {
 
 /// Where a token may go. Chosen when it is made, and never changed.
 ///
-/// A program that reads everything and writes somewhere can carry a private page to where other
-/// people read it. One for a single space cannot: whoever reads what it writes can also read
-/// everything it reads.
-///
 /// A field that does not belong to the kind is refused: whoever names a space next to `workspace`
 /// must not get a token for everything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
@@ -63,43 +59,36 @@ impl TokenLifetime {
 pub enum TokenReach {
     /// This space only, without its restricted pages. The token ends with the space.
     Space { space_id: SpaceId },
-    /// Everything that its owner can reach.
-    Workspace { mcp: McpWrites },
+    /// Everything that its owner can reach. The scope alone says what the token may do there.
+    Workspace {
+        /// Says nothing any more, and will go: leave it out. An answer has `allowed` here, for older programs.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        mcp: Option<McpWrites>,
+    },
 }
 
 impl TokenReach {
+    /// The whole workspace, as every answer says it: an older `ztl` cannot read one without `mcp`.
+    pub const EVERYWHERE: Self = Self::Workspace {
+        mcp: Some(McpWrites::Allowed),
+    };
+
     /// Whether a token with `scope` can have this reach. Sharing changes who reads the pages of a
-    /// space, and managing is not about pages, so neither fits into one. And whoever agrees to
-    /// writing has to ask for it.
+    /// space, and managing is not about pages, so neither fits into one.
     #[must_use]
     pub fn fits(self, scope: TokenScope) -> bool {
         match (self, scope) {
             (Self::Space { .. }, TokenScope::Read | TokenScope::Write)
-            | (
-                Self::Workspace {
-                    mcp: McpWrites::Allowed,
-                },
-                TokenScope::Write | TokenScope::Full | TokenScope::Admin,
-            )
-            | (
-                Self::Workspace {
-                    mcp: McpWrites::Refused,
-                },
-                TokenScope::Read | TokenScope::Write | TokenScope::Full | TokenScope::Admin,
-            ) => true,
-            (Self::Space { .. }, TokenScope::Full | TokenScope::Admin)
-            | (
-                Self::Workspace {
-                    mcp: McpWrites::Allowed,
-                },
-                TokenScope::Read,
-            ) => false,
+            | (Self::Workspace { .. }, _) => true,
+            (Self::Space { .. }, TokenScope::Full | TokenScope::Admin) => false,
         }
     }
 }
 
-/// What an AI client may do with a token for the whole workspace. `refused`: it only reads, whatever
-/// the scope. `allowed`: it writes wherever the token's owner may, which they agreed to.
+/// What used to be said about AI clients beside the whole workspace. Both words are read, and neither changes
+/// anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum McpWrites {
@@ -157,11 +146,9 @@ mod tests {
     #[test]
     fn a_reach_fits_the_scopes_that_make_sense_with_it() {
         let space_id = SpaceId::generate();
-        let workspace = |mcp| TokenReach::Workspace { mcp };
         for (reach, fitting) in [
             (TokenReach::Space { space_id }, "read write"),
-            (workspace(McpWrites::Allowed), "write full admin"),
-            (workspace(McpWrites::Refused), "read write full admin"),
+            (TokenReach::EVERYWHERE, "read write full admin"),
         ] {
             let fits: Vec<_> = TokenScope::ALL
                 .iter()
@@ -179,19 +166,39 @@ mod tests {
                 "name": "Backup", "scope": "read", "lifetime": "week", "reach": reach,
             }))
         };
-        let everywhere = new(serde_json::json!({ "kind": "workspace", "mcp": "refused" }));
-        let mcp = McpWrites::Refused;
-        assert_eq!(everywhere.unwrap().reach, TokenReach::Workspace { mcp });
+        for (reach, mcp) in [
+            (serde_json::json!({ "kind": "workspace" }), None),
+            // An older program still says one of these.
+            (
+                serde_json::json!({ "kind": "workspace", "mcp": "refused" }),
+                Some(McpWrites::Refused),
+            ),
+            (
+                serde_json::json!({ "kind": "workspace", "mcp": "allowed" }),
+                Some(McpWrites::Allowed),
+            ),
+        ] {
+            assert_eq!(new(reach).unwrap().reach, TokenReach::Workspace { mcp });
+        }
         for unclear in [
             serde_json::json!(null),
-            serde_json::json!({ "kind": "workspace" }),
             serde_json::json!({ "kind": "space" }),
             // Somebody who names a space means that space, whatever else they say.
+            serde_json::json!({ "kind": "workspace", "space_id": SpaceId::generate() }),
             serde_json::json!({ "kind": "workspace", "mcp": "allowed", "space_id": SpaceId::generate() }),
             serde_json::json!({ "kind": "space", "space_id": SpaceId::generate(), "mcp": "allowed" }),
         ] {
             assert!(new(unclear.clone()).is_err(), "{unclear}");
         }
+    }
+
+    #[test]
+    fn an_answer_says_what_an_older_program_cannot_do_without() {
+        let said = serde_json::to_value(TokenReach::EVERYWHERE).unwrap();
+        assert_eq!(
+            said,
+            serde_json::json!({ "kind": "workspace", "mcp": "allowed" })
+        );
     }
 
     #[test]

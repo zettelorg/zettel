@@ -23,8 +23,8 @@ function byScope(): Map<string, string[]> {
 
 /**
  * The routes that the words of the token form were written from, by the least scope a token
- * needs for each. The form says what a scope lets a token do, and warns about what an AI assistant
- * could be talked into: `means` and `adds` in src/features/settings/tokens/scopes.ts.
+ * needs for each. The form says what a scope lets a token do: `means` in
+ * src/features/settings/tokens/scopes.ts.
  */
 const writtenFrom = {
   write: [

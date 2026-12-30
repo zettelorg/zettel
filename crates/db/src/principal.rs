@@ -6,8 +6,8 @@ use std::net::IpAddr;
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    ApiTokenId, ApiTokenSecret, InstanceRole, McpWrites, SessionId, SpaceId, TokenReach,
-    TokenScope, TokenVia, UserId, WorkspaceId,
+    ApiTokenId, ApiTokenSecret, InstanceRole, SessionId, SpaceId, TokenReach, TokenScope, TokenVia,
+    UserId, WorkspaceId,
 };
 
 use crate::codec::decode;
@@ -262,7 +262,7 @@ macro_rules! session_where {
 macro_rules! token_where {
     ($which:literal) => {
         concat!(
-            "SELECT t.id, t.workspace_id, t.user_id, t.scope, t.space_id, t.mcp_writes_everywhere,
+            "SELECT t.id, t.workspace_id, t.user_id, t.scope, t.space_id,
                     coalesce(t.last_used_at, '-infinity') < now() - $1 AS stale
                FROM api_tokens t JOIN users u ON u.id = t.user_id
               WHERE t.expires_at > now() AND u.disabled_at IS NULL AND ",
@@ -321,7 +321,6 @@ struct TokenRow {
     user_id: Uuid,
     scope: String,
     space_id: Option<Uuid>,
-    mcp_writes_everywhere: bool,
     stale: bool,
 }
 
@@ -338,46 +337,23 @@ impl TryFrom<SessionRow> for SessionPrincipal {
     }
 }
 
-/// What a token's owner agreed to, from the columns `space_id` and `mcp_writes_everywhere`.
-pub(crate) fn stored_reach(space_id: Option<Uuid>, mcp_writes_everywhere: bool) -> TokenReach {
-    let mcp = if mcp_writes_everywhere {
-        McpWrites::Allowed
-    } else {
-        McpWrites::Refused
-    };
-    space_id.map_or(TokenReach::Workspace { mcp }, |space| TokenReach::Space {
+/// Where a token goes, from the column `space_id`.
+pub(crate) fn stored_reach(space_id: Option<Uuid>) -> TokenReach {
+    space_id.map_or(TokenReach::EVERYWHERE, |space| TokenReach::Space {
         space_id: SpaceId(space),
     })
 }
 
 impl TokenRow {
-    /// Whoever sent a request with this token by `via`.
-    ///
-    /// An AI client reads what other people wrote, and may do what that says. So a token for the whole
-    /// workspace only reads there, unless whoever made it agreed otherwise. This is the one place that
-    /// says so: everything further down goes by the scope it finds.
+    /// Whoever sent a request with this token by `via`. Its scope is the same whichever way it came.
     fn on(self, via: TokenVia) -> Result<Principal, DbError> {
-        let agreed = stored_reach(self.space_id, self.mcp_writes_everywhere);
-        let own_scope = decode(self.scope.as_str())?;
-        let (space, scope) = match (agreed, via) {
-            (TokenReach::Space { space_id }, TokenVia::Rest | TokenVia::Mcp) => {
-                (Some(space_id), own_scope)
-            }
-            (
-                TokenReach::Workspace {
-                    mcp: McpWrites::Refused,
-                },
-                TokenVia::Mcp,
-            ) => (None, TokenScope::Read),
-            (TokenReach::Workspace { .. }, TokenVia::Rest | TokenVia::Mcp) => (None, own_scope),
-        };
         Ok(Principal {
             user_id: UserId(self.user_id),
             credential: Credential::Token {
                 id: ApiTokenId(self.id),
                 workspace_id: WorkspaceId(self.workspace_id),
-                scope,
-                space,
+                scope: decode(self.scope.as_str())?,
+                space: self.space_id.map(SpaceId),
                 via,
             },
             change: None,

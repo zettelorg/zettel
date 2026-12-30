@@ -5,10 +5,9 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use zettel_api::{
     ApiErrorCode, ApiTokenSecret, ChangeKey, CommentBody, DisplayName, GroupName, InviteLabel,
-    InviteLifetime, InviteRole, InviteToken, Made, McpWrites, NewApiToken, NewInvite, NewPage,
-    NewPassword, NewTag, NewThread, NewWorkspace, PageOrder, PageTitle, ResetToken, SubpageCopy,
-    TagName, ThreadTarget, TokenLifetime, TokenName, TokenReach, TokenScope, WorkspaceName,
-    WorkspaceSlug,
+    InviteLifetime, InviteRole, InviteToken, Made, NewApiToken, NewInvite, NewPage, NewPassword,
+    NewTag, NewThread, NewWorkspace, PageOrder, PageTitle, ResetToken, SubpageCopy, TagName,
+    ThreadTarget, TokenLifetime, TokenName, TokenReach, TokenScope, WorkspaceName, WorkspaceSlug,
 };
 use zettel_db::approval::{Approver, Deed};
 use zettel_db::{
@@ -248,9 +247,7 @@ async fn whoever_asks_again_is_told_what_was_made_while_they_can_see_it() -> Res
     let new = NewApiToken {
         name: TokenName::try_from("Backup".to_owned())?,
         scope: TokenScope::Read,
-        reach: TokenReach::Workspace {
-            mcp: McpWrites::Refused,
-        },
+        reach: TokenReach::EVERYWHERE,
         lifetime: TokenLifetime::Week,
     };
     let secret = ApiTokenSecret::from_bytes(&[8; 32]);

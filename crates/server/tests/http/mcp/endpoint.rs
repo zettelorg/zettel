@@ -12,7 +12,7 @@ use zettel_api::{ApiErrorCode, TokenScope};
 use zettel_server::{Config, Mcp};
 use zettel_test_support::fixtures::PageWorld;
 
-use super::{Assistant, Told, message, post, trusted};
+use super::{Assistant, Told, message, post};
 use crate::support::{App, SEC_FETCH_SITE};
 use crate::tenancy::world;
 
@@ -247,21 +247,20 @@ async fn no_client_fills_the_log() -> Result<()> {
     db.close().await
 }
 
-/// A token for the whole workspace reads what a client has seen, and writes only with its owner's consent.
-/// What it may do is said to the model, and by the list.
+/// What a token may do is its scope, and where is its reach. The list says the same.
 #[tokio::test]
-async fn an_ai_client_without_consent_or_a_space_only_reads() -> Result<()> {
+async fn an_ai_client_writes_with_a_token_that_writes() -> Result<()> {
     let (db, world, app) = world().await?;
     let (a, owner) = (&world.a, &world.a.owner);
     let pages = PageWorld::create(&db, a).await?;
     let page = json!({ "parent": { "in": "space", "space_id": pages.team.id },
                        "order": { "to": "last" }, "title": "New", "icon": null });
-    let silent = a.api_token(&db, owner, TokenScope::Admin).await?;
-    let agreed = trusted(&db, a, owner, TokenScope::Write).await?;
+    let reading = a.api_token(&db, owner, TokenScope::Read).await?;
+    let writing = a.api_token(&db, owner, TokenScope::Write).await?;
     let confined = a
         .space_token(&db, owner, TokenScope::Write, pages.team.id)
         .await?;
-    for (token, writes) in [(silent, false), (agreed, true), (confined, true)] {
+    for (token, writes) in [(reading, false), (writing, true), (confined, true)] {
         let assistant = Assistant::new(&app, &token);
         let offered = assistant.tools().await?;
         let is_offered = offered.iter().any(|tool| tool["name"] == "create_page");
@@ -281,7 +280,10 @@ async fn an_ai_client_without_consent_or_a_space_only_reads() -> Result<()> {
 async fn many_calls_at_once_wait_for_their_turn_and_not_for_themselves() -> Result<()> {
     let (db, world, app) = world().await?;
     let pages = PageWorld::create(&db, &world.a).await?;
-    let token = trusted(&db, &world.a, &world.a.owner, TokenScope::Write).await?;
+    let token = world
+        .a
+        .api_token(&db, &world.a.owner, TokenScope::Write)
+        .await?;
     let assistant = Assistant::new(&app, token);
     let ask = |assistant: Assistant| async move {
         // Four requests inside, two of them at the same time.
@@ -315,7 +317,10 @@ async fn many_calls_at_once_wait_for_their_turn_and_not_for_themselves() -> Resu
 async fn a_call_counts_once() -> Result<()> {
     let (db, world, app) = world().await?;
     let pages = PageWorld::create(&db, &world.a).await?;
-    let token = trusted(&db, &world.a, &world.a.owner, TokenScope::Write).await?;
+    let token = world
+        .a
+        .api_token(&db, &world.a.owner, TokenScope::Write)
+        .await?;
     let assistant = Assistant::new(&app, token);
     for n in 0..250 {
         // The page itself, and the line about it: four requests.

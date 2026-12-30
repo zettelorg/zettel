@@ -68,8 +68,8 @@ fn flags_make_the_body_that_the_route_takes() {
             json!({ "order": { "to": "before", "page_id": ID } }),
         ),
         (
-            "tokens create --name Script --scope read --reach.kind workspace --reach.mcp refused --lifetime month",
-            json!({ "name": "Script", "scope": "read", "reach": { "kind": "workspace", "mcp": "refused" }, "lifetime": "month" }),
+            "tokens create --name Script --scope read --reach.kind workspace --lifetime month",
+            json!({ "name": "Script", "scope": "read", "reach": { "kind": "workspace" }, "lifetime": "month" }),
         ),
         (
             "invites create --role member --label= --lifetime week",

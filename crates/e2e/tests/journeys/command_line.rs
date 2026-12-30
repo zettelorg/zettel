@@ -36,7 +36,7 @@ async fn program(server: &Server, by: &Shell, scope: TokenScope) -> Result<(Shel
         by,
         &format!(
             "tokens create --name {scope} --scope {scope} --lifetime week --reach.kind workspace \
-             --reach.mcp refused --yes"
+             --yes"
         ),
     )
     .await?;

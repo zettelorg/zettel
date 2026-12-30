@@ -190,7 +190,7 @@ async fn an_answer_that_nobody_read_is_no_success_after_a_change() {
     home.keep_session(&server.address);
     let ztl = env!("CARGO_BIN_EXE_ztl");
     let made = "tokens create --name x --scope read --lifetime week --reach.kind workspace \
-                --reach.mcp refused --yes";
+                --yes";
     for command in [made, "raw POST /api/new"] {
         // The code of `ztl`, and not that of `true`.
         let line = format!("{{ {ztl} {command}; echo $? >&2; }} | true");

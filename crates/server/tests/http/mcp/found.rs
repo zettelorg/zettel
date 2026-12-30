@@ -9,7 +9,7 @@ use zettel_api::TokenScope;
 use zettel_test_support::TestDb;
 
 use super::lines::{Scene, line};
-use super::{Assistant, Told, message, trusted};
+use super::{Assistant, Told, message};
 
 /// One that the usual list has only through `find_tools`, and that changes something. The tools that no list
 /// has at all are run by the same tool.
@@ -124,7 +124,7 @@ async fn told_to(assistant: &Assistant) -> Result<BTreeSet<String>> {
 async fn find_tools_tells_a_token_the_names_of_what_it_may_use_and_of_nothing_else() -> Result<()> {
     let scene = Scene::new().await?;
     let (db, a, owner) = (&scene.db, &scene.world.a, &scene.world.a.owner);
-    let admin = Assistant::new(&scene.app, trusted(db, a, owner, TokenScope::Admin).await?);
+    let admin = Assistant::new(&scene.app, a.api_token(db, owner, TokenScope::Admin).await?);
     let all = told_to(&admin).await?;
     ensure!(all.contains("delete_page") && all.contains("list_members"));
 
@@ -132,7 +132,7 @@ async fn find_tools_tells_a_token_the_names_of_what_it_may_use_and_of_nothing_el
     let confined = a.space_token(db, owner, TokenScope::Write, space).await?;
     let mut tokens = vec![("one space", confined)];
     for scope in [TokenScope::Read, TokenScope::Write, TokenScope::Full] {
-        tokens.push((scope.as_str(), trusted(db, a, owner, scope).await?));
+        tokens.push((scope.as_str(), a.api_token(db, owner, scope).await?));
     }
     for (who, token) in tokens {
         let assistant = Assistant::new(&scene.app, token);
@@ -168,7 +168,7 @@ async fn find_tools_tells_a_token_the_names_of_what_it_may_use_and_of_nothing_el
 async fn a_route_that_is_not_built_is_offered_to_nobody() -> Result<()> {
     let scene = Scene::new().await?;
     let (db, a, owner) = (&scene.db, &scene.world.a, &scene.world.a.owner);
-    let admin = Assistant::new(&scene.app, trusted(db, a, owner, TokenScope::Admin).await?);
+    let admin = Assistant::new(&scene.app, a.api_token(db, owner, TokenScope::Admin).await?);
     let mut offered = told_to(&admin).await?;
     for options in ["", "?tools=all"] {
         let listed = admin.clone().with_options(options);

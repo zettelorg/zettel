@@ -2,8 +2,8 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, ApiTokenId, ApiTokenSecret, McpWrites, NewApiToken, SpaceId, TokenLifetime,
-    TokenName, TokenReach, TokenScope, WorkspaceRole,
+    ApiErrorCode, ApiTokenId, ApiTokenSecret, NewApiToken, SpaceId, TokenLifetime, TokenName,
+    TokenReach, TokenScope, WorkspaceRole,
 };
 use zettel_db::{Channel, Committed, Credential, SecretHash, WorkspaceSignal};
 use zettel_test_support::fixtures::PageWorld;
@@ -177,13 +177,7 @@ async fn a_token_goes_as_far_as_was_asked_for_and_no_other_pair_exists() -> Resu
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let space_id = pages.team.id;
     let mut made = Vec::new();
-    for reach in [
-        TokenReach::Space { space_id },
-        TokenReach::Workspace {
-            mcp: McpWrites::Allowed,
-        },
-        EVERYWHERE,
-    ] {
+    for reach in [TokenReach::Space { space_id }, EVERYWHERE] {
         for scope in TokenScope::ALL {
             let n = u8::try_from(made.len())?;
             let new = with_reach("Script", *scope, reach)?;
@@ -197,7 +191,7 @@ async fn a_token_goes_as_far_as_was_asked_for_and_no_other_pair_exists() -> Resu
             made.insert(0, token);
         }
     }
-    assert_eq!(made.len(), 9);
+    assert_eq!(made.len(), 6);
     assert_eq!(db.api_tokens(&owner).await?, made, "newest first");
     test_db.close().await
 }

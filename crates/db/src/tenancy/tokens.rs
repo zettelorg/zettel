@@ -3,7 +3,7 @@
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, CurrentToken, Made, McpWrites,
+    AccessLevel, ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, CurrentToken, Made,
     NewApiToken, Person, SpaceId, TokenReach, TokenScope, UserId, WorkspaceRole,
 };
 
@@ -29,7 +29,7 @@ macro_rules! with_token_columns {
     ($before:literal, $after:literal) => {
         concat!(
             $before,
-            " id, name, scope, space_id, mcp_writes_everywhere, last_four, created_at, last_used_at, expires_at ",
+            " id, name, scope, space_id, last_four, created_at, last_used_at, expires_at ",
             $after
         )
     };
@@ -41,7 +41,6 @@ struct TokenRow {
     name: String,
     scope: String,
     space_id: Option<Uuid>,
-    mcp_writes_everywhere: bool,
     last_four: String,
     created_at: OffsetDateTime,
     last_used_at: Option<OffsetDateTime>,
@@ -56,20 +55,12 @@ impl TryFrom<TokenRow> for ApiToken {
             id: ApiTokenId(row.id),
             name: decode(row.name)?,
             scope: decode(row.scope.as_str())?,
-            reach: stored_reach(row.space_id, row.mcp_writes_everywhere),
+            reach: stored_reach(row.space_id),
             last_four: row.last_four,
             created_at: row.created_at.into(),
             last_used_at: row.last_used_at.map(Into::into),
             expires_at: row.expires_at.into(),
         })
-    }
-}
-
-/// How a [`TokenReach`] is stored: its space, and whether an AI client may write everywhere.
-fn reach_columns(reach: TokenReach) -> (Option<Uuid>, bool) {
-    match reach {
-        TokenReach::Space { space_id } => (Some(space_id.0), false),
-        TokenReach::Workspace { mcp } => (None, mcp == McpWrites::Allowed),
     }
 }
 
@@ -200,16 +191,19 @@ impl Db {
         if !new.reach.fits(new.scope) {
             return Err(Refusal::WRONG_REACH.into());
         }
-        if let TokenReach::Space { space_id } = new.reach {
-            tx.space(space_id, AccessLevel::View).await?;
-        }
-        let (space, mcp_writes_everywhere) = reach_columns(new.reach);
+        let space = match new.reach {
+            TokenReach::Space { space_id } => {
+                tx.space(space_id, AccessLevel::View).await?;
+                Some(space_id.0)
+            }
+            TokenReach::Workspace { .. } => None,
+        };
         let id = ApiTokenId::generate();
         let row: TokenRow = sqlx::query_as(with_token_columns!(
             "INSERT INTO api_tokens
                 (workspace_id, id, user_id, name, token_sha256, last_four, scope, expires_at,
-                 space_id, mcp_writes_everywhere)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(days => $8), $9, $10)
+                 space_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(days => $8), $9)
              RETURNING",
             ""
         ))
@@ -222,7 +216,6 @@ impl Db {
         .bind(new.scope.as_str())
         .bind(i32::from(new.lifetime.days()))
         .bind(space)
-        .bind(mcp_writes_everywhere)
         .fetch_one(tx.conn())
         .await?;
         let entry = WorkspaceAudit::TokenCreated {

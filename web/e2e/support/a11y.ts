@@ -105,7 +105,7 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
     body: {
       name: "Backup",
       scope: "read",
-      reach: { kind: "workspace", mcp: "refused" },
+      reach: { kind: "workspace" },
       lifetime: "week",
     },
   });

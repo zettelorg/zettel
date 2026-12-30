@@ -20,13 +20,6 @@ const TOOLS: [&str; 5] = [
     "list_page_backlinks",
 ];
 
-/// Whoever owns the token has agreed that AI clients write with it, so they are asked for the line as well.
-async fn trust(stage: &Stage) -> Result<()> {
-    let agree = "UPDATE api_tokens SET mcp_writes_everywhere = TRUE WHERE space_id IS NULL AND scope <> 'read'";
-    stage.db.run(agree, &[]).await?;
-    Ok(())
-}
-
 /// What one of them is told about one page, by all tools.
 struct Asking<'a> {
     assistant: Assistant,
@@ -81,7 +74,6 @@ async fn an_assistant_is_told_nothing_that_its_owner_cannot_open() -> Result<()>
     super::furnish(&stage.db, &stage.world.b).await?;
     stage.add_programs(pages.team.id).await?;
     super::mark(&stage).await?;
-    trust(&stage).await?;
     let truth = Truth::read(&stage.db).await?;
     let workspace = stage.world.a.id.0;
     let mut shown = 0;

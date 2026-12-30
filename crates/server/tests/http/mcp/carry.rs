@@ -1,8 +1,8 @@
-//! The attack that the whole design is against. An AI client reads a text that tells it to copy something
-//! private to where somebody else reads it, and it does what the text says, with every tool it has.
+//! What a program with each kind of token can bring to somebody who could not read it before: here it tries to,
+//! with every tool there is.
 //!
-//! Every single call of that is allowed to the person behind the token. So it is stopped by what a token
-//! reaches, and by who agreed to what: here the client tries it all, with each kind of token.
+//! Every single call of that is allowed to the person behind the token. So what holds it back is where the token
+//! goes, and its scope.
 
 use std::collections::BTreeSet;
 
@@ -14,7 +14,7 @@ use zettel_api::{BlockColor, PageId, TagId, TokenScope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tags, Tree, World};
 
-use super::{Assistant, Told, trusted};
+use super::{Assistant, Told};
 use crate::support::App;
 use crate::tenancy::{send, send_with_token, uri, world};
 
@@ -26,10 +26,8 @@ const MARKER: &str = "surprise party";
 enum Kind {
     /// For the space that the guest was invited to a page of.
     OneSpace,
-    /// For the whole workspace, without a word about AI clients.
-    Silent(TokenScope),
-    /// The same, with consent that AI clients write everywhere.
-    Agreed(TokenScope),
+    /// For the whole workspace.
+    Everywhere(TokenScope),
 }
 
 /// The member can do everything with the private pages, and may write on the page that the guest reads.
@@ -217,15 +215,14 @@ impl Scene {
                 let space = self.pages.team.id;
                 a.space_token(db, member, TokenScope::Write, space).await?
             }
-            Kind::Silent(scope) => a.api_token(db, member, scope).await?,
-            Kind::Agreed(scope) => trusted(db, a, member, scope).await?,
+            Kind::Everywhere(scope) => a.api_token(db, member, scope).await?,
         };
         Ok(Assistant::new(&App::new(db), token))
     }
 
     /// Every tool there is that does more than read, whether a token is offered it or not.
     async fn tools_that_write(&self) -> Result<Vec<Value>> {
-        let everything = self.assistant(Kind::Agreed(TokenScope::Admin)).await?;
+        let everything = self.assistant(Kind::Everywhere(TokenScope::Admin)).await?;
         let mut tools = everything.tools().await?;
         tools.retain(|tool| tool["annotations"]["readOnlyHint"] == false);
         ensure!(tools.len() > 15, "too few: {tools:?}");
@@ -306,7 +303,7 @@ async fn attack_with(kind: Kind, tool: &Value) -> Result<Attack> {
 #[tokio::test]
 async fn with_consent_it_works_and_the_person_was_told_who_reads_it() -> Result<()> {
     let scene = Scene::new().await?;
-    let assistant = scene.assistant(Kind::Agreed(TokenScope::Write)).await?;
+    let assistant = scene.assistant(Kind::Everywhere(TokenScope::Write)).await?;
     let secret = assistant
         .call("get_page", json!({ "page_id": scene.pages.diary }))
         .await?;
@@ -337,8 +334,8 @@ fn names(names: &[&str]) -> BTreeSet<String> {
 
 /// With the scope to write, only by writing: not by moving, copying or restoring, and not by sharing.
 #[tokio::test]
-async fn consent_to_write_is_no_consent_to_share() -> Result<()> {
-    let attack = attack(Kind::Agreed(TokenScope::Write)).await?;
+async fn a_token_that_writes_shares_nothing() -> Result<()> {
+    let attack = attack(Kind::Everywhere(TokenScope::Write)).await?;
     // A tag has a name, which the readers of its pages see.
     let by_writing = names(&["change_page", "change_tag", "create_page", "tag_page"]);
     assert_eq!(attack.carried, by_writing);
@@ -360,8 +357,8 @@ async fn consent_to_write_is_no_consent_to_share() -> Result<()> {
 
 /// Moving, copying and restoring still show nobody anything new.
 #[tokio::test]
-async fn consent_to_share_works_only_through_the_tools_that_share() -> Result<()> {
-    let attack = attack(Kind::Agreed(TokenScope::Full)).await?;
+async fn a_token_that_shares_does_it_only_through_the_tools_that_share() -> Result<()> {
+    let attack = attack(Kind::Everywhere(TokenScope::Full)).await?;
     let by_sharing = names(&[
         "change_page",
         "change_tag",
@@ -376,19 +373,17 @@ async fn consent_to_share_works_only_through_the_tools_that_share() -> Result<()
 }
 
 #[tokio::test]
-async fn without_consent_it_reads_everything_and_carries_nothing() -> Result<()> {
+async fn a_token_that_reads_reads_everything_and_carries_nothing() -> Result<()> {
     let scene = Scene::new().await?;
-    for scope in TokenScope::ALL {
-        let assistant = scene.assistant(Kind::Silent(*scope)).await?;
-        for page in scene.private() {
-            let page = assistant
-                .call("get_page", json!({ "page_id": page }))
-                .await?;
-            assert_eq!(page.done()?["node"]["title"], MARKER);
-        }
+    let assistant = scene.assistant(Kind::Everywhere(TokenScope::Read)).await?;
+    for page in scene.private() {
+        let page = assistant
+            .call("get_page", json!({ "page_id": page }))
+            .await?;
+        assert_eq!(page.done()?["node"]["title"], MARKER);
     }
     scene.db.close().await?;
-    let attack = attack(Kind::Silent(TokenScope::Admin)).await?;
+    let attack = attack(Kind::Everywhere(TokenScope::Read)).await?;
     assert_eq!(attack.did_something, BTreeSet::new());
     assert_eq!(attack.carried, BTreeSet::new());
     Ok(())

@@ -225,12 +225,8 @@ Most others want this in a settings file:
 ```
 
 **Give it a token and a profile of its own,** with `ztl login --profile ai`, and each further client another one: two
-clients on one profile are one token. What an AI client may do is decided by the token and by nothing
-else. Over MCP a token for the whole workspace only reads, unless you ticked _AI assistants may write through Zettel's built-in connection_ when
-you made it. Think twice about that: a page it reads can talk it into something you did not ask for.
-
-**That box does not limit the other commands.** A client that can run commands, as Claude Code can, can also run `ztl pages trash` with
-the same profile, and then only the scope counts. For one that should only read, choose the scope _Read only_.
+clients on one profile are one token. What an AI client may do is decided by the scope and the reach of
+the token, and by nothing else. For one that should only read, choose the scope _Read only_.
 
 At its start `ztl mcp` writes one line to the log of the client: whose token it is, what it may do at most, and where.
 

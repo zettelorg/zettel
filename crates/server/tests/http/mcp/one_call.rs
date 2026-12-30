@@ -8,7 +8,7 @@ use zettel_api::TokenScope;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, World};
 
-use super::{Assistant, trusted};
+use super::Assistant;
 use crate::support::App;
 
 struct Scene {
@@ -25,7 +25,10 @@ impl Scene {
         let world = World::create(&db).await?;
         let pages = PageWorld::create(&db, &world.a).await?;
         let app = App::with_rooms(&db).await?;
-        let token = trusted(&db, &world.a, &world.a.member, TokenScope::Write).await?;
+        let token = world
+            .a
+            .api_token(&db, &world.a.member, TokenScope::Write)
+            .await?;
         Ok(Self {
             assistant: Assistant::new(&app, token),
             db,

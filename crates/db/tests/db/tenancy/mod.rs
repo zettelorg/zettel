@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use tokio::sync::broadcast::Receiver;
-use zettel_api::{ApiErrorCode, McpWrites, TokenReach, UserId, WorkspaceId};
+use zettel_api::{ApiErrorCode, TokenReach, UserId, WorkspaceId};
 use zettel_db::{Committed, DbError, Readers, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
@@ -32,9 +32,7 @@ use zettel_test_support::fixtures::{
 use crate::support::token_scope;
 
 /// The reach of most tokens here.
-pub(crate) const EVERYWHERE: TokenReach = TokenReach::Workspace {
-    mcp: McpWrites::Refused,
-};
+pub(crate) const EVERYWHERE: TokenReach = TokenReach::EVERYWHERE;
 
 const DISABLE: &str = "UPDATE users SET disabled_at = now() WHERE id = $1";
 const ENABLE: &str = "UPDATE users SET disabled_at = NULL WHERE id = $1";

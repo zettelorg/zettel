@@ -108,7 +108,7 @@ async fn a_token_that_nobody_has_seen_can_be_taken_back() -> Result<()> {
     let stage = Stage::with(db, &settings).await?;
     let member = stage.member_at(tap.url(), &stage.world.a.member)?;
     let token = json!({ "name": "Backup", "scope": TokenScope::Read, "lifetime": "week",
-                        "reach": { "kind": "workspace", "mcp": "refused" } });
+                        "reach": { "kind": "workspace" } });
     let key = ChangeKey::generate();
     let make = async || {
         let call = member.call("create_token", &[]).body(&token).key(key);

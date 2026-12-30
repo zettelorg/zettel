@@ -356,8 +356,7 @@ fn described(tool: &Tool, caller: &Caller, shown: Shown) -> Value {
 fn out_of_reach(tool: &Tool, caller: &Caller) -> String {
     let why = if tool.needs() > caller.scope {
         format!(
-            "it takes a token with the scope `{}`, and one that its owner lets AI clients write with. This \
-             one has the scope `{}` here",
+            "it takes a token with the scope `{}`, and this one has the scope `{}`",
             tool.needs().as_str(),
             caller.scope.as_str()
         )

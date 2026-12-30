@@ -246,21 +246,3 @@ fn post(app: &App, options: &str, message: &Value) -> Call {
     }
     call.json(message.to_string())
 }
-
-/// A token for the whole workspace, whose owner lets AI clients write everywhere with it. One that only
-/// reads cannot have that consent, and does not need it.
-pub(crate) async fn trusted(
-    db: &TestDb,
-    workspace: &Fixture,
-    owner: &Actor,
-    scope: TokenScope,
-) -> Result<String> {
-    let secret = workspace.api_token(db, owner, scope).await?;
-    if scope == TokenScope::Read {
-        return Ok(secret);
-    }
-    let agree = "UPDATE api_tokens SET mcp_writes_everywhere = TRUE
-                  WHERE token_sha256 = sha256($1::text::bytea)";
-    ensure!(db.run(agree, &[&secret]).await? == 1, "no such token");
-    Ok(secret)
-}

@@ -204,7 +204,7 @@ async fn what_somebody_asked_is_theirs_and_a_killed_server_leaves_a_question_tha
     let opened = opened.get::<AiConversationTurns>().await;
     assert_eq!(refused(opened)?, ApiErrorCode::NotFound);
     let token = "tokens create --name script --scope read --lifetime week --reach.kind workspace \
-                 --reach.mcp refused --yes";
+                 --yes";
     let token: zettel_api::CreatedApiToken = json(&shell, token).await?;
     let program = Person::program(stage.server.url(), token.secret.expose())?.member_of(a.id);
     let listed = program.call("list_assistant_conversations", &[]);
