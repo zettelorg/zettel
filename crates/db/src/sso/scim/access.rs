@@ -10,6 +10,7 @@ use zettel_api::{
 use super::ScimCaller;
 use super::hold::Sweep;
 use crate::codec::decode;
+use crate::identity::disabling::lock_admins;
 use crate::principal::still_admin;
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal, SecretHash};
@@ -32,6 +33,8 @@ struct AccessRow {
     groups: i64,
     known: i64,
     unlisted: i64,
+    waiting: i64,
+    settled_round_at: Option<OffsetDateTime>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -39,6 +42,7 @@ struct WaitingRow {
     user_name: String,
     name: Option<String>,
     email: Option<String>,
+    has_disconnected: bool,
 }
 
 impl Db {
@@ -52,31 +56,33 @@ impl Db {
     pub async fn make_scim_secret(
         &self,
         admin: &InstanceAdmin,
-        secret: &SecretHash<ScimSecret>,
-        before: OldScimSecret,
+        issuer: &str,
+        (secret, before): (&SecretHash<ScimSecret>, OldScimSecret),
     ) -> Result<(), DbError> {
-        retry(|| self.make_scim_secret_once(admin, secret, before)).await
+        retry(|| self.make_scim_secret_once(admin, issuer, (secret, before))).await
     }
 
     async fn make_scim_secret_once(
         &self,
         admin: &InstanceAdmin,
-        secret: &SecretHash<ScimSecret>,
-        before: OldScimSecret,
+        issuer: &str,
+        (secret, before): (&SecretHash<ScimSecret>, OldScimSecret),
     ) -> Result<(), DbError> {
         let mut tx = self.write(admin).await?;
-        lock_access(tx.conn()).await?;
+        lock_list(tx.conn()).await?;
         still_admin(tx.conn(), admin).await?;
         sqlx::query(
-            "INSERT INTO scim_access (token_sha256, made_by) VALUES ($1, $2)
+            "INSERT INTO scim_access (token_sha256, made_by, issuer) VALUES ($1, $2, $4)
              ON CONFLICT (singleton) DO UPDATE
-                SET old_token_sha256 = CASE WHEN $3 THEN coalesce(scim_access.old_token_sha256, scim_access.token_sha256) END,
-                    token_sha256 = excluded.token_sha256, made_by = excluded.made_by, made_at = now(),
+                SET old_token_sha256 = CASE WHEN $3 AND scim_access.issuer = $4
+                                            THEN coalesce(scim_access.old_token_sha256, scim_access.token_sha256) END,
+                    issuer = $4, token_sha256 = excluded.token_sha256, made_by = excluded.made_by, made_at = now(),
                     last_used_at = NULL",
         )
         .bind(secret.as_bytes())
         .bind(admin.user_id().0)
         .bind(before == OldScimSecret::UntilTheNewOneIsUsed)
+        .bind(issuer)
         .execute(tx.conn())
         .await?;
         InstanceAudit::ScimSecretMade {
@@ -99,12 +105,12 @@ impl Db {
 
     async fn turn_scim_off_once(&self, admin: &InstanceAdmin) -> Result<(), DbError> {
         let mut tx = self.write(admin).await?;
-        lock_access(tx.conn()).await?;
+        lock_list(tx.conn()).await?;
         still_admin(tx.conn(), admin).await?;
         let gone = sqlx::query("DELETE FROM scim_access")
             .execute(tx.conn())
             .await?;
-        forget_lists(tx.conn(), None).await?;
+        forget_lists(tx.conn()).await?;
         if gone.rows_affected() > 0 {
             InstanceAudit::ScimTurnedOff {
                 by: admin.user_id(),
@@ -135,8 +141,14 @@ impl Db {
                     (SELECT count(*) FROM identities i JOIN users u ON u.id = i.user_id AND u.disabled_at IS NULL
                       WHERE i.issuer = $1 AND i.last_used_at IS NOT NULL
                         AND NOT EXISTS (SELECT 1 FROM scim_people p
-                                         WHERE p.issuer = i.issuer AND p.subject = i.subject)) AS unlisted
-               FROM scim_access a LEFT JOIN users u ON u.id = a.made_by",
+                                         WHERE p.issuer = i.issuer AND p.subject = i.subject
+                                           AND coalesce(p.sent_at > p.vouched_at, TRUE))) AS unlisted,
+                    (SELECT count(*) FROM scim_people p
+                      WHERE p.issuer = $1 AND p.is_active
+                        AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.issuer = p.issuer AND i.subject = p.subject))
+                      AS waiting,
+                    a.settled_round_at
+               FROM scim_access a LEFT JOIN users u ON u.id = a.made_by WHERE a.issuer = $1",
         )
         .bind(issuer)
         .fetch_optional(&mut *conn)
@@ -145,7 +157,10 @@ impl Db {
             return Ok(None);
         };
         let waiting: Vec<WaitingRow> = sqlx::query_as(
-            "SELECT p.user_name, p.name, p.email FROM scim_people p
+            "SELECT p.user_name, p.name, p.email,
+                    EXISTS (SELECT 1 FROM sso_disconnected d WHERE d.issuer = p.issuer AND d.subject = p.subject)
+                      AS has_disconnected
+               FROM scim_people p
               WHERE p.issuer = $1 AND p.is_active
                 AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.issuer = p.issuer AND i.subject = p.subject)
               ORDER BY lower(coalesce(p.name, p.user_name)), p.id LIMIT $2",
@@ -165,9 +180,11 @@ impl Db {
             groups: count(access.groups),
             known: count(access.known),
             unlisted: count(access.unlisted),
-            held_count: count(sweep.count),
+            held_count: u32::try_from(sweep.count).unwrap_or(u32::MAX),
             held: sweep.held,
             held_seen: sweep.seen,
+            waiting_count: count(access.waiting),
+            last_complete_at: access.settled_round_at.map(Timestamp::from),
             waiting: waiting.into_iter().map(waits).collect::<Result<_, _>>()?,
         }))
     }
@@ -186,9 +203,10 @@ impl Db {
         let is_noted: Option<bool> = sqlx::query_scalar(
             "SELECT last_used_at > now() - interval '1 minute' IS TRUE
                     AND (token_sha256 <> $1 OR old_token_sha256 IS NULL)
-               FROM scim_access WHERE $1 IN (token_sha256, old_token_sha256)",
+               FROM scim_access WHERE $1 IN (token_sha256, old_token_sha256) AND issuer = $2",
         )
         .bind(secret.as_bytes())
+        .bind(issuer)
         .fetch_optional(&self.pool)
         .await?;
         match is_noted {
@@ -217,35 +235,55 @@ impl Db {
     pub(super) async fn write_list(&self, caller: &ScimCaller) -> Result<WriteTx, DbError> {
         let mut tx = self.write(crate::once::Unnamed::Machine).await?;
         let is_good: Option<i32> = sqlx::query_scalar(
-            "SELECT 1 FROM scim_access WHERE $1 IN (token_sha256, old_token_sha256) FOR UPDATE",
+            "SELECT 1 FROM scim_access WHERE $1 IN (token_sha256, old_token_sha256) AND issuer = $2 FOR UPDATE",
         )
         .bind(caller.secret.as_bytes())
+        .bind(&caller.issuer)
         .fetch_optional(tx.conn())
         .await?;
         is_good.ok_or(NOT_ALLOWED)?;
+        // Before anything else that is locked here: suspending somebody may be about the last admin.
+        lock_admins(tx.conn()).await?;
         Ok(tx)
     }
 }
 
-/// The first lock of whoever changes the secret or the list. So whoever writes the list at this moment is done, or finds
-/// another secret or none.
-pub(super) async fn lock_access(conn: &mut PgConnection) -> Result<(), DbError> {
-    sqlx::query("SELECT 1 FROM scim_access FOR UPDATE")
+/// Whoever reads the list to act on it, and does not write it: nothing is added to it meanwhile. The first lock, too.
+pub(in crate::sso) async fn hold_list(conn: &mut PgConnection) -> Result<(), DbError> {
+    sqlx::query("SELECT 1 FROM scim_access FOR SHARE")
         .execute(conn)
         .await?;
     Ok(())
 }
 
-/// Deletes the lists of all providers but `kept`.
-pub(in crate::sso) async fn forget_lists(
+/// The first lock of whoever changes the secret or the list. So whoever writes the list at this moment is done, or finds
+/// another secret or none.
+pub(super) async fn lock_list(conn: &mut PgConnection) -> Result<(), DbError> {
+    sqlx::query("SELECT 1 FROM scim_access FOR UPDATE")
+        .execute(&mut *conn)
+        .await?;
+    lock_admins(conn).await
+}
+
+async fn forget_lists(conn: &mut PgConnection) -> Result<(), DbError> {
+    for sql in ["DELETE FROM scim_groups", "DELETE FROM scim_people"] {
+        sqlx::query(sql).execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+
+/// Ends the secret and the lists of every provider but this one: what the one before still sends is not about anybody
+/// who signs in now. Turning single sign-on off for a while ends nothing.
+pub(in crate::sso) async fn end_lists_of_others(
     conn: &mut PgConnection,
-    kept: Option<&str>,
+    issuer: &str,
 ) -> Result<(), DbError> {
     for sql in [
-        "DELETE FROM scim_groups WHERE issuer IS DISTINCT FROM $1",
-        "DELETE FROM scim_people WHERE issuer IS DISTINCT FROM $1",
+        "DELETE FROM scim_access WHERE issuer <> $1",
+        "DELETE FROM scim_groups WHERE issuer <> $1",
+        "DELETE FROM scim_people WHERE issuer <> $1",
     ] {
-        sqlx::query(sql).bind(kept).execute(&mut *conn).await?;
+        sqlx::query(sql).bind(issuer).execute(&mut *conn).await?;
     }
     Ok(())
 }
@@ -256,7 +294,9 @@ fn waits(row: WaitingRow) -> Result<ScimWaiting, DbError> {
     let name: Option<DisplayName> = row.name.map(decode).transpose()?;
     Ok(ScimWaiting {
         user_name: row.user_name,
-        why: if email.is_some() && name.is_some() {
+        why: if row.has_disconnected {
+            ScimWaitingFor::Disconnected
+        } else if email.is_some() && name.is_some() {
             ScimWaitingFor::Connection
         } else {
             ScimWaitingFor::Address

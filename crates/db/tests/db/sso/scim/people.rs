@@ -244,24 +244,18 @@ async fn the_list_has_who_the_provider_put_there() -> Result<()> {
         (0, two(&[]))
     );
 
-    // Another provider has a list of its own.
-    let other = server
+    // The secret is for this provider alone, and goes with it when that gets another address.
+    let elsewhere = "https://other.example.org/";
+    let other = server.db.admit_scim(super::secret(1), elsewhere).await;
+    assert_eq!(refused_as(other), Some(ApiErrorCode::Unauthenticated));
+    server.db.move_issuer(ISSUER, elsewhere).await?;
+    let old = server
         .db
-        .admit_scim(super::secret(1), "https://other.example.org/")
-        .await?;
-    let page = server
-        .db
-        .scim_people(&other, &ScimWanted::All, (0, 10))
-        .await?;
-    assert_eq!(page.total, 0);
-    server
-        .db
-        .move_issuer(ISSUER, "https://other.example.org/")
-        .await?;
-    let page = server
-        .db
-        .scim_people(&other, &ScimWanted::All, (0, 10))
-        .await?;
-    assert_eq!(page.total, 2);
+        .add_scim_person(&server.caller, &said("Eve")?)
+        .await;
+    assert_eq!(refused_as(old), Some(ApiErrorCode::Unauthenticated));
+    let other = server.db.admit_scim(super::secret(1), elsewhere).await?;
+    let page = server.db.scim_people(&other, &ScimWanted::All, (0, 10));
+    assert_eq!(page.await?.total, 2);
     server.test.close().await
 }

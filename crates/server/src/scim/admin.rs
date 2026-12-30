@@ -64,7 +64,10 @@ pub(crate) async fn create_scim_secret(
 ) -> Result<(StatusCode, Json<CreatedScimSecret>), AppError> {
     let secret = ScimSecret::from_bytes(&random_bytes()?);
     let hash = SecretHash::of(&secret);
-    state.db().make_scim_secret(&admin, &hash, before).await?;
+    state
+        .db()
+        .make_scim_secret(&admin, issuer(&state), (&hash, before))
+        .await?;
     Ok((StatusCode::CREATED, Json(CreatedScimSecret { secret })))
 }
 

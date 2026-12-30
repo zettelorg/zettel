@@ -10,8 +10,10 @@ use uuid::Uuid;
 use zettel_api::{ConnectionId, ConnectionKind, EmailAddress, SsoFailure, UserId, is_hex_secret};
 
 use super::asking::{SealedRefreshToken, keep_token};
+use super::given_up::{Holder, lock_both, take_over};
 use super::person::ProviderPerson;
 use super::proof::{Connecting, Proof};
+use super::scim::{hold_list, join_all};
 use super::sign_in::{SsoOutcome, SsoRules, SsoSession, begin_session};
 use crate::codec::decode;
 use crate::identity::sessions::end_replaced;
@@ -61,6 +63,8 @@ pub struct HeldConnection {
     pub kind: ConnectionKind,
     pub account_email: EmailAddress,
     pub provider_email: Option<String>,
+    /// An account that the provider's list made for the same person, and that nobody has used, ends with a yes.
+    pub replaces_unused: bool,
 }
 
 /// Who says yes.
@@ -139,8 +143,9 @@ impl Db {
         secret: &SecretHash<PendingSecret>,
         issuer: &str,
     ) -> Result<Option<HeldConnection>, DbError> {
-        let row: Option<(Uuid, bool, String, Option<String>)> = sqlx::query_as(
-            "SELECT p.id, p.session_id IS NOT NULL, u.email, p.email
+        let row: Option<(Uuid, bool, String, Option<String>, bool)> = sqlx::query_as(
+            "SELECT p.id, p.session_id IS NOT NULL, u.email, p.email,
+                    EXISTS (SELECT 1 FROM identities i WHERE i.issuer = p.issuer AND i.subject = p.subject)
                FROM sso_pending_links p JOIN users u ON u.id = p.user_id
               WHERE p.secret_sha256 = $1 AND p.issuer = $2 AND p.expires_at > now()
                 AND u.disabled_at IS NULL",
@@ -149,18 +154,21 @@ impl Db {
         .bind(issuer)
         .fetch_optional(&self.pool)
         .await?;
-        row.map(|(id, has_session, account_email, provider_email)| {
-            Ok(HeldConnection {
-                id: ConnectionId(id),
-                kind: if has_session {
-                    ConnectionKind::Link
-                } else {
-                    ConnectionKind::SignIn
-                },
-                account_email: decode(account_email)?,
-                provider_email,
-            })
-        })
+        row.map(
+            |(id, has_session, account_email, provider_email, replaces_unused)| {
+                Ok(HeldConnection {
+                    id: ConnectionId(id),
+                    kind: if has_session {
+                        ConnectionKind::Link
+                    } else {
+                        ConnectionKind::SignIn
+                    },
+                    account_email: decode(account_email)?,
+                    provider_email,
+                    replaces_unused,
+                })
+            },
+        )
         .transpose()
     }
 
@@ -193,10 +201,15 @@ impl Db {
         by: ConfirmedBy<'_>,
     ) -> Result<(), DbError> {
         let mut tx = self.write(by).await?;
+        // What the provider says at this moment about their groups comes before this, or finds them connected.
+        hold_list(tx.conn()).await?;
         let row = read_held(tx.conn(), secret, issuer, question).await?;
         let user = UserId(row.user_id);
         let proof = Proof::read(row.session_id, row.password_sha256)?;
         let connecting = Connecting { user, with: proof };
+        let who = ProviderPerson::known_as(issuer, &row.subject);
+        let holder = who.holder(tx.conn()).await?;
+        lock_both(tx.conn(), user, holder).await?;
         require_asker(tx.conn(), &connecting, by).await?;
         if let ConfirmedBy::Password { session, .. } = by {
             end_replaced(&mut tx, session.replaces).await?;
@@ -217,8 +230,16 @@ impl Db {
             said_at: Some(row.auth_time.into()),
             refresh: refresh.as_ref(),
         };
-        if !person.connect(tx.conn(), user, None).await? {
-            return Err(Refusal::CONNECTED_ALREADY.into());
+        match person.holder(tx.conn()).await? {
+            Holder::Unused(unused) if !person.has_account(tx.conn(), user).await? => {
+                take_over(&mut tx, &person, unused, user).await?;
+            }
+            Holder::Nobody if person.connect(tx.conn(), user, None).await? => {
+                join_all(tx.conn(), issuer, &row.subject).await?;
+            }
+            Holder::Nobody | Holder::Unused(_) | Holder::Somebody => {
+                return Err(Refusal::CONNECTED_ALREADY.into());
+            }
         }
         InstanceAudit::SsoConnected { user }
             .record(tx.conn(), Actor::Account(user))
@@ -252,7 +273,9 @@ pub(super) async fn hold_on(
     if !connecting.still_holds(conn).await? {
         return Ok(SsoOutcome::Refused(SsoFailure::Expired));
     }
-    if is_connected(conn, connecting.user, person).await? {
+    if person.holder(conn).await? == Holder::Somebody
+        || person.has_account(conn, connecting.user).await?
+    {
         return Ok(SsoOutcome::Refused(SsoFailure::AlreadyLinked));
     }
     sqlx::query(
@@ -274,23 +297,6 @@ pub(super) async fn hold_on(
     .execute(conn)
     .await?;
     Ok(SsoOutcome::Done(connecting.user))
-}
-
-/// Whether the account or the person at the provider is connected to somebody.
-async fn is_connected(
-    conn: &mut PgConnection,
-    user: UserId,
-    person: &ProviderPerson<'_>,
-) -> Result<bool, DbError> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM identities
-                         WHERE issuer = $1 AND (subject = $2 OR user_id = $3))",
-    )
-    .bind(person.issuer)
-    .bind(person.subject)
-    .bind(user.0)
-    .fetch_one(conn)
-    .await?)
 }
 
 async fn read_held(

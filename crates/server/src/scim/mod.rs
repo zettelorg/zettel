@@ -100,7 +100,6 @@ impl FromRequestParts<AppState> for Caller {
             limits.no_provider(client.ip)?;
             return Err(ScimError::unknown_caller());
         };
-        limits.provider()?;
         let _turn = limits.provider_turn().await?;
         Ok(Self { list, _turn })
     }

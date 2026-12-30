@@ -4,6 +4,7 @@
 mod admin;
 mod door;
 mod protocol;
+mod random;
 pub(super) mod synced;
 
 use anyhow::{Context as _, Result};
@@ -26,7 +27,7 @@ pub(super) const HELD: &str = "/api/admin/sso/scim/held";
 pub(super) const BASE: &str = "/api/scim/v2";
 const KIND: HeaderName = header::CONTENT_TYPE;
 
-/// A server with a provider that keeps its list there, and with the rule `family=family:member:follow`. Nobody gets an
+/// A server with a provider that keeps its list there, and with the rules `family=family:member:follow` and `wiki=wiki:guest:follow`. Nobody gets an
 /// account by signing in, so whoever has one has it from the list.
 struct Listed {
     rig: Rig,
@@ -42,6 +43,13 @@ fn setup(config: &mut Config) {
         group: "family".to_owned(),
         workspace,
         role: InviteRole::Member,
+        effect: GroupEffect::Follow,
+    }));
+    let wiki = "wiki".to_owned().try_into().ok();
+    sso.workspaces.extend(wiki.map(|workspace| GroupRule {
+        group: "wiki".to_owned(),
+        workspace,
+        role: InviteRole::Guest,
         effect: GroupEffect::Follow,
     }));
 }
@@ -91,20 +99,7 @@ impl Listed {
     }
 
     async fn follow(&self) -> Result<()> {
-        let stop = CancellationToken::new();
-        let mut server = JoinSet::new();
-        server.spawn(follow_the_list(self.rig.state.clone(), stop.clone()));
-        let due = "SELECT i.subject FROM identities i JOIN users u ON u.id = i.user_id AND u.disabled_at IS NULL
-                    WHERE i.follow_due_at IS NOT NULL";
-        let done = until("the rules were looked at", async || {
-            Ok(self.rig.count(due).await? == 0)
-        });
-        done.await?;
-        stop.cancel();
-        while let Some(ended) = server.join_next().await {
-            ended?;
-        }
-        Ok(())
+        follow(&self.rig).await
     }
 
     /// One request with the secret.
@@ -120,6 +115,24 @@ impl Listed {
     async fn close(self) -> Result<()> {
         self.rig.db.close().await
     }
+}
+
+/// The server looks at the rules for everybody who is due.
+async fn follow(rig: &Rig) -> Result<()> {
+    let stop = CancellationToken::new();
+    let mut server = JoinSet::new();
+    server.spawn(follow_the_list(rig.state.clone(), stop.clone()));
+    let due = "SELECT i.subject FROM identities i JOIN users u ON u.id = i.user_id AND u.disabled_at IS NULL
+                WHERE i.follow_due_at IS NOT NULL";
+    let done = until("the rules were looked at", async || {
+        Ok(rig.count(due).await? == 0)
+    });
+    done.await?;
+    stop.cancel();
+    while let Some(ended) = server.join_next().await {
+        ended?;
+    }
+    Ok(())
 }
 
 /// Without any word about where it comes from, as from a program.

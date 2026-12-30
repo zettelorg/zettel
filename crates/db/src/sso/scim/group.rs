@@ -1,12 +1,12 @@
 //! The groups on the list, and who is in them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::ApiErrorCode;
 
-use super::hold::may_lose;
+use super::gave::{also_known_as, join_group, leave_group};
 use super::person::NOBODY;
 use super::{ScimCaller, ScimGroup, ScimGroupChange, ScimMembers, ScimPage, ScimWanted};
 use crate::write::retry;
@@ -21,9 +21,6 @@ const ANOTHER_GROUP: Refusal = Refusal::new(
     ApiErrorCode::Conflict,
     "another group on the list has this externalId",
 );
-
-/// The names of the groups that people are in, by the id that they have on the list.
-pub(super) type Names = BTreeMap<Uuid, BTreeSet<String>>;
 
 #[derive(sqlx::FromRow)]
 struct GroupRow {
@@ -87,7 +84,7 @@ impl Db {
                     .await?;
                 id
             };
-            alter(tx.conn(), &caller.issuer, id, change).await?;
+            alter(tx.conn(), caller, id, change).await?;
             let group = group(tx.conn(), caller, id).await?;
             tx.commit().await?;
             Ok(group)
@@ -105,14 +102,11 @@ impl Db {
         caller: &ScimCaller,
         id: Uuid,
         change: &ScimGroupChange,
-    ) -> Result<ScimGroup, DbError> {
+    ) -> Result<(), DbError> {
         retry(|| async {
             let mut tx = self.write_list(caller).await?;
-            group(tx.conn(), caller, id).await?;
-            alter(tx.conn(), &caller.issuer, id, change).await?;
-            let group = group(tx.conn(), caller, id).await?;
-            tx.commit().await?;
-            Ok(group)
+            alter(tx.conn(), caller, id, change).await?;
+            tx.commit().await
         })
         .await
     }
@@ -123,13 +117,14 @@ impl Db {
     pub async fn delete_scim_group(&self, caller: &ScimCaller, id: Uuid) -> Result<(), DbError> {
         retry(|| async {
             let mut tx = self.write_list(caller).await?;
-            let members = group(tx.conn(), caller, id).await?.members;
-            let before = names_of(tx.conn(), &members).await?;
+            let name = name(tx.conn(), caller, id).await?;
+            let mut left = members(tx.conn(), id).await?;
+            left.extend(also_known_as(tx.conn(), &caller.issuer, &name).await?);
             sqlx::query("DELETE FROM scim_groups WHERE id = $1")
                 .bind(id)
                 .execute(tx.conn())
                 .await?;
-            moved(tx.conn(), &caller.issuer, &members, &before).await?;
+            gone_from(tx.conn(), &caller.issuer, &name, left).await?;
             tx.commit().await
         })
         .await
@@ -150,6 +145,14 @@ impl Db {
             ScimWanted::External(id) => (None, Some(id.as_str()), None),
             ScimWanted::Named(name) => (None, None, Some(name.as_str())),
         };
+        if let Some(id) = id {
+            // Whoever reads one compares its members with their own.
+            sqlx::query("UPDATE scim_groups SET checked_at = now() WHERE issuer = $1 AND id = $2")
+                .bind(&caller.issuer)
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+        }
         let mut conn = self.pool.acquire().await?;
         let total: i64 = sqlx::query_scalar(concat!("SELECT count(*)", listed!()))
             .bind(&caller.issuer)
@@ -196,6 +199,17 @@ async fn group(
     Ok(row.ok_or(NOBODY)?.into())
 }
 
+/// What the provider calls the group, which the caller holds with the list.
+async fn name(conn: &mut PgConnection, caller: &ScimCaller, id: Uuid) -> Result<String, DbError> {
+    let name: Option<String> =
+        sqlx::query_scalar("SELECT name FROM scim_groups WHERE issuer = $1 AND id = $2")
+            .bind(&caller.issuer)
+            .bind(id)
+            .fetch_optional(conn)
+            .await?;
+    Ok(name.ok_or(NOBODY)?)
+}
+
 async fn members(conn: &mut PgConnection, group: Uuid) -> Result<Vec<Uuid>, DbError> {
     Ok(
         sqlx::query_scalar("SELECT person_id FROM scim_members WHERE group_id = $1")
@@ -205,13 +219,16 @@ async fn members(conn: &mut PgConnection, group: Uuid) -> Result<Vec<Uuid>, DbEr
     )
 }
 
-/// Makes the change, and writes down what it means for everybody who was in the group or is in it now.
+/// Makes the change, and writes down what it means. Only those are looked at for whom something is different: a group can
+/// have thousands of members, and one comes or goes.
 async fn alter(
     conn: &mut PgConnection,
-    issuer: &str,
+    caller: &ScimCaller,
     id: Uuid,
     change: &ScimGroupChange,
 ) -> Result<(), DbError> {
+    let issuer = &caller.issuer;
+    let was = name(&mut *conn, caller, id).await?;
     if let Some(external) = &change.external_id {
         let is_taken: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM scim_groups WHERE issuer = $1 AND external_id = $2 AND id <> $3)",
@@ -225,201 +242,101 @@ async fn alter(
             return Err(ANOTHER_GROUP.into());
         }
     }
-    let mut people: BTreeSet<Uuid> = members(&mut *conn, id).await?.into_iter().collect();
-    for step in &change.members {
-        let (ScimMembers::Add(some) | ScimMembers::Remove(some) | ScimMembers::Are(some)) = step;
-        people.extend(some);
-    }
-    let people: Vec<Uuid> = people.into_iter().collect();
-    let before = names_of(&mut *conn, &people).await?;
-    sqlx::query(
-        "UPDATE scim_groups SET name = coalesce($2, name), external_id = coalesce($3, external_id) WHERE id = $1",
+    let called: String = sqlx::query_scalar(
+        "UPDATE scim_groups SET name = coalesce($2, name), external_id = coalesce($3, external_id), checked_at = now()
+          WHERE id = $1 RETURNING name",
     )
     .bind(id)
     .bind(change.name.as_deref())
     .bind(change.external_id.as_deref())
-    .execute(&mut *conn)
+    .fetch_one(&mut *conn)
     .await?;
+    if was != called {
+        // A group is its name for the rules, so everybody leaves one and joins another.
+        let mut all = members(&mut *conn, id).await?;
+        join_group(&mut *conn, issuer, &called, &all).await?;
+        all.extend(also_known_as(&mut *conn, issuer, &was).await?);
+        gone_from(&mut *conn, issuer, &was, all).await?;
+    }
+    let (mut left, mut joined) = (BTreeSet::new(), BTreeSet::new());
     for step in &change.members {
-        let (gone, new): (&str, &[Uuid]) = match step {
-            ScimMembers::Add(new) => ("none", new),
-            ScimMembers::Remove(gone) => ("these", gone),
-            ScimMembers::Are(all) => ("others", all),
-        };
-        sqlx::query(
-            "DELETE FROM scim_members
-              WHERE group_id = $1 AND CASE $2 WHEN 'these' THEN person_id = ANY($3)
-                                              WHEN 'others' THEN person_id <> ALL($3) ELSE FALSE END",
-        )
-        .bind(id)
-        .bind(gone)
-        .bind(new)
-        .execute(&mut *conn)
-        .await?;
-        if !matches!(step, ScimMembers::Remove(_)) {
-            sqlx::query(
-                "INSERT INTO scim_members (group_id, person_id)
-                 SELECT $1, p.id FROM scim_people p WHERE p.issuer = $2 AND p.is_listed AND p.id = ANY($3)
-                 ON CONFLICT DO NOTHING",
-            )
-            .bind(id)
-            .bind(issuer)
-            .bind(new)
-            .execute(&mut *conn)
-            .await?;
+        let (gone, new) = step_in(&mut *conn, issuer, id, step).await?;
+        for person in gone {
+            joined.remove(&person);
+            left.insert(person);
+        }
+        for person in new {
+            left.remove(&person);
+            joined.insert(person);
         }
     }
-    moved(conn, issuer, &people, &before).await
+    let joined: Vec<Uuid> = joined.into_iter().collect();
+    join_group(&mut *conn, issuer, &called, &joined).await?;
+    gone_from(conn, issuer, &called, left.into_iter().collect()).await
 }
 
-/// The groups that these people are in, by name: the provider and the rules know a group by that.
-pub(super) async fn names_of(conn: &mut PgConnection, people: &[Uuid]) -> Result<Names, DbError> {
-    let rows: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT m.person_id, g.name FROM scim_members m JOIN scim_groups g ON g.id = m.group_id
-          WHERE m.person_id = ANY($1)",
+/// Who has left with this, and who has come. Somebody who is sent once more counts as having come: the provider has said it.
+async fn step_in(
+    conn: &mut PgConnection,
+    issuer: &str,
+    group: Uuid,
+    step: &ScimMembers,
+) -> Result<(Vec<Uuid>, Vec<Uuid>), DbError> {
+    let (gone, new): (&str, &[Uuid]) = match step {
+        ScimMembers::Add(new) => ("none", new),
+        ScimMembers::Remove(gone) => ("these", gone),
+        ScimMembers::Are(all) => ("others", all),
+    };
+    let left = sqlx::query_scalar(
+        "DELETE FROM scim_members m
+          WHERE group_id = $1 AND CASE $2 WHEN 'these' THEN person_id = ANY($3)
+                                          WHEN 'others' THEN NOT EXISTS (SELECT 1 FROM unnest($3::uuid[]) AS s(id)
+                                                                          WHERE s.id = m.person_id)
+                                          ELSE FALSE END
+         RETURNING person_id",
     )
-    .bind(people)
+    .bind(group)
+    .bind(gone)
+    .bind(new)
+    .fetch_all(&mut *conn)
+    .await?;
+    if matches!(step, ScimMembers::Remove(_)) {
+        return Ok((left, Vec::new()));
+    }
+    let joined = sqlx::query_scalar(
+        "WITH known AS (SELECT p.id FROM scim_people p WHERE p.issuer = $2 AND p.is_listed AND p.id = ANY($3)),
+              added AS (INSERT INTO scim_members (group_id, person_id) SELECT $1, id FROM known ON CONFLICT DO NOTHING)
+         SELECT id FROM known",
+    )
+    .bind(group)
+    .bind(issuer)
+    .bind(new)
     .fetch_all(conn)
     .await?;
-    let mut names = Names::new();
-    for (person, name) in rows {
-        names.entry(person).or_default().insert(name);
-    }
-    Ok(names)
+    Ok((left, joined))
 }
 
-/// These people were in the groups `before`, and may be in others now. What the provider named last for each of them
-/// changes by exactly that: a group that has not come yet is no group that they have left. The rules are looked at for
-/// them, and whoever can be asked about is asked about.
-///
-/// Nothing is written down for somebody whose groups the provider has never named: then nobody knows which of them are
-/// missing here.
-pub(super) async fn moved(
+/// These people are not in a group with this name any more, but for those who are in another one that is called the same:
+/// the provider and the rules know a group by its name.
+async fn gone_from(
     conn: &mut PgConnection,
     issuer: &str,
-    people: &[Uuid],
-    before: &Names,
+    name: &str,
+    people: Vec<Uuid>,
 ) -> Result<(), DbError> {
-    lock_accounts(&mut *conn, issuer, people).await?;
-    let after = names_of(&mut *conn, people).await?;
-    let none = BTreeSet::new();
-    let mut all_left = Vec::new();
-    for &person in people {
-        let was = before.get(&person).unwrap_or(&none);
-        let is = after.get(&person).unwrap_or(&none);
-        let left: Vec<String> = was.difference(is).cloned().collect();
-        let joined: Vec<String> = is.difference(was).cloned().collect();
-        if !joined.is_empty() {
-            joins(&mut *conn, issuer, person, &joined).await?;
-        }
-        if !left.is_empty() {
-            all_left.push((person, left));
-        }
-    }
-    if all_left.is_empty() {
+    if people.is_empty() {
         return Ok(());
     }
-    let who: Vec<Uuid> = all_left.iter().map(|(person, _)| *person).collect();
-    let may = may_lose(&mut *conn, issuer, &who).await?;
-    for (person, left) in all_left {
-        if may.contains(&person) {
-            leaves(&mut *conn, issuer, person, &left).await?;
-            continue;
-        }
-        sqlx::query(
-            "UPDATE scim_people SET held_groups = ARRAY(SELECT DISTINCT unnest(held_groups || $2) ORDER BY 1)
-              WHERE id = $1",
-        )
-        .bind(person)
-        .bind(&left)
-        .execute(&mut *conn)
-        .await?;
-    }
-    Ok(())
-}
-
-/// Locks the accounts that are connected to these people. Whoever signs one of them in, or stores what the provider has
-/// answered about them, does so too before it writes to their connection.
-async fn lock_accounts(
-    conn: &mut PgConnection,
-    issuer: &str,
-    people: &[Uuid],
-) -> Result<(), DbError> {
-    sqlx::query(
-        "SELECT 1 FROM users u
-          WHERE u.id IN (SELECT i.user_id FROM identities i JOIN scim_people p ON p.issuer = i.issuer AND p.subject = i.subject
-                          WHERE p.issuer = $1 AND p.id = ANY($2))
-          ORDER BY u.id FOR NO KEY UPDATE",
+    let left: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT s.id FROM unnest($3::uuid[]) AS s(id)
+          WHERE NOT EXISTS (SELECT 1 FROM scim_members m JOIN scim_groups g ON g.id = m.group_id
+                             WHERE m.person_id = s.id AND g.issuer = $1 AND g.name = $2)
+          ORDER BY s.id",
     )
     .bind(issuer)
+    .bind(name)
     .bind(people)
-    .execute(conn)
+    .fetch_all(&mut *conn)
     .await?;
-    Ok(())
-}
-
-async fn joins(
-    conn: &mut PgConnection,
-    issuer: &str,
-    person: Uuid,
-    names: &[String],
-) -> Result<(), DbError> {
-    // Whoever is held for these groups has them again, and maybe for nothing else.
-    sqlx::query(
-        "UPDATE scim_people p
-            SET held_groups = l.rest, held_since = CASE WHEN p.is_active AND l.rest = '{}' THEN NULL ELSE p.held_since END
-           FROM (SELECT ARRAY(SELECT held FROM scim_people h, unnest(h.held_groups) AS held
-                               WHERE h.id = $1 AND held <> ALL($2) ORDER BY 1) AS rest) l
-          WHERE p.id = $1 AND p.held_since IS NOT NULL",
-    )
-    .bind(person)
-    .bind(names)
-    .execute(&mut *conn)
-    .await?;
-    name_groups(conn, issuer, person, (&[], names)).await
-}
-
-/// These are no groups of theirs any more, for the rules.
-pub(super) async fn leaves(
-    conn: &mut PgConnection,
-    issuer: &str,
-    person: Uuid,
-    names: &[String],
-) -> Result<(), DbError> {
-    if names.is_empty() {
-        return Ok(());
-    }
-    name_groups(conn, issuer, person, (names, &[])).await
-}
-
-async fn name_groups(
-    conn: &mut PgConnection,
-    issuer: &str,
-    person: Uuid,
-    (left, joined): (&[String], &[String]),
-) -> Result<(), DbError> {
-    sqlx::query(
-        "UPDATE identities i
-            SET provider_groups = ARRAY(SELECT DISTINCT name FROM unnest(i.provider_groups || $4) AS name
-                                         WHERE name <> ALL($3) ORDER BY 1),
-                follow_due_at = clock_timestamp(), groups_said_at = clock_timestamp()
-           FROM scim_people p
-          WHERE p.id = $2 AND i.issuer = $1 AND i.subject = p.subject AND i.provider_groups IS NOT NULL",
-    )
-    .bind(issuer)
-    .bind(person)
-    .bind(left)
-    .bind(joined)
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "UPDATE sso_refresh_tokens t SET called_at = now(), next_at = least(t.next_at, now())
-           FROM scim_people p
-          WHERE p.id = $2 AND t.issuer = $1 AND t.subject = p.subject AND t.refused_at IS NULL",
-    )
-    .bind(issuer)
-    .bind(person)
-    .execute(conn)
-    .await?;
-    Ok(())
+    leave_group(conn, issuer, name, &left).await
 }

@@ -22,6 +22,7 @@ const anonymous = () => ({ state: "anonymous" }) as const;
 const missing = /does not exist, or you may not see it/;
 /** What `/connect` asks for when it opens: a connection that waits for a yes. */
 const waiting: PendingConnection = {
+  replaces_unused: false,
   id: testId("ConnectionId", 1),
   kind: "sign_in",
   provider: "authentik",

@@ -133,6 +133,23 @@ async fn a_server_without_a_provider_has_no_list() -> Result<()> {
     rig.db.close().await
 }
 
+/// Thousands of people are sent in one go, over many connections. Whoever were refused would be skipped, and somebody who is
+/// deleted there is never mentioned again.
+#[tokio::test]
+async fn nothing_that_the_provider_says_is_refused_for_being_much() -> Result<()> {
+    let it = Listed::new().await?;
+    for _ in 0..6 {
+        let all = (0..400).map(|_| {
+            let gone = "/Users/0190b2f0-7c3a-7e4b-9a51-0242ac120002";
+            call(&it.rig, &it.secret, (Method::DELETE, gone, None))
+        });
+        for answer in futures_util::future::try_join_all(all).await? {
+            assert_eq!(answer.status.as_u16(), 404);
+        }
+    }
+    it.close().await
+}
+
 /// Whoever tries secrets out is told to wait, and the provider goes on meanwhile.
 #[tokio::test]
 async fn wrong_secrets_are_counted_and_do_not_stop_the_provider() -> Result<()> {

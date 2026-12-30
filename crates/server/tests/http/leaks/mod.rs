@@ -7,7 +7,7 @@
 
 mod archives;
 mod assistants;
-mod chance;
+pub(crate) mod chance;
 mod complete;
 mod databases;
 mod inbox;

@@ -45,7 +45,15 @@ pub(super) struct Change<'a> {
 pub(super) struct PersonRow {
     pub(super) id: Uuid,
     pub(super) display_name: String,
-    pub(super) provider_groups: Option<Vec<String>>,
+    provider_groups: Option<Vec<String>>,
+    old_groups: Vec<String>,
+}
+
+impl PersonRow {
+    pub(super) fn groups(&self) -> Option<KnownGroups<'_>> {
+        let names = self.provider_groups.as_deref()?;
+        Some(KnownGroups::stored(names, &self.old_groups))
+    }
 }
 
 /// Everybody who is connected to the provider and can sign in.
@@ -54,7 +62,7 @@ pub(super) async fn connected(
     issuer: &str,
 ) -> Result<Vec<PersonRow>, DbError> {
     Ok(sqlx::query_as(
-        "SELECT u.id, u.display_name, i.provider_groups
+        "SELECT u.id, u.display_name, i.provider_groups, i.old_groups
            FROM identities i JOIN users u ON u.id = i.user_id AND u.disabled_at IS NULL
           WHERE i.issuer = $1 ORDER BY lower(u.display_name), u.id",
     )
@@ -140,8 +148,7 @@ async fn effects(
             None => places.get(&person.id).and_then(|it| it.get(slug.as_str())),
         };
         let Some(place) = place else { continue };
-        let groups = person.provider_groups.as_deref().map(KnownGroups::stored);
-        let plan = Follower::new(user, groups, slug, rules).plan(place);
+        let plan = Follower::new(user, person.groups(), slug, rules).plan(place);
         let name: DisplayName = decode(person.display_name.clone())?;
         let outcomes = outcomes(&plan, place).into_iter();
         effects.extend(outcomes.map(|outcome| SsoRuleEffect {

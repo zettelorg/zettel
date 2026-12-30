@@ -5,7 +5,7 @@ use uuid::Uuid;
 use zettel_api::{GroupFill, PasswordSignIn, UnlinkedAccount, UserId};
 
 use super::rules::{note_fills, store_fills};
-use super::scim::forget_lists;
+use super::scim::end_lists_of_others;
 use crate::codec::decode;
 use crate::once::Unnamed;
 use crate::write::retry;
@@ -54,6 +54,7 @@ impl Db {
     ///   password no longer signs them in. Otherwise the setting would only count once they expire.
     ///
     /// - What it could have asked another provider with is forgotten, and all of it if it asks none.
+    /// - The list of another provider goes, with the secret that it was written with.
     ///
     /// Nobody listens yet, so nothing is announced. Run a second time, it changes nothing.
     ///
@@ -99,7 +100,9 @@ impl Db {
             .bind(asked.map(|provider| provider.issuer))
             .execute(tx.conn())
             .await?;
-        forget_lists(tx.conn(), issuer).await?;
+        if let Some(issuer) = issuer {
+            end_lists_of_others(tx.conn(), issuer).await?;
+        }
         store_fills(tx.conn(), provider.map_or(&[], |provider| provider.fills)).await?;
         if provider.is_some() {
             note_fills(tx.conn()).await?;

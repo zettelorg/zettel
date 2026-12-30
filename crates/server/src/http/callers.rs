@@ -47,10 +47,12 @@ const PER_STRANGERS: Room = Room {
 };
 
 /// For the sign-in provider, when it tells this server about people and groups. Each of its changes waits for the one
-/// before it in the database, and must not keep the connections from everybody else meanwhile.
+/// before it in the database, and must not keep the connections from everybody else meanwhile. That is the only limit on
+/// how much it sends: one that has thousands of people sends them all in one go, skips over whoever is refused, and never
+/// says a second time that somebody is gone.
 const PER_PROVIDER: Room = Room {
     running: 2,
-    waiting: 64,
+    waiting: 1000,
 };
 
 /// How long a request waits for its turn. Whatever takes that long would not become useful by waiting on.
@@ -58,6 +60,9 @@ const PATIENCE: Duration = Duration::from_secs(5);
 
 /// How many secrets are remembered. One takes about 100 bytes.
 const MAX_KNOWN: usize = 10_000;
+
+/// The same for the sign-in provider, for which nobody sits and waits.
+const PATIENCE_WITH_PROVIDER: Duration = Duration::from_secs(25);
 
 /// What turns are counted for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -150,7 +155,9 @@ impl Callers {
     }
 
     pub(super) async fn provider(&self) -> Result<ProviderTurn, AppError> {
-        let turn = self.turns.turn(&[(Lane::Provider, PER_PROVIDER)], PATIENCE);
+        let turn = self
+            .turns
+            .turn(&[(Lane::Provider, PER_PROVIDER)], PATIENCE_WITH_PROVIDER);
         Ok(ProviderTurn { _held: turn.await? })
     }
 

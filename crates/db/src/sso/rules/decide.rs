@@ -12,37 +12,50 @@ use zettel_api::{GroupEffect, GroupFill, GroupRule, InviteRole, WorkspaceRole};
 /// There is no such value for an empty list in an answer of the provider, nor for a claim that is missing or cannot be
 /// read: all of them are also what a provider says that is set up wrongly, and nobody may lose anything because of that.
 #[derive(Clone, Copy)]
-pub struct KnownGroups<'a>(&'a [String]);
+pub struct KnownGroups<'a> {
+    names: &'a [String],
+    /// Those of them that are only known from before.
+    old: &'a [String],
+}
 
 impl<'a> KnownGroups<'a> {
     /// `None` if there is no name in the list.
     #[must_use]
     pub fn new(names: &'a [String]) -> Option<Self> {
         let is_name = |name: &String| !name.trim().is_empty();
-        names.iter().any(is_name).then_some(Self(names))
+        names
+            .iter()
+            .any(is_name)
+            .then_some(Self { names, old: &[] })
     }
 
     /// What was stored about somebody. That they are in none is only ever written down because the provider has said it with
     /// its own list, group by group (`sso/scim`), and never because an answer named none. So it takes away what a group gave.
+    ///
+    /// Nobody has said for a while that they are in one of `old`. What it gave stays, and it gives nothing new.
     #[must_use]
-    pub fn stored(names: &'a [String]) -> Self {
-        Self(names)
+    pub fn stored(names: &'a [String], old: &'a [String]) -> Self {
+        Self { names, old }
     }
 
     pub(super) fn names(self) -> &'a [String] {
-        self.0
+        self.names
     }
 
     /// Character for character: a name that only looks the same is another group.
     fn has(self, group: &str) -> bool {
-        self.0.iter().any(|name| name == group)
+        self.names.iter().any(|name| name == group)
+    }
+
+    fn is_old(self, group: &str) -> bool {
+        self.old.iter().any(|name| name == group)
     }
 }
 
 /// Without the names, so that it can be logged.
 impl std::fmt::Debug for KnownGroups<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "KnownGroups({})", self.0.len())
+        write!(f, "KnownGroups({}, {})", self.names.len(), self.old.len())
     }
 }
 
@@ -52,6 +65,11 @@ pub(super) const EVERYONE: &str = "*";
 /// Whether a rule for `group` is about somebody in `groups`.
 pub(super) fn fits(group: &str, groups: Option<KnownGroups<'_>>) -> bool {
     group == EVERYONE || groups.is_some_and(|groups| groups.has(group))
+}
+
+/// Whether such a rule may give them something that they do not have.
+fn gives(group: &str, groups: Option<KnownGroups<'_>>) -> bool {
+    fits(group, groups) && !groups.is_some_and(|groups| groups.is_old(group))
 }
 
 /// What one rule has given somebody.
@@ -124,7 +142,7 @@ pub(super) fn decide(
 ) -> Step {
     match (standing, groups) {
         (Standing::Stranger, _) => {
-            let fitting = rules.iter().filter(|rule| fits(&rule.group, groups));
+            let fitting = rules.iter().filter(|rule| gives(&rule.group, groups));
             let given: Vec<_> = fitting.map(|rule| Given::by(rule)).collect();
             if given.is_empty() {
                 Step::Nothing
@@ -149,7 +167,16 @@ fn follow(
     let fitting = |effect| {
         let some = rules.iter().filter(move |rule| rule.effect == effect);
         let some = some.filter(|rule| fits(&rule.group, Some(groups)));
-        some.map(|rule| Given::by(rule)).collect::<Vec<_>>()
+        // By a group that is only known from before they have what they had, and no more.
+        let some = some.filter_map(|rule| {
+            let given = Given::by(rule);
+            if effect == GroupEffect::Add || !groups.is_old(&rule.group) {
+                return Some(given);
+            }
+            let had = before.iter().find(|had| had.group == rule.group)?;
+            Some(given.at_most(had.role.into()))
+        });
+        some.collect::<Vec<_>>()
     };
     let followed = fitting(GroupEffect::Follow);
     let mut now = given_now(before, rules, &followed);
@@ -233,10 +260,13 @@ pub(super) enum Shift {
 /// somebody in it whom another one had put there.
 pub(super) fn shift(seat: &Seat, rules: &[&GroupFill], groups: Option<KnownGroups<'_>>) -> Shift {
     let fitting = rules.iter().find(|rule| fits(&rule.group, groups));
+    let giving = rules.iter().find(|rule| gives(&rule.group, groups));
+    if let (Seat::Free, Some(rule)) = (seat, giving) {
+        return Shift::In(rule.group.clone());
+    }
     match (seat, fitting, groups) {
-        (Seat::Free, Some(rule), _) => Shift::In(rule.group.clone()),
         (Seat::ByRule(group), None, Some(_)) => Shift::Out(group.clone()),
-        (Seat::Free, None, _)
+        (Seat::Free, _, _)
         | (Seat::ByHand, _, _)
         | (Seat::ByRule(_), Some(_), _)
         | (Seat::ByRule(_), None, None) => Shift::Nothing,

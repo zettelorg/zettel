@@ -4,10 +4,10 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, DisplayName, EmailAddress, UserId};
 
-use super::hold::may_lose;
-use super::{ScimCaller, ScimPage, ScimPerson, ScimPersonChange, ScimWanted, group};
+use super::gave::{go_out_of_sight, join_all};
+use super::hold::may_suspend;
+use super::{ScimCaller, ScimPage, ScimPerson, ScimPersonChange, ScimWanted};
 use crate::codec::decode;
-use crate::identity::disabling::lock_admins;
 use crate::identity::locks::lock_enabled;
 use crate::sso::asking::{distrust_token, is_still_out, let_in_again, suspend};
 use crate::sso::person::ProviderPerson;
@@ -86,11 +86,11 @@ impl Db {
         let is_active = change.is_active.unwrap_or(true);
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO scim_people (id, issuer, subject, user_name, name, email, is_active)
-             VALUES ($1, $2, $3, coalesce($4, $3), $5, $6, $7)
+             VALUES ($1, $2, $3, coalesce($4, $3), coalesce($5, $8), $6, $7)
              ON CONFLICT (issuer, subject) DO UPDATE
-                SET user_name = coalesce($4, scim_people.user_name), name = coalesce($5, scim_people.name),
-                    email = coalesce($6, scim_people.email), is_active = $7, is_listed = TRUE,
-                    is_overruled = scim_people.is_overruled AND NOT $7
+                SET user_name = coalesce($4, scim_people.user_name), name = coalesce($5, scim_people.name, $8),
+                    email = coalesce($6, scim_people.email), is_active = $7, is_listed = TRUE, sent_at = now(),
+                    is_overruled = scim_people.is_overruled AND NOT $7, is_held = scim_people.is_held AND NOT $7
              RETURNING id",
         )
         .bind(Uuid::now_v7())
@@ -100,6 +100,8 @@ impl Db {
         .bind(change.name.as_ref().map(DisplayName::as_str))
         .bind(change.email.as_ref().map(EmailAddress::as_str))
         .bind(is_active)
+        // Something to call them, until the provider says what they are called.
+        .bind(change.user_name.clone().and_then(|name| DisplayName::try_from(name).ok()).as_ref().map(DisplayName::as_str))
         .fetch_one(tx.conn())
         .await?;
         let person = person(tx.conn(), caller, id).await?;
@@ -140,8 +142,9 @@ impl Db {
         sqlx::query(
             "UPDATE scim_people
                 SET user_name = coalesce($2, user_name), name = coalesce($3, name), email = coalesce($4, email),
-                    is_active = coalesce($5, is_active),
-                    is_overruled = is_overruled AND NOT coalesce($5, is_active)
+                    is_active = coalesce($5, is_active), sent_at = now(),
+                    is_overruled = is_overruled AND NOT coalesce($5, is_active),
+                    is_held = is_held AND NOT coalesce($5, is_active)
               WHERE id = $1",
         )
         .bind(id)
@@ -157,8 +160,9 @@ impl Db {
         Ok(person)
     }
 
-    /// The provider has deleted somebody, or does not send them here any more. They leave its groups and the list, and it
-    /// is remembered that they are not active.
+    /// The provider has deleted somebody, or does not send them here any more. They leave the list, and it is remembered
+    /// that they are not active. **Nothing is taken from them because of their groups:** they may be back in an hour, and
+    /// the provider sends people first and groups afterwards. What those gave stays until it has said something about them.
     ///
     /// # Errors
     ///
@@ -170,23 +174,23 @@ impl Db {
     async fn delete_scim_person_once(&self, caller: &ScimCaller, id: Uuid) -> Result<(), DbError> {
         let mut tx = self.write_list(caller).await?;
         let mut person = person(tx.conn(), caller, id).await?;
-        let before = group::names_of(tx.conn(), &[id]).await?;
+        // If they come back, the provider finds them in no group here, and says once more which ones they are in.
         sqlx::query("DELETE FROM scim_members WHERE person_id = $1")
             .bind(id)
             .execute(tx.conn())
             .await?;
-        sqlx::query(
-            "UPDATE scim_people SET is_active = FALSE, is_listed = FALSE, is_overruled = FALSE WHERE id = $1",
-        )
-        .bind(id)
-        .execute(tx.conn())
-        .await?;
+        sqlx::query("UPDATE scim_people SET is_active = FALSE, is_listed = FALSE WHERE id = $1")
+            .bind(id)
+            .execute(tx.conn())
+            .await?;
         person.is_active = false;
         self.follow_person(&mut tx, caller, &person).await?;
-        group::moved(tx.conn(), &caller.issuer, &[id], &before).await?;
+        go_out_of_sight(tx.conn(), &caller.issuer, &[id]).await?;
         tx.commit().await
     }
 
+    /// A part of the people. Whoever begins to read all of them may be about to send them all: see `round.rs`.
+    ///
     /// # Errors
     ///
     /// Fails if a query fails.
@@ -202,6 +206,9 @@ impl Db {
             ScimWanted::External(id) => (None, Some(id.as_str()), None),
             ScimWanted::Named(name) => (None, None, Some(name.as_str())),
         };
+        if *wanted == ScimWanted::All && after == 0 {
+            self.begin_scim_round(&caller.issuer).await?;
+        }
         let mut conn = self.pool.acquire().await?;
         let total: i64 = sqlx::query_scalar(concat!("SELECT count(*)", listed!()))
             .bind(&caller.issuer)
@@ -237,8 +244,6 @@ impl Db {
         caller: &ScimCaller,
         person: &ScimPerson,
     ) -> Result<(), DbError> {
-        // Before any account is locked: suspending somebody may be about the last admin.
-        lock_admins(tx.conn()).await?;
         let said = ProviderPerson {
             issuer: &caller.issuer,
             subject: &person.subject,
@@ -252,22 +257,22 @@ impl Db {
             refresh: None,
         };
         let Some(user) = said.connected(tx.conn()).await? else {
-            if person.is_active && account_for(tx.conn(), &said).await?.is_some() {
-                // They are new, so all that the provider says about their groups from now on is all there is.
+            // Whoever has disconnected their account on purpose has one, and connects it again if they want to.
+            if person.is_active
+                && !said.has_disconnected(tx.conn()).await?
+                && account_for(tx.conn(), &said).await?.is_some()
+            {
+                // They are new, so all that the provider says about their groups from now on is all there is. A rule can
+                // be for whoever is in none.
                 sqlx::query(
-                    "UPDATE identities SET provider_groups = '{}' WHERE issuer = $1 AND subject = $2",
+                    "UPDATE identities SET provider_groups = '{}', made_by_list = TRUE, follow_due_at = clock_timestamp()
+                      WHERE issuer = $1 AND subject = $2",
                 )
                 .bind(&caller.issuer)
                 .bind(&person.subject)
                 .execute(tx.conn())
                 .await?;
-                group::moved(
-                    tx.conn(),
-                    &caller.issuer,
-                    &[person.id],
-                    &group::Names::new(),
-                )
-                .await?;
+                join_all(tx.conn(), &caller.issuer, &person.subject).await?;
             }
             return Ok(());
         };
@@ -278,13 +283,6 @@ impl Db {
         }
         said.describe(tx.conn(), user).await?;
         if person.is_active {
-            // Whoever was held because of that alone is not any more.
-            sqlx::query(
-                "UPDATE scim_people SET held_since = NULL WHERE id = $1 AND held_groups = '{}'",
-            )
-            .bind(person.id)
-            .execute(tx.conn())
-            .await?;
             if !is_enabled && let_in_again(tx.conn(), user).await? {
                 // The provider has said this last. A refusal of an older token does not outweigh it.
                 distrust_token(tx.conn(), user).await?;
@@ -292,9 +290,7 @@ impl Db {
             }
         } else if is_enabled
             && is_still_out(tx.conn(), user).await?
-            && !may_lose(tx.conn(), &caller.issuer, &[person.id])
-                .await?
-                .is_empty()
+            && may_suspend(tx.conn(), &caller.issuer, person.id).await?
         {
             suspend(tx, user, &caller.issuer).await?;
         }

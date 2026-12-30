@@ -29,6 +29,8 @@ const access = (changes: Partial<ScimAccess> = {}): ScimAccess => ({
   held_seen: "none",
   held_count: 0,
   waiting: [],
+  waiting_count: 0,
+  last_complete_at: daysFromNow(-1),
   ...changes,
 });
 
@@ -77,9 +79,10 @@ describe("what the provider sends by itself", () => {
       "https://notes.example.org/api/scim/v2",
     );
     // What an admin decides with the next press.
-    const note = within(await section()).getByRole("note");
-    expect(note).toHaveTextContent(/^Everybody whom authentik sends gets an account/);
-    expect(note).toHaveTextContent(/Without an invite, and also if/);
+    const [everybody, first] = within(await section()).getAllByRole("note");
+    expect(everybody).toHaveTextContent(/^Everybody whom authentik sends gets an account/);
+    expect(everybody).toHaveTextContent(/Without an invite, and also if/);
+    expect(first).toHaveTextContent(/another email address than at authentik gets a second/);
     await user.click(await button("Turn on"));
     const dialog = await screen.findByRole("dialog", { name: "Copy the secret for the provider" });
     expect(within(dialog).getByLabelText("Secret")).toHaveValue(secret);
@@ -106,6 +109,13 @@ describe("what the provider sends by itself", () => {
     ]);
   });
 
+  it("says when nobody can tell who is missing", async () => {
+    open(access({ last_complete_at: null }));
+    expect(
+      await within(await section()).findByText(/has not gone through all of its people yet/),
+    ).toBeVisible();
+  });
+
   it("says plainly that the list fits nobody, or not everybody", async () => {
     open(access({ known: 0, unlisted: 7 }));
     const note = await within(await section()).findByRole("note");
@@ -125,10 +135,16 @@ describe("what the provider sends by itself", () => {
         waiting: [
           { user_name: "ben", name: "Ben", email: "ben@example.org", why: "connection" },
           { user_name: "cy", name: null, email: null, why: "address" },
+          { user_name: "dee", name: "Dee", email: "dee@example.org", why: "disconnected" },
         ],
+        waiting_count: 240,
       }),
     );
     const table = await within(await section()).findByRole("table");
+    const note = within(await section()).getByRole("note");
+    expect(note).toHaveTextContent("240 people on the list have no account here");
+    expect(note).toHaveTextContent("These are the first 3.");
+    expect(within(table).getByRole("row", { name: /^Dee/ })).toHaveTextContent(/get no second one/);
     expect(within(table).getByRole("row", { name: /^Ben/ })).toHaveTextContent(
       /An account here has this address/,
     );
@@ -142,20 +158,42 @@ describe("what the provider sends by itself", () => {
       {
         user_id: testId("UserId", 2),
         display_name: "Ben",
+        gone: "said",
         account: "is_suspended",
         groups: ["cooks", "bakers"],
+        unsaid_groups: [],
       },
-      { user_id: testId("UserId", 3), display_name: "Cy", account: "stays", groups: ["cooks"] },
-      { user_id: testId("UserId", 4), display_name: "Dee", account: "loses_sessions", groups: [] },
+      {
+        user_id: testId("UserId", 3),
+        display_name: "Cy",
+        gone: "no",
+        account: "stays",
+        groups: ["cooks"],
+        unsaid_groups: ["guests"],
+      },
+      {
+        user_id: testId("UserId", 4),
+        display_name: "Dee",
+        gone: "not_sent",
+        account: "loses_sessions",
+        groups: [],
+        unsaid_groups: [],
+      },
     ];
     const { api, user, now } = open(access({ held, held_count: 5, held_seen: "these" }));
     const list = await screen.findByRole("list", { name: "Who would lose what" });
     const [ben, cy, dee] = within(list).getAllByRole("listitem");
     expect(ben).toHaveTextContent(
-      "Ben has their account suspended, and loses what rules gave for the groups cooks and bakers.",
+      "Ben is gone at authentik and has left the groups cooks and bakers. Their account would be suspended, and what rules gave for that would go.",
     );
-    expect(cy).toHaveTextContent("Cy loses what rules gave for the group cooks.");
-    expect(dee).toHaveTextContent(/^Dee is the last admin of this server, and loses only/);
+    expect(cy).toHaveTextContent(
+      "Cy has left the group cooks and is not in the group guests there, and authentik has never said that they left. They would lose what rules gave for that.",
+    );
+    expect(dee).toHaveTextContent(
+      /^Dee was not sent with all others the last time\. Nobody else is an admin of this server, so only/,
+    );
+    expect(await section()).toHaveTextContent("5 people wait for your decision");
+    expect(await section()).toHaveTextContent(/Your answer is for all of them/);
     expect(await section()).toHaveTextContent(/decide about these 3 first\. 2 people more are/);
 
     api.mock({ [HELD]: () => apiFailure("conflict") });

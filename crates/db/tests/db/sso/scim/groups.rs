@@ -89,14 +89,14 @@ async fn a_group_that_has_not_come_yet_takes_nothing() -> Result<()> {
         .await?;
     server.follow().await?;
     assert_eq!(server.stands().await?, both);
-    // Of an account whose groups nobody knows, nothing is concluded at all.
+    // Nobody has ever named the groups of this account. That it leaves one is said now, and nothing about the other.
     server
         .test
         .run("UPDATE identities SET provider_groups = NULL", &[])
         .await?;
     server.members(&cooks, ScimMembers::Are(Vec::new())).await?;
-    assert_eq!(server.follow().await?, 0);
-    assert_eq!(server.stands().await?, both);
+    assert_eq!(server.follow().await?, 1);
+    assert_eq!(server.stands().await?, ["b Cleo guest"]);
     server.test.close().await
 }
 
@@ -185,7 +185,7 @@ async fn an_older_word_about_groups_gives_nothing_back() -> Result<()> {
         groups: &[],
     };
     for due in late {
-        let groups = zettel_db::sso::KnownGroups::new(&due.groups);
+        let groups = Some(due.groups());
         server.db.follow_groups(due.user, rules, groups).await?;
     }
     assert_eq!(server.stands().await?, ["b Cleo guest"]);

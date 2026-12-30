@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
-use zettel_api::{ScimDecision, ScimHeldAccount};
+use zettel_api::{ScimDecision, ScimGone, ScimHeldAccount};
 use zettel_db::sso::ScimMembers;
 use zettel_test_support::fixtures::ISSUER;
 
@@ -32,11 +32,13 @@ async fn what_is_held_goes_as_it_was_shown() -> Result<()> {
     let mut decided = 0;
     for seed in 0..12 {
         let mut chance = Chance::new(seed);
-        let server = Listed::new("").await?;
+        let rules = "cooks=a:member:follow bakers=a:admin:follow guests=b:guest:follow";
+        let server = Listed::new(rules).await?;
         let mut people = Vec::new();
         for name in NAMES {
             people.push(server.add(name).await?);
         }
+        server.all_were_here().await?;
         let all: Vec<_> = people.iter().collect();
         let mut groups = Vec::new();
         for name in GROUPS {
@@ -50,6 +52,7 @@ async fn what_is_held_goes_as_it_was_shown() -> Result<()> {
             SELECT n.id, i.issuer, i.subject FROM new n JOIN identities i USING (user_id)";
         server.test.run(sessions, &[]).await?;
         for step in 0..30 {
+            server.follow().await?;
             let person = &people[usize::try_from(chance.below(9))?];
             let group = &groups[usize::try_from(chance.below(3))?];
             match chance.below(12) {
@@ -95,6 +98,10 @@ async fn what_is_held_goes_as_it_was_shown() -> Result<()> {
                         for group in &person.groups {
                             assert!(before.remove(&format!("{name} {group}")));
                         }
+                        assert_eq!(
+                            person.gone != ScimGone::No,
+                            person.account != ScimHeldAccount::Stays
+                        );
                         let goes: &[&str] = match person.account {
                             ScimHeldAccount::Stays => &[],
                             ScimHeldAccount::IsSuspended => &["account", "session"],

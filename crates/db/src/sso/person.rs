@@ -57,7 +57,40 @@ pub(super) enum Known {
     Unknown,
 }
 
+impl<'a> ProviderPerson<'a> {
+    /// Somebody of whom nothing else matters.
+    pub(super) fn known_as(issuer: &'a str, subject: &'a str) -> Self {
+        Self {
+            issuer,
+            subject,
+            sid: None,
+            email: None,
+            display_name: None,
+            name: None,
+            groups: &[],
+            logged_in_at: None,
+            said_at: None,
+            refresh: None,
+        }
+    }
+}
+
 impl ProviderPerson<'_> {
+    /// Whether `user` is connected to somebody at this provider.
+    pub(super) async fn has_account(
+        &self,
+        conn: &mut PgConnection,
+        user: UserId,
+    ) -> Result<bool, DbError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM identities WHERE issuer = $1 AND user_id = $2)",
+        )
+        .bind(self.issuer)
+        .bind(user.0)
+        .fetch_one(conn)
+        .await?)
+    }
+
     /// The account that is connected to them.
     pub(super) async fn connected(
         &self,
@@ -137,9 +170,28 @@ impl ProviderPerson<'_> {
         .bind(user.0)
         .bind(self.email.map(EmailAddress::as_str))
         .bind(account_name.map(DisplayName::as_str))
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
-        Ok(added.rows_affected() == 1)
+        if added.rows_affected() == 0 {
+            return Ok(false);
+        }
+        sqlx::query("DELETE FROM sso_disconnected WHERE issuer = $1 AND subject = $2")
+            .bind(self.issuer)
+            .bind(self.subject)
+            .execute(conn)
+            .await?;
+        Ok(true)
+    }
+
+    /// Whether an account that was connected to them has been disconnected, and none was connected since.
+    pub(super) async fn has_disconnected(&self, conn: &mut PgConnection) -> Result<bool, DbError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sso_disconnected WHERE issuer = $1 AND subject = $2)",
+        )
+        .bind(self.issuer)
+        .bind(self.subject)
+        .fetch_one(conn)
+        .await?)
     }
 
     /// Gives `user`, whose row is locked, the name that the provider says now, unless they have one that is not
@@ -238,8 +290,11 @@ impl ProviderPerson<'_> {
         let (was_admin, is_admin): (bool, bool) = sqlx::query_as(
             "UPDATE identities
                 SET admin_group = CASE WHEN $5 THEN $3 ELSE admin_group END, email = coalesce($4, email),
-                    provider_groups = CASE WHEN groups_said_at > $7 THEN provider_groups
-                                           ELSE coalesce($6, provider_groups) END
+                    provider_groups = CASE WHEN n.is_newest THEN $6 ELSE provider_groups END,
+                    old_groups = CASE WHEN n.is_newest THEN '{}' ELSE old_groups END,
+                    groups_named_at = CASE WHEN n.is_newest THEN coalesce($7, clock_timestamp()) ELSE groups_named_at END
+               FROM (SELECT $6::text[] IS NOT NULL AND NOT coalesce(groups_said_at > $7, FALSE) AS is_newest
+                       FROM identities WHERE issuer = $1 AND subject = $2) n
               WHERE issuer = $1 AND subject = $2
              RETURNING old.admin_group IS NOT NULL, new.admin_group IS NOT NULL",
         )

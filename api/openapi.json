@@ -2559,6 +2559,7 @@
           "sso_account_created",
           "sso_connected",
           "sso_disconnected",
+          "sso_account_given_up",
           "ai_connection_added",
           "ai_connection_changed",
           "ai_connection_key_changed",
@@ -2582,6 +2583,7 @@
           "member_removed",
           "member_removed_by_group",
           "member_disconnected",
+          "member_given_up",
           "member_left",
           "owner_recovered",
           "group_created",
@@ -9907,13 +9909,18 @@
               "string",
               "null"
             ]
+          },
+          "replaces_unused": {
+            "description": "Whether this ends an account that the provider's list made for the same person, and that nobody has used.",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "kind",
           "provider",
-          "account_email"
+          "account_email",
+          "replaces_unused"
         ],
         "type": "object"
       },
@@ -13070,7 +13077,7 @@
             "type": "integer"
           },
           "held": {
-            "description": "The list would take something from these people, and from too many at once. They keep it until an admin decides. At\nmost 200, by name: a decision is about those.",
+            "description": "These people wait for an admin, and keep what they have until then: the list would take something from too many at\nonce, or it says nothing about them any more. At most 200, by name: a decision is about those.",
             "items": {
               "$ref": "#/components/schemas/ScimHeld"
             },
@@ -13095,6 +13102,17 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "last_complete_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When the last complete synchronisation began that came through. `null` if none was seen."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "last_used_at": {
             "oneOf": [
@@ -13128,7 +13146,7 @@
             "type": "integer"
           },
           "unlisted": {
-            "description": "Enabled accounts that have signed in through the provider, and that nobody on the list has. Nothing happens to them\nbecause of the list.",
+            "description": "Enabled accounts that have signed in through the provider, and that it does not send, or that stay because an admin has\nsaid so. Nothing happens to them because of the list.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -13139,6 +13157,12 @@
               "$ref": "#/components/schemas/ScimWaiting"
             },
             "type": "array"
+          },
+          "waiting_count": {
+            "description": "How many there are in all.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -13151,7 +13175,8 @@
           "held",
           "held_seen",
           "held_count",
-          "waiting"
+          "waiting",
+          "waiting_count"
         ],
         "type": "object"
       },
@@ -13163,8 +13188,17 @@
         ],
         "type": "string"
       },
+      "ScimGone": {
+        "description": "How the list has let somebody go.",
+        "enum": [
+          "no",
+          "said",
+          "not_sent"
+        ],
+        "type": "string"
+      },
       "ScimHeld": {
-        "description": "Somebody from whom the list would take something.",
+        "description": "Somebody about whom an admin has to decide.",
         "properties": {
           "account": {
             "$ref": "#/components/schemas/ScimHeldAccount"
@@ -13172,8 +13206,18 @@
           "display_name": {
             "$ref": "#/components/schemas/DisplayName"
           },
+          "gone": {
+            "$ref": "#/components/schemas/ScimGone"
+          },
           "groups": {
             "description": "The groups of the provider that they have left. They lose what rules gave them for these.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unsaid_groups": {
+            "description": "Groups because of which rules gave them something, and in which the list does not have them. The provider has never\nsaid that they have left. They lose the same.",
             "items": {
               "type": "string"
             },
@@ -13186,8 +13230,10 @@
         "required": [
           "user_id",
           "display_name",
+          "gone",
           "account",
-          "groups"
+          "groups",
+          "unsaid_groups"
         ],
         "type": "object"
       },
@@ -13271,7 +13317,8 @@
       "ScimWaitingFor": {
         "enum": [
           "connection",
-          "address"
+          "address",
+          "disconnected"
         ],
         "type": "string"
       },

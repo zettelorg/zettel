@@ -118,6 +118,7 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::SsoAccountCreated
         | A::SsoConnected
         | A::SsoDisconnected
+        | A::SsoAccountGivenUp
         | A::SsoAdminGranted
         | A::SsoAdminRevoked
         | A::SsoAccountDisabled
@@ -137,6 +138,7 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::MemberRemoved
         | A::MemberRemovedByGroup
         | A::MemberDisconnected
+        | A::MemberGivenUp
         | A::MemberLeft
         | A::OwnerRecovered
         | A::GroupCreated

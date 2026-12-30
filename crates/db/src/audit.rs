@@ -62,6 +62,10 @@ pub enum WorkspaceAudit<'a> {
         user: UserId,
         rule: &'a GroupRule,
     },
+    /// See [`crate::InstanceAudit::SsoAccountGivenUp`].
+    MemberGivenUp {
+        user: UserId,
+    },
     MemberLeft {
         user: UserId,
     },
@@ -332,6 +336,7 @@ impl WorkspaceAudit<'_> {
             Self::MemberDisconnected { user, rule } => {
                 detailed(A::MemberDisconnected, user.0, &rule.to_string())
             }
+            Self::MemberGivenUp { user } => plain(A::MemberGivenUp, user.0),
             Self::MemberLeft { user } => plain(A::MemberLeft, user.0),
             Self::OwnerRecovered { user } => plain(A::OwnerRecovered, user.0),
             Self::GroupCreated { group, name } => detailed(A::GroupCreated, group.0, name.as_str()),

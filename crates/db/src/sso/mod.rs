@@ -19,6 +19,7 @@ mod app;
 mod asking;
 mod attempts;
 mod connection;
+mod given_up;
 mod invites;
 mod issuer;
 mod links;

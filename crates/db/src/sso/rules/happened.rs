@@ -15,7 +15,6 @@ use zettel_api::{
 
 use super::GroupRules;
 use super::apply::{Followed, Follower};
-use super::decide::KnownGroups;
 use super::preview::connected;
 use super::rows::places_of;
 use crate::DbError;
@@ -121,8 +120,7 @@ pub(super) async fn carry_out(
     let users: Vec<UserId> = people.iter().map(|person| UserId(person.id)).collect();
     let places = places_of(tx.conn(), &users, &[slug], rules).await?;
     for person in &people {
-        let groups = person.provider_groups.as_deref().map(KnownGroups::stored);
-        let follower = Follower::new(UserId(person.id), groups, slug, rules);
+        let follower = Follower::new(UserId(person.id), person.groups(), slug, rules);
         let place = places.get(&person.id).and_then(|it| it.get(slug.as_str()));
         if place.is_none_or(|place| follower.plan(place).is_empty()) {
             continue;

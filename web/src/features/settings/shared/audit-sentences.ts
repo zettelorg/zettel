@@ -78,6 +78,8 @@ export const sentences = {
   sso_connected: ({ subject }) => `${subject} connected their account to single sign-on.`,
   sso_disconnected: ({ subject }) =>
     `The account of ${subject} was disconnected from single sign-on.`,
+  sso_account_given_up: ({ actor, subject }) =>
+    `${actor} connected their own account to single sign-on. The account of ${subject}, which the provider's list had made for them and nobody had used, was disabled.`,
   sso_admin_granted: ({ subject }) =>
     `${subject} became a server admin through a group at the sign-in provider.`,
   sso_admin_revoked: ({ subject }) =>
@@ -134,6 +136,8 @@ export const sentences = {
     `${subject} was removed from the workspace, because the sign-in provider no longer lists them in the group of the rule ${detail}.`,
   member_disconnected: ({ subject, detail }) =>
     `${subject} disconnected their account from the sign-in provider, and left the workspace with it. The rule ${detail} had let them in.`,
+  member_given_up: ({ subject }) =>
+    `The account of ${subject} is no longer a member: nobody had ever used it, and its person has connected another one.`,
   member_left: ({ subject }) => `${subject} left the workspace.`,
   owner_recovered: ({ actor, subject }) =>
     `${actor} made ${subject} an owner, because no owner could sign in.`,

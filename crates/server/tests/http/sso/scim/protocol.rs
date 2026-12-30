@@ -122,6 +122,12 @@ async fn somebody_is_changed_in_parts() -> Result<()> {
         (&json!("ana.b"), &json!(true))
     );
     assert_eq!(now["emails"], made["emails"]);
+    assert_eq!(
+        now["displayName"], "Ana Baker",
+        "what she signs in with is no new name"
+    );
+    let named = "SELECT id::text FROM users WHERE display_name = 'Ana Baker'";
+    assert_eq!(it.rig.count(named).await?, 1);
     // She is who she is.
     let sent = json!({ "externalId": "s2", "userName": "ana.b" });
     let answer = it.ask(Method::PUT, &path, Some(sent)).await?;

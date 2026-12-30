@@ -77,7 +77,7 @@ test("an admin turns it on, and people come and go as the provider says", async 
   // Sam is let in, although nobody has invited him, and has his workspace when he comes.
   const sends = await theProvider(address, secret);
   const sam = await made(sends, "Users", atProvider("sam"));
-  await made(sends, "Groups", {
+  const cooks = await made(sends, "Groups", {
     externalId: "g1",
     displayName: "cooks",
     members: [{ value: sam }],
@@ -97,26 +97,40 @@ test("an admin turns it on, and people come and go as the provider says", async 
   const session: unknown = await (await sams.request.get("/api/session")).json();
   expect(session).toEqual({ state: "anonymous" });
 
-  // Many at once look like a mistake, and wait for Ana.
+  // Many at once look like a mistake, and wait for Ana. Sam leaves the group first, and is one of the three who may.
   const names = ["Ben", "Dee", "Eve", "Finn", "Gil"];
   const ids: string[] = [];
   for (const name of names) {
     ids.push(await made(sends, "Users", person(`s-${name}`, name, `${name}@sso.example.org`)));
   }
-  for (const [at, name] of names.entries()) {
-    const gone = person(`s-${name}`, name, `${name}@sso.example.org`, false);
-    await sends.put(`Users/${ids[at] ?? ""}`, { data: gone });
-  }
-  await page.reload();
+  const members = async (all: string[]) => {
+    const operation = { op: "replace", path: "members", value: all.map((value) => ({ value })) };
+    const answered = await sends.patch(`Groups/${cooks}`, { data: { Operations: [operation] } });
+    expect(answered.status()).toBe(204);
+  };
+  const gil = async (isThere: boolean) => {
+    await expect(async () => {
+      await page.goto("/w/family/settings/members");
+      await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+      await expect(page.getByText("Gil", { exact: true })).toHaveCount(isThere ? 1 : 0);
+    }).toPass();
+  };
+  await members(ids);
+  await gil(true);
+  await members([]);
+  await page.goto("/admin/sso");
   const held = people(page).getByRole("list", { name: "Who would lose what" });
   await expect(held.getByRole("listitem")).toHaveCount(3);
-  await expect(held).toContainText("Eve has their account suspended.");
+  await expect(held).toContainText(
+    "Gil has left the group cooks. They would lose what rules gave for that.",
+  );
   await expectAccessibleAtEverySize(page);
   await people(page).getByRole("button", { name: "They have gone…" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Take it from them" }).click();
   await expect(held).toBeHidden();
+  await gil(false);
   await page.goto("/admin/users");
-  await expect(page.getByRole("row", { name: /^Eve/ })).toContainText(
+  await expect(page.getByRole("row", { name: /^Sam/ })).toContainText(
     "Disabled by the sign-in provider",
   );
   await sends.dispose();

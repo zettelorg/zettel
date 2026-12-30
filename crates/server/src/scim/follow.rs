@@ -6,7 +6,6 @@ use std::time::Duration;
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 use zettel_db::DbError;
-use zettel_db::sso::{Due, KnownGroups};
 
 use crate::AppState;
 use crate::sso::SsoProviderState;
@@ -58,6 +57,8 @@ async fn some(
     let (db, config) = (state.db(), provider.config());
     let due = db.due_to_follow(&config.issuer, AT_ONCE).await?;
     if due.is_empty() {
+        db.empty_given_up().await?;
+        db.settle_scim_round(&config.issuer).await?;
         return Ok(false);
     }
     let settings = config.group_rules();
@@ -67,9 +68,11 @@ async fn some(
         if stop.is_cancelled() {
             break;
         }
-        let Due { user, groups, .. } = person;
-        let groups = Some(KnownGroups::stored(groups));
-        match db.follow_all_rules(*user, (settings, &rules), groups).await {
+        let groups = Some(person.groups());
+        match db
+            .follow_all_rules(person.user, (settings, &rules), groups)
+            .await
+        {
             Ok(_unknown) => db.was_followed(&config.issuer, person).await?,
             Err(error) => {
                 // They go to the end, so that nobody else waits for them for ever.

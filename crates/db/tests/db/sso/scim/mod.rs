@@ -1,18 +1,23 @@
 //! What the provider says about people and groups by itself. Here the provider is a function of the test.
 
 mod access;
+mod apart;
+mod back;
 mod groups;
 mod held;
+mod large;
 mod newer;
 mod people;
+mod round;
 mod shown;
+mod twice;
 
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{GroupRule, OldScimSecret, ScimAccess, ScimSecret};
 use zettel_db::sso::{
-    GroupRules, KnownGroups, ScimCaller, ScimGroup, ScimGroupChange, ScimMembers, ScimPerson,
-    ScimPersonChange,
+    GroupRules, ScimCaller, ScimGroup, ScimGroupChange, ScimMembers, ScimPerson, ScimPersonChange,
+    ScimWanted,
 };
 use zettel_db::{Db, DbError, InstanceAdmin, SecretHash};
 use zettel_test_support::TestDb;
@@ -60,7 +65,7 @@ impl Listed {
         let root = session(&db, &world.instance_admin).await?;
         let root = root.and_then(|it| it.instance_admin());
         let root = root.context("an admin")?;
-        db.make_scim_secret(&root, &secret(1), OldScimSecret::EndsNow)
+        db.make_scim_secret(&root, ISSUER, (&secret(1), OldScimSecret::EndsNow))
             .await?;
         Ok(Self {
             caller: db.admit_scim(secret(1), ISSUER).await?,
@@ -100,10 +105,23 @@ impl Listed {
             members: vec![step],
             ..ScimGroupChange::default()
         };
-        Ok(self
-            .db
+        self.db
             .change_scim_group(&self.caller, group.id, &change)
-            .await?)
+            .await?;
+        let wanted = ScimWanted::Id(group.id);
+        let mut found = self
+            .db
+            .scim_groups(&self.caller, &wanted, (0, 1))
+            .await?
+            .items;
+        found.pop().context("the group is gone")
+    }
+
+    /// As if everybody who has an account had signed in once.
+    async fn all_were_here(&self) -> Result<()> {
+        let sql = "UPDATE identities SET last_used_at = now() WHERE last_used_at IS NULL";
+        self.test.run(sql, &[]).await?;
+        Ok(())
     }
 
     /// Looks at the rules for whoever that is due for, as the server does all the time.
@@ -121,7 +139,7 @@ impl Listed {
             }
             for due in due {
                 let all = self.db.sso_rules_with(settings).await?;
-                let groups = Some(KnownGroups::stored(&due.groups));
+                let groups = Some(due.groups());
                 self.db.follow_groups(due.user, all.rules(), groups).await?;
                 self.db.was_followed(ISSUER, &due).await?;
                 count += 1;

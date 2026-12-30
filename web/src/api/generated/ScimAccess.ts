@@ -27,13 +27,17 @@ people: number, groups: number,
  */
 known: number, 
 /**
- * Enabled accounts that have signed in through the provider, and that nobody on the list has. Nothing happens to them
- * because of the list.
+ * Enabled accounts that have signed in through the provider, and that it does not send, or that stay because an admin has
+ * said so. Nothing happens to them because of the list.
  */
 unlisted: number, 
 /**
- * The list would take something from these people, and from too many at once. They keep it until an admin decides. At
- * most 200, by name: a decision is about those.
+ * When the last complete synchronisation began that came through. `null` if none was seen.
+ */
+last_complete_at: Timestamp | null, 
+/**
+ * These people wait for an admin, and keep what they have until then: the list would take something from too many at
+ * once, or it says nothing about them any more. At most 200, by name: a decision is about those.
  */
 held: Array<ScimHeld>, 
 /**
@@ -47,4 +51,8 @@ held_count: number,
 /**
  * Active people on the list who have no account here. At most 200.
  */
-waiting: Array<ScimWaiting>, };
+waiting: Array<ScimWaiting>, 
+/**
+ * How many there are in all.
+ */
+waiting_count: number, };

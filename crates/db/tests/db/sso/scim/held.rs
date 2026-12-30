@@ -6,7 +6,7 @@ use zettel_api::{ApiErrorCode, ScimDecision, ScimHeldAccount};
 use zettel_db::sso::{ScimMembers, ScimPerson};
 use zettel_test_support::fixtures::ISSUER;
 
-use super::{Listed, is_active};
+use super::{Listed, ids, is_active};
 use crate::identity::still_waits;
 use crate::support::refused_as;
 
@@ -17,6 +17,7 @@ async fn everybody(server: &Listed) -> Result<Vec<ScimPerson>> {
     for name in NAMES {
         people.push(server.add(name).await?);
     }
+    server.all_were_here().await?;
     Ok(people)
 }
 
@@ -157,7 +158,7 @@ async fn an_emptied_group_takes_something_from_a_few_only() -> Result<()> {
 async fn a_few_an_hour_and_a_quarter_of_many_may_go() -> Result<()> {
     let server = Listed::new("").await?;
     let people = everybody(&server).await?;
-    let later = "UPDATE scim_people SET losing_at = losing_at - interval '61 minutes'";
+    let later = "UPDATE scim_people SET suspended_at = suspended_at - interval '61 minutes'";
     for (n, person) in people.iter().take(6).enumerate() {
         if n == 3 {
             server.test.run(later, &[]).await?;
@@ -170,11 +171,12 @@ async fn a_few_an_hour_and_a_quarter_of_many_may_go() -> Result<()> {
     for n in 0..24 {
         many.push(server.add(&format!("Zoe{n}")).await?);
     }
+    server.all_were_here().await?;
     server.test.run(later, &[]).await?;
     for person in many.iter().take(9) {
         server.change(person, &is_active(false)).await?;
     }
-    // 32 people have an account.
+    // 32 people have an account that they use.
     assert_eq!(held(&server).await?.len(), 1);
     server.test.close().await
 }
@@ -217,9 +219,13 @@ async fn a_thousand_are_decided_about_in_pieces() -> Result<()> {
                     SELECT gen_random_uuid(), 'new-' || n || '@example.org', 'New ' || n, 'by_provider'
                       FROM generate_series(1, 1000) AS n RETURNING id, email),
                  p AS (INSERT INTO scim_people (id, issuer, subject, user_name, is_active)
-                    SELECT gen_random_uuid(), $1, email, email, TRUE FROM new RETURNING id)
-                INSERT INTO identities (issuer, subject, user_id, provider_groups)
-                SELECT $1, email, id, '{}' FROM new";
+                    SELECT gen_random_uuid(), $1, email, email, TRUE FROM new RETURNING id),
+                 i AS (INSERT INTO identities (issuer, subject, user_id, provider_groups)
+                    SELECT $1, email, id, '{}' FROM new),
+                 m AS (INSERT INTO memberships (workspace_id, user_id, role)
+                    SELECT w.id, new.id, 'member' FROM new, workspaces w WHERE w.slug = 'a')
+                INSERT INTO membership_rules (workspace_id, user_id, provider_group, role, follows)
+                SELECT w.id, new.id, 'cooks', 'member', TRUE FROM new, workspaces w WHERE w.slug = 'a'";
     server.test.run(many, &[ISSUER]).await?;
     let all = "SELECT id::text FROM scim_people";
     let all = server.test.texts(all, &[]).await?.into_iter().flatten();
@@ -246,22 +252,22 @@ async fn a_thousand_are_decided_about_in_pieces() -> Result<()> {
 /// Whoever is held waits for the admin, also when nobody else has lost anything for hours and the list says more.
 #[tokio::test]
 async fn whoever_is_held_stays_so_until_somebody_decides() -> Result<()> {
-    let server = Listed::new("").await?;
+    let server = Listed::new("cooks=a:member:follow bakers=b:member:follow").await?;
     let people = everybody(&server).await?;
     let all: Vec<&ScimPerson> = people.iter().collect();
     let cooks = server.group("cooks", &all).await?;
     let bakers = server.group("bakers", &all).await?;
+    server.follow().await?;
     server.members(&cooks, ScimMembers::Are(Vec::new())).await?;
-    let later = "UPDATE scim_people SET losing_at = losing_at - interval '2 hours'";
+    server
+        .members(&bakers, ScimMembers::Remove(ids(&all[..3])))
+        .await?;
+    let later = "UPDATE scim_people SET lost_at = lost_at - interval '2 hours'";
     server.test.run(later, &[]).await?;
-    let hana = people.last().map(|person| vec![person.id]);
-    let gone = ScimMembers::Remove(hana.unwrap_or_default());
-    server.members(&bakers, gone).await?;
-    let access = server.access().await?;
-    let held = access.held.iter();
-    let hers = held.filter(|it| it.display_name.as_str() == "Hana");
-    let hers: Vec<&str> = hers.flat_map(|it| &it.groups).map(String::as_str).collect();
-    assert_eq!(hers, ["bakers", "cooks"]);
+    server
+        .members(&cooks, ScimMembers::Remove(ids(&all)))
+        .await?;
+    assert_eq!(held(&server).await?, NAMES[3..]);
     server.test.close().await
 }
 
@@ -269,11 +275,12 @@ async fn whoever_is_held_stays_so_until_somebody_decides() -> Result<()> {
 /// afterwards that nobody was shown: all of it is taken back, and the admin looks again.
 #[tokio::test]
 async fn a_yes_that_does_something_else_after_all_is_taken_back() -> Result<()> {
-    let server = Listed::new("").await?;
+    let server = Listed::new("cooks=a:member:follow bakers=b:member:follow").await?;
     let people = everybody(&server).await?;
     let all: Vec<&ScimPerson> = people.iter().collect();
     let cooks = server.group("cooks", &all).await?;
     let bakers = server.group("bakers", &all).await?;
+    server.follow().await?;
     for group in [&cooks, &bakers] {
         server.members(group, ScimMembers::Are(Vec::new())).await?;
     }
@@ -294,6 +301,6 @@ async fn a_yes_that_does_something_else_after_all_is_taken_back() -> Result<()> 
     answer.commit().await?;
     let decided = admin.join_next().await.transpose()?.flatten();
     assert_eq!(decided, Some(ApiErrorCode::Conflict));
-    assert_eq!(held(&server).await?.len(), 8, "as before");
+    assert_eq!(held(&server).await?.len(), 5, "as before");
     server.test.close().await
 }

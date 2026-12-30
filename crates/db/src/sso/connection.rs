@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, Disconnect, LinkState, PasswordSignIn, PasswordState, SessionId};
 
-use super::accounts::password_counts;
+use super::accounts::{password_counts, remember_disconnected};
 use super::proof::is_recent;
 use super::rules::{Held, LAST_OWNER_FIRST, held};
 use crate::identity::locks::lock_own_account;
@@ -156,6 +156,7 @@ impl Db {
         for id in ended {
             tx.signal(AccountSignal::SessionEnded(SessionId(id)));
         }
+        remember_disconnected(tx.conn(), user).await?;
         // What the provider's group gave goes with the row.
         sqlx::query("DELETE FROM identities WHERE user_id = $1 AND issuer = $2")
             .bind(user.0)

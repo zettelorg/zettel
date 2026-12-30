@@ -1,7 +1,7 @@
 //! What a synchronisation of authentik does to people.
 
 use anyhow::{Context as _, Result};
-use serde_json::json;
+use serde_json::{Value, json};
 use zettel_api::{ScimHeldAccount, ScimWaitingFor, WorkspaceRole};
 use zettel_oidc_mock::Persona;
 
@@ -79,10 +79,24 @@ async fn a_second_synchronisation_changes_nothing() -> Result<()> {
     it.at_provider("dan", &["others"]);
     it.sync_and_follow().await?;
     let without = |rows: std::collections::BTreeSet<String>| {
-        // When the secret was used last is written down.
+        // When the secret was used last is written down, and when each of them was last sent.
         let rows = rows
             .into_iter()
             .filter(|row| !row.starts_with("scim_access"));
+        let rows = rows.map(|row| {
+            let Some((table, values)) = row.split_once(' ') else {
+                return row;
+            };
+            let Ok(mut values) = serde_json::from_str::<Value>(values) else {
+                return row;
+            };
+            for when in ["sent_at", "checked_at"] {
+                if let Some(values) = values.as_object_mut() {
+                    values.remove(when);
+                }
+            }
+            format!("{table} {values}")
+        });
         rows.collect::<Vec<_>>()
     };
     let before = without(whole_rows(&it.rig.db).await?);
@@ -133,6 +147,8 @@ pub(in crate::sso) async fn sweep() -> Result<Answer> {
     let names = ["ben", "cleo", "dan", "eve", "finn"];
     let people = names.map(|name| it.at_provider(name, &["family"]));
     it.sync_and_follow().await?;
+    let used = "UPDATE identities SET last_used_at = now()";
+    it.rig.db.run(used, &[]).await?;
     for who in &people {
         it.rig.provider.deactivate(who);
     }

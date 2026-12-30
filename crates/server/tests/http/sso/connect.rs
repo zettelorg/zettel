@@ -38,6 +38,7 @@ async fn an_account_is_connected_after_a_yes_to_both_addresses() -> Result<()> {
             "provider": "authentik",
             "provider_email": "ana@example.test",
             "account_email": "ana@example.org",
+            "replaces_unused": false,
         })
     );
     let answer = rig.say_yes(&mut browser).await?;

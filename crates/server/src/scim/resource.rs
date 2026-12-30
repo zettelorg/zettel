@@ -118,8 +118,7 @@ fn says(text: Option<&str>) -> Option<&str> {
 }
 
 impl PersonIn {
-    /// The first of these that says something: what the provider shows them as, their name in one piece or in two, and
-    /// what they sign in with.
+    /// The first of these that says something: what the provider shows them as, and their name in one piece or in two.
     fn called(&self) -> Option<DisplayName> {
         let name = self.name.as_ref();
         let formatted = name.and_then(|name| says(name.formatted.as_deref()));
@@ -132,7 +131,6 @@ impl PersonIn {
             says(self.displayname.as_deref()),
             formatted,
             says(parts.as_deref()),
-            says(self.username.as_deref()),
         ]
         .into_iter()
         .flatten()
@@ -241,7 +239,7 @@ mod tests {
             (it.is_active, it.email, it.subject),
             (Some(false), None, None)
         );
-        assert_eq!(it.name.unwrap().as_str(), "ana");
+        assert_eq!(it.name, None);
         let it = person(json!({ "name": { "givenName": "Ana", "familyName": " " } }));
         assert_eq!(it.name.unwrap().as_str(), "Ana");
         let two = json!([{ "value": "not one" }, { "value": "b@example.org", "primary": true }]);

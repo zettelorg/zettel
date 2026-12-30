@@ -62,12 +62,16 @@ pub(super) async fn one(
     caller: Caller,
     Id(id): Id,
 ) -> Result<Scim, ScimError> {
+    shown(&state, &caller, id).await
+}
+
+async fn shown(state: &AppState, caller: &Caller, id: Uuid) -> Result<Scim, ScimError> {
     let mut page = state
         .db()
         .scim_groups(&caller.list, &ScimWanted::Id(id), (0, 1))
         .await?;
     let group = page.items.pop().ok_or_else(ScimError::not_found)?;
-    Ok(Scim(StatusCode::OK, answer::group(&state, &group)))
+    Ok(Scim(StatusCode::OK, answer::group(state, &group)))
 }
 
 pub(super) async fn add(
@@ -96,12 +100,12 @@ pub(super) async fn put(
     Sent(body): Sent,
 ) -> Result<Scim, ScimError> {
     let sent = whole(read(body)?)?;
-    let group = state
+    state
         .db()
         .change_scim_group(&caller.list, id, &sent)
         .await?;
     follow::soon(&state);
-    Ok(Scim(StatusCode::OK, answer::group(&state, &group)))
+    shown(&state, &caller, id).await
 }
 
 /// Answers with nothing: a group can have thousands of members, and one comes or goes.

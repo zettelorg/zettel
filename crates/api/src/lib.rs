@@ -225,7 +225,7 @@ pub use rows::{
 };
 pub use scim::{
     CreatedScimSecret, DecideScimHeld, NewScimSecret, OldScimSecret, ScimAccess, ScimDecision,
-    ScimHeld, ScimHeldAccount, ScimSettings, ScimWaiting, ScimWaitingFor,
+    ScimGone, ScimHeld, ScimHeldAccount, ScimSettings, ScimWaiting, ScimWaitingFor,
 };
 pub use search::{
     DateRange, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs, SearchCertainty,

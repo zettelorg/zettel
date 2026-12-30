@@ -31,7 +31,7 @@ use crate::signer::Signer;
 
 pub use misbehaviour::{Endpoint, Misbehaviour, Trouble};
 pub use persona::Persona;
-pub use scim::{Listing, Outgoing};
+pub use scim::{LOST, Listing, Outgoing};
 pub use signer::{KeyName, SignWith};
 pub use tokens::Ended;
 

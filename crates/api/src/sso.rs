@@ -167,6 +167,8 @@ pub struct PendingConnection {
     /// What the provider says, if it says anything.
     pub provider_email: Option<String>,
     pub account_email: EmailAddress,
+    /// Whether this ends an account that the provider's list made for the same person, and that nobody has used.
+    pub replaces_unused: bool,
 }
 
 /// A yes, and to which question. Another tab may have asked a newer one meanwhile, about another account.

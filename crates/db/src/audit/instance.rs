@@ -55,6 +55,10 @@ pub enum InstanceAudit<'a> {
     SsoDisconnected {
         user: UserId,
     },
+    /// The list of the provider had made the account, nobody has used it, and its person has connected another one.
+    SsoAccountGivenUp {
+        user: UserId,
+    },
     /// The provider says that the person is in the group of admins, and did not say so before.
     SsoAdminGranted {
         user: UserId,
@@ -173,6 +177,7 @@ impl InstanceAudit<'_> {
             Self::SsoAccountCreated { user } => plain(A::SsoAccountCreated, user.0),
             Self::SsoConnected { user } => plain(A::SsoConnected, user.0),
             Self::SsoDisconnected { user } => plain(A::SsoDisconnected, user.0),
+            Self::SsoAccountGivenUp { user } => plain(A::SsoAccountGivenUp, user.0),
             Self::SsoAdminGranted { user } => plain(A::SsoAdminGranted, user.0),
             Self::SsoAdminRevoked { user } => plain(A::SsoAdminRevoked, user.0),
             Self::SsoAccountDisabled { user } => plain(A::SsoAccountDisabled, user.0),

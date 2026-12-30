@@ -149,6 +149,7 @@ export type { SsoRuleStanding } from "../generated/SsoRuleStanding";
 export type { StoredSsoRule } from "../generated/StoredSsoRule";
 export type { ScimAccess } from "../generated/ScimAccess";
 export type { ScimDecision } from "../generated/ScimDecision";
+export type { ScimGone } from "../generated/ScimGone";
 export type { ScimHeld } from "../generated/ScimHeld";
 export type { ScimHeldAccount } from "../generated/ScimHeldAccount";
 export type { ScimSecret } from "../generated/ScimSecret";

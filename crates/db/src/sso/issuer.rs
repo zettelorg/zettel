@@ -43,6 +43,9 @@ impl Db {
             .await?;
         // The provider goes on with its list. One that it has begun under the new address already is that list.
         for sql in [
+            "UPDATE scim_access SET issuer = $2 WHERE issuer = $1",
+            "UPDATE sso_disconnected d SET issuer = $2 WHERE d.issuer = $1
+                AND NOT EXISTS (SELECT 1 FROM sso_disconnected n WHERE n.issuer = $2 AND n.subject = d.subject)",
             "UPDATE scim_people p SET issuer = $2 WHERE p.issuer = $1
                 AND NOT EXISTS (SELECT 1 FROM scim_people n WHERE n.issuer = $2 AND n.subject = p.subject)",
             "UPDATE scim_groups g SET issuer = $2 WHERE g.issuer = $1

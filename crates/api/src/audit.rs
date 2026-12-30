@@ -26,6 +26,8 @@ pub enum AuditAction {
     SsoAccountCreated,
     SsoConnected,
     SsoDisconnected,
+    /// The provider's list had made this account, nobody has used it, and its person has connected another one.
+    SsoAccountGivenUp,
     /// A connection to a provider of language models.
     AiConnectionAdded,
     AiConnectionChanged,
@@ -63,6 +65,8 @@ pub enum AuditAction {
     MemberRemovedByGroup,
     /// They have disconnected their account from the provider, and a rule had let them in.
     MemberDisconnected,
+    /// The provider's list had made the account, nobody has used it, and its person has connected another one.
+    MemberGivenUp,
     MemberLeft,
     /// An admin appointed an owner because no owner's account was enabled.
     OwnerRecovered,
@@ -145,6 +149,7 @@ words! {
         SsoAccountCreated = "sso_account_created",
         SsoConnected = "sso_connected",
         SsoDisconnected = "sso_disconnected",
+        SsoAccountGivenUp = "sso_account_given_up",
         AiConnectionAdded = "ai_connection_added",
         AiConnectionChanged = "ai_connection_changed",
         AiConnectionKeyChanged = "ai_connection_key_changed",
@@ -168,6 +173,7 @@ words! {
         MemberRemoved = "member_removed",
         MemberRemovedByGroup = "member_removed_by_group",
         MemberDisconnected = "member_disconnected",
+        MemberGivenUp = "member_given_up",
         MemberLeft = "member_left",
         OwnerRecovered = "owner_recovered",
         GroupCreated = "group_created",

@@ -4,22 +4,34 @@ import { Callout } from "@/ui";
 const reasons: Record<ScimWaitingFor, (provider: ProviderName) => string> = {
   connection: (provider) =>
     `An account here has this address. Whoever it belongs to connects ${provider} to it: under Account, Security, or with their password at the sign-in page.`,
+  disconnected: (provider) =>
+    `They have disconnected their account from ${provider}, or a reset link has. They get no second one, and connect it again as they did before.`,
   address: (provider) => `${provider} sends no email address or no name that an account can have.`,
 };
 
 /** Active people on the list who have no account, and why. */
 export function Waiting({
   waiting,
+  count,
   provider,
 }: {
   waiting: readonly ScimWaiting[];
+  count: number;
   provider: ProviderName;
 }) {
   if (waiting.length === 0) return null;
   return (
     <>
-      <Callout tone="warn" title="Some people on the list have no account here">
-        Everybody else on it has one.
+      <Callout
+        tone="warn"
+        title={
+          count === 1
+            ? "1 person on the list has no account here"
+            : `${count} people on the list have no account here`
+        }
+      >
+        Every other active person on it has one.
+        {count > waiting.length && ` These are the first ${waiting.length}.`}
       </Callout>
       <table className="w-full border-collapse text-sm">
         <thead>

@@ -31,6 +31,7 @@ function waiting(changes: Partial<PendingConnection> = {}): PendingConnection {
     provider: "authentik",
     provider_email: "ana@example.org",
     account_email: "ana@home.example",
+    replaces_unused: false,
     ...changes,
   };
 }
@@ -67,6 +68,14 @@ describe("the question before an account is connected", () => {
     expect(document.title).toBe("Connect your account · Zettel");
     // Nothing is chosen for the person: Enter on arrival connects nothing.
     expect(screen.getByRole("button", { name: "Connect" })).not.toHaveFocus();
+  });
+
+  it("says that an account which nobody has used ends with it", async () => {
+    open({ [`GET ${CONNECT}`]: () => waiting({ replaces_unused: true }) });
+    await question();
+    expect(screen.getByRole("main")).toHaveTextContent(
+      /a second account for you, which nobody has used\. It is disabled with this/,
+    );
   });
 
   it("says so when the provider named no address, and what to check instead", async () => {

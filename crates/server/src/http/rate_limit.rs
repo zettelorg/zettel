@@ -83,13 +83,6 @@ const PER_VISITORS: Rate = Rate {
     refill: Duration::from_millis(50),
 };
 
-/// For what the sign-in provider sends by itself about people and groups. authentik sends one request for each person
-/// when it makes its list, and comes back later when it is told to.
-const PER_PROVIDER: Rate = Rate {
-    size: 2000,
-    refill: Duration::from_millis(20),
-};
-
 /// The networks that an address counts for: the length of the prefix in bits, and how many times the
 /// size of the limit applies.
 ///
@@ -171,16 +164,9 @@ pub struct Limits {
     pub(super) visits: Visits,
     pub(super) callers: Callers,
     connections: Connections,
-    /// Apart, or every task that makes a server would be larger.
-    provider: Box<OfProvider>,
-}
-
-/// For what comes to the address of the sign-in provider's list.
-#[derive(Debug)]
-struct OfProvider {
-    itself: Buckets<()>,
-    /// Whoever says that they are the provider, and is not.
-    others: PerNetwork<()>,
+    /// For whoever says that they are the sign-in provider, and is not. Apart, or every task that makes a server would be
+    /// larger.
+    no_provider: Box<PerNetwork<()>>,
 }
 
 impl Default for Limits {
@@ -199,10 +185,7 @@ impl Default for Limits {
             visits: Visits::new(PER_VISITORS),
             callers: Callers::default(),
             connections: Connections::default(),
-            provider: Box::new(OfProvider {
-                itself: Buckets::new(PER_PROVIDER),
-                others: PerNetwork::new(PER_ADDRESS),
-            }),
+            no_provider: Box::new(PerNetwork::new(PER_ADDRESS)),
         }
     }
 }
@@ -248,12 +231,6 @@ impl Limits {
         self.tokens.lock().get(&token).copied()
     }
 
-    /// Counts a request of the sign-in provider that came with its secret.
-    pub(crate) fn provider(&self) -> Result<(), AppError> {
-        let taken = self.provider.itself.take(&(), Instant::now());
-        taken.map_err(|wait| AppError::RateLimited { wait })
-    }
-
     /// See [`Callers::provider`].
     pub(crate) async fn provider_turn(&self) -> Result<ProviderTurn, AppError> {
         self.callers.provider().await
@@ -266,7 +243,7 @@ impl Limits {
 
     /// Counts a request like one of the provider, with a wrong secret.
     pub(crate) fn no_provider(&self, ip: Option<IpAddr>) -> Result<(), AppError> {
-        self.provider.others.attempt(ip, &(), Instant::now())?;
+        self.no_provider.attempt(ip, &(), Instant::now())?;
         Ok(())
     }
 
