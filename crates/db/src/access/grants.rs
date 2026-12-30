@@ -273,7 +273,8 @@ async fn check_above(tx: &mut WorkspaceTx, page: &LivePage, wish: SetGrant) -> R
 /// a group by itself or as a part of everyone.
 ///
 /// Everyone does not include guests. So a group in which there are only guests has nothing from a grant
-/// to everyone, and can be given less than that.
+/// to everyone, and can be given less than that. Of a group with others in it, this is what those have: its guests have
+/// `edit` at most, and nothing from a grant to everyone.
 async fn level_on(
     tx: &mut WorkspaceTx,
     list: AccessListId,
@@ -368,7 +369,7 @@ pub(super) async fn commit_access(
 }
 
 /// The same for a change to the line of one person, one group or everyone, whom `about` names. A line is not all that
-/// gives them access, so the answer says what they can do now.
+/// gives them access, so the answer says what they can do now, of a group as [`level_on`] says it.
 pub(super) async fn commit_grant(
     mut tx: WorkspaceTx,
     list: AccessListId,
