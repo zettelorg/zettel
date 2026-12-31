@@ -52,7 +52,8 @@ fn without_limits_in(schema: &mut JsonObject) {
         without_limits(items);
         // The list has said what is in it.
         if is_described && let Some(items) = items.as_object_mut() {
-            items.remove("description");
+            // `remove` would put the last keyword in its place where a map keeps its order.
+            items.retain(|keyword, _| keyword != "description");
         }
     }
 }
