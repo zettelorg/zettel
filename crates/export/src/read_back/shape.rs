@@ -48,14 +48,7 @@ impl Shape {
 
     pub(super) fn next(&mut self, byte: u8) -> Piece {
         if self.is_in_text {
-            self.is_in_text = self.is_escaped || byte != b'"';
-            self.is_escaped = !self.is_escaped && byte == b'\\';
-            let is_of_name = self.is_in_text && self.depth == 1;
-            let place = self.field.get_mut(self.field_bytes);
-            if let Some(place) = place.filter(|_| is_of_name) {
-                *place = byte;
-                self.field_bytes += 1;
-            }
+            self.text(byte);
             return Piece::Run;
         }
         match byte {
@@ -66,21 +59,7 @@ impl Shape {
                 }
                 Piece::Text
             }
-            b'{' | b'[' => {
-                if let Some(place) = self.open.get_mut(self.depth) {
-                    *place = byte;
-                }
-                self.depth = self.depth.saturating_add(1);
-                let is_comment = self.depth == DEEP && self.open == COMMENT;
-                if is_comment && self.field.get(..self.field_bytes) == Some(THREADS) {
-                    self.comments += 1;
-                }
-                match byte {
-                    b'{' if self.depth == 3 && self.open.starts_with(ITEM) => Piece::Item,
-                    b'{' => Piece::Object,
-                    _ => Piece::List,
-                }
-            }
+            b'{' | b'[' => self.opened(byte),
             b'}' | b']' => {
                 self.depth = self.depth.saturating_sub(1);
                 match self.depth == 2 && self.open.starts_with(ITEM) {
@@ -90,6 +69,33 @@ impl Shape {
             }
             b',' | b':' => Piece::Between,
             _ => Piece::Run,
+        }
+    }
+
+    fn text(&mut self, byte: u8) {
+        self.is_in_text = self.is_escaped || byte != b'"';
+        self.is_escaped = !self.is_escaped && byte == b'\\';
+        let is_of_name = self.is_in_text && self.depth == 1;
+        let place = self.field.get_mut(self.field_bytes);
+        if let Some(place) = place.filter(|_| is_of_name) {
+            *place = byte;
+            self.field_bytes += 1;
+        }
+    }
+
+    fn opened(&mut self, byte: u8) -> Piece {
+        if let Some(place) = self.open.get_mut(self.depth) {
+            *place = byte;
+        }
+        self.depth = self.depth.saturating_add(1);
+        let is_comment = self.depth == DEEP && self.open == COMMENT;
+        if is_comment && self.field.get(..self.field_bytes) == Some(THREADS) {
+            self.comments += 1;
+        }
+        match byte {
+            b'{' if self.depth == 3 && self.open.starts_with(ITEM) => Piece::Item,
+            b'{' => Piece::Object,
+            _ => Piece::List,
         }
     }
 }
