@@ -14,6 +14,7 @@ use zettel_find::{
 use zettel_text::is_word_token;
 
 use crate::broken::{Broken, reading};
+use crate::docs::Docs;
 use crate::effort::Effort;
 use crate::forms::{Inside, Proofs, Stored, Times, both, count, stored};
 use crate::listed::{Beginning, BeginningLike};
@@ -145,11 +146,34 @@ impl ReadableView {
             Stored::All(words) => {
                 let what = What::Form(form.clone());
                 self.remembered(segment, part, what, || {
-                    let docs = segment.with_all(part, words)?;
+                    let docs = match part {
+                        Part::Title | Part::Text => segment.with_all(part, words)?,
+                        Part::Headings | Part::Tags | Part::Comments => {
+                            self.with_all_of_few(segment, part, words)?
+                        }
+                    };
                     Ok(docs.iter().map(|doc| (doc, 1)).collect())
                 })
             }
         }
+    }
+
+    /// The pages that have all of these words in a part of which no segment lists the beginnings.
+    fn with_all_of_few(
+        &self,
+        segment: &Segment,
+        part: Part,
+        words: &[Pattern],
+    ) -> tantivy::Result<Docs> {
+        let mut all: Option<Docs> = None;
+        for word in words {
+            let docs = segment.docs_of(&self.token_times(segment, part, &word.text, word.end)?);
+            match &mut all {
+                Some(all) => all.keep(&docs),
+                None => all = Some(docs),
+            }
+        }
+        Ok(all.unwrap_or_else(|| segment.no_docs()))
     }
 
     /// Where these words stand in sequence: each page with the place of the first word, in order.
