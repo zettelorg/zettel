@@ -11,12 +11,15 @@
 //! sent again: the model looks things up anew, as the assistant may then.
 
 use sqlx::PgConnection;
-use zettel_api::{AiAddress, AiConnectionId, AiModelName, AiProvider, AiTurnFailure, PageId};
+use zettel_api::{
+    AiAddress, AiConnectionId, AiModelName, AiProvider, AiTurnFailure, Offered, PageId,
+};
 
 use super::connections::connection_of;
+use super::end::TurnEnd;
 use super::rests::{Earlier, hand_out};
 use super::sealed::SealedKey;
-use super::turns::{RunningTurn, TurnEnd, is_running};
+use super::turns::{RunningTurn, is_running};
 use super::usage::{Reservation, reserve};
 use super::workspace::{AssistantFor, assistant_for};
 use crate::write::{WorkspaceTx, retry};
@@ -72,7 +75,8 @@ impl Destination {
 }
 
 /// The go-ahead for one call to a provider: what may go in it, and where it goes. Nothing else may, and
-/// nowhere else.
+/// nowhere else. Only [`Db::go_on_with_ai_turn`] makes one, for a person who has asked, who has agreed to that
+/// address, on a server whose admin has AI turned on. So whoever has one has all of that.
 #[derive(Debug)]
 pub struct MaySend {
     earlier: Vec<Earlier>,
@@ -192,6 +196,10 @@ impl Db {
         turn: &RunningTurn,
         about_to_send: &(impl Fn(&[Earlier]) -> u32 + Send + Sync),
     ) -> Result<GoOn, DbError> {
+        // The person agrees below, and the server here: there is no go-ahead without both.
+        if self.ai == Offered::Off {
+            return Ok(failed(AiTurnFailure::SwitchedOff).into());
+        }
         let mut tx = match self.running(turn).await? {
             Ok(tx) => tx,
             Err(over) => return Ok(over.into()),
@@ -240,6 +248,9 @@ impl Db {
     ///
     /// Fails if a query fails.
     pub async fn is_ai_turn_over(&self, turn: &RunningTurn) -> Result<Option<Over>, DbError> {
+        if self.ai == Offered::Off {
+            return Ok(Some(failed(AiTurnFailure::SwitchedOff)));
+        }
         retry(|| async {
             let mut tx = match self.running(turn).await? {
                 Ok(tx) => tx,

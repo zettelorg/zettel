@@ -7,8 +7,8 @@ use utoipa::ToSchema;
 use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
-    DisplayName, EmailAddress, NewPassword, PasswordInput, ResetToken, SessionId, SetupToken,
-    Timestamp, UserId, WorkspaceName, WorkspaceSummary,
+    DisplayName, EmailAddress, NewPassword, Offered, PasswordInput, ResetToken, SessionId,
+    SetupToken, Timestamp, UserId, WorkspaceName, WorkspaceSummary,
 };
 
 /// What an account may do on the whole server.
@@ -45,6 +45,12 @@ pub struct Me {
     /// Every workspace the account is a member of, by name.
     pub workspaces: Vec<WorkspaceSummary>,
     pub new_workspaces: NewWorkspaces,
+    /// `off`: the admin of the server has turned every AI feature off (`ZETTEL_AI`), and there is nothing to show of
+    /// one.
+    // A server from before this setting says nothing about it, and had no way to turn it off.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub ai: Offered,
 }
 
 /// Whether the account can create another workspace now, and if not, why.

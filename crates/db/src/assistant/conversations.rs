@@ -14,7 +14,7 @@ use zettel_api::{
     ApiErrorCode, Made, NewAiConversation, PageNode, PartOf, WorkspaceRole,
 };
 
-use super::stored::{StoredTurn, turns_of};
+use super::stored::{StoredTurn, turn_of, turns_of};
 use crate::codec::decode;
 use crate::tenancy::read_all;
 use crate::write::{WorkspaceTx, retry};
@@ -103,7 +103,7 @@ pub(super) async fn of_caller(
 }
 
 /// A transaction of the caller about their own conversations.
-async fn write_own(db: &Db, scope: &Scope) -> Result<WorkspaceTx, DbError> {
+pub(super) async fn write_own(db: &Db, scope: &Scope) -> Result<WorkspaceTx, DbError> {
     own(scope)?;
     let tx = db.write_in(scope).await?;
     // Their role may be another one by now.
@@ -155,6 +155,38 @@ impl Db {
             next,
             pages,
         })
+    }
+
+    /// One question of the caller, as it is stored.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_CONVERSATION`], also if the conversation has no such question, and as for
+    /// [`Db::ai_conversations`].
+    pub async fn ai_turn(
+        &self,
+        scope: &Scope,
+        conversation: AiConversationId,
+        turn: AiTurnId,
+    ) -> Result<StoredTurn, DbError> {
+        own(scope)?;
+        of_caller(&self.pool, scope, conversation).await?;
+        let turn = turn_of(&self.pool, scope.workspace_id(), conversation, turn).await?;
+        Ok(turn.ok_or(Refusal::NO_CONVERSATION)?)
+    }
+
+    /// Those of the pages that `turn` names which the caller can read now, as they see them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn pages_of_ai_turn(
+        &self,
+        scope: &Scope,
+        turn: &StoredTurn,
+    ) -> Result<Vec<PageNode>, DbError> {
+        let named: BTreeSet<Uuid> = turn.pages().map(|page| page.0).collect();
+        self.live_pages(scope, named.into_iter().collect()).await
     }
 
     /// Begins a conversation of the caller. Nothing is asked by that.

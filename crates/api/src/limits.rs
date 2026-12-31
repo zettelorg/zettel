@@ -3,9 +3,9 @@
 use serde::Serialize;
 
 use crate::{
-    BlockId, CellText, CommentBody, CommentQuote, Database, FileName, ID_ALPHABET, Indent,
-    LinkHref, OtherName, PageEdit, PropertyName, PublicLinkName, PublicLinkSettings, RowFilter,
-    RowsChange, SearchRequest, SearchText, SeveralPages, TagName, ValueEdit, ViewSetup,
+    AiQuestion, BlockId, CellText, CommentBody, CommentQuote, Database, FileName, ID_ALPHABET,
+    Indent, LinkHref, OtherName, PageEdit, PropertyName, PublicLinkName, PublicLinkSettings,
+    RowFilter, RowsChange, SearchRequest, SearchText, SeveralPages, TagName, ValueEdit, ViewSetup,
 };
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
@@ -84,6 +84,8 @@ pub struct WireLimits {
     pub public_link_name_chars: usize,
     /// Pages that one request moves, puts in the trash or changes otherwise together.
     pub several_pages: usize,
+    /// Characters of one question to the assistant.
+    pub assistant_question_chars: usize,
     /// Characters of one answer of the assistant, as its model wrote it.
     pub assistant_answer_chars: usize,
     /// What the questions with their answers in one part of a conversation weigh together at most, in characters:
@@ -135,6 +137,7 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     public_links_per_page: PublicLinkSettings::MAX_PER_PAGE,
     public_link_name_chars: PublicLinkName::MAX_CHARS,
     several_pages: SeveralPages::MAX,
+    assistant_question_chars: AiQuestion::MAX_CHARS,
     assistant_answer_chars: 200_000,
     assistant_part_chars: 200_000,
 };
@@ -202,6 +205,7 @@ mod tests {
             "public_links_per_page": 20,
             "public_link_name_chars": 100,
             "several_pages": 100,
+            "assistant_question_chars": 8_000,
             "assistant_answer_chars": 200_000,
             "assistant_part_chars": 200_000,
         });

@@ -17,7 +17,7 @@ use zettel_api::{
     AiProvider, AiReach, AiTools, ApiErrorCode, Grantee, SpaceAssistant, SpaceId, WorkspaceId,
     WorkspaceRole,
 };
-use zettel_db::assistant::{AssistantFor, NewKey, SealedKey, WantedConnection};
+use zettel_db::assistant::{AssistantFor, NewKey, SealedKey, StoredConnection, WantedConnection};
 use zettel_db::{Db, InstanceAdmin, Refusal, Scope};
 use zettel_test_support::fixtures::{Actor, AssistantWorld, PageWorld, Tree, World};
 use zettel_test_support::{MIGRATOR, TestDb};
@@ -126,12 +126,17 @@ async fn a_connection_keeps_its_key_only_where_it_was_entered_for() -> Result<()
     };
     let found = [large.clone(), unlisted];
     let elsewhere = address("https://api.example.org/v2")?;
-    db.note_ai_models(&root, id, &elsewhere, &found).await?;
+    let checked = db.ai_connection(&root, id).await?;
+    let another = StoredConnection {
+        address: elsewhere.clone(),
+        ..checked.clone()
+    };
+    assert!(!db.note_ai_models(&root, &another, &found).await?);
     assert_eq!(
         db.ai_connection(&root, id).await?.models[0].tools,
         AiTools::Unknown
     );
-    db.note_ai_models(&root, id, &wish.address, &found).await?;
+    assert!(db.note_ai_models(&root, &checked, &found).await?);
 
     // Another path of the same provider.
     wish.address = elsewhere;
@@ -198,6 +203,7 @@ async fn somebody_who_is_no_admin_any_more_connects_nothing() -> Result<()> {
         .await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::BadRequest));
 
+    let checked = db.ai_connection(&root, id).await?;
     let demoted = "UPDATE users SET instance_role = 'user' WHERE id = $1";
     run(test_db.pool(), demoted, &world.instance_admin).await?;
     let wanted = wish.with(NewKey::None);
@@ -206,7 +212,7 @@ async fn somebody_who_is_no_admin_any_more_connects_nothing() -> Result<()> {
         db.add_ai_connection(&root, another, wanted).await.map(drop),
         db.change_ai_connection(&root, id, wanted).await.map(drop),
         db.delete_ai_connection(&root, id).await,
-        db.note_ai_models(&root, id, &wish.address, &[]).await,
+        db.note_ai_models(&root, &checked, &[]).await.map(drop),
     ] {
         assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
     }
