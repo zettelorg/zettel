@@ -13,7 +13,7 @@ use zettel_test_support::patience;
 #[derive(Debug)]
 pub(crate) struct Output {
     lines: watch::Receiver<Vec<String>>,
-    _reading: JoinSet<()>,
+    reading: JoinSet<()>,
 }
 
 impl Output {
@@ -25,10 +25,12 @@ impl Output {
             write.clone(),
         ));
         reading.spawn(read(child.stderr.take().context("no stderr")?, write));
-        Ok(Self {
-            lines,
-            _reading: reading,
-        })
+        Ok(Self { lines, reading })
+    }
+
+    /// Closes both ends that are read. What has arrived stays.
+    pub(crate) async fn stop_reading(&mut self) {
+        self.reading.shutdown().await;
     }
 
     /// What `find` makes of the first line that it makes something of.

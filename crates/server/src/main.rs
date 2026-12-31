@@ -148,9 +148,14 @@ async fn run() -> anyhow::Result<ExitCode> {
 
 /// Writes the log to `output`: stdout for the server, and stderr for a command whose answer is on stdout. Colors are for
 /// somebody who sits at a terminal, and in a file would only be in the way. There `NO_COLOR` turns them off.
+///
+/// Whatever reads the log can go away before the server does: `docker logs`, a pipe, the log driver at the end of a
+/// container. A line that nobody takes is lost, and is no reason to stop. The library would say so with `eprintln!`, which
+/// panics when stderr is gone as well, and a panic while another one ends a task aborts the process in the middle of its last
+/// saves.
 fn write_log<W: Write + IsTerminal + 'static>(output: fn() -> W) -> anyhow::Result<()> {
     let log = tracing_subscriber::fmt().with_env_filter(log_filter_from_env()?);
-    let log = log.with_writer(output);
+    let log = log.with_writer(output).log_internal_errors(false);
     if output().is_terminal() {
         log.init();
     } else {
