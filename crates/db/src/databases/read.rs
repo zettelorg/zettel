@@ -100,44 +100,46 @@ impl Structure {
         found.ok_or_else(|| Refusal::NO_VIEW.into())
     }
 
-    /// The views as `scope` may know them.
+    /// The views as `scope` may know them. Whatever they name is asked for all of them at once.
     pub(crate) async fn shown_views(
         &self,
         conn: &mut PgConnection,
         scope: &Scope,
     ) -> Result<Vec<View>, DbError> {
-        let mut views = Vec::with_capacity(self.views.len());
-        for view in &self.views {
-            views.push(self.shown(&mut *conn, scope, view).await?);
-        }
-        Ok(views)
+        let setups = self.views.iter().map(|view| &view.setup);
+        let resolver = Resolver::of_stored(conn, scope, &self.columns, setups).await?;
+        let views = self.views.iter().map(|view| {
+            let resolved = resolver.stored(&view.setup);
+            shown(view, &resolved)
+        });
+        Ok(views.collect())
     }
+}
 
-    /// One of them.
-    pub(crate) async fn shown(
-        &self,
-        conn: &mut PgConnection,
-        scope: &Scope,
-        view: &StoredView,
-    ) -> Result<View, DbError> {
-        let resolved = self.resolved(conn, scope, &view.setup).await?;
-        let seen = ViewSeen {
-            version: view.version,
-            in_part: resolved.in_part,
-        };
-        Ok(View::new(view.id, view.name.clone(), resolved.said(), seen))
-    }
+/// A view as somebody may know it for whom `resolved` is its setup.
+pub(super) fn shown(view: &StoredView, resolved: &Resolved) -> View {
+    let seen = ViewSeen {
+        version: view.version,
+        missing: resolved.missing(),
+        in_part: resolved.in_part,
+    };
+    View::new(view.id, view.name.clone(), resolved.said(), seen)
+}
 
-    /// A stored setup without whatever of it is gone, or unknown to `scope`.
-    pub(crate) async fn resolved(
-        &self,
-        conn: &mut PgConnection,
-        scope: &Scope,
-        setup: &ViewSetup,
-    ) -> Result<Resolved, DbError> {
-        let resolver = Resolver::new(scope, &self.columns);
-        resolver.stored(conn, setup).await
-    }
+/// What a database is made of, in one transaction with whatever was changed.
+pub(super) async fn read_parts(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    database: PageId,
+) -> Result<DatabaseParts, DbError> {
+    let structure = Structure::read(&mut *conn, scope, database).await?;
+    let views = structure.shown_views(&mut *conn, scope).await?;
+    let deleted = deleted_of(&mut *conn, scope, Some(database)).await?;
+    Ok(DatabaseParts {
+        columns: structure.columns.into_properties(),
+        views,
+        deleted,
+    })
 }
 
 /// `page` as an answer about a database has it, in one transaction with whatever was changed.
@@ -146,14 +148,7 @@ pub(super) async fn read_database(
     scope: &Scope,
     page: Page,
 ) -> Result<Database, DbError> {
-    let structure = Structure::read(&mut *conn, scope, page.id).await?;
-    let views = structure.shown_views(&mut *conn, scope).await?;
-    let deleted = deleted_of(&mut *conn, scope, Some(page.id)).await?;
-    let parts = DatabaseParts {
-        columns: structure.columns.into_properties(),
-        views,
-        deleted,
-    };
+    let parts = read_parts(conn, scope, page.id).await?;
     Ok(Database::new(page, parts))
 }
 

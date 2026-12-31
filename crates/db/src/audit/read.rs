@@ -77,6 +77,9 @@ enum Secret {
     Space,
     /// An access list. The detail is a reason, written to be read.
     List,
+    /// A property. The line is about the database that it was a column of, whose readers alone know its name, or about the
+    /// workspace, of which an admin knows every property.
+    Property,
     /// A page. The detail says nothing about it.
     Page,
     /// The same for a link that has ended. Whoever ended it knew the page only if they meant to: most links end
@@ -97,6 +100,7 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::SpaceAccessChanged
         | A::SpaceOpenedToAssistant
         | A::SpaceClosedToAssistant => Secret::Space,
+        A::PropertyDeleted | A::OptionDeleted => Secret::Property,
         A::AccessTakenOver => Secret::List,
         A::PageInviteCreated | A::PageInviteLinkRenewed | A::PageInviteRevoked => {
             Secret::PageInvite
@@ -181,7 +185,7 @@ impl WorkspaceRow {
         let is_open = self.is_open;
         let entry = self.entry;
         Ok(match secret_of(decode(entry.action.as_str())?) {
-            Secret::Space if !may_know => EntryRow {
+            Secret::Space | Secret::Property if !may_know => EntryRow {
                 subject_id: None,
                 subject_name: None,
                 detail: None,
@@ -202,9 +206,12 @@ impl WorkspaceRow {
                 detail: None,
                 ..entry
             },
-            Secret::Nothing | Secret::Space | Secret::List | Secret::Page | Secret::EndedLink => {
-                entry
-            }
+            Secret::Nothing
+            | Secret::Space
+            | Secret::Property
+            | Secret::List
+            | Secret::Page
+            | Secret::EndedLink => entry,
         })
     }
 }
@@ -246,7 +253,7 @@ impl Db {
              SELECT l.id, l.at, l.actor_id, u.display_name AS actor_name, l.action, l.subject_id,
                     coalesce(s.display_name, g.name, open.name, p.title) AS subject_name, l.detail,
                     l.via, l.token_name,
-                    open.subject_id IS NOT NULL OR p.id IS NOT NULL AS is_open,
+                    open.subject_id IS NOT NULL OR p.id IS NOT NULL OR l.subject_id IS NOT DISTINCT FROM $1 AS is_open,
                     l.actor_id IS NOT DISTINCT FROM $2 AS is_own
                FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id
                LEFT JOIN users s ON s.id = l.subject_id

@@ -12,9 +12,9 @@ use std::fmt;
 use uuid::Uuid;
 use zettel_api::{
     AccessListId, AiAddress, AiModelName, ApiTokenId, AuditAction, GroupFill, GroupId, GroupName,
-    GroupRule, InviteId, InviteRole, PageId, PublicLinkId, PublicLinkSettings, SpaceId, SpaceName,
-    TagId, TagName, TakeoverReason, TokenScope, TokenVia, UserId, WorkspaceId, WorkspaceName,
-    WorkspaceRole,
+    GroupRule, InviteId, InviteRole, OptionName, PageId, PropertyName, PublicLinkId,
+    PublicLinkSettings, SpaceId, SpaceName, TagId, TagName, TakeoverReason, TokenScope, TokenVia,
+    UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
 };
 use zettel_collab::Through;
 
@@ -152,6 +152,17 @@ pub enum WorkspaceAudit<'a> {
     TagDeleted {
         tag: TagId,
         name: &'a TagName,
+    },
+    /// Of the workspace, or of a database: then the line is about that page. It can be brought back for 30 days, as an option can.
+    PropertyDeleted {
+        home: Option<PageId>,
+        name: &'a PropertyName,
+    },
+    /// The same for an option of a property.
+    OptionDeleted {
+        home: Option<PageId>,
+        of: &'a PropertyName,
+        name: &'a OptionName,
     },
     /// The model, and where the text goes.
     AssistantSwitchedOn {
@@ -376,6 +387,16 @@ impl WorkspaceAudit<'_> {
             Self::SpaceAccessChanged { space } => plain(A::SpaceAccessChanged, space.0),
             Self::PrivateSpaceReturned { owner } => plain(A::PrivateSpaceReturned, owner.0),
             Self::TagDeleted { tag, name } => detailed(A::TagDeleted, tag.0, name.as_str()),
+            Self::PropertyDeleted { home, name } => detailed(
+                A::PropertyDeleted,
+                home.map_or(workspace.0, |page| page.0),
+                name.as_str(),
+            ),
+            Self::OptionDeleted { home, of, name } => detailed(
+                A::OptionDeleted,
+                home.map_or(workspace.0, |page| page.0),
+                &format!("{}: {}", of.as_str(), name.as_str()),
+            ),
             Self::AssistantSwitchedOn { model, origin } => detailed(
                 A::AssistantSwitchedOn,
                 workspace.0,

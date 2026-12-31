@@ -1,17 +1,15 @@
 //! The views of a database, which everybody sees alike.
 
-use sqlx::types::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, ChangeView, ChangedView, Database, ListPlace, Made, NewView, PageId,
-    Position, ShownColumn, View, ViewId, ViewSeen, ViewSetup, ViewVersion,
+    SaidSetup, View, ViewId, ViewSeen, ViewSetup, ViewVersion,
 };
 
 use super::columns::tell_database;
 use super::make::{insert_view, stored};
-use super::read::{StoredView, Structure};
+use super::read::{StoredView, Structure, shown};
 use super::setup::{Resolved, Resolver};
-use crate::codec::decode;
-use crate::tree::{Other, Place, place};
+use crate::tree::ListInOrder;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -37,53 +35,15 @@ impl Refusal {
     .in_field("after_view_id");
 }
 
-/// The views of a database with their places. Nobody else changes them before the end of the transaction.
-async fn places_of(tx: &mut WorkspaceTx, database: PageId) -> Result<Vec<Other<ViewId>>, DbError> {
-    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+/// The views of a database, in their order.
+async fn places_of(tx: &mut WorkspaceTx, database: PageId) -> Result<ListInOrder<ViewId>, DbError> {
+    let sql = (
         "SELECT id, position FROM database_views WHERE workspace_id = $1 AND database_id = $2 ORDER BY position, id",
-    )
-    .bind(tx.scope().workspace_id().0)
-    .bind(database.0)
-    .fetch_all(tx.conn())
-    .await?;
-    let views = rows.into_iter().map(|(id, position)| {
-        Ok(Other {
-            id: ViewId(id),
-            position: decode(position)?,
-            is_shown: true,
-        })
-    });
-    views.collect()
-}
-
-/// Where a view goes among the others, which get new places if there is no room.
-async fn find_place(
-    tx: &mut WorkspaceTx,
-    database: PageId,
-    (others, to): (&[Other<ViewId>], ListPlace<ViewId>),
-) -> Result<Position, DbError> {
-    let Place {
-        position,
-        renumbered,
-    } = place(others, to, Refusal::NOT_AFTER_THIS_VIEW)?;
-    if !renumbered.is_empty() {
-        let (ids, positions): (Vec<Uuid>, Vec<String>) = renumbered
-            .into_iter()
-            .map(|(id, position)| (id.0, String::from(position)))
-            .unzip();
-        sqlx::query(
-            "UPDATE database_views v SET position = new.position
-               FROM unnest($3::uuid[], $4::text[]) AS new (id, position)
-              WHERE v.workspace_id = $1 AND v.database_id = $2 AND v.id = new.id",
-        )
-        .bind(tx.scope().workspace_id().0)
-        .bind(database.0)
-        .bind(ids)
-        .bind(positions)
-        .execute(tx.conn())
-        .await?;
-    }
-    Ok(position)
+        "UPDATE database_views v SET position = new.position
+           FROM unnest($3::uuid[], $4::text[]) AS new (id, position)
+          WHERE v.workspace_id = $1 AND v.database_id = $2 AND v.id = new.id",
+    );
+    ListInOrder::read(tx, database.0, sql).await
 }
 
 /// What a setup had, of all that is another one now, in the words of a request.
@@ -104,7 +64,9 @@ fn setup_was(was: &ViewSetup, now: &ViewSetup) -> ChangeView {
         filters: before(&was.filters, &now.filters),
         filter_groups: before(&was.filter_groups, &now.filter_groups),
         sorts: before(&was.sorts, &now.sorts),
-        columns: before::<Vec<ShownColumn>>(&was.columns, &now.columns),
+        column_order: before(&was.column_order, &now.column_order),
+        hidden: before(&was.hidden, &now.hidden),
+        widths: before(&was.widths, &now.widths),
         folded: before(&was.folded, &now.folded),
         ..ChangeView::default()
     }
@@ -119,16 +81,37 @@ fn sees_the_filters(before: &Resolved, change: &ChangeView) -> Result<(), DbErro
     Ok(())
 }
 
-/// Filters as they are stored: whoever sees only a part of them keeps the others.
-fn to_store(before: &StoredView, seen: &Resolved, now: ViewSetup) -> ViewSetup {
-    if seen.in_part {
-        ViewSetup {
-            filters: before.setup.filters.clone(),
-            filter_groups: before.setup.filter_groups.clone(),
-            ..now
-        }
-    } else {
-        now
+/// A setup as it is stored after a change: what the request names is as it says, and everything else is as it was, also what
+/// nobody sees at the moment because it is about a column that was deleted.
+fn to_store(before: &ViewSetup, now: &ViewSetup, said: &SaidSetup) -> ViewSetup {
+    fn one<T: Clone, S>(before: &T, now: &T, said: Option<&S>) -> T {
+        said.map_or(before, |_| now).clone()
+    }
+    let rows = &said.rows;
+    ViewSetup {
+        layout: one(&before.layout, &now.layout, said.layout.as_ref()),
+        group_by: one(&before.group_by, &now.group_by, rows.group_by.as_ref()),
+        date_property: one(
+            &before.date_property,
+            &now.date_property,
+            rows.date_property.as_ref(),
+        ),
+        fits: one(&before.fits, &now.fits, rows.fits.as_ref()),
+        filters: one(&before.filters, &now.filters, rows.filters.as_ref()),
+        filter_groups: one(
+            &before.filter_groups,
+            &now.filter_groups,
+            rows.filter_groups.as_ref(),
+        ),
+        sorts: one(&before.sorts, &now.sorts, rows.sorts.as_ref()),
+        column_order: one(
+            &before.column_order,
+            &now.column_order,
+            said.column_order.as_ref(),
+        ),
+        hidden: one(&before.hidden, &now.hidden, said.hidden.as_ref()),
+        widths: one(&before.widths, &now.widths, said.widths.as_ref()),
+        folded: one(&before.folded, &now.folded, said.folded.as_ref()),
     }
 }
 
@@ -161,12 +144,13 @@ impl Db {
         if structure.views.len() >= Database::MAX_VIEWS {
             return Err(Refusal::TOO_MANY_VIEWS.into());
         }
-        let resolver = Resolver::new(&scope, &structure.columns);
         let said = new.said_setup();
-        let setup = resolver.said(tx.conn(), Resolved::default(), &said);
-        let setup = setup.await?.said();
+        let what = (std::iter::empty(), &said);
+        let resolver = Resolver::find(tx.conn(), &scope, &structure.columns, what).await?;
+        let setup = resolver.said(Resolved::default(), &said)?.said();
         let others = places_of(&mut tx, database).await?;
-        let position = find_place(&mut tx, database, (&others, to)).await?;
+        let position = others.find(&mut tx, to, Refusal::NOT_AFTER_THIS_VIEW);
+        let position = position.await?;
         let id = ViewId::generate();
         let named = (id, new.name.as_str());
         let version = insert_view(&mut tx, database, named, (&setup, position.as_str())).await?;
@@ -176,6 +160,7 @@ impl Db {
         tx.commit().await?;
         let seen = ViewSeen {
             version,
+            missing: None,
             in_part: false,
         };
         Ok(View::new(id, new.name.clone(), setup, seen))
@@ -214,50 +199,70 @@ impl Db {
         {
             return Err(Refusal::VIEW_CHANGED.in_field("expected_version").into());
         }
-        let seen = structure.resolved(tx.conn(), &scope, &before.setup).await?;
-        sees_the_filters(&seen, change)?;
-        let resolver = Resolver::new(&scope, &structure.columns);
         let said = change.said_setup();
-        let now = resolver.said(tx.conn(), seen.clone(), &said);
-        let now = now.await?.said();
+        let what = (std::iter::once(&before.setup), &said);
+        let resolver = Resolver::find(tx.conn(), &scope, &structure.columns, what).await?;
+        let seen = resolver.stored(&before.setup);
+        sees_the_filters(&seen, change)?;
+        let now = resolver.said(seen.clone(), &said)?;
         let name = change.name.as_ref().unwrap_or(&before.name).clone();
         let mut others = places_of(&mut tx, database).await?;
-        others.retain(|other| other.id != id);
+        let stood = others.take(id);
         let position = match to {
-            Some(to) => Some(find_place(&mut tx, database, (&others, to)).await?),
+            Some(to) => Some(
+                others
+                    .find(&mut tx, to, Refusal::NOT_AFTER_THIS_VIEW)
+                    .await?,
+            ),
             None => None,
         };
-        let was = setup_was(&seen.said(), &now);
+        let was = setup_was(&seen.said(), &now.said());
         let is_other = was != ChangeView::default() || name != before.name;
-        let version = if is_other {
-            ViewVersion::generate()
+        let after = StoredView {
+            id,
+            name,
+            setup: to_store(&before.setup, &now.said(), &said),
+            version: if is_other {
+                ViewVersion::generate()
+            } else {
+                before.version
+            },
+        };
+        // Whoever moves a view among the others says nothing about what it shows.
+        let setup = if said.is_empty() {
+            None
         } else {
-            before.version
+            Some(stored(&after.setup)?)
         };
         sqlx::query(
-            "UPDATE database_views SET name = $4, setup = $5::jsonb, version = $6, position = coalesce($7, position)
+            "UPDATE database_views
+                SET name = $4, setup = coalesce($5::jsonb, setup), version = $6, position = coalesce($7, position)
               WHERE workspace_id = $1 AND database_id = $2 AND id = $3",
         )
         .bind(scope.workspace_id().0)
         .bind(database.0)
         .bind(id.0)
-        .bind(name.as_str())
-        .bind(stored(&to_store(before, &seen, now.clone()))?)
-        .bind(version.0)
+        .bind(after.name.as_str())
+        .bind(setup)
+        .bind(after.version.0)
         .bind(position.map(String::from))
         .execute(tx.conn())
         .await?;
-        if is_other || to.is_some() {
+        let stands = places_of(&mut tx, database).await?.take(id);
+        let place = stood.filter(|stood| Some(*stood) != stands);
+        if is_other || place.is_some() {
             tell_database(&mut tx, database).await?;
         }
         tx.commit().await?;
-        let was = is_other.then(|| ChangeView {
-            name: (name != before.name).then(|| before.name.clone()),
-            expected_version: Some(version),
+        let (position, after_view_id) = ListPlace::said(place);
+        let was = (is_other || place.is_some()).then(|| ChangeView {
+            name: (after.name != before.name).then(|| before.name.clone()),
+            position,
+            after_view_id,
+            expected_version: Some(after.version),
             ..was
         });
-        let in_part = seen.in_part;
-        let view = View::new(id, name, now, ViewSeen { version, in_part });
+        let view = shown(&after, &now);
         Ok(ChangedView { view, was })
     }
 
@@ -279,7 +284,7 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         tx.live_page(database, AccessLevel::Edit).await?;
         let views = places_of(&mut tx, database).await?;
-        if views.iter().all(|view| view.id != id) {
+        if !views.has(id) {
             return Ok(());
         }
         if views.len() == 1 {

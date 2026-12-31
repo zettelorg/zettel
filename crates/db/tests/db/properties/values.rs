@@ -329,9 +329,21 @@ async fn a_page_has_values_of_the_workspace_and_a_confined_program_does_not_see_
         json!({ "values": { "Motto": "" } }),
     )
     .await?;
+    // What it has taken off it may put back there, and nowhere else. No other program of the member may.
     let gone = set(json!({ "Motto": "Come back" }))?;
-    let (code, _) = refused(&stage, &confined, page, &gone).await?;
+    let (code, _) = refused(&stage, &confined, stage.pages.root, &gone).await?;
     assert_eq!(code, ApiErrorCode::BadRequest);
+    let secret = a.space_token(
+        &stage.test_db,
+        &a.member,
+        TokenScope::Write,
+        stage.pages.team.id,
+    );
+    let another = program(&stage.db, a, secret.await?).await?;
+    let (code, words) = refused(&stage, &another, page, &gone).await?;
+    assert_eq!(code, ApiErrorCode::BadRequest);
+    assert!(!words.contains("Motto\","), "{words}");
+    stage.db.change_page_values(&confined, page, &gone).await?;
     // A token that only reads changes nothing, and a page in the trash cannot be changed.
     let reads = token_scope(&stage.test_db, &stage.db, a, &a.member, TokenScope::Read).await?;
     let (code, _) = refused(&stage, &reads, page, &gone).await?;
