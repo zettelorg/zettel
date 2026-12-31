@@ -120,11 +120,11 @@ function Line({ entry, around }: { entry: TokenActivity; around: Around }) {
       <span className={cx(note, "@2xl:hidden")}>
         <When at={entry.at} form="moment" />
       </span>
-      {moved.was === "known" && moved.page !== null && (
-        <MoveBack page={moved.page.id} title={called(moved.page)} to={moved.from} />
+      {moved.was === "known" && moved.way.is === "open" && (
+        <MoveBack page={moved.way.page.id} title={called(moved.way.page)} to={moved.from} />
       )}
-      {renamed.was === "known" && renamed.page !== null && (
-        <PutBack page={renamed.page} was={renamed.undo} />
+      {renamed.was === "known" && renamed.way.is === "open" && (
+        <PutBack page={renamed.way.page} was={renamed.way.undo} />
       )}
     </span>
   );
