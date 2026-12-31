@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { BUILD } from "@/lib/build";
 import { reload } from "@/lib/leave";
 import { apiFailure } from "@/test/api-mock";
 import { type MockSocket, workspaceSockets } from "@/test/socket-mock";
@@ -33,14 +34,14 @@ beforeEach(() => {
 
 const TITLE = "Zettel was updated";
 
-/** A tab that was loaded with the app `one`. `server.ui` is the one that the server has from then on. */
-async function open() {
-  const server: { ui: string | null } = { ui: "one" };
+/** A tab in a workspace. `server.ui` is the app that the server has, and at first that is the one of the tab. */
+async function open(ui: string | null = BUILD) {
+  const server: { ui: string | null } = { ui };
   const { api, sockets, user } = await openApp({
     pages: [],
     more: {
       "GET /api/info": () =>
-        server.ui === null
+        server.ui === "down"
           ? apiFailure("unavailable")
           : {
               name: "zettel",
@@ -60,7 +61,7 @@ async function open() {
     });
   await waitFor(() => expect(asked()).toBe(1));
   /** The connection is gone, and there again, as when the server is started anew. */
-  const restart = async (ui: string | null) => {
+  const restart = async (ui: string) => {
     server.ui = ui;
     const [connections, questions] = [workspaceSockets(sockets).length, asked()];
     act(() => last()?.drop(1006));
@@ -85,10 +86,20 @@ describe("a tab that stays open while the server is updated", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it("offers it to a tab that comes to a workspace only after the update", async () => {
+    await open("two");
+    expect(await screen.findByText(TITLE)).toBeInTheDocument();
+  });
+
+  it("says nothing for a server without an app, as while one develops", async () => {
+    await open(null);
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  });
+
   it("says nothing when the same app is back, or none answers", async () => {
     const { restart } = await open();
-    await restart("one");
-    await restart(null);
+    await restart(BUILD);
+    await restart("down");
     expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
   });
 
@@ -104,7 +115,7 @@ describe("a tab that stays open while the server is updated", () => {
     expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
     await restart("three");
     await screen.findByText(TITLE);
-    await restart("one");
+    await restart(BUILD);
     await waitFor(() => expect(screen.queryByText(TITLE)).not.toBeInTheDocument());
   });
 

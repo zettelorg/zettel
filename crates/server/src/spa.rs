@@ -23,18 +23,16 @@ pub(crate) fn serve(uri: &Uri) -> Response {
     }
 }
 
-/// Which build of the UI this is, or `None` without one. `index.html` names each file by a hash of its content, so
-/// it is another one as soon as anything of the UI is. A version is not: whoever builds the image without one has
-/// the same before an update and after it.
+/// Which build of the UI this is, or `None` without one: the same text that the UI has in itself (`web/src/lib/build.ts`),
+/// so a tab knows whether the server has another one than itself. A version does not say that: whoever builds the
+/// image without one has the same before an update and after it.
 #[cfg(feature = "embed-ui")]
 pub(crate) fn build() -> Option<&'static str> {
     use std::sync::LazyLock;
 
-    use sha2::{Digest as _, Sha256};
-
     static BUILD: LazyLock<Option<String>> = LazyLock::new(|| {
-        let page = file("index.html")?;
-        Some(hex::encode(Sha256::digest(&page.data)))
+        let build = String::from_utf8(file("build.txt")?.data.into_owned()).ok()?;
+        (!build.is_empty()).then_some(build)
     });
     BUILD.as_deref()
 }

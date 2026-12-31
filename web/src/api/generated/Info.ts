@@ -6,8 +6,8 @@ import type { Offered } from "./Offered";
  */
 export type Info = { name: string, version: string, 
 /**
- * Which build of the browser's app the server has: another value means another app, also where two servers say
- * the same version. `null` for a server without one.
+ * Which build of the browser's app the server has. The app has the same text in itself, so an open tab sees whether
+ * it is another one by now. `null` for a server without one.
  */
 ui: string | null, 
 /**
