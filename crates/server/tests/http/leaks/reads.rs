@@ -12,7 +12,6 @@ use zettel_api::ImportItemFilter;
 use zettel_db::Db;
 use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
 use zettel_server::{Cpu, Search};
-use zettel_test_support::TestDb;
 
 use super::complete::complete;
 use super::facts;
@@ -59,7 +58,7 @@ const ONE_SERVER: usize = 300;
 
 /// One reading of everything by one caller.
 struct Reading<'a> {
-    db: &'a TestDb,
+    db: &'a Db,
     /// Made for this reading of the database. All callers search in it, each as they may.
     search: &'a Search,
     app: App,
@@ -382,8 +381,8 @@ impl Tally {
     }
 }
 
-/// How many callers read at the same time, each on a thread of its own.
-const AT_ONCE: usize = 8;
+/// How many callers read at the same time, each on a thread of its own. Two thirds of the time they wait for Postgres.
+const AT_ONCE: usize = 12;
 
 /// Runs these on [`AT_ONCE`] threads, each of which takes the next one when it is done with one, and waits for them all.
 /// Most of the time goes into working out what an answer may say, so readers that take turns on one thread wait for each
@@ -427,17 +426,20 @@ pub(super) async fn everything_about(
     tally: &mut Tally,
 ) -> Result<()> {
     let mut problems = Vec::new();
-    let search = Search::in_memory(Db::from_pool(stage.db.pool().clone()), Cpu::default());
+    // With as many connections as a server has: those of the test are fewer than its readers.
+    let db = zettel_db::connect_to_change(&stage.db.url()).await?;
+    let search = Search::in_memory(db.clone(), Cpu::default());
     let threads = said::threads(&stage.db).await?;
     let readings = stage.readers(readers).map(|caller| {
         let truth = (truth, about, threads.as_slice());
-        read_as((stage, &search), workspace, truth, caller)
+        read_as((stage, &db, &search), workspace, truth, caller)
     });
     for read in side_by_side(readings.collect()) {
         let (counted, found) = read?;
         tally.add(counted);
         problems.extend(found);
     }
+    db.close().await;
     ensure!(
         problems.is_empty(),
         "{} problems:\n{}",
@@ -449,16 +451,16 @@ pub(super) async fn everything_about(
 
 /// What one caller reads, and what is wrong with it.
 async fn read_as(
-    (stage, search): (&Stage, &Search),
+    (stage, db, search): (&Stage, &Db, &Search),
     workspace: Uuid,
     (truth, about, threads): (&Truth, &Truth, &[Thread]),
     caller: &Caller,
 ) -> Result<(Tally, Vec<String>)> {
     let mut problems = Vec::new();
     let mut reading = Reading {
-        db: &stage.db,
+        db,
         search,
-        app: App::with_search(&stage.db, search),
+        app: App::with_search(db, search),
         asked: 0,
         truth,
         about,
