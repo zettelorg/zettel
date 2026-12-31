@@ -249,6 +249,19 @@ async fn one_runs_everything_and_the_other_only_what_reads() {
     }
 }
 
+/// A tool that is above the scope of a token is in no list of theirs. Its route says what is wrong, and nobody is sent to
+/// a line that is not there.
+#[tokio::test]
+async fn a_tool_that_a_token_may_not_use_is_not_said_to_be_in_its_list() {
+    let (tools, writer) = (tools(), caller(TokenScope::Write));
+    let shares = tools.find("set_page_access").unwrap();
+    assert!(is_listed(shares, Shown::Core) && !shares.is_for(&writer));
+    assert_eq!(
+        refusal("run_tool", shares.name(), &tools, &writer).await,
+        None
+    );
+}
+
 /// What is found and run is the same call as under its own name.
 #[tokio::test]
 async fn a_tool_that_is_run_by_another_makes_the_same_request() {

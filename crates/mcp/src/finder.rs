@@ -163,7 +163,7 @@ impl Finder {
                     return Err(Failure::bad_request(message, "name"));
                 };
                 may_run(runs, tool)?;
-                has_no_line_of_its_own(tool, shown)?;
+                has_no_line_of_its_own(tool, api.caller, shown)?;
                 tool.run(inner, api).await
             }
         }
@@ -199,8 +199,10 @@ fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
 /// Whoever has set in their client that it asks before a tool changes something, or that it never runs it, has said that
 /// about its name. So a tool that their list has is run by that name and not by another one, which can have been allowed for
 /// good. Reading asks nobody.
-fn has_no_line_of_its_own(tool: &Tool, shown: Shown) -> Result<(), Failure> {
-    if tool.effect() == Effect::Read || !is_listed(tool, shown) {
+fn has_no_line_of_its_own(tool: &Tool, caller: &Caller, shown: Shown) -> Result<(), Failure> {
+    let is_in = tool.is_for(caller) && is_listed(tool, shown);
+    // What the token may not do is in no list of theirs, and its route says why.
+    if tool.effect() == Effect::Read || !is_in {
         return Ok(());
     }
     let message = format!(
