@@ -1,9 +1,12 @@
 import * as Y from "yjs";
 
 import { deletedItems, isAddedBy, isAlive, type Struct } from "./changes";
+import { TELLING } from "./beside";
+import { commonUnits } from "./commonEnds";
+import { everythingIn, nameOf } from "./inlinePieces";
 import { Lineage } from "./lineage";
 import type { Heard } from "./received";
-import { addedByOthers, blockAround, type Run, runsOf } from "./runs";
+import { addedByOthers, blockAround, restoredBy, type Run, runsOf } from "./runs";
 import { sharedParts } from "./sharedParts";
 import { linksTo, partOf, type Span, SpanSet, spansOf } from "./spans";
 
@@ -20,16 +23,98 @@ interface Edit {
 
 const letterOf = ({ id }: Struct): Span => ({ client: id.client, clock: id.clock, len: 1 });
 
-const idOfRun = ([first]: readonly Span[]): string => `${first?.client}:${first?.clock}`;
-
 function byText(runs: readonly Run[]): Map<string, Run[]> {
   const groups = new Map<string, Run[]>();
-  for (const run of runs) groups.set(run.text, [...(groups.get(run.text) ?? []), run]);
+  for (const run of runs) {
+    const group = groups.get(run.text);
+    if (group) group.push(run);
+    else groups.set(run.text, [run]);
+  }
   return groups;
 }
 
+/** How often each few letters stand in some texts. Read once for each length, however often it is asked. */
+class Often {
+  private readonly texts: readonly string[];
+  private readonly counts = new Map<number, Map<string, number>>();
+
+  constructor(texts: readonly string[]) {
+    this.texts = texts;
+  }
+
+  of(text: string): number {
+    const known = this.counts.get(text.length) ?? this.count(text.length);
+    this.counts.set(text.length, known);
+    return known.get(text) ?? 0;
+  }
+
+  private count(length: number): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const text of this.texts) {
+      for (let at = 0; at + length <= text.length; at++) {
+        const part = text.slice(at, at + length);
+        counts.set(part, (counts.get(part) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
+}
+
+/** The runs that are the only one of a block, by the name of that. */
+function onlyIn(runs: readonly Run[]): Map<string, Run | null> {
+  const only = new Map<string, Run | null>();
+  for (const run of runs) {
+    const name = nameOf(blockAround(run.holder));
+    if (name !== null) only.set(name, only.has(name) ? null : run);
+  }
+  return only;
+}
+
+/** Whether nothing stands behind it in its block or cell. */
+function areAtEnd(runs: readonly Run[]): ReadonlySet<Run> {
+  const last = new Map<Y.XmlElement, Y.ID | undefined>();
+  const lastOf = (holder: Y.XmlElement) => {
+    if (!last.has(holder)) {
+      last.set(holder, [...everythingIn(holder)].findLast(({ item }) => !item.deleted)?.item.id);
+    }
+    return last.get(holder);
+  };
+  return new Set(
+    runs.filter(({ spans, holder }) => {
+      const [end, id] = [spans.at(-1), lastOf(holder)];
+      return end?.client === id?.client && end?.clock === id?.clock;
+    }),
+  );
+}
+
+/**
+ * The letters of a block that was written again which can be two letters of the old one: with "TODO" typed beside
+ * "TODO", both of them begin and end the line.
+ */
+function slidingIn({ text, spans }: Run, old: string): Span[] {
+  const added = text.length - old.length;
+  if (added <= 0) return [];
+  const [start] = commonUnits(old, text);
+  const [behind] = commonUnits(turned(old), turned(text));
+  const from = old.length - behind;
+  if (start <= from) return [];
+  return [...slice(spans, from, start), ...slice(spans, from + added, start + added)];
+}
+
+const turned = (text: string): string => text.split("").reverse().join("");
+
+/** The letters between two places of a text. */
+function slice(spans: readonly Span[], from: number, to: number): Span[] {
+  let start = 0;
+  return spans.flatMap((span) => {
+    const [first, last] = [Math.max(from - start, 0), Math.min(to - start, span.len)];
+    start += span.len;
+    return last > first ? [partOf(span, first, last - first)] : [];
+  });
+}
+
 /** Whoever writes a text again has written, or got, the first one before. */
-const isBefore = ([one]: readonly Span[], [other]: readonly Span[]): boolean =>
+const isBefore = (one: Span | undefined, other: Span | undefined): boolean =>
   one?.client !== other?.client || (one?.clock ?? 0) < (other?.clock ?? 0);
 
 /**
@@ -65,6 +150,7 @@ export class Rewritten {
    */
   observe(transaction: Y.Transaction, heard: readonly Heard[], learn: () => void): void {
     this.used = new SpanSet([]);
+    this.doubtful = new SpanSet([]);
     this.edits = transaction.local ? [] : this.editsIn(transaction, heard);
     for (const edit of this.edits) this.link(edit, edit.isTaken);
     this.doubtful = new SpanSet(this.edits.flatMap((edit) => this.doubtfulIn(transaction, edit)));
@@ -75,29 +161,48 @@ export class Rewritten {
 
   /** The guard has found out that something is a copy. */
   private hear(from: Span, to: Span): void {
-    if (this.doubtful.has(to)) return;
-    for (const part of this.lineage.newIn([to])) {
-      this.lineage.add(partOf(from, part.clock - to.clock, part.len), part);
+    for (const sure of this.doubtful.without(to)) {
+      for (const part of this.lineage.newIn([sure])) {
+        this.lineage.add(partOf(from, part.clock - to.clock, part.len), part);
+      }
     }
   }
 
-  /**
-   * What says the same as something that was taken away, where more says so than was taken. In a block that came with
-   * the change its name says what it is a copy of.
-   */
+  /** The text of which nobody can tell whether it is a copy, among all that somebody has written with the change. */
   private doubtfulIn(transaction: Y.Transaction, edit: Edit): Span[] {
     const { old, now } = this.runsOf(edit, isAlive);
-    const [sources, often] = [byText(old), byText(now)];
-    const isInOld = ({ holder }: Run) => {
-      const item = blockAround(holder)._item;
-      return item !== null && !isAddedBy(transaction, item.id);
+    const [before, after] = [onlyIn(old), onlyIn(now)];
+    // A block that was written again is known by its name.
+    const sliding = [...after].flatMap(([name, run]) => {
+      const source = before.get(name);
+      return source && run ? slidingIn(run, source.text) : [];
+    });
+    const isMoved = ({ holder }: Run) => {
+      const block = blockAround(holder);
+      const isAdded = block._item === null || isAddedBy(transaction, block._item.id);
+      return isAdded && before.has(nameOf(block) ?? "");
     };
-    return now
-      .filter(
-        ({ text }) => (often.get(text)?.length ?? 0) > (sources.get(text)?.length ?? Infinity),
-      )
-      .filter(isInOld)
-      .flatMap(({ spans }) => spans);
+    // Also what they have taken away again: a word can be there without a letter by now.
+    const written = this.runsOf(edit, () => true).now;
+    const whole = new Set(now.map(({ text }) => text));
+    const isTorn = ({ text }: Run) => !whole.has(text);
+    const often = new Often([...now, ...written.filter(isTorn)].map(({ text }) => text));
+    // A few letters can be typed as well as moved if they are not at the end of their line, where a join puts
+    // them, or if the same was written somewhere else too. A longer text is no chance.
+    const atEnd = areAtEnd(now);
+    const short = now.filter(
+      (run) =>
+        run.text.length < TELLING && !isMoved(run) && (!atEnd.has(run) || often.of(run.text) > 1),
+    );
+    // An undo writes a text right in front of what it was before.
+    const restored = new SpanSet(
+      restoredBy(edit.written).flatMap(({ text, spans, before }) => {
+        const { content } = Y.getItem(transaction.doc.store, before);
+        return content instanceof Y.ContentString && content.str === text ? spans : [];
+      }),
+    );
+    const typed = short.flatMap(({ spans }) => spans);
+    return [...sliding, ...typed.flatMap((span) => [...restored.without(span)])];
   }
 
   private editsIn(transaction: Y.Transaction, heard: readonly Heard[]): Edit[] {
@@ -112,13 +217,16 @@ export class Rewritten {
     });
   }
 
-  private readonly isFree = (from: readonly Span[], to: readonly Span[]): boolean =>
-    isBefore(from, to) &&
-    !from.some((span) => this.used.has(span)) &&
-    this.lineage.liveOf(from).spans().length === 0;
+  /** The letters of which the page has nothing, not even a copy, and of which no copy was found in this change. */
+  private readonly free = (spans: readonly Span[]): Span[] =>
+    this.lineage.missingOf(spans).flatMap(({ span }) => [...this.used.without(span)]);
 
-  private readonly canBe = (from: readonly Span[], to: readonly Span[]): boolean =>
-    this.isFree(from, to) && this.lineage.isNew(to);
+  private isFree(spans: readonly Span[]): boolean {
+    return (
+      !spans.some((span) => this.used.has(span)) &&
+      this.lineage.liveOf(spans).places.spans().length === 0
+    );
+  }
 
   private runsOf({ written, taken, isTaken, saw }: Edit, counts: (item: Struct) => boolean) {
     const [isOld, isNew] = [new Set(taken), new Set(written)];
@@ -135,21 +243,32 @@ export class Rewritten {
     if (edit.taken.length === 0) return;
     const { old, now } = this.runsOf(edit, counts);
     this.linkWhole(old, now);
-    for (const { from, to } of sharedParts(old, now, this.canBe)) this.add(from, to);
+    const unknown = (spans: readonly Span[]) => this.lineage.newIn(spans);
+    const among = { free: this.free, unknown, isBefore };
+    for (const { from, to } of sharedParts(old, now, among)) this.add(from, to);
   }
 
   /** The runs that say the same as an old one. Where more say so than there are old ones, some were typed. */
   private linkWhole(old: readonly Run[], now: readonly Run[]): void {
+    const isSure = (spans: readonly Span[]) => !spans.some((span) => this.doubtful.has(span));
+    const unknown = new Set(now.filter(({ spans }) => this.lineage.isNew(spans) && isSure(spans)));
+    const often = byText(now);
     const sources = byText(old);
-    const unknown = now.filter(({ spans }) => this.lineage.isNew(spans));
-    const often = byText(unknown);
-    for (const { text, spans } of unknown) {
+    for (const [text, copies] of often) {
       const same = sources.get(text) ?? [];
-      if ((often.get(text)?.length ?? 0) > same.length) continue;
-      const from = same.find(
-        (run) => idOfRun(run.spans) !== idOfRun(spans) && this.canBe(run.spans, spans),
-      );
-      if (from) this.add(from.spans, spans);
+      if (copies.length > same.length) continue;
+      const clockOf = ({ spans: [first] }: Run) => first?.clock ?? 0;
+      const free = same
+        .filter(({ spans }) => this.isFree(spans))
+        .toSorted((a, b) => clockOf(a) - clockOf(b));
+      let next = 0;
+      for (const run of copies.toSorted((a, b) => clockOf(a) - clockOf(b))) {
+        const from = free[next];
+        // One that was written later is no source of it, and is none for those that were written before.
+        if (!from || !unknown.has(run) || !isBefore(from.spans[0], run.spans[0])) continue;
+        this.add(from.spans, run.spans);
+        next++;
+      }
     }
   }
 

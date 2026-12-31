@@ -86,12 +86,14 @@ interface Together extends Stretch {
 /**
  * Where the letters are now, from the first to the last of them. `null` once none is left. What
  * somebody has typed among them, in their line, is inside. A line that has come between them is not: if they
- * are torn apart, by a move of one of their lines, it is where most of them are.
+ * are torn apart, by a move of one of their lines, it is where most of them are. **Letters that are there twice are
+ * nowhere**, until one of the two goes: nobody can say which of them was meant.
  */
 export function placeOfLetters(state: EditorState, letters: Letters): Stretch | null {
   const [guard, blocks] = [guardOf(state), blocksIn(state)];
   if (!guard || !blocks) return null;
-  const live = trackerOf(guard).lineage.liveOf(letters);
+  const { places: live, isTwice } = trackerOf(guard).lineage.liveOf(letters);
+  if (isTwice) return null;
   const store = blocks[0]?.doc?.store;
   const items = live
     .spans()

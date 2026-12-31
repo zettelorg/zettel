@@ -136,29 +136,34 @@ export class Lineage {
 
   /**
    * All places of these letters on the page, as themselves or as copies. One that this document has
-   * never heard of, as it was typed into another one, is nowhere.
+   * never heard of, as it was typed into another one, is nowhere. `isTwice`: some of them are there twice, as
+   * when somebody brings back a line that another one has divided meanwhile.
    */
-  liveOf(letters: readonly Span[]): SpanSet {
-    const live = new SpanSet([]);
+  liveOf(letters: readonly Span[]): { places: SpanSet; isTwice: boolean } {
+    const places = new SpanSet([]);
+    const first = new SpanSet([]);
     const { doc } = this.body;
-    if (!doc) return live;
+    let isTwice = false;
     const known = letters.flatMap((one) => {
-      const len = Math.min(one.len, Y.getState(doc.store, one.client) - one.clock);
+      const len = Math.min(one.len, doc ? Y.getState(doc.store, one.client) - one.clock : 0);
       return len > 0 ? [{ ...one, len }] : [];
     });
-    for (const { root } of known.flatMap((one) => [...this.rootsOf(one)])) {
+    for (const { root } of doc ? known.flatMap((one) => [...this.rootsOf(one)]) : []) {
       const copies = [...stepsOf(root)].flatMap((key) => this.copies.get(key) ?? []);
-      const written = copies.flatMap((copy) => {
+      for (const copy of new Set([{ span: root, root }, ...copies])) {
         const part = common(copy.root, root);
-        return part ? [ofRoot(copy, part)] : [];
-      });
-      for (const { struct, part } of [root, ...written].flatMap((one) => [
-        ...itemsIn(doc.store, one),
-      ])) {
-        if (isAlive(struct)) live.add(part);
+        if (!doc || !part) continue;
+        for (const { struct, part: live } of itemsIn(doc.store, ofRoot(copy, part))) {
+          if (!isAlive(struct)) continue;
+          const own = { ...live, client: copy.root.client };
+          own.clock += copy.root.clock - copy.span.clock;
+          isTwice ||= first.has(own);
+          first.add(own);
+          places.add(live);
+        }
       }
     }
-    return live;
+    return { places, isTwice };
   }
 
   /** Where this letter is on the page: itself first, and then its copies. */

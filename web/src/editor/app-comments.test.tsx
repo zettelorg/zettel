@@ -17,28 +17,30 @@ const THREAD = testId("ThreadId", 1);
 
 const named = { people: [], pages: [] };
 
+/** A thread on the first word of the page, by Ana. */
+const began = (text: Comment["said"]): Thread => ({
+  id: THREAD,
+  page_id: plan.id,
+  anchor: { kind: "text", quote: "first" },
+  status: { state: "open" },
+  first: {
+    id: testId("CommentId", 1),
+    by: {
+      kind: "person",
+      person: { user_id: testId("UserId", 1), display_name: "Ana" },
+      through: null,
+    },
+    said: text,
+    created_at: testTime("2026-12-20T10:00:00Z"),
+    edited_at: null,
+  },
+  replies: 0,
+  last: null,
+});
+
 /** A server that takes one thread about words, and answers with it from then on. */
 function oneThread(until: Promise<void> = Promise.resolve()) {
   const all: Thread[] = [];
-  const began = (text: Comment["said"]): Thread => ({
-    id: THREAD,
-    page_id: plan.id,
-    anchor: { kind: "text", quote: "first" },
-    status: { state: "open" },
-    first: {
-      id: testId("CommentId", 1),
-      by: {
-        kind: "person",
-        person: { user_id: testId("UserId", 1), display_name: "Ana" },
-        through: null,
-      },
-      said: text,
-      created_at: testTime("2026-12-20T10:00:00Z"),
-      edited_at: null,
-    },
-    replies: 0,
-    last: null,
-  });
   const handlers: MockHandlers = {
     [`GET ${P}/threads`]: () => ({ open_threads: all.length, items: all, next: null, named }),
     [`GET ${P}/threads/{thread_id}`]: () => {
@@ -301,4 +303,40 @@ describe("a comment on words of the text", () => {
     expect(await screen.findByText(/no longer in the text/)).toBeInTheDocument();
     expect(app.api.calls(`POST ${P}/threads`)).toHaveLength(0);
   });
+});
+
+it("gives the words of a resolved thread the focus when somebody goes to them who may only read", async () => {
+  const resolved: Thread = {
+    ...began({ kind: "text", text: [{ type: "text", text: "Is it?", marks: [] }], markdown: "" }),
+    status: { state: "resolved", by: null, at: testTime("2026-12-20T10:00:00Z") },
+  };
+  const app = await openApp({
+    at: { ...plan, level: "view" },
+    level: "view",
+    more: {
+      [`GET ${P}/threads`]: ({ query }) => {
+        const items = query["state"] === "resolved" ? [resolved] : [];
+        return { open_threads: 0, items, next: null, named };
+      },
+      [`GET ${P}/threads/{thread_id}`]: () => ({
+        thread: resolved,
+        items: [resolved.first],
+        next: null,
+        named,
+      }),
+    },
+  });
+  // Whoever only reads has no text box, and an editor all the same.
+  const editor = await shownEditor();
+  const type = editor.schema.marks["comment"];
+  if (type === undefined) throw new Error("There is no mark for comments");
+  act(() => editor.view.dispatch(editor.state.tr.addMark(1, 6, type.create({ threadId: THREAD }))));
+  await app.user.click(await screen.findByRole("button", { name: "Comments" }));
+  await app.user.click(await screen.findByRole("tab", { name: "Resolved" }));
+  expect(document.querySelector(`[data-of="${THREAD}"]`)).toBeNull();
+  await app.user.click(await screen.findByTitle("Show in the text"));
+  await drawn();
+  const words = document.querySelector(`[data-of="${THREAD}"]`);
+  expect(words).toHaveTextContent("first");
+  expect(words).toHaveFocus();
 });
