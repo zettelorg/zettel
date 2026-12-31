@@ -115,17 +115,20 @@ async fn a_neighbour_that_is_not_there_cannot_be_told_from_one_that_is_hidden() 
     let stage = Stage::new().await?;
     let pages = &stage.pages;
     let unknown = zettel_api::PageId::generate();
-    let mut refusals = Vec::new();
-    for page_id in [unknown, pages.orphaned] {
-        for place in [NewPlace::before(page_id), NewPlace::after(page_id)] {
-            let made = stage.create(&stage.member, place, "x");
-            refusals.push(refusal(made.await));
-        }
+    let ways: [(fn(_) -> _, _); 2] = [
+        (NewPlace::before, "before_page_id"),
+        (NewPlace::after, "after_page_id"),
+    ];
+    for (beside, field) in ways {
+        let made = stage.create(&stage.member, beside(unknown), "x");
+        let refused = refusal(made.await).context("it is made")?;
+        assert_eq!(
+            (refused.code, refused.field),
+            (ApiErrorCode::BadRequest, Some(field))
+        );
+        let made = stage.create(&stage.member, beside(pages.orphaned), "x");
+        assert_eq!(refusal(made.await), Some(refused));
     }
-    let first = refusals[0].context("it is made")?;
-    assert_eq!(first.code, ApiErrorCode::BadRequest);
-    refusals.dedup();
-    assert_eq!(refusals, [Some(first)]);
     // They see this one, and that it is in something that they cannot see: the tree says so.
     for place in [
         NewPlace::before(pages.shared),

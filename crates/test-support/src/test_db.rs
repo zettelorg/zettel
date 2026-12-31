@@ -175,7 +175,14 @@ impl TestDb {
             .max_connections(POOL_SIZE)
             // A hundred people who come at once share these few, on a machine that is busy with other tests.
             .acquire_timeout(Duration::from_secs(30))
-            .connect_with(admin.clone().database(name.as_str()))
+            // Like the connections of the server (`PLANNER` in `crates/db/src/connect.rs`): compiling a query of a few
+            // milliseconds takes Postgres several hundred, and more on a machine that is busy with other tests.
+            .connect_with(
+                admin
+                    .clone()
+                    .database(name.as_str())
+                    .options([("jit", "off")]),
+            )
             .await;
         match connected {
             Ok(pool) => Ok(Self {

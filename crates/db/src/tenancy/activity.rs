@@ -47,15 +47,6 @@ pub(crate) async fn mark_done(
 const STORE_DONE: &str = "UPDATE token_activity
     SET outcome = $3, subject_id = coalesce($4, subject_id), page_count = $5 WHERE workspace_id = $1 AND id = $2";
 
-/// Not where it says `$4` already, which is [`DONE`]. That a change was made is stored with it, and stays whatever the
-/// answer was, or whatever became of another try of the same call: they share a line, and what is written after an answer
-/// comes in no order.
-const STORE_OUTCOME: &str = concat!(
-    "UPDATE token_activity
-        SET outcome = $3 WHERE workspace_id = $1 AND id = $2 AND outcome IS DISTINCT FROM $4 AND ",
-    waits_for_nothing!(),
-);
-
 /// `subject_id` and `page_count` of what a line is about.
 fn columns(about: Option<Subject>) -> Result<(Option<Uuid>, Option<i32>), DbError> {
     let (one, pages) = match about {
@@ -472,18 +463,25 @@ impl Db {
     }
 }
 
+/// Not where it says [`DONE`] already. That a change was made is stored with it, and stays whatever the answer was, or
+/// whatever became of another try of the same call: they share a line, and what is written after an answer comes in no
+/// order.
 async fn store_outcome(
     pool: PgPool,
     line: ActivityLine,
     word: &'static str,
 ) -> Result<(), DbError> {
-    sqlx::query(STORE_OUTCOME)
-        .bind(line.workspace.0)
-        .bind(line.id.0)
-        .bind(word)
-        .bind(DONE)
-        .execute(&pool)
-        .await?;
+    sqlx::query(concat!(
+        "UPDATE token_activity SET outcome = $3
+          WHERE workspace_id = $1 AND id = $2 AND outcome IS DISTINCT FROM $4 AND ",
+        waits_for_nothing!(),
+    ))
+    .bind(line.workspace.0)
+    .bind(line.id.0)
+    .bind(word)
+    .bind(DONE)
+    .execute(&pool)
+    .await?;
     Ok(())
 }
 

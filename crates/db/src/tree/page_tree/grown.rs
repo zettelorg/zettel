@@ -84,7 +84,11 @@ impl Grown {
 
     /// Takes as much of a list as there is room for, in `above` if that is here. Answers with where it goes on if there is
     /// more.
-    pub(super) fn begin(&mut self, mut list: Vec<Listed>, above: Option<At>) -> Option<TreeCursor> {
+    pub(super) fn start_with(
+        &mut self,
+        mut list: Vec<Listed>,
+        above: Option<At>,
+    ) -> Option<TreeCursor> {
         let room = usize::from(self.room);
         let is_cut = list.len() > room;
         list.truncate(room);
@@ -255,7 +259,7 @@ mod tests {
         let mut grown = grown(8);
         let (a, b, c) = (space("A", 3), space("B", 2), space("C", 1));
         let z = page("Z", 1);
-        assert_eq!(grown.begin(listed(&[&a, &b, &c, &z]), None), None);
+        assert_eq!(grown.start_with(listed(&[&a, &b, &c, &z]), None), None);
         // Four have room. Of A there would be only a part, so there is none of it.
         let next = grown.next_level(depth(5)).unwrap();
         assert_eq!(next.in_spaces.parents, Parents::whole(&[&c, &b]));
@@ -318,15 +322,15 @@ mod tests {
         let (one, two) = (page("One", 0), page("Two", 0));
         let list = listed(&[&one, &two]);
         let behind_one: TreeCursor = list[0].place.clone().into();
-        assert_eq!(grown(1).begin(list.clone(), None), Some(behind_one));
-        assert_eq!(grown(2).begin(list, None), None);
+        assert_eq!(grown(1).start_with(list.clone(), None), Some(behind_one));
+        assert_eq!(grown(2).start_with(list, None), None);
     }
 
     #[test]
     fn the_rows_of_a_database_are_there_only_if_it_was_asked_for() {
         let tasks = database("Tasks", 1);
         let mut found_there = grown(5);
-        found_there.begin(listed(&[&tasks]), None);
+        found_there.start_with(listed(&[&tasks]), None);
         assert!(found_there.next_level(depth(5)).is_none());
 
         let mut asked_for = grown(5);

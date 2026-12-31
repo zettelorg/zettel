@@ -411,9 +411,7 @@ async fn a_save_has_postgres_wait_for_its_commit_as_long_as_it_takes() -> Result
     ] {
         typed.sql(sql).await?;
     }
-    let [batch, _] = &typed.batches;
-    let saved = typed.save(std::slice::from_ref(batch)).await?;
-    assert_eq!(saved, [SaveResult::Saved]);
+    assert_eq!(typed.save(&typed.batches).await?, [SaveResult::Saved; 2]);
     let seen = "SELECT DISTINCT statement_timeout FROM seen";
     let seen = typed.test_db.texts(seen, &[]).await?;
     assert_eq!(seen, [Some("0".to_owned())]);

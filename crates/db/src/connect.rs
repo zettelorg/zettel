@@ -349,8 +349,11 @@ mod tests {
             assert_eq!(pool.options().get_min_connections(), 0);
         }
 
-        let jit: String = sqlx::query_scalar("SHOW jit").fetch_one(&db.pool).await?;
-        assert_eq!(jit, "off");
+        // Also where a test hands its own connections to a server.
+        for pool in [&db.pool, test_db.pool()] {
+            let jit: String = sqlx::query_scalar("SHOW jit").fetch_one(pool).await?;
+            assert_eq!(jit, "off");
+        }
         // The database of the tests has it off.
         for (name, set) in [
             ("synchronous_commit", "on"),
