@@ -92,6 +92,22 @@ impl Stage {
         read.await?.json()
     }
 
+    /// The same once the server has looked at the last edit, which it does some time after its answer. When the page was
+    /// edited is the time of that edit then, and moves no more until somebody edits it.
+    pub(super) async fn settled(&self, page: PageId) -> Result<MarkdownBody> {
+        let behind = "SELECT 1::text FROM page_doc d LEFT JOIN page_projection p USING (workspace_id, page_id)
+                       WHERE d.page_id = $1::uuid
+                         AND (p.generation, p.seq) IS DISTINCT FROM (d.generation, GREATEST(d.snapshot_seq, (
+                             SELECT max(u.seq) FROM page_doc_update u
+                              WHERE u.page_id = d.page_id AND u.generation = d.generation)))";
+        until(async || {
+            let rows = self.db.texts(behind, &[&page.0.to_string()]).await?;
+            Ok(rows.is_empty())
+        })
+        .await?;
+        self.markdown(page).await
+    }
+
     pub(super) async fn blocks(&self, page: PageId) -> Result<PageBody> {
         let read = self.ask(self.member(), Method::GET, (page, "/body"), Value::Null);
         read.await?.json()
