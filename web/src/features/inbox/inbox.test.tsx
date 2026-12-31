@@ -1,0 +1,200 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import type {
+  Comment,
+  Notification,
+  NotificationAbout,
+  NotificationState,
+  Unread,
+} from "@/api/types";
+import { apiFailure, type MockHandlers } from "@/test/api-mock";
+import { testId, testTime } from "@/test/ids";
+import { aNode } from "@/test/pages";
+import { openApp, W } from "@/test/workspace";
+
+const N = `${W}/notifications`;
+const plan = aNode(7, { title: "Plan" });
+const thread_id = testId("ThreadId", 3);
+
+const comment = (text: string): Comment => ({
+  id: testId("CommentId", 1),
+  by: {
+    kind: "person",
+    person: { user_id: testId("UserId", 2), display_name: "Ben" },
+    through: null,
+  },
+  said: {
+    kind: "text",
+    markdown: text,
+    text: [
+      { type: "text", text: `${text} `, marks: [] },
+      { type: "mention", id: null, user_id: testId("UserId", 1) },
+    ],
+  },
+  created_at: testTime("2026-12-20T10:00:00Z"),
+  edited_at: null,
+});
+
+const told = (
+  n: number,
+  kind: Exclude<NotificationAbout["kind"], "page_mention">,
+  text: string,
+  state: NotificationState = "unread",
+): Notification => ({
+  id: testId("NotificationId", n),
+  state,
+  at: testTime("2026-12-20T10:00:00Z"),
+  page: { page_id: plan.id, title: "Plan", icon: null },
+  about: { kind, thread_id, comment: comment(text) },
+});
+
+/** A server with an inbox, newest first, that does what it is told with it. */
+function inbox(begins: Notification[]) {
+  const store = { all: begins, size: 50 };
+  const count = (): Unread => ({
+    count: "exactly",
+    unread: store.all.filter(({ state }) => state === "unread").length,
+  });
+  const set = (which: (one: Notification) => boolean, state: NotificationState) => {
+    store.all = store.all.map((one) => (which(one) ? { ...one, state } : one));
+    return count();
+  };
+  const handlers: MockHandlers = {
+    [`GET ${N}`]: ({ query }) => {
+      const { state, after } = query;
+      const all = store.all.filter((one) => state === undefined || one.state === state);
+      const from = after === undefined ? 0 : all.findIndex(({ id }) => id === after) + 1;
+      const items = all.slice(from, from + store.size);
+      const last = items.at(-1);
+      const isLast = last === undefined || last.id === all.at(-1)?.id;
+      return {
+        items,
+        next: isLast ? null : last.id,
+        named: { people: [{ user_id: testId("UserId", 1), display_name: "Ana" }], pages: [] },
+      };
+    },
+    [`GET ${N}/count`]: count,
+    [`PUT ${N}/read`]: ({ body }) => set(({ id }) => id <= body.through, "read"),
+    [`PUT ${N}/{notification_id}/state`]: ({ path, body }) =>
+      set(({ id }) => id === path.notification_id, body.state),
+  };
+  return { store, handlers };
+}
+
+const three = () => [
+  told(3, "comment_mention", "Look at this,"),
+  told(2, "reply", "Yes,"),
+  told(1, "page_comment", "Which one,", "read"),
+];
+
+const open = (server: ReturnType<typeof inbox>, more: MockHandlers = {}) =>
+  openApp({ pages: [plan], at: "/w/family/inbox", more: { ...server.handlers, ...more } });
+
+const link = (name: RegExp) => screen.findByRole("link", { name });
+
+describe("the inbox in the sidebar", () => {
+  it("shows how much is unread, and follows what the server says without a reload", async () => {
+    const server = inbox(three());
+    const { say } = await openApp({ pages: [plan], more: server.handlers });
+    expect(await link(/^Inbox 2 unread$/)).toHaveAttribute("href", "/w/family/inbox");
+    server.store.all = [told(4, "reply", "Now,"), ...server.store.all];
+    act(() => say({ type: "inbox_changed" }));
+    expect(await link(/^Inbox 3 unread$/)).toBeInTheDocument();
+  });
+
+  it("shows no number while nothing is unread, and says when there are more than are counted", async () => {
+    const server = inbox([]);
+    const { say } = await openApp({ pages: [plan], more: server.handlers });
+    expect(await link(/^Inbox$/)).toBeInTheDocument();
+    server.handlers[`GET ${N}/count`] = () => ({ count: "more_than", unread: 99 });
+    act(() => say({ type: "inbox_changed" }));
+    await waitFor(() => expect(screen.getByRole("link", { name: /^Inbox/ })).toBeInTheDocument());
+  });
+});
+
+describe("the list of what somebody was told", () => {
+  it("says who did what where, and what they said, as one link to the thread", async () => {
+    await open(inbox(three()));
+    const mention = await link(/mentioned you on/);
+    expect(mention).toHaveAccessibleName(/^Unread: Ben mentioned you on Plan/);
+    expect(mention).toHaveTextContent("Look at this, @Ana");
+    expect(mention.getAttribute("href")).toMatch(new RegExp(`/p/plan-\\w+#thread=${thread_id}$`));
+    expect(await link(/answered on Plan/)).toBeInTheDocument();
+    expect(await link(/^Ben commented on Plan/)).toBeInTheDocument();
+  });
+
+  it("marks one as read, and as unread again, where it stands", async () => {
+    const server = inbox(three());
+    const { user } = await open(server);
+    const list = within(await screen.findByRole("list", { name: "Inbox" }));
+    const [first] = list.getAllByRole("listitem");
+    if (first === undefined) throw new Error("no row");
+    await user.click(within(first).getByRole("button", { name: "Mark as read" }));
+    expect(await link(/^Inbox 1 unread$/)).toBeInTheDocument();
+    expect(await link(/^Ben mentioned you on/)).toBeInTheDocument();
+    await user.click(await within(first).findByRole("button", { name: "Mark as unread" }));
+    expect(await link(/^Inbox 2 unread$/)).toBeInTheDocument();
+    expect(server.store.all[0]?.state).toBe("unread");
+  });
+
+  it("marks as read what is followed", async () => {
+    const server = inbox(three());
+    const { user, router } = await open(server);
+    await user.click(await link(/mentioned you on/));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/\/p\/plan-/));
+    await waitFor(() => expect(server.store.all[0]?.state).toBe("read"));
+  });
+
+  it("marks all as read up to the newest that is shown, and no newer one", async () => {
+    const server = inbox(three());
+    const { user, api } = await open(server);
+    const all = await screen.findByRole("button", { name: "All as read" });
+    // It came after the list was read, and nobody has said so yet.
+    server.store.all = [told(4, "reply", "Now,"), ...server.store.all];
+    await user.click(all);
+    expect(await link(/^Inbox 1 unread$/)).toBeInTheDocument();
+    expect(api.calls(`PUT ${N}/read`)[0]?.body).toEqual({ through: testId("NotificationId", 3) });
+  });
+
+  it("lists what is unread by itself, and the focus goes on from a row that leaves it", async () => {
+    const { user } = await open(inbox(three()));
+    await user.click(await screen.findByRole("button", { name: "Unread only" }));
+    const list = await screen.findByRole("list", { name: "Unread" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    const [mark] = within(list).getAllByRole("button", { name: "Mark as read" });
+    mark?.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(1));
+    expect(await link(/answered on Plan/)).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "All as read" }));
+    expect(await screen.findByText("You have read everything")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Unread only" })).toHaveFocus());
+  });
+
+  it("goes on with what is older when it is asked", async () => {
+    const server = inbox(three());
+    server.store.size = 2;
+    const { user } = await open(server);
+    await link(/answered on/);
+    expect(screen.queryByRole("link", { name: /commented on/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show older" }));
+    expect(await link(/commented on/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+  });
+
+  it("says what it is for while it is empty, and when it could not be loaded", async () => {
+    const server = inbox([]);
+    let isDown = true;
+    const { user } = await open(server, {
+      [`GET ${N}`]: () =>
+        isDown
+          ? apiFailure("not_found")
+          : { items: [], next: null, named: { people: [], pages: [] } },
+    });
+    expect(await screen.findByText("Could not load the inbox")).toBeInTheDocument();
+    isDown = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Nothing here yet")).toBeInTheDocument();
+  });
+});

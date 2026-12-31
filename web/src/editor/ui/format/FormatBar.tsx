@@ -7,6 +7,7 @@ import {
   Italic,
   Link,
   type LucideIcon,
+  MessageSquarePlus,
   Strikethrough,
   Underline,
 } from "lucide-react";
@@ -16,6 +17,9 @@ import { Button, Icon, IconButton, Menu, MenuGroup, MenuItem, Tag, Tooltip } fro
 
 import { turnInto } from "../../flat/turnInto";
 import { displayKind, displayLevel } from "../../schema/kinds";
+import { commentsOf } from "../comments/beside";
+import type { TextComments } from "../comments/talk";
+import { writeOnWords } from "../comments/words";
 import { floating, isTouch, useFloating } from "../floating";
 import { TEXT_CHOICES } from "../slash/catalogue";
 import { runAsStep } from "../steps";
@@ -31,7 +35,7 @@ import {
   toggleMark,
   withMod,
 } from "./marks";
-import { useCanEdit } from "../useCanEdit";
+import { useMarkedMay } from "./may";
 import { editLink, type FormatState, formattingOf, markedText } from "./range";
 
 const ICONS: Record<SimpleMark, LucideIcon> = {
@@ -125,46 +129,14 @@ function onBarKey(event: KeyboardEvent<HTMLDivElement>, editor: Editor): void {
   event.preventDefault();
 }
 
-/**
- * The bar over marked text: what kind of block it is, the marks, a link and the colours. Each
- * button has a key of its own, and Alt and F10 put the focus in the bar. A page that may only be
- * read has none.
- */
-export function FormatBar({ editor, state }: { editor: Editor; state: FormatState }) {
-  const { marked } = useEditorValue(editor, formattingOf);
-  const isMarking = useStore(state.isMarking);
-  const editing = useStore(state.editing);
-  const focusAsked = useStore(state.focusBar);
-  const mayEdit = useCanEdit(editor);
-  const bar = useRef<HTMLElement | null>(null);
-  const float = useFloating(editor, markedText, isTouch() ? "below" : "above");
-  const attach = useCallback(
-    (element: HTMLElement | null) => {
-      bar.current = element;
-      const release = float(element);
-      return () => {
-        bar.current = null;
-        release?.();
-      };
-    },
-    [float],
-  );
-  useEffect(() => {
-    if (focusAsked > 0) bar.current?.querySelector("button")?.focus();
-  }, [focusAsked]);
-  if (marked === null || isMarking || editing !== null || !mayEdit) return null;
+const divider = <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-line" />;
+
+/** What the text can look like: for whoever may change the page. */
+function Looks({ editor, state }: Pick<FormatBarProps, "editor" | "state">) {
   return (
-    <div
-      ref={attach}
-      role="toolbar"
-      aria-label="Formatting"
-      tabIndex={-1}
-      onMouseDown={(event) => event.preventDefault()}
-      onKeyDown={(event) => onBarKey(event, editor)}
-      className={`${floating} flex max-w-[calc(100vw-24px)] items-center gap-0.5 overflow-x-auto rounded-md border border-line bg-surface p-1 text-sm shadow-md`}
-    >
+    <>
       <TurnInto editor={editor} />
-      <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-line" />
+      {divider}
       {SIMPLE_MARKS.map(({ name, label, keys }) => (
         <Tooltip key={name} content={label} shortcut={withMod(keys)} side="top">
           <IconButton
@@ -186,6 +158,72 @@ export function FormatBar({ editor, state }: { editor: Editor; state: FormatStat
         />
       </Tooltip>
       <Colours editor={editor} />
+    </>
+  );
+}
+
+function CommentButton({ editor, comments }: { editor: Editor; comments: TextComments }) {
+  return (
+    <Tooltip content="Comment" shortcut={withMod("Alt M")} side="top">
+      <Button
+        variant="ghost"
+        size="sm"
+        iconStart={<Icon icon={MessageSquarePlus} size="sm" />}
+        onClick={() => writeOnWords(editor, comments)}
+      >
+        Comment
+      </Button>
+    </Tooltip>
+  );
+}
+
+export interface FormatBarProps {
+  editor: Editor;
+  state: FormatState;
+}
+
+/**
+ * The bar over marked text: what kind of block it is, the marks, a link and the colours, and a
+ * comment on it. Each button has a key of its own, and Alt and F10 put the focus in the bar. Who
+ * may comment on the page and not change it gets that button alone, and who may only read no bar.
+ */
+export function FormatBar({ editor, state }: FormatBarProps) {
+  const { marked } = useEditorValue(editor, formattingOf);
+  const isMarking = useStore(state.isMarking);
+  const editing = useStore(state.editing);
+  const focusAsked = useStore(state.focusBar);
+  const may = useMarkedMay(editor);
+  const comments = commentsOf(editor);
+  const bar = useRef<HTMLElement | null>(null);
+  const float = useFloating(editor, markedText, isTouch() ? "below" : "above");
+  const attach = useCallback(
+    (element: HTMLElement | null) => {
+      bar.current = element;
+      const release = float(element);
+      return () => {
+        bar.current = null;
+        release?.();
+      };
+    },
+    [float],
+  );
+  useEffect(() => {
+    if (focusAsked > 0) bar.current?.querySelector("button")?.focus();
+  }, [focusAsked]);
+  if (marked === null || isMarking || editing !== null || may === "nothing") return null;
+  return (
+    <div
+      ref={attach}
+      role="toolbar"
+      aria-label={may === "comment" ? "Marked text" : "Formatting"}
+      tabIndex={-1}
+      onMouseDown={(event) => event.preventDefault()}
+      onKeyDown={(event) => onBarKey(event, editor)}
+      className={`${floating} flex max-w-[calc(100vw-24px)] items-center gap-0.5 overflow-x-auto rounded-md border border-line bg-surface p-1 text-sm shadow-md`}
+    >
+      {may !== "comment" && <Looks editor={editor} state={state} />}
+      {may === "all" && divider}
+      {may !== "edit" && comments !== null && <CommentButton editor={editor} comments={comments} />}
     </div>
   );
 }

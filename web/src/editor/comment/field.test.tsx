@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { limits } from "@/api/limits";
 import type { Inline } from "@/api/types";
+import { commentDraftsOf, dropCommentDraft, hasCommentDraft } from "@/api/comment-drafts";
 import { runErasers } from "@/lib/erasers";
 import { writeStored } from "@/lib/storage";
 import { testId } from "@/test/ids";
@@ -11,10 +12,10 @@ import { testId } from "@/test/ids";
 import type { PageDirectory, PageEntry } from "../ui/pages/directory";
 import { press, typeText } from "../ui/testing";
 import { CommentField, type CommentFieldProps } from "./CommentField";
-import { dropCommentDraft, hasCommentDraft } from "./draft";
 
 const LABEL = "Add a comment…";
 const PLACE = "page:plan";
+const PLAN = testId("PageId", 7);
 
 const plain = (text: string): Inline => ({ type: "text", text, marks: [] });
 
@@ -24,6 +25,8 @@ function open(props: Partial<CommentFieldProps> = {}) {
   const view = render(
     <CommentField
       place={PLACE}
+      page={PLAN}
+      thread={null}
       label={LABEL}
       action="Comment"
       pages={null}
@@ -167,6 +170,83 @@ describe("what is kept of a comment", () => {
       { type: "line_break" },
       { type: "mention", id: null, user_id: testId("UserId", 2) },
     ]);
+  });
+});
+
+describe("what is kept of a comment whose place is gone", () => {
+  it("is what it says as plain text, with the page and the thread it was written at", () => {
+    const thread = testId("ThreadId", 4);
+    const field = open({
+      place: "thread:four",
+      thread,
+      initial: [
+        plain("Ask "),
+        { type: "mention", id: null, user_id: testId("UserId", 2) },
+        { type: "line_break" },
+      ],
+      people: () => "Ben",
+    });
+    typeText(field, "soon");
+    field.view.unmount();
+    expect(commentDraftsOf(PLAN)).toEqual([
+      { place: "thread:four", page: PLAN, thread, text: "Ask @Ben\nsoon" },
+    ]);
+    expect(commentDraftsOf(testId("PageId", 8))).toEqual([]);
+  });
+
+  it("still fills the field with what an older version of the app has kept", () => {
+    const words = {
+      type: "doc",
+      content: [{ type: "line", content: [{ type: "text", text: "Old" }] }],
+    };
+    writeStored(`comment-draft:${PLACE}`, JSON.stringify(words));
+    const field = open();
+    expect(sent(field)).toEqual([plain("Old")]);
+    expect(commentDraftsOf(PLAN)).toEqual([]);
+    typeText(field, "er");
+    expect(commentDraftsOf(PLAN)).toMatchObject([{ text: "Older" }]);
+  });
+});
+
+describe("the people in a comment", () => {
+  const person = (n: number) => ({ id: testId("UserId", n), name: `Person ${n}`, hint: "" });
+  const pages: PageDirectory = {
+    find: () => null,
+    subscribe: () => () => undefined,
+    search: () => [],
+    href: () => "",
+    open: () => undefined,
+    createSubpage: () => Promise.reject(new Error("not here")),
+    people: {
+      find: (id) => (id === person(2).id ? person(2).name : null),
+      subscribe: () => () => undefined,
+      search: () => [person(2)],
+    },
+  };
+
+  it("are offered behind @, and the chosen one is mentioned", async () => {
+    const field = open({ pages, people: () => person(2).name });
+    typeText(field, "ask @pe");
+    expect(await screen.findByRole("option", { name: /Person 2/ })).toBeInTheDocument();
+    press(field, "Enter");
+    expect(field.text).toHaveTextContent("ask @Person 2");
+    expect(sent(field)).toMatchObject([
+      { text: "ask " },
+      { type: "mention", user_id: person(2).id },
+      { text: " " },
+    ]);
+  });
+
+  it("are no more than the server takes, which the field says", () => {
+    const many = Array.from({ length: limits.comment_people + 1 }, (_, n): Inline => ({
+      type: "mention",
+      id: null,
+      user_id: person(n + 1).id,
+    }));
+    const field = open({ initial: many });
+    expect(screen.getByRole("status")).toHaveTextContent("A comment mentions at most 20 people");
+    expect(sendButton()).toBeDisabled();
+    expect(sent(field)).toBeUndefined();
   });
 });
 

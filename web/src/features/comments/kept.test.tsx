@@ -160,7 +160,7 @@ describe("what fails", () => {
     const server = threadServer([mine(), aThread(2, [aComment(5, ben, "Late.")])]);
     server.inParts(1);
     const { user } = await openPlan(server);
-    await user.click(await button("Comments, more than 1 open"));
+    await user.click(await button("Comments, 2 open"));
     const side = within(await panel());
     server.down(true);
     await user.click(await side.findByRole("button", { name: "Load more" }));

@@ -1,0 +1,134 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useLocation } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+
+import type { PageNode, ThreadId } from "@/api/types";
+import type { Doing, MarkedWords, TextComments, WordsLook } from "@/editor";
+import { atLeastLevel } from "@/features/sharing";
+import { threadIn } from "@/features/tree";
+
+import { type Threads, threadsQuery, useWhere } from "./queries";
+import { Talk } from "./talk";
+
+/** What the panel shows: all threads, one of them, or the field for a comment on marked words. */
+export type PanelView =
+  | { is: "closed" }
+  | { is: "all" }
+  /** `focus`: whether the thread gets the keyboard, or whoever pressed on its words goes on in the text. */
+  | { is: "one"; thread: ThreadId; focus: boolean }
+  /** `turn` is another number each time that somebody begins, also on the same words. */
+  | { is: "words"; words: MarkedWords; turn: number };
+
+export type OpenPanel = Exclude<PanelView, { is: "closed" }>;
+
+const CLOSED: PanelView = { is: "closed" };
+
+/** The comments of the page that is shown: what the panel shows, and what the text knows of them. */
+export interface PageCommentsState {
+  panel: PanelView;
+  show: (panel: PanelView) => void;
+  /** Opens the panel with all threads, or closes it. */
+  toggle: () => void;
+  /** What the text of the page is given. */
+  text: TextComments;
+  talk: Talk;
+}
+
+/** What is known of the open threads of the page. */
+type Known =
+  /** Nothing has been said yet. */
+  | { is: "asked" }
+  /** The list goes on, or could not be read: a thread that is not in `open` may be open all the same. */
+  | { is: "partly"; open: ReadonlySet<ThreadId> }
+  | { is: "all"; open: ReadonlySet<ThreadId> };
+
+interface Listed {
+  data: Threads | undefined;
+  hasNextPage: boolean;
+  isError: boolean;
+}
+
+function knownOf({ data, hasNextPage, isError }: Listed): Known {
+  if (data === undefined) return isError ? { is: "partly", open: new Set() } : { is: "asked" };
+  const open = new Set(data.pages.flatMap((part) => part.items.map(({ id }) => id)));
+  return { is: hasNextPage ? "partly" : "all", open };
+}
+
+/**
+ * How the words of a thread look. Only a thread that the server has listed for this person stands
+ * out, so the mark of one that is resolved, deleted or of another page is no highlight. While the
+ * list is not whole, one that is missing in it does too, and the panel says what became of it.
+ */
+export function lookFor(thread: ThreadId, known: Known, doing: Doing): WordsLook {
+  if (doing.is === "reading" && doing.thread === thread) return "read";
+  switch (known.is) {
+    case "asked":
+      return "quiet";
+    case "partly":
+      return "open";
+    case "all":
+      return known.open.has(thread) ? "open" : "quiet";
+  }
+}
+
+function doingIn(panel: PanelView): Doing {
+  switch (panel.is) {
+    case "closed":
+    case "all":
+      return { is: "nothing" };
+    case "one":
+      return { is: "reading", thread: panel.thread };
+    case "words":
+      return { is: "writing", words: panel.words };
+  }
+}
+
+/** Shows the thread that the address names, once for each address that names another one. */
+function useLinked(show: (view: PanelView) => void): void {
+  const hash = useLocation({ select: (location) => location.hash });
+  const [seen, setSeen] = useState("");
+  if (hash === seen) return;
+  setSeen(hash);
+  const thread = threadIn(hash);
+  if (thread !== null) show({ is: "one", thread, focus: true });
+}
+
+/**
+ * Holds together the text of a page, its comments and the address: a press on commented words and
+ * a link to a thread open that thread in the panel, and marked words the field for a comment.
+ */
+export function usePageComments(node: PageNode, trashed: boolean): PageCommentsState {
+  const [panel, show] = useState<PanelView>(CLOSED);
+  const [talk] = useState(() => {
+    let turn = 0;
+    return new Talk({
+      write: (words) => {
+        turn += 1;
+        show({ is: "words", words, turn });
+      },
+      open: (thread, by) => show({ is: "one", thread, focus: by === "key" }),
+    });
+  });
+  useLinked(show);
+  const where = useWhere(node.id);
+  const { data, hasNextPage, isError } = useInfiniteQuery(threadsQuery(where, "open"));
+  const known = useMemo(
+    () => knownOf({ data, hasNextPage, isError }),
+    [data, hasNextPage, isError],
+  );
+  const doing = useMemo(() => doingIn(panel), [panel]);
+  const mayWrite = !trashed && atLeastLevel(node.level, "comment");
+  useEffect(() => {
+    talk.tell({ mayWrite, doing, lookOf: (thread) => lookFor(thread, known, doing) });
+  }, [talk, mayWrite, known, doing]);
+  return useMemo(
+    () => ({
+      panel,
+      show,
+      toggle: () => show((now) => (now.is === "closed" ? { is: "all" } : CLOSED)),
+      text: talk,
+      talk,
+    }),
+    [panel, talk],
+  );
+}

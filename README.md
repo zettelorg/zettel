@@ -43,7 +43,8 @@ opens quick capture from anywhere.
 **It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium, with
 their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
 And everything that you can open comes out again, as Markdown or HTML in one ZIP, with its pictures and files.
-What is not there: bringing notes from other programs, databases, comments, and an assistant of its own. All of that is planned. Until
+You can [comment](docs/comments.md) on a page or on some words of it, mention people, and be told of answers.
+What is not there: bringing notes from other programs, databases, and an assistant of its own. All of that is planned. Until
 there is a first release, make a backup before each update, and keep a copy of what matters.
 
 ## Run it

@@ -15,6 +15,8 @@ export interface Made {
   sharedBelow: string;
   /** The same link, at the address of a page that it does not show. */
   notShared: string;
+  /** The link to a thread that is about some words of a page. */
+  thread: string;
   /** The screen of a tag that is on `page`. */
   tag: string;
 }

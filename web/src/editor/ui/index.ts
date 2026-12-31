@@ -7,6 +7,16 @@ import { assemble, type BlockUiOptions } from "./parts";
 
 export type { BlockUiOptions } from "./parts";
 export type { PageDirectory, PageEntry } from "./pages/directory";
+export type {
+  AskedBy,
+  CommentedText,
+  Doing,
+  MarkedWords,
+  ShownThreads,
+  TextComments,
+  WordsLook,
+} from "./comments/talk";
+export type { PeopleDirectory, PersonEntry } from "./people/directory";
 export type { FileStore } from "./files/store";
 export type { Uploads } from "./files/uploads";
 export type { Asked, LinkShows, Offers, Try } from "./shown/link/links";

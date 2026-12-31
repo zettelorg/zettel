@@ -1,4 +1,4 @@
-import { type Editor, getNodeType } from "@tiptap/core";
+import { type Editor, getNodeType, type JSONContent } from "@tiptap/core";
 import type { Node, Schema } from "@tiptap/pm/model";
 import type { Command, EditorState } from "@tiptap/pm/state";
 import { FileText } from "lucide-react";
@@ -7,8 +7,10 @@ import { parseId } from "@/api/boundary";
 import type { PageId } from "@/api/types";
 import { showToast } from "@/ui";
 
+import { createRandomId } from "../../schema/ids";
 import { type FlatBlock, idOf, indexAt, readBlocks } from "../../flat/model";
-import { asOneStep, belowFamily, canEdit, runAsStep } from "../steps";
+import type { PersonEntry } from "../people/directory";
+import { asOneStep, belowFamily, canEdit, runAsStep, type StepName } from "../steps";
 import type { Asked, Entry, Source } from "../suggest/suggest";
 import { type PageDirectory, type PageEntry, UNTITLED } from "./directory";
 
@@ -21,31 +23,55 @@ const toEntry = ({ id, title, icon, place }: PageEntry): Entry => ({
   shortcut: null,
 });
 
-/** Puts a link to the page where the words were typed, as one step. */
-function link(editor: Editor, asked: Asked, id: string): void {
-  const pageId = parseId("PageId", id);
-  if (pageId === null) return;
-  asOneStep(editor, "pageLink", () => {
+/** The sign beside a person is the one that the mention begins with. */
+const toPerson = ({ id, name, hint }: PersonEntry): Entry => ({
+  id,
+  label: name,
+  hint,
+  group: "People",
+  icon: "@",
+  shortcut: null,
+});
+
+/** Puts a piece where the words were typed, with a space to go on behind it, as one step. */
+function put(editor: Editor, asked: Asked, step: StepName, piece: JSONContent): void {
+  asOneStep(editor, step, () => {
     editor
       .chain()
       .focus()
-      .insertContentAt(asked, [
-        { type: "pageLink", attrs: { pageId } },
-        { type: "text", text: " " },
-      ])
+      .insertContentAt(asked, [piece, { type: "text", text: " " }])
       .run();
   });
 }
 
-/** The menus behind "[[" and "@": the pages of the workspace, found by their titles. */
-export const pageSources = (pages: PageDirectory): Source[] =>
-  ["[[", "@"].map((sign) => ({
-    name: `pages${sign}`,
-    sign,
-    label: "Pages",
-    entries: (query) => pages.search(query).map(toEntry),
-    pick: (id, asked, editor) => link(editor, asked, id),
-  }));
+/**
+ * The menus behind "[[" and "@": the pages of the workspace, found by their titles, and behind "@"
+ * its people first, as far as they are known.
+ */
+export function pageSources(pages: PageDirectory): Source[] {
+  const { people } = pages;
+  const found = (query: string) => pages.search(query).map(toEntry);
+  const pick: Source["pick"] = (id, asked, editor) => {
+    const userId = parseId("UserId", id);
+    // No page has the id of a person.
+    if (userId !== null && people?.find(userId)) {
+      // Each mention has a name of its own: the same person twice is two mentions.
+      put(editor, asked, "mention", { type: "mention", attrs: { id: createRandomId(), userId } });
+    } else {
+      put(editor, asked, "pageLink", { type: "pageLink", attrs: { pageId: id } });
+    }
+  };
+  return [
+    { name: "pages", sign: "[[", label: "Pages", entries: found, pick },
+    {
+      name: "people",
+      sign: "@",
+      label: "People and pages",
+      entries: (query) => [...(people?.search(query).map(toPerson) ?? []), ...found(query)],
+      pick,
+    },
+  ];
+}
 
 /** Opens the menu of pages at the caret, as if "[[" had been typed. Not on a page that may only be read. */
 export const askForPage = (editor: Editor): void => {

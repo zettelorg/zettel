@@ -7,7 +7,7 @@ import { useMe, useWorkspace } from "@/app/session";
 import { TopbarSlot } from "@/app/topbar-slot";
 import { PageBody, useSaveState, type Maker } from "@/editor";
 import { Backlinks } from "@/features/backlinks";
-import { CommentsButton, PageComments } from "@/features/comments";
+import { CommentsButton, PageComments, usePageComments } from "@/features/comments";
 import { PageHistory } from "@/features/history";
 import { Recovery } from "@/features/recovery";
 import { Failures } from "@/features/settings";
@@ -159,7 +159,7 @@ function LivePage({ node, maker }: LivePageProps) {
   // It closes when the right goes, and does not come back by itself when that does.
   if (history && !editable) setHistory(false);
   const save = useSaveState(node.id);
-  const [comments, setComments] = useState(false);
+  const comments = usePageComments(node, false);
   return (
     <>
       <TopbarSlot>
@@ -169,7 +169,7 @@ function LivePage({ node, maker }: LivePageProps) {
         <PagePresence page={node.id} />
         {/* The node that the row of the tree draws its mark from: the two cannot differ. */}
         {node.is_public && <PublicBadge besideShare={offersSharing(workspace.role)} />}
-        <CommentsButton page={node.id} open={comments} onOpenChange={setComments} />
+        <CommentsButton page={node.id} comments={comments} />
         <ShareButton page={node.id} isPublic={node.is_public} />
         <PageMenu node={node} menu={menu} onHistory={openHistory} />
       </TopbarSlot>
@@ -178,13 +178,7 @@ function LivePage({ node, maker }: LivePageProps) {
         <Failures of={menu.favorite.failures} />
         <PageHeader node={node} editable={editable} />
         <PageTags page={node.id} editable={editable} />
-        <PageComments
-          node={node}
-          pages={pages}
-          trashed={false}
-          panel={comments}
-          onPanelChange={setComments}
-        />
+        <PageComments node={node} pages={pages} trashed={false} comments={comments} />
         {/* The code of the editor is fetched when a page is first asked for. Until it is there,
             nothing stands in its place: its own skeleton follows at once. */}
         <Suspense>
@@ -194,6 +188,7 @@ function LivePage({ node, maker }: LivePageProps) {
             level={node.level}
             pages={pages}
             links={links}
+            comments={comments.text}
             maker={maker}
           />
         </Suspense>
@@ -218,24 +213,18 @@ interface TrashedPageProps {
 
 function TrashedPage({ node, state, asked }: TrashedPageProps) {
   // What was said about the page is still to be read. Nothing is written on a page in the trash.
-  const [comments, setComments] = useState(false);
+  const comments = usePageComments(node, true);
   return (
     <>
       <TopbarSlot>
         <Breadcrumbs node={node} />
-        <CommentsButton page={node.id} open={comments} onOpenChange={setComments} />
+        <CommentsButton page={node.id} comments={comments} />
       </TopbarSlot>
       <article className={column}>
         <TrashedBanner node={node} state={state} asked={asked} />
         <PageHeader node={node} editable={false} />
         <PageTags page={node.id} editable={false} />
-        <PageComments
-          node={node}
-          pages={null}
-          trashed
-          panel={comments}
-          onPanelChange={setComments}
-        />
+        <PageComments node={node} pages={null} trashed comments={comments} />
       </article>
     </>
   );

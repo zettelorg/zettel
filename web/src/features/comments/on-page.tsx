@@ -3,14 +3,15 @@ import { useMemo, useState } from "react";
 
 import { Button } from "@/ui";
 
-import { type Place, useDesk } from "./desk";
+import { useDesk } from "./desk";
 import { LoadFailure } from "./entry";
 import { ThreadList } from "./list";
+import { LostDrafts } from "./lost";
 import { threadsQuery } from "./queries";
 import { useReader, type Who } from "./reader";
 import { Pale, Write } from "./write";
 
-const PAGE: Place = { at: "page" };
+const PAGE = { at: "page" } as const;
 
 export interface OnPageProps {
   who: Who;
@@ -18,14 +19,28 @@ export interface OnPageProps {
   frozen: boolean;
   /** The line was pressed before this was there: the field is open from the start. */
   writesAtOnce: boolean;
+  /** A comment on marked words is being written in the panel. */
+  onWords: boolean;
 }
 
 /**
- * Under the title of a page: the open threads about the page as a whole, and the quiet line that
- * begins one. Somebody who may only read gets the threads and a word about it, and with no thread
- * nothing at all.
+ * Under the title of a page: the comments that somebody typed and that have no place any more, and
+ * the threads about the page as a whole.
  */
-export function OnPage({ who, frozen, writesAtOnce }: OnPageProps) {
+export function OnPage({ onWords, ...props }: OnPageProps) {
+  return (
+    <>
+      <LostDrafts writes={props.who.writes} onWords={onWords} />
+      <Threads {...props} />
+    </>
+  );
+}
+
+/**
+ * The open threads about the page as a whole, and the quiet line that begins one. Somebody who may
+ * only read gets the threads and a word about it, and with no thread nothing at all.
+ */
+function Threads({ who, frozen, writesAtOnce }: Omit<OnPageProps, "onWords">) {
   const desk = useDesk();
   const asked = useInfiniteQuery(threadsQuery(desk.where, "open"));
   const named = useMemo(() => asked.data?.pages.map((part) => part.named), [asked.data]);

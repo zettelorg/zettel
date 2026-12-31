@@ -5,6 +5,8 @@ import type {
   UseInfiniteQueryOptions,
 } from "@tanstack/react-query";
 
+import { useMemo } from "react";
+
 import { keys } from "@/api/keys";
 import { nextPart } from "@/api/list";
 import { request } from "@/api/request";
@@ -17,6 +19,7 @@ import type {
   ThreadWithComments,
   WorkspaceId,
 } from "@/api/types";
+import { useWorkspace } from "@/app/session";
 
 const P = "/api/workspaces/{workspace_id}/pages/{page_id}";
 
@@ -24,6 +27,12 @@ const P = "/api/workspaces/{workspace_id}/pages/{page_id}";
 export interface Where {
   workspace_id: WorkspaceId;
   page_id: PageId;
+}
+
+/** The page whose comments are shown, as the routes name it. */
+export function useWhere(page: PageId): Where {
+  const { id } = useWorkspace();
+  return useMemo(() => ({ workspace_id: id, page_id: page }), [id, page]);
 }
 
 /**
