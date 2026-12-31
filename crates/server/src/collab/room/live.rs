@@ -15,7 +15,7 @@ use zettel_collab::{
 use zettel_doc::engine::{ClientId, EditRefusal, OctoEngine, UpdateWeight};
 
 use super::accounts::Accounts;
-use super::alone::{Alone, next};
+use super::alone::{Alone, Letters, next};
 use super::footprint::Footprint;
 use super::jobs::Done;
 use super::opening::OpenRoom;
@@ -120,7 +120,7 @@ impl Live {
     }
 
     /// Goes on until the room ends.
-    pub(super) async fn run(&mut self, mut letters: mpsc::Receiver<ToRoom>) -> End {
+    pub(super) async fn run(&mut self, mut letters: Letters) -> End {
         let mut course = self.rooms.helm.follow();
         course.mark_changed();
         let mut changes = self.rooms.budgets.changes();
@@ -175,7 +175,7 @@ impl Live {
 
     async fn wait(
         &mut self,
-        letters: &mut mpsc::Receiver<ToRoom>,
+        letters: &mut Letters,
         course: &mut watch::Receiver<Course>,
         changes: &mut watch::Receiver<u64>,
     ) -> Event {

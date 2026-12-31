@@ -10,86 +10,83 @@ use zettel_api::{Block, VersionId};
 use zettel_db::body::{BodyRef, Opened, PageHistory, ProjectedBody, ReadBody, VersionText, Within};
 use zettel_db::{DbError, Refusal};
 
-use super::memory::{Claim, Size, Whose, Work, before_reading, claim, most_to_read, whose};
+use super::memory::{Claim, Size, Work, before_reading, claim, most_to_read, whose};
 use crate::app_error::AppError;
 use crate::collab::{stored_bytes, weigh, weigh_stored};
 use crate::content::stored::Found;
 use crate::{AppState, Lane};
 
+/// What there is for somebody with one claim. **Nothing here waits for memory.** Whoever may wait lets go of all that they
+/// have, asks for a claim of the size that is needed, and comes again.
+#[derive(Debug)]
+pub(super) enum Enough<T> {
+    There(T),
+    /// It takes so much, and nothing of it is kept.
+    Needs(usize),
+}
+
 /// What the database has of a text for somebody who has memory for so many bytes. `None`: there is none.
 type Asked<'a, T> = BoxFuture<'a, Result<Option<Within<T>>, DbError>>;
 
-/// Reads blocks that are stored as JSON, with memory for what they `take`. `have` is what the caller has already: nobody
-/// waits for a claim with another one in hand. How long a text is turns out only when somebody asks for it, and how much
-/// it takes only when it is there. If the claim is not enough for that, text and claim both go, and it is read again with a
-/// larger one.
+/// Reads blocks that are stored as JSON, for somebody whose `share` may be enough for what they `take`. How long a text is
+/// turns out only when somebody asks for it, and how much it takes only when it is there.
 async fn json<'a, T>(
-    state: &AppState,
-    whose: Whose,
-    have: Option<Claim>,
+    share: &Claim,
     takes: impl Fn(Size) -> usize,
     (ask, text): (impl Fn(usize) -> Asked<'a, T>, fn(&T) -> &str),
-) -> Result<(Option<T>, Claim), AppError> {
-    let mut share = match have {
-        Some(claim) => claim,
-        None => claim(state, whose, before_reading(None, &takes)).await?,
-    };
-    loop {
-        let most = most_to_read(&share, &takes).unwrap_or(0);
-        let wanted = match ask(most).await? {
-            None => return Ok((None, share)),
-            Some(Within::Longer(bytes)) => before_reading(Some(bytes), &takes),
-            Some(Within::Whole(stored)) => {
-                let size = Size::of_json(text(&stored));
-                if share.covers(takes(size)) {
-                    return Ok((Some(stored), share));
+) -> Result<Option<Enough<T>>, AppError> {
+    let most = most_to_read(share, &takes).unwrap_or(0);
+    Ok(Some(match ask(most).await? {
+        None => return Ok(None),
+        Some(Within::Longer(bytes)) => Enough::Needs(before_reading(Some(bytes), &takes)),
+        Some(Within::Whole(stored)) => {
+            let size = Size::of_json(text(&stored));
+            match share.covers(takes(size)) {
+                true => Enough::There(stored),
+                false => {
+                    let again = before_reading(Some(size.bytes), &takes);
+                    Enough::Needs(takes(size).max(again))
                 }
-                takes(size).max(before_reading(Some(size.bytes), &takes))
             }
-        };
-        // What was read has gone, and so has the claim.
-        drop(share);
-        share = claim(state, whose, wanted).await?;
-    }
+        }
+    }))
 }
 
 /// The blocks of a page, if those of its last entry are stored.
 pub(super) async fn projected(
     state: &AppState,
-    (whose, body): (Whose, &BodyRef),
-    have: Option<Claim>,
+    body: &BodyRef,
+    share: &Claim,
     takes: impl Fn(Size) -> usize,
-) -> Result<(Option<ProjectedBody>, Claim), AppError> {
+) -> Result<Option<Enough<ProjectedBody>>, AppError> {
     let ask =
         |most| -> Asked<'_, ProjectedBody> { Box::pin(state.db().projected_body(body, most)) };
-    json(state, whose, have, takes, (ask, ProjectedBody::json)).await
+    json(share, takes, (ask, ProjectedBody::json)).await
 }
 
 /// The document of a page as it is stored. What it takes turns out only when it is read, and how much is stored of it is
-/// known before. So it is read when there is a claim for what that usually takes. If it takes more, what was read goes away
-/// while it waits, and is read again then.
+/// known before: for less than that it is not read at all.
 pub(super) async fn document(
     state: &AppState,
-    (whose, body): (Whose, &BodyRef),
-    mut have: Option<Claim>,
+    body: &BodyRef,
+    share: &Claim,
     takes: impl Fn(Size) -> usize,
-) -> Result<Found<(ReadBody, Claim)>, AppError> {
+) -> Result<Found<Enough<ReadBody>>, AppError> {
     let stored = state.db().body_bytes(body).await?;
-    let mut wanted = takes(Size::of_stored(stored));
-    loop {
-        let share = match have.take().filter(|claim| claim.covers(wanted)) {
-            Some(claim) => claim,
-            None => claim(state, whose, wanted).await?,
-        };
-        let (stored, size) = match read_body(state, body, &share).await? {
-            Found::Whole(read) => read,
-            Found::Damaged(damaged) => return Ok(Found::Damaged(damaged)),
-        };
-        wanted = takes(size);
-        if share.covers(wanted) {
-            return Ok(Found::Whole((stored, share)));
-        }
+    if !share.covers(takes(Size::of_length(stored))) {
+        let usually = takes(Size::of_stored(stored));
+        return Ok(Found::Whole(Enough::Needs(usually)));
     }
+    let (stored, size) = match read_body(state, body, share).await? {
+        Found::Whole(read) => read,
+        Found::Damaged(damaged) => return Ok(Found::Damaged(damaged)),
+    };
+    // Its length counts as well when it is read the next time.
+    let needs = takes(size).max(takes(Size::of_length(size.bytes)));
+    Ok(Found::Whole(match share.covers(needs) {
+        true => Enough::There(stored),
+        false => Enough::Needs(needs),
+    }))
 }
 
 /// With what the document takes when it is loaded.
@@ -123,8 +120,15 @@ pub(super) async fn version(
         })
     };
     let takes = |size| Work::Blocks.takes(size);
-    let (text, claim) = json(state, whose, None, takes, (ask, VersionText::json)).await?;
-    Ok((text.ok_or(Refusal::NO_VERSION)?, claim))
+    let mut wanted = before_reading(None, takes);
+    loop {
+        let share = claim(state, whose, wanted).await?;
+        let text = json(&share, takes, (ask, VersionText::json)).await?;
+        match text.ok_or(Refusal::NO_VERSION)? {
+            Enough::There(text) => return Ok((text, share)),
+            Enough::Needs(more) => wanted = more,
+        }
+    }
 }
 
 /// An older version that was weighed, and is read when there is memory for it and for whatever else is needed with it. It

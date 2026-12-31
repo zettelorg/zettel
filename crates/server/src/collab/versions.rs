@@ -7,10 +7,8 @@
 
 use tokio::sync::OwnedSemaphorePermit;
 use zettel_api::PageId;
-use zettel_db::DbError;
-use zettel_db::body::{BodyRef, NewRevision};
+use zettel_db::body::BodyRef;
 
-use super::Rooms;
 use crate::http::turns::Lanes;
 
 /// The right to keep versions of one page and to take them back, until it is dropped.
@@ -34,6 +32,7 @@ impl VersionTurn {
 pub(super) struct VersionTurns(Lanes<PageId>);
 
 impl VersionTurns {
+    /// Waits for it. Whoever has it waits for no memory, so have all that you need first.
     pub(super) async fn of(&self, body: BodyRef) -> VersionTurn {
         let lane = self.0.lane(body.page_id(), 1);
         VersionTurn {
@@ -42,16 +41,15 @@ impl VersionTurns {
             _permit: lane.acquire_owned().await.ok(),
         }
     }
-}
 
-impl Rooms {
-    /// Keeps a version of a page that nobody waits for, or that a new document rests on, when it is its turn.
-    pub(super) async fn keep_version(
-        &self,
-        body: BodyRef,
-        revision: NewRevision,
-    ) -> Result<(), DbError> {
-        let turn = self.versions.of(body).await;
-        self.store.capture_revision(&turn, revision).await.map(drop)
+    /// The turn, if nobody has it now. For work in the background, which has memory and a place in hand that others wait
+    /// for: it waits for nobody, and is done again later.
+    pub(super) fn free(&self, body: BodyRef) -> Option<VersionTurn> {
+        let lane = self.0.lane(body.page_id(), 1);
+        let permit = lane.try_acquire_owned().ok()?;
+        Some(VersionTurn {
+            body,
+            _permit: Some(permit),
+        })
     }
 }
