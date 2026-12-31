@@ -15,7 +15,7 @@ use zettel_db::assistant::Lookup;
 
 use super::ask::{ASK, Asked, Question};
 use super::inside::{Cell, NotRead, Read, ReadPage, ReadRow, ReadValue};
-use super::look::{Looking, MARK, Nothing, Sheet, number, titled};
+use super::look::{LEAST_TEXT, Looking, MARK, Nothing, Sheet, number, titled};
 use super::totals::{self, Totals};
 use super::values::{columns, in_words, on_one_line, yes_or_no};
 
@@ -130,7 +130,7 @@ impl Looking<'_> {
                 columns(all, most.saturating_sub(lines.len() + NOTE)).trim_end()
             );
         }
-        if lines.len() <= sheet.left() {
+        if lines.len() + LEAST_TEXT <= sheet.left() {
             sheet.text += &lines;
         }
     }
