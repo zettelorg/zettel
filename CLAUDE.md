@@ -58,7 +58,11 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   from many people waits for an admin (`scim/hold.rs`)), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
   `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
-  `properties/`, `rows/` and `databases/` are for what pages have values of. A database is a page that the table
+  `properties/`, `rows/` and `databases/` are for what pages have values of (`docs/databases.md` says it for people). `KnownProperties` (`properties/known.rs`) is the
+  one place that says which properties somebody knows and which one a name means, and `change_values` the one that writes a value, but for tags: it takes a `Cell`, typed by the kind of the
+  property. A filter is a `Test` (`databases/row_test.rs`), whose comparison goes with its operand, and a setup that was stored is read as `Resolved`, without whatever is gone or hidden. Which rows
+  a view has is decided in memory (`rows/judge.rs`, `rows/order.rs`), of the few facts that `rows/facts.rs` reads of every row. A new kind of property is an arm in each of these, and in
+  `rows/model.rs` of the tests, which answers random questions a second time. A database is a page that the table
   `databases` lists, and its rows are the pages directly below it: `Db::tree_page` leaves out the rows of a database that
   the caller can open, and not what is below a row, `Db::every_page` has them, and `Db::pages_by_id` gives the one that
   is named. A row of a database that the caller cannot open is in the tree like any page below something hidden.

@@ -85,6 +85,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
+- [docs/databases.md](docs/databases.md): properties of pages and databases, for programs and AI assistants.
 - [docs/embeds.md](docs/embeds.md): previews of links and videos of other sites, and what they tell those sites.
 - [docs/capture.md](docs/capture.md): quick capture, a small screen that saves a thought to your private space.
 - [docs/desktop.md](docs/desktop.md): the app for Linux, macOS and Windows, with quick capture from anywhere, and what it stores.
