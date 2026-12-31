@@ -9,4 +9,12 @@ export type ChangeProperty = { name?: PropertyName,
 /**
  * Of a relation: the database whose rows it offers first; `""` for none.
  */
-relates_to?: DatabaseOrNone, };
+relates_to?: DatabaseOrNone, 
+/**
+ * From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed.
+ */
+expected_name?: PropertyName, 
+/**
+ * The same for `relates_to`.
+ */
+expected_relates_to?: DatabaseOrNone, };

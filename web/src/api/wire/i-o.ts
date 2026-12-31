@@ -117,5 +117,7 @@ export type { LevelsChange } from "../generated/LevelsChange";
 export type { LevelSet } from "../generated/LevelSet";
 export type { ListLimit } from "../generated/ListLimit";
 export type { MemberList } from "../generated/MemberList";
+export type { MissingInView } from "../generated/MissingInView";
+export type { MovedColumn } from "../generated/MovedColumn";
 export type { NoNext } from "../generated/NoNext";
 export type { OrphanedAccessList } from "../generated/OrphanedAccessList";

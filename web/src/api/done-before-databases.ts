@@ -28,14 +28,14 @@ const idOf = {
   view: (made: Made | null) => (made?.kind === "view" ? made.view_id : undefined),
 };
 
-/** A property that the reader knows, among all of them. One that only a database has is not there. */
+/** A property that the reader knows, by itself, wherever it stands: also a column of a database. */
 async function property(ask: Ask, workspace_id: WorkspaceId, property_id: PropertyId | undefined) {
-  const all = await itemsOf(
-    ask("GET /api/workspaces/{workspace_id}/properties", {
-      path: { workspace_id },
-    }),
+  if (property_id === undefined) return undefined;
+  const { deleted_options: _, ...found } = await ask(
+    "GET /api/workspaces/{workspace_id}/properties/{property_id}",
+    { path: { workspace_id, property_id } },
   );
-  return all.find(({ id }) => id === property_id);
+  return found;
 }
 
 function optionOf(of: Property | undefined, option_id: OptionId | undefined) {
@@ -152,6 +152,9 @@ export const databases: { [Route in Here]: Again<Route> } = {
     input: { path },
     made,
   }) => optionOf(await property(ask, path.workspace_id, path.property_id), idOf.option(made)),
+  "POST /api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}/restore":
+    async ({ ask, input: { path } }) =>
+      optionOf(await property(ask, path.workspace_id, path.property_id), path.option_id),
   "POST /api/workspaces/{workspace_id}/properties/{property_id}/restore": ({
     ask,
     input: { path },
