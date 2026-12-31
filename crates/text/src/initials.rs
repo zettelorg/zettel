@@ -8,14 +8,31 @@ use super::runs::is_unspaced;
 /// How many words are shortened to their first letters. Two letters stand for too much, and more than six for nothing.
 pub const INITIALS: std::ops::RangeInclusive<usize> = 3..=6;
 
+fn letter(word: &str) -> Option<char> {
+    let first = word.chars().next().filter(|c| c.is_alphabetic());
+    first.filter(|_| !is_unspaced(word))
+}
+
+/// The first letters of all words of a title, and of those that say something. Every abbreviation that [`initials`] finds
+/// is a part of it: whoever keeps it looks through very many titles for one of them in no time.
+#[must_use]
+pub fn first_letters(words: &[&str]) -> String {
+    let mut letters = String::new();
+    for has_filler in [true, false] {
+        for word in words {
+            if has_filler || !is_filler(word) {
+                letters.push(letter(word).unwrap_or(' '));
+            }
+        }
+        letters.push(' ');
+    }
+    letters
+}
+
 /// Every abbreviation of words that stand side by side in a title, with those words. Common words such as "of" can be left
 /// out: a "State of the art" is a "sota" and an "sa", of which the second is too short.
 #[must_use]
 pub fn initials(words: &[&str]) -> Vec<(String, Range<usize>)> {
-    let letter = |word: &str| {
-        let first = word.chars().next().filter(|c| c.is_alphabetic());
-        first.filter(|_| !is_unspaced(word))
-    };
     let letters: Vec<Option<char>> = words.iter().map(|word| letter(word)).collect();
     let telling: Vec<(usize, Option<char>)> = letters.iter().copied().enumerate().collect();
     let content = telling.iter().copied().zip(words);
@@ -41,7 +58,22 @@ pub fn initials(words: &[&str]) -> Vec<(String, Range<usize>)> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
+
+    proptest! {
+        #[test]
+        fn every_abbreviation_is_a_part_of_the_first_letters(
+            words in prop::collection::vec("the|of|a|[a-d]{1,3}|[0-9]|東京", 0..9),
+        ) {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            let letters = first_letters(&words);
+            for (text, _) in initials(&words) {
+                prop_assert!(letters.contains(&text), "{text:?} in {letters:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_title_has_the_first_letters_of_its_words() {

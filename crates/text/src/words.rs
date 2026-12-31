@@ -13,7 +13,7 @@ use super::token::{Token, groups};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageToken {
     /// A folded word. What its inflections have in common has a `=` in front, a stem that is
-    /// more than that a `~`, what [`kin`](crate::kin) leaves of it a `^`, and a word inside a `camelCase` name a `+`. A
+    /// more than that a `~`, what [`kin`](crate::kin()) leaves of it a `^`, and a word inside a `camelCase` name a `+`. A
     /// folded word contains none of these.
     pub lexeme: String,
     /// Counts the words of the page. Between the title, a name and a block one position is left out, so that no phrase

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use zettel_text::title_words;
+use zettel_text::{TitleWord, first_letters, title_words};
 
 use super::TitleRow;
 use super::lexicon::{Lexicon, WordId};
@@ -29,6 +29,8 @@ pub(super) struct Named {
     pub(super) text: Box<str>,
     words: Box<[WordId]>,
     joined: Box<[(WordId, Range<u16>)]>,
+    /// See [`first_letters`].
+    letters: Box<str>,
 }
 
 impl Row {
@@ -82,11 +84,18 @@ impl Named {
             let end = u16::try_from(joined.words.end).ok()?;
             Some((intern(&joined.text), start..end))
         });
+        let texts: Vec<&str> = found.words.iter().map(TitleWord::text).collect();
         Self {
             words,
             joined: joined.collect(),
+            letters: first_letters(&texts).into_boxed_str(),
             text: text.into_boxed_str(),
         }
+    }
+
+    /// Whether it may be shortened to `text`. If not, it is not.
+    pub(super) fn may_be_short(&self, text: &str) -> bool {
+        self.letters.contains(text)
     }
 
     /// The number of words.

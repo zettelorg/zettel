@@ -172,8 +172,8 @@ impl TitleIndex {
                 return;
             }
             Form::Stem(_) | Form::Akin(_) => return,
-            Form::Initials(_) => {
-                self.rows_called(form, offer);
+            Form::Initials(text) => {
+                self.rows_shortened(form, text, offer);
                 return;
             }
             Form::Phrase(phrase) => phrase.iter().map(|word| &word.pattern).collect(),
@@ -193,10 +193,11 @@ impl TitleIndex {
 }
 
 impl TitleIndex {
-    /// Passes on every row that is called something with `form`, by a look at each.
-    fn rows_called(&self, form: &Form, mut offer: impl FnMut(Slot)) {
+    /// Passes on every row that has words with the first letters `text`, by a short look at each.
+    fn rows_shortened(&self, form: &Form, text: &str, mut offer: impl FnMut(Slot)) {
         for (slot, row) in (0..).zip(&self.rows) {
-            let mut called = row.iter().flat_map(Row::called);
+            let called = row.iter().flat_map(Row::called);
+            let mut called = called.filter(|(_, named)| named.may_be_short(text));
             if called.any(|(_, named)| named.read(&self.lexicon, |title| has_form(form, title))) {
                 offer(slot);
             }

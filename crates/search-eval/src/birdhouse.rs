@@ -253,7 +253,7 @@ pub struct Workspace {
 /// The set whose queries are asked in the messy workspace.
 const MESS: &str = "messy";
 
-/// What each entrance finds for one query, as places in [`Workspace::ids`].
+/// What each entrance finds for one query, as places in the ids of its `Workspace`.
 #[derive(Debug, Clone)]
 pub struct Answers {
     pub route: Vec<Hit>,

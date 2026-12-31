@@ -59,7 +59,7 @@
 //! | everything else                                      | the folded word                  |
 //!
 //! **Word forms in Latin-script languages other than English are matched less surely.** What is left of a word
-//! without the commonest German, French and Spanish endings ([`kin`]) is indexed as well, so `Häuser` finds
+//! without the commonest German, French and Spanish endings ([`kin`](kin())) is indexed as well, so `Häuser` finds
 //! `Haus` and `chevaux` finds `cheval`. But nobody knows whether a word is of such a language, so what is found
 //! by that is a guess, and stands below the word as typed. Forms in Cyrillic languages other than Russian, and in
 //! Greek, whose available stemmer panics on some words, are found as written, without accents, and by
@@ -117,7 +117,7 @@ mod property_tests;
 mod testing;
 
 pub use block::{Block, BlockKind, SEARCHED_TEXT};
-pub use initials::{INITIALS, initials};
+pub use initials::{INITIALS, first_letters, initials};
 pub use kin::kin;
 pub use name::FoldedName;
 pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, is_filler, parse_query};

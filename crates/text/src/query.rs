@@ -1,5 +1,7 @@
 //! Parsing what a user typed into a query.
 
+use std::cmp::Ordering;
+
 use super::clause::{Boundary, Clause, Clauses, Polarity, Spelling};
 use super::fold::{is_apostrophe, only_char};
 use super::kin::kin;
@@ -214,9 +216,23 @@ fn is_lone_jamo(c: char) -> bool {
 /// Whether a folded word is a common one, such as "the" or "ist", that says little about what is wanted.
 #[must_use]
 pub fn is_filler(word: &str) -> bool {
-    // The lines that explain a list have more than one word, or none.
-    let mut lines = FILLER_WORDS.iter().flat_map(|list| list.lines());
-    lines.any(|line| line == word)
+    FILLER_WORDS.iter().any(|list| has_line(list, word))
+}
+
+/// Whether a list has this line. It is in order, and halved again and again, because every word of every title is looked
+/// for in it. The lines that explain it come first, with a `#`, which stands before every letter.
+fn has_line(mut list: &str, word: &str) -> bool {
+    while !list.is_empty() {
+        let (before, _) = list.split_at(list.floor_char_boundary(list.len() / 2));
+        let (earlier, rest) = list.split_at(before.rfind('\n').map_or(0, |at| at + 1));
+        let (line, later) = rest.split_once('\n').unwrap_or((rest, ""));
+        list = match word.cmp(line) {
+            Ordering::Less => earlier,
+            Ordering::Equal => return true,
+            Ordering::Greater => later,
+        };
+    }
+    false
 }
 
 /// A word on its own can be filler. In a compound such as `to-do` it means something.

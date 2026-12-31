@@ -9,14 +9,14 @@ pub fn form_tokens(form: &str) -> [String; 2] {
     [form.to_owned(), Lexeme::Form(form.to_owned()).stored()]
 }
 
-/// What every word with a [`stem`](crate::stem) is indexed under.
+/// What every word with a [`stem`](crate::stem()) is indexed under.
 #[must_use]
 pub fn stem_tokens(stem: &str) -> [String; 3] {
     let [word, form] = form_tokens(stem);
     [word, form, Lexeme::Stem(stem.to_owned()).stored()]
 }
 
-/// What the words that are akin are indexed under, by what [`kin`](crate::kin) leaves of them.
+/// What the words that are akin are indexed under, by what [`kin`](crate::kin()) leaves of them.
 #[must_use]
 pub fn kin_tokens(kin: &str) -> [String; 4] {
     let [word, form, stem] = stem_tokens(kin);

@@ -155,6 +155,7 @@ fn filler_words_are_written_as_words_are_compared() {
     for list in FILLER_WORDS {
         let words: Vec<&str> = list.lines().filter(|line| !line.starts_with('#')).collect();
         assert!(words.len() > 70, "{}", words.len());
+        assert!(words.is_sorted() && words.iter().all(|word| is_filler(word)));
         for word in words {
             let groups: Vec<Group> = groups(word).collect();
             let [group] = groups.as_slice() else {
@@ -163,6 +164,22 @@ fn filler_words_are_written_as_words_are_compared() {
             assert_eq!(group.tokens.len(), 1);
             assert_eq!(group.tokens[0].text, word);
         }
+    }
+}
+
+#[test]
+fn no_other_word_is_a_filler_word() {
+    for word in [
+        "",
+        "#",
+        "a a",
+        "aa",
+        "zz",
+        "house",
+        "words.COPYRIGHT.",
+        "東京",
+    ] {
+        assert!(!is_filler(word), "{word:?}");
     }
 }
 
