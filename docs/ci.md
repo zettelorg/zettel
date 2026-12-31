@@ -10,6 +10,7 @@ also built and started on `macos-15` and `windows-2025`, for `main` and for a pu
 | `release-please.yaml`  | keeps the pull request of the next release, and tags it when it is merged | no       |
 | `desktop-release.yaml` | after the gates of `main`, for the commit of a release: the desktop app   | no       |
 | `cli-release.yaml`     | the same for the command line, `ztl`                                      | no       |
+| `retry.yaml`           | starts a run for `main` again when GitHub had no machine for a job        | no       |
 
 `ci.yaml` runs for every pull request, for a push to `main`, for the tag of a release, and when somebody starts it by hand.
 A new push to a pull request ends the run of the one before it. Each push to `main` keeps its own.
@@ -25,7 +26,7 @@ A new push to a pull request ends the run of the one before it. Each push to `ma
 | `web-test`       | `test:ui`, shared by three jobs                                                                                                            | 3:10 to 3:45   | 2:45 to 3:00 |
 | `build`          | compiles the Rust tests once                                                                                                               | 10:10          | 2:10         |
 | `test`           | after `build`: `test:rust`, shared by six jobs, each with a Postgres container                                                             | 3:30 to 7:00   | the same     |
-| `changes`        | whether the pull request changes something that `desktop` tests. Always yes for `main`, a release and a run by hand                        | 0:10           | the same     |
+| `changes`        | whether the pull request changes something that `desktop` tests. Always yes for `main` and a run by hand                                   | 0:10           | the same     |
 | `desktop`        | the desktop app on Linux, macOS and Windows: its lint and tests, the app started and driven, its packages built, one installed and started | 3:30 to 6:00   | the same     |
 | `image`          | builds the container image and tries it                                                                                                    | 7:00 to 10:00  | 6:00         |
 | `browser`        | after `image`: `test:e2e`, shared by six jobs                                                                                              | 2:10 to 5:30   | the same     |
@@ -58,8 +59,12 @@ under _Artifacts_: none of them is signed.
 that waits a quarter of an hour for one is ended by GitHub and not by a fault ("The job was not acquired by Runner of type hosted even
 after multiple attempts"). That turned pull requests red that had nothing to do with the app. So the job `changes` looks first, on Linux:
 
-- For a push to `main`, the tag of a release and a run by hand the answer is always yes. So `main` is tested on all three systems after
+- For a push to `main` and a run by hand the answer is always yes. So `main` is tested on all three systems after
   every merge, whatever the pull request was.
+- For the tag of a release the answer is no if its commit has one parent and changes `.release-please-manifest.json` and at most
+  `CHANGELOG.md` beside it. The run for `main` tests that same commit on all three systems, and begins seconds before the one for the
+  tag. So the image and the chart of a release do not wait for a Mac. They also do not wait for what `main` finds out about the desktop
+  app: if that is red, the server is out and the desktop app is not, because its packages are built only after a green `main`.
 - For a pull request GitHub checks out a commit of its own, the merge of the branch into `main` as `main` is now. `changes` compares
   that commit with its first parent, which is `main`. That is what the pull request changes, and nothing that a merge of `main` into
   the branch has brought along. If one of those files is on the list `TESTED` in `desktop/scripts/tested.ts`, the answer is yes.
@@ -87,14 +92,17 @@ differs the job fails, the three jobs are skipped for no excuse, and the pull re
 change, since each of those paths is on the list. `ci:parity` holds every line of the job `changes`, and its task, which is one
 command in one folder ([ratchets.md](ratchets.md#ciparity)).
 
-The `ci` job takes `desktop` for passed when the run is for a pull request **and** `desktop` was skipped **and** `changes` has
+The `ci` job takes `desktop` for passed when the run is for a pull request or a tag **and** `desktop` was skipped **and** `changes` has
 succeeded **and** has said no. Skipped for any other reason, or after a `changes` that failed or said nothing, it is a failure like
-any other, and for `main`, a release and a run by hand a `desktop` that did not run is always one: whatever is merged is tested
+any other, and for `main` and a run by hand a `desktop` that did not run is always one: whatever is merged is tested
 whole. `ci:parity` holds the one form in which `ci.yaml` may say that
 ([ratchets.md](ratchets.md#ciparity)). GitHub's own `paths` filter could not do this: it is for a whole
-workflow, and the required check of a workflow that did not run never arrives, so the pull request would wait for ever. Nothing tries
-a job again that got no runner. When that happens to a pull request that does change the app, or on `main`, **Re-run failed jobs** is
-still the answer.
+workflow, and the required check of a workflow that did not run never arrives, so the pull request would wait for ever.
+
+**On `main` a job that got no runner is tried again by itself.** `retry.yaml` starts when a run of `ci.yaml` for `main` has failed, and
+`scripts/ci/retry-lost.sh` runs the failed jobs again if each of them was ended by GitHub for want of a machine. If one failed in any
+other way, it does nothing. It stops after the eighth attempt, about two hours. For a pull request that does change the app, and after
+those eight, **Re-run failed jobs** is still the answer. `mise run test:retry` tries the script, and is a gate.
 
 **What went wrong** is in the log of the job. When a browser test fails, its screenshots and traces are kept for a week: they are
 at the bottom of the page of the run, under _Artifacts_. A failed test of the desktop app leaves what its window showed there too, and its
@@ -306,6 +314,9 @@ what the lockfiles name, and `publish` has only tools that were compared with `.
 job of their own, `layers`.
 
 The one permission to write in `ci.yaml`, `packages: write`, is in the job `publish`, and only the two steps that push get the token.
+
+`retry.yaml` has `actions: write`, to start jobs again. It runs the file and the script of `main`, and takes nothing of the run that
+started it but its number.
 
 ## Settings
 

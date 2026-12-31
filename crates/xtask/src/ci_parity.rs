@@ -513,7 +513,7 @@ mod tests {
         let read = format!("`NAME: ${{{{ {} }}}}`", ci_left_out::excuse("<job>"));
         assert!(text.contains(&read), "{text}");
         assert!(
-            read.contains("github.event_name == 'pull_request' && "),
+            read.contains("(github.event_name == 'pull_request' || "),
             "{read}"
         );
     }
