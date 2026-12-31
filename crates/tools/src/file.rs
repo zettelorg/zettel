@@ -34,19 +34,23 @@ pub(crate) fn argument() -> Value {
     json!({
         "type": "string",
         "maxLength": FileContent::MAX_CHARS,
-        "description": format!("The file as base64, up to {MOST_KIB} KiB of it"),
+        "description": format!("Base64, up to {MOST_KIB} KiB, if it has no address"),
     })
 }
 
-/// What the route says about its body is not how a tool takes it.
-pub(crate) fn about() -> String {
-    format!(
-        "Here the file is one of two arguments. `url`: the address of a file on the web, of any size that this server takes. \
-         The server fetches it itself, so prefer this. `content`: the file as base64, up to {MOST_KIB} KiB. The page shows the \
-         file at its end at once. To have it elsewhere, send it with the text instead, as one of the `files` of `write_page` or \
-         `create_page`. `still_fetching`: a large file, or one of several at once, takes longer than a call. Call again with the same arguments, which waits for it."
-    )
+/// A model that puts a file on a page wants it to be seen, so it has to say if not.
+pub(crate) fn show() -> Value {
+    json!({
+        "type": "boolean",
+        "description": "`false` only stores it",
+    })
 }
+
+/// A file with an address has a name without being given one.
+pub(crate) const ABOUT_NAME: &str = "Needed with `content`";
+
+/// What the route says about its body is not how a tool takes it.
+pub(crate) const ABOUT: &str = "The page shows it at its end. To have it elsewhere, use `files` of `write_page`. `still_fetching`: send the same again.";
 
 /// Takes the one argument that says where the file comes from. That it is one of the two, and what each has to be, is said
 /// where the API says it of the files that come with a text.

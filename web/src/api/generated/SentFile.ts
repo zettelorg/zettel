@@ -8,14 +8,14 @@ import type { WebLink } from "./WebLink";
  */
 export type SentFile = { 
 /**
- * The server fetches it from there.
+ * Its address on the web.
  */
 url?: WebLink, 
 /**
- * Up to 700 KiB of it, which count towards the size of the request.
+ * Base64, up to 700 KiB, if it has no address.
  */
 content?: FileContent, 
 /**
- * What it is called. Needed with `content`.
+ * Needed with `content`.
  */
 name?: FileName, };

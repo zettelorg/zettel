@@ -8,10 +8,11 @@ import type { SpaceName } from "./SpaceName";
  */
 export type NewSpace = { name: SpaceName, 
 /**
- * Left out, it has none.
+ * An emoji. Left out, it has none.
  */
 icon?: Icon, 
 /**
- * What everyone in the workspace but guests may do in it. Left out, only you and whom you let in can open it.
+ * What everyone in the workspace but guests may do in it; each level includes the ones before it. Left out, only you and
+ * whom you let in can open it.
  */
 everyone?: AccessLevel, };

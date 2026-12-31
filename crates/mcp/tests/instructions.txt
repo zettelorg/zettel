@@ -1,0 +1,138 @@
+=== read, the workspace: 826 characters
+Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
+This token works in the whole workspace, wherever its owner may. It may read, and change nothing. To write, its owner makes another token that may.
+
+Finding
+- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- Ids come from these answers. The address of a page does as well as its id.
+
+Answers
+- Give the person the `url` of a page that you name.
+- If `next` is not null, or `parts` is more than 1, there is more.
+- An error says what to change: correct it and call again.
+- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+
+=== write, the workspace: 1718 characters
+Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
+This token works in the whole workspace, wherever its owner may. It may read and write, but not share, and not delete for good.
+
+Finding
+- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- Ids come from these answers. The address of a page does as well as its id.
+
+Writing
+- Each change takes one call and happens at once.
+- `create_page` takes title, place, text, tags and files together.
+- `write_page`: `append` adds text at the end or under a heading, `exchange` replaces exact pieces of what `read_page` shows, `replace` rewrites the whole page. For a small change use `exchange`.
+- To move, trash, restore or tag several pages, send all ids in one call.
+
+Undo
+- Answers say what was there before. Send `was` back to `change_page` or `move_pages`, `undo_version_id` to `restore_version`, and the ids that you put in the trash to `restore_pages`.
+
+Markdown
+- GitHub style: headings 1 to 3, lists, `- [ ]` to-dos, tables, code, `> [!NOTE]` callouts.
+- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links when you change a text.
+
+Answers
+- Give the person the `url` of a page that you name.
+- If `next` is not null, or `parts` is more than 1, there is more.
+- An error says what to change: correct it and call again.
+- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+
+=== full, the workspace: 1793 characters
+Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
+This token works in the whole workspace, wherever its owner may. It may read, write, share and delete for good.
+
+Finding
+- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- Ids come from these answers. The address of a page does as well as its id.
+
+Writing
+- Each change takes one call and happens at once.
+- `create_page` takes title, place, text, tags and files together.
+- `write_page`: `append` adds text at the end or under a heading, `exchange` replaces exact pieces of what `read_page` shows, `replace` rewrites the whole page. For a small change use `exchange`.
+- To move, trash, restore or tag several pages, send all ids in one call.
+- Moving a page can change who reads it. `readers` in the answer says so: tell the person.
+
+Undo
+- Answers say what was there before. Send `was` back to `change_page` or `move_pages`, `undo_version_id` to `restore_version`, and the ids that you put in the trash to `restore_pages`.
+
+Markdown
+- GitHub style: headings 1 to 3, lists, `- [ ]` to-dos, tables, code, `> [!NOTE]` callouts.
+- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links when you change a text.
+
+Answers
+- Give the person the `url` of a page that you name.
+- If `next` is not null, or `parts` is more than 1, there is more.
+- An error says what to change: correct it and call again.
+- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+
+=== admin, the workspace: 1828 characters
+Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
+This token works in the whole workspace, wherever its owner may. It may read, write, share, delete for good, and manage people, groups and spaces.
+
+Finding
+- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- Ids come from these answers. The address of a page does as well as its id.
+
+Writing
+- Each change takes one call and happens at once.
+- `create_page` takes title, place, text, tags and files together.
+- `write_page`: `append` adds text at the end or under a heading, `exchange` replaces exact pieces of what `read_page` shows, `replace` rewrites the whole page. For a small change use `exchange`.
+- To move, trash, restore or tag several pages, send all ids in one call.
+- Moving a page can change who reads it. `readers` in the answer says so: tell the person.
+
+Undo
+- Answers say what was there before. Send `was` back to `change_page` or `move_pages`, `undo_version_id` to `restore_version`, and the ids that you put in the trash to `restore_pages`.
+
+Markdown
+- GitHub style: headings 1 to 3, lists, `- [ ]` to-dos, tables, code, `> [!NOTE]` callouts.
+- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links when you change a text.
+
+Answers
+- Give the person the `url` of a page that you name.
+- If `next` is not null, or `parts` is more than 1, there is more.
+- An error says what to change: correct it and call again.
+- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+
+=== read, a space: 822 characters
+Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
+This token works in one space, without its restricted pages. It may read, and change nothing. To write, its owner makes another token that may.
+
+Finding
+- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- Ids come from these answers. The address of a page does as well as its id.
+
+Answers
+- Give the person the `url` of a page that you name.
+- If `next` is not null, or `parts` is more than 1, there is more.
+- An error says what to change: correct it and call again.
+- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+
+=== write, a space: 1714 characters
+Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
+This token works in one space, without its restricted pages. It may read and write, but not share, and not delete for good.
+
+Finding
+- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- Ids come from these answers. The address of a page does as well as its id.
+
+Writing
+- Each change takes one call and happens at once.
+- `create_page` takes title, place, text, tags and files together.
+- `write_page`: `append` adds text at the end or under a heading, `exchange` replaces exact pieces of what `read_page` shows, `replace` rewrites the whole page. For a small change use `exchange`.
+- To move, trash, restore or tag several pages, send all ids in one call.
+
+Undo
+- Answers say what was there before. Send `was` back to `change_page` or `move_pages`, `undo_version_id` to `restore_version`, and the ids that you put in the trash to `restore_pages`.
+
+Markdown
+- GitHub style: headings 1 to 3, lists, `- [ ]` to-dos, tables, code, `> [!NOTE]` callouts.
+- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links when you change a text.
+
+Answers
+- Give the person the `url` of a page that you name.
+- If `next` is not null, or `parts` is more than 1, there is more.
+- An error says what to change: correct it and call again.
+- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+

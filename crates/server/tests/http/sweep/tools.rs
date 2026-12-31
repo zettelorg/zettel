@@ -88,8 +88,9 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
         arguments.insert("content".to_owned(), STANDARD.encode(bytes).into());
     }
     if let Some(body) = body.as_object_mut() {
-        // No program is still typing.
+        // No program is still typing, and a model says a tag by its name.
         body.remove("typing");
+        body.remove("tag_ids");
         // A body whose fields are no arguments is one argument as a whole. A field can be called `body` too.
         let is_whole = body.keys().any(|field| properties[field].is_null());
         if is_whole {

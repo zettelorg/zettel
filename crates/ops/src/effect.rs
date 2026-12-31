@@ -170,7 +170,9 @@ impl Exposure {
         // Before every other reason: whatever else it is, nobody is to begin with it.
         match (left_out.or(off), effect) {
             (Some(reason), _) => Self::Off(reason),
-            (None, Effect::Read | Effect::Add | Effect::Change) if wish == Some(Wish::Core) => {
+            (None, Effect::Read | Effect::Add | Effect::Change | Effect::Share)
+                if wish == Some(Wish::Core) =>
+            {
                 Self::Core
             }
             (

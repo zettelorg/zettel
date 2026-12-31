@@ -175,7 +175,7 @@ pub enum Broken {
         "is a GET, and its answer has the secret {0}: a link on another site leads to a GET, so a POST answers with a secret"
     )]
     SecretOfGet(String),
-    #[error("`x-mcp: core` is for a route that is a tool and neither shares nor destroys")]
+    #[error("`x-mcp: core` is for a route that is a tool and does not delete for good")]
     Core,
     #[error("`x-mcp: off` is for a route that would be a tool otherwise")]
     Off,

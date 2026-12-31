@@ -30,13 +30,14 @@ pub(crate) struct Wanted {
     expected: Option<MarkdownVersion>,
 }
 
-/// Reads a page as Markdown, with its title, where it is, its tags and the first 50 pages below it.
+/// Reads a page as Markdown, with its title, place, tags and the first 50 pages below it.
 ///
-/// Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller
-/// can see. `loses` names what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut
-/// between blocks. The `version` of one of them does for `exchange`, not for `replace`. Send it as `expected` with the next
-/// one: `body_changed` says then that the page has changed since, and that the parts do not fit together. `page_damaged`: the content cannot be
-/// read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.
+/// Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller can see. `loses`
+/// names what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut between blocks, of
+/// about 40,000 characters each. A `count` of 1000 `subpages` stands for that many or more: `get_page_tree` has all of
+/// them. The `version` of one of them does for `exchange`, not for `replace`. Send it as `expected` with the next one:
+/// `body_changed` says then that the page has changed since, and that the parts do not fit together. `page_damaged`: the
+/// content cannot be read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/markdown",
@@ -51,8 +52,8 @@ pub(crate) struct Wanted {
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
-        ("part" = Option<PartNumber>, Query, description = "One part of the text, of about 40,000 characters; 1 is the first"),
-        ("expected" = Option<MarkdownVersion>, Query, description = "The `version` that came with the part before. If the page has another one by now, nothing is read"),
+        ("part" = Option<PartNumber>, Query, description = "Of a long text; 1 is the first"),
+        ("expected" = Option<MarkdownVersion>, Query, description = "The `version` of the part before: refused if the page has changed"),
     ),
     responses(
         (status = 200, description = "The page and its content", body = MarkdownBody),

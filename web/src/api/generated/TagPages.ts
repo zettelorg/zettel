@@ -7,14 +7,14 @@ import type { TagName } from "./TagName";
  */
 export type TagPages = { 
 /**
- * 1 to 100.
+ * 1 to 100 ids or addresses of pages.
  */
 page_ids: Array<PageId>, 
 /**
- * The names of tags that all of the pages have then. A tag that is not there yet is made.
+ * Names of tags. A new name makes a tag.
  */
 add: Array<TagName>, 
 /**
- * The names of tags that none of the pages has then.
+ * Names of tags to take off.
  */
 remove: Array<TagName>, };

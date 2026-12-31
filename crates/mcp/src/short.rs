@@ -1,7 +1,6 @@
 //! A tool in short, for the lists. Every tool of a list is read by a model in each conversation, or by its client,
-//! whether anybody needs it or not. So only those for searching, reading, writing and making pages are there with
-//! all that can be said about them. Of the others a model has to know that they exist, what they do, and what plain
-//! arguments they take. `find_tools` gives the rest for one that is wanted, so no description has to be cut to make
+//! whether anybody needs it or not. So only the usual ones are there whole (`whole.rs`). Of the others a model has to know
+//! that they exist, what they do, and what plain arguments they take. `find_tools` gives the rest for one that is wanted, so no description has to be cut to make
 //! room for another tool.
 //!
 //! What is left out is said to be left out, and nothing here is what a call is checked against.
@@ -12,6 +11,7 @@ use serde_json::{Map, Value, json};
 use zettel_tools::{JsonObject, Tool};
 
 use crate::definition::{OF_STRANGERS, Words, words_of};
+use crate::whole::for_a_list;
 
 /// What an argument is made of stays if it has no more characters than this.
 const FEW: usize = 200;
@@ -24,6 +24,9 @@ const FIELDS: &str = "`find_tools` has its fields.";
 
 /// An argument that many tools have, in few words: an earlier answer says what it is for.
 const SAID_ELSEWHERE: (&str, &str) = ("after", "The `next` of an answer.");
+
+/// The end of a name that says what the argument is. `find_tools` says where it comes from.
+const AN_ID: &str = "_id";
 
 /// The text and the arguments of a tool.
 pub(crate) fn in_short(tool: &Tool) -> (String, Arc<JsonObject>) {
@@ -40,7 +43,8 @@ pub(crate) fn in_short(tool: &Tool) -> (String, Arc<JsonObject>) {
     } else {
         format!("{first} {MORE}")
     };
-    (text, Arc::new(without_fields(tool.schema())))
+    let schema = for_a_list(tool.schema().as_ref().clone());
+    (text, Arc::new(without_fields(&schema)))
 }
 
 /// The same arguments, those that have many fields without them.
@@ -52,6 +56,8 @@ fn without_fields(schema: &JsonObject) -> JsonObject {
             json!({ "description": about, "type": "string" })
         } else if has_fields(argument) {
             named_only(argument)
+        } else if name.ends_with(AN_ID) {
+            json!({ "type": argument["type"] })
         } else {
             argument.clone()
         };

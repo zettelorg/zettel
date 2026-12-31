@@ -257,7 +257,7 @@ export type ApiRoutes = {
   "DELETE /api/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: { confirm: WorkspaceSlug }; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/assistant/agreement": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}": { path: { workspace_id: WorkspaceId; conversation_id: AiConversationId }; query: null; body: null; response: null };
-  "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; property_id: PropertyId }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; property_id: PropertyId }; query: null; body: null; response: Database };
   "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; view_id: ViewId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId }; query: null; body: null; response: RemovedFromGroup };
@@ -362,7 +362,7 @@ export type ApiRoutes = {
   "PATCH /api/me": { path: null; query: null; body: UpdateProfile; response: Me };
   "PATCH /api/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: null; body: UpdateWorkspace; response: WorkspaceSummary };
   "PATCH /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}": { path: { workspace_id: WorkspaceId; conversation_id: AiConversationId }; query: null; body: AiConversationEdit; response: AiConversation };
-  "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; property_id: PropertyId }; query: null; body: ColumnMove; response: null };
+  "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; property_id: PropertyId }; query: null; body: ColumnMove; response: Database };
   "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/rows": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: RowsChange; response: ChangedRows };
   "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/rows/{row_page_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; row_page_id: PageId }; query: null; body: RowMove; response: ChangedRows };
   "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; view_id: ViewId }; query: null; body: ViewEdit; response: View };

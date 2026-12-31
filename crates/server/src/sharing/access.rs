@@ -47,12 +47,13 @@ pub(crate) async fn get_page_access(
 
 /// Shares a page with someone, changes their level, or stops sharing it with them.
 ///
-/// It counts for the pages below as well, but for those with a restricted list of their own.
-/// Who it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and
-/// `everyone` as `true`, and `level` as `none` takes away what they have on the page itself: access through a group or
-/// `everyone` stays. The answer says what they can do now with all that they have (`level`), and who can do more or less
-/// than before (`readers`: the first 25 of them, and how many others), or only that it is done, if the caller cannot open
-/// it any more. `inherited_access_is_wider`: they would keep
+/// `{"page_id": "…", "person": "Bob Miller", "level": "edit"}`: say who in one way. It counts for the pages below too.
+/// `readers` in the answer says who can do more or less than before: tell the person.
+///
+/// A page below with a restricted list of its own is not shared with it. Access through a group or `everyone` stays with
+/// `none`. The answer says what they can do now with all that they have (`level`), and `readers` has the first 25 people and
+/// how many others, or it says only that it is done, if the caller cannot open the page any more.
+/// `inherited_access_is_wider`: they would keep
 /// more than this through the page or the space above; restrict the page instead. `last_full_access`: nobody would have
 /// full access. `conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.
 /// `not_found` also for a person or a group that is not in the workspace. `bad_request`: several people have the name,
@@ -66,6 +67,7 @@ pub(crate) async fn get_page_access(
         ("x-token" = json!("full")),
         ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -126,8 +128,9 @@ pub(crate) async fn restrict_page(
 
 /// Removes a page's own access list, so that whoever can open what is above it can open the page.
 ///
-/// The answer says who can do more or less than before (`readers`: the first 25 of them, and how many others), or only that
-/// it is done, if the caller cannot open the page any more. `page_trashed`: the page is in the trash. `would_be_public`: a public link would show the page then.
+/// The answer says who can do more or less than before (`readers`: the first 25 of them, and how many others), or only
+/// that it is done, if the caller cannot open the page any more. `page_trashed`: the page is in the trash.
+/// `would_be_public`: a public link would show the page then.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/access/inherit",

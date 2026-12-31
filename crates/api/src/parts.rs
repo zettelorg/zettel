@@ -207,8 +207,8 @@ impl<List: InParts<Cursor: ToSchema>> IntoParams for PartOf<List> {
                 .build()
         };
         let (most, usual) = (List::MOST, List::USUAL);
-        let after = "The `next` of the part before; left out for the first part".to_owned();
-        let limit = format!("How many items at most, 1 to {most}; {usual} if it is left out");
+        let after = "The `next` of the answer before".to_owned();
+        let limit = format!("1 to {most} items; {usual} by default");
         vec![
             parameter(AFTER, &<List::Cursor as ToSchema>::name(), after),
             parameter(LIMIT, &<ListLimit as ToSchema>::name(), limit),

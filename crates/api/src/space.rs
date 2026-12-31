@@ -69,12 +69,13 @@ pub struct SpaceAssistantInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NewSpace {
     pub name: SpaceName,
-    /// Left out, it has none.
+    /// An emoji. Left out, it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub icon: Option<Icon>,
-    /// What everyone in the workspace but guests may do in it. Left out, only you and whom you let in can open it.
+    /// What everyone in the workspace but guests may do in it; each level includes the ones before it. Left out, only you and
+    /// whom you let in can open it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]

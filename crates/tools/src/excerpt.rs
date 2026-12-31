@@ -59,7 +59,7 @@ pub(crate) fn argument() -> Value {
     json!({
         "type": "string",
         "maxLength": 40,
-        "description": "The `next` of the answer before, if the list was too long for one; left out for the beginning",
+        "description": "The `next` of the answer before",
     })
 }
 

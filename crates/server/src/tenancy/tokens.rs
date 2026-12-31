@@ -53,7 +53,6 @@ pub(crate) async fn list_tokens(
         ("x-audience" = json!("token")),
         ("x-token" = json!("read")),
         ("x-in-space" = json!(true)),
-        ("x-mcp" = json!("core")),
     ),
     responses(
         (status = 200, description = "The token, without its secret", body = CurrentToken),

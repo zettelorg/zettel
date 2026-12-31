@@ -125,7 +125,8 @@ pub(crate) async fn tag_page(
 
 /// Takes a tag off a page.
 ///
-/// A page that does not have it stays as it is, also if there is no such tag at all. `page_trashed`: the page is in the trash.
+/// A page that does not have it stays as it is, also if there is no such tag at all. `page_trashed`: the page is in the
+/// trash.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",
@@ -159,15 +160,14 @@ pub(crate) async fn untag_page(
     Ok(Json(tagged.await?))
 }
 
-/// Puts tags on pages and takes others off them, by name: on 1 to 100 pages, or on none if one cannot be changed.
+/// Puts tags on up to 100 pages and takes others off, by name: on all, or on none.
 ///
-/// `add` are the names of tags that all of the pages have afterwards, `remove` those that none of them has. A name that
-/// differs from that of a tag only in case or accents is that tag. Any other name in `add` makes a new tag, but not for a
-/// guest and not for a token for one space: they can use the tags that they see, and are told which name is unknown
-/// (`not_found`). A name in `remove` that is no tag changes nothing, and one that differs from
-/// several tags only in accents takes all of them off. A page that is named twice counts once, and what is
-/// below a page is not changed with it. It takes `edit` on each page. The answer has the tags of every page now, and `was`
-/// where they were others.
+/// `list_tags` says which there are. `was` in the answer has the tags before.
+///
+/// Case and accents do not matter in a name. It takes `edit` on each page. A guest and a token for one space make no new
+/// tag: they can use the tags that they see, and are told which name is unknown (`not_found`). A name in `remove` that is
+/// no tag changes nothing, and one that differs from several tags only in accents takes all of them off. A page that is
+/// named twice counts once, and what is below a page is not changed with it.
 ///
 /// An error about a tag names that. One about some of the pages has the code of the first one, and names all of these
 /// in `message`, each with its reason: `not_found` for pages that are not there or that you cannot see, `page_trashed`
@@ -183,6 +183,7 @@ pub(crate) async fn untag_page(
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
