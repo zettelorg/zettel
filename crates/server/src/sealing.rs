@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, anyhow, ensure};
 use tokio_util::sync::CancellationToken;
 use zettel_db::assistant::KeyOfConnection;
 use zettel_db::public::StoredAddress;
@@ -195,27 +195,31 @@ async fn require_used(
             return Ok(before);
         }
     }
-    let unused = is_open.iter().position(|is_open| *is_open);
-    if closed == 0 {
-        let used = before.into_iter().zip(is_open);
-        return Ok(used
-            .filter(|(_, is_open)| !is_open)
-            .map(|(key, _)| key)
-            .collect());
+    if closed > 0 {
+        return Err(never_used(&is_open, closed));
     }
-    let which = match (is_open.len(), unused) {
+    let used = before.into_iter().zip(is_open);
+    Ok(used
+        .filter(|(_, is_open)| !is_open)
+        .map(|(key, _)| key)
+        .collect())
+}
+
+/// What stops the start: `is_open` says of each key whether it has opened nothing so far.
+fn never_used(is_open: &[bool], closed: u64) -> anyhow::Error {
+    let first = is_open.iter().position(|is_open| *is_open);
+    let which = match (is_open.len(), first) {
         (0 | 1, _) | (_, None) => "is not a key that this server has had".to_owned(),
-        (_, Some(at)) => format!(
-            "has a key that this server has never had, the {}. of {}",
-            at + 1,
-            is_open.len()
+        (count, Some(at)) => format!(
+            "has a key that this server has never had, the {}. of {count}",
+            at + 1
         ),
     };
-    bail!(
+    anyhow!(
         "ZETTEL_SECRET_KEY_BEFORE {which}: it opens nothing here. Of what is sealed in this database, {closed} open with no key \
-         that is set. Put the key there that ZETTEL_SECRET_KEY had until now: it is where you keep a copy of the settings, and not in \
-         the backup of the database. Nothing was changed. If that key is lost, leave ZETTEL_SECRET_KEY_BEFORE out: Zettel \
-         starts without it, and `zettel verify` names what does not open"
+         that is set. Put the key there that ZETTEL_SECRET_KEY had until now: it is where you keep a copy of the settings, and \
+         not in the backup of the database. Nothing was changed. If that key is lost, leave ZETTEL_SECRET_KEY_BEFORE out: \
+         Zettel starts without it, and `zettel verify` names what does not open"
     )
 }
 

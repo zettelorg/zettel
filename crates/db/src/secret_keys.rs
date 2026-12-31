@@ -92,6 +92,10 @@ impl Db {
         }
         let before: Vec<Vec<u8>> = before.iter().map(|key| key.0.to_vec()).collect();
         let mut tx = self.write(Unnamed::Machine).await?;
+        // One server starts at a time. Should there be two after all, the second one finds what the first has written.
+        sqlx::query("LOCK TABLE secret_keys IN SHARE ROW EXCLUSIVE MODE")
+            .execute(tx.conn())
+            .await?;
         sqlx::query(
             "UPDATE secret_keys SET is_present = FALSE, nothing_left_at = NULL WHERE is_present AND id <> $1",
         )

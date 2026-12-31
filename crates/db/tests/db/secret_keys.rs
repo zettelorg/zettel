@@ -69,6 +69,21 @@ async fn a_key_is_from_before_until_nothing_is_left_under_it() -> Result<()> {
     test.close().await
 }
 
+/// Many servers that start at the same moment, though one waits for the other: each finds the table as the one before left it.
+#[tokio::test]
+async fn whoever_says_it_at_the_same_time_says_the_same() -> Result<()> {
+    let (test, _, db) = world().await?;
+    db.use_secret_key(OLD, &[]).await?;
+    for (present, before) in [(NEW, OLD), (OLD, NEW), (NEW, OLD), (OLD, NEW)] {
+        let others = [before];
+        let start = || db.use_secret_key(present, &others);
+        tokio::try_join!(start(), start(), start(), start())?;
+        let expected = BTreeSet::from([(present, "present"), (before, "before")]);
+        assert_eq!(uses(&db).await?, expected);
+    }
+    test.close().await
+}
+
 fn sealed_address(byte: u8) -> Result<SealedAddress> {
     SealedAddress::new(vec![byte; SealedAddress::BYTES]).context("another length")
 }
