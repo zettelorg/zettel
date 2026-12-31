@@ -80,13 +80,13 @@ function OfferRow({ offer, id, isActive, onPoint, onPick }: OfferRowProps) {
 const placeholders = {
   person: "Find a person",
   relation: "Find a page",
-  tags: "Find or make a tag",
 } as const;
 
-const askFor = (kind: string): string =>
-  kind === "person" || kind === "relation" || kind === "tags"
-    ? placeholders[kind]
-    : "Find or make an option";
+const askFor = (kind: string, mayMake: boolean): string => {
+  if (kind === "person" || kind === "relation") return placeholders[kind];
+  const what = kind === "tags" ? "a tag" : "an option";
+  return mayMake ? `Find or make ${what}` : `Find ${what}`;
+};
 
 /** Gives a field the keyboard when it is drawn, with the caret behind what is in it. */
 function focusFirst(field: HTMLInputElement | null): void {
@@ -110,6 +110,7 @@ export function ChoiceEditor({
   label,
   seen,
   anchor,
+  mayMake = true,
   onSave,
   onEnd,
 }: ChoiceEditorProps) {
@@ -118,7 +119,8 @@ export function ChoiceEditor({
   const [marked, setMarked] = useState<string | null>(null);
   const [chosen, setChosen] = useState(() => chosenIn(value));
   const [making, setMaking] = useState<{ error: unknown } | "pending" | null>(null);
-  const { items, make } = useSource(property, typed, seen);
+  const { items, make: maker } = useSource(property, typed, seen);
+  const make = mayMake ? maker : null;
   const isSeveral = holdsSeveral[property.kind];
   const ids = chosen.map(({ id }) => id);
   const others = chosen.filter(({ id }) => !items.some((item) => item.id === id));
@@ -190,7 +192,7 @@ export function ChoiceEditor({
         autoComplete="off"
         spellCheck={false}
         dir="auto"
-        placeholder={askFor(property.kind)}
+        placeholder={askFor(property.kind, make !== null)}
         value={typed}
         onChange={(event) => {
           setTyped(event.target.value);

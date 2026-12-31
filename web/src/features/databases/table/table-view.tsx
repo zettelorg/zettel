@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useWorkspace } from "@/app/session";
 import { useKnown } from "@/features/properties";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 
 import { useShown } from "../context";
+import { useIsFiltered } from "../no-rows";
 import { ALL } from "../rows/model";
 import { Table, type TableContext } from "./context";
 import type { Line } from "./lines";
@@ -73,9 +74,29 @@ export function TableView() {
   });
   const [isInside, setInside] = useState(false);
   useHeldRow(activeLine, isInside && grid.isUsed);
+  const isFiltered = useIsFiltered();
+  const isEmpty = !isFiltered && rows.count === 0 && !lines.some(({ is }) => is === "row");
   const known = useKnown(seen);
-  const paste = usePaste({ workspace, desk, sheet, grid, lines, columns, known, placeOf });
-  const events = useColumnEvents(columns);
+  const { linesNow } = table;
+  const paste = usePaste({
+    workspace,
+    desk,
+    sheet,
+    grid,
+    lines,
+    linesNow,
+    columns,
+    known,
+    placeOf,
+  });
+  const marked = useMemo(
+    () =>
+      lines
+        .slice(Math.max(0, range?.lines[0] ?? 0), (range?.lines[1] ?? -1) + 1)
+        .flatMap((line) => (line.is === "row" ? [line.id] : [])),
+    [lines, range?.lines],
+  );
+  const events = useColumnEvents(columns, grid.focus);
   const actions = useTableActions({ table, grid, paste, active: activeLine });
 
   const context: TableContext = {
@@ -91,8 +112,10 @@ export function TableView() {
     onCell: actions.onCell,
     onReach: actions.onReach,
     onDone: grid.done,
+    placeOf,
     onNew: actions.onNew,
     onFold: table.fold,
+    marked,
     onShift: actions.onShift,
     onBack: grid.focus,
   };
@@ -134,6 +157,7 @@ export function TableView() {
                 <LineOf
                   key={line.key}
                   line={line}
+                  isEmpty={isEmpty}
                   index={index}
                   style={{ top, height }}
                   state={stateOf({ cursor, range, editing, columns }, isInside, index, line.key)}

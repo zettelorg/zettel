@@ -32,9 +32,12 @@ const empty = {
  * The rows of one view as they are drawn: what the server says (`RowsStore`), over it what the person has written and is on
  * its way (`ValueWrites`), and the rows that stay where the person has them (`Fixed`).
  */
+/** Where the values are that were written here and are not stored yet. */
+type Shows = Pick<ValueWrites, "subscribe" | "view">;
+
 export class Sheet {
   readonly rows: RowsStore;
-  readonly #writes: ValueWrites;
+  readonly #writes: Shows;
   #question: SearchRows;
   readonly #listeners = new Set<() => void>();
   #fixed: readonly Fixed[] = [];
@@ -46,7 +49,7 @@ export class Sheet {
   constructor(
     question: SearchRows,
     search: (asked: SearchRows) => Promise<RowList>,
-    writes: ValueWrites,
+    writes: Shows,
     first: number | null = null,
   ) {
     this.#question = question;
@@ -86,6 +89,25 @@ export class Sheet {
     return this.#fixed.find((one) => one.page === page)?.id ?? page;
   }
 
+  /** Reads a list as far as this place. Resolves with whether the rows are there. */
+  read(set: GroupKey, index: number): Promise<boolean> {
+    this.rows.want(set, index);
+    return new Promise((resolve) => {
+      const look = () => {
+        const state = this.rows.view();
+        if (state.status === "loading") return;
+        const list =
+          state.status === "ready" ? state.rows.sets.find(({ key }) => key === set) : null;
+        const isHere = list != null && (list.rest.is === "all" || list.order.length > index);
+        if (!isHere && state.status === "ready" && !state.behind && list != null) return;
+        stop();
+        resolve(isHere);
+      };
+      const stop = this.rows.subscribe(look);
+      look();
+    });
+  }
+
   /** While something is dragged, nothing moves under it. What has changed meanwhile is there when it is let go. */
   freeze(isFrozen: boolean): void {
     this.#isFrozen = isFrozen;
@@ -111,12 +133,20 @@ export class Sheet {
   /** Puts a row in a place, until it is let go with `release`. */
   fix(one: Fixed): void {
     this.#fixed = [...this.#fixed.filter(({ id }) => id !== one.id), one];
-    this.#update();
+    this.#update(one.id);
   }
 
   /** The page of a row that was made is there. The row keeps its place while the person is in it. */
   made(id: PageId, page: PageId): void {
     this.#fixed = this.#fixed.map((one) => (one.id === id ? { ...one, page } : one));
+    this.#update();
+  }
+
+  /** These pages are gone: nobody is in their rows any more. */
+  gone(pages: readonly PageId[]): void {
+    const isGone = ({ id, page }: Fixed) => pages.some((one) => one === page || one === id);
+    if (!this.#fixed.some(isGone)) return;
+    this.#fixed = this.#fixed.filter((one) => !isGone(one));
     this.#update();
   }
 
@@ -136,7 +166,7 @@ export class Sheet {
     this.#update();
   }
 
-  #update(): void {
+  #update(placed: PageId | null = null): void {
     if (this.#isFrozen) return;
     const state = this.rows.view();
     if (state.status !== "ready") {
@@ -151,7 +181,7 @@ export class Sheet {
     const rowOf = this.#reader(rows);
     this.#say({
       state: { is: "ready", behind },
-      sets: shownSets(rows, this.#fixed, this.#view.sets),
+      sets: shownSets(rows, this.#fixed, this.#view.sets, placed),
       count: rows.count,
       rowOf,
       valueOf: this.#valueReader(rowOf),

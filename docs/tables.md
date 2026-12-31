@@ -12,7 +12,11 @@ What a program can do with it is in [databases.md](databases.md).
 - `/database` in the text of a page: it is made inside that page, with a link to it where you wrote.
 
 It opens as a table with one column, **Status**. Type a name and press <kbd>Enter</kbd>, and the next one can be typed. The **+** behind the last
-column adds one more: give it a name, or choose its kind alone.
+column adds one more: give it a name, or choose its kind alone. In a wide table it is quicker under **View** > **Columns** > **Add a column…**. **The kind of a
+column is chosen once**: to have another one, add a column of that kind and copy the values into it.
+
+A page does not turn into a database, and a database not into a page. Make a database inside the page, or beside it, and drag the pages that are to be its rows
+into it in the tree.
 
 | Kind                 | For                                                                               |
 | -------------------- | --------------------------------------------------------------------------------- |
@@ -51,19 +55,27 @@ there opens it whole.
 
 On a Mac it is <kbd>⌘</kbd> in the place of <kbd>Ctrl</kbd>.
 
-What you paste goes over the cells from the marked one on, and into new rows below, at most 200 at once. Options that are missing are made. A cell that does
-not fit, such as a word in a column of numbers, is left out, and you are told of it.
+What you paste goes over the cells from the marked one on, and into new rows below. At most 200 rows are made at once, and then you are asked whether to paste the
+next ones. Options that are missing are made. A cell that does not fit is left out, and you are told why: a word in a column of numbers, a text of more than 2,000
+characters, an empty name over the name of a row. One <kbd>Ctrl</kbd> <kbd>Z</kbd> takes back all of it. A name with a comma stands in quotes among others:
+`"Smith, Ann", Ben`.
+
+**…** at the end of a name has what can be done with the row: open it, move it up or down, or put it in the trash, and with several rows marked, all of them. The
+toast about the trash has **Undo**. The same menu is on a row that is open beside the table. A row cannot be dragged in the table yet: move it with the keys or the menu, or on a
+board.
 
 The name of a column opens its menu: another name, its options with their colours and their order, sorting, a filter, groups, its place, its width, hiding and
-deleting. A column can be dragged by its name, and made wider at its edge. One that was deleted is under **+** for 30 days, with all its values.
+deleting. A column can be dragged by its name, and made wider at its edge. One that was deleted is under **+** for 30 days, with all its values. An option that was
+deleted can be brought back for as long, where the options are changed, on every row that had it.
 
 ## Views, filters and order
 
 A **view** is a way to look at the rows, for everybody who can open the database. **+** beside the tabs adds one. Under **View** you choose its columns, its
-groups, or another layout, and **Download as CSV** gives its rows to a spreadsheet.
+groups, or another layout: that is for everybody. **Download as CSV** gives its rows to a spreadsheet, as the view is saved. Your own filters are not in the file.
 
 **What you filter and sort is for you alone** until you press **Save for everybody**, or save it as a view of its own. So you can look for something without
-changing what others see, also if you can only read. If somebody has changed the view meanwhile, theirs stays and you are told.
+changing what others see, also if you can only read. It stays while you look at another view, until you leave the page. If somebody has changed the view meanwhile,
+theirs stays and you are told.
 
 A new row gets what the filters leave no choice about: among the rows that are "To do", it is one.
 
@@ -76,8 +88,8 @@ person, the other one keeps it.
 ## The calendar
 
 Each row is on the days of its date, in a month or in a week. Drag it to another day, or carry it there with <kbd>Space</kbd> and the arrows: one that takes three
-days still takes three. **+** on a day makes a row there. The week begins as it does where your browser says you are. On a phone the days with something on them are
-one below the other.
+days still takes three. **+** on a day makes a row there. A line above the days says how many rows have no date, and lists them. The week begins as it does where your browser says you are. On a phone the days are small, with a dot where
+something is, and what is on them stands below. Press a day to add something there.
 
 ## With other people
 
@@ -85,10 +97,13 @@ What others change appears by itself. **The row that you are in stays where it i
 its place when you leave it.
 
 If two people write in one cell, the later one is told: "somebody else put “12” there. Yours is “11”", with **Use mine** and **Keep theirs**. Several people or
-options that two of you add to one cell are all there. A value that could not be saved stays above the table until you have decided what becomes of it, also after a
-reload.
+options that two of you add to one cell are all there. Of many cells that you paste, only the one that somebody else has changed waits for you.
 
-Undo takes back your own changes only, and none that somebody has written over since.
+**A value that you have typed is saved, or on its way, or shown to you.** One that could not be saved stays above the table until you have decided what becomes of it, also
+after a reload, and also if the tab was closed while you were typing. What another tab has not saved comes to you when that one is closed.
+
+Undo takes back your own changes only, and none that somebody has written over since. Of many cells that were changed as one, it takes back all the others. If the server does not
+answer, press the keys again.
 
 ## Who sees what
 
@@ -99,4 +114,4 @@ Undo takes back your own changes only, and none that somebody has written over s
 
 ## On a phone
 
-The table scrolls sideways with the names in place, the board goes column by column, and a press on a name opens the row as a page.
+The table scrolls sideways with the names in place, the board goes column by column, and a press on a name opens the row as a page. **…** beside a name has its menu.

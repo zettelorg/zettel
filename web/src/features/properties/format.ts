@@ -54,6 +54,10 @@ export function namesIn(value: PropertyValue): string[] {
 export const valueText = (value: PropertyValue | null): string =>
   value === null ? "" : namesIn(value).join(", ");
 
+/** A name among others: in quotes if it would be read as two. */
+const quoted = (name: string): string =>
+  /[,;"\n]/.test(name) ? `"${name.replaceAll('"', '""')}"` : name;
+
 /** The same as a cell of a spreadsheet, which reads it back as what it is. */
 export function plainText(value: PropertyValue | null): string {
   switch (value?.kind) {
@@ -68,10 +72,11 @@ export function plainText(value: PropertyValue | null): string {
     case "text":
     case "url":
     case "select":
+      return namesIn(value).join(", ");
     case "multi_select":
     case "tags":
     case "person":
     case "relation":
-      return namesIn(value).join(", ");
+      return namesIn(value).map(quoted).join(", ");
   }
 }

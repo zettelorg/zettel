@@ -1,36 +1,17 @@
-import { errorCode, errorMessage } from "@/api/errors";
+import { behaviourOf, errorCode, errorMessage } from "@/api/errors";
 import { wasRefused } from "@/api/outcome";
-import type { PageId, PropertyId, PropertyValue } from "@/api/types";
-import { sameValue, type CellChange } from "@/api/values";
-import { dropDraft, keepDraft, keptDraft } from "@/lib/drafts";
+import type { PageId, PropertyValue } from "@/api/types";
+import { sameValue } from "@/api/values";
+import { holdWork } from "@/editor";
 import { onErase } from "@/lib/erasers";
+import { showToast } from "@/ui";
 
+import { type CellAt, cellIn, type Change, type Unsaved, type WhyNot } from "./change";
 import { plainText } from "./format";
-
-/** The title of a page stands among its values in a table, and is changed there as they are. */
-export const TITLE = "title";
-export type ColumnId = PropertyId | typeof TITLE;
-
-/** A change of one cell: which one, what was seen there, and what the person made of it. */
-export type Change = Omit<CellChange, "property"> & { page: PageId; column: ColumnId };
-
-/** Why a value is not stored. */
-export type WhyNot =
-  /** Somebody else has written another value since this one was begun. */
-  | { is: "taken"; theirs: PropertyValue | null }
-  | { is: "refused"; why: string }
-  /** No answer came: it may be stored, or not. */
-  | { is: "lost" }
-  /** It was typed in a tab that was closed before it was stored. */
-  | { is: "left" }
-  /** It is no value of this property at all. */
-  | { is: "wrong"; why: string };
-
-/** A value that somebody has typed or chosen and the server does not have. */
-export interface Unsaved {
-  change: Change;
-  why: WhyNot;
-}
+import { LeftBehind } from "./left-behind";
+import { CellDrafts } from "./cell-drafts";
+import { carried, fresh, type Held, lookedAt, partsOf, turnsOf, whyIn } from "./held";
+import { Turns } from "./turns";
 
 export interface WritesView {
   /** What is shown in the place of what the server has said, by `cellOf`. */
@@ -38,53 +19,81 @@ export interface WritesView {
   unsaved: readonly Unsaved[];
 }
 
-export const cellOf = (page: PageId, column: ColumnId): string => `${page}:${column}`;
-
-/** What the writes need of the screen around them. */
-export interface Sending {
-  /** Sends one change, `careful` with what may be replaced, or over whatever is there. */
-  send: (change: Change, how: "careful" | "anyway") => Promise<void>;
+/** What the writes need of the screen around them. `Group` is what several changes are undone by as one. */
+export interface Sending<Group = never> {
+  /** Sends changes as one request, each with what it may replace: all of them are stored, or none. */
+  send: (changes: readonly Change[], group: Group | null) => Promise<void>;
   /** What is in the cell now, as the server has it. */
-  look: (page: PageId, column: ColumnId) => Promise<PropertyValue | null>;
+  look: (at: CellAt) => Promise<PropertyValue | null>;
+  /** The page of a cell, for the draft: a row that is just being made is called something else on the screen. */
+  pageOf?: (page: PageId) => PageId;
+  /** Something is here again that was kept when the screen was left. */
+  isBack?: (change: Change) => unknown;
 }
 
-/** The value that somebody was typing when the page went, by its cell. */
-export interface LeftBehind {
-  cell: string;
-  typed: string;
-}
+/** The screen is gone that would show it. */
+const sayAway = ({ next }: Change) =>
+  showToast({
+    title: "A value was not saved",
+    description: `“${plainText(next)}” is kept in this browser, and is there again when you open its page.`,
+    tone: "danger",
+    timeout: 0,
+  });
 
-const fromDraft = (kept: unknown): LeftBehind[] =>
-  typeof kept === "object" && kept !== null
-    ? Object.entries(kept).flatMap(([cell, typed]: [string, unknown]) =>
-        typeof typed === "string" ? [{ cell, typed }] : [],
-      )
-    : [];
+/** Whether the server was asked and said no to these changes, so that each can be tried by itself. */
+const isAboutThem = (error: unknown): boolean =>
+  wasRefused(error) && behaviourOf(error) !== "sign_in" && errorCode(error) !== "rate_limited";
 
 /**
- * The values that are on their way to the server, and those that did not get there. **No value that was typed goes
- * without a word**: it is shown from the moment it was written, and stays here until the server has it, or the person has
- * given it up. The changes of one page are sent one after the other. What is typed is kept in this browser meanwhile.
+ * The one owner of what somebody writes into cells. **Each value is stored on the server, or on its way, or kept and shown to
+ * its person**, and here is where that is decided. The changes of one page go out one after the other. A change that failed while
+ * a later one of the same cell was waiting is carried on in that one. All of it is written down in this browser as well,
+ * from the first letter on.
  */
-export class ValueWrites {
-  readonly #sending: Sending;
-  readonly #draft: `form-draft:values:${string}`;
+export class ValueWrites<Group = never> {
+  /** What the tab calls the words that would be lost with it. */
+  readonly #work: string;
+  readonly #about: PageId;
+  readonly #sending: Sending<Group>;
   readonly #listeners = new Set<() => void>();
-  readonly #queues = new Map<PageId, Promise<void>>();
-  /** What was typed and is not stored, as text: for whoever comes back after the tab was closed. */
-  readonly #typed = new Map<string, string>();
-  readonly #left: readonly LeftBehind[];
-  /** The last change of each cell, so that an earlier answer does not end a later one. */
-  readonly #latest = new Map<string, Change>();
+  readonly #turns = new Turns();
+  readonly #cells = new Map<string, Held<Group>>();
+  readonly #drafts: CellDrafts;
+  readonly #left: LeftBehind<Group>;
+  readonly #forgotten: () => void;
+  #isOver = false;
   #view: WritesView = { pending: new Map(), unsaved: [] };
 
-  /** `about` names the screen: the page or the database that the cells are of. */
-  constructor(about: string, sending: Sending) {
+  /** `scope` names the screen: two kinds of screen of one page never have the same one. */
+  constructor(scope: string, about: PageId, sending: Sending<Group>) {
+    this.#work = `values:${scope}`;
+    this.#about = about;
     this.#sending = sending;
-    this.#draft = `form-draft:values:${about}`;
-    this.#left = fromDraft(keptDraft(this.#draft));
-    for (const { cell, typed } of this.#left) this.#typed.set(cell, typed);
-    onErase(() => this.#typed.clear());
+    this.#drafts = new CellDrafts(scope, (page) => sending.pageOf?.(page) ?? page);
+    this.#left = new LeftBehind(this.#drafts, {
+      look: sending.look,
+      isBack: (change) => sending.isBack?.(change),
+      // Without anybody to be shown it, it stays where it is for whoever comes next.
+      isWanted: () => !this.#isOver && this.#listeners.size > 0,
+      holds: (cell) => this.#cells.has(cell),
+      show: (cell, held) => {
+        this.#put(cell, held);
+        this.#say();
+      },
+    });
+    this.#forgotten = onErase(() => this.#end());
+  }
+
+  /** Nothing of it is meant any more: somebody else is at this browser, or nobody needs it. */
+  #end(): void {
+    if (!this.#isOver) holdWork(this.#work, null);
+    this.#isOver = true;
+    this.#cells.clear();
+  }
+
+  close(): void {
+    this.#forgotten();
+    this.#end();
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -94,129 +103,252 @@ export class ValueWrites {
 
   readonly view = (): WritesView => this.#view;
 
-  /** What was typed when this screen was left the last time, and was never stored. */
-  leftBehind(): readonly LeftBehind[] {
-    return this.#left.filter(({ cell, typed }) => this.#typed.get(cell) === typed);
+  /** Whether it holds nothing and nobody looks at it. */
+  isIdle(): boolean {
+    return this.#isOver || (this.#cells.size === 0 && this.#listeners.size === 0);
   }
 
-  /** Somebody is typing in a cell. `null`: they have given it up. */
-  typing(cell: string, text: string | null): void {
-    if (text === null) this.#typed.delete(cell);
-    else this.#typed.set(cell, text);
-    if (this.#typed.size === 0) dropDraft(this.#draft);
-    else keepDraft(this.#draft, Object.fromEntries(this.#typed));
+  /** Settles once nothing is on its way. */
+  settled(): Promise<void> {
+    return this.#turns.settled();
+  }
+
+  /** Somebody is typing in a cell. `null`: the field is closed, and nothing of it is meant any more. */
+  typing(at: CellAt, text: string | null): void {
+    const cell = cellIn(at);
+    const held = this.#cells.get(cell);
+    if (text === null && held?.standing.is === "typed") {
+      this.#cells.set(cell, { ...held, typed: null });
+      this.#stored(cell);
+    } else if (held !== undefined) this.#put(cell, { ...held, typed: text });
+    else if (text !== null) {
+      const change = { ...at, next: at.base };
+      this.#put(cell, { ...fresh, change, standing: { is: "typed" }, typed: text });
+    }
+    this.#say();
   }
 
   /** Shows a value and sends it. Settles when the server has answered, whatever it said. */
-  write(change: Change, how: "careful" | "anyway" = "careful"): Promise<void> {
-    const cell = cellOf(change.page, change.column);
-    if (how === "careful" && sameValue(change.base, change.next)) {
-      this.typing(cell, null);
-      return Promise.resolve();
-    }
-    this.#latest.set(cell, change);
-    this.typing(cell, plainText(change.next));
-    this.#set({
-      pending: new Map(this.#view.pending).set(cell, change.next),
-      unsaved: this.#without(cell),
-    });
-    const before = this.#queues.get(change.page) ?? Promise.resolve();
-    const sent = before.then(() => this.#send(change, how));
-    this.#queues.set(change.page, sent);
-    return sent;
+  write(change: Change, group: Group | null = null): Promise<void> {
+    this.#take(change, group);
+    this.#say();
+    return this.#turns.take(turnsOf(change), () => this.#go(cellIn(change)));
   }
 
-  /** The same for many cells that go in one request: all of them are stored, or none. */
-  async writeMany(changes: readonly Change[], send: () => Promise<void>): Promise<void> {
-    const pending = new Map(this.#view.pending);
-    const cells = new Set<string>();
-    for (const change of changes) {
-      const cell = cellOf(change.page, change.column);
-      cells.add(cell);
-      this.#latest.set(cell, change);
-      pending.set(cell, change.next);
-    }
-    const unsaved = this.#view.unsaved.filter(
-      ({ change }) => !cells.has(cellOf(change.page, change.column)),
-    );
-    this.#set({ pending, unsaved });
-    // After whatever is on its way for any of these pages, and before what follows.
-    const before = [...new Set(changes.map(({ page }) => page))].flatMap(
-      (page) => this.#queues.get(page) ?? [],
-    );
-    const sent = Promise.all(before)
-      .then(send)
-      .then(
-        () => this.#over(changes, null),
-        (error: unknown) =>
-          this.#over(
-            changes,
-            wasRefused(error) ? { is: "refused", why: errorMessage(error) } : { is: "lost" },
-          ),
-      );
-    for (const { page } of changes) this.#queues.set(page, sent);
-    return sent;
+  /** The same for many cells, which go in one request. If that is refused, each row goes by itself: only what is refused stays. */
+  writeMany(changes: readonly Change[], group: Group | null): Promise<void> {
+    for (const change of changes) this.#take(change, group);
+    this.#say();
+    const pages = [...new Set(changes.map(({ page }) => page))];
+    return this.#turns.take(pages, () => this.#goTogether(changes.map(cellIn)));
   }
 
   /** Something was typed that is not even sent. It is said, and kept, as what the server refuses. */
   hold(change: Change, why: Extract<WhyNot, { is: "left" | "wrong" }>): void {
-    const cell = cellOf(change.page, change.column);
-    this.#set({
-      ...this.#view,
-      unsaved: [...this.#without(cell), { change, why }],
-    });
+    const cell = cellIn(change);
+    this.#put(cell, { ...(this.#cells.get(cell) ?? fresh), change, standing: why, typed: null });
+    this.#say();
+  }
+
+  /**
+   * The person wants a value stored that is not. Over what somebody else has written it goes only if they were shown that,
+   * and over that alone.
+   */
+  again(change: Change): Promise<void> {
+    const cell = cellIn(change);
+    const held = this.#cells.get(cell);
+    if (held === undefined || whyIn(held.standing) === null) return Promise.resolve();
+    const { standing } = held;
+    const base = standing.is === "taken" ? standing.theirs : held.change.base;
+    this.#put(cell, { ...held, change: { ...held.change, base }, standing: { is: "sending" } });
+    this.#say();
+    return this.#turns.take(turnsOf(held.change), () => this.#go(cell));
   }
 
   /** The person lets go of a value that is not stored. */
   drop(change: Change): void {
-    const cell = cellOf(change.page, change.column);
-    this.typing(cell, null);
-    this.#set({ ...this.#view, unsaved: this.#without(cell) });
+    this.#stored(cellIn(change));
+    this.#say();
   }
 
-  #without(cell: string): readonly Unsaved[] {
-    return this.#view.unsaved.filter(({ change }) => cellOf(change.page, change.column) !== cell);
+  /**
+   * What was typed on this screen before it was left, and never stored: by this tab, or by one that is gone. It is shown
+   * again, and stays where it is written down until the person has decided.
+   */
+  restore(): Promise<void> {
+    return this.#left.restore([...this.#cells]);
   }
 
-  async #send(change: Change, how: "careful" | "anyway"): Promise<void> {
-    try {
-      await this.#sending.send(change, how);
-      this.#over([change], null);
-    } catch (error) {
-      this.#over([change], await this.#whyNot(change, error));
+  /** A value begins its way. What is not stored yet of this cell goes along, or is what it takes the place of. */
+  #take(change: Change, group: Group | null): void {
+    const cell = cellIn(change);
+    const held = this.#cells.get(cell);
+    const before = held === undefined || held.standing.is === "typed" ? null : held;
+    if (before === null && change.row === undefined && sameValue(change.base, change.next)) {
+      this.#stored(cell);
+      return;
     }
+    this.#put(cell, {
+      change: before === null ? change : carried(before, change),
+      standing: { is: "sending" },
+      typed: null,
+      unheard: before?.unheard ?? [],
+      group,
+    });
   }
 
-  async #whyNot({ page, column }: Change, error: unknown): Promise<WhyNot> {
+  /** Those of the cells that still wait to be sent. */
+  #waiting(cells: readonly string[]): Held<Group>[] {
+    return cells.flatMap((cell) => {
+      const held = this.#cells.get(cell);
+      return held?.standing.is === "sending" ? [held] : [];
+    });
+  }
+
+  async #go(cell: string): Promise<void> {
+    let [held] = this.#waiting([cell]);
+    if (held === undefined) return;
+    if (held.unheard.length > 0 && held.change.row === undefined) {
+      if (!(await this.#lookFirst(cell))) return;
+      [held] = this.#waiting([cell]);
+      if (held === undefined) return;
+    }
+    const sent = held.change;
+    try {
+      await this.#sending.send([sent], held.group);
+      this.#landed(sent);
+    } catch (error) {
+      this.#failed(sent, await this.#whyNot(sent, error));
+    }
+    this.#say();
+  }
+
+  async #goTogether(cells: readonly string[]): Promise<void> {
+    const waiting = this.#waiting(cells);
+    const alone = waiting.filter(({ unheard }) => unheard.length > 0);
+    const together = waiting.filter((one) => !alone.includes(one)).map(({ change }) => change);
+    for (const { change } of alone) await this.#go(cellIn(change));
+    const [first, second] = together;
+    if (first !== undefined && second === undefined) await this.#go(cellIn(first));
+    if (second === undefined) return;
+    try {
+      await this.#sending.send(together, waiting[0]?.group ?? null);
+      for (const change of together) this.#landed(change);
+    } catch (error) {
+      if (isAboutThem(error)) {
+        for (const part of partsOf(together)) await this.#goTogether(part.map(cellIn));
+        return;
+      }
+      const why = await this.#whyNot(null, error);
+      for (const change of together) this.#failed(change, why);
+    }
+    this.#say();
+  }
+
+  /**
+   * Nobody knows what became of an earlier try. What is there now tells: the value itself, what was there before, or what
+   * somebody else has written. `false`: there is nothing to send any more.
+   */
+  async #lookFirst(cell: string): Promise<boolean> {
+    const at = this.#cells.get(cell)?.change;
+    if (at === undefined) return false;
+    const now = await this.#sending.look(at).catch(() => undefined);
+    const held = this.#cells.get(cell);
+    if (held === undefined) return false;
+    if (now === undefined) {
+      this.#put(cell, { ...held, standing: { is: "lost" } });
+      this.#say();
+      return false;
+    }
+    const looked = lookedAt(held, now);
+    if (looked === null) this.#stored(cell);
+    else this.#put(cell, looked);
+    this.#say();
+    return true;
+  }
+
+  async #whyNot(change: Change | null, error: unknown): Promise<WhyNot> {
     const code = errorCode(error);
-    if (code === "value_changed" || code === "title_changed") {
-      const theirs = await this.#sending.look(page, column).catch(() => undefined);
-      return theirs === undefined ? { is: "lost" } : { is: "taken", theirs };
+    if (change !== null && (code === "value_changed" || code === "title_changed")) {
+      const theirs = await this.#sending.look(change).catch(() => undefined);
+      return theirs === undefined
+        ? { is: "refused", why: "Somebody else has changed it." }
+        : { is: "taken", theirs };
     }
     return wasRefused(error) ? { is: "refused", why: errorMessage(error) } : { is: "lost" };
   }
 
-  /** The answer to some changes is there. If a cell was changed again since, this is not the last word on it. */
-  #over(changes: readonly Change[], why: WhyNot | null): void {
-    const pending = new Map(this.#view.pending);
-    const unsaved = new Map(
-      this.#view.unsaved.map((one) => [cellOf(one.change.page, one.change.column), one]),
-    );
-    for (const change of changes) {
-      const cell = cellOf(change.page, change.column);
-      if (this.#latest.get(cell) !== change) continue;
-      this.#latest.delete(cell);
-      pending.delete(cell);
-      if (why === null) {
-        this.typing(cell, null);
-        unsaved.delete(cell);
-      } else unsaved.set(cell, { change, why });
-    }
-    this.#set({ pending, unsaved: [...unsaved.values()] });
+  /** The server has it. If the cell was changed again since, that change stands on this one. */
+  #landed(sent: Change): void {
+    const cell = cellIn(sent);
+    const held = this.#cells.get(cell);
+    if (held === undefined) return;
+    const { row: _, ...at } = held.change;
+    if (held.change === sent || sameValue(held.change.next, sent.next)) this.#stored(cell);
+    else this.#put(cell, { ...held, change: { ...at, base: sent.next }, unheard: [] });
+    // The row has a page now, by which its other cells are found after a reload.
+    if (sent.row === undefined) return;
+    for (const [other, one] of this.#cells)
+      if (one.change.page === sent.page) this.#put(other, one);
   }
 
-  #set(view: WritesView): void {
-    this.#view = view;
+  /** It is not stored. If a later change of the cell waits already, that one still says what it replaces, and goes next. */
+  #failed(sent: Change, why: WhyNot): void {
+    const cell = cellIn(sent);
+    const held = this.#cells.get(cell);
+    if (held === undefined) return;
+    if (why.is === "taken" && sameValue(why.theirs, sent.next)) {
+      this.#landed(sent);
+      return;
+    }
+    const unheard = why.is === "lost" ? [...held.unheard, sent.next] : held.unheard;
+    const isLast = held.change === sent;
+    this.#put(cell, { ...held, unheard, ...(isLast && { standing: why, group: null }) });
+    if (isLast && this.#listeners.size === 0 && !this.#isOver) sayAway(sent);
+  }
+
+  /** Nothing of the cell is left to be stored. A field that is open in it goes on. */
+  #stored(cell: string): void {
+    const held = this.#cells.get(cell);
+    if (held === undefined) return;
+    if (held.typed !== null) {
+      const { base } = held.change;
+      this.#put(cell, {
+        ...held,
+        change: { ...held.change, next: base },
+        standing: { is: "typed" },
+        unheard: [],
+      });
+      return;
+    }
+    this.#cells.delete(cell);
+    if (!this.#isOver) this.#drafts.forget(held.change);
+    this.#left.bringNext(cell);
+  }
+
+  #put(cell: string, held: Held<Group>): void {
+    if (this.#isOver) return;
+    this.#cells.set(cell, held);
+    this.#drafts.keep(held);
+  }
+
+  #say(): void {
+    const all = [...this.#cells];
+    this.#view = {
+      pending: new Map(
+        all.flatMap(([cell, { standing, change }]) =>
+          standing.is === "sending" ? [[cell, change.next] as const] : [],
+        ),
+      ),
+      unsaved: all.flatMap(([, { standing, change }]) => {
+        const why = whyIn(standing);
+        return why === null ? [] : [{ change, why }];
+      }),
+    };
+    if (!this.#isOver) {
+      const text = all.map(([, { typed, change }]) => typed ?? plainText(change.next)).join("\n");
+      holdWork(this.#work, all.length === 0 ? null : { page: this.#about, text });
+    }
     for (const listener of [...this.#listeners]) listener();
   }
 }

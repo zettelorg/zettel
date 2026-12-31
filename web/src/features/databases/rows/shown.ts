@@ -36,9 +36,15 @@ export interface ShownSet {
 
 /**
  * The place in `ids` at which a row has as many of its old neighbours as possible on the side where they were. So one of
- * them that goes elsewhere does not take the row along.
+ * them that goes elsewhere does not take the row along. Between places that are equally good the server decides, which has the
+ * row before the one at `own`: a row that comes back above it is above it.
  */
-export function placeAmong(ids: readonly PageId[], was: readonly PageId[], row: PageId): number {
+export function placeAmong(
+  ids: readonly PageId[],
+  was: readonly PageId[],
+  row: PageId,
+  own = 0,
+): number {
   const at = was.indexOf(row);
   const before = new Set(was.slice(0, at));
   const after = new Set(was.slice(at + 1));
@@ -46,13 +52,14 @@ export function placeAmong(ids: readonly PageId[], was: readonly PageId[], row: 
   for (const [index, id] of ids.entries()) {
     if (before.has(id)) sum += 1;
     else if (after.has(id)) sum -= 1;
-    if (sum > most) [best, most] = [index + 1, sum];
+    const isNearer = Math.abs(index + 1 - own) < Math.abs(best - own);
+    if (sum > most || (sum === most && isNearer)) [best, most] = [index + 1, sum];
   }
   return best;
 }
 
-function put(ids: PageId[], { id, spot }: Fixed, was: readonly PageId[]): void {
-  if (was.includes(id)) ids.splice(placeAmong(ids, was, id), 0, id);
+function put(ids: PageId[], { id, spot }: Fixed, was: readonly PageId[], own: number): void {
+  if (was.includes(id)) ids.splice(placeAmong(ids, was, id, own), 0, id);
   else if (spot === "start") ids.unshift(id);
   else if (spot === "end") ids.push(id);
   else ids.splice(ids.indexOf(spot.after) + 1, 0, id);
@@ -61,7 +68,12 @@ function put(ids: PageId[], { id, spot }: Fixed, was: readonly PageId[]): void {
 const isIn = ({ spot }: Fixed, missing: number) => missing === 0 || spot !== "end";
 
 /** What to draw of one list: its rows, with those that stay where the person has them. */
-function shownSet(set: RowSet, fixed: readonly Fixed[], was: ShownSet | undefined): ShownSet {
+function shownSet(
+  set: RowSet,
+  fixed: readonly Fixed[],
+  was: ShownSet | undefined,
+  placed: PageId | null,
+): ShownSet {
   const here = fixed.filter((one) => one.set === set.key);
   const hidden = new Set(
     fixed.flatMap(({ set: at, goneFrom, id, page }) =>
@@ -75,20 +87,27 @@ function shownSet(set: RowSet, fixed: readonly Fixed[], was: ShownSet | undefine
     here.filter((one) => isIn(one, missing)),
     here.filter((one) => !isIn(one, missing)),
   ];
-  for (const one of inside) put(ids, one, before);
+  for (const one of inside) {
+    const own = set.order.slice(0, Math.max(0, set.order.indexOf(one.page ?? one.id)));
+    const above = own.filter((id) => !hidden.has(id)).length;
+    put(ids, one, one.id === placed ? [] : before, above);
+  }
   const { key, group, count } = set;
   return { key, group, count, ids, missing, tail: below.map(({ id }) => id) };
 }
 
+/** `placed`: the row that the person has just put somewhere, whatever stood beside it before. */
 export const shownSets = (
   rows: Rows,
   fixed: readonly Fixed[],
   was: readonly ShownSet[],
+  placed: PageId | null = null,
 ): readonly ShownSet[] =>
   rows.sets.map((set) =>
     shownSet(
       set,
       fixed,
       was.find(({ key }) => key === set.key),
+      placed,
     ),
   );

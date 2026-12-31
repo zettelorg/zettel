@@ -1,6 +1,8 @@
+import { wasRefused } from "@/api/outcome";
 import type { ChangeRows, ChangeValues, NamedValue, PageId, PageWas, RowWas } from "@/api/types";
 
-import type { Step } from "./history";
+import { inParts } from "./desk-parts";
+import { ran, type Ran, type Step, tried } from "./history";
 import type { Requests } from "./requests";
 
 /** What the server has answered about a page. */
@@ -13,6 +15,30 @@ export interface Landed {
 export interface Hears {
   landed: (page: PageId, answer: Landed) => void;
   changed: (pages: readonly PageId[]) => void;
+}
+
+/** What one request says of one property, out of what it says of several. */
+const about = <Said>(said: Record<string, Said> | undefined, id: string) => {
+  const one = said?.[id];
+  return one === undefined ? undefined : { [id]: one };
+};
+
+/** The same change as smaller ones: a row by itself, and of one row a value by itself. */
+function smaller({ rows }: ChangeRows): ChangeRows[] {
+  const [row] = rows;
+  if (row === undefined || rows.length > 1) return rows.map((one) => ({ rows: [one] }));
+  const { page_id, values, add, remove, expected } = row;
+  const ids = new Set([values, add, remove].flatMap((said) => Object.keys(said ?? {})));
+  return [...ids].map((id) => {
+    const parts = {
+      values: about(values, id),
+      add: about(add, id),
+      remove: about(remove, id),
+      expected: about(expected, id),
+    };
+    const said = Object.entries(parts).filter(([, one]) => one !== undefined);
+    return { rows: [{ page_id, ...Object.fromEntries(said) }] };
+  });
 }
 
 /**
@@ -34,7 +60,7 @@ export class Steps {
       run: async () => {
         const { title, was: back } = await this.#requests.edit(page, was);
         this.#hears.landed(page, { title });
-        return back === undefined ? null : this.title(page, back, what);
+        return ran(back === undefined ? null : this.title(page, back, what));
       },
     };
   }
@@ -45,18 +71,26 @@ export class Steps {
       run: async () => {
         const { values, was: back } = await this.#requests.change(page, was);
         this.#hears.landed(page, { values });
-        return back === undefined ? null : this.values(page, back, what);
+        return ran(back === undefined ? null : this.values(page, back, what));
       },
     };
   }
 
+  /** Many values as one. If somebody has changed one of them since, the others are taken back all the same. */
   rows(was: ChangeRows, what: string): Step {
     return {
       what,
       run: async () => {
-        const { rows, was: back } = await this.#requests.changeMany(was);
-        for (const { id, values } of rows) this.#hears.landed(id, { values });
-        return back === undefined ? null : this.rows(back, what);
+        try {
+          const { rows, was: back } = await this.#requests.changeMany(was);
+          for (const { id, values } of rows) this.#hears.landed(id, { values });
+          return ran(back === undefined ? null : this.rows(back, what));
+        } catch (error) {
+          const parts = smaller(was);
+          if (!wasRefused(error) || parts.length < 2) throw error;
+          const steps = parts.map((part) => this.rows(part, what));
+          return this.together(steps, what).run();
+        }
       },
     };
   }
@@ -67,29 +101,37 @@ export class Steps {
       run: async () => {
         const { values, was: back } = await this.#requests.move(page, was);
         this.#hears.landed(page, { values });
-        return back === undefined ? null : this.place(page, back, what);
+        return ran(back === undefined ? null : this.place(page, back, what));
       },
     };
   }
 
-  trash(page: PageId, what: string): Step {
+  /** Puts rows in the trash. */
+  trash(pages: readonly PageId[], what: string): Step {
+    const parts = inParts(pages);
+    if (parts.length > 1) {
+      return this.together(
+        parts.map((part) => this.trash(part, what)),
+        what,
+      );
+    }
     return {
       what,
       run: async () => {
-        await this.#requests.trash(page);
-        this.#hears.changed([page]);
-        return this.#restore(page, what);
+        await this.#requests.trash(pages);
+        this.#hears.changed(pages);
+        return ran(this.#restore(pages, what));
       },
     };
   }
 
-  #restore(page: PageId, what: string): Step {
+  #restore(pages: readonly PageId[], what: string): Step {
     return {
       what,
       run: async () => {
-        await this.#requests.restore(page);
-        this.#hears.changed([page]);
-        return this.trash(page, what);
+        await this.#requests.restore(pages);
+        this.#hears.changed(pages);
+        return ran(this.trash(pages, what));
       },
     };
   }
@@ -98,14 +140,35 @@ export class Steps {
   together(steps: readonly Step[], what: string): Step {
     return {
       what,
-      run: async () => {
+      run: async (): Promise<Ran> => {
+        const left = [...steps];
         const back: Step[] = [];
-        for (const step of [...steps].reverse()) {
-          const one = await step.run();
-          if (one !== null) back.push(one);
+        let failed: unknown = null;
+        for (let step = left.pop(); step !== undefined; step = left.pop()) {
+          const now = await tried(step);
+          if (now.back !== null) back.push(now.back);
+          failed ??= now.error;
+          if (now.rest === null) continue;
+          // The server is away. Whatever is left can be tried again.
+          left.push(now.rest);
+          break;
         }
-        return back.length === 0 ? null : this.together(back, what);
+        const again = (all: Step[]) => (all.length === 0 ? null : this.together(all, what));
+        return { back: again(back), rest: again(left), error: failed };
       },
     };
+  }
+}
+
+/** Changes that are made as one: what each of them leaves to be undone comes in here, until the last one is there. */
+export class Group {
+  readonly what: string;
+  readonly steps: Step[] = [];
+  /** Rows that were made. */
+  readonly made: PageId[] = [];
+  isOpen = true;
+
+  constructor(what: string) {
+    this.what = what;
   }
 }

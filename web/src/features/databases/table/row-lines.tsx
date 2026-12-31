@@ -1,11 +1,13 @@
 import { ChevronRight, Plus } from "lucide-react";
-import { useRef, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { GroupKey, Property, RowsGroup } from "@/api/types";
-import { type Onward, TextEditor, TickMark, ValueView } from "@/features/properties";
-import { asPageTitle } from "@/api/single-line";
+import { type Onward, readTitle, TextEditor, TickMark, ValueView } from "@/features/properties";
 import { Avatar, Icon, IconButton } from "@/ui";
 
+import { newId } from "../desk-parts";
+import { nameOfGroup } from "../group-name";
+import { asWords } from "../rows/sheet";
 import { CellBox } from "./cell";
 import { useTable } from "./context";
 import type { Cell } from "./cursor";
@@ -81,21 +83,20 @@ export function GroupLook({
 }) {
   const option = property?.options?.find(({ id }) => id === group.group);
   if (option !== undefined) return <ValueView value={{ kind: "select", option }} />;
-  if (group.group === "none")
-    return <span className="text-ink-muted">No {property?.name ?? "value"}</span>;
+  const name = nameOfGroup(group, property);
+  if (group.group === "none") return <span className="text-ink-muted">{name}</span>;
   if (property?.kind === "checkbox") {
-    const isOn = group.group === "true";
     return (
       <span className="flex items-center gap-2">
-        <TickMark ticked={isOn} />
-        {isOn ? property.name : `Not ${property.name}`}
+        <TickMark ticked={group.group === "true"} />
+        {name}
       </span>
     );
   }
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <Avatar name={group.name ?? ""} size="xs" decorative />
-      <bdi className="truncate">{group.name}</bdi>
+      <Avatar name={name} size="xs" decorative />
+      <bdi className="truncate">{name}</bdi>
     </span>
   );
 }
@@ -167,9 +168,6 @@ function MissingLine({ index, style, state }: LineProps) {
   );
 }
 
-const readTitle = (text: string) =>
-  ({ is: "value", value: { kind: "text", text: asPageTitle(text) } }) as const;
-
 interface NewLineProps extends LineProps {
   set: GroupKey;
   /** Whether there is no row at all: then this line says what to do. */
@@ -178,9 +176,11 @@ interface NewLineProps extends LineProps {
 
 /** Where a new row is typed: its name, and Enter for the next one. */
 function NewLine({ set, index, style, state, isFirst }: NewLineProps) {
-  const { columns, onNew, onCell, onDone, desk, view } = useTable();
+  const { columns, onNew, onCell, onDone, desk, placeOf } = useTable();
   const place = { line: `${set}/new`, column: "title" } as const;
-  const draft = `new:${set}`;
+  // Its name is kept while it is typed, with all that the row gets beside it.
+  const [id] = useState(newId);
+  const cell = () => desk.newCell(id, placeOf(set));
   const onSave = (title: string, onward: Onward) => {
     if (title === "") onDone(place, onward === "next" ? "stay" : onward);
     else onNew(set, title, onward);
@@ -202,7 +202,7 @@ function NewLine({ set, index, style, state, isFirst }: NewLineProps) {
       >
         <Icon icon={Plus} />
         <span className="truncate">
-          {isFirst && view.count === 0 ? "Type a name to make the first row" : "New row"}
+          {isFirst ? "Type a name to make the first row" : "New row"}
         </span>
         {state.editing !== null && (
           <TextEditor
@@ -212,12 +212,14 @@ function NewLine({ set, index, style, state, isFirst }: NewLineProps) {
             lines="one"
             read={readTitle}
             onTyped={(text) => {
-              desk.writes.typing(draft, text);
+              desk.writes.typing(cell(), text);
             }}
             onSave={(next) => {
               typed.current = next?.kind === "text" ? next.text : "";
             }}
-            onWrong={() => undefined}
+            onWrong={(text, why) =>
+              desk.writes.hold({ ...cell(), next: asWords(text) }, { is: "wrong", why })
+            }
             onEnd={(onward) => onSave(typed.current, onward)}
           />
         )}
@@ -226,7 +228,7 @@ function NewLine({ set, index, style, state, isFirst }: NewLineProps) {
   );
 }
 
-export function LineOf({ line, ...props }: LineProps & { line: Line }) {
+export function LineOf({ line, isEmpty, ...props }: LineProps & { line: Line; isEmpty: boolean }) {
   switch (line.is) {
     case "group":
       return <GroupLine line={line} {...props} />;
@@ -235,6 +237,6 @@ export function LineOf({ line, ...props }: LineProps & { line: Line }) {
     case "missing":
       return <MissingLine {...props} />;
     case "new":
-      return <NewLine set={line.set} isFirst={props.index === 0} {...props} />;
+      return <NewLine set={line.set} isFirst={isEmpty} {...props} />;
   }
 }

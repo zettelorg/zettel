@@ -11,7 +11,6 @@ import type {
   ViewId,
   SearchRows,
 } from "./types";
-import { today } from "./days";
 
 /**
  * What the screens of a database ask for, in the words of a request. Each body is made here and nowhere else.
@@ -20,10 +19,9 @@ import { today } from "./days";
 /** The filters and the order that somebody has set for themselves, in the place of those of the view. */
 export type OwnSetup = Partial<Pick<View, "fits" | "filters" | "filter_groups" | "sorts">>;
 
-/** The rows of a view, as somebody looks at them. The day is that of the person, for a filter that says "today". */
+/** The rows of a view, as somebody looks at them. Whoever sends it says which day it is, for a filter that says "today". */
 export const sayRowsOf = (view: ViewId, own: OwnSetup): SearchRows => ({
   view_id: view,
-  today: today(),
   ...own,
 });
 

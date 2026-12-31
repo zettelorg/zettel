@@ -1,22 +1,21 @@
-import type { Property } from "@/api/types";
+import { type Change, TITLE, type WhyNot } from "./change";
+import { readTitle, readValue } from "./read";
 
-import { readValue } from "./read";
-import { type Change, TITLE, type WhyNot } from "./writes";
-
-/** A change that was typed and not stored before its page was closed, and why it is said now. */
-export function leftIn(
-  { columns }: { columns: readonly Property[] },
-  at: Pick<Change, "page" | "column" | "base">,
+/** What a text means that was typed and not stored before its page was closed, and why it is said now. */
+export function reread(
+  kept: Change,
   typed: string,
 ): [change: Change, why: Extract<WhyNot, { is: "left" | "wrong" }>] {
   const words = { kind: "text", text: typed } as const;
-  if (at.column === TITLE) return [{ ...at, kind: "text", next: words }, { is: "left" }];
-  const property = columns.find(({ id }) => id === at.column);
-  const read = property === undefined ? null : readValue(typed, property, { people: [], tags: [] });
-  const kind = property?.kind ?? "text";
-  if (read?.is === "value") return [{ ...at, kind, next: read.value }, { is: "left" }];
+  // Only what is written as text is typed, and none of it has a name that has to be known.
+  const read =
+    kept.column === TITLE
+      ? readTitle(typed)
+      : readValue(typed, { kind: kept.kind }, { people: [], tags: [] });
+  if (read.is === "value") return [{ ...kept, next: read.value }, { is: "left" }];
+  const why = read.is === "wrong" ? ` ${read.why}` : "";
   return [
-    { ...at, kind, next: words },
-    { is: "wrong", why: "The page was closed before it could be." },
+    { ...kept, next: words },
+    { is: "wrong", why: `The page was closed before it could be.${why}` },
   ];
 }

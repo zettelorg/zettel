@@ -1,9 +1,11 @@
 import { useEffect, useEffectEvent, type KeyboardEvent } from "react";
 
-import type { PropertyValue } from "@/api/types";
+import { errorMessage } from "@/api/errors";
+import type { GroupKey, PageId, PropertyValue } from "@/api/types";
 import { isTicked } from "@/api/values";
-import { TITLE } from "@/features/properties";
+import { TITLE, valueText } from "@/features/properties";
 import { atLeastLevel } from "@/features/sharing";
+import { showToast } from "@/ui";
 
 import { useShown } from "../context";
 import type { TableContext } from "./context";
@@ -35,7 +37,7 @@ type Bare = "clear" | "open" | "menu" | "undo" | "redo";
 /** What the keys, the pointer and the clipboard do in a table. */
 export function useTableActions({ table, grid, paste, active }: Around) {
   const shown = useShown();
-  const { view, own, desk, sheet, rows, editable, isTouched, placeOf } = shown;
+  const { view, own, desk, sheet, rows, editable, isTouched, placeOf, say } = shown;
   const { lines, columns, fold } = table;
   const { cursor, editing, box } = grid;
 
@@ -60,17 +62,29 @@ export function useTableActions({ table, grid, paste, active }: Around) {
     else grid.edit(cell, start);
   };
   const isByHand = (own.sorts ?? view.sorts).length === 0;
-  /** Moves the row by one place, where the order is the one that people give by hand. */
-  const shiftRow = (by: 1 | -1) => {
-    if (!editable || active?.is !== "row" || !isByHand) return;
-    const ids = rows.sets.find(({ key }) => key === active.set)?.ids ?? [];
-    const at = ids.indexOf(active.id);
+  /** Moves a row by one place, where the order is the one that people give by hand, and says where it is then. */
+  const shiftRow = ({ id, set }: { id: PageId; set: GroupKey }, by: 1 | -1) => {
+    if (!editable || !isByHand) return;
+    // Another press can come before this one has been drawn.
+    const now = sheet.view();
+    const { ids = [], count = 0 } = now.sets.find(({ key }) => key === set) ?? {};
+    const at = ids.indexOf(id);
     const after = ids[by === 1 ? at + 1 : at - 2];
-    if (by === 1 ? after === undefined : at <= 0) return;
+    if (at < 0 || (by === 1 ? after === undefined : at === 0)) return;
     const spot = after === undefined ? "start" : { after };
-    void desk
-      .move(sheet, active.id, { to: null, from: null, spot, isOrdered: true })
-      .catch(() => undefined);
+    const title = valueText(now.valueOf(id, TITLE)) || "Untitled";
+    say(`${title} is row ${at + by + 1} of ${count} now.`);
+    desk.move(sheet, id, { to: null, from: null, spot, isOrdered: true }).catch((error: unknown) =>
+      showToast({
+        title: `“${title}” was not moved`,
+        description: errorMessage(error),
+        tone: "danger",
+      }),
+    );
+  };
+
+  const shiftActive = (by: 1 | -1) => {
+    if (active?.is === "row") shiftRow(active, by);
   };
 
   /** Opens what the keyboard is on. The button in the header opens its menu by itself. */
@@ -86,7 +100,7 @@ export function useTableActions({ table, grid, paste, active }: Around) {
   };
   /** The actions that say nothing more than their name. */
   const plain: Record<Bare, () => unknown> = {
-    clear: () => editable && paste.clear(),
+    clear: () => editable && void paste.clear(),
     open: () => active?.is === "row" && shown.onOpen(active.id),
     menu: () => openMenu(document.activeElement),
     undo: shown.undo,
@@ -108,7 +122,7 @@ export function useTableActions({ table, grid, paste, active }: Around) {
       case "let_go":
         return letGo();
       case "shift_row":
-        shiftRow(action.by);
+        shiftActive(action.by);
         return true;
       case "clear":
       case "open":
@@ -131,13 +145,15 @@ export function useTableActions({ table, grid, paste, active }: Around) {
     const { clipboardData: data } = event;
     if (editing !== null || data === null || at === null || !isOnCell(at)) return;
     if (!(box.current?.contains(at) ?? false)) return;
+    event.preventDefault();
     if (event.type === "paste") {
       if (editable) void paste.paste(data.getData("text/plain"));
-    } else {
-      data.setData("text/plain", paste.copy());
-      if (event.type === "cut" && editable) paste.clear();
+      return;
     }
-    event.preventDefault();
+    const copied = paste.copy();
+    if (copied === null) return;
+    data.setData("text/plain", copied);
+    if (event.type === "cut" && editable) void paste.clear();
   };
   // A cell is no field, so the browser sends these to wherever the last press has left a caret, and not to the cell.
   const clip = useEffectEvent(onClip);
@@ -164,7 +180,9 @@ export function useTableActions({ table, grid, paste, active }: Around) {
     else open(cell, null);
   };
   const onReach: TableContext["onReach"] = (cell) => {
-    if (editing === null) grid.go(only(cell));
+    // The first cell has the keyboard before anybody has been in the table: from now on it is this one, wherever it goes.
+    const isHere = cursor?.at.line === cell.line && cursor.at.column === cell.column;
+    if (editing === null && !(grid.isUsed && isHere)) grid.go(only(cell));
   };
   const onNew: TableContext["onNew"] = (set, title, onward) => {
     const { id } = desk.add(sheet, placeOf(set), title);

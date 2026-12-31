@@ -1,8 +1,9 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { type OwnSetup, sayRowsOf } from "@/api/rows";
-import type { Database, SearchRows, View, WorkspaceEvent } from "@/api/types";
+import type { Database, Day, SearchRows, View, WorkspaceEvent } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { Living } from "@/features/properties";
 import { useWorkspaceEvents } from "@/features/tree";
 
 import { Desk } from "./desk";
@@ -10,12 +11,22 @@ import { requestsOf } from "./requests";
 import type { Sheet, SheetView } from "./rows/sheet";
 import { aboutIn, isWhole } from "./setup/tests";
 
+/** Those that somebody has open, or that still have something to send. */
+const living = new Living<Desk>();
+
 /** The desk of a database: one for as long as it is open. It hears what others change. */
 export function useDesk(database: Database): Desk {
   const { id: workspace } = useWorkspace();
-  const [desk] = useState(() => new Desk(database, requestsOf(workspace, database.id)));
+  const [desk] = useState(() =>
+    living.of(
+      `${workspace}:${database.id}`,
+      () => new Desk(database, requestsOf(workspace, database.id)),
+    ),
+  );
   useEffect(() => desk.now(database), [desk, database]);
-  useEffect(() => void desk.restore().catch(() => undefined), [desk]);
+  // Somebody looks, so what comes back has somebody to be shown to.
+  useSyncExternalStore(desk.writes.subscribe, desk.writes.view);
+  useEffect(() => void desk.restore(), [desk]);
   useWorkspaceEvents((event) => hear(desk, event));
   return desk;
 }
@@ -25,8 +36,10 @@ function hear(desk: Desk, event: WorkspaceEvent): void {
   switch (event.type) {
     case "values_changed":
     case "pages_changed":
-    case "pages_removed":
       desk.changed(event.page_ids);
+      return;
+    case "pages_removed":
+      desk.gone(event.page_ids);
       return;
     case "ready":
     case "resync":
@@ -63,11 +76,15 @@ export const questionOf = (database: Database, view: View, own: OwnSetup): Searc
  * All that a view says about its rows, as text. While it is the same, so are the rows: a wider column asks for nothing. The
  * options are in it, because the names and the colours of them come with the rows.
  */
-export function rowsDependOn(database: Database, view: View, question: SearchRows): string {
+export function rowsDependOn(
+  database: Database,
+  view: View,
+  question: SearchRows,
+  day: Day,
+): string {
   const { group_by, date_property, fits, filters, filter_groups, sorts, hidden, layout } = view;
-  const { today: _, ...asked } = question;
   const of = { group_by, date_property, fits, filters, filter_groups, sorts, hidden, layout };
-  return JSON.stringify([of, database.columns, asked]);
+  return JSON.stringify([of, database.columns, question, day]);
 }
 
 /**

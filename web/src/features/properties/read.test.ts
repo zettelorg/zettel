@@ -4,10 +4,13 @@ import type { Property, PropertyKind } from "@/api/types";
 import { testId } from "@/test/ids";
 
 import { plainText } from "./format";
-import { readNumber, readOneDay, readValue } from "./read";
+import { readNumber, readOneDay, readTitle, readValue } from "./read";
 
 const known = {
-  people: [{ user_id: testId("UserId", 1), display_name: "Ana Lima" }],
+  people: [
+    { user_id: testId("UserId", 1), display_name: "Ana Lima" },
+    { user_id: testId("UserId", 2), display_name: "Smith, Ann" },
+  ],
   tags: [{ id: testId("TagId", 1), name: "Garden", color: "green" as const }],
 };
 const option = (n: number, name: string) => ({
@@ -40,6 +43,16 @@ describe("a number as people write it", () => {
     ["40 %", 40],
     ["1e3", 1000],
     ["1 234", 1234],
+    ["-€5", -5],
+    ["12,50 €", 12.5],
+    ["EUR 1.234,50", 1234.5],
+    ["\u22125", -5],
+    ["(5)", -5],
+    ["(1,234.50)", -1234.5],
+    ["(€5)", -5],
+    ["Room 12", null],
+    ["12 rooms", null],
+    ["1 2", null],
     ["12a4", null],
     ["", null],
     ["-", null],
@@ -68,7 +81,9 @@ describe("a text for a property", () => {
     ["checkbox", "yes", "TRUE"],
     ["checkbox", "", "FALSE"],
     ["select", "to DO", "To do"],
-    ["multi_select", "Salt, pepper", "Salt, pepper"],
+    ["multi_select", "Salt, pepper", '"Salt, pepper"'],
+    ["multi_select", 'Done, "Salt, pepper"', 'Done, "Salt, pepper"'],
+    ["person", 'ana lima, "Smith, Ann"', 'Ana Lima, "Smith, Ann"'],
     ["multi_select", "Done, To do", "Done, To do"],
     ["person", "ana lima", "Ana Lima"],
     ["tags", "garden", "Garden"],
@@ -81,6 +96,15 @@ describe("a text for a property", () => {
       is: "new_options",
       names: ["Later", "later"],
     });
+  });
+
+  it("cuts nothing off without a word", () => {
+    expect(read("text", "a".repeat(2000)).is).toBe("value");
+    expect(read("text", "a".repeat(5000))).toEqual({
+      is: "wrong",
+      why: "There is room for 2,000 characters, and this has 5,000.",
+    });
+    expect(readTitle("a".repeat(501)).is).toBe("wrong");
   });
 
   it.each<[PropertyKind, string]>([

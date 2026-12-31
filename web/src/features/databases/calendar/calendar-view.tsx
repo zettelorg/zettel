@@ -1,3 +1,5 @@
+import "./calendar.css";
+
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
@@ -12,6 +14,7 @@ import { onDay } from "../use-new-row";
 import { Agenda } from "./agenda";
 import { type Entry, shifted } from "./bars";
 import { daysIn, firstWeekday, nextSpan, type Span, spanNow } from "./span";
+import { Undated } from "./undated";
 import { useCarryingDays } from "./use-carrying-days";
 import { Weeks } from "./weeks";
 
@@ -135,8 +138,15 @@ export function CalendarView() {
   return (
     <>
       <Days days={days} />
+      {date !== undefined && <Undated date={date} />}
       {isNarrow ? (
-        <Agenda days={days} entries={shown} onAdd={editable ? add : null} />
+        <Agenda
+          days={days}
+          entries={shown}
+          chosen={wanted !== null && days.includes(wanted) ? wanted : null}
+          onChoose={setWanted}
+          onAdd={editable ? add : null}
+        />
       ) : (
         <Weeks
           grid={grid}

@@ -56,6 +56,7 @@ function Things({ test, property, onValue }: BesideProps & { property: Property 
           label={`What to compare ${property.name} with`}
           seen={[]}
           anchor={box}
+          mayMake={false}
           onTyped={() => undefined}
           onWrong={() => undefined}
           onSave={(next) => onValue(next === null ? [] : [...(thingsIn(next) ?? [])])}

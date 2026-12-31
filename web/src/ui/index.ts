@@ -57,6 +57,7 @@ export {
   type MenuProps,
   type MenuSubProps,
 } from "./Menu";
+export { MenuChoice, type MenuChoiceProps } from "./MenuChoice";
 export { Palette, type PaletteGroup, type PaletteProps, type PaletteTarget } from "./Palette";
 export { PasswordField, type PasswordFieldProps } from "./PasswordField";
 export { Popover, PopoverClose, type PopoverCloseProps, type PopoverProps } from "./Popover";

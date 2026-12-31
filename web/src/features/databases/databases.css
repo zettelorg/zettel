@@ -6,7 +6,8 @@
   /* It scrolls by itself, so that the names of the columns and of the rows stay in sight. */
   .db-table,
   .db-board {
-    max-block-size: calc(100dvh - var(--topbar-h) - 8rem);
+    /* In a window with room for few lines the page scrolls instead. */
+    max-block-size: max(calc(100dvh - var(--topbar-h) - 8rem), 18rem);
     border-block-start: 1px solid var(--line);
     overflow: auto;
     overscroll-behavior-x: contain;
@@ -86,13 +87,6 @@
     max-block-size: 100%;
     align-items: center;
     overflow: hidden;
-  }
-
-  .db-value > * {
-    flex-wrap: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   /* What a row offers when somebody points at it, or is in it. */
@@ -207,125 +201,6 @@
     background: var(--accent);
   }
 
-  /* ── The calendar ───────────────────────────────────────────────────────────────────────────── */
-
-  .db-week {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-  }
-
-  .db-day {
-    position: relative;
-    min-inline-size: 0;
-    border-inline-end: 1px solid var(--line);
-    border-block-end: 1px solid var(--line);
-    outline-offset: -2px;
-  }
-
-  .db-day:last-child {
-    border-inline-end: 0;
-  }
-
-  .db-week:last-child > .db-day {
-    border-block-end: 0;
-  }
-
-  .db-day[data-outside] {
-    background: color-mix(in srgb, var(--sunken) 50%, transparent);
-  }
-
-  .db-date {
-    position: absolute;
-    inset-block-start: 0.25rem;
-    inset-inline-start: 0.25rem;
-    display: grid;
-    block-size: 1.5rem;
-    min-inline-size: 1.5rem;
-    place-items: center;
-    border-radius: 999px;
-    padding-inline: 0.25rem;
-    color: var(--ink-muted);
-    font-size: 0.75rem;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .db-day[data-outside] > .db-date {
-    color: var(--ink-faint);
-  }
-
-  .db-day[aria-current="date"] > .db-date {
-    background: var(--accent);
-    color: var(--on-accent);
-    font-weight: 600;
-  }
-
-  .db-add {
-    position: absolute;
-    inset-block-start: 0.25rem;
-    inset-inline-end: 0.25rem;
-    display: grid;
-    inline-size: 1.5rem;
-    block-size: 1.5rem;
-    place-items: center;
-    border-radius: 6px;
-    color: var(--ink-muted);
-  }
-
-  .db-add:hover {
-    background: var(--hover);
-    color: var(--ink);
-  }
-
-  .db-more {
-    position: absolute;
-    inset-block-end: 0.125rem;
-    inset-inline-start: 0.25rem;
-    z-index: 1;
-    border-radius: 4px;
-    padding-inline: 0.25rem;
-    color: var(--ink-muted);
-    font-size: 0.75rem;
-  }
-
-  .db-bar {
-    position: absolute;
-    inset-inline-start: 3px;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    border-radius: 4px;
-    background: var(--accent-soft);
-    padding-inline: 0.375rem;
-    color: var(--ink);
-    font-size: 0.75rem;
-    font-weight: 500;
-    outline-offset: 0;
-    text-align: start;
-    white-space: nowrap;
-  }
-
-  .db-bar:hover {
-    background: var(--selected);
-  }
-
-  .db-bar[data-before] {
-    inset-inline-start: 0;
-    border-start-start-radius: 0;
-    border-end-start-radius: 0;
-  }
-
-  .db-bar[data-after] {
-    border-start-end-radius: 0;
-    border-end-end-radius: 0;
-  }
-
-  .db-bar[data-carried] {
-    z-index: 10;
-    box-shadow: var(--elevation-md);
-    opacity: 0.8;
-  }
-
   /* ── The filters ────────────────────────────────────────────────────────────────────────────── */
 
   .db-test {
@@ -352,6 +227,15 @@
     gap: 0.375rem;
     font-size: 0.8125rem;
   }
+}
+
+/* What does not fit into a cell ends in an ellipsis. Outside of the layers, because a value that wraps elsewhere says so
+   with a utility. */
+.db-value > * {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Wider than a popover is as a rule. Outside of the layers, because its own width is a utility. */

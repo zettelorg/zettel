@@ -22,7 +22,7 @@ type Asked =
   | { is: "remove"; property: Property };
 
 /** What the menus of the columns do, and the dialogs that they open. */
-export function useColumnEvents(columns: readonly Column[]) {
+export function useColumnEvents(columns: readonly Column[], onBack: () => void) {
   const { database, view, setup, own, setOwn, onFilter } = useShown();
   const [asked, setAsked] = useState<Asked | null>(null);
   const close = () => setAsked(null);
@@ -110,7 +110,12 @@ export function useColumnEvents(columns: readonly Column[]) {
             confirmLabel={isOwn ? "Delete" : "Take out"}
             tone="danger"
             failureMessage={errorMessage}
-            onConfirm={() => setup.removeColumn(asked.property).then(close)}
+            onConfirm={async () => {
+              await setup.removeColumn(asked.property);
+              close();
+              // The header is gone that this was asked from: its neighbour has the keyboard now.
+              requestAnimationFrame(() => requestAnimationFrame(onBack));
+            }}
           />
         );
       }

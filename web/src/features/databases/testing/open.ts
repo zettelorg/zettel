@@ -4,6 +4,7 @@ import { expect } from "vitest";
 import type { Database, Row } from "@/api/types";
 import { addressOf, openApp, type Opening } from "@/test/workspace";
 
+import { runErasers } from "@/lib/erasers";
 import { DatabaseServer } from "./server";
 import { tasks } from "./things";
 
@@ -56,3 +57,6 @@ export async function cellOf(name: string, column: number): Promise<HTMLElement>
   if (cell === undefined) throw new Error(`${name} has no column ${column}`);
   return cell;
 }
+
+/** The tab is loaded anew: what was in memory is gone, and what the browser keeps is still there. */
+export const reload = () => runErasers();

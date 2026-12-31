@@ -12,12 +12,14 @@ import { ShownDatabase, type Shown } from "./context";
 import type { Desk } from "./desk";
 import type { Undone } from "./history";
 
+import { NoRows } from "./no-rows";
 import { fromStart } from "./setup/from-filters";
 import { firstTest } from "./setup/tests";
 import { TableView } from "./table/table-view";
 import { OwnBar, Toolbar } from "./toolbar";
 import { questionOf, rowsDependOn, useDeskView, useSheet } from "./use-database";
 import { useSetup } from "./use-setup";
+import { useToday } from "./use-today";
 import { ViewTabs } from "./view-tabs";
 import { RowsState, Waiting } from "./waiting";
 
@@ -26,17 +28,28 @@ const CalendarView = lazy(async () => ({
   default: (await import("./calendar/calendar-view")).CalendarView,
 }));
 
-const nothing: OwnSetup = {};
-
 /** What is said about an undo. That it worked is to be seen, and is only read out. */
 function sayUndone(undone: Undone, verb: "undo" | "redo"): string {
   if (undone.is === "done") return `${verb === "undo" ? "Undone" : "Done again"}: ${undone.what}`;
   if (undone.is === "nothing") return `There is nothing to ${verb}.`;
+  if (undone.is === "lost") {
+    showToast({
+      title: `The server did not answer: ${undone.what}`,
+      description: `Press Ctrl ${verb === "undo" ? "Z" : "Shift Z"} to try it again.`,
+      tone: "danger",
+    });
+    return "";
+  }
   const code = errorCode(undone.error);
   const isTaken = code === "value_changed" || code === "title_changed";
+  const isUnsure = undone.is === "failed" && undone.wasLost;
   showToast({
-    title: `Not changed back: ${undone.what}`,
-    description: isTaken ? "Somebody has changed it since." : errorMessage(undone.error),
+    title: `${undone.is === "partly" ? "Only partly" : "Not"} changed back: ${undone.what}`,
+    description: isUnsure
+      ? "The try before was made after all, or somebody has changed it since. Look at what is there now."
+      : isTaken
+        ? "Somebody has changed it since."
+        : errorMessage(undone.error),
     tone: "danger",
   });
   return "";
@@ -66,7 +79,7 @@ function Unsaved({ desk }: { desk: Desk }) {
     <UnsavedValues
       unsaved={unsaved}
       nameOf={({ page, column }) => `${desk.columnName(column)} of ${desk.titleOf(page)}`}
-      onAgain={({ change }) => void desk.writes.write(change, "anyway")}
+      onAgain={({ change }) => void desk.writes.again(change)}
       onDrop={({ change }) => desk.drop(change)}
     />
   );
@@ -89,13 +102,16 @@ export interface InViewProps {
   view: View;
   desk: Desk;
   editable: boolean;
+  /** What the person has set for themselves. */
+  own: OwnSetup;
+  setOwn: (own: OwnSetup) => void;
   onOpen: (row: PageId) => void;
   onView: (view: ViewId) => void;
 }
 
-/** One view, with its tools. Another view starts anew: what somebody has set for one is not carried over. */
-export function InView({ database, node, view, desk, editable, onOpen, onView }: InViewProps) {
-  const [own, setOwn] = useState<OwnSetup>(nothing);
+/** One view, with its tools. */
+export function InView(props: InViewProps) {
+  const { database, node, view, desk, editable, own, setOwn, onOpen, onView } = props;
   const [filtering, setFiltering] = useState(false);
   const [span, setSpan] = useState<Span>(() => spanNow("month"));
   const [said, setSaid] = useState("");
@@ -105,7 +121,7 @@ export function InView({ database, node, view, desk, editable, onOpen, onView }:
   const question = withSpan(questionOf(database, view, own), view, span);
   // A calendar is read whole: a day that says nothing would look like one with nothing on it.
   const first = view.layout === "calendar" ? 1000 : null;
-  const depends = rowsDependOn(database, view, question);
+  const depends = rowsDependOn(database, view, question, useToday());
   const [sheet, rows] = useSheet(desk, question, depends, first);
 
   const groupedBy = database.columns.find(({ id }) => id === view.group_by);
@@ -180,6 +196,7 @@ export function InView({ database, node, view, desk, editable, onOpen, onView }:
         ) : (
           <Waiting />
         )}
+        <NoRows />
         <RowsState />
       </TabPanel>
       <VisuallyHidden>

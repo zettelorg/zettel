@@ -14,6 +14,8 @@ export interface Editing {
   label: string;
   /** People whom a guest has seen. */
   seen: readonly Person[];
+  /** Whether a name that is not there can be made. Not where somebody only looks for something. */
+  mayMake?: boolean;
   /** Something is typed and not stored: it is kept until it is. `null`: it was given up. */
   onTyped: (text: string | null) => void;
   /** This is the value now. An editor for several things says so for each of them. */

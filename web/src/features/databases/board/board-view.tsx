@@ -3,13 +3,15 @@ import { useEffect, useRef, useState } from "react";
 
 import type { GroupKey, PageId, Property } from "@/api/types";
 import { sayLook } from "@/api/views";
-import { asPageTitle } from "@/api/single-line";
-import { TextEditor, TITLE, valueText } from "@/features/properties";
+import { readTitle, TextEditor, TITLE, valueText } from "@/features/properties";
 import { atLeastLevel } from "@/features/sharing";
 import { Button, Icon, IconButton } from "@/ui";
 
 import { shownColumns } from "../columns";
 import { useShown } from "../context";
+import { newId } from "../desk-parts";
+import { nameOfGroup } from "../group-name";
+import { asWords } from "../rows/sheet";
 import type { ShownSet } from "../rows/shown";
 import { GroupLook } from "../table/row-lines";
 import { Card } from "./card";
@@ -28,13 +30,12 @@ interface ColumnProps {
   onArrow: (id: PageId, key: string) => void;
 }
 
-const readTitle = (text: string) =>
-  ({ is: "value", value: { kind: "text", text: asPageTitle(text) } }) as const;
-
 /** "New card" at the end of a column: its name is typed where it will stand. */
 function NewCard({ set }: { set: GroupKey }) {
   const { desk, sheet, placeOf } = useShown();
   const [isOpen, setOpen] = useState(false);
+  const [id] = useState(newId);
+  const cell = () => desk.newCell(id, placeOf(set));
   const button = useRef<HTMLButtonElement>(null);
   return (
     <div className="relative">
@@ -54,12 +55,14 @@ function NewCard({ set }: { set: GroupKey }) {
           label="Name of the new card"
           lines="one"
           read={readTitle}
-          onTyped={(text) => desk.writes.typing(`new:${set}`, text)}
+          onTyped={(text) => desk.writes.typing(cell(), text)}
           onSave={(next) => {
             const title = next?.kind === "text" ? next.text : "";
             if (title !== "") desk.add(sheet, placeOf(set), title);
           }}
-          onWrong={() => undefined}
+          onWrong={(text, why) =>
+            desk.writes.hold({ ...cell(), next: asWords(text) }, { is: "wrong", why })
+          }
           onEnd={() => {
             setOpen(false);
             button.current?.focus();
@@ -136,7 +139,7 @@ function Column(props: ColumnProps) {
   );
   if (group === null) return null;
   const isOver = now?.to.set === set && now.from !== set;
-  const name = group.name ?? (set === "none" ? `No ${property?.name ?? "value"}` : set);
+  const name = nameOfGroup(group, property);
   return (
     <section
       ref={box}

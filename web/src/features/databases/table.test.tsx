@@ -5,7 +5,7 @@ import type { Property } from "@/api/types";
 import { valueIn } from "@/api/values";
 import { apiFailure } from "@/test/api-mock";
 
-import { cellOf, cells, names, openTasks, theTable } from "./testing/open";
+import { cellOf, cells, names, openTasks, reload, theTable } from "./testing/open";
 import type { DatabaseServer } from "./testing/server";
 import {
   amount,
@@ -223,10 +223,11 @@ describe("a value that somebody has typed", () => {
       await screen.findByText((_, at) => at?.tagName === "SPAN" && at.textContent === isLost),
     ).toBeInTheDocument();
     unmount();
+    await reload();
     const { server, user: later } = await openTasks(three(), few(points));
     const list = await screen.findByRole("list", { name: "Values that are not saved" });
-    expect(list).toHaveTextContent("“5” was typed in Points of Row 1 and not saved");
-    await later.click(within(list).getByRole("button", { name: "Save it" }));
+    expect(list).toHaveTextContent("We don’t know if “5” was saved in Points of Row 1");
+    await later.click(within(list).getByRole("button", { name: "Save again" }));
     await waitFor(() => expect(stored(server, 1, points)).toEqual(amount(5)));
   });
 });

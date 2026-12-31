@@ -132,10 +132,66 @@ function sayOne(
   parts.expected[property] = sayValue(base);
 }
 
-/** The same over whatever is there by now: the person has seen it, and wants theirs. */
-export function sayAnyway(changes: readonly CellChange[]): Cells {
-  const { expected: _, ...cells } = sayCells(changes);
-  return cells;
+const idOf = (thing: { id: string } | { user_id: string }): string =>
+  "id" in thing ? thing.id : thing.user_id;
+
+type Three<One> = readonly [now: One, base: One, next: One];
+
+/** What is in `now`, with what came between `base` and `next` and without what went. */
+function brought<Thing extends { id: string } | { user_id: string }>(
+  values: Three<PropertyValue | null>,
+  listIn: (value: PropertyValue) => readonly Thing[],
+): Thing[] {
+  const [now, base, next] = values.map((value) => (value === null ? [] : listIn(value)));
+  const had = new Set(base?.map(idOf));
+  const has = new Set(next?.map(idOf));
+  const kept = now?.filter((thing) => !had.has(idOf(thing)) || has.has(idOf(thing))) ?? [];
+  const here = new Set(kept.map(idOf));
+  return [
+    ...kept,
+    ...(next?.filter((thing) => !had.has(idOf(thing)) && !here.has(idOf(thing))) ?? []),
+  ];
+}
+
+/**
+ * What a change of a cell with several things makes of another value of that cell: what has come comes to it, and what went
+ * goes from it. Of any other kind it is the value of the change.
+ */
+export function onto(
+  now: PropertyValue | null,
+  { kind, base, next }: Pick<CellChange, "kind" | "base" | "next">,
+): PropertyValue | null {
+  const value = severalOf(kind, now, base, next);
+  if (value === undefined) return next;
+  const isHidden = value.kind === "relation" && value.has_hidden;
+  return thingsIn(value)?.length === 0 && !isHidden ? null : value;
+}
+
+function severalOf(
+  kind: PropertyKind,
+  ...values: Three<PropertyValue | null>
+): PropertyValue | undefined {
+  switch (kind) {
+    case "multi_select":
+      return { kind, options: brought(values, (one) => (one.kind === kind ? one.options : [])) };
+    case "tags":
+      return { kind, tags: brought(values, (one) => (one.kind === kind ? one.tags : [])) };
+    case "person":
+      return { kind, people: brought(values, (one) => (one.kind === kind ? one.people : [])) };
+    case "relation":
+      return {
+        kind,
+        pages: brought(values, (one) => (one.kind === kind ? one.pages : [])),
+        has_hidden: values.some((one) => one?.kind === kind && one.has_hidden),
+      };
+    case "text":
+    case "url":
+    case "number":
+    case "checkbox":
+    case "date":
+    case "select":
+      return undefined;
+  }
 }
 
 /** The same for one row among several. */

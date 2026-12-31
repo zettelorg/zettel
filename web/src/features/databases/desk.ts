@@ -1,6 +1,6 @@
-import { parseId } from "@/api/boundary";
+import { today } from "@/api/days";
 import { nodeOf } from "@/api/page-node";
-import { sayMove, sayNewRow, type OfGroup, type RowSpot } from "@/api/rows";
+import { type OfGroup, type RowSpot, sayMove, sayNewRow } from "@/api/rows";
 import { asPageTitle } from "@/api/single-line";
 import type {
   Database,
@@ -12,31 +12,15 @@ import type {
   SaidValue,
   SearchRows,
 } from "@/api/types";
-import { type CellChange, sayAnyway, sayCells, sayRow, valueIn } from "@/api/values";
-import {
-  type Change,
-  type ColumnId,
-  leftIn,
-  plainText,
-  TITLE,
-  ValueWrites,
-} from "@/features/properties";
+import { type CellAt, type Change, type ColumnId, TITLE, ValueWrites } from "@/features/properties";
 
-import { byPage, newId, notMade, textOf, withValues } from "./desk-parts";
-import { History, type Step } from "./history";
+import { byPage, inParts, newId, notMade, textOf, withValues } from "./desk-parts";
+import { History, type Step, type Undone } from "./history";
 import type { Requests } from "./requests";
 import { asWords, Sheet } from "./rows/sheet";
 import type { Spot } from "./rows/shown";
-import { type Landed, Steps } from "./steps";
-
-/** The most rows that one request changes. */
-const TOGETHER = 100;
-
-/** What a row that is being made has beside its title. */
-interface Making {
-  values: Record<string, SaidValue>;
-  spot: RowSpot;
-}
+import { Sender } from "./sender";
+import { Group, type Landed, Steps } from "./steps";
 
 /** Where a new row goes. */
 export interface NewRowPlace {
@@ -47,32 +31,46 @@ export interface NewRowPlace {
   spot: Spot;
 }
 
+const spotOf = (spot: Spot, after: PageId | null): RowSpot =>
+  after !== null ? { to: "after", row: after } : { to: spot === "start" ? "first" : "last" };
+
 /**
  * Everything that a person does to the rows of one database, whichever view they look at: each change is shown at once,
- * sent, and can be undone. One is made for each time that a database is opened.
+ * sent, and can be undone. One is made for each time that a database is opened, and goes on while it has something
+ * that is not stored.
  */
 export class Desk {
-  readonly history = new History();
-  readonly writes: ValueWrites;
+  readonly history: History;
+  readonly writes: ValueWrites<Group>;
   readonly #requests: Requests;
   readonly #steps: Steps;
-  readonly #making = new Map<PageId, Making>();
+  readonly #sender: Sender;
+  /** The rows that have no page yet, by what they are called on the screen. */
+  readonly #making = new Set<PageId>();
   /** The pages of the rows that were made here, by what the rows were called before there was one. */
   readonly #pages = new Map<PageId, PageId>();
+  /** The last move of each row that is on its way. */
+  readonly #moving = new Map<PageId, object>();
+  #moved: Promise<unknown> = Promise.resolve();
   #sheets: readonly Sheet[] = [];
   #database: Database;
 
   constructor(database: Database, requests: Requests) {
     this.#database = database;
     this.#requests = requests;
-    this.#steps = new Steps(requests, {
-      landed: (page, answer) => this.#landed(page, answer),
-      changed: (pages) => this.changed(pages),
+    const hears = {
+      landed: (page: PageId, answer: Landed) => this.#landed(page, answer),
+      changed: (pages: readonly PageId[]) => this.changed(pages),
+    };
+    this.#steps = new Steps(requests, hears);
+    this.#sender = new Sender(requests, this.#steps, hears.landed);
+    this.writes = new ValueWrites<Group>(`rows.${database.id}`, database.id, {
+      send: (changes, group) => this.#send(changes, group),
+      look: (at) => this.#look(at),
+      pageOf: (id) => this.#pages.get(id) ?? id,
+      isBack: ({ page, row }) => row !== undefined && this.#making.add(page),
     });
-    this.writes = new ValueWrites(database.id, {
-      send: (change, how) => this.#send(change, how),
-      look: (page, column) => this.#look(page, column),
-    });
+    this.history = new History(() => this.writes.settled());
   }
 
   /** The columns can be others by now. */
@@ -82,7 +80,9 @@ export class Desk {
 
   /** The rows that a question finds. Call `open` on the result, and what that gives at the end. */
   sheet(question: SearchRows, first: number | null = null): Sheet {
-    return new Sheet(question, (asked) => this.#requests.search(asked), this.writes, first);
+    // A tab can be open for days: "today" is the day on which the server is asked.
+    const search = (asked: SearchRows) => this.#requests.search({ ...asked, today: today() });
+    return new Sheet(question, search, this.writes, first);
   }
 
   /** The rows of a view are on the screen, and hear of what is changed here. */
@@ -107,14 +107,22 @@ export class Desk {
 
   titleOf(id: PageId): string {
     for (const sheet of this.#sheets) {
-      const row = sheet.view().rowOf(id);
+      const { rowOf } = sheet.view();
+      const row = rowOf(id) ?? rowOf(this.#pages.get(id) ?? id);
       if (row !== undefined) return row.title || "Untitled";
     }
     return "a new row";
   }
 
-  /** Puts a new row on the screen, and makes a page for it once it has a name, or at once with `title`. */
-  add(sheet: Sheet, place: NewRowPlace, title: string): Added {
+  /** The cell in which the name of a row is typed that is only made when it has one. */
+  newCell(id: PageId, place: NewRowPlace): CellAt {
+    const after = typeof place.spot === "object" ? this.pageOf(place.spot.after) : null;
+    const row = { values: place.said, spot: spotOf(place.spot, after) };
+    return { page: id, column: TITLE, kind: "text", base: null, row };
+  }
+
+  /** Puts a new row on the screen, and makes a page for it. */
+  add(sheet: Sheet, place: NewRowPlace, title: string, group: Group | null = null): Added {
     const id = newId();
     const row: Row = {
       ...nodeOf(this.#database),
@@ -128,57 +136,16 @@ export class Desk {
       sort_key: null,
       values: [...place.values],
     };
-    const after = typeof place.spot === "object" ? this.pageOf(place.spot.after) : null;
-    const spot: RowSpot =
-      after !== null
-        ? { to: "after", row: after }
-        : { to: place.spot === "start" ? "first" : "last" };
-    this.#making.set(id, { values: place.said, spot });
+    this.#making.add(id);
     sheet.fix({ id, page: null, set: place.set, goneFrom: null, spot: place.spot, row });
-    const sent = this.writes.write(
-      { page: id, column: TITLE, kind: "text", base: null, next: asWords(asPageTitle(title)) },
-      "anyway",
-    );
+    const next = asWords(asPageTitle(title));
+    const sent = this.writes.write({ ...this.newCell(id, place), next }, group);
     return { id, made: sent.then(() => this.pageOf(id)) };
   }
 
-  /** What was typed in this database before it was left, and never stored. It is said, beside what is there now. */
-  async restore(): Promise<void> {
-    for (const left of this.writes.leftBehind()) await this.#restore(left);
-  }
-
-  async #restore({ cell, typed }: { cell: string; typed: string }): Promise<void> {
-    const [first = "", last = ""] = cell.split(":");
-    const page = parseId("PageId", first);
-    const asked = page === null ? null : await this.#requests.search({ page_ids: [page] });
-    const row = asked?.items[0];
-    this.writes.typing(cell, null);
-    if (row === undefined) {
-      // It was the name of a row that was never made.
-      if (page === null || last === TITLE) this.#remake(typed);
-      return;
-    }
-    const base =
-      last === TITLE
-        ? asWords(row.title)
-        : (row.values.find(({ property_id }) => property_id === last)?.value ?? null);
-    const column =
-      last === TITLE ? TITLE : this.#database.columns.find(({ id }) => id === last)?.id;
-    if (column === undefined || plainText(base) === typed) return;
-    this.writes.hold(...leftIn(this.#database, { page: row.id, column, base }, typed));
-  }
-
-  #remake(typed: string): void {
-    const id = newId();
-    this.#making.set(id, { values: {}, spot: { to: "last" } });
-    const change: Change = {
-      page: id,
-      column: TITLE,
-      kind: "text",
-      base: null,
-      next: asWords(asPageTitle(typed)),
-    };
-    this.writes.hold(change, { is: "left" });
+  /** What was typed in this database before it was left, and never stored. It is said, and stays until somebody has decided. */
+  restore(): Promise<void> {
+    return this.writes.restore();
   }
 
   /** The person gives up a value that is not stored, and with its name a row that was not made. */
@@ -196,70 +163,83 @@ export class Desk {
     }
   }
 
-  /** Takes a card into another group, or to another place, or both, as one change. */
+  /**
+   * Takes a row into another group, or to another place, or both, as one change. Several are sent in the order in which
+   * the person has made them, because each says what the row goes after.
+   */
   async move(sheet: Sheet, id: PageId, { to, from, spot, isOrdered }: MoveTo): Promise<void> {
     const page = this.pageOf(id);
     const row = sheet.view().rowOf(id);
     if (page === null || row === undefined) return;
     const goneFrom = from !== null && from.group !== to?.group.group ? from.group : null;
+    const mine = {};
+    this.#moving.set(id, mine);
     sheet.fix({ id, page, set: to?.group.group ?? "", goneFrom, spot, row });
-    const after = typeof spot === "object" ? this.pageOf(spot.after) : null;
-    const place: RowSpot =
-      after !== null ? { to: "after", row: after } : { to: spot === "end" ? "last" : "first" };
+    const place = spotOf(spot, typeof spot === "object" ? this.pageOf(spot.after) : null);
+    const send = () => this.#requests.move(page, sayMove(to, from, isOrdered ? place : null));
+    const sent = this.#moved.then(send);
+    this.#moved = sent.catch(() => undefined);
     try {
-      const { was, values, title } = await this.#requests.move(
-        page,
-        sayMove(to, from, isOrdered ? place : null),
-      );
+      const { was, values, title } = await sent;
       this.#landed(page, { title, values });
       if (was !== undefined)
         this.history.add(this.#steps.place(page, was, `the place of “${title || "Untitled"}”`));
       await sheet.rows.settled();
     } finally {
-      sheet.release(id);
+      if (this.#moving.get(id) === mine) {
+        this.#moving.delete(id);
+        sheet.release(id);
+      }
     }
   }
 
-  /** Changes many cells as one: a table that was pasted, or a range that was emptied. One undo takes it back. */
-  async changeMany(changes: readonly Change[]): Promise<void> {
-    const steps: Step[] = [];
-    const keep = (step: Step | null) => {
-      if (step !== null) steps.push(step);
-    };
-    const what = `${changes.length} cells`;
+  /**
+   * Changes many cells and makes rows as one: a table that was pasted, or a range that was emptied. One undo takes it back.
+   * The new rows are made one after the other, in their order.
+   */
+  async changeMany(changes: readonly Change[], added: readonly NewRow[] = []): Promise<void> {
+    const cells = changes.length + added.reduce((sum, { cells: count }) => sum + count, 0);
+    const group = new Group(cells === 1 ? "1 cell" : `${cells} cells`);
     const titles = changes.filter(({ column }) => column === TITLE);
     const rows = [...byPage(changes.filter(({ column }) => column !== TITLE)).values()];
-    const parts = Array.from({ length: Math.ceil(rows.length / TOGETHER) }, (_, at) =>
-      rows.slice(at * TOGETHER, (at + 1) * TOGETHER).flat(),
-    );
     await Promise.all([
-      ...titles.map((change) =>
-        this.writes.writeMany([change], async () =>
-          keep(await this.#rename(change, "careful", what)),
-        ),
-      ),
-      ...parts.map((part) =>
-        this.writes.writeMany(part, async () => keep(await this.#sendMany(part, what))),
-      ),
+      ...titles.map((change) => this.writes.write(change, group)),
+      ...inParts(rows).map((part) => this.writes.writeMany(part.flat(), group)),
+      ...added.map(({ sheet, place, title }) => this.add(sheet, place, title, group).made),
     ]);
-    if (steps.length > 0) this.history.add(this.#steps.together(steps, what));
+    group.isOpen = false;
+    const { what, steps, made } = group;
+    const all = made.length === 0 ? steps : [...steps, this.#steps.trash(made, what)];
+    if (all.length > 0) this.history.add(this.#steps.together(all, what));
   }
 
-  /** Puts a row in the trash. Undo brings it back. */
-  async trash(id: PageId): Promise<void> {
-    const page = this.pageOf(id);
-    if (page === null) {
-      this.giveUp(id);
-      return;
-    }
-    const step = await this.#steps.trash(page, `“${this.titleOf(id)}”`).run();
-    if (step !== null) this.history.add(step);
+  /** Puts rows in the trash. Resolves with the way back, or with `null` if there was no page to put there. */
+  async trash(ids: readonly PageId[]): Promise<(() => Promise<Undone>) | null> {
+    const pages = ids.flatMap((id) => {
+      const page = this.pageOf(id);
+      if (page === null) this.drop({ ...this.newCell(id, nowhere), next: null });
+      return page ?? [];
+    });
+    const [first] = ids;
+    if (first === undefined || pages.length === 0) return null;
+    const what = pages.length === 1 ? `“${this.titleOf(first)}”` : `${pages.length} rows`;
+    const { back, error } = await this.#steps.trash(pages, what).run();
+    if (back !== null) this.history.add(back);
+    if (error === null) this.gone(pages);
+    if (error !== null) throw error instanceof Error ? error : new Error("not in the trash");
+    return back === null ? null : () => this.history.undo(back);
   }
 
   /** These pages are others by now: whoever shows rows asks about them. */
   changed(pages: Iterable<PageId>): void {
     const all = [...pages];
     for (const sheet of this.#sheets) sheet.rows.changed(all);
+  }
+
+  /** These pages are no longer there, whoever took them away. */
+  gone(pages: readonly PageId[]): void {
+    for (const sheet of this.#sheets) sheet.gone(pages);
+    this.changed(pages);
   }
 
   reload(): void {
@@ -276,82 +256,67 @@ export class Desk {
     }
   }
 
-  async #look(id: PageId, column: ColumnId) {
-    const page = this.pageOf(id) ?? id;
-    if (column === TITLE) {
-      const { title } = await this.#requests.page(page);
-      this.#landed(page, { title });
-      return asWords(title);
-    }
-    const { items } = await this.#requests.values(page);
-    const values = items.map(({ id: property_id, name, value }) => ({ property_id, name, value }));
-    this.#landed(page, { values });
-    return valueIn(values, column);
+  #look({ page, column, row }: CellAt) {
+    // Nobody else can have written into a row that is not there.
+    if (row !== undefined || this.#making.has(page)) return Promise.resolve(null);
+    return this.#sender.look(this.#pages.get(page) ?? page, column);
   }
 
-  async #send(change: Change, how: "careful" | "anyway"): Promise<void> {
-    if (this.#making.has(change.page)) {
-      if (change.column !== TITLE) throw notMade();
-      await this.#make(change);
+  async #send(changes: readonly Change[], group: Group | null): Promise<void> {
+    const [first] = changes;
+    if (first === undefined) return;
+    if (this.#making.has(first.page)) {
+      if (first.row === undefined) throw notMade();
+      await this.#make(first, first.row, group);
       return;
     }
-    const what = `${this.columnName(change.column)} of “${this.titleOf(change.page)}”`;
-    const step =
-      change.column === TITLE
-        ? await this.#rename(change, how, what)
-        : await this.#change({ ...change, property: change.column }, how, what);
-    if (step !== null) this.history.add(step);
+    const what = `${this.columnName(first.column)} of “${this.titleOf(first.page)}”`;
+    const paged = changes.map((change) => ({
+      ...change,
+      page: this.#pages.get(change.page) ?? change.page,
+    }));
+    this.#keep(await this.#sender.send(paged, group?.what ?? what), group);
   }
 
-  async #change(
-    cell: CellChange & Pick<Change, "page">,
-    how: "careful" | "anyway",
-    what: string,
-  ): Promise<Step | null> {
-    const page = this.pageOf(cell.page) ?? cell.page;
-    const say = how === "careful" ? sayCells : sayAnyway;
-    const { values, was } = await this.#requests.change(page, say([cell]));
-    this.#landed(page, { values });
-    return was === undefined ? null : this.#steps.values(page, was, what);
+  /** How to take a change back: by itself, or with the others that it was made with. */
+  #keep(step: Step | null, group: Group | null): void {
+    if (step === null) return;
+    if (group?.isOpen === true) group.steps.push(step);
+    else this.history.add(step);
   }
 
-  async #make(change: Change): Promise<void> {
-    const making = this.#making.get(change.page);
-    if (making === undefined) return;
-    const made = await this.#requests.make(sayNewRow(textOf(change), making.values, making.spot));
-    this.#making.delete(change.page);
-    this.#pages.set(change.page, made.id);
-    for (const sheet of this.#sheets) sheet.made(change.page, made.id);
+  async #make(
+    { page: id, ...change }: Change,
+    { values, spot }: NonNullable<CellAt["row"]>,
+    group: Group | null,
+  ): Promise<void> {
+    const made = await this.#requests.make(sayNewRow(textOf(change), values, spot));
+    this.#making.delete(id);
+    this.#pages.set(id, made.id);
+    for (const sheet of this.#sheets) sheet.made(id, made.id);
     this.#landed(made.id, { title: made.title, values: made.values });
-    this.history.add(this.#steps.trash(made.id, `“${made.title || "Untitled"}”`));
-  }
-
-  async #rename(change: Change, how: "careful" | "anyway", what: string): Promise<Step | null> {
-    const page = this.pageOf(change.page) ?? change.page;
-    const before = change.base?.kind === "text" ? change.base.text : "";
-    const { title, was } = await this.#requests.edit(page, {
-      title: asPageTitle(textOf(change)),
-      ...(how === "careful" && { expected_titles: [before] }),
+    if (group?.isOpen === true) group.made.push(made.id);
+    else this.history.add(this.#steps.trash([made.id], `“${made.title || "Untitled"}”`));
+    // It goes to its place in the list once nobody writes in it.
+    void this.writes.settled().then(async () => {
+      for (const sheet of this.#sheets) {
+        await sheet.rows.settled();
+        sheet.release(id);
+      }
     });
-    this.#landed(page, { title });
-    return was === undefined ? null : this.#steps.title(page, was, what);
   }
+}
 
-  async #sendMany(changes: readonly Change[], what: string): Promise<Step | null> {
-    const rows = [...byPage(changes)].map(([page, cells]) =>
-      sayRow(
-        this.pageOf(page) ?? page,
-        sayCells(
-          cells.flatMap(({ column, ...cell }) =>
-            column === TITLE ? [] : [{ ...cell, property: column }],
-          ),
-        ),
-      ),
-    );
-    const answer = await this.#requests.changeMany({ rows });
-    for (const { id, values } of answer.rows) this.#landed(id, { values });
-    return answer.was === undefined ? null : this.#steps.rows(answer.was, what);
-  }
+/** For a row that is given up, wherever it was. */
+const nowhere: NewRowPlace = { set: "", values: [], said: {}, spot: "end" };
+
+/** A row that many cells are pasted into. */
+export interface NewRow {
+  sheet: Sheet;
+  place: NewRowPlace;
+  title: string;
+  /** How many cells it has. */
+  cells: number;
 }
 
 /** A row that is being made. */

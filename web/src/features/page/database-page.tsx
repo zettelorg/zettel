@@ -32,7 +32,9 @@ export function DatabasePage({ node, editable, onBeside, isTaken }: DatabasePage
       editable={editable}
       onWhole={onWhole}
       onBeside={onBeside}
-      peek={(row, onClose) => (isTaken ? null : <Peek id={row} onClose={onClose} />)}
+      peek={(row, onClose, menu) =>
+        isTaken ? null : <Peek id={row} onClose={onClose} menu={menu} />
+      }
     />
   );
 }

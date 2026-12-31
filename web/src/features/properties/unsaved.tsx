@@ -4,7 +4,7 @@ import type { PropertyValue } from "@/api/types";
 import { Button, FormError } from "@/ui";
 
 import { valueText } from "./format";
-import type { Change, Unsaved } from "./writes";
+import type { Change, Unsaved } from "./change";
 
 const quoted = (value: PropertyValue | null) =>
   value === null ? "nothing" : <bdi className="font-medium">“{valueText(value)}”</bdi>;

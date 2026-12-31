@@ -1,22 +1,22 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 
 import { errorMessage } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { PageNode, PageProperty, Property, PropertyId } from "@/api/types";
+import type { PageNode, PageProperty, Property } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { useTree } from "@/features/tree";
 import { atLeastLevel } from "@/features/sharing";
 import { FormError, Icon, Popover } from "@/ui";
 
+import type { ColumnId } from "./change";
 import { PropertyChooser, type Wanted } from "./chooser";
 import { PageLine } from "./page-line";
 import { propertiesQuery } from "./queries";
 import { UnsavedValues } from "./unsaved";
-import { useLeftBehind, usePageValues } from "./use-page-values";
-import { cellOf } from "./writes";
+import { usePageValues } from "./use-page-values";
 
 const W = "/api/workspaces/{workspace_id}";
 
@@ -114,7 +114,7 @@ export function PageProperties({
   isQuiet = false,
   label = "Properties",
 }: PagePropertiesProps) {
-  const { asked, items, writes, unsaved } = usePageValues(node.id);
+  const { asked, items, writes, unsaved, others } = usePageValues(node.id);
   // Chosen here and without a value so far: the server does not count them to the page yet.
   const [added, setAdded] = useState<readonly Property[]>([]);
   const all: readonly PageProperty[] = [
@@ -125,17 +125,6 @@ export function PageProperties({
   ];
   const shown = all.filter(({ kind, value }) => kind !== "tags" && (editable || value !== null));
   const seen = all.flatMap(({ value }) => (value?.kind === "person" ? value.people : []));
-  const find = useCallback(
-    (cell: string) => {
-      const property = items?.find(({ id }) => cellOf(node.id, id) === cell);
-      if (property === undefined) return null;
-      const { value } = property;
-      return { of: { page: node.id, column: property.id }, property, value };
-    },
-    [items, node.id],
-  );
-  useLeftBehind(writes, items !== undefined, find);
-
   if (asked.data === undefined) {
     return asked.error === null ? null : (
       <p className="mt-3 text-xs text-ink-faint">
@@ -150,21 +139,20 @@ export function PageProperties({
       </p>
     );
   }
-  if ((!editable || isQuiet) && shown.length === 0) return null;
+  if ((!editable || isQuiet) && shown.length === 0 && unsaved.length === 0) return null;
   const changeOf = ({ id, kind, value }: PageProperty) => ({
     page: node.id,
     column: id,
     kind,
     base: value,
   });
-  const nameOf = (id: PropertyId | "title") =>
-    all.find((one) => one.id === id)?.name ?? "a property";
+  const nameOf = (id: ColumnId) =>
+    [...all, ...others].find((one) => one.id === id)?.name ?? "a property that is gone";
   return (
     <section aria-label={label} className="mt-4">
       <dl className="grid gap-0.5">
         {shown.map((property) => {
           const change = changeOf(property);
-          const cell = cellOf(node.id, property.id);
           return (
             <PageLine
               key={property.id}
@@ -172,7 +160,7 @@ export function PageProperties({
               editable={editable}
               seen={seen}
               isNew={added.some(({ id }) => id === property.id)}
-              onTyped={(text) => writes.typing(cell, text)}
+              onTyped={(text) => writes.typing(change, text)}
               onSave={(next) => void writes.write({ ...change, next })}
               onWrong={(typed, why) =>
                 writes.hold(
@@ -187,7 +175,7 @@ export function PageProperties({
       <UnsavedValues
         unsaved={unsaved}
         nameOf={({ column }) => nameOf(column)}
-        onAgain={({ change }) => void writes.write(change, "anyway")}
+        onAgain={({ change }) => void writes.again(change)}
         onDrop={({ change }) => writes.drop(change)}
       />
       {editable && (

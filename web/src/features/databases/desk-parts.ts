@@ -13,7 +13,7 @@ export const notMade = () =>
     made: null,
   });
 
-export const textOf = (change: Change): string =>
+export const textOf = (change: Pick<Change, "next">): string =>
   change.next?.kind === "text" ? change.next.text : "";
 
 /** What a row is called on the screen until it has a page. */
@@ -44,3 +44,11 @@ export function withValues(
     ...said.filter(({ value }) => value !== null),
   ];
 }
+
+/** The most rows that one request changes. */
+const TOGETHER = 100;
+
+export const inParts = <One>(all: readonly One[]): One[][] =>
+  Array.from({ length: Math.ceil(all.length / TOGETHER) }, (_, at) =>
+    all.slice(at * TOGETHER, (at + 1) * TOGETHER),
+  );

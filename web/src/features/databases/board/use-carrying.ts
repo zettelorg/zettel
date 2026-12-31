@@ -19,6 +19,7 @@ import type { GroupKey, PageId } from "@/api/types";
 import { showToast } from "@/ui";
 
 import { useShown } from "../context";
+import { nameOfGroup } from "../group-name";
 import type { ShownSet } from "../rows/shown";
 import { arrowOf, carried, type CardPlace, placeIn, spotAt } from "./moving";
 
@@ -51,10 +52,7 @@ export function useCarrying(columns: readonly ShownSet[], titleOf: (id: PageId) 
   const property = database.columns.find(({ id }) => id === view.group_by);
   const nameOf = (set: GroupKey) => {
     const group = columns.find(({ key }) => key === set)?.group;
-    return (
-      group?.name ??
-      (group?.group === "none" ? `No ${property?.name ?? "value"}` : (group?.group ?? ""))
-    );
+    return group == null ? "" : nameOfGroup(group, property);
   };
 
   const begin = (id: PageId, from: GroupKey, by: Carried["by"]) => {

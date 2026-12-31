@@ -83,6 +83,103 @@ describe("a filter", () => {
   });
 });
 
+describe("filters that nothing fits", () => {
+  it("say so, with the way back to the rows", async () => {
+    const view = aView(1, { filters: [{ property: status.id, is: "any_of", value: [doing.id] }] });
+    const { user } = await openTasks([aRow(1)], { columns, views: [view] });
+    expect(await screen.findByText("No row fits these filters.")).toBeInTheDocument();
+    expect(screen.queryByText("Type a name to make the first row")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show all rows" }));
+    await waitFor(async () => expect(await names()).toEqual(["Row 1"]));
+  });
+
+  it("are not the reason why a reader sees nothing in a database without rows", async () => {
+    await openTasks([], { columns, level: "view" });
+    expect(await screen.findByText("There are no rows yet.")).toBeInTheDocument();
+  });
+
+  it("offer somebody only what is there: nobody makes an option by looking for one", async () => {
+    const { user } = await openTasks(rows(), { columns, level: "view" });
+    await user.click(await screen.findByRole("button", { name: "Filter" }));
+    await user.click(await screen.findByRole("button", { name: "Add a filter" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Status" }));
+    await user.click(await screen.findByRole("button", { name: /^Compare Status with/ }));
+    const field = await screen.findByPlaceholderText("Find an option");
+    await user.type(field, "Later");
+    expect(await screen.findByText("Nothing found.")).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Make/ })).toBeNull();
+  });
+});
+
+describe("what somebody has set for themselves", () => {
+  const two = [aView(1), aView(2, { name: "Second" })];
+
+  it("is still there when they have looked at another view", async () => {
+    const { user } = await openTasks(rows(), { columns, views: two });
+    await filterByToDo(user);
+    await user.keyboard("{Escape}");
+    await waitFor(async () => expect(await names()).toEqual(["Row 1", "Row 3"]));
+    await user.click(screen.getByRole("tab", { name: "Second" }));
+    await waitFor(async () => expect(await names()).toHaveLength(3));
+    await user.click(screen.getByRole("tab", { name: "Table" }));
+    await waitFor(async () => expect(await names()).toEqual(["Row 1", "Row 3"]));
+  });
+
+  it("is not in the file for a spreadsheet, which the menu says", async () => {
+    const { user } = await openTasks(rows(), { columns });
+    await filterByToDo(user);
+    await user.keyboard("{Escape}");
+    await user.click(await screen.findByRole("button", { name: "View" }));
+    expect(
+      await screen.findByRole("menuitem", { name: "Download the saved view as CSV" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("the menu of a view", () => {
+  it("shows what is chosen now, and says what is for everybody", async () => {
+    const view = aView(1, { group_by: status.id });
+    const { user, api } = await openTasks(rows(), { columns, views: [view] });
+    await user.click(await screen.findByRole("button", { name: "View" }));
+    expect(await screen.findByText("For everybody")).toBeInTheDocument();
+    act(() => screen.getByRole("menuitem", { name: "Group by" }).focus());
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("menuitemradio", { name: "Status" })).toBeChecked();
+    const none = screen.getByRole("menuitemradio", { name: "No groups" });
+    expect(none).not.toBeChecked();
+    act(() => none.focus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(api.calls(VIEW)[0]?.body).toMatchObject({ group_by: "" }));
+  });
+
+  it("adds a column too, where the last one of a wide table is out of sight", async () => {
+    const { user } = await openTasks(rows(), { columns });
+    await user.click(await screen.findByRole("button", { name: "View" }));
+    const all = await screen.findByRole("menuitem", { name: "Columns" });
+    act(() => all.focus());
+    await user.keyboard("{ArrowRight}");
+    const add = await screen.findByRole("menuitem", { name: "Add a column…" });
+    act(() => add.focus());
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: "Add a column" });
+    expect(within(dialog).getByRole("combobox", { name: "Name of the property" })).toBeVisible();
+  });
+});
+
+describe("the options of a column", () => {
+  it("can be brought back when one was deleted", async () => {
+    const { user, server } = await openTasks(rows(), { columns, level: "full" });
+    await user.click(await screen.findByRole("button", { name: "Status" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit options…" }));
+    const names_ = () => (server.database.columns[0]?.options ?? []).map(({ name }) => name);
+    await user.click(await screen.findByRole("button", { name: "Delete Doing" }));
+    const back = await screen.findByRole("button", { name: "Bring back Doing" });
+    expect(names_()).toEqual(["To do", "Done"]);
+    await user.click(back);
+    await waitFor(() => expect(names_()).toEqual(["To do", "Done", "Doing"]));
+  });
+});
+
 describe("the menu of a column", () => {
   it("sorts for the person alone", async () => {
     const { user, api } = await openTasks(rows(), { columns });
@@ -155,6 +252,48 @@ describe("a view", () => {
       expect(screen.getByRole("columnheader", { name: "Name" })).toHaveStyle({ width: "400px" }),
     );
     expect(api.calls(SEARCH)).toHaveLength(asked);
+  });
+});
+
+describe("the keyboard", () => {
+  it("is on the tab of a view that was just made", async () => {
+    const made = aView(2, { name: "Table 2" });
+    const { user, server } = await openTasks(
+      rows(),
+      { columns },
+      {
+        more: {
+          [`POST ${W}/databases/{page_id}/views`]: () => {
+            server.database = { ...server.database, views: [...server.database.views, made] };
+            return made;
+          },
+        },
+      },
+    );
+    await user.click(await screen.findByRole("button", { name: "Add a view" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Table" }));
+    const tab = await screen.findByRole("tab", { name: "Table 2" });
+    await waitFor(() => expect(tab).toHaveFocus());
+  });
+
+  it("is on the next column when one was deleted", async () => {
+    const { user, server } = await openTasks(
+      rows(),
+      { columns, level: "full" },
+      {
+        more: {
+          [`DELETE ${W}/properties/{property_id}`]: () => {
+            server.database = { ...server.database, columns: [points] };
+            return null;
+          },
+        },
+      },
+    );
+    await user.click(await screen.findByRole("button", { name: "Status" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("columnheader", { name: "Status" })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Points" })).toHaveFocus());
   });
 });
 

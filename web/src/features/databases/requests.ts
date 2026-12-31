@@ -30,12 +30,13 @@ export function requestsOf(workspace_id: WorkspaceId, page_id: PageId) {
     page: (row: PageId) => request(`GET ${W}/pages/{page_id}`, { path: of(row) }),
     edit: (row: PageId, body: ChangePage) =>
       request(`PATCH ${W}/pages/{page_id}`, { path: of(row), body }),
-    trash: (row: PageId) => request(`POST ${W}/pages/{page_id}/trash`, { path: of(row) }),
-    restore: (row: PageId) =>
-      request(`POST ${W}/pages/{page_id}/restore`, {
-        path: of(row),
+    trash: (rows: readonly PageId[]) =>
+      request(`POST ${W}/trash`, { path: { workspace_id }, body: { page_ids: [...rows] } }),
+    restore: (rows: readonly PageId[]) =>
+      request(`POST ${W}/pages/restore`, {
+        path: { workspace_id },
         query: { public: "ask" },
-        body: sayRestore({ to: "original" }),
+        body: { ...sayRestore({ to: "original" }), page_ids: [...rows] },
       }),
   };
 }

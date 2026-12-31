@@ -4,7 +4,7 @@ import type { GroupKey, PageId, Person, Property } from "@/api/types";
 import type { Onward } from "@/features/properties";
 
 import type { Column } from "../columns";
-import type { Desk } from "../desk";
+import type { Desk, NewRowPlace } from "../desk";
 import type { Sheet, SheetView } from "../rows/sheet";
 import type { Cell } from "./cursor";
 
@@ -28,10 +28,14 @@ export interface TableContext {
   onCell: (cell: Cell, how: { extends: boolean }) => void;
   /** The editor of a cell is done. */
   onDone: (cell: Cell, onward: Onward) => void;
+  /** A new row: in this group, and as the filters want it. */
+  placeOf: (set: GroupKey) => NewRowPlace;
   onNew: (set: GroupKey, title: string, onward: Onward) => void;
   onFold: (set: GroupKey) => void;
-  /** Moves the row that the person is in by one place. `null` where the order is not made by hand. */
-  onShift: ((by: 1 | -1) => void) | null;
+  /** The rows that are marked, if there are several. */
+  marked: readonly PageId[];
+  /** Moves a row by one place. `null` where the order is not made by hand. */
+  onShift: ((row: { id: PageId; set: GroupKey }, by: 1 | -1) => void) | null;
   /** Gives the keyboard back to the cell that it was in. */
   onBack: () => void;
 }

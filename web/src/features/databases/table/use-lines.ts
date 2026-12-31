@@ -16,6 +16,8 @@ export interface TableLines {
   lines: readonly Line[];
   folded: readonly GroupKey[];
   fold: (set: GroupKey) => void;
+  /** The lines as they are at this moment. */
+  linesNow: () => readonly Line[];
   /** Everybody who is named in the rows that are here. */
   seen: readonly Person[];
   /** A column is being pulled wider or narrower, and only here so far. */
@@ -24,7 +26,7 @@ export interface TableLines {
 
 /** What a table shows, as lines and columns. */
 export function useLines(): TableLines {
-  const { database, view, rows, setup, editable } = useShown();
+  const { database, view, sheet, rows, setup, editable } = useShown();
   const isNarrow = useMediaQuery(NARROW_QUERY);
   const [pulled, pull] = useState<{ id: string; width: number } | null>(null);
   const columns = useMemo(
@@ -43,6 +45,7 @@ export function useLines(): TableLines {
     () => linesOf({ sets: rows.sets, folded, mayAdd: editable }),
     [rows.sets, folded, editable],
   );
+  const linesNow = () => linesOf({ sets: sheet.view().sets, folded, mayAdd: editable });
   const seen = useMemo(() => {
     if (!database.columns.some(({ kind }) => kind === "person")) return nobody;
     const ids = rows.sets.flatMap((set) => set.ids);
@@ -57,5 +60,5 @@ export function useLines(): TableLines {
     if (!editable) setOwnFolds(next);
     else void setup.look(view, sayLook({ folded: next }), { folded: next });
   };
-  return { columns, lines, folded, fold, seen, pull };
+  return { columns, lines, linesNow, folded, fold, seen, pull };
 }

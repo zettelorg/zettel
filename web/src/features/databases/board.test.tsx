@@ -14,6 +14,7 @@ import {
   doing,
   done,
   inOption,
+  isPaid,
   points,
   status,
   todo,
@@ -43,6 +44,19 @@ const inColumn = async (name: string) =>
 
 const open = (changes = {}) =>
   openTasks(cards(), { columns: [status, points], views: [board], ...changes });
+
+it("calls the columns of a checkbox by what they mean", async () => {
+  const byPaid = aView(1, { layout: "board", group_by: isPaid.id });
+  const { user } = await openTasks(
+    [aRow(1, { [isPaid.id]: { kind: "checkbox", ticked: false } })],
+    { views: [byPaid] },
+  );
+  expect(await column("Not Paid, 1")).toBeInTheDocument();
+  expect(await column("Paid, 0")).toBeInTheDocument();
+  act(() => screen.getByRole("button", { name: /^Row 1/ }).focus());
+  await user.keyboard(" ");
+  expect(await screen.findByText("Row 1 is picked up, in Not Paid.")).toBeInTheDocument();
+});
 
 describe("a board", () => {
   it("has a column for each option, also an empty one, and one for the rows without", async () => {

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Maximize2, X } from "lucide-react";
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 
 import type { PageId, PageNode } from "@/api/types";
 import { PanelSlot } from "@/app/panel-slot";
@@ -88,13 +88,15 @@ function Shown({ id }: { id: PageId }) {
 export interface PeekProps {
   id: PageId;
   onClose: () => void;
+  /** What can be done with the row, as in its database. */
+  menu: ReactNode;
 }
 
 /**
  * A row beside its database: its name, its properties and its text, all of them to be changed as on its own page, which one
  * press leads to. The keyboard goes into it when it opens, and back to the row when it is closed.
  */
-export function Peek({ id, onClose }: PeekProps) {
+export function Peek({ id, onClose, menu }: PeekProps) {
   const { slug } = useWorkspace();
   const tree = useTree();
   const node = tree.status === "ready" ? tree.tree.byId.get(id) : undefined;
@@ -102,6 +104,7 @@ export function Peek({ id, onClose }: PeekProps) {
   return (
     <PanelSlot label="Row" width="wide">
       <Arrival key={id} box={box} />
+      <Escape box={box} onClose={onClose} />
       <div ref={box} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
         <div className="flex h-control-lg shrink-0 items-center gap-1 px-3">
           <Link
@@ -112,7 +115,8 @@ export function Peek({ id, onClose }: PeekProps) {
             <Icon icon={Maximize2} />
             Open as page
           </Link>
-          <IconButton icon={X} label="Close the row" onClick={onClose} className="ml-auto" />
+          <span className="ml-auto">{menu}</span>
+          <IconButton icon={X} label="Close the row" onClick={onClose} />
         </div>
         <div key={id} className="min-h-0 flex-1 overflow-y-auto px-6 pt-3 pb-16">
           <Shown id={id} />
@@ -128,6 +132,20 @@ function Arrival({ box }: { box: { current: HTMLElement | null } }) {
     // A row without a name is there to be named.
     const title = box.current?.querySelector("textarea");
     (title?.value === "" ? title : box.current)?.focus();
+  }, [box]);
+  return null;
+}
+
+/** Closes the panel with Escape, unless something in it takes that key: it hears of it first. */
+function Escape({ box, onClose }: { box: { current: HTMLElement | null }; onClose: () => void }) {
+  const close = useEffectEvent(onClose);
+  useEffect(() => {
+    const hear = (event: globalThis.KeyboardEvent) => {
+      const isHere = event.target instanceof Node && box.current?.contains(event.target) === true;
+      if (event.key === "Escape" && !event.defaultPrevented && isHere) close();
+    };
+    document.addEventListener("keydown", hear);
+    return () => document.removeEventListener("keydown", hear);
   }, [box]);
   return null;
 }

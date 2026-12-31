@@ -1,10 +1,13 @@
 import type {
   ChangeValues,
   Database,
+  DeletedOption,
   NamedValue,
   Page,
   PageId,
   Property,
+  PropertyId,
+  PropertyOption,
   PropertyValue,
   Row,
   RowPage,
@@ -24,6 +27,7 @@ import { aDatabase, aRow, tasks } from "./things";
 
 const D = `${W}/databases/{page_id}`;
 const P = `${W}/pages/{page_id}`;
+const O = `${W}/properties/{property_id}`;
 
 /** Ana and Ben, whom a request can name. */
 export const people = [
@@ -79,6 +83,7 @@ export class DatabaseServer {
   #made = 500;
   /** How long the searches take: until this settles. */
   hold: Promise<void> = Promise.resolve();
+  deletedOptions: DeletedOption[] = [];
 
   constructor(rows: readonly Row[], changes: Partial<Database> = {}) {
     this.database = aDatabase(changes);
@@ -135,6 +140,19 @@ export class DatabaseServer {
       now.push({ property_id: property.id, name: property.name, value: next });
     }
     return { now, was };
+  }
+
+  #property(id: PropertyId): Property {
+    const property = this.database.columns.find((column) => column.id === id);
+    if (property === undefined) throw new Error("no such property");
+    return property;
+  }
+
+  #setOptions(id: PropertyId, change: (options: PropertyOption[]) => PropertyOption[]): void {
+    const columns = this.database.columns.map((column) =>
+      column.id === id ? { ...column, options: change(column.options ?? []) } : column,
+    );
+    this.database = { ...this.database, columns };
   }
 
   #store(id: PageId, now: readonly NamedValue[]): void {
@@ -203,10 +221,16 @@ export class DatabaseServer {
       }
     },
     [`PATCH ${D}/rows`]: ({ body }) => {
-      const changes = body.rows.map(({ page_id, ...cells }) => ({
-        page_id,
-        ...this.#change(page_id, cells),
-      }));
+      let changes;
+      try {
+        changes = body.rows.map(({ page_id, ...cells }) => ({
+          page_id,
+          ...this.#change(page_id, cells),
+        }));
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        return apiFailure("value_changed", { message: error.message });
+      }
       for (const { page_id, now } of changes) this.#store(page_id, now);
       return {
         rows: changes.map(({ page_id: id, now: values }) => ({ id, values })),
@@ -253,19 +277,50 @@ export class DatabaseServer {
       }
       return { view: this.#changeView(path.view_id, body) };
     },
-    [`POST ${P}/restore`]: ({ path }) => {
-      const stored = this.#trashed.get(path.page_id);
-      if (stored === undefined) return apiFailure("not_found");
-      this.rows.set(path.page_id, stored);
-      return aPage(stored.row);
+    [`POST ${W}/trash`]: ({ body }) => {
+      for (const id of body.page_ids) {
+        const stored = this.rows.get(id);
+        if (stored !== undefined) this.#trashed.set(id, stored);
+        this.rows.delete(id);
+      }
+      return { pages: [], went_along: [] };
     },
-    [`POST ${P}/trash`]: ({ path }) => {
-      const page = aPage(this.row(path.page_id));
-      const stored = this.rows.get(path.page_id);
-      if (stored !== undefined) this.#trashed.set(path.page_id, stored);
-      this.rows.delete(path.page_id);
+    [`POST ${W}/pages/restore`]: ({ body }) => {
+      for (const id of body.page_ids) {
+        const stored = this.#trashed.get(id);
+        if (stored !== undefined) this.rows.set(id, stored);
+      }
+      return { now: [], went_along: [], readers: [], was: [] };
+    },
+    [`GET ${O}`]: ({ path }) => ({
+      ...this.#property(path.property_id),
+      deleted_options: this.deletedOptions,
+    }),
+    [`POST ${O}/options`]: ({ path, body }) => {
+      this.#made += 1;
+      const option = {
+        id: testId("OptionId", this.#made),
+        name: body.name,
+        color: "blue",
+      } as const;
+      this.#setOptions(path.property_id, (options) => [...options, option]);
+      return option;
+    },
+    [`DELETE ${O}/options/{option_id}`]: ({ path }) => {
+      const { options = [] } = this.#property(path.property_id);
+      const gone = options.filter(({ id }) => id === path.option_id);
       const at = testTime("2026-12-22T10:00:00Z");
-      return { ...page, state: { state: "trashed", at, by: null } };
+      this.deletedOptions = gone.map((option) => ({ ...option, deleted_at: at, goes_at: at }));
+      this.#setOptions(path.property_id, (all) => all.filter(({ id }) => id !== path.option_id));
+      return null;
+    },
+    [`POST ${O}/options/{option_id}/restore`]: ({ path }) => {
+      const found = this.deletedOptions.find(({ id }) => id === path.option_id);
+      if (found === undefined) return apiFailure("not_found");
+      const { id, name, color } = found;
+      this.deletedOptions = [];
+      this.#setOptions(path.property_id, (options) => [...options, { id, name, color }]);
+      return { id, name, color };
     },
   };
 }

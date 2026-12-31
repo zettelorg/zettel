@@ -1,7 +1,9 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { errorMessage } from "@/api/errors";
+import { keys } from "@/api/keys";
 import { limits } from "@/api/limits";
 import { request } from "@/api/request";
 import { fitted, onOneLine } from "@/api/single-line";
@@ -81,6 +83,18 @@ export function OptionsDialog({ property, level, onClose }: OptionsDialogProps) 
   const [error, setError] = useState<unknown>(null);
   const [typed, setTyped] = useState("");
   const options = property.options ?? [];
+  const mayDelete = atLeastLevel(level, "full");
+  const { data: asked } = useQuery({
+    queryKey: [...keys.properties(workspace_id), "one", property.id],
+    queryFn: ({ signal }) =>
+      request(
+        "GET /api/workspaces/{workspace_id}/properties/{property_id}",
+        { path: { workspace_id, property_id: property.id } },
+        signal,
+      ),
+    enabled: mayDelete,
+  });
+  const gone = asked?.deleted_options ?? [];
   const path = { workspace_id, property_id: property.id };
   const run = (send: () => Promise<unknown>) => {
     setError(null);
@@ -163,7 +177,7 @@ export function OptionsDialog({ property, level, onClose }: OptionsDialogProps) 
               disabled={at === options.length - 1}
               onClick={() => move(at, 1)}
             />
-            {atLeastLevel(level, "full") && (
+            {mayDelete && (
               <IconButton
                 icon={Trash2}
                 size="sm"
@@ -199,6 +213,34 @@ export function OptionsDialog({ property, level, onClose }: OptionsDialogProps) 
           Add
         </Button>
       </div>
+      {gone.length > 0 && (
+        <section aria-label="Deleted options" className="mt-3">
+          <h3 className="text-xs font-semibold text-ink-muted">Deleted</h3>
+          <ul>
+            {gone.map(({ id, name }) => (
+              <li key={id} className="flex min-h-control items-center gap-2 text-sm">
+                <bdi className="min-w-0 flex-1 truncate text-ink-muted">{name}</bdi>
+                <Button
+                  size="sm"
+                  aria-label={`Bring back ${name}`}
+                  onClick={() =>
+                    run(() =>
+                      request(`POST ${O}/{option_id}/restore`, {
+                        path: { ...path, option_id: id },
+                      }),
+                    )
+                  }
+                >
+                  Bring back
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-ink-muted">
+            For 30 days an option can be brought back, on every row that had it.
+          </p>
+        </section>
+      )}
       {error !== null && <FormError className="mt-3">{errorMessage(error)}</FormError>}
     </Dialog>
   );

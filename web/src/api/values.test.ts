@@ -4,7 +4,7 @@ import { testId } from "@/test/ids";
 
 import { addDays, addMonths, daysBetween, readDay, weekStart } from "./days";
 import type { PropertyValue } from "./types";
-import { sayAnyway, sayCells, sayValue } from "./values";
+import { onto, sayCells, sayValue } from "./values";
 
 const property = testId("PropertyId", 1);
 const [ana, ben, cy] = [1, 2, 3].map((n) => ({
@@ -34,13 +34,21 @@ describe("a change of a cell, as a request says it", () => {
     });
   });
 
-  it("says of one value which one it may replace, and leaves that out once somebody has seen it", () => {
+  it("says of one value which one it may replace", () => {
     const change = { property, kind: "text", base: null, next: text("new") } as const;
     expect(sayCells([change])).toEqual({
       values: { [property]: "new" },
       expected: { [property]: "" },
     });
-    expect(sayAnyway([change])).toEqual({ values: { [property]: "new" } });
+  });
+
+  it("goes onto another value as what has come and what has gone", () => {
+    const change = { kind: "person", base: people(ana), next: people(ben) } as const;
+    expect(onto(people(ana, cy), change)).toEqual(people(cy, ben));
+    expect(onto(people(ana), { ...change, next: null })).toBeNull();
+    expect(onto(text("theirs"), { kind: "text", base: null, next: text("mine") })).toEqual(
+      text("mine"),
+    );
   });
 
   it("says of a checkbox only which it is", () => {

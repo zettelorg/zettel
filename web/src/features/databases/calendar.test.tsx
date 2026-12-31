@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readDay } from "@/api/days";
 import type { PropertyValue } from "@/api/types";
 import { valueIn } from "@/api/values";
+import { NARROW_QUERY } from "@/lib/useMediaQuery";
+import { setMediaQuery } from "@/test/dom";
 import { drag } from "@/test/drag";
 
 import { openTasks } from "./testing/open";
@@ -109,6 +111,28 @@ describe("a calendar", () => {
       expect(api.calls(SEARCH).at(-1)?.body).toMatchObject({ from: "2026-12-27" }),
     );
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Row 1/ })).toBeNull());
+  });
+
+  it("says how many rows have no date, and lists them", async () => {
+    const { user } = await open();
+    const more = await screen.findByRole("button", { name: "1 row has no date" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await user.click(more);
+    const list = screen.getByRole("region", { name: "Rows without a date" });
+    expect(within(list).getByRole("button", { name: "Row 3" })).toBeInTheDocument();
+  });
+
+  it("marks today on a phone, and lets a day be chosen on which nothing is", async () => {
+    setMediaQuery(NARROW_QUERY, true);
+    const { user } = await open();
+    const today = await screen.findByRole("button", { name: "Thursday, December 10" });
+    expect(today).toHaveAttribute("aria-current", "date");
+    expect(screen.getByRole("button", { name: "Wednesday, December 9, 1 row" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Saturday, December 12" }));
+    expect(screen.getByText("Nothing is on this day.")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "New row on Saturday, December 12" }),
+    ).toBeInTheDocument();
   });
 
   it("lets somebody who only reads look and open, and nothing else", async () => {
