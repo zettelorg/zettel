@@ -163,14 +163,14 @@ impl TitleWord {
 impl TitleWords {
     /// Which of the words are written with an accent in `title`, which they are of. Nothing if none is.
     #[must_use]
-    pub fn accented(&self, title: &str) -> Box<[bool]> {
-        if !has_accent(title) {
-            return Box::default();
+    pub fn accented(&self, title: &str) -> Vec<bool> {
+        let mut accented = Vec::new();
+        if has_accent(title) {
+            for TitleWord(word) in &self.words {
+                accented.push(title.get(word.range.clone()).is_some_and(has_accent));
+            }
         }
-        let words = self.words.iter();
-        let words =
-            words.map(|TitleWord(word)| title.get(word.range.clone()).is_some_and(has_accent));
-        words.collect()
+        accented
     }
 }
 

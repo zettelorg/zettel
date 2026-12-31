@@ -30,7 +30,7 @@ pub(super) struct Named {
     words: Box<[WordId]>,
     joined: Box<[(WordId, Range<u16>)]>,
     /// See [`Title::accented`].
-    accented: Box<[bool]>,
+    accented: Vec<bool>,
     /// See [`first_letters`].
     letters: Box<str>,
 }
