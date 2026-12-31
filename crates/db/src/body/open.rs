@@ -22,6 +22,7 @@ use super::{BodyRef, Damage, DamagedBody, Writer, notes};
 use crate::codec::decode;
 use crate::error::{is_corrupted, is_locked};
 use crate::steps::{in_time, statement};
+use crate::write::undo;
 use crate::{Db, DbError};
 
 /// What there was when a body was read.
@@ -391,7 +392,7 @@ impl Db {
         match body.read(&mut tx).await {
             // Of the row itself, for the log is looked after there.
             Err(error) if error.is_corruption() => {
-                drop(tx);
+                undo(tx).await;
                 self.find_corrupted(body).await
             }
             found => {

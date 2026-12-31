@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
+use tokio::runtime::Handle;
+use tokio::task::JoinSet;
 use zettel_api::{ScimHeldAccount, ScimWaitingFor};
 use zettel_oidc_mock::Listing;
 
@@ -374,34 +376,55 @@ impl Days {
     }
 }
 
-#[tokio::test]
-async fn a_provider_that_is_not_perfect_takes_nothing_from_the_wrong_people() -> Result<()> {
-    let (seeds, steps) = (0..16, 45);
-    let mut seen = BTreeSet::new();
-    for seed in seeds {
-        let mut days = Days::new(seed).await?;
-        let mut log = Vec::new();
-        let run = async {
-            if seed % 2 == 0 {
-                // She was faster than the list, so it has never made an account for her.
-                days.ana_moves().await?;
-            }
-            days.says(None, Word::Everything(None)).await?;
+/// How many worlds there are, each with a server and a provider of its own, and how many of them live at the same time.
+const WORLDS: u64 = 16;
+const AT_ONCE: usize = 6;
+const STEPS: u32 = 45;
+
+/// One world. What has happened in it.
+async fn world(seed: u64) -> Result<BTreeSet<&'static str>> {
+    let mut days = Days::new(seed).await?;
+    let mut log = Vec::new();
+    let run = async {
+        if seed.is_multiple_of(2) {
+            // She was faster than the list, so it has never made an account for her.
+            days.ana_moves().await?;
+        }
+        days.says(None, Word::Everything(None)).await?;
+        days.settles().await?;
+        for _ in 0..STEPS {
+            let (before, was) = (days.people.clone(), days.stands().await?);
+            days.another_step();
+            log.push(days.step().await?);
             days.settles().await?;
-            for _ in 0..steps {
-                let (before, was) = (days.people.clone(), days.stands().await?);
-                days.another_step();
-                log.push(days.step().await?);
-                days.settles().await?;
-                days.looks().await?;
-                days.keeps(&before, &was).await?;
-            }
-            days.is_in_step().await
+            days.looks().await?;
+            days.keeps(&before, &was).await?;
+        }
+        days.is_in_step().await
+    };
+    let done = Box::pin(run).await;
+    done.with_context(|| format!("seed {seed}: {log:#?}"))?;
+    days.it.close().await?;
+    Ok(days.seen)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_provider_that_is_not_perfect_takes_nothing_from_the_wrong_people() -> Result<()> {
+    let mut seeds = 0..WORLDS;
+    let mut living = JoinSet::new();
+    let mut seen = BTreeSet::new();
+    loop {
+        while living.len() < AT_ONCE
+            && let Some(seed) = seeds.next()
+        {
+            // On a thread of its own: the compiler cannot tell that a world may go from one thread to another.
+            let runtime = Handle::current();
+            living.spawn_blocking(move || runtime.block_on(world(seed)));
+        }
+        let Some(done) = living.join_next().await else {
+            break;
         };
-        let done = Box::pin(run).await;
-        done.with_context(|| format!("seed {seed}: {log:#?}"))?;
-        seen.append(&mut days.seen);
-        days.it.close().await?;
+        seen.append(&mut done??);
     }
     seen.remove("let go after a group");
     let all = [

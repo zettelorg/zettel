@@ -30,11 +30,11 @@ mod together;
 mod truth;
 mod values;
 mod visitors;
+mod whatever_happens;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use tokio::task::JoinSet;
 use zettel_api::{AccessLevel, ApiErrorCode, Grantee, PublicReach};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
@@ -43,7 +43,6 @@ use zettel_test_support::fixtures::{
 };
 
 use self::people::{Readers, Stage};
-use self::random::{Changes, world};
 use self::reads::{Tally, everything, routes_with_titles};
 use self::truth::{EDIT, Truth};
 use crate::support::App;
@@ -256,97 +255,6 @@ async fn no_public_link_shows_more_than_it_says() -> Result<()> {
     let commented = visitors::everything(&stage, &truth).await?;
     ensure!(commented > 0, "no visitor was asked after a comment");
     stage.db.close().await
-}
-
-/// A number from the environment, for a longer run by hand.
-fn setting(name: &str, usual: u64) -> Result<u64> {
-    let Ok(value) = std::env::var(name) else {
-        return Ok(usual);
-    };
-    value.parse().with_context(|| format!("{name}={value}"))
-}
-
-/// How many more worlds there may be, until every kind of change was made.
-const MORE_WORLDS: u64 = 4;
-
-/// How much happens in one of them. So much that hardly a kind of change is missing in the first ones: one more change costs far
-/// less than one more world.
-const CHANGES: u32 = 200;
-
-/// How many worlds at a time.
-const AT_ONCE: usize = 4;
-
-/// Goes through these worlds, some at a time: each has a database of its own.
-async fn go_through(mut worlds: impl Iterator<Item = u64>, changes: &mut Changes) -> Result<()> {
-    let mut going = JoinSet::new();
-    loop {
-        while going.len() < AT_ONCE
-            && let Some(seed) = worlds.next()
-        {
-            going.spawn(async move {
-                let mut changes = Changes::new();
-                world(seed, CHANGES, &mut changes).await?;
-                anyhow::Ok(changes)
-            });
-        }
-        let Some(more) = going.join_next().await else {
-            return Ok(());
-        };
-        for (what, (made, refused)) in more?? {
-            let all = changes.entry(what).or_default();
-            *all = (all.0 + made, all.1 + refused);
-        }
-    }
-}
-
-/// `ZETTEL_LEAK_WORLDS=200 mise run test:leaks` goes through more worlds, from `ZETTEL_LEAK_FIRST` on. A world
-/// that failed is made again by its number.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn whatever_happens_nobody_learns_what_they_cannot_open() -> Result<()> {
-    let first = setting("ZETTEL_LEAK_FIRST", 1)?;
-    let last = first + setting("ZETTEL_LEAK_WORLDS", 2)?;
-    let mut changes = Changes::new();
-    go_through(first..last, &mut changes).await?;
-    if stage_is_varied(&changes).is_err() {
-        // What is rare may not happen in the first ones, and any change to the fixtures shuffles them.
-        go_through(last..last + MORE_WORLDS, &mut changes).await?;
-    }
-    println!("made and refused: {changes:?}");
-    let made: u32 = changes.values().map(|(made, _)| made).sum();
-    let refused: u32 = changes.values().map(|(_, refused)| refused).sum();
-    ensure!(made > 40 && refused > 20, "{changes:?} proves little");
-    stage_is_varied(&changes)
-}
-
-/// Fails if a kind of change that matters for access was never made, so that a mistake in how the requests
-/// are written does not go unseen.
-fn stage_is_varied(changes: &Changes) -> Result<()> {
-    for what in [
-        "create",
-        "move",
-        "move two",
-        "share",
-        "restrict",
-        "trash",
-        "come in",
-        "tag",
-        "tag two",
-        "untag",
-        "publish",
-        "delete a tag",
-        "write",
-        "write anew",
-        "duplicate",
-        "name a version",
-        "restore a version",
-        "set a value",
-        "make a row",
-        "drag a row",
-    ] {
-        let made = changes.get(what).is_some_and(|(made, _)| *made > 0);
-        ensure!(made, "no `{what}` succeeded: {changes:?}");
-    }
-    Ok(())
 }
 
 /// Whoever may edit a page may put it in the trash and take it out again. That must not be a way to a page of
