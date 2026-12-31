@@ -1,6 +1,7 @@
 //! Code in a note, and what stands in it that is no code.
 
 use anyhow::{Context as _, Result};
+use proptest::prelude::*;
 use zettel_import::{Block, ConvertedNote, LinkTarget, LossKind, Warning};
 
 use crate::support::{blocks, convert, convert_page, id, only_run, paragraph, target, warnings};
@@ -204,4 +205,100 @@ fn php_in_an_attribute_or_a_comment_is_no_code() -> Result<()> {
     let text = "? echo 1 ?".to_owned();
     assert_eq!(warnings(&note), [Warning::CommentRemoved { text }]);
     Ok(())
+}
+
+/// A piece of a line of code.
+#[derive(Debug, Clone)]
+enum Piece {
+    Text(String),
+    /// A link on the web, with these words.
+    Web(String, String),
+    Unsafe(u32, String),
+    /// The invisible mark of a line.
+    Mark(u32),
+}
+
+fn pieces() -> impl Strategy<Value = Vec<Piece>> {
+    let words = "[ -~\n\t\u{e9}\u{1f600}]{0,12}";
+    // Some are longer than any address that a page can have.
+    let path = prop_oneof![9 => "[a-z0-9]{1,3}", 1 => "[a-z]{1}".prop_map(|it| it.repeat(9000))];
+    let address =
+        ("https?", path).prop_map(|(scheme, path)| format!("{scheme}://a.example/{path}"));
+    let piece = prop_oneof![
+        3 => words.prop_map(Piece::Text),
+        2 => (address.clone(), words).prop_map(|(url, words)| Piece::Web(url, words)),
+        1 => address.prop_map(|url| Piece::Web(url.clone(), format!("({url})"))),
+        1 => (0..500_u32, words).prop_map(|(n, words)| Piece::Unsafe(n, words)),
+        1 => (0..500_u32).prop_map(Piece::Mark),
+    ];
+    prop::collection::vec(piece, 0..30)
+}
+
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;")
+}
+
+/// The markup of these pieces, and the code that a reader sees.
+fn written(pieces: &[Piece]) -> (String, String) {
+    // A parser drops a line break right behind the tag.
+    let (mut html, mut code) = (">".to_owned(), ">".to_owned());
+    for piece in pieces {
+        let (address, words) = match piece {
+            Piece::Text(text) => (None, text.as_str()),
+            Piece::Web(url, words) => (Some(url.clone()), words.as_str()),
+            Piece::Unsafe(n, words) => (Some(format!("javascript:{n}")), words.as_str()),
+            Piece::Mark(n) => (Some(format!("#cb1-{n}")), ""),
+        };
+        let words_escaped = escaped(words);
+        html.push_str(&match address {
+            Some(address) => format!("<a href=\"{address}\">{words_escaped}</a>"),
+            None => words_escaped,
+        });
+        code.push_str(words);
+    }
+    (format!("<pre><code>{html}</code></pre>"), code)
+}
+
+/// The addresses that the blocks after the code link to.
+fn linked(blocks: &[Block]) -> Vec<&str> {
+    let links = blocks.iter().filter_map(|block| {
+        let run = only_run(std::slice::from_ref(block)).ok()?;
+        match target(run)? {
+            LinkTarget::External(url) => Some(url.as_str()),
+            LinkTarget::Note { .. } | LinkTarget::File(_) => None,
+        }
+    });
+    links.collect()
+}
+
+proptest! {
+    #![proptest_config(crate::properties::config(256))]
+
+    #[test]
+    fn code_is_unchanged_and_no_address_in_it_is_lost_unsaid(pieces in pieces()) {
+        let (html, code) = written(&pieces);
+        let note = convert(&html).unwrap();
+        let (text, _, after) = first_code(&note).unwrap();
+        prop_assert_eq!(text, &code);
+        let linked = linked(after);
+        let mut reported = 0;
+        for piece in &pieces {
+            match piece {
+                // No page can have a link with so long an address.
+                Piece::Web(url, _) if url.len() > 8192 => reported += 1,
+                Piece::Web(url, words) => {
+                    let is_there = words.contains(url) || linked.contains(&url.as_str());
+                    prop_assert!(is_there, "{} is lost", url);
+                }
+                Piece::Unsafe(..) => reported += 1,
+                Piece::Text(_) | Piece::Mark(_) => {}
+            }
+        }
+        let removed = note.warnings.iter();
+        let removed = removed.filter(|it| matches!(it.warning, Warning::LinkRemoved { .. }));
+        prop_assert_eq!(removed.map(|it| it.count).sum::<usize>(), reported);
+        prop_assert_eq!(lost_addresses(&note), reported);
+        let after = format!("{after:?}");
+        prop_assert!(!after.contains("javascript:"), "{}", after);
+    }
 }

@@ -262,11 +262,26 @@ pub struct CountedWarning {
     pub warning: Warning,
     /// How often.
     pub count: usize,
+    /// What was counted.
+    pub counted: Counted,
+}
+
+/// What a [`CountedWarning`] counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Counted {
+    /// This warning alone, with its details.
+    Same,
+    /// All further ones of its kind, whatever their details are. It is only the first of them.
+    Kind,
 }
 
 impl CountedWarning {
     pub(crate) fn once(warning: Warning) -> Self {
-        Self { warning, count: 1 }
+        Self {
+            warning,
+            count: 1,
+            counted: Counted::Same,
+        }
     }
 }
 
@@ -298,7 +313,10 @@ impl Warnings {
         let mut known = self.further.iter_mut();
         match known.find(|it| discriminant(&it.warning) == kind) {
             Some(known) => known.count += 1,
-            None => self.further.push(CountedWarning::once(warning)),
+            None => self.further.push(CountedWarning {
+                counted: Counted::Kind,
+                ..CountedWarning::once(warning)
+            }),
         }
     }
 
@@ -307,7 +325,11 @@ impl Warnings {
         let warnings = self
             .counts
             .into_iter()
-            .map(|(warning, count)| CountedWarning { warning, count })
+            .map(|(warning, count)| CountedWarning {
+                warning,
+                count,
+                counted: Counted::Same,
+            })
             .chain(self.further)
             .collect();
         let losses = self
@@ -427,6 +449,80 @@ impl fmt::Display for Warning {
             Self::LinkInCode => f.write_str("a link in code follows the code"),
             Self::AnchorLost => f.write_str("a link into a page lost its exact target"),
             Self::Truncated => f.write_str("further warnings were left out"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    fn warning() -> impl Strategy<Value = Warning> {
+        (0..6_u8, 0..400_u32).prop_map(|(kind, detail)| {
+            let detail = detail.to_string();
+            match kind {
+                0 => Warning::LinkRemoved { address: detail },
+                1 => Warning::MissingImage { address: detail },
+                2 => Warning::CommentRemoved { text: detail },
+                3 => Warning::UnsupportedElement { element: detail },
+                4 => Warning::AnchorLost,
+                _ => Warning::LinkInCode,
+            }
+        })
+    }
+
+    /// How many of each kind there are, by one of them without what it is about.
+    fn by_kind<'a>(all: impl Iterator<Item = (&'a Warning, usize)>) -> Vec<usize> {
+        let mut kinds = [
+            Warning::LinkRemoved {
+                address: String::new(),
+            },
+            Warning::MissingImage {
+                address: String::new(),
+            },
+            Warning::CommentRemoved {
+                text: String::new(),
+            },
+            Warning::UnsupportedElement {
+                element: String::new(),
+            },
+            Warning::AnchorLost,
+            Warning::LinkInCode,
+        ]
+        .map(|kind| (discriminant(&kind), 0));
+        for (warning, count) in all {
+            for (kind, counted) in &mut kinds {
+                if *kind == discriminant(warning) {
+                    *counted += count;
+                }
+            }
+        }
+        kinds.into_iter().map(|(_, counted)| counted).collect()
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn each_kind_has_its_number_and_the_list_is_bounded(
+            all in prop::collection::vec(warning(), 0..1500),
+        ) {
+            let mut warnings = Warnings::default();
+            for warning in &all {
+                warnings.add(warning.clone());
+            }
+            let (listed, losses) = warnings.into_lists();
+            let added = by_kind(all.iter().map(|warning| (warning, 1)));
+            prop_assert_eq!(by_kind(listed.iter().map(|it| (&it.warning, it.count))), added);
+            let of_kinds = listed.iter().filter(|it| it.counted == Counted::Kind).count();
+            prop_assert!(listed.len() - of_kinds <= MAX_PER_NOTE && of_kinds <= 6);
+            let lost: usize = losses.iter().map(|loss| loss.count).sum();
+            prop_assert_eq!(lost, all.iter().filter(|it| it.loss().is_some()).count());
         }
     }
 }

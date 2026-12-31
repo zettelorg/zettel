@@ -3,45 +3,37 @@
 //! It is taken apart as the HTML standard says, in one pass. An address can have commas in it, so it ends at white space
 //! and not at the first comma.
 
-/// How large a picture says it is. Widths are compared with widths, and a density says less than any of them.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Size {
-    width: u64,
-    density: f64,
+/// How large a picture says it is, the least first: a density says less than any width.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+enum Size {
+    /// It says something else. A browser leaves such a picture out, but nobody comes back for it after an import.
+    Unknown,
+    Density(f64),
+    Width(u64),
 }
 
 impl Size {
-    /// Of one that says something else. A browser leaves it out, but nobody comes back for it after an import.
-    const UNKNOWN: Self = Self {
-        width: 0,
-        density: 0.0,
-    };
-
     fn read(descriptors: &str) -> Self {
-        let mut size = Self {
-            width: 0,
-            density: 1.0,
-        };
+        let mut size = Self::Density(1.0);
         for descriptor in descriptors.split_ascii_whitespace() {
-            let number = descriptor.get(..descriptor.len().saturating_sub(1));
-            let number = number.unwrap_or_default();
-            let read = match descriptor.as_bytes().last() {
-                Some(b'w') => number.parse().ok().map(|width| size.width = width),
-                Some(b'x') => density(number).map(|density| size.density = density),
-                // The height, which the standard reserves.
-                Some(b'h') => number.parse().ok().map(|_height: u64| ()),
-                _ => None,
+            let Some(read) = size.with(descriptor) else {
+                return Self::Unknown;
             };
-            if read.is_none() {
-                return Self::UNKNOWN;
-            }
+            size = read;
         }
         size
     }
 
-    fn is_over(self, other: Self) -> bool {
-        let densities = self.density.total_cmp(&other.density);
-        self.width.cmp(&other.width).then(densities).is_gt()
+    fn with(self, descriptor: &str) -> Option<Self> {
+        let number = descriptor.get(..descriptor.len().checked_sub(1)?)?;
+        match (descriptor.as_bytes().last()?, self) {
+            (b'w', _) => number.parse().ok().map(Self::Width),
+            (b'x', Self::Width(_)) => density(number).map(|_density| self),
+            (b'x', Self::Density(_) | Self::Unknown) => density(number).map(Self::Density),
+            // The height, which the standard reserves.
+            (b'h', _) => number.parse().ok().map(|_height: u64| self),
+            _ => None,
+        }
     }
 }
 
@@ -57,7 +49,7 @@ pub(super) fn largest(srcset: &str) -> Option<&str> {
     while let Some((address, descriptors, after)) = next(rest) {
         rest = after;
         let size = Size::read(descriptors);
-        if largest.is_none_or(|(_, before)| size.is_over(before)) {
+        if largest.is_none_or(|(_, before)| size > before) {
             largest = Some((address, size));
         }
     }

@@ -155,6 +155,7 @@ fn php_without_an_end_is_one_piece() -> Result<()> {
         "<?",
         "<?xml ",
         "<pre><?php ",
+        "<pre><?php x</pre>",
         "<?php &",
         "<title><?php ",
         "<a b=\"<?php ",

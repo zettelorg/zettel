@@ -6,12 +6,18 @@ use super::Converter;
 use super::dom::{NodeData, NodeId};
 use super::kind::Kind;
 use super::line::{Flow, Style};
-use super::link::Target;
+use super::link::{InCode, Pointer, Target};
 use crate::document::{Block, CodeBlock};
 use crate::language::CodeLanguage;
 
 /// The attributes with which an element leads somewhere.
-const ADDRESSES: [&str; 5] = ["href", "data-url", "data-note-id", "src", "data"];
+const POINTERS: [(&str, Pointer); 5] = [
+    ("href", Pointer::Address),
+    ("data-url", Pointer::Address),
+    ("data-note-id", Pointer::NoteId),
+    ("src", Pointer::Address),
+    ("data", Pointer::Address),
+];
 
 /// The text of a code block under construction.
 #[derive(Debug, Default)]
@@ -79,11 +85,11 @@ impl<'a> Converter<'a> {
     /// Text in a code block has no links, so whatever an element leads to follows the code, as an image does.
     fn code_links(&mut self, id: NodeId, code: &mut Code<'a>) {
         let dom = self.dom;
-        for name in ADDRESSES {
+        for (name, pointer) in POINTERS {
             let Some(address) = dom.attribute(id, name) else {
                 continue;
             };
-            if let Some(target) = self.link_in_code(id, name, address)
+            if let InCode::Follows(target) = self.link_in_code(id, pointer, address)
                 && code.addresses.insert(address)
             {
                 code.links.push(target);

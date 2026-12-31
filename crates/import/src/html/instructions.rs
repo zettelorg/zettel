@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 
 use super::strip::tag_end;
+use super::work::Work;
 
 /// The element that PHP is put into. Unlike a `<pre>`, it does not end the paragraph around it.
 pub(super) const PHP_ELEMENT: &str = "x-php";
@@ -25,26 +26,55 @@ const LEAST_GROWTH: usize = 64 * 1024;
 /// Longest name of an entity.
 const LONGEST_ENTITY: usize = 32;
 
+/// How many bytes may be looked at for each one of the markup. Each is looked at about six times at most.
+const WORK_PER_BYTE: usize = 8;
+
 /// The markup with its PHP as elements, and without what Word writes for itself.
 pub(super) fn keep_php(html: &str) -> Cow<'_, str> {
     if !html.contains("<?") {
         return Cow::Borrowed(html);
     }
-    let mut reader = Reader {
-        rest: html,
-        copied: html,
-        kept: String::new(),
-        growth: LEAST_GROWTH.max(html.len()),
-        note_end: note_end(html),
-        whole: html.len(),
-        is_in_pre: false,
-    };
-    while reader.step().is_some() {}
+    let mut reader = Reader::new(html);
+    reader.read();
     if reader.copied.len() == html.len() {
         return Cow::Borrowed(html);
     }
     reader.kept.push_str(reader.copied);
     Cow::Owned(reader.kept)
+}
+
+/// What the text at some point of the markup is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Text,
+    /// In a `<pre>`.
+    Code,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Tag {
+    Start,
+    End,
+}
+
+/// What begins with `<?`.
+#[derive(Debug, Clone, Copy)]
+enum Instruction {
+    Php,
+    Xml,
+    Other,
+}
+
+impl Instruction {
+    fn of(markup: &str) -> Self {
+        if names(markup, "<?php") || markup.starts_with("<?=") {
+            Self::Php
+        } else if names(markup, "<?xml") {
+            Self::Xml
+        } else {
+            Self::Other
+        }
+    }
 }
 
 /// Where the note ends in the page that the exporter has put around it.
@@ -69,22 +99,53 @@ struct Reader<'a> {
     growth: usize,
     note_end: usize,
     whole: usize,
-    is_in_pre: bool,
+    place: Place,
+    /// Every search is charged here. Past the limit, the rest stays as it is.
+    work: Work,
 }
 
 impl<'a> Reader<'a> {
+    fn new(html: &'a str) -> Self {
+        Self {
+            rest: html,
+            copied: html,
+            kept: String::new(),
+            growth: LEAST_GROWTH.max(html.len()),
+            note_end: note_end(html),
+            whole: html.len(),
+            place: Place::Text,
+            work: Work::for_markup(html.len(), WORK_PER_BYTE),
+        }
+    }
+
+    fn read(&mut self) {
+        while self.step().is_some() && !self.work.is_exceeded() {}
+    }
+
+    /// Searches what has not been looked at. One that finds nothing has looked at all of it.
+    fn search(&self, end: impl FnOnce(&str) -> Option<usize>) -> Option<usize> {
+        let found = end(self.rest);
+        self.work.charge(1 + found.unwrap_or(self.rest.len()));
+        found
+    }
+
+    fn skip_to(&mut self, end: impl FnOnce(&str) -> Option<usize>) -> Option<()> {
+        let end = self.search(end)?;
+        self.skip(end)
+    }
+
     /// Goes past the next tag, comment or piece of code. `None` if there is none.
     fn step(&mut self) -> Option<()> {
-        self.skip(self.rest.find('<')?)?;
+        self.skip_to(|rest| rest.find('<'))?;
         let markup = self.rest;
         let next = markup.as_bytes().get(1)?;
         match next {
             b'?' => self.instruction(markup),
-            b'!' if markup.starts_with("<!--") => self.skip(comment_end(markup)?),
-            b'!' => self.skip(markup.find('>')? + 1),
-            b'/' if !starts_with_letter(markup.get(2..)?) => self.skip(markup.find('>')? + 1),
-            b'/' => self.tag(markup, 2),
-            _ if starts_with_letter(markup.get(1..)?) => self.tag(markup, 1),
+            b'!' if markup.starts_with("<!--") => self.skip_to(comment_end),
+            b'!' => self.skip_to(bogus_end),
+            b'/' if !starts_with_letter(markup.get(2..)?) => self.skip_to(bogus_end),
+            b'/' => self.tag(Tag::End, markup),
+            _ if starts_with_letter(markup.get(1..)?) => self.tag(Tag::Start, markup),
             _ => self.skip(1),
         }
     }
@@ -107,53 +168,59 @@ impl<'a> Reader<'a> {
         Some(())
     }
 
-    fn tag(&mut self, markup: &'a str, name: usize) -> Option<()> {
-        let is_start = name == 1;
-        let name = markup.get(name..)?;
-        let length = name.find(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>'));
-        let name = name.get(..length?)?;
-        self.skip(tag_end(markup)? + 1)?;
+    fn tag(&mut self, tag: Tag, markup: &'a str) -> Option<()> {
+        let length = self.search(|rest| rest.find(|c: char| c.is_ascii_whitespace() || c == '>'));
+        let start = match tag {
+            Tag::Start => 1,
+            Tag::End => 2,
+        };
+        let name = markup.get(start..length?)?;
+        let name = name.split('/').next()?;
+        self.skip_to(|rest| tag_end(rest).map(|end| end + 1))?;
         if name.eq_ignore_ascii_case("pre") {
-            self.is_in_pre = is_start;
+            self.place = match tag {
+                Tag::Start => Place::Code,
+                Tag::End => Place::Text,
+            };
         }
-        match RAW.iter().find(|raw| raw.eq_ignore_ascii_case(name)) {
-            Some(raw) if is_start => self.skip(raw_end(self.rest, raw)?),
-            Some(_) | None => Some(()),
+        match (tag, RAW.iter().find(|raw| raw.eq_ignore_ascii_case(name))) {
+            (Tag::Start, Some(raw)) => self.skip_to(|rest| raw_end(rest, raw)),
+            (Tag::Start, None) | (Tag::End, _) => Some(()),
         }
     }
 
     /// Something that begins with `<?`, which `markup` does.
     fn instruction(&mut self, markup: &'a str) -> Option<()> {
-        let is_php = names(markup, "<?php") || markup.starts_with("<?=");
-        let length = match (is_php, names(markup, "<?xml")) {
-            (true, _) => {
+        let place = self.place;
+        let instruction = Instruction::of(markup);
+        let length = match instruction {
+            Instruction::Php => {
                 let start = self.whole - markup.len();
                 let to_end = self.note_end.checked_sub(start)?;
-                markup.find("?>").map_or(to_end, |end| end + 2)
+                self.search(|rest| php_end(rest, place)).unwrap_or(to_end)
             }
-            (false, true) => markup.find('>')? + 1,
-            (false, false) => return self.skip(markup.find('>')? + 1),
+            Instruction::Xml => self.search(|rest| xml_end(rest, place))?,
+            Instruction::Other => return self.skip_to(bogus_end),
         };
         let piece = markup.get(..length)?;
-        if self.is_in_pre {
-            // It is part of the code already, and ends with that: a file of PHP often has no `?>`.
-            let piece = ["pre", "code"].iter().fold(piece, |piece, around| {
-                let end = raw_end(piece, around);
-                end.and_then(|end| piece.get(..end)).unwrap_or(piece)
-            });
-            let text = self.as_text(piece)?;
-            return self.replace(piece.len(), ["", &text, ""]);
+        match (place, instruction) {
+            // It is part of the code already.
+            (Place::Code, _) => {
+                let text = self.as_text(piece)?;
+                self.replace(length, ["", &text, ""])
+            }
+            (Place::Text, Instruction::Php) => {
+                let text = self.as_text(piece)?;
+                self.replace(length, [START, &text, END])
+            }
+            (Place::Text, Instruction::Xml | Instruction::Other) => self.replace(length, [""; 3]),
         }
-        if !is_php {
-            return self.replace(length, [""; 3]);
-        }
-        let text = self.as_text(piece)?;
-        self.replace(length, [START, &text, END])
     }
 
     /// Code as markup that is read as this text. Whoever has written an entity in it means what that stands for. `None`
     /// if that would be too long.
     fn as_text(&self, code: &str) -> Option<String> {
+        self.work.charge(2 * code.len());
         let longer = code.bytes().map(|byte| match byte {
             b'<' => "&lt;".len() - 1,
             b'&' => "&amp;".len() - 1,
@@ -174,6 +241,39 @@ impl<'a> Reader<'a> {
         }
         Some(text)
     }
+}
+
+/// Where a comment ends that is none to its author.
+fn bogus_end(markup: &str) -> Option<usize> {
+    markup.find('>').map(|end| end + 1)
+}
+
+/// Where a piece of PHP ends. In marked code it ends with that at the latest: a file of PHP often has no `?>`.
+fn php_end(markup: &str, place: Place) -> Option<usize> {
+    let mut ends = markup.match_indices(['?', '<']);
+    ends.find_map(|(at, _)| {
+        let after = markup.get(at..)?;
+        if after.starts_with("?>") {
+            return Some(at + 2);
+        }
+        (place == Place::Code && ends_code(after)).then_some(at)
+    })
+}
+
+fn xml_end(markup: &str, place: Place) -> Option<usize> {
+    let end = bogus_end(markup)?;
+    let mut tags = markup.get(..end)?.match_indices("</").map(|(at, _)| at);
+    let code_ends =
+        tags.find(|at| place == Place::Code && markup.get(*at..).is_some_and(ends_code));
+    Some(code_ends.unwrap_or(end))
+}
+
+fn ends_code(markup: &str) -> bool {
+    let is_next = |tag: &str| {
+        let next = markup.get(..tag.len());
+        next.is_some_and(|next| next.eq_ignore_ascii_case(tag))
+    };
+    is_next("</pre") || is_next("</code")
 }
 
 fn starts_with_letter(text: &str) -> bool {
@@ -217,6 +317,8 @@ fn raw_end(content: &str, element: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     /// The code in it, each piece between brackets, and everything else as it is.
@@ -251,6 +353,7 @@ mod tests {
                 "<pre><code><?php a->b;\n</code></pre><p>c</p><pre><?php d</pre>?>",
                 "<pre><code>&lt;?php a->b;\n</code></pre><p>c</p><pre>&lt;?php d</pre>?>",
             ),
+            ("<pre><?xml a</pre>b>", "<pre>&lt;?xml a</pre>b>"),
             (
                 "<pre><?xml version=\"1.0\"?></pre>",
                 "<pre>&lt;?xml version=\"1.0\"?></pre>",
@@ -320,5 +423,41 @@ mod tests {
             );
             assert!(kept.ends_with(piece));
         }
+    }
+
+    /// Markup of a few pieces over and over, each of which has something searched for that may be far away, or nowhere.
+    fn hostile() -> impl Strategy<Value = String> {
+        let pieces = vec![
+            "<?php ", "<?= ", "<?xml ", "<? ", "?>", ">", "<pre>", "</pre>", "</code>", "<!--",
+            "-->", "--", "<title>", "</title>", "</", "<a b=\"", "\"", "<a ", "<", "&", "x ", "/",
+        ];
+        let some = prop::collection::vec(prop::sample::select(pieces), 1..6);
+        (some.clone(), some).prop_map(|(often, last)| {
+            let often = often.concat();
+            let times = 200_000 / often.len();
+            format!("{}{}", often.repeat(times), last.concat())
+        })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        })]
+
+        /// The limit on work is what holds for certain. That nothing reaches it says that the reading is one pass, so
+        /// no PHP is given up because of what stands before it.
+        #[test]
+        fn no_markup_has_anything_looked_at_again_and_again(html in hostile()) {
+            let mut reader = Reader::new(&html);
+            reader.read();
+            prop_assert!(!reader.work.is_exceeded(), "{:.80}", html);
+        }
+    }
+
+    #[test]
+    fn code_without_an_end_is_not_searched_for_one_again() {
+        let html = "<pre><?php a</pre>".repeat(20_000);
+        assert_eq!(kept(&html), "<pre>&lt;?php a</pre>".repeat(20_000));
     }
 }
