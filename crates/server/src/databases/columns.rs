@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{ColumnMove, NewColumn, PageId, Property, PropertyId, WorkspaceId};
+use zettel_api::{ColumnMove, Database, NewColumn, PageId, Property, PropertyId, WorkspaceId};
 
 use super::{ColumnPath, DatabasePath};
 use crate::app_error::AppError;
@@ -72,7 +72,7 @@ pub(crate) async fn add_column(
     ),
     request_body = ColumnMove,
     responses(
-        (status = 204, description = "The column is there"),
+        (status = 200, description = "The database, with its columns in their new order", body = Database),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -85,7 +85,7 @@ pub(crate) async fn move_column(
         property_id: _property,
     }): PathParams<ColumnPath>,
     Body(_to): Body<ColumnMove>,
-) -> Result<StatusCode, AppError> {
+) -> Result<Json<Database>, AppError> {
     Err(not_built())
 }
 
@@ -111,7 +111,7 @@ pub(crate) async fn move_column(
         ("property_id" = PropertyId, Path),
     ),
     responses(
-        (status = 204, description = "The database does not have the column"),
+        (status = 200, description = "The database without the column", body = Database),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -123,6 +123,6 @@ pub(crate) async fn remove_column(
         page_id: _page,
         property_id: _property,
     }): PathParams<ColumnPath>,
-) -> Result<StatusCode, AppError> {
+) -> Result<Json<Database>, AppError> {
     Err(not_built())
 }

@@ -68,11 +68,17 @@ async function view(ask: Ask, path: OfDatabase, view_id: ViewId | undefined) {
 }
 
 export const databases: { [Route in Here]: Again<Route> } = {
-  "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": ({
+    ask,
+    input: { path },
+  }) => database(ask, path),
   "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/properties/{property_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}": nothing,
-  "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": nothing,
+  "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": ({
+    ask,
+    input: { path },
+  }) => database(ask, path),
   // Which rows a change of many took, only its first answer says.
   "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/rows": asked,
   "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/rows/{row_page_id}": asked,
