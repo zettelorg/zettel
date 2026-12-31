@@ -28,7 +28,7 @@ use self::canvas::{PER_BYTE, cards};
 use self::dates::{are_told, of_archive};
 use self::front::split;
 use self::names::Names;
-use self::said::{Said, Use};
+use self::said::Said;
 use self::tree::Plan;
 use crate::archive::{Archive, ArchiveError, EntryPath, IgnoredEntry};
 use crate::error::ImportError;
@@ -244,7 +244,7 @@ impl<R: Read + Seek> Vault<R> {
         };
         let (front, body) = split(&text);
         let mut said = Said::default();
-        if let Front::Properties(properties) = &front {
+        if let Front::Properties(properties) = front {
             said.read(properties);
         }
         if weigh_markdown(body) > room {
@@ -320,8 +320,7 @@ impl<R: Read + Seek> Vault<R> {
         let (front, body) = split(&text);
         let front = match front {
             Front::Properties(properties) => {
-                let rest = properties.into_iter().filter(|it| !Use::of(it).is_whole());
-                let rest: Vec<Property> = rest.collect();
+                let rest = Said::default().read(properties);
                 match rest.is_empty() {
                     true => Front::None,
                     false => Front::Properties(rest),

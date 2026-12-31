@@ -130,7 +130,7 @@ fn a_link_leads_where_obsidian_goes() -> Result<()> {
 
 #[test]
 fn a_note_says_what_its_page_is() -> Result<()> {
-    let top = "---\ntitle: \"A title\"\nAliases: [One, \"\"]\ntags: \"#x, y/z\"\ncreated: 2024-01-02\nmood: fine\n---\n# Not this\n#z #7 `#no`";
+    let top = "---\ntitle: \"A title\"\nAliases: [One, \"\"]\ntags: \"#x, y/z\"\ncreated: 2024-01-02\nmood: fine\ndate: 2020-01-01\nalias: Two\n---\n# Not this\n#z #7 `#no`";
     let vault_files = [
         ("a.md", top),
         ("b.md", "# Heading\ntext"),
@@ -148,7 +148,7 @@ fn a_note_says_what_its_page_is() -> Result<()> {
     assert_eq!(titles(&vault), ["A title", "b", "c"]);
     let (place, a) = leaf(&vault, "/a.md")?;
     let names: Vec<_> = a.other_names.iter().map(|name| name.as_str()).collect();
-    assert_eq!(names, ["One", "a"]);
+    assert_eq!(names, ["One", "Two", "a"]);
     assert_eq!(a.tags, ["x", "y/z", "z"]);
     let made = a.times.context("no time")?.0;
     assert_eq!(serde_json::to_value(made)?, "2024-01-02T00:00:00.000000Z");
@@ -163,7 +163,7 @@ fn a_note_says_what_its_page_is() -> Result<()> {
     };
     assert_eq!(
         rest.iter().map(|it| &*it.name).collect::<Vec<_>>(),
-        ["mood"]
+        ["mood", "date"]
     );
     assert!(text.starts_with("# Not this"));
 

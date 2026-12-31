@@ -19,7 +19,7 @@ pub(super) struct Said {
 }
 
 /// What a page takes over from a property.
-pub(super) enum Use {
+enum Use {
     Title(PageTitle),
     Tags {
         names: Vec<String>,
@@ -35,7 +35,7 @@ pub(super) enum Use {
 
 impl Use {
     /// The one place that says it: what is not used, or not all of it, stays on the page.
-    pub(super) fn of(property: &Property) -> Self {
+    fn of(property: &Property) -> Self {
         let texts = property.value.texts();
         match &*plain(&property.name) {
             "title" => {
@@ -68,35 +68,39 @@ impl Use {
                     .collect();
                 let count = names.len();
                 let mut names: Vec<OtherName> = names.into_iter().filter_map(Result::ok).collect();
-                let are_all = names.len() == count && count <= PageEdit::MAX_OTHER_NAMES;
+                let are_all = names.len() == count;
                 names.truncate(PageEdit::MAX_OTHER_NAMES);
                 Self::Aliases { names, are_all }
             }
             _ => when(property).map_or(Self::Nothing, Self::Time),
         }
     }
-
-    /// Whether the page says all of it in another place.
-    pub(super) fn is_whole(&self) -> bool {
-        match self {
-            Self::Title(_) | Self::Time(_) => true,
-            Self::Tags { are_all, .. } | Self::Aliases { are_all, .. } => *are_all,
-            Self::Nothing => false,
-        }
-    }
 }
 
 impl Said {
-    pub(super) fn read(&mut self, properties: &[Property]) {
-        for property in properties {
-            match Use::of(property) {
-                Use::Title(title) => self.title = Some(title),
-                Use::Tags { names, .. } => self.tags.extend(names),
-                Use::Aliases { names, .. } => self.aliases.extend(names),
-                Use::Time(When::Made(time)) => self.made = Some(time.into()),
-                Use::Time(When::Changed(time)) => self.changed = Some(time.into()),
-                Use::Nothing => {}
+    /// Takes over what a page has a place for, and returns the properties that are not used, or not all of them. Of two that say
+    /// the same kind of thing the first counts, and the other one stays.
+    pub(super) fn read(&mut self, properties: Vec<Property>) -> Vec<Property> {
+        let is_left = |property: &Property| !self.takes(Use::of(property));
+        properties.into_iter().filter(is_left).collect()
+    }
+
+    /// Whether the page says all of it in another place.
+    fn takes(&mut self, used: Use) -> bool {
+        match used {
+            Use::Title(title) => is_first(&mut self.title, title),
+            Use::Time(When::Made(time)) => is_first(&mut self.made, time.into()),
+            Use::Time(When::Changed(time)) => is_first(&mut self.changed, time.into()),
+            Use::Tags { names, are_all } => {
+                self.tags.extend(names);
+                are_all
             }
+            Use::Aliases { names, are_all } => {
+                self.aliases.extend(names);
+                // There has to be room for the name of the file as well.
+                are_all && self.aliases.len() < PageEdit::MAX_OTHER_NAMES
+            }
+            Use::Nothing => false,
         }
     }
 
@@ -105,4 +109,10 @@ impl Said {
         let tags: usize = tags.map(|tag| tag.len() + size_of::<String>()).sum();
         tags + self.heading.as_ref().map_or(0, String::len) + self.aliases.len() * 128
     }
+}
+
+fn is_first<T>(place: &mut Option<T>, value: T) -> bool {
+    let is_first = place.is_none();
+    place.get_or_insert(value);
+    is_first
 }
