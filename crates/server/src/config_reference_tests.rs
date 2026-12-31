@@ -480,3 +480,28 @@ fn what_nobody_can_change_is_as_it_is_written_down() {
         assert_eq!(written, number, "{what}");
     }
 }
+
+/// A bar inside of code ends a cell all the same, and what comes after it is in another column or gone.
+#[test]
+fn every_row_of_a_table_has_as_many_cells_as_its_head() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+    let cells = |line: &str| line.replace("\\|", "").matches('|').count();
+    for path in std::fs::read_dir(docs)
+        .unwrap()
+        .map(|it| it.unwrap().path())
+    {
+        if path.extension().is_none_or(|it| it != "md") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut head = None;
+        for line in text.lines() {
+            if !line.starts_with('|') {
+                head = None;
+                continue;
+            }
+            let expected = *head.get_or_insert_with(|| cells(line));
+            assert_eq!(cells(line), expected, "{}: {line}", path.display());
+        }
+    }
+}

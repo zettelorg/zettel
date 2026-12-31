@@ -69,6 +69,7 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
     /// Everything until the end of the link or the picture that has begun.
     pub(super) fn words(&mut self) -> Words<'a> {
         let mut words = Words::default();
+        let mut taken = 0;
         // The addresses of the pictures in it that are open.
         let mut open: Vec<Option<(LinkType, CowStr<'a>, usize)>> = Vec::new();
         for (event, at) in self.events.by_ref() {
@@ -77,7 +78,10 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
                     None => break,
                     Some(None) => {}
                     Some(Some((link, address, from))) => {
-                        let alt = words.plain.get(from..).unwrap_or_default().to_owned();
+                        // Of pictures in each other every word belongs to one: there can be a million of them.
+                        let alt = words.plain.get(from.max(taken)..).unwrap_or_default();
+                        let alt = alt.to_owned();
+                        taken = words.plain.len();
                         words.pictures.push(named(link, &address, alt));
                     }
                 },

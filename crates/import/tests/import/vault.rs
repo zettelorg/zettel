@@ -573,3 +573,22 @@ proptest! {
         }
     }
 }
+
+/// A program for ZIPs has an entry for the folder as well, in the letters of an older system like its file.
+#[test]
+fn only_files_have_guessed_names() -> Result<()> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    writer.add_directory("abcd/", options)?;
+    writer.start_file("abcd/a.md", options)?;
+    let mut packed = writer.finish()?.into_inner();
+    for at in 0..packed.len() - 4 {
+        if packed[at..].starts_with(b"abcd") {
+            packed[at + 2..at + 4].copy_from_slice(b"\x81\x82");
+        }
+    }
+    let archive = Archive::open(Cursor::new(packed), &Limits::default())?;
+    let vault = Vault::of(archive, &Limits::default(), asked())?;
+    assert_eq!((vault.leaves().len(), vault.guessed_names()), (1, 1));
+    Ok(())
+}
