@@ -201,25 +201,48 @@ fn names(names: &[&str]) -> BTreeSet<String> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_token_that_writes_shares_nothing() -> Result<()> {
     let attack = attack(Kind::Everywhere(TokenScope::Write)).await?;
-    // A tag has a name, which the readers of its pages see.
+    // A tag has a name, which the readers of its pages see, and so have a column, an option and a view.
     let by_writing = names(&[
+        "add_column",
         "add_comment",
+        "change_option",
         "change_page",
+        "change_page_properties",
+        "change_property",
+        "change_rows",
         "change_tag",
+        "change_view",
+        "create_database",
+        "create_option",
         "create_page",
+        "create_row",
+        "create_view",
+        "move_row",
         "tag_pages",
         "write_page",
         "write_page_blocks",
     ]);
     assert_eq!(attack.carried, by_writing);
     let did = [
+        "add_column",
         "add_comment",
+        "change_option",
         "change_page",
+        "change_page_properties",
+        "change_property",
+        "change_rows",
         "change_tag",
+        "change_view",
+        "create_database",
+        "create_option",
         "create_page",
+        "create_property",
+        "create_row",
         "create_tag",
+        "create_view",
         "duplicate_page",
         "move_pages",
+        "move_row",
         "restore_pages",
         "tag_pages",
         "trash_pages",
@@ -235,11 +258,22 @@ async fn a_token_that_writes_shares_nothing() -> Result<()> {
 async fn a_token_that_shares_does_it_by_sharing_and_by_moving() -> Result<()> {
     let attack = attack(Kind::Everywhere(TokenScope::Full)).await?;
     let by_sharing = names(&[
+        "add_column",
         "add_comment",
+        "change_option",
         "change_page",
+        "change_page_properties",
+        "change_property",
+        "change_rows",
         "change_tag",
+        "change_view",
+        "create_database",
+        "create_option",
         "create_page",
+        "create_row",
+        "create_view",
         "move_pages",
+        "move_row",
         "restore_pages",
         "set_page_access",
         "tag_pages",

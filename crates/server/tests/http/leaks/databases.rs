@@ -5,13 +5,14 @@ use serde::Deserialize;
 use uuid::Uuid;
 use zettel_test_support::TestDb;
 
-use super::known::Known;
+use super::known::{Known, ids_in, marks};
 use super::people::Caller;
 use super::truth::Truth;
 
 const STATE: &str = "SELECT json_build_object(
   'pages', (SELECT coalesce(json_agg(page_id ORDER BY page_id), '[]') FROM databases),
   'views', (SELECT coalesce(json_agg(json_build_array(database_id, id) ORDER BY id), '[]') FROM database_views),
+  'about_views', (SELECT coalesce(json_agg(json_build_array(database_id, id, name || ' ' || version) ORDER BY id), '[]') FROM database_views),
   'rows', (SELECT coalesce(json_agg(row ORDER BY row), '[]') FROM (
       SELECT 'databases ' || to_jsonb(d)::text FROM databases d
       UNION ALL SELECT 'database_columns ' || to_jsonb(c)::text FROM database_columns c
@@ -24,6 +25,8 @@ pub(super) struct Stored {
     pages: Vec<Uuid>,
     /// Each view after the page of its database.
     pub(super) views: Vec<(Uuid, Uuid)>,
+    /// The same with the name and the version of each.
+    about_views: Vec<(Uuid, Uuid, String)>,
     /// Every row of their tables as it is, so that a change of any of them is one of the truth.
     rows: Vec<String>,
 }
@@ -73,9 +76,42 @@ impl Stored {
         is_one || !others.any(|(_, view)| question.contains(&view.to_string()))
     }
 
-    /// What an answer may name of the columns and the views of the databases in a workspace. No route shows
-    /// one so far, so nobody may be told of any.
-    pub(super) fn known_in(&self, _truth: &Truth, _workspace: Uuid, _caller: &Caller) -> Known {
-        Known::default()
+    /// What an answer may name of the views of the databases in a workspace: those of every database that the caller can open.
+    /// Its columns are in `properties.rs`.
+    pub(super) fn known_in(&self, truth: &Truth, workspace: Uuid, caller: &Caller) -> Known {
+        let mut known = Known::default();
+        for (database, view, about) in &self.about_views {
+            let page = truth.page(*database);
+            let page = page.filter(|page| page.workspace == workspace);
+            if page.is_some_and(|page| truth.on_page(caller, page) > 0) {
+                known.ids.insert(*view);
+                known.ids.extend(ids_in(about));
+                known.marks.extend(marks(about));
+            }
+        }
+        known
+    }
+
+    /// The databases of a workspace that are not in the trash.
+    pub(super) fn live(&self, truth: &Truth, workspace: Uuid) -> Vec<Uuid> {
+        let pages = self.pages.iter().filter_map(|id| truth.page(*id));
+        let live = pages.filter(|page| page.workspace == workspace && page.trash_root.is_none());
+        live.map(|page| page.id).collect()
+    }
+
+    /// The databases of a workspace that a caller can open and that are not in the trash.
+    pub(super) fn open_to<'a>(
+        &'a self,
+        truth: &'a Truth,
+        workspace: Uuid,
+        caller: &'a Caller,
+    ) -> impl Iterator<Item = Uuid> + 'a {
+        let pages = self.pages.iter().filter_map(|id| truth.page(*id));
+        let open = pages.filter(move |page| {
+            page.workspace == workspace
+                && page.trash_root.is_none()
+                && truth.on_page(caller, page) > 0
+        });
+        open.map(|page| page.id)
     }
 }

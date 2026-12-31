@@ -135,6 +135,9 @@ impl Truth {
         if let Some(talk) = self.talks.iter().find(|talk| talk.id == id) {
             return talk.workspace != workspace || !self.has_talk(caller, talk);
         }
+        if self.properties.hides(self, workspace, caller, id) {
+            return true;
+        }
         let mut spaces = self.spaces.iter();
         let space = spaces.find(|space| space.id == id);
         space.is_some_and(|it| it.workspace != workspace || self.on_space(caller, it) == 0)
