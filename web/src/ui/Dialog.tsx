@@ -76,7 +76,7 @@ export function Dialog({
             <header className={bare ? "sr-only" : "pt-4 pr-13 pb-3 pl-4.5"}>
               <BaseDialog.Title className={overlayTitle}>{title}</BaseDialog.Title>
               {description != null && (
-                <BaseDialog.Description className="mt-1 text-sm text-ink-muted">
+                <BaseDialog.Description className="mt-1 text-sm wrap-anywhere text-ink-muted">
                   {description}
                 </BaseDialog.Description>
               )}
