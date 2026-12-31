@@ -1,3 +1,4 @@
+import { keptCommentWords, type WrittenWords } from "@/api/comment-drafts";
 import type { DocAnchor, Inline, PageId } from "@/api/types";
 import {
   type CommentedText,
@@ -35,6 +36,8 @@ export interface Posted {
   page: PageId;
   draft: string;
   said: Inline[];
+  /** What was in the field then: its draft can say something else by now. */
+  words: WrittenWords;
   /** The marked words that it is about, or `null` for one that is about none. */
   about: MarkedWords | null;
   standing: Standing;
@@ -217,3 +220,7 @@ export const outbox = {
     for (const draft of [...entries.keys()]) drop(draft);
   },
 };
+
+/** Whether what is kept under the name of a comment is still what was sent, and not something that was typed since. */
+export const isAsSent = ({ draft, words }: Posted): boolean =>
+  JSON.stringify(keptCommentWords(draft)) === JSON.stringify(words);

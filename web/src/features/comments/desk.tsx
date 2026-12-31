@@ -8,7 +8,7 @@ import type { CommentId, Inline, ThreadId } from "@/api/types";
 import type { MarkedWords } from "@/editor";
 import { refusals, useChange } from "@/features/changes";
 
-import { outbox, type Posted } from "./outbox";
+import { isAsSent, outbox, type Posted } from "./outbox";
 import type { Where } from "./queries";
 import { inOrder, type Made, type Place, placeName, post, TRASHED, type Written } from "./sending";
 
@@ -77,7 +77,6 @@ export function useDeskOf(where: Where, announce: (words: string) => void) {
 
   const of = (draft: string) => posted.find((one) => one.draft === draft);
   const standing = (draft: string) => of(draft)?.standing.is ?? null;
-  /** A reason is that of the words that are kept there still: other ones have not been sent. */
   const refusedWith = (draft: string): string | null => {
     const one = of(draft)?.standing;
     return one?.is === "refused" && hasCommentDraft(draft) ? one.why : null;
@@ -134,8 +133,12 @@ export function useDeskOf(where: Where, announce: (words: string) => void) {
     isOnItsWay: (draft: string): boolean => ["waiting", "sending"].includes(standing(draft) ?? ""),
     /** Why what was sent from a place was not taken. Its words are in the field again. */
     problem: (place: Place): string | null => refusedWith(nameOf(place)),
-    /** The same of the words that are kept under that name, for whoever shows them without their field. */
-    problemWith: refusedWith,
+    /** The same of the words that are kept under that name, for whoever shows them without their field: others that were
+     * typed since have not been sent. */
+    problemWith: (draft: string): string | null => {
+      const one = of(draft);
+      return one && isAsSent(one) ? refusedWith(draft) : null;
+    },
     /** Does something to a thread or a comment, with nothing asked first. */
     act: (act: Act) => acts.mutate(act),
     /** The same for a dialog that asks first, waits, and says a refusal itself. */

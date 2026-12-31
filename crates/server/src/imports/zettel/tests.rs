@@ -390,18 +390,19 @@ fn a_thread_goes_with_its_words() -> Result<()> {
 #[test]
 fn only_the_translation_reads_the_ids_of_a_file() -> Result<()> {
     let mut found = Vec::new();
-    let mut open = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut open = vec![sources.clone()];
     while let Some(folder) = open.pop() {
         for entry in std::fs::read_dir(folder)? {
             let path = entry?.path();
-            let name = path.display().to_string();
+            let name = path.strip_prefix(&sources)?.display().to_string();
             if path.is_dir() {
                 open.push(path);
             } else if name.ends_with(".rs")
                 && !name.contains("test")
                 && std::fs::read_to_string(&path)?.contains(".to_translate(")
             {
-                found.push(name.rsplit("src/").next().unwrap_or_default().to_owned());
+                found.push(name);
             }
         }
     }

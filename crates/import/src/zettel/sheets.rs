@@ -147,8 +147,9 @@ impl Gathered {
         head: PageHead,
         archive: &Archive<R>,
     ) -> Result<(), MetaError> {
-        // Each file is the only one with its name, so no two pages have one id.
-        if head.id.0.to_string() != id_in(&record) {
+        // Each file is the only one at its path, so no two pages have one id.
+        let (folder, ending) = (ExportPath::PAGES, ExportPath::RECORD_ENDING);
+        if format!("{folder}{}{ending}", head.id.0) != record.as_str() {
             return self.missing(&record, Lack::Damaged);
         }
         let first = self.files.len();
