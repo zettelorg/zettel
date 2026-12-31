@@ -80,6 +80,13 @@ fn the_places_are_counted_before_anything_is_changed() {
         occurs: Occurs::Everywhere,
         ..piece(old, new)
     };
+    // One that is only a part of an escaped character is no place, before the piece or behind it.
+    for (page, after) in [
+        ("a & c &amp; b", "a + c &amp; b"),
+        ("a &amp; b, a & c", "a &amp; b, a + c"),
+    ] {
+        assert_eq!(exchange(page, &[piece("&", "+")]).unwrap(), after);
+    }
     let page = "a &amp; b, a & c, a";
     let pieces = [everywhere("a", "x"), piece("c", "y"), everywhere("&", "+")];
     let counted = count(page, &pieces);

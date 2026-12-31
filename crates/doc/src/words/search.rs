@@ -103,7 +103,8 @@ impl Places {
             let rest = text.get(only.start..)?;
             let (second, _) = rest.char_indices().nth(1)?;
             let from = only.start + second;
-            Some(place(from + text.get(from..)?.find(words)?))
+            let next = place(from + text.get(from..)?.find(words)?);
+            (next.start < only.end).then_some(next)
         };
         let Some(second) = places.next().or_else(overlapping) else {
             return Self::One(only);

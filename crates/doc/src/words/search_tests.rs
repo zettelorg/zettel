@@ -59,6 +59,9 @@ fn only_places_that_count_are_places() {
     assert_eq!(from(1), Places::One(4..5));
     assert_eq!(from(5), Places::Nowhere);
     assert!(matches!(from(0), Places::Several { found: 2, .. }));
+    // One that does not count is no doubt either, wherever it is.
+    let first = text.exact_places("a", |place| place.start < 1);
+    assert_eq!(first, Places::One(0..1));
 }
 
 #[test]
