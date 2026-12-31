@@ -64,4 +64,15 @@ pub(super) const PICTURE: &str = "
     SELECT 'tag ' || o.name || ' on ' || p.title FROM property_values v
       JOIN property_options o ON o.id = v.option_id
       JOIN pages p ON p.id = v.page_id
-     WHERE p.space_id = $1::uuid";
+     WHERE p.space_id = $1::uuid
+    UNION ALL
+    SELECT 'database ' || p.title
+        || ', ' || (SELECT count(*) FROM database_columns c WHERE c.database_id = p.id)
+        || ' columns, ' || (SELECT count(*) FROM database_views v WHERE v.database_id = p.id) || ' views'
+      FROM databases d JOIN pages p ON p.id = d.page_id
+     WHERE p.space_id = $1::uuid
+    UNION ALL
+    SELECT 'effort ' || v.number_value::int || ' on ' || p.title || ' of ' || home.title
+      FROM property_values v JOIN properties t ON t.id = v.property_id AND t.name = 'Effort'
+      JOIN pages p ON p.id = v.page_id JOIN pages home ON home.id = t.database_id
+     WHERE p.space_id = $1::uuid AND home.space_id = $1::uuid";
