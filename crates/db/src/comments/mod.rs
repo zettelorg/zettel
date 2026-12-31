@@ -19,7 +19,7 @@ pub use gone::{LeftInText, MarkLeft};
 pub use inspect::{CommentDamage, DamagedComment, InspectedComments};
 pub use place::PlacedThread;
 pub(crate) use place::{confirm_marks, confirmed};
-pub use read::TO_READ_COMMENTS;
+pub use read::{TO_READ_COMMENTS, ThreadPart};
 pub(crate) use read::{
     comment_of, not_there, readable_comments, readable_threads, said_columns, there,
     thread_by_page, threads_on_readable, writers_before,

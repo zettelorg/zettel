@@ -449,6 +449,8 @@ pub struct NamedInComments {
 wire_list! {
     /// The threads of a page, oldest first. With the first and the last comment of each, a part has twice as many comments.
     ThreadList of Thread, after ThreadId, at most 25, {
+        /// How many threads of the page are open, whatever this list was asked for and however far it goes.
+        open_threads: u32,
         named: NamedInComments,
     }
 }

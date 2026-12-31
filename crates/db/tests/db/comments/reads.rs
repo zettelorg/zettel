@@ -237,6 +237,36 @@ async fn a_list_goes_on_after_the_last_thread_of_a_part() -> Result<()> {
     stage.close().await
 }
 
+/// The number of open threads is that of the page: the same in every part, also in a list of the resolved ones.
+#[tokio::test]
+async fn a_list_says_how_many_threads_of_the_page_are_open() -> Result<()> {
+    let (stage, _) = commented().await?;
+    let (db, a, page) = (&stage.db, &stage.world.a, stage.pages.extended);
+    let fixture = Comments::new(&stage.test_db, a);
+    let part = usize::from(ThreadList::MOST);
+    for number in 0..part {
+        let line = words(&format!("Thread {number}"));
+        fixture.thread(page, &a.member, &line).await?;
+    }
+    // One was there before, and one that is resolved.
+    let open = u32::try_from(part)? + 1;
+    let first = db
+        .threads(&stage.guest, page, OPEN, PartOf::default())
+        .await?;
+    let rest = db
+        .threads(&stage.guest, page, OPEN, PartOf::behind(first.next))
+        .await?;
+    let resolved = db
+        .threads(&stage.guest, page, ThreadState::Resolved, PartOf::default())
+        .await?;
+    assert_eq!((first.items.len(), rest.items.len()), (part, 1));
+    assert_eq!(resolved.items.len(), 1);
+    for list in [first, rest, resolved] {
+        assert_eq!(list.open_threads, open);
+    }
+    stage.close().await
+}
+
 /// Each part of a thread has the thread itself, with its first comment and its last, and says where it goes on
 /// only if it does.
 #[tokio::test]

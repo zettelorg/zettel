@@ -1513,7 +1513,8 @@ Lists the comments on a page by their threads, oldest first.
 Each has its first and its newest comment: `get_thread` has all of them. To answer, send its `id` to `add_comment` as
 `thread_id`.
 
-They are the open ones, or with `state` as `resolved` the others. `anchor` has the words that a thread is about.
+They are the open ones, or with `state` as `resolved` the others, and `open_threads` counts the open ones either way.
+`anchor` has the words that a thread is about.
 Everybody who can open the page reads them, also while it is in the trash. `named` has whoever wrote, resolved or is
 mentioned here and is in the workspace, and the pages that the comments link to, of those that the caller can open. A
 comment whose `said` is `unreadable` is damaged where it is stored.

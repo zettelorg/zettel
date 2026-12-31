@@ -12,7 +12,7 @@ use zettel_db::body::{PROJECTOR_VERSION, PageContent, Projection};
 use zettel_db::{Committed, DbError, PageSet, WorkspaceSignal};
 use zettel_doc::blocks::{COMMENT_RANGE, comment_mark};
 use zettel_doc::engine::{DocEngine as _, Edit, Element, Node, TextRange, TextRun};
-use zettel_test_support::fixtures::{Tree, paragraph};
+use zettel_test_support::fixtures::{Comments, Tree, paragraph};
 use zettel_test_support::open_page::load;
 
 use super::support::{Server, end, point};
@@ -302,6 +302,59 @@ async fn the_index_hears_of_every_change_and_browsers_once_a_minute() -> Result<
     let last = end(&server.read(page).await?);
     project(&server, page, last, text(&["d"])).await?;
     assert_eq!(told(&mut signals), [WorkspaceSignal::BodyProjected(page)]);
+    server.close().await
+}
+
+/// **Whoever shows the threads of a page hears at once that one has its words, or has lost them**, also within the
+/// minute after they were told of the page: nothing else says so to them. Letters that are typed into the words are
+/// told in turn, as any others.
+#[tokio::test]
+async fn browsers_hear_at_once_of_a_thread_that_got_its_words_or_lost_them() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Three"]).await?;
+    let a = &server.world.a;
+    let comments = Comments::new(&server.test_db, a);
+    let (thread, _) = comments
+        .thread(page, &a.member, &[Inline::LineBreak])
+        .await?;
+    // As a thread is whose mark was just stored, and nobody has read the page since.
+    let marked = "UPDATE comment_threads SET anchor = 'text', marked_generation = 1, marked_seq = 0 WHERE page_id = $1";
+    server.run(marked, page).await?;
+    let last = end(&server.read(page).await?);
+    let commented = |words: &str| {
+        let text = vec![Inline::Text {
+            text: words.to_owned(),
+            marks: vec![Mark::Comment { thread_id: thread }],
+        }];
+        vec![Block::new(BlockContent::Paragraph { text })]
+    };
+    let mut signals = server.db().signals();
+    let told_browsers = |signals: &mut Receiver<Arc<Committed>>| {
+        let told = told(signals);
+        told.iter()
+            .filter(|signal| matches!(signal, WorkspaceSignal::Pages(_)))
+            .count()
+    };
+    // Each content is read at the same entry again, as by a newer projector.
+    let forget =
+        "UPDATE page_projection SET projector_version = projector_version - 1 WHERE page_id = $1";
+
+    project(&server, page, last, Vec::new()).await?;
+    told_browsers(&mut signals);
+    server.run(marked, page).await?;
+    server.run(forget, page).await?;
+    assert!(project(&server, page, last, commented("a")).await?);
+    assert_eq!(told_browsers(&mut signals), 1, "its words are read");
+    server.run(forget, page).await?;
+    assert!(project(&server, page, last, commented("ab")).await?);
+    assert_eq!(told_browsers(&mut signals), 0, "somebody types in them");
+    server.run(forget, page).await?;
+    assert!(project(&server, page, last, text(&["b"])).await?);
+    assert_eq!(told_browsers(&mut signals), 1, "they are gone");
+    server.run(forget, page).await?;
+    assert!(project(&server, page, last, commented("ab")).await?);
+    assert_eq!(told_browsers(&mut signals), 1, "they are back");
     server.close().await
 }
 

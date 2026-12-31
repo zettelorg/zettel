@@ -66,6 +66,31 @@ pub(super) struct Changes {
     text: bool,
     /// How many previews went with their links.
     previews_gone: i64,
+    /// Whether a comment thread stands otherwise than before ([`store_standing`]).
+    #[sqlx(skip)]
+    threads: bool,
+}
+
+/// When the browsers that show a page hear that its content is another one.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Hears {
+    /// Never: it is the same.
+    Nothing,
+    /// Unless they were told of the page within the last minute (`told.rs`).
+    InTurn(LockedPage),
+    /// Now, whenever they were told last: the words of a comment thread are there, or gone, and nothing else says so
+    /// to whoever reads the threads. It takes somebody who comments, or who deletes such words, so it is rare.
+    AtOnce(LockedPage),
+}
+
+impl Changes {
+    fn heard(self, page: LockedPage) -> Hears {
+        match self {
+            Self { threads: true, .. } => Hears::AtOnce(page),
+            Self { blocks: true, .. } => Hears::InTurn(page),
+            Self { .. } => Hears::Nothing,
+        }
+    }
 }
 
 /// A page whose row is locked, so that no two make something from its content at the same time.
@@ -102,7 +127,7 @@ pub(super) async fn store_content(
     columns: ContentColumns,
 ) -> Result<Option<Changes>, DbError> {
     // Of two versions of the server the one that runs now is right, also after going back to an older one.
-    let changes = sqlx::query_as(
+    let changes: Option<Changes> = sqlx::query_as(
         "WITH old AS (
            SELECT blocks, search_text, web_links FROM page_projection WHERE workspace_id = $1 AND page_id = $2
          ), stored AS (
@@ -138,11 +163,12 @@ pub(super) async fn store_content(
     .bind(columns.web_links)
     .fetch_optional(&mut *conn)
     .await?;
-    if changes.is_some() {
-        store_links(conn, body, columns.links).await?;
-        store_standing(conn, (body, at), columns.standing).await?;
-    }
-    Ok(changes)
+    let Some(mut changes) = changes else {
+        return Ok(None);
+    };
+    store_links(conn, body, columns.links).await?;
+    changes.threads = store_standing(conn, (body, at), columns.standing).await?;
+    Ok(Some(changes))
 }
 
 /// Stores which pages this one names. One in another workspace, or that is gone, is left out.
@@ -252,7 +278,8 @@ impl Db {
     /// and never goes back, and `edited_by` whoever made it. If the text differs, the page gets a new `search_version` as well: the trigger
     /// would miss an edit from before the page was renamed. Every projection that changed something is
     /// announced as [`BodyProjected`](crate::WorkspaceSignal::BodyProjected), and as
-    /// [`Pages`](crate::WorkspaceSignal::Pages) at most once a minute for a page.
+    /// [`Pages`](crate::WorkspaceSignal::Pages) at most once a minute for a page, but at once if a comment thread got
+    /// its words by it or lost them.
     ///
     /// # Errors
     ///
@@ -280,8 +307,7 @@ impl Db {
             if changes.blocks || changes.text {
                 tx.signal(WorkspaceSignal::BodyProjected(body.page));
             }
-            self.commit_and_tell(tx, body, changes.blocks.then_some(page))
-                .await?;
+            self.commit_and_tell(tx, body, changes.heard(page)).await?;
             if changes.previews_gone > 0 {
                 // The pictures that they had.
                 self.dropped.notify_one();
@@ -294,17 +320,18 @@ impl Db {
         Ok(is_new)
     }
 
-    /// Commits, and tells browsers as well that `changed` is to be read again, unless they were told within
-    /// the last minute.
+    /// Commits, and tells browsers as well that the page is to be read again, as far as they hear of it.
     pub(super) async fn commit_and_tell(
         &self,
         mut tx: ApartTx,
         body: &BodyRef,
-        changed: Option<LockedPage>,
+        hears: Hears,
     ) -> Result<(), DbError> {
-        let signal = changed
-            .filter(|_| self.told.is_due(body.page))
-            .and_then(|page| page.signal(body));
+        let signal = match hears {
+            Hears::AtOnce(page) => page.signal(body),
+            Hears::InTurn(page) if self.told.is_due(body.page) => page.signal(body),
+            Hears::InTurn(_) | Hears::Nothing => None,
+        };
         let is_told = signal.is_some();
         if let Some(signal) = signal {
             tx.signal(signal);
