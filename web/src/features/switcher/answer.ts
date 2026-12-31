@@ -123,6 +123,8 @@ export interface LocalInput {
    * the first few, and what it finds counts.
    */
   asked: boolean;
+  /** Whether the server lists a page, now or when more is asked for. */
+  isListed: (page: PageId) => boolean;
   /** The person asked for all pages found by title. */
   all: boolean;
   /** What becomes of the titles that only resemble what was typed. */
@@ -148,7 +150,10 @@ function choices({ lists }: LocalInput, open: OpenFilter): LocalAnswer {
 }
 
 /** The pages found by title, cut down to the first few with a row that asks for the rest. */
-function titleRows(rows: Row[], capped: boolean): Row[] {
+function titleRows(
+  rows: Row[],
+  { capped, isListed }: { capped: boolean } & Pick<LocalInput, "isListed">,
+) {
   const isFound = (row: Row) => row.kind === "page" && row.group === "pages";
   const pages = rows.filter(isFound);
   if (!capped || pages.length <= TITLES_SHOWN) return rows;
@@ -165,16 +170,19 @@ function titleRows(rows: Row[], capped: boolean): Row[] {
   };
   const kept = new Set(pages.slice(0, TITLES_SHOWN));
   const shown = rows.filter((row) => !isFound(row) || kept.has(row));
+  // Who looks further finds them in the list of the server.
+  if (pages.slice(TITLES_SHOWN).every((row) => row.kind === "page" && isListed(row.key)))
+    return shown;
   return [...shown.slice(0, TITLES_SHOWN), more, ...shown.slice(TITLES_SHOWN)];
 }
 
 /**
  * The pages found by title, with the actions below them. A title that has all that was typed is
- * a page that was found. One that only resembles it is listed below everything else, once the
- * server has had its say: until then it is no row, and nothing that was found.
+ * a page that was found. One that only resembles it is listed below those, and only if the server
+ * finds nothing or takes long: see `Guesses`.
  */
 function titlesFound(
-  { asked, all, guesses }: LocalInput,
+  { asked, all, guesses, isListed }: LocalInput,
   sources: Sources,
   hits: readonly TitleHit<PageId>[],
   actions: readonly Action[],
@@ -184,15 +192,28 @@ function titlesFound(
     sources,
     hits.filter(({ guessed }) => !guessed),
   );
-  const guessed = guesses === "held" ? [] : hits.filter((hit) => hit.guessed);
+  const has = guesses === "shown" || guesses === "best";
+  const guessed = has ? hits.filter((hit) => hit.guessed) : [];
   const similar = {
     pages: foundByTitle(sources, guessed).slice(0, capped ? TITLES_SHOWN : undefined),
     best: guesses === "best",
   };
   return {
-    rows: titleRows(switcherRows({ ...noGroups, pages, actions, similar }), capped),
+    rows: titleRows(switcherRows({ ...noGroups, pages, actions, similar }), { capped, isListed }),
     found: pages.length + similar.pages.length > 0,
   };
+}
+
+/** What is listed before anything is typed. */
+function atRest({ sources, recent, favourites, onScreen }: Lists): readonly Row[] {
+  if (sources === null) return [];
+  return switcherRows({ ...noGroups, ...resting(sources, recent, favourites, onScreen) });
+}
+
+/** What is listed after a `>`. */
+function onlyActions(typed: Typed, actions: readonly Action[]): LocalAnswer {
+  const matching = matchingActions(typed, actions);
+  return { rows: switcherRows({ ...noGroups, actions: matching }), found: matching.length > 0 };
 }
 
 /**
@@ -201,21 +222,14 @@ function titlesFound(
  */
 export function localAnswer(input: LocalInput): LocalAnswer | null {
   const { typed, lists, titles, open, filtered, asked } = input;
-  const { sources, recent, favourites, actions, offers, onScreen } = lists;
+  const { sources, actions, offers } = lists;
   if (input.waits) return null;
-  if (typed.only === "actions") {
-    const matching = matchingActions(typed, actions);
-    return { rows: switcherRows({ ...noGroups, actions: matching }), found: matching.length > 0 };
-  }
+  if (typed.only === "actions") return onlyActions(typed, actions);
   if (open !== null) return choices(input, open);
   if (filtered) return { rows: [], found: false };
-  if (!typed.any) {
-    if (sources === null) return { rows: [], found: true };
-    const rows = switcherRows({ ...noGroups, ...resting(sources, recent, favourites, onScreen) });
-    return { rows, found: true };
-  }
-  const matching = matchingActions(typed, actions);
-  const withNew = [...matching, ...newNamed(typed, offers)];
+  if (!typed.any) return { rows: atRest(lists), found: true };
+  const matching = input.guesses === "held" ? [] : matchingActions(typed, actions);
+  const withNew = input.guesses === "held" ? [] : [...matching, ...newNamed(typed, offers)];
   // Without titles the actions are all there is to show, and the note says why.
   if (titles.status === "unavailable") {
     const rows = switcherRows({ ...noGroups, actions: withNew });
@@ -237,6 +251,8 @@ export interface TextInput {
   listed: ReadonlySet<string>;
   /** The pages that left the workspace's tree while the list was open. */
   gone: ReadonlySet<PageId>;
+  /** Everything else was on screen before the server answered. */
+  late: boolean;
 }
 
 export interface TextRows {
@@ -248,18 +264,31 @@ export interface TextRows {
 }
 
 /**
+ * The rows of the pages found by title, each with what the server says of it: the line of its text
+ * that has what was typed. Only once the rows may grow, see `Hand`.
+ */
+export function withText(rows: readonly Row[], answer: TextAnswer | null): readonly Row[] {
+  if (answer === null) return rows;
+  const hits = new Map(answer.hits.map((hit) => [hit.id, hit]));
+  return rows.map((row) => {
+    const hit = row.kind === "page" ? hits.get(row.key) : undefined;
+    return hit === undefined || row.kind !== "page" ? row : { ...row, hit };
+  });
+}
+
+/**
  * The rows for what the server found in the text of pages. A page that is listed above is not
  * repeated. Until the answer to the question is there, the rows of the one before stay, marked as
  * stale: they hold their place, and cannot be chosen.
  */
-export function textRows({ question, state, listed, gone }: TextInput): TextRows {
+export function textRows({ question, state, listed, gone, late }: TextInput): TextRows {
   if (state === undefined) return { rows: [], fresh: 0, waiting: false };
   const { answer, status } = state;
   if (question === null || answer === null) {
     return { rows: [], fresh: 0, waiting: question !== null && status === "waiting" };
   }
   const stale = answerTo(question, state) === null;
-  const group = question.filters.length > 0 ? "results" : "text";
+  const group = question.filters.length > 0 ? "results" : late ? "late" : "pages";
   const rows: Row[] = answer.hits
     .filter(({ id }) => !listed.has(id) && !gone.has(id))
     .map((hit) => ({ kind: "text", group, key: hit.id, hit, stale }));

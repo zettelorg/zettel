@@ -60,7 +60,7 @@ afterEach(() => {
 const SEARCH = `POST ${W}/search`;
 const minutes = aNode(22, { title: "Minutes of May" });
 const similar = () => screen.queryByRole("group", { name: "Similar titles" });
-const inText = () => screen.findByRole("group", { name: "In page text" });
+const inText = () => screen.findByRole("group", { name: "Pages" });
 /** What somebody types who misspells the second word of "Packing list". */
 const MISSPELT = "packing lizt";
 
@@ -93,9 +93,9 @@ describe("a title that only resembles what was typed", () => {
     expect(within(group).getByRole("option")).toHaveTextContent("Packing list");
     expect(highlighted()).toContain("Packing list");
     expect(screen.queryByText(/Nothing found/)).not.toBeInTheDocument();
-    // It came below the offer that was on screen before it: nothing moved for it.
+    // The offer of a new page came with it, below: nothing moves for either.
     const listed = screen.getAllByRole("option").map((option) => option.textContent);
-    expect(listed.map((text) => text.slice(0, 8))).toEqual(["New page", "Packing "]);
+    expect(listed.map((text) => text.slice(0, 8))).toEqual(["Packing ", "New page"]);
     await user.keyboard("{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(packing)));
   });
@@ -159,7 +159,8 @@ describe("a server that takes long", () => {
     expect(highlighted()).toBe("");
 
     answer();
-    expect(within(await inText()).getByRole("option")).toHaveTextContent("Minutes of May");
+    const late = await screen.findByRole("group", { name: "More pages" });
+    expect(within(late).getByRole("option")).toHaveTextContent("Minutes of May");
     // The guess is where it was, and the page with all that was typed is the one Enter opens.
     expect(within(group).getByRole("option")).toBe(guess);
     expect(options().map((text) => text.slice(0, 12))).toEqual(["Packing list", "Minutes of M"]);
@@ -168,29 +169,30 @@ describe("a server that takes long", () => {
 });
 
 describe("what a page that the server found says of itself", () => {
-  const row = async () => within(await inText()).getByRole("option");
+  /** The row once it says so: a title that this browser finds is there before. */
+  const row = (says: RegExp) => screen.findByRole("option", { name: says });
 
   it("that it only resembles what was typed, in few words", async () => {
     const { user } = await openSwitcher({
       more: { [SEARCH]: () => found([aHit(minutes, { certainty: "guessed" })]) },
     });
     await user.keyboard("minuets");
-    expect(await row()).toHaveTextContent("Similar to what you typed");
+    expect(await row(/Similar to what you typed/)).toHaveTextContent("Minutes of May");
   });
 
   it("how it was found instead, where the server knows that", async () => {
     const hit = aHit(minutes, { certainty: "guessed", reason: { why: "respelled" } });
     const { user } = await openSwitcher({ more: { [SEARCH]: () => found([hit]) } });
     await user.keyboard("minuets");
-    expect(await row()).toHaveTextContent("Found with another spelling");
-    expect(await row()).not.toHaveTextContent("Similar to what you typed");
+    const listed = await row(/Found with another spelling/);
+    expect(listed).not.toHaveTextContent("Similar to what you typed");
   });
 
   it("that only its first part can be searched, beside why it is listed", async () => {
     const hit = aHit(minutes, { coverage: "in_part", reason: { why: "respelled" } });
     const { user } = await openSwitcher({ more: { [SEARCH]: () => found([hit]) } });
     await user.keyboard("minuets");
-    expect(await row()).toHaveTextContent(
+    expect(await row(/Found with another spelling/)).toHaveTextContent(
       "Found with another spelling · Only the first part of this long page is searched",
     );
   });
@@ -198,7 +200,7 @@ describe("what a page that the server found says of itself", () => {
   it("nothing more than its title when it has all that was typed and is searched whole", async () => {
     const { user } = await openSwitcher({ more: { [SEARCH]: () => found([aHit(minutes)]) } });
     await user.keyboard("minutes");
-    const text = (await row()).textContent;
+    const text = (await row(/^Minutes of May/)).textContent;
     expect(text).not.toContain("Similar");
     expect(text).not.toContain("first part");
   });

@@ -31,13 +31,13 @@ function searching(first: Lists = lists()) {
 }
 
 describe("what the server finds in the text of pages", () => {
-  it("is listed last, below the pages found by title and the actions", () => {
+  it("is listed below the pages found by title, in one list with them", () => {
     const { model, answer, texts, drawn } = searching();
     model.type("budget");
     answer("budget", budget, plan);
     expect(drawn()).toEqual(["pages:01", "pages:02"]);
     texts.found([aHit(minutes), aHit(ledger)]);
-    expect(drawn()).toEqual(["pages:01", "pages:02", "text:0b", "text:0c"]);
+    expect(drawn()).toEqual(["pages:01", "pages:02", "pages:0b", "pages:0c"]);
     expect(texts.asked()).toEqual({ text: "budget", filters: [] });
   });
 
@@ -46,7 +46,7 @@ describe("what the server finds in the text of pages", () => {
     model.type("budget");
     answer("budget", budget);
     texts.found([aHit(minutes), aHit(budget), aHit(ledger)]);
-    expect(drawn()).toEqual(["pages:01", "text:0b", "text:0c"]);
+    expect(drawn()).toEqual(["pages:01", "pages:0b", "pages:0c"]);
   });
 
   it("leaves the selected row selected, and puts nothing above it", () => {
@@ -60,19 +60,21 @@ describe("what the server finds in the text of pages", () => {
     expect(drawn().slice(0, before.length)).toEqual(before);
   });
 
-  it("leaves an action that somebody moved to selected, and above what arrives", () => {
+  it("leaves an action that somebody moved to selected, and above what arrives late", () => {
     const made: string[] = [];
     const offers = [
       { id: "new_named" as const, place: "Private", make: (title: string) => made.push(title) },
     ];
-    const { model, answer, texts, drawn, sel } = searching(lists({ offers }));
+    const { model, answer, texts, drawn, sel, pass } = searching(lists({ offers }));
     model.type("ledger");
     answer("ledger", budget);
+    // The action is shown once the server has taken its time.
+    pass(REST_MS);
     model.move(1);
     expect(sel()).toBe("ed");
     texts.found([aHit(minutes), aHit(ledger)]);
     expect(sel()).toBe("ed");
-    expect(drawn()).toEqual(["pages:01", "actions:ed", "text:0b", "text:0c"]);
+    expect(drawn()).toEqual(["pages:01", "actions:ed", "late:0b", "late:0c"]);
     model.enter("here");
     expect(made).toEqual(["ledger"]);
   });
@@ -127,7 +129,7 @@ describe("Enter, while the server still looks", () => {
     expect(opened).toEqual([]);
   });
 
-  it("is forgotten when the person types on, or moves to a row", () => {
+  it("is forgotten when the person types on", () => {
     const { model, answer, texts, opened } = searching(
       lists({ actions: [fixed("trash", "Trash")] }),
     );
@@ -138,11 +140,17 @@ describe("Enter, while the server still looks", () => {
     answer("trash");
     texts.found([aHit(ledger)]);
     expect(opened).toEqual([]);
+  });
 
+  it("is forgotten when the person moves to a row", () => {
+    const { model, answer, texts, opened, pass } = searching(
+      lists({ actions: [fixed("trash", "Trash")] }),
+    );
     model.type("tra");
     answer("tra");
     model.enter("here");
-    // The action is listed: the arrow chooses it, and the Enter before it waits for nothing.
+    // The action is listed after a moment: the arrow chooses it, and the Enter before it waits for nothing.
+    pass(REST_MS);
     model.move(1);
     texts.found([aHit(minutes)]);
     expect(opened).toEqual([]);
@@ -156,13 +164,13 @@ describe("Enter, while the server still looks", () => {
     model.type("minutes of");
     answer("minutes of", pie);
     // The row of the question before holds its place, and cannot be chosen.
-    expect(drawn()).toEqual(["pages:03", "~text:0b"]);
+    expect(drawn()).toEqual(["pages:03", "~pages:0b"]);
     model.move(1);
     expect(sel()).toBe("03");
     model.select(minutes.id);
     expect(sel()).toBe("03");
     texts.found([aHit(ledger)]);
-    expect(drawn()).toEqual(["pages:03", "text:0c"]);
+    expect(drawn()).toEqual(["pages:03", "pages:0c"]);
     expect(opened).toEqual([]);
   });
 
@@ -200,7 +208,7 @@ describe("saying that nothing was found", () => {
     texts.found([aHit(ledger)]);
     pass(REST_MS);
     expect(model.view()).toMatchObject({ dimmed: false, note: null, selected: ledger.id });
-    expect(drawn()).toEqual(["text:0c"]);
+    expect(drawn()).toEqual(["pages:0c"]);
   });
 
   it("is said when the server cannot answer and nothing else was found, with the reason", () => {
@@ -294,7 +302,7 @@ describe("a screen reader", () => {
     pass(ANNOUNCE_MS);
     expect(said).toEqual([]);
     texts.found([aHit(minutes)]);
-    expect(said).toEqual(["2 pages, 1 in page text"]);
+    expect(said).toEqual(["3 pages"]);
   });
 
   it("hears that nothing was found only when neither found anything", () => {
@@ -323,14 +331,14 @@ describe("the pages found by title, while the text of pages is searched too", ()
       "pages:17",
       "pages:18",
       "pages:es",
-      "text:0b",
+      "pages:0b",
     ]);
     expect(model.view().rows[5]).toMatchObject({ label: "All 9 pages with this in their title" });
     // The row is chosen: the rest is listed, and the first of it is selected.
     model.more("more:pages");
     expect(drawn().slice(0, 10)).toEqual([
       ...many.map(({ id }) => `pages:${id.slice(-2)}`),
-      "text:0b",
+      "pages:0b",
     ]);
     expect(sel()).toBe("19");
   });
@@ -381,9 +389,9 @@ describe("a page that is taken from the reader while the list is open", () => {
     model.type("budget");
     answer("budget", budget);
     texts.found([aHit(minutes), aHit(ledger)]);
-    expect(drawn()).toEqual(["pages:01", "text:0b", "text:0c"]);
+    expect(drawn()).toEqual(["pages:01", "pages:0b", "pages:0c"]);
     model.setLists(lists({}, [plan]));
     // Minutes was in the tree and is gone. Ledger never was: the tree is not all the server knows.
-    expect(drawn()).toEqual(["text:0c"]);
+    expect(drawn()).toEqual(["pages:0c"]);
   });
 });
