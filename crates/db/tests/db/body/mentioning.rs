@@ -329,8 +329,6 @@ async fn whoever_is_let_in_much_later_is_not_told() -> Result<()> {
     server.close().await
 }
 
-/// **What one writer mentions somebody for on one page is one entry**: it is listed and counted once, a mark is for all
-/// of it, and what is taken out of the text takes nothing else along. Another writer and another page are other entries,
 /// A mention on a page in the trash waits until the page is back.
 #[tokio::test]
 async fn a_page_in_the_trash_tells_nobody_until_it_is_back() -> Result<()> {

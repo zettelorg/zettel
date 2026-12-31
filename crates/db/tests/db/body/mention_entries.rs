@@ -14,6 +14,8 @@ use super::mentioning::{
 };
 use super::support::Server;
 
+/// **What one writer mentions somebody for on one page is one entry**: it is listed and counted once, a mark is for all
+/// of it, and what is taken out of the text takes nothing else along. Another writer and another page are other entries,
 /// and one that comes after somebody has read the others is unread by itself.
 #[tokio::test]
 async fn the_mentions_of_one_text_are_one_entry() -> Result<()> {
