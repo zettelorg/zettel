@@ -45,7 +45,11 @@
     "indent": 0,
     "content": { "type": "callout", "icon": "💡", "color": "amber", "text": [] }
   },
-  { "id": "h", "indent": 0, "content": { "type": "code", "language": "c++", "text": "int a;\n" } },
+  {
+    "id": "h",
+    "indent": 0,
+    "content": { "type": "code", "language": "c++", "long_lines": "wrap", "text": "int a;\n" }
+  },
   {
     "id": "h1",
     "indent": 0,
@@ -59,7 +63,8 @@
       "type": "image",
       "file_id": "0190b2f0-7c3a-7e4b-9a51-0242ac120003",
       "alt": "A lighthouse",
-      "width": 50
+      "width": 50,
+      "align": "center"
     }
   },
   { "id": "k", "indent": 0, "content": { "type": "file", "file_id": null, "name": "report.pdf" } },

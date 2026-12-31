@@ -6,7 +6,9 @@
  * - `color`: colours of text, and the grey of a callout, which Markdown has as blue.
  * - `comment`: where a comment is.
  * - `image_width`.
+ * - `image_align`: a picture that is not where the text begins.
  * - `html_height`.
+ * - `long_lines`: code whose long lines are broken.
  * - `table_layout`: merged cells, rows of different lengths, header cells elsewhere than in the first
  *   row or missing there, and tables without any cell.
  * - `nesting`: children of a block that cannot have any in Markdown, and more levels than a page has.
@@ -21,4 +23,4 @@
  * - `table_alignment`.
  * - `code_info`: what stands behind the language of a code block.
  */
-export type MarkdownLoss = "color" | "comment" | "image_width" | "html_height" | "table_layout" | "nesting" | "list_number" | "unknown_block" | "address" | "link_title" | "link_definition" | "image" | "heading_level" | "table_alignment" | "code_info";
+export type MarkdownLoss = "color" | "comment" | "image_width" | "image_align" | "html_height" | "long_lines" | "table_layout" | "nesting" | "list_number" | "unknown_block" | "address" | "link_title" | "link_definition" | "image" | "heading_level" | "table_alignment" | "code_info";

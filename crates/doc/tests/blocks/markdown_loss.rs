@@ -1,8 +1,8 @@
 //! Markdown that others wrote, and what one side has no place for.
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, HeadingLevel, HtmlHeight, ImageWidth, Inline, Mark,
-    MarkdownLoss, TableRow, TodoState,
+    Block, BlockColor, BlockContent, CellKind, HeadingLevel, HtmlHeight, ImageAlign, ImageWidth,
+    Inline, LongLines, Mark, MarkdownLoss, TableRow, TodoState,
 };
 use zettel_doc::markdown::render;
 
@@ -247,6 +247,18 @@ fn what_markdown_has_no_place_for_is_named() {
         file_id: Some(file_id()),
         alt: "a".to_owned(),
         width: Some(ImageWidth::try_from(50).unwrap()),
+        align: ImageAlign::default(),
+    };
+    let centered = BlockContent::Image {
+        file_id: Some(file_id()),
+        alt: "a".to_owned(),
+        width: None,
+        align: ImageAlign::Center,
+    };
+    let wrapped = BlockContent::Code {
+        language: None,
+        long_lines: LongLines::Wrap,
+        text: "a".to_owned(),
     };
     let unknown = BlockContent::Unsupported {
         name: "canvas".to_owned(),
@@ -272,6 +284,16 @@ fn what_markdown_has_no_place_for_is_named() {
             one(image),
             MarkdownLoss::ImageWidth,
             format!("![a](zettel:file/{FILE})\n"),
+        ),
+        (
+            one(centered),
+            MarkdownLoss::ImageAlign,
+            format!("![a](zettel:file/{FILE})\n"),
+        ),
+        (
+            one(wrapped),
+            MarkdownLoss::LongLines,
+            "```\na\n```\n".to_owned(),
         ),
         (
             one(BlockContent::Html {

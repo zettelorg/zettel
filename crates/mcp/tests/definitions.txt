@@ -4183,6 +4183,14 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                   "minLength": 1,
                   "type": "string"
                 },
+                "long_lines": {
+                  "description": "Left out, they scroll.\nWhat becomes of a line of code that is longer than its block is wide.",
+                  "enum": [
+                    "scroll",
+                    "wrap"
+                  ],
+                  "type": "string"
+                },
                 "text": {
                   "maxLength": 8388608,
                   "type": "string"
@@ -4244,6 +4252,15 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
             },
             {
               "properties": {
+                "align": {
+                  "description": "Left out, it is where the text begins.\nWhere on its line a picture is that is narrower than the text.",
+                  "enum": [
+                    "start",
+                    "center",
+                    "end"
+                  ],
+                  "type": "string"
+                },
                 "alt": {
                   "maxLength": 8388608,
                   "type": "string"

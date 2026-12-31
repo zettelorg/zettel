@@ -189,7 +189,12 @@ impl Cited<'_> {
             } => A::Quote {
                 text: self.line(text),
             },
-            B::Code { language, text } => A::Code {
+            // Markdown never says what becomes of long lines.
+            B::Code {
+                language,
+                long_lines: _,
+                text,
+            } => A::Code {
                 language,
                 text: kept_of_answer(&text),
             },
@@ -204,6 +209,7 @@ impl Cited<'_> {
                 file_id: _,
                 alt: text,
                 width: _,
+                align: _,
             }
             | B::File {
                 file_id: _,

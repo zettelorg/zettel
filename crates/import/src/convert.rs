@@ -179,6 +179,7 @@ fn file(note: &Note, links: &Links<'_>) -> Option<Block> {
             alt: note.title.to_string(),
             caption: Vec::new(),
             width: None,
+            align: None,
             link: None,
         }),
         false => Block::File(file),

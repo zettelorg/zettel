@@ -34,7 +34,12 @@ const long = (count: number): ReadBlock[] =>
     indent: 0,
     content:
       at % 2 === 0
-        ? { type: "code", language: "mermaid", text: `flowchart LR\nA --> B${at}` }
+        ? {
+            type: "code",
+            language: "mermaid",
+            long_lines: "scroll",
+            text: `flowchart LR\nA --> B${at}`,
+          }
         : { type: "html", height: null, text: `<p>${at}</p>` },
   }));
 

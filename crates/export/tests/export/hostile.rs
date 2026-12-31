@@ -3,8 +3,8 @@ use std::io::Cursor;
 
 use proptest::prelude::*;
 use zettel_api::{
-    Block, BlockContent, CellKind, CellSpan, DisplayName, ExportFormat, Indent, Inline, LinkHref,
-    Mark, TableCell, TableRow,
+    Block, BlockContent, CellKind, CellSpan, DisplayName, ExportFormat, ImageAlign, Indent, Inline,
+    LinkHref, LongLines, Mark, TableCell, TableRow,
 };
 use zettel_doc::markdown::Names;
 use zettel_doc::media::runs_from_disk;
@@ -103,17 +103,20 @@ fn sheets() -> Vec<Sheet> {
         BlockContent::Toggle { text: line() },
         BlockContent::Code {
             language: None,
+            long_lines: LongLines::default(),
             text: HOSTILE.to_owned(),
         },
         BlockContent::Image {
             file_id: Some(file_id(1)),
             alt: HOSTILE.to_owned(),
             width: None,
+            align: ImageAlign::default(),
         },
         BlockContent::Image {
             file_id: None,
             alt: HOSTILE.to_owned(),
             width: None,
+            align: ImageAlign::default(),
         },
         BlockContent::File {
             file_id: Some(file_id(1)),
@@ -214,6 +217,7 @@ fn shown() -> Vec<Block> {
     };
     let diagram = BlockContent::Code {
         language: Some("mermaid".to_owned().try_into().unwrap()),
+        long_lines: LongLines::default(),
         text: DIAGRAM.to_owned(),
     };
     let block = |content| Block {
@@ -335,6 +339,7 @@ fn a_file_of_a_page_is_never_a_page_that_a_browser_runs() {
         file_id: Some(file_id(file)),
         alt: "A drawing".to_owned(),
         width: None,
+        align: ImageAlign::default(),
     };
     let linked = BlockContent::File {
         file_id: Some(file_id(1)),

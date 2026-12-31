@@ -2,7 +2,7 @@
 
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, DisplayName, HeadingLevel, Inline,
-    PageTitle, TableCell, TableRow, TodoState,
+    LongLines, PageTitle, TableCell, TableRow, TodoState,
 };
 use zettel_doc::markdown::{self, Losses, Names, ParseError, Parsed, render};
 
@@ -105,6 +105,7 @@ pub(crate) fn callout(color: BlockColor, icon: Option<&str>, line: &str) -> Bloc
 pub(crate) fn code(language: Option<&str>, text: &str) -> BlockContent {
     BlockContent::Code {
         language: language.map(|name| name.to_owned().try_into().unwrap()),
+        long_lines: LongLines::default(),
         text: text.to_owned(),
     }
 }

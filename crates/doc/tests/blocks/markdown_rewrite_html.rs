@@ -1,6 +1,6 @@
 //! Changing an HTML block through the Markdown of its page.
 
-use zettel_api::{BlockContent, CodeLanguage, HtmlHeight, MarkdownLoss};
+use zettel_api::{BlockContent, CodeLanguage, HtmlHeight, LongLines, MarkdownLoss};
 
 use crate::markdown_rewrite::{assert_rewritten, exchange};
 use crate::markdown_support::page;
@@ -14,6 +14,7 @@ fn an_html_block_keeps_its_height_and_can_become_code() {
     };
     let code = BlockContent::Code {
         language: Some(CodeLanguage::try_from("html".to_owned()).unwrap()),
+        long_lines: LongLines::default(),
         text: "<b>a</b>".to_owned(),
     };
     let current = page(vec![(0, html(Some(240), "<b>a</b>"))]);

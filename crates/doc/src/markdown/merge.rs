@@ -37,7 +37,8 @@ impl Kept {
 }
 
 /// `new` with what `old` has besides: the marks around the part of a line that is different, the
-/// width of an image, the height of an HTML block, the merged cells of a table. `plain` is `old` as Markdown shows it.
+/// width of an image and where it is, what becomes of long lines of code, the height of an HTML block, the merged
+/// cells of a table. `plain` is `old` as Markdown shows it.
 pub(super) fn merge(
     old: &BlockContent,
     plain: &BlockContent,
@@ -55,19 +56,31 @@ pub(super) fn merge(
             BlockContent::Image {
                 file_id: old,
                 width: old_width,
+                align: old_align,
                 ..
             },
             _,
             BlockContent::Image {
                 file_id: new,
                 width,
+                align,
                 ..
             },
         ) => {
             if old == new {
                 *width = *old_width;
+                *align = *old_align;
             }
         }
+        (
+            BlockContent::Code {
+                long_lines: old, ..
+            },
+            _,
+            BlockContent::Code {
+                long_lines: new, ..
+            },
+        ) => *new = *old,
         (BlockContent::Html { height: old, .. }, _, BlockContent::Html { height: new, .. }) => {
             *new = *old
         }

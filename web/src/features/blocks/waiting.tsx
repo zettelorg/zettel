@@ -18,7 +18,9 @@ export type Typed = Of<"code"> | Of<"html">;
 
 /** Such a block as code: HTML is its source, in the language that it is. */
 export const sourceOf = (content: Typed): Of<"code"> =>
-  content.type === "code" ? content : { type: "code", language: "html", text: content.text };
+  content.type === "code"
+    ? content
+    : { type: "code", language: "html", long_lines: "wrap", text: content.text };
 
 /**
  * Whether a block is shown as what it makes: the picture of a diagram, or HTML in its frame. Where

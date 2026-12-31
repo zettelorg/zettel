@@ -3,8 +3,8 @@
 use std::time::Instant;
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Inline, Mark,
-    MarkdownLoss, TableRow, TodoState, WIRE_LIMITS,
+    Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageAlign, ImageWidth, Inline,
+    LongLines, Mark, MarkdownLoss, TableRow, TodoState, WIRE_LIMITS,
 };
 use zettel_doc::blocks::COMMENT_RANGE;
 use zettel_doc::markdown::{
@@ -278,6 +278,7 @@ fn a_page_with_content_that_markdown_cannot_express() {
         file_id: Some(file_id()),
         alt: alt.to_owned(),
         width: Some(ImageWidth::try_from(50).unwrap()),
+        align: ImageAlign::End,
     };
     let unknown = |text: &str| BlockContent::Unsupported {
         name: "canvas".to_owned(),
@@ -307,7 +308,10 @@ fn a_page_with_content_that_markdown_cannot_express() {
     let other = "zettel:file/00000000-0000-0000-0000-000000000009";
     let own = format!("zettel:file/{}", file_id().0);
     let rewritten = exchange(&current, &[(&own, other)]).unwrap();
-    assert_eq!(rewritten.lost, [MarkdownLoss::ImageWidth].into());
+    assert_eq!(
+        rewritten.lost,
+        [MarkdownLoss::ImageWidth, MarkdownLoss::ImageAlign].into()
+    );
 }
 
 /// `c` was a child of `b`, which Markdown does not show. A paragraph that comes between is on a level
@@ -393,6 +397,7 @@ fn a_fence_that_says_it_is_markdown_is_taken_off() {
 fn any_other_fence_is_code() {
     let code = |language: Option<&str>, text: &str| BlockContent::Code {
         language: language.map(|name| name.to_owned().try_into().unwrap()),
+        long_lines: LongLines::default(),
         text: text.to_owned(),
     };
     let contents = |current: &[Block], markdown: &str| -> Vec<BlockContent> {

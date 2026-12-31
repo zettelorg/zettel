@@ -250,6 +250,7 @@ fn labelled_markdown(block: &Block) -> Option<&str> {
     let BlockContent::Code {
         language: Some(language),
         text,
+        ..
     } = &block.content
     else {
         return None;

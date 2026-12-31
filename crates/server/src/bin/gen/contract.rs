@@ -168,7 +168,7 @@ fn example_pages() -> [(&'static str, Value); 2] {
         ),
         (
             0,
-            json!({ "type": "code", "language": "rust", "text": "fn main() {\n}\n" }),
+            json!({ "type": "code", "language": "rust", "long_lines": "wrap", "text": "fn main() {\n}\n" }),
         ),
         (
             0,
@@ -177,7 +177,7 @@ fn example_pages() -> [(&'static str, Value); 2] {
         (0, json!({ "type": "divider" })),
         (
             0,
-            json!({ "type": "image", "file_id": FILE, "alt": "A lighthouse", "width": 50 }),
+            json!({ "type": "image", "file_id": FILE, "alt": "A lighthouse", "width": 50, "align": "center" }),
         ),
         (
             0,

@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Block, BlockContent, FileId, Inline, PageId, PageTitle, ParentRef,
-    PartOf, SubpageCopy,
+    AccessLevel, ApiErrorCode, Block, BlockContent, FileId, ImageAlign, Inline, PageId, PageTitle,
+    ParentRef, PartOf, SubpageCopy,
 };
 use zettel_collab::fresh_document;
 use zettel_db::body::{BodyRef, FirstBody, PageContent};
@@ -103,6 +103,7 @@ fn image(file: FileId) -> Block {
         file_id: Some(file),
         alt: String::new(),
         width: None,
+        align: ImageAlign::default(),
     })
 }
 

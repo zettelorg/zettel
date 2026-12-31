@@ -5,8 +5,8 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use zettel_api::{
-    Block, BlockContent, CellKind, CellSpan, Inline, Mark, MarkdownLoss, TableCell, TableRow,
-    WIRE_LIMITS,
+    Block, BlockContent, CellKind, CellSpan, Inline, LongLines, Mark, MarkdownLoss, TableCell,
+    TableRow, WIRE_LIMITS,
 };
 use zettel_doc::blocks::{COMMENT_RANGE, read, replace};
 use zettel_doc::engine::{DocEngine, Edit, Element, Node, TextRun};
@@ -343,6 +343,7 @@ fn markdown_that_would_be_huge_is_refused() {
         .collect();
     let lines = BlockContent::Code {
         language: None,
+        long_lines: LongLines::default(),
         text: "\n".repeat(8 * MIB),
     };
     code.push(block("code", 32, lines));

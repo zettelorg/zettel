@@ -12,10 +12,13 @@ const STEPS: Record<string, readonly [number, number]> = {
 
 function scroll(event: KeyboardEvent<HTMLButtonElement>): void {
   const step = STEPS[event.key];
-  if (step === undefined) return;
-  event.preventDefault();
+  const area = event.currentTarget.closest("[data-scrolls]");
+  if (step === undefined || !area) return;
   const [left, top] = step;
-  event.currentTarget.closest("[data-scrolls]")?.scrollBy({ left, top });
+  // What only scrolls sideways leaves up and down to the page around it.
+  if (top !== 0 && area.scrollHeight <= area.clientHeight) return;
+  event.preventDefault();
+  area.scrollBy({ left, top });
 }
 
 /**
@@ -25,5 +28,5 @@ function scroll(event: KeyboardEvent<HTMLButtonElement>): void {
  * show the focus. There is nothing to see of the stop itself.
  */
 export function ScrollStop({ label }: { label: string }) {
-  return <button type="button" aria-label={label} className="rb-stop" onKeyDown={scroll} />;
+  return <button type="button" aria-label={label} className="rb-stop sr-only" onKeyDown={scroll} />;
 }

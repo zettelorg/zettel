@@ -1,6 +1,8 @@
 //! Changing a page into another version of itself.
 
-use zettel_api::{Block, BlockColor, BlockContent, HtmlHeight, Inline, Mark, TextKind, TodoState};
+use zettel_api::{
+    Block, BlockColor, BlockContent, HtmlHeight, Inline, LongLines, Mark, TextKind, TodoState,
+};
 use zettel_doc::blocks::{WriteError, check_new, read, replace, write};
 use zettel_doc::engine::{
     AttrValue, DocEngine, Edit, Element, Node, NodePath, OctoEngine, TextRun,
@@ -158,6 +160,7 @@ fn a_block_that_becomes_another_node_is_replaced() {
     let mut page = three();
     let code = BlockContent::Code {
         language: None,
+        long_lines: LongLines::default(),
         text: "b".to_owned(),
     };
     let mut wanted = read(&page.tree().unwrap());
@@ -174,6 +177,7 @@ fn a_block_that_becomes_another_node_is_replaced() {
 fn code_that_is_shown_as_html_from_now_on_keeps_its_text() {
     let code = BlockContent::Code {
         language: None,
+        long_lines: LongLines::default(),
         text: "<p>".to_owned(),
     };
     let html = |height: Option<u16>| BlockContent::Html {

@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use std::slice;
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, Inline, Mark, TableCell,
-    TableRow, TextKind, ThreadId, TodoState,
+    Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, ImageAlign, Inline, LongLines,
+    Mark, TableCell, TableRow, TextKind, ThreadId, TodoState,
 };
 
 use super::comment::comment_mark;
@@ -255,10 +255,19 @@ pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
                 attribute::COLOR,
                 (*color != BlockColor::Grey).then_some(color.as_str()),
             ),
-        BlockContent::Code { language, .. } => attributes.with(
-            attribute::LANGUAGE,
-            language.as_ref().map(|language| language.as_str()),
-        ),
+        BlockContent::Code {
+            language,
+            long_lines,
+            ..
+        } => attributes
+            .with(
+                attribute::LANGUAGE,
+                language.as_ref().map(|language| language.as_str()),
+            )
+            .with(
+                attribute::LONG_LINES,
+                (*long_lines != LongLines::Scroll).then_some(long_lines.as_str()),
+            ),
         BlockContent::Html { height, .. } => attributes
             .with(attribute::LANGUAGE, Some(AS_HTML))
             .with(attribute::VIEW, Some(AS_HTML))
@@ -270,10 +279,15 @@ pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
             file_id,
             alt,
             width,
+            align,
         } => attributes
             .with(attribute::FILE_ID, file_id.map(|id| id.0.to_string()))
             .text(attribute::ALT, alt)
-            .with(attribute::WIDTH, width.map(|width| i32::from(width.get()))),
+            .with(attribute::WIDTH, width.map(|width| i32::from(width.get())))
+            .with(
+                attribute::ALIGN,
+                (*align != ImageAlign::Start).then_some(align.as_str()),
+            ),
         BlockContent::File { file_id, name } => attributes
             .with(attribute::FILE_ID, file_id.map(|id| id.0.to_string()))
             .text(attribute::NAME, name),

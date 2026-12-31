@@ -10,7 +10,9 @@ use std::fmt;
 use std::ops::Range;
 
 use pulldown_cmark::{Event, LinkType, Tag, TagEnd};
-use zettel_api::{Block, BlockContent, FileId, FileKind, LinkHref, StoredFile, UploadedFile};
+use zettel_api::{
+    Block, BlockContent, FileId, FileKind, ImageAlign, LinkHref, StoredFile, UploadedFile,
+};
 
 use super::parse::{ParseError, parse, parser};
 use super::render::file_link;
@@ -65,6 +67,7 @@ pub fn file_block(file: &StoredFile) -> Block {
             file_id,
             alt: name,
             width: None,
+            align: ImageAlign::default(),
         },
         Shown::Link => BlockContent::File { file_id, name },
     })

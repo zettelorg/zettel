@@ -112,10 +112,10 @@ describe("the blocks of a page, to read", () => {
 
   it("draws code, a divider, a picture, a file, a table and a block it does not know", () => {
     const { container } = show([
-      of({ type: "code", language: "rust", text: "fn main() {}" }),
+      of({ type: "code", language: "rust", long_lines: "scroll", text: "fn main() {}" }),
       of({ type: "divider" }),
-      of({ type: "image", file_id: photo, alt: "The garden", width: 50 }),
-      of({ type: "image", file_id: null, alt: "", width: null }),
+      of({ type: "image", file_id: photo, alt: "The garden", width: 50, align: "start" }),
+      of({ type: "image", file_id: null, alt: "", width: null, align: "start" }),
       of({ type: "file", file_id: photo, name: "plan.pdf" }),
       of({ type: "file", file_id: null, name: "lost.pdf" }),
       of({
@@ -164,7 +164,7 @@ describe("the blocks of a page, to read", () => {
   });
 
   it("says in its place that a picture could not be loaded", async () => {
-    show([of({ type: "image", file_id: photo, alt: "The garden", width: null })]);
+    show([of({ type: "image", file_id: photo, alt: "The garden", width: null, align: "start" })]);
     screen.getByRole("img", { name: "The garden" }).dispatchEvent(new Event("error"));
     expect(await screen.findByText("This picture is not here")).toBeInTheDocument();
   });
@@ -251,8 +251,8 @@ describe("the blocks of a page, as a visitor of a public link gets them", () => 
 
   it("draws a picture and a file that it may have, and a block that it cannot show without a name", () => {
     show([
-      shared({ type: "image", file_id: photo, alt: "The garden", width: null }),
-      shared({ type: "image", file_id: null, alt: "", width: null }),
+      shared({ type: "image", file_id: photo, alt: "The garden", width: null, align: "start" }),
+      shared({ type: "image", file_id: null, alt: "", width: null, align: "start" }),
       shared({ type: "file", file_id: null, name: "lost.pdf" }),
       shared({ type: "unsupported", text: "To do, doing, done" }),
     ]);

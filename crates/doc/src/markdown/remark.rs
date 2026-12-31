@@ -88,7 +88,7 @@ fn words(lost: MarkdownLoss) -> &'static str {
     match lost {
         MarkdownLoss::Color => "a colour",
         MarkdownLoss::Comment => "a comment on its text",
-        MarkdownLoss::ImageWidth | MarkdownLoss::Image => "a picture",
+        MarkdownLoss::ImageWidth | MarkdownLoss::ImageAlign | MarkdownLoss::Image => "a picture",
         MarkdownLoss::HtmlHeight => "HTML",
         MarkdownLoss::TableLayout | MarkdownLoss::TableAlignment => "a table",
         MarkdownLoss::Nesting | MarkdownLoss::ListNumber => "a list",
@@ -97,7 +97,7 @@ fn words(lost: MarkdownLoss) -> &'static str {
         MarkdownLoss::LinkTitle => "the title behind the address of a link",
         MarkdownLoss::LinkDefinition => "the definition of a link",
         MarkdownLoss::HeadingLevel => "a heading",
-        MarkdownLoss::CodeInfo => "a block of code",
+        MarkdownLoss::CodeInfo | MarkdownLoss::LongLines => "a block of code",
     }
 }
 

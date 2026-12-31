@@ -181,6 +181,9 @@ pub enum BlockContent {
     },
     Code {
         language: Option<CodeLanguage>,
+        /// Left out, they scroll.
+        #[serde(default)]
+        long_lines: LongLines,
         #[schema(max_length = 8_388_608)]
         text: String,
     },
@@ -200,6 +203,9 @@ pub enum BlockContent {
         #[schema(max_length = 8_388_608)]
         alt: String,
         width: Option<ImageWidth>,
+        /// Left out, it is where the text begins.
+        #[serde(default)]
+        align: ImageAlign,
     },
     File {
         /// `null` while the file is uploaded, or when it is lost.
@@ -279,6 +285,41 @@ pub enum TodoState {
     Open,
     Done,
 }
+
+/// What becomes of a line of code that is longer than its block is wide.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum LongLines {
+    /// It goes on, and the block scrolls sideways.
+    #[default]
+    Scroll,
+    /// It is broken where the block ends.
+    Wrap,
+}
+words!(LongLines {
+    Scroll = "scroll",
+    Wrap = "wrap",
+});
+
+/// Where on its line a picture is that is narrower than the text.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageAlign {
+    /// Where the text begins: on the left, or on the right where it is read from there.
+    #[default]
+    Start,
+    Center,
+    End,
+}
+words!(ImageAlign {
+    Start = "start",
+    Center = "center",
+    End = "end",
+});
 
 /// The colours of callouts, text and tags.
 #[derive(
@@ -372,7 +413,9 @@ pub enum Mark {
 /// - `color`: colours of text, and the grey of a callout, which Markdown has as blue.
 /// - `comment`: where a comment is.
 /// - `image_width`.
+/// - `image_align`: a picture that is not where the text begins.
 /// - `html_height`.
+/// - `long_lines`: code whose long lines are broken.
 /// - `table_layout`: merged cells, rows of different lengths, header cells elsewhere than in the first
 ///   row or missing there, and tables without any cell.
 /// - `nesting`: children of a block that cannot have any in Markdown, and more levels than a page has.
@@ -394,7 +437,9 @@ pub enum MarkdownLoss {
     Color,
     Comment,
     ImageWidth,
+    ImageAlign,
     HtmlHeight,
+    LongLines,
     TableLayout,
     Nesting,
     ListNumber,

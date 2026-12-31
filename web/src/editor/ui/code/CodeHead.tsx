@@ -1,12 +1,14 @@
 import type { Editor } from "@tiptap/core";
+import { WrapText } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-import { Button, Select, type SelectOption } from "@/ui";
+import { Button, IconButton, Select, type SelectOption, Tooltip } from "@/ui";
 
 import type { BlockPartProps } from "../blocks/portals";
 import { AS_HTML, MERMAID } from "../../schema/codeBlock";
 import { useCanEdit } from "../useCanEdit";
 import { CopyCode } from "./CopyCode";
+import { isWrapped, longLinesOf, WRAP_LINES } from "./longLines";
 import { LANGUAGES, languageOf } from "@/ui/shown/code/languages";
 
 /** Stands for "no language" in the list, which cannot hold a value that is none. */
@@ -92,6 +94,20 @@ export function CodeHead({ node, editor, setAttribute, onSelect, onCode }: CodeH
         <Button size="sm" variant="ghost" onClick={showResult}>
           Show result
         </Button>
+      )}
+      {mayEdit && (
+        <Tooltip content={WRAP_LINES}>
+          <IconButton
+            icon={WrapText}
+            label={WRAP_LINES}
+            pressed={isWrapped(node)}
+            onClick={(event) => {
+              setAttribute("longLines", "longLines", longLinesOf(!isWrapped(node)));
+              // Whoever pressed it with the mouse goes on writing.
+              if (event.detail > 0) editor.view.focus();
+            }}
+          />
+        </Tooltip>
       )}
       <CopyCode editor={editor} code={node.textContent} onSelect={onSelect} />
     </div>

@@ -2,7 +2,8 @@ use std::ops::Range;
 
 use serde_json::{Value, json};
 use zettel_api::{
-    BlockColor, BlockId, CellKind, CellSpan, FileKind, HeadingLevel, ThreadId, TodoState,
+    BlockColor, BlockId, CellKind, CellSpan, FileKind, HeadingLevel, ImageAlign, LongLines,
+    ThreadId, TodoState,
 };
 use zettel_doc::blocks::{comment_mark, read, seed_again};
 use zettel_doc::engine::{ClientId, DocEngine, Edit, Element, Node, OctoEngine, Stored, TextRun};
@@ -77,6 +78,27 @@ fn a_link_leads_to_what_is_shown_or_out_of_here() {
     ] {
         assert_eq!(led(&known, elsewhere), web(elsewhere), "{elsewhere}");
     }
+}
+
+#[test]
+fn a_visitor_sees_code_and_pictures_as_the_page_has_them() {
+    let page = vec![
+        Block::new(BlockContent::Code {
+            language: None,
+            long_lines: LongLines::Wrap,
+            text: "a".to_owned(),
+        }),
+        Block::new(BlockContent::Image {
+            file_id: None,
+            alt: String::new(),
+            width: None,
+            align: ImageAlign::End,
+        }),
+    ];
+    let known = Known::new(OWN, (&[], &[], &[]), Vec::new()).unwrap();
+    let after = serde_json::to_value(for_visitors(page, &known)).unwrap();
+    assert_eq!(after[0]["content"]["long_lines"], "wrap");
+    assert_eq!(after[1]["content"]["align"], "end");
 }
 
 /// Everything that a page can have, for a visitor who sees no other page, no file and nobody.

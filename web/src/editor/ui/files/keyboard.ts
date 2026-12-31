@@ -59,6 +59,9 @@ export function keepKeyboard(mount: HTMLElement, handOn: (byPointer: boolean) =>
   };
 }
 
+/** The button that goes on with what the lost one began. Those on a picture are for the picture. */
+const NEXT = "button:not(:disabled, .blk-align *)";
+
 /** A block that holds a file, as its element in the text knows it. */
 export interface Attended {
   editor: Editor;
@@ -77,7 +80,7 @@ export function attend({ editor, mount, getPos }: Attended): () => void {
   return keepKeyboard(mount, (byPointer) => {
     if (editor.isDestroyed) return;
     const stays = mount.isConnected && !byPointer;
-    const next = stays ? mount.querySelector<HTMLElement>("button:not(:disabled)") : null;
+    const next = stays ? mount.querySelector<HTMLElement>(NEXT) : null;
     if (next) next.focus();
     else if (stays) backToText({ editor, getPos });
     else editor.view.focus();

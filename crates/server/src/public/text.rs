@@ -195,17 +195,27 @@ impl<'a> Known<'a> {
                 color,
                 text: self.line(text),
             },
-            B::Code { language, text } => P::Code { language, text },
+            B::Code {
+                language,
+                long_lines,
+                text,
+            } => P::Code {
+                language,
+                long_lines,
+                text,
+            },
             B::Html { height, text } => P::Html { height, text },
             B::Divider => P::Divider,
             B::Image {
                 file_id,
                 alt,
                 width,
+                align,
             } => P::Image {
                 file_id: file_id.and_then(|file| self.file(file)),
                 alt,
                 width,
+                align,
             },
             B::File { file_id, name } => P::File {
                 file_id: file_id.and_then(|file| self.file(file)),

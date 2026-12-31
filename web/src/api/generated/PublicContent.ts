@@ -5,7 +5,9 @@ import type { FileId } from "./FileId";
 import type { HeadingLevel } from "./HeadingLevel";
 import type { HtmlHeight } from "./HtmlHeight";
 import type { Icon } from "./Icon";
+import type { ImageAlign } from "./ImageAlign";
 import type { ImageWidth } from "./ImageWidth";
+import type { LongLines } from "./LongLines";
 import type { PageId } from "./PageId";
 import type { PublicInline } from "./PublicInline";
 import type { PublicLinkPreview } from "./PublicLinkPreview";
@@ -17,7 +19,7 @@ export type PublicContent = { "type": "paragraph", text: Array<PublicInline>, } 
 /**
  * The number of this item. `null` goes on from the item before, or begins at 1.
  */
-start: number | null, text: Array<PublicInline>, } | { "type": "todo", state: TodoState, text: Array<PublicInline>, } | { "type": "toggle", text: Array<PublicInline>, } | { "type": "quote", text: Array<PublicInline>, } | { "type": "callout", icon: Icon | null, color: BlockColor, text: Array<PublicInline>, } | { "type": "code", language: CodeLanguage | null, text: string, } | { "type": "html", 
+start: number | null, text: Array<PublicInline>, } | { "type": "todo", state: TodoState, text: Array<PublicInline>, } | { "type": "toggle", text: Array<PublicInline>, } | { "type": "quote", text: Array<PublicInline>, } | { "type": "callout", icon: Icon | null, color: BlockColor, text: Array<PublicInline>, } | { "type": "code", language: CodeLanguage | null, long_lines: LongLines, text: string, } | { "type": "html", 
 /**
  * `null` is as high as what it shows, within limits.
  */
@@ -29,7 +31,7 @@ text: string, } | { "type": "divider" } | { "type": "image",
 /**
  * One of `files`. `null` when there is no picture to show.
  */
-file_id: FileId | null, alt: string, width: ImageWidth | null, } | { "type": "file", 
+file_id: FileId | null, alt: string, width: ImageWidth | null, align: ImageAlign, } | { "type": "file", 
 /**
  * One of `files`. `null` when there is no file to give.
  */

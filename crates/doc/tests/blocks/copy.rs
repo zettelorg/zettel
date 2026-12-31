@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use uuid::Uuid;
-use zettel_api::{FileId, LinkHref, Mark, PageId};
+use zettel_api::{FileId, ImageAlign, LinkHref, Mark, PageId};
 use zettel_doc::blocks::{Copies, copy_of, links, read, write};
 use zettel_doc::engine::{Element, Node, TextRun, Tree};
 
@@ -43,6 +43,7 @@ fn links_between_copied_pages_lead_to_the_copies() {
         file_id: Some(file_id()),
         alt: "A cat".to_owned(),
         width: None,
+        align: ImageAlign::default(),
     };
     let page_link = zettel_api::BlockContent::PageLink { page_id: page_id() };
     let blocks = [line, image, page_link].map(|content| block("b", 0, content));

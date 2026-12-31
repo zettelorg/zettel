@@ -53,6 +53,20 @@ fn a_field_is_never_left_out() {
     ));
 }
 
+/// An export of an older version has neither, and is read as what it was.
+#[test]
+fn a_look_that_is_left_out_is_the_usual_one() {
+    let image = json!({ "type": "image", "file_id": null, "alt": "", "width": null });
+    let image: BlockContent = serde_json::from_value(image).unwrap();
+    let code = json!({ "type": "code", "language": null, "text": "" });
+    let code: BlockContent = serde_json::from_value(code).unwrap();
+    let json = serde_json::to_value([image, code]).unwrap();
+    assert_eq!(json[0]["align"], "start");
+    assert_eq!(json[1]["long_lines"], "scroll");
+    let above = json!({ "type": "image", "alt": "", "align": "above" });
+    assert!(!is_read::<BlockContent>(above));
+}
+
 fn assert_limits<T, N>(min: N, max: N)
 where
     T: DeserializeOwned + Debug + utoipa::PartialSchema + Into<N>,

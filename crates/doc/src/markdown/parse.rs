@@ -8,7 +8,7 @@ use pulldown_cmark::{
     TagEnd,
 };
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, Indent, Inline,
+    Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, ImageAlign, Indent, Inline,
     MarkdownLoss, TableCell, TableRow, TodoState, WIRE_LIMITS,
 };
 
@@ -575,6 +575,7 @@ fn block_of(alone: Alone) -> BlockContent {
             file_id,
             alt,
             width: None,
+            align: ImageAlign::default(),
         },
         Alone::File { file_id, name } => BlockContent::File { file_id, name },
         Alone::PageLink(page_id) => BlockContent::PageLink { page_id },

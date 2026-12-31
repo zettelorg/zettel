@@ -17,13 +17,13 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use zettel_api::{
-    Block, BlockColor, BlockContent, BlockId, CodeLanguage, FileId, HeadingLevel, Icon, ImageWidth,
-    ImportWarning, Indent, Inline, PageId, PageTitle, TodoState,
+    Block, BlockColor, BlockContent, BlockId, CodeLanguage, FileId, HeadingLevel, Icon, ImageAlign,
+    ImageWidth, ImportWarning, Indent, Inline, LongLines, PageId, PageTitle, TodoState,
 };
 use zettel_import::{
-    Attachment, Block as Source, CalloutTone, Document, FileRef, HeadingLevel as Level, ImageBlock,
-    ImageSource, ImageWidth as Width, LinkTarget, NoteId, Numbering, TaskState, TextBlock,
-    TextKind, TextRun,
+    Attachment, Block as Source, CalloutTone, Document, FileRef, HeadingLevel as Level,
+    ImageAlign as Side, ImageBlock, ImageSource, ImageWidth as Width, LinkTarget, NoteId,
+    Numbering, TaskState, TextBlock, TextKind, TextRun,
 };
 
 use self::budget::Budget;
@@ -163,6 +163,7 @@ impl Page<'_> {
                     self.budget.add_bytes(code.text.len());
                     let content = BlockContent::Code {
                         language: language.and_then(Result::ok),
+                        long_lines: LongLines::default(),
                         text: code.text.clone(),
                     };
                     self.push(content, depth);
@@ -284,15 +285,23 @@ impl Page<'_> {
         if id.is_none() || &*attachment.role != "image" {
             return self.file_block(id, name, 0);
         }
-        self.picture(id, name, None, 0);
+        self.picture(id, name, None, ImageAlign::Start, 0);
     }
 
-    fn picture(&mut self, id: Option<FileId>, alt: &str, width: Option<ImageWidth>, depth: u8) {
+    fn picture(
+        &mut self,
+        id: Option<FileId>,
+        alt: &str,
+        width: Option<ImageWidth>,
+        align: ImageAlign,
+        depth: u8,
+    ) {
         self.budget.add_bytes(alt.len());
         let content = BlockContent::Image {
             file_id: id,
             alt: alt.to_owned(),
             width,
+            align,
         };
         self.push(content, depth);
     }
@@ -341,7 +350,8 @@ impl Page<'_> {
             let alt = image.alt.trim();
             return self.words(if alt.is_empty() { name } else { alt }, depth);
         }
-        self.picture(id, &image.alt, image.width.map(percent), depth);
+        let align = image.align.map_or(ImageAlign::Start, side);
+        self.picture(id, &image.alt, image.width.map(percent), align, depth);
     }
 
     fn caption_block(&mut self, caption: &[zettel_import::Inline], depth: u8) {
@@ -359,6 +369,15 @@ fn callout(tone: CalloutTone) -> (&'static str, BlockColor) {
         CalloutTone::Important => ("❗", BlockColor::Violet),
         CalloutTone::Warning => ("⚠️", BlockColor::Amber),
         CalloutTone::Caution => ("🛑", BlockColor::Rose),
+    }
+}
+
+/// Text of Trilium begins on the left.
+fn side(align: Side) -> ImageAlign {
+    match align {
+        Side::Left => ImageAlign::Start,
+        Side::Center => ImageAlign::Center,
+        Side::Right => ImageAlign::End,
     }
 }
 

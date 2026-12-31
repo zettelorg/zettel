@@ -4,6 +4,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { FileId } from "@/api/types";
 import { Icon } from "@/ui";
 
+import { AlignBar } from "./AlignBar";
 import { useCanEdit } from "../useCanEdit";
 import type { PageFiles } from "./context";
 import { backToText, leaveOnEscape } from "./controls";
@@ -165,6 +166,7 @@ function Picture({ part, src, known, onBroken, children }: PictureProps) {
           onError={onBroken}
         />
         {mayEdit && <WidthHandle part={part} width={width} handle={handle} />}
+        {mayEdit && <AlignBar part={part} />}
         {children}
       </figure>
     </div>
