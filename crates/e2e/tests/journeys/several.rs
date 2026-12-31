@@ -3,7 +3,7 @@
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use zettel_api::{CreatedPage, MovedPages, PageId, TagList, TaggedPages, TokenScope, TrashedPages};
+use zettel_api::{MovedPages, PageId, TagList, TaggedPages, TokenScope, TrashedPages};
 use zettel_e2e::{Assistant, Member, Speaks, Stage, Told};
 use zettel_test_support::shell::Shell;
 
@@ -48,8 +48,9 @@ async fn tidies_up(stage: &Stage, hand: &Hand, tag: &str) -> Result<()> {
             team.0
         );
         let new = json!({ "title": title, "space_id": team, "tags": [tag] });
+        // A model gets the path of a page as names, so the two answers are not of one type.
         let page = hand.does(&line, ("create_page", new)).await?;
-        made.push(serde_json::from_value::<CreatedPage>(page)?.id);
+        made.push(serde_json::from_value::<PageId>(page["id"].clone())?);
     }
     let [folder, one, two] = made[..] else {
         anyhow::bail!("not three pages");

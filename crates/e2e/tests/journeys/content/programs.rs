@@ -120,8 +120,9 @@ impl Helper {
         for round in 0..TRIES {
             let read = self.read().await?;
             let pieces = [json!({ "old": old, "new": new })];
-            let body = json!({ "mode": "exchange", "pieces": pieces, "expected": read["version"] });
-            let change = json!({ "page_id": self.page, "body": body });
+            let change = json!({
+                "page_id": self.page, "mode": "exchange", "pieces": pieces, "expected": read["version"],
+            });
             let told = self.assistant.call("write_page", change).await?;
             match told.code() {
                 "done" => return Ok(()),
