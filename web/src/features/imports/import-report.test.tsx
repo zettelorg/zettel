@@ -82,7 +82,7 @@ describe("the report before an import", () => {
     expect(
       await screen.findByRole("list", { name: "How many are left out for each reason" }),
     ).toHaveTextContent(
-      "It is a script or a widget that only runs inside Trilium.80It is protected in Trilium",
+      "Import the export again to bring it along as code.80It is protected in Trilium",
     );
     // The notes themselves are folded away: thousands of them would stand before the choices.
     const fold = screen.getByRole("button", { name: "Show the 88 notes one by one" });

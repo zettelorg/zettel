@@ -250,7 +250,9 @@ pub struct WarningTotal {
 /// `merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines
 /// of text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because
 /// loading it would tell its server who reads. `address_as_text`: an address that no link can have here stands
-/// behind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `search_as_text`: of a saved
+/// behind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `script_as_code`: a script or a
+/// widget of Trilium is its source, and does not run. `link_in_code`: code has no links, so what one led to stands after
+/// the code. `search_as_text`: of a saved
 /// search there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a
 /// link. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the
 /// original as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was
@@ -326,6 +328,8 @@ pub enum ImportWarning {
     UnusableEntry,
     UnknownFile,
     DamagedFile,
+    ScriptAsCode,
+    LinkInCode,
 }
 words!(ImportWarning {
     MalformedEntry = "malformed_entry",
@@ -387,6 +391,8 @@ words!(ImportWarning {
     UnusableEntry = "unusable_entry",
     UnknownFile = "unknown_file",
     DamagedFile = "damaged_file",
+    ScriptAsCode = "script_as_code",
+    LinkInCode = "link_in_code",
 });
 
 /// What became of the notes of an import, each counted once.
@@ -511,7 +517,7 @@ words!(ImportItemFilter {
 /// Why a note does not become a page.
 ///
 /// - `unsupported_type`: there is nothing here that could hold a note of this type.
-/// - `script`: it is a program or a widget for Trilium.
+/// - `script`: it is a program or a widget for Trilium. Only older versions of this server left these out.
 /// - `protected`: the export has only a placeholder for it.
 /// - `unsupported_format`: its text was not exported as HTML.
 /// - `missing_file`: the export does not have its file.
@@ -563,37 +569,5 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn a_state_is_named_beside_what_belongs_to_it() {
-        let page_id = PageId::generate();
-        for (state, written) in [
-            (ImportItemState::Pending, json!({ "is": "pending" })),
-            (
-                ImportItemState::Imported { page_id },
-                json!({ "is": "imported", "page_id": page_id }),
-            ),
-            (
-                ImportItemState::Skipped {
-                    reason: ImportSkip::Script,
-                },
-                json!({ "is": "skipped", "reason": "script" }),
-            ),
-            (
-                ImportItemState::Clone { of: ItemOrdinal(3) },
-                json!({ "is": "clone", "of": 3 }),
-            ),
-        ] {
-            assert_eq!(serde_json::to_value(state).unwrap(), written);
-            let read: ImportItemState = serde_json::from_value(written.clone()).unwrap();
-            assert_eq!(read, state);
-            // Whoever wants to see only these asks with the same word.
-            let word = written["is"].as_str().unwrap();
-            assert!(ImportItemFilter::try_from(word).is_ok(), "{word}");
-        }
-    }
-}
+#[path = "import_tests.rs"]
+mod tests;

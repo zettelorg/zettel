@@ -115,18 +115,42 @@ fn what_will_be_lost_is_said_before() -> Result<()> {
     assert_eq!(warned("board0000000"), [(W::CollectionLayoutLost, 1)]);
     assert_eq!(warned("belowcanvas0"), [(W::ParentNotImported, 1)]);
     assert_eq!(warned("damaged00000"), [(W::DamagedContent, 1)]);
+    assert_eq!(warned("widget000000"), [(W::ScriptAsCode, 1)]);
+    assert_eq!(warned("backend00000"), []);
     assert_eq!(warned("missing00000"), [(W::MissingFile, 1)]);
 
     let report = &found.report;
     // The author, the relations, the names of files and layouts, what makes a note a program, and what a search or a web
     // view is about.
-    assert_eq!(report.kept_attributes, 10);
+    assert_eq!(report.kept_attributes, 11);
     let ReportedLabels::Shown { tags } = &report.labels else {
         panic!("{report:?}");
     };
     let tags = tags.iter().map(|tag| (tag.name.as_str(), tag.pages));
     // "Food" and "food" of one note are one tag.
     assert_eq!(tags.collect::<Vec<_>>(), [("Food", 2), ("cooking", 1)]);
+    Ok(())
+}
+
+/// Only so many are kept with what they are about, and every one is counted.
+#[test]
+fn a_note_with_very_many_warnings_has_the_right_number_of_each() -> Result<()> {
+    let lines = (0..250).map(|line| {
+        format!("<a href=\"javascript:{line}\">line</a><!-- {line} --><a href=\"#l{line}\">x</a>\n")
+    });
+    let html = format!("<pre><code>{}</code></pre>", lines.collect::<String>());
+    let found = read(export(&[TriliumNote::text("a00000000000", "A", &html)])?)?;
+    let warnings = found.warnings(&found.items[0]).into_iter();
+    let warnings = warnings.map(|WarningCount { warning, count }| (warning, count));
+    use ImportWarning as W;
+    assert_eq!(
+        warnings.collect::<Vec<_>>(),
+        [
+            (W::CommentRemoved, 250),
+            (W::LinkRemoved, 250),
+            (W::AnchorLost, 250)
+        ]
+    );
     Ok(())
 }
 

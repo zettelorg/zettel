@@ -85,7 +85,7 @@ const text = (noteId: string, title: string, more: Partial<NoteMeta> = {}): Note
 
 /**
  * A small export as Trilium writes it: "Journal" with "Monday" and "Tuesday" in it, and beside it a
- * script, which has no place in Zettel. Two notes have the label `todo`, one has `recipe`. `more` is
+ * relation map, which has no place in Zettel. Two notes have the label `todo`, one has `recipe`. `more` is
  * the title of another note in "Journal", written since.
  */
 export function trilium(format: "html" | "markdown" = "html", more?: string): Buffer {
@@ -97,12 +97,12 @@ export function trilium(format: "html" | "markdown" = "html", more?: string): Bu
   const tree: NoteMeta[] = [
     text("journal", "Journal", { dirFileName: "Journal", children: inside, format }),
     {
-      noteId: "script",
-      title: "Startup",
-      type: "code",
-      mime: "application/javascript;env=frontend",
-      dataFileName: "Startup.js",
-      attributes: [{ type: "label", name: "run", value: "frontendStartup", isInheritable: false }],
+      noteId: "relations",
+      title: "Family tree",
+      type: "relationMap",
+      mime: "application/json",
+      dataFileName: "Family.json",
+      attributes: [{ type: "label", name: "mapType", value: "link", isInheritable: false }],
     },
   ];
   const meta = { formatVersion: 2, appVersion: "0.99.0", files: tree };
@@ -115,7 +115,7 @@ export function trilium(format: "html" | "markdown" = "html", more?: string): Bu
     ...(more === undefined
       ? []
       : [entry(`Journal/${more}.html`, page(more, "<p>Written since.</p>"))]),
-    entry("Startup.js", "api.showMessage('hello');"),
+    entry("Family.json", '{"notes":[]}'),
   ]);
 }
 

@@ -105,22 +105,24 @@ test("3. an export is read, reported with numbers that add up, imported, and its
   await expect(step(page, "What will be imported")).toBeFocused({ timeout: 30_000 });
   await expect(page.getByText("holds 4 notes.")).toBeVisible();
   await expect(page.getByText("These numbers do not add up")).toHaveCount(0);
-  // Three text notes become pages. The script is a code note, and is left out.
+  // Three text notes become pages. The relation map is left out.
   const types = page.getByRole("table", { name: "Notes of the export by their type" });
   const counts = (type: RegExp) => types.getByRole("row", { name: type }).getByRole("cell");
   await expect(counts(/^Text notes/)).toHaveText(["3", "0"]);
-  await expect(counts(/^Code notes/)).toHaveText(["0", "1"]);
+  await expect(counts(/^Relation maps/)).toHaveText(["0", "1"]);
   await expect(counts(/^All notes/)).toHaveText(["3", "1"]);
   // Why notes are left out comes in numbers. The notes themselves are folded away until asked for.
   await expect(
     page.getByRole("list", { name: "How many are left out for each reason" }).getByRole("listitem"),
-  ).toHaveText([/script or a widget.*1$/]);
+  ).toHaveText([/nothing that could hold a note of this type.*1$/]);
   const left = page.getByRole("list", { name: "Notes that are left out" });
   await expect(left).toHaveCount(0);
   await page.getByRole("button", { name: "Show the 1 note one by one" }).click();
-  await expect(left.getByRole("listitem")).toHaveText([/Startup.*script or a widget/]);
+  await expect(left.getByRole("listitem")).toHaveText([
+    /Family.*nothing that could hold a note of this type/,
+  ]);
   const labels = page.getByRole("list", { name: "Labels of the export" });
-  // `run` is one of Trilium's own, and has a value: it is not offered.
+  // `mapType` has a value: it is not offered.
   await expect(labels.getByRole("listitem")).toHaveText([/todo.*2 pages/, /recipe.*1 page/]);
   await expectFits(page);
   await expectAccessible(page);
@@ -227,7 +229,7 @@ test("7. an admin sees that somebody imports and how much, can discard it, and l
     query: { state: "skipped" },
   });
   const told = JSON.stringify([theirs, one.body, items.body]);
-  for (const word of ["diagnosis", "Thursday", "Startup", "recipe"]) {
+  for (const word of ["diagnosis", "Thursday", "Family tree", "recipe"]) {
     expect(told, word).not.toContain(word);
   }
   const start = await call(page, `POST ${W}/imports/{import_id}/start`, {
@@ -245,9 +247,9 @@ test("7. an admin sees that somebody imports and how much, can discard it, and l
   await expect(step(page, "An export of Ben waits to be imported")).toBeVisible();
   const screen = page.getByRole("main");
   await expect(screen).toContainText("It is not yours.");
-  // Five notes, of which the script is left out, and no file.
+  // Five notes, of which the relation map is left out, and no file.
   await expect(screen.locator("dd")).toHaveText(["5", "4", "1", "0"]);
-  for (const word of ["diagnosis", "Thursday", "Startup", "recipe", "todo"]) {
+  for (const word of ["diagnosis", "Thursday", "Family tree", "recipe", "todo"]) {
     await expect(screen, word).not.toContainText(word);
   }
   await expect(page.getByRole("button", { name: /^Import / })).toHaveCount(0);
