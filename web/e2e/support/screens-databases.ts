@@ -48,6 +48,26 @@ export const databaseScreens: readonly Screen[] = [
   },
   {
     ...onDatabase,
+    name: "the menu of a row",
+    part: "[role=menu]",
+    open: async (page) => {
+      const row = page.getByRole("row").filter({ hasText: "Order seeds" });
+      await row.hover();
+      await row.getByRole("button", { name: "Actions for Order seeds" }).click();
+      return page.getByRole("menu");
+    },
+  },
+  {
+    ...onDatabase,
+    name: "the menu of a view",
+    part: "[role=menu]",
+    open: async (page) => {
+      await page.getByRole("button", { name: "View", exact: true }).click();
+      return page.getByRole("menu");
+    },
+  },
+  {
+    ...onDatabase,
     name: "one more column",
     open: async (page) => {
       const add = page.getByRole("button", { name: "Add a column" });

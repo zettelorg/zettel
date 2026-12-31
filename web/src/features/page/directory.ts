@@ -16,7 +16,13 @@ const OFFERED = 20;
 
 function entryOf(tree: Tree, node: PageNode): PageEntry {
   const above = tree.ancestors(node.id).map(({ title }) => shownName(title));
-  return { id: node.id, title: node.title, icon: node.icon, place: above.join(" / ") };
+  return {
+    id: node.id,
+    title: node.title,
+    icon: node.icon,
+    place: above.join(" / "),
+    isDatabase: node.kind === "database",
+  };
 }
 
 const byTitle = (a: PageNode, b: PageNode) => a.title.localeCompare(b.title);

@@ -8,6 +8,8 @@ export interface PageEntry {
   /** Empty for a page without a title. */
   title: string;
   icon: Icon | null;
+  /** It has rows, and the sign of a table where it has no icon of its own. */
+  isDatabase?: boolean;
   /** Where it is, in words: "Engineering / Architecture". */
   place: string;
 }

@@ -175,6 +175,11 @@ describe("a sub-page", () => {
       expect(page.editor.state.doc.child(2).attrs["pageId"]).toBe(id("c"));
     }
     expect(a.editor.view.dom.querySelector("a.blk-page")).toHaveTextContent("Untitled");
+    // A database has the sign of a table, and not that of a page of text.
+    const sign = () => a.editor.view.dom.querySelector("a.blk-page svg")?.innerHTML;
+    const ofText = sign();
+    add({ id: id("c"), title: "", icon: null, place: "", isDatabase: true });
+    expect(sign()).not.toBe(ofText);
   });
 
   /** A workspace whose new page is there when the test says so. */

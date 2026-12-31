@@ -73,6 +73,29 @@ test("the later one of two in a cell is told what is there, and nothing is lost"
   await bobs.context().close();
 });
 
+test("what a tab was closed over comes to the other tab of the same person", async ({ page }) => {
+  await signIn(page, ana);
+  await page.goto(pageAddress(known.tasks));
+  await expect.poll(() => rowNames(page)).toContain("Tape");
+  const second = await page.context().newPage();
+  await second.goto(pageAddress(known.tasks));
+  await typeOver(second, "Tape", "77");
+  const told = page.getByRole("list", { name: "Values that are not saved" });
+  // As long as somebody is typing there it is nobody else's.
+  await expect(second.getByRole("textbox", { name: "Cost of Tape" })).toHaveValue("77");
+  await expect(told).toHaveCount(0);
+  await second.close();
+  await expect(told).toContainText("“77” was typed in Cost of Tape and not saved");
+  await page.reload();
+  await expect(told).toContainText("“77” was typed in Cost of Tape and not saved");
+  await told.getByRole("button", { name: "Save it" }).click();
+  await expect(cellOf(page, "Tape", 1)).toHaveText("77");
+  await expect(told).toHaveCount(0);
+  await typeOver(page, "Tape", "30");
+  await page.keyboard.press("Enter");
+  await expect(cellOf(page, "Tape", 1)).toHaveText("30");
+});
+
 test("a row is not moved under the hands of who is in it", async ({ page, browser }) => {
   await signIn(page, ana);
   await page.goto(pageAddress(known.tasks));

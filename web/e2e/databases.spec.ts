@@ -192,6 +192,58 @@ test("a row opens beside its table, with its properties, and as a page", async (
   await expect(page.getByRole("button", { name: "Status: Done" })).toBeVisible();
 });
 
+test("a row is moved and put in the trash from its menu, and is back with one press", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  await page.goto(pageAddress(known.made));
+  const [first = "", second = "", ...rest] = await rowNames(page);
+  await cellOf(page, first, 0).hover();
+  await cellOf(page, second, 0).hover();
+  await page.getByRole("button", { name: `Actions for ${second}` }).click();
+  await page.getByRole("menuitem", { name: "Move up" }).click();
+  await expect.poll(() => rowNames(page)).toEqual([second, first, ...rest]);
+  await page.getByRole("button", { name: `Actions for ${second}` }).click();
+  await page.getByRole("menuitem", { name: "Move to trash" }).click();
+  await expect.poll(() => rowNames(page)).toEqual([first, ...rest]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => rowNames(page)).toEqual([second, first, ...rest]);
+  await page.reload();
+  await expect.poll(() => rowNames(page)).toEqual([second, first, ...rest]);
+});
+
+test("a row beside its table closes with Escape, and the keyboard is on the row again", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  await page.goto(pageAddress(known.tasks));
+  await showView(page, "Table");
+  await cellOf(page, "Sand", 1).click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+Enter");
+  const beside = page.getByRole("complementary", { name: "Row" });
+  await expect(beside.getByRole("textbox", { name: "Title" })).toHaveValue("Sand");
+  await page.keyboard.press("Escape");
+  await expect(beside).toHaveCount(0);
+  await expect(cellOf(page, "Sand", 0)).toBeFocused();
+});
+
+test("at 400 % there are rows and cards to be seen, and not only their headers", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  await page.setViewportSize({ width: 340, height: 215 });
+  await page.goto(pageAddress(known.tasks));
+  await showView(page, "Table");
+  await expectFits(page);
+  await cellOf(page, "Buy paint", 0).scrollIntoViewIfNeeded();
+  await expect(cellOf(page, "Buy paint", 0)).toBeInViewport({ ratio: 0.9 });
+  await showView(page, "Board");
+  const card = page.getByRole("button", { name: /^Sand/ });
+  await card.scrollIntoViewIfNeeded();
+  await expect(card).toBeInViewport({ ratio: 0.9 });
+});
+
 test("on a phone the names stay in sight, and a row opens as a page", async ({ browser, page }) => {
   await signIn(page, ana);
   const phone = await newPerson(browser, {
