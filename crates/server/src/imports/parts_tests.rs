@@ -353,3 +353,29 @@ proptest! {
         prop_assert_eq!(shown, numbers(&blocks));
     }
 }
+
+/// A page of Zettel has no more files than any other, and none of them is lost for that.
+#[test]
+fn a_page_with_too_many_files_goes_on_also_if_it_was_one() {
+    let most = Weight::PAGE.files;
+    let ids: Vec<FileId> = (0..most + 5).map(|_| FileId::generate()).collect();
+    let files = ids.iter().map(|id| WantedFile {
+        id: *id,
+        name: "plan.pdf".to_owned(),
+        content: FileContent::Embedded(vec![1]),
+    });
+    let draft = Draft {
+        blocks: ids.iter().map(|id| file(*id)).collect(),
+        files: files.collect(),
+        was_a_page: true,
+        ..Draft::default()
+    };
+    let mut tally = Tally::default();
+    let title = PageTitle::nearest("Log");
+    let parts = parts(draft, &title, &mut tally, (PLENTY, &|| false)).unwrap();
+    let kept: usize = parts.iter().map(|part| part.files.len()).sum();
+    assert_eq!((parts.len(), kept), (2, most + 5));
+    let mut expected = Tally::default();
+    expected.add(ImportWarning::ContinuedOnSubpages, 1);
+    assert_eq!(tally, expected);
+}

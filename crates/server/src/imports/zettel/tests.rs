@@ -302,6 +302,19 @@ fn what_was_said_about_a_page_comes_along() -> Result<()> {
     Ok(())
 }
 
+/// Nobody can choose a file that is not there, so it is said before.
+#[test]
+fn a_file_that_the_archive_does_not_have_is_counted() -> Result<()> {
+    let mut outside = file(31, "map.png");
+    outside["path"] = json!("../map.png");
+    let files = json!([file(30, "lost.png"), outside, file(32, "there.png")]);
+    let found = read(export(&[(files, json!([]), json!([]))], &["there.png"])?)?;
+    let told = found.warnings(&found.items[0]).into_iter();
+    let told: Vec<_> = told.map(|it| (it.warning, it.count)).collect();
+    assert_eq!(told, [(W::AttachmentWithoutContent, 2)]);
+    Ok(())
+}
+
 /// Nothing of it is lost: the page has the file that could not be read, and what people have read of it.
 #[test]
 fn a_page_that_cannot_be_read_has_its_original() -> Result<()> {
