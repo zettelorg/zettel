@@ -92,7 +92,7 @@ impl Ranked {
                 break;
             }
         }
-        self.is_all &= !matches.has_more();
+        self.is_all &= !matches.has_more() && !matches.is_cut();
         Ok(())
     }
 }
