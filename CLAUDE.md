@@ -26,7 +26,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   shown in a frame, and the one list of their sites), `words/` (finding a heading, a quote or a piece by what it says). A change to `schema::describe()` is a
   new `DOC_SCHEMA_VERSION`.
 - `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it. The titles
-  above a page answer for it as far up as this person can read (`tree.rs`). `crates/search-eval` measures whether it finds the right
+  above a page answer for it as far up as this person can read (`tree.rs`). A page with comments is stored twice, with them and without (`edition.rs`), and
+  whoever is not told what people say has a view of the second, so nothing else has to leave a comment out. The loop of a search is `ranked`, for the server and the evaluation alike. `crates/search-eval` measures whether it finds the right
   page, kind by kind and at every entrance: tests only. Half of its queries are held out: fit nothing to them (its `README.md`).
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
@@ -66,7 +67,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   sends by itself, and its comment says who wins when the two differ; nobody loses anything by its silence, and whatever takes something
   from many people waits for an admin (`scim/hold.rs`)), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
   `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag or a comment, calls
-  `search::touch_search`.
+  `search::touch_search`, or `read_again_of_tag` for what very many pages have: that only writes down which ones (`search_again`), and the server has them read
+  again later, a thousand at a time (`crates/server/src/search/again.rs`).
   `properties/`, `rows/` and `databases/` are for what pages have values of (`docs/databases.md` says it for people). `KnownProperties` (`properties/known.rs`) is the
   one place that says which properties somebody knows and which one a name means, and `change_values` the one that writes a value, but for tags: it takes a `Cell`, typed by the kind of the
   property. A filter is a `Test` (`databases/row_test.rs`), whose comparison goes with its operand, and a setup that was stored is read as `Resolved`, without whatever is gone or hidden. Which rows
