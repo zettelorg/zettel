@@ -541,6 +541,13 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   text is a file of its own (`drawnLater`), because the file of the editor is at its cap. What somebody typed for a comment is kept by
   `web/src/api/comment-drafts.ts` with its page and its thread, so that it can be shown when they are gone (`features/comments/lost.tsx`,
   `kept.tsx`); the test beside it lists who may drop one. A thread in an address stands behind the `#` (`threadHash`). `docs/comments.md` says it for people.
+- **Databases** (`features/databases`, `docs/tables.md` for people): `rows/store.ts` reads the rows of a view part by part and **asks one question at a time**, so that each
+  answer is newer than what is there; a row that has changed is asked about with the last one that has been read, which tells whether it belongs above. `rows/shown.ts` keeps the row that
+  the person is in, or one that is being made or dragged, where it is (`Fixed`), whatever the server says of its place. `desk.ts` is the one way to change a row:
+  it sends, says it to every list, and keeps the `was` for undo (`steps.ts`). A value goes through `ValueWrites` (`features/properties/writes.ts`), as does one under
+  the title of a page: it is shown at once, is sent with what it may replace, and stays among the unsaved ones with its reason until the person has decided. What a request says is in `web/src/api/{values,rows,views}.ts`.
+  Filters and order are the person's own (`OwnSetup`) until they are saved. What only a database looks like is in `databases.css`, which comes with its code: a class of
+  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`testing/server.ts`).
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.

@@ -87,7 +87,8 @@ in [docs/install.md](docs/install.md) first.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
 - [docs/import.md](docs/import.md): bring notes in from Trilium, or pages from another workspace or server, and importing the same file again.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
-- [docs/databases.md](docs/databases.md): properties of pages and databases, for programs and AI assistants.
+- [docs/tables.md](docs/tables.md): databases in the app: tables, boards, calendars and the properties of a page.
+- [docs/databases.md](docs/databases.md): the same for programs and AI assistants.
 - [docs/embeds.md](docs/embeds.md): previews of links and videos of other sites, and what they tell those sites.
 - [docs/capture.md](docs/capture.md): quick capture, a small screen that saves a thought to your private space.
 - [docs/desktop.md](docs/desktop.md): the app for Linux, macOS and Windows, with quick capture from anywhere, and what it stores.

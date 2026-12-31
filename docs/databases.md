@@ -3,8 +3,8 @@
 A page can have more than a text: a status, a date, a number, people. These are its **properties**. A **database** is a page whose
 subpages are its rows, with a column for each property, so that all of them can be filtered, sorted and grouped.
 
-There is no screen for them in the app yet. What this page describes is there for programs: over the API, for AI assistants and with
-`ztl`. The page of a database, and each of its rows, opens in the app as any page does.
+How they look in the app is in [tables.md](tables.md). What this page describes is there for programs: over the API, for AI assistants and
+with `ztl`.
 
 ## Properties
 
