@@ -1,9 +1,12 @@
 //! Which page a note has, by its number in the list.
 
 use anyhow::Result;
-use zettel_import::Limits;
+use zettel_api::PageTitle;
+use zettel_import::{Limits, NoteId};
 use zettel_test_support::trilium::{TriliumNote, export};
 
+use super::super::blocks::Neighbours as _;
+use super::super::trilium::Around;
 use super::*;
 
 fn id(id: &str) -> NoteId {
@@ -25,23 +28,26 @@ fn stored(ids: &str) -> (ImportPlaces, [PageId; 2]) {
     (stored, pages)
 }
 
-fn opened() -> Result<Export<std::io::Cursor<Vec<u8>>>> {
+fn opened() -> Result<Source<std::io::Cursor<Vec<u8>>>> {
     let inner = TriliumNote::text("c", "C", "");
     let middle = TriliumNote::other("b", "B", "canvas").child(inner);
     let notes = [TriliumNote::text("a", "A", "").child(middle)];
     let zip = std::io::Cursor::new(export(&notes)?);
-    Ok(Export::open(zip, &Limits::default())?)
+    Ok(Source::open(zip, &Limits::default())?)
 }
 
 #[test]
 fn a_link_leads_to_the_page_of_its_note_or_of_an_earlier_one() -> Result<()> {
     let export = opened()?;
-    let tree = export.tree();
+    let Source::Trilium(notes) = &export else {
+        anyhow::bail!("it is taken for the export of another program");
+    };
+    let tree = notes.tree();
     let (stored, [first, last]) = stored("a c");
     let before = PageId::generate();
     // What this export has counts more than what an earlier one had.
     let earlier = ["before", "a"].map(|note| (note.to_owned(), before));
-    let places = Places::new(tree, stored, earlier.into())?;
+    let places = Places::new(&export, stored, earlier.into())?;
     let around = Around {
         tree,
         places: &places,
@@ -66,7 +72,7 @@ fn a_link_leads_to_the_page_of_its_note_or_of_an_earlier_one() -> Result<()> {
 fn an_export_that_is_counted_in_another_way_is_not_gone_on_with() -> Result<()> {
     let export = opened()?;
     for ids in ["a b", "c a", "a", ""] {
-        let places = Places::new(export.tree(), stored(ids).0, Vec::new());
+        let places = Places::new(&export, stored(ids).0, Vec::new());
         assert!(places.is_err(), "{ids}");
     }
     Ok(())

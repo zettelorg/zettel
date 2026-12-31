@@ -24,14 +24,16 @@ import { importUpload } from "./upload-store";
 
 vi.mock("@/api/upload", () => ({ uploadImport: vi.fn() }));
 
-const fileInput = () => screen.findByLabelText("The ZIP file from Trilium");
+const fileInput = () => screen.findByLabelText("The ZIP file of the export");
 const heading = (name: string | RegExp) => screen.findByRole("heading", { level: 2, name });
 
 describe("the start of an import", () => {
   it("says how the export is made in Trilium, and that choosing a file imports nothing yet", async () => {
     await openImport();
-    expect(await heading("Start with an export from Trilium")).toBeInTheDocument();
-    const how = screen.getByRole("heading", { name: "First, in Trilium" }).parentElement;
+    expect(await heading("Start with an export")).toBeInTheDocument();
+    const how = screen.getByRole("heading", {
+      name: "First, in Trilium or in the other Zettel",
+    }).parentElement;
     if (how === null) throw new Error("no steps");
     const steps = within(how)
       .getAllByRole("listitem")
@@ -164,7 +166,7 @@ describe("choosing the file", () => {
       "The upload of “notes.zip” did not finishYou stopped the upload. Nothing was imported.",
     );
     // Back at the start, with the focus on its heading: the button that had it is gone.
-    expect(await heading("Start with an export from Trilium")).toHaveFocus();
+    expect(await heading("Start with an export")).toHaveFocus();
   });
 
   it("says how far a broken upload had come, and that it starts over", async () => {
@@ -200,7 +202,7 @@ describe("choosing the file", () => {
       network.fail(new ApiError(413, "too large", body));
     });
     expect(await screen.findByRole("note")).toHaveTextContent(
-      "The server did not take the file. The file is larger than this server takes for one import. In Trilium, export a part of your notes at a time. Nothing was imported.",
+      "The server did not take the file. The file is larger than this server takes for one import. Export a part of your notes at a time. Nothing was imported.",
     );
   });
 
@@ -235,9 +237,7 @@ describe("choosing the file", () => {
     expect(await screen.findByRole("note")).toHaveTextContent("You stopped the upload.");
     const asked = () => api.calls(`GET ${W}/imports`).length;
     await waitFor(() => expect(asked()).toBeGreaterThan(1));
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Start with an export from Trilium",
-    );
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Start with an export");
     // The list is asked until it says what became of it: here the server had all of it.
     const before = asked();
     server.put(analysing);
@@ -357,6 +357,6 @@ describe("while the server reads the export", () => {
       screen.getByText(/^Nothing was imported, and nothing in the workspace was changed/),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Start over" }));
-    expect(await heading("Start with an export from Trilium")).toBeInTheDocument();
+    expect(await heading("Start with an export")).toBeInTheDocument();
   });
 });

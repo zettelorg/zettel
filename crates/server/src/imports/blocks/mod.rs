@@ -1,4 +1,4 @@
-//! The blocks of a page, from what the parser makes of a note.
+//! The blocks of a page, from what a parser makes of a note: a [`Document`], which knows no program.
 //!
 //! What a page cannot hold becomes text, and is counted. Every word stays, and in its place: only the pictures
 //! in the cells of a table come after the table.
@@ -28,8 +28,7 @@ use zettel_import::{
 
 use self::budget::Budget;
 pub(super) use self::budget::Weight;
-use self::files::Files;
-pub(super) use self::files::{FileContent, WantedFile, change_files};
+pub(super) use self::files::{FileContent, Files, WantedFile, change_files};
 use super::tally::Tally;
 
 /// How wide the text is in Trilium, in pixels.
@@ -135,7 +134,7 @@ pub(super) fn line_to(page_id: PageId) -> Block {
     with_id(BlockContent::Paragraph { text }, 0)
 }
 
-fn with_id(content: BlockContent, depth: u8) -> Block {
+pub(super) fn with_id(content: BlockContent, depth: u8) -> Block {
     Block {
         id: Some(BlockId::generate()),
         indent: Indent::try_from(depth).unwrap_or(Indent::MAX),

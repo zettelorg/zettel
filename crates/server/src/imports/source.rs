@@ -1,0 +1,290 @@
+//! The export that an import reads, whichever program has made it.
+//!
+//! Everything else here asks this and knows no program: how many notes there are, what each is called and where it goes,
+//! what is on its pages and which files it has. A further program is one more kind of [`Source`], with a folder beside
+//! those of the others, and [`Program::of`] finds out which one an archive is.
+//!
+//! A note is what becomes a page. Its number is its place in the list, parents before children: see
+//! [`ItemOrdinal`].
+
+use std::borrow::Cow;
+use std::io::{Read, Seek, Write};
+use std::ops::Range;
+
+use zettel_api::{ImportReport, ItemOrdinal, PageTitle, UserId};
+use zettel_db::imports::NewItem;
+use zettel_import::{
+    Archive, ArchiveError, EntryPath, Export, ImportError, Limits, Program, ZettelExport,
+};
+
+use super::blocks::{Draft, Unfit, WantedFile};
+use super::labels::Labelled;
+use super::parts::Extras;
+use super::session::{Places, index};
+use super::tally::Tally;
+use super::whole::NoPages;
+use super::{trilium, zettel};
+
+/// An export that is open.
+#[derive(Debug)]
+pub(super) enum Source<R> {
+    Trilium(Box<Export<R>>),
+    Zettel(Box<ZettelExport<R>>),
+}
+
+/// What is on the page of a note, however much that is.
+#[derive(Debug, Default)]
+pub(super) struct Content {
+    pub(super) draft: Draft,
+    pub(super) extras: Extras,
+    /// What gets lost of it, beside what the draft says.
+    pub(super) tally: Tally,
+    /// Whether none of the content was there to be read.
+    pub(super) is_lost: bool,
+}
+
+/// What the pages of a note depend on beside the export.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Beside<'a> {
+    pub(super) places: &'a Places,
+    /// How large a file may be.
+    pub(super) max_file_bytes: u64,
+    /// Whoever imports it, if their account is still there.
+    pub(super) importer: Option<UserId>,
+    /// How much memory it may take.
+    pub(super) room: usize,
+}
+
+/// The next items to list, and how long what the export says of them is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct NextItems {
+    pub(super) range: Range<usize>,
+    pub(super) raw_bytes: usize,
+}
+
+impl<R: Read + Seek> Source<R> {
+    /// Vets an archive, and reads what it says of its notes.
+    pub(super) fn open(reader: R, limits: &Limits) -> Result<Self, ImportError> {
+        let archive = Archive::open(reader, limits)?;
+        match Program::of(&archive) {
+            Some(Program::Trilium) => Ok(Export::of(archive, limits)?.into()),
+            Some(Program::Zettel) => Ok(ZettelExport::of(archive, limits)?.into()),
+            None => Err(ImportError::NotAnExport),
+        }
+    }
+
+    /// Some of the items of the list, as it describes them.
+    pub(super) fn items(&mut self, range: Range<usize>) -> Result<Vec<NewItem>, ImportError> {
+        match self {
+            Self::Trilium(export) => trilium::items(export, range),
+            Self::Zettel(export) => Ok(zettel::items(export, range)),
+        }
+    }
+
+    /// What is on the page of a note. `unlinked` says which of its attachments go at the end.
+    pub(super) fn content(
+        &mut self,
+        ordinal: ItemOrdinal,
+        unlinked: &[String],
+        beside: Beside<'_>,
+    ) -> Result<Content, NoPages> {
+        match self {
+            Self::Trilium(export) => trilium::content(export, ordinal, unlinked, beside),
+            Self::Zettel(export) => zettel::content(export, ordinal, unlinked, beside),
+        }
+    }
+
+    /// The attachments of a note that its page does not show, and that are copies of something that it does, by their ids.
+    /// Returns how many bytes had to be read for it as well.
+    pub(super) fn copies(
+        &mut self,
+        ordinal: ItemOrdinal,
+        files: &[WantedFile],
+    ) -> Result<(Vec<String>, u64), ImportError> {
+        match self {
+            Self::Trilium(export) => trilium::copies(export, ordinal, files),
+            // Nobody has put a file on a page there but a person.
+            Self::Zettel(_) => Ok((Vec::new(), 0)),
+        }
+    }
+
+    pub(super) fn copy_file(
+        &mut self,
+        entry: &EntryPath,
+        out: &mut impl Write,
+    ) -> Result<u64, ArchiveError> {
+        match self {
+            Self::Trilium(export) => export.copy_file(entry, out),
+            Self::Zettel(export) => export.copy_file(entry, out),
+        }
+    }
+}
+
+impl<R> Source<R> {
+    pub(super) fn archive(&self) -> &Archive<R> {
+        match self {
+            Self::Trilium(export) => export.archive(),
+            Self::Zettel(export) => export.archive(),
+        }
+    }
+
+    pub(super) fn held_bytes(&self) -> usize {
+        match self {
+            Self::Trilium(export) => export.held_bytes(),
+            Self::Zettel(export) => export.held_bytes(),
+        }
+    }
+
+    /// How many items the list has.
+    pub(super) fn count(&self) -> usize {
+        match self {
+            Self::Trilium(export) => trilium::List::new(export).count(),
+            Self::Zettel(export) => export.sheets().len() + export.missing().len(),
+        }
+    }
+
+    /// The next items after the first `listed`, at most `most`, and as many as say no more than `most_raw` together.
+    pub(super) fn next_items(&self, listed: usize, most: usize, most_raw: usize) -> NextItems {
+        match self {
+            Self::Trilium(export) => trilium::next_items(export, listed, (most, most_raw)),
+            Self::Zettel(_) => NextItems {
+                range: listed..self.count().min(listed.saturating_add(most)),
+                raw_bytes: 0,
+            },
+        }
+    }
+
+    /// The report, as far as the list says it: how many files and links there are is found out when the notes are read.
+    pub(super) fn report(&self) -> ImportReport {
+        match self {
+            Self::Trilium(export) => trilium::List::new(export).report(),
+            Self::Zettel(export) => zettel::report(export),
+        }
+    }
+
+    /// Whether the texts are not in the format that is read, though the program can export them in it.
+    pub(super) fn is_in_wrong_format(&self) -> bool {
+        match self {
+            Self::Trilium(export) => trilium::List::new(export).is_in_wrong_format(),
+            Self::Zettel(_) => false,
+        }
+    }
+
+    /// The id of a note in the program that it comes from.
+    pub(super) fn source_id(&self, ordinal: ItemOrdinal) -> Option<Cow<'_, str>> {
+        match self {
+            Self::Trilium(export) => {
+                let note = trilium::note(export, ordinal)?;
+                Some(note.id.as_str().into())
+            }
+            Self::Zettel(export) => {
+                let sheet = export.sheets().get(index(ordinal))?;
+                Some(zettel::source_id(sheet).into())
+            }
+        }
+    }
+
+    pub(super) fn title(&self, ordinal: ItemOrdinal) -> Option<PageTitle> {
+        match self {
+            Self::Trilium(export) => {
+                let note = trilium::note(export, ordinal)?;
+                Some(PageTitle::nearest(&note.title))
+            }
+            Self::Zettel(export) => Some(export.sheets().get(index(ordinal))?.title.clone()),
+        }
+    }
+
+    /// What can become its tags.
+    pub(super) fn labelled(&self, ordinal: ItemOrdinal) -> Option<Labelled> {
+        match self {
+            Self::Trilium(export) => trilium::note(export, ordinal).map(trilium::labelled),
+            Self::Zettel(export) => {
+                let sheet = export.sheets().get(index(ordinal))?;
+                Some(zettel::labelled(export, sheet))
+            }
+        }
+    }
+
+    /// How long the text of a note is.
+    pub(super) fn text_bytes(&self, ordinal: ItemOrdinal) -> u64 {
+        let entry = match self {
+            Self::Trilium(export) => trilium::note(export, ordinal).and_then(trilium::text),
+            Self::Zettel(export) => {
+                let sheet = export.sheets().get(index(ordinal));
+                sheet.and_then(|sheet| sheet.record.as_ref())
+            }
+        };
+        let size = entry.and_then(|entry| self.archive().size_of(entry));
+        size.unwrap_or_default()
+    }
+
+    /// The attachment that has this file, by its id.
+    pub(super) fn attachment_in(&self, entry: &EntryPath) -> Option<String> {
+        match self {
+            Self::Trilium(export) => {
+                let attachment = export.tree().attachment_in(entry)?;
+                Some(attachment.id.to_string())
+            }
+            Self::Zettel(export) => zettel::file_in(export, entry),
+        }
+    }
+
+    /// The files with the content of a note as it was exported, for a page that cannot have it: as far as they are there
+    /// and none is larger than `most_bytes`.
+    pub(super) fn originals(&self, ordinal: ItemOrdinal, most_bytes: u64) -> Vec<&EntryPath> {
+        let entries = match self {
+            Self::Trilium(export) => {
+                let note = trilium::note(export, ordinal);
+                vec![note.and_then(|note| note.data_file.as_ref())]
+            }
+            Self::Zettel(export) => match export.sheets().get(index(ordinal)) {
+                // What people read first, and then all of it.
+                Some(sheet) => vec![sheet.record.as_ref(), sheet.text.as_ref()],
+                None => Vec::new(),
+            },
+        };
+        let entries = entries.into_iter().flatten();
+        let is_there = |entry: &&EntryPath| {
+            let size = self.archive().size_of(entry);
+            size.is_some_and(|size| size <= most_bytes)
+        };
+        entries.filter(is_there).collect()
+    }
+
+    /// The page of a note with nothing of its content but these attachments.
+    pub(super) fn without_content(
+        &self,
+        ordinal: ItemOrdinal,
+        unlinked: &[String],
+        beside: Beside<'_>,
+    ) -> Result<(Draft, Extras), Unfit> {
+        match self {
+            Self::Trilium(export) => {
+                let draft = trilium::without_content(export, ordinal, unlinked, beside)?;
+                Ok((draft, Extras::default()))
+            }
+            Self::Zettel(export) => zettel::without_content(export, ordinal, unlinked, beside),
+        }
+    }
+
+    /// Says which notes earlier imports have made, whatever program they come from: links to those stay.
+    pub(super) fn know(&mut self, places: &Places) {
+        match self {
+            Self::Trilium(export) => trilium::know(export, places),
+            // It asks for each when it comes to a link.
+            Self::Zettel(_) => {}
+        }
+    }
+}
+
+impl<R> From<Export<R>> for Source<R> {
+    fn from(export: Export<R>) -> Self {
+        Self::Trilium(Box::new(export))
+    }
+}
+
+impl<R> From<ZettelExport<R>> for Source<R> {
+    fn from(export: ZettelExport<R>) -> Self {
+        Self::Zettel(Box::new(export))
+    }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "zettel-import"
-description = "Reads a Trilium export ZIP into typed notes and a neutral block tree. Pure: no database, network or async."
+description = "Reads the export ZIPs of Trilium and of Zettel into typed notes and pages. Pure: no database, network or async."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,6 +19,8 @@ serde = { workspace = true }
 # `raw_value`: the untrusted metadata is walked as text, never as a tree of values.
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
+zettel-api = { workspace = true }
+zettel-export = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]

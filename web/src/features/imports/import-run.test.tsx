@@ -163,7 +163,7 @@ describe("the result of an import", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     await user.click(await screen.findByRole("button", { name: "Import another export" }));
     // The list was read while it ran. It must not be taken for an import that still waits.
-    expect(await heading("Start with an export from Trilium")).toBeInTheDocument();
+    expect(await heading("Start with an export")).toBeInTheDocument();
     await tick();
     expect(screen.queryByRole("heading", { level: 2, name: "Your notes are here" })).toBeNull();
   });
@@ -250,7 +250,7 @@ describe("the result of an import", () => {
   it("leads back to the start for another export", async () => {
     const { user } = await openImport({ imports: [done], at: `${path}?import=${done.id}` });
     await user.click(await screen.findByRole("button", { name: "Import another export" }));
-    expect(await heading("Start with an export from Trilium")).toHaveFocus();
+    expect(await heading("Start with an export")).toHaveFocus();
     expect(screen.getByRole("link", { name: /notes\.zip/ })).toBeInTheDocument();
   });
 });

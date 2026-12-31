@@ -40,7 +40,7 @@ opens quick capture from anywhere.
 
 ## How far it is
 
-**It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium, with
+**It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium or another Zettel, with
 their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
 And everything that you can open comes out again, as Markdown or HTML in one ZIP, with its pictures and files.
 What is not there: bringing notes from other programs, databases, comments, and an assistant of its own. All of that is planned. Until
@@ -84,6 +84,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
+- [docs/import.md](docs/import.md): bring notes in from Trilium, or pages from another workspace or server.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
 - [docs/embeds.md](docs/embeds.md): previews of links and videos of other sites, and what they tell those sites.
 - [docs/capture.md](docs/capture.md): quick capture, a small screen that saves a thought to your private space.

@@ -13,3 +13,4 @@ mod support;
 mod text;
 mod tree;
 mod weight;
+mod zettel;

@@ -2,8 +2,8 @@
 
 Everything that you can open leaves Zettel as files in one ZIP: the whole workspace, one space, or a page with the pages below it.
 The pages are Markdown, or HTML that every browser opens, in folders like the tree, each with a folder for its pictures and files. A
-folder `zettel/` has what neither of them can say, so that Zettel can read an export back without loss. It does not do that yet:
-this page describes the format, so that it can, and so that other programs can read it.
+folder `zettel/` has what neither of them can say, so that Zettel can read an export back without loss: [import.md](import.md) says how, also
+into another workspace or on another server. This page describes the format, so that other programs can read it too.
 
 ## Getting one
 

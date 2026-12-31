@@ -1,10 +1,11 @@
-//! Labels of notes, which can become tags.
+//! Labels of notes, or the tags that pages had somewhere else. They can become tags.
 
 use std::collections::{HashMap, HashSet};
 
-use zettel_api::{ImportWarning, MOST_TAGS_ON_A_PAGE, StartImport, TagCandidate, TagId, TagName};
+use zettel_api::{
+    BlockColor, ImportWarning, MOST_TAGS_ON_A_PAGE, StartImport, TagCandidate, TagId, TagName,
+};
 use zettel_db::imports::ChosenTag;
-use zettel_import::Note;
 
 use super::tally::{Tally, count};
 
@@ -13,20 +14,23 @@ fn key(label: &TagName) -> String {
     label.as_str().to_lowercase()
 }
 
-/// The labels of a note that can be tags, in their order and each once, and how many of its other attributes
-/// there are.
-fn labels(note: &Note) -> (Vec<TagName>, usize) {
-    let mut seen = HashSet::new();
-    let mut labels = Vec::new();
-    let mut others = usize::try_from(note.other_attributes).unwrap_or(usize::MAX);
-    for label in &note.labels {
-        match TagName::try_from(label.to_string()) {
-            Ok(label) if seen.insert(key(&label)) => labels.push(label),
-            Ok(_again) => {}
-            Err(_no_name) => others += 1,
+/// What a note is labelled with.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Labelled {
+    /// What can be tags, in their order, each with the colour that it has had.
+    pub(super) names: Vec<(TagName, Option<BlockColor>)>,
+    /// How many other attributes there are.
+    pub(super) others: usize,
+}
+
+impl Labelled {
+    /// Adds what is not there yet.
+    pub(super) fn add(&mut self, name: TagName, color: Option<BlockColor>) {
+        let is_there = self.names.iter().any(|(there, _)| key(there) == key(&name));
+        if !is_there {
+            self.names.push((name, color));
         }
     }
-    (labels, others)
 }
 
 /// How many notes have each label.
@@ -39,19 +43,22 @@ pub(super) struct Labels {
 
 impl Labels {
     /// Warns if a note has more than a page can have.
-    pub(super) fn check(note: &Note, tally: &mut Tally) {
-        let (labels, _) = labels(note);
-        let too_many = labels.len().saturating_sub(MOST_TAGS_ON_A_PAGE);
+    pub(super) fn check(note: &Labelled, tally: &mut Tally) {
+        let too_many = note.names.len().saturating_sub(MOST_TAGS_ON_A_PAGE);
         tally.add(ImportWarning::TagsLeftOut, too_many);
     }
 
     /// Counts those of a note.
-    pub(super) fn add(&mut self, note: &Note) {
-        let (labels, others) = labels(note);
-        self.others += others;
-        for name in labels {
-            let known = self.known.entry(key(&name));
-            known.or_insert(TagCandidate { name, pages: 0 }).pages += 1;
+    pub(super) fn add(&mut self, note: &Labelled) {
+        self.others += note.others;
+        for (name, color) in &note.names {
+            let known = self.known.entry(key(name));
+            let new = || TagCandidate {
+                name: name.clone(),
+                pages: 0,
+                color: *color,
+            };
+            known.or_insert_with(new).pages += 1;
         }
     }
 
@@ -86,10 +93,10 @@ impl Tags {
     }
 
     /// Those of a note: the first that a page can have.
-    pub(super) fn of(&self, note: &Note, tally: &mut Tally) -> Vec<TagId> {
+    pub(super) fn of(&self, note: &Labelled, tally: &mut Tally) -> Vec<TagId> {
         let mut seen = HashSet::new();
-        let (labels, _) = labels(note);
-        let tags = labels.iter().filter_map(|label| self.0.get(&key(label)));
+        let names = note.names.iter();
+        let tags = names.filter_map(|(label, _)| self.0.get(&key(label)));
         let mut tags: Vec<TagId> = tags.copied().filter(|tag| seen.insert(*tag)).collect();
         let too_many = tags.len().saturating_sub(MOST_TAGS_ON_A_PAGE);
         tally.add(ImportWarning::TagsLeftOut, too_many);
@@ -111,10 +118,11 @@ mod tests {
     use zettel_import::{Export, Limits, NoteId};
     use zettel_test_support::trilium::{TriliumNote, export};
 
+    use super::super::trilium::labelled;
     use super::*;
 
     /// A note with these labels, and one with a value.
-    fn note(labels: impl IntoIterator<Item = String>) -> Result<Note> {
+    fn note(labels: impl IntoIterator<Item = String>) -> Result<Labelled> {
         let note = TriliumNote::text("a00000000000", "A", "").labelled("author", "Ana");
         let note = labels
             .into_iter()
@@ -122,7 +130,8 @@ mod tests {
         let zip = Cursor::new(export(&[note])?);
         let export = Export::open(zip, &Limits::default())?;
         let id = NoteId::parse("a00000000000")?;
-        export.tree().note(&id).cloned().context("no note")
+        let note = export.tree().note(&id).context("no note")?;
+        Ok(labelled(note))
     }
 
     fn many(count: usize) -> impl Iterator<Item = String> {

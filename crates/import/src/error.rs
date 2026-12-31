@@ -3,6 +3,7 @@
 use crate::archive::ArchiveError;
 use crate::report::SkipReason;
 use crate::tree::{MetaError, NoteId};
+use crate::zettel::ZettelError;
 
 /// Why an export, or one of its notes, could not be read.
 #[derive(Debug, thiserror::Error)]
@@ -10,6 +11,12 @@ pub enum ImportError {
     /// The archive is unsafe, over a limit, or unreadable.
     #[error(transparent)]
     Archive(#[from] ArchiveError),
+    /// No program that this crate knows has made the archive: see [`crate::Program`].
+    #[error("the archive is not an export of Trilium or Zettel")]
+    NotAnExport,
+    /// It is an export of Zettel, and not one that can be read.
+    #[error(transparent)]
+    Zettel(#[from] ZettelError),
     /// The archive has no `!!!meta.json`, so it is not a Trilium export.
     #[error("the archive has no `!!!meta.json`; it is not a Trilium export")]
     MissingMeta,

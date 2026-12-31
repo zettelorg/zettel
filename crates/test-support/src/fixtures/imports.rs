@@ -5,8 +5,9 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use sqlx::types::Uuid;
 use zettel_api::{
-    ImportId, ImportItemFilter, ImportOutcome, ImportReport, ImportSkip, ImportWarning, PageId,
-    ParentRef, ReportedLabels, SkipCount, TagCandidate, TypeCount, WarningTotal, WorkspaceId,
+    ImportId, ImportItemFilter, ImportOutcome, ImportReport, ImportSkip, ImportSource,
+    ImportWarning, PageId, ParentRef, ReportedLabels, SkipCount, TagCandidate, TypeCount,
+    WarningTotal, WorkspaceId,
 };
 
 use super::pages::{PageWorld, TestSpace, Tree};
@@ -220,6 +221,7 @@ fn report() -> anyhow::Result<ImportReport> {
         skipped,
     };
     Ok(ImportReport {
+        source: ImportSource::Trilium,
         notes_in_export: 4,
         importable: 3,
         skipped: 1,
@@ -239,6 +241,7 @@ fn report() -> anyhow::Result<ImportReport> {
             tags: vec![TagCandidate {
                 name: "weather".to_owned().try_into()?,
                 pages: 2,
+                color: None,
             }],
         },
         warnings: warnings(),

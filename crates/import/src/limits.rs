@@ -23,9 +23,11 @@ pub struct Limits {
     /// Decompressed bytes per compressed byte, for each entry and for the archive as a whole.
     /// Not applied below [`RATIO_FLOOR_BYTES`], where even a high ratio is harmless.
     pub max_expansion_ratio: u64,
-    /// Size of `!!!meta.json`, whatever [`Limits::max_entry_bytes`] says. It is read as a stream, more than once.
+    /// Size of `!!!meta.json`, and of each file for Zettel in an export of Zettel, whatever [`Limits::max_entry_bytes`]
+    /// says. They are read as streams, more than once.
     pub max_meta_bytes: u64,
-    /// Entries of the note tree, placements of cloned notes and the exporter's own pages included.
+    /// Entries of the note tree, placements of cloned notes and the exporter's own pages included; the pages of an export
+    /// of Zettel.
     pub max_notes: usize,
     /// Memory for the names in the archive and for what the metadata says, about. It bounds what attributes, attachments
     /// and long texts and paths can add up to.

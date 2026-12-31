@@ -21,6 +21,7 @@ use crate::limits::Limits;
 use crate::listed::Listed;
 use crate::warning::{ContentLoss, NoteWarning};
 
+pub(crate) use build::MAX_LEVELS;
 pub use id::{AttachmentId, InvalidId, NoteId};
 pub(crate) use index::{AttachmentIndex, NoteIndex};
 pub use note_type::NoteType;

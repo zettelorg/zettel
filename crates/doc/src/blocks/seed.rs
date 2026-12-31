@@ -41,7 +41,17 @@ pub fn seed(blocks: &[Block]) -> Result<Snapshot, SeedError> {
 /// When the page would be too large.
 pub fn seed_again(blocks: &[Block]) -> Result<Snapshot, SeedError> {
     let blocks: Vec<Block> = blocks.iter().map(known).collect();
-    let blocks = canonical(&blocks);
+    seed_with_threads(&blocks)
+}
+
+/// The snapshot of a new page that begins with threads about its words: those that its blocks have the marks of. Whoever
+/// calls this stores the threads with the page.
+///
+/// # Errors
+///
+/// As [`seed()`], but for a comment.
+pub fn seed_with_threads(blocks: &[Block]) -> Result<Snapshot, SeedError> {
+    let blocks = canonical(blocks);
     let threads = threads(&blocks);
     let nodes = blocks.iter().enumerate();
     let nodes = nodes.map(|(place, block)| node(place, block, &threads));
@@ -54,7 +64,9 @@ fn document_of(nodes: Vec<Node>) -> Result<Snapshot, SeedError> {
     Ok(page.encode_snapshot()?)
 }
 
-fn known(block: &Block) -> Block {
+/// A block as this version can write it: of one that it does not know there is the text, as a paragraph.
+#[must_use]
+pub fn known(block: &Block) -> Block {
     let mut block = block.clone();
     if let BlockContent::Unsupported { text, .. } = &block.content {
         let mut line = Vec::new();

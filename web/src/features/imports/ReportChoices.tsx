@@ -32,6 +32,7 @@ import { readChoices, writeChoices } from "./choices";
 import { Discard } from "./Discard";
 import { Tags } from "./ReportLabels";
 import { useStart } from "./use-import";
+import { sourceWords } from "./source-words";
 
 /** Every page can be chosen. */
 const NONE: readonly PageId[] = [];
@@ -41,10 +42,12 @@ interface PlaceProps {
   /** The place that was chosen is gone, and `parent` is what is used instead. */
   lost: boolean;
   onParent: (parent: ParentRef) => void;
+  /** What the new page is called. */
+  root: string;
 }
 
 /** Where the imported pages go, in a sentence, with the way to choose another place. */
-function Place({ parent, lost, onParent }: PlaceProps) {
+function Place({ parent, lost, onParent, root }: PlaceProps) {
   const [choosing, setChoosing] = useState(false);
   return (
     <Part title="Where the pages go">
@@ -56,7 +59,7 @@ function Place({ parent, lost, onParent }: PlaceProps) {
       {parent === null ? (
         <Prose>Choose the space or the page that the imported pages go into.</Prose>
       ) : (
-        <Chosen parent={parent} />
+        <Chosen parent={parent} root={root} />
       )}
       <div>
         <Button onClick={() => setChoosing(true)}>
@@ -71,7 +74,7 @@ function Place({ parent, lost, onParent }: PlaceProps) {
           }}
           size="sm"
           title="Where should the imported pages go?"
-          description="Choose a space or a page. A new page “Imported from Trilium” is made there, with everything under it."
+          description={`Choose a space or a page. A new page “${root}” is made there, with everything under it.`}
         >
           <PagePicker
             exclude={NONE}
@@ -86,11 +89,11 @@ function Place({ parent, lost, onParent }: PlaceProps) {
   );
 }
 
-function Chosen({ parent }: { parent: ParentRef }) {
+function Chosen({ parent, root }: { parent: ParentRef; root: string }) {
   const place = usePlace(parent);
   return (
     <Prose>
-      Everything goes under a new page “Imported from Trilium” in <bdi>{place.name}</bdi>.{" "}
+      Everything goes under a new page “{root}” in <bdi>{place.name}</bdi>.{" "}
       <span className="text-ink-muted">
         {place.onlyMine
           ? "Only you can open it there, until you move or share it."
@@ -107,7 +110,7 @@ const unlinkedWords: Record<UnlinkedChoice, { label: string; means: string }> = 
   },
   leave: {
     label: "Leave them out",
-    means: "They are not imported. They stay in Trilium and in your export.",
+    means: "They are not imported. They stay in your export.",
   },
 };
 
@@ -213,6 +216,7 @@ export function Choices({ shown, status, stale }: ChoicesProps) {
   const { report, room } = status;
   // The labels are shown to whoever uploaded the export, and nobody else gets this far.
   const candidates = report.labels.is === "shown" ? report.labels.tags : [];
+  const words = sourceWords[report.source];
   const own = useOwnSpace();
   const [choices, setChoices] = useKept(shown.id, status.dropped_at);
   const tick = useCallback(
@@ -233,6 +237,7 @@ export function Choices({ shown, status, stale }: ChoicesProps) {
     <>
       {candidates.length > 0 && (
         <Tags
+          words={words.tags}
           candidates={candidates}
           unticked={choices.unticked}
           onTick={tick}
@@ -254,6 +259,7 @@ export function Choices({ shown, status, stale }: ChoicesProps) {
       <Place
         parent={parent}
         lost={lost}
+        root={words.root}
         onParent={(place) => setChoices((now) => ({ ...now, parent: place }))}
       />
       <div className="flex max-w-[36rem] flex-col gap-3 border-t border-line pt-6">

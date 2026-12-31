@@ -219,7 +219,9 @@ impl Db {
                  FROM import_items WHERE workspace_id = $1 AND import_id = $2
              ), listed AS (
                UPDATE imports i
-                  SET report = $3::jsonb, tries = 0, record_bytes = storage_charge(items.record) FROM ours, items
+                  SET report = $3::jsonb, tries = 0,
+                      record_bytes = CASE items.record WHEN 0 THEN 0 ELSE storage_charge(items.record) END
+                 FROM ours, items
                 WHERE i.workspace_id = $1 AND i.id = ours.id AND i.status = 'analysing' AND items.notes = $5
                RETURNING 1
              ) SELECT items.notes, EXISTS (SELECT 1 FROM ours), EXISTS (SELECT 1 FROM listed) FROM items",

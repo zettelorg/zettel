@@ -10,6 +10,7 @@ const tags = [
 ];
 
 const report: ImportReport = {
+  source: "trilium",
   notes_in_export: 100,
   importable: 90,
   skipped: 10,

@@ -7,9 +7,9 @@ use bytes::Bytes;
 use futures_util::stream;
 use sha2::{Digest as _, Sha256};
 use zettel_api::{
-    Block, BlockContent, FileId, FileName, Import, ImportId, ImportReport, ImportStatus,
-    ItemOrdinal, PageId, PageTitle, ParentRef, ReportedLabels, StartImport, TagCandidate,
-    UnlinkedChoice,
+    Block, BlockContent, FileId, FileName, Import, ImportId, ImportReport, ImportSource,
+    ImportStatus, ItemOrdinal, PageId, PageTitle, ParentRef, ReportedLabels, StartImport,
+    TagCandidate, UnlinkedChoice,
 };
 use zettel_db::body::{FirstBody, PageContent, ServerLock, Writer, start};
 use zettel_db::files::{CHUNK_BYTES, Incoming, Sha256Hash, Stored};
@@ -105,9 +105,11 @@ pub(super) fn report(labels: &[&str]) -> Result<ImportReport> {
         Ok(TagCandidate {
             name: (*label).to_owned().try_into()?,
             pages: 1,
+            color: None,
         })
     });
     Ok(ImportReport {
+        source: ImportSource::Trilium,
         notes_in_export: 1,
         importable: 1,
         skipped: 0,
@@ -142,9 +144,13 @@ pub(super) fn text(page: PageId, title: &str, blocks: Vec<Block>) -> Result<Page
     Ok(PageText {
         page,
         title: PageTitle::nearest(title),
+        icon: None,
+        other_names: Vec::new(),
+        times: None,
         links,
         body: FirstBody::new(snapshot, &PageContent::new(blocks))?,
         files: Vec::new(),
+        threads: Vec::new(),
     })
 }
 

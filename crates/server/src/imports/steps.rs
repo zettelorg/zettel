@@ -1,7 +1,6 @@
 //! The steps of an import, one for each turn that it has: some notes are listed, some are read, some become pages, or
 //! some of these get their links.
 
-use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use tokio::time::timeout;
@@ -9,17 +8,16 @@ use tokio_util::sync::CancellationToken;
 use zettel_api::{ImportProblem, ItemOrdinal};
 use zettel_db::imports::{ImportArchive, ImportJob, ImportStage, NewItem, Progress};
 use zettel_db::{DbError, in_time};
-use zettel_import::Export;
 
 use super::archive::{holds_too_much, limits};
 use super::care::Careful;
 use super::files::store_files;
-use super::listing::List;
 use super::pages::{self, MakeError, draft_some, imported};
 use super::reader::ArchiveReader;
 use super::reading::{self, read_some};
 use super::run::{Halt, Worker, check};
 use super::session::{Kept, Places, Session, Wishes};
+use super::source::{NextItems, Source};
 use super::whole::{Bounds, NoPages};
 use crate::cpu::CpuPanic;
 
@@ -231,7 +229,7 @@ impl Worker {
             let begun = Instant::now();
             let held = if is_all { all } else { memo.held };
             let limits = limits(archive.max_file_bytes, held);
-            let opened = self.compute(share, move |_share| Export::open(reader, &limits));
+            let opened = self.compute(share, move |_share| Source::open(reader, &limits));
             let (share, opened) = self.in_time(opened).await?;
             check(&trouble)?;
             let mut export = match opened {
@@ -254,6 +252,7 @@ impl Worker {
                 export,
                 places,
                 max_file_bytes: archive.max_file_bytes,
+                importer: job.importer(),
                 room: 0,
                 is_all: false,
                 most_of_page: self.purse.most_of_page(),
@@ -280,12 +279,12 @@ impl Worker {
     async fn places(
         &self,
         job: &ImportJob,
-        export: &mut Export<ArchiveReader>,
+        export: &mut Source<ArchiveReader>,
     ) -> Result<Places, Halt> {
         let stored = in_time(self.db.import_places(job)).await?;
         let earlier = in_time(self.db.earlier_pages(job)).await?;
-        let places = Places::new(export.tree(), stored, earlier).map_err(Halt::Bug)?;
-        export.know(places.earlier());
+        let places = Places::new(export, stored, earlier).map_err(Halt::Bug)?;
+        export.know(&places);
         Ok(places)
     }
 
@@ -304,22 +303,17 @@ impl Worker {
         kept: Kept,
         (memo, listed): (&mut Memo, usize),
     ) -> Result<Option<Kept>, Halt> {
-        if listed == 0 && List::new(&kept.session.export).is_in_wrong_format() {
+        if listed == 0 && kept.session.export.is_in_wrong_format() {
             return Err(Halt::Problem(ImportProblem::WrongFormat));
         }
-        let (range, raw_bytes) = next_to_list(&kept.session, listed);
+        let export = &kept.session.export;
+        let NextItems { range, raw_bytes } = export.next_items(listed, LISTED, MOST_RAW);
         // It is there as text, in the statement, and once more on its way to the database.
         if raw_bytes.saturating_mul(4) > kept.session.room && !kept.session.is_all {
             return Err(memo.grow());
         }
-        let is_last = range.end == List::new(&kept.session.export).count();
-        let notes = kept.session.export.tree().notes().len();
-        let of_notes = range.start.min(notes)..range.end.min(notes);
-        let work = self.compute(kept, move |kept| {
-            let raw = kept.session.export.raw_notes(of_notes)?;
-            let list = List::new(&kept.session.export);
-            Ok::<_, Halt>(list.items(range, raw))
-        });
+        let is_last = range.end == kept.session.export.count();
+        let work = self.compute(kept, move |kept| kept.session.export.items(range));
         let (kept, items) = self.in_time(work).await?;
         check(&kept.trouble)?;
         let mut items = items?;
@@ -332,7 +326,7 @@ impl Worker {
         if !is_last {
             return Ok(Some(kept));
         }
-        let work = self.compute(kept, |kept| List::new(&kept.session.export).report());
+        let work = self.compute(kept, |kept| kept.session.export.report());
         let (_kept, report) = self.in_time(work).await?;
         let finishing = in_time(self.db.finish_listing(job, &report));
         go_on(finishing.await?)?;
@@ -460,32 +454,6 @@ impl Worker {
         }
         Ok(false)
     }
-}
-
-/// The next notes to list, and how long what the export says of them is.
-fn next_to_list<R>(session: &Session<R>, listed: usize) -> (Range<usize>, usize) {
-    let all = List::new(&session.export).count();
-    let notes = session
-        .export
-        .tree()
-        .notes()
-        .get(listed..)
-        .unwrap_or_default();
-    let mut end = listed;
-    let mut raw_bytes = 0;
-    for note in notes.iter().take(LISTED) {
-        let length = usize::try_from(note.raw_bytes).unwrap_or(usize::MAX);
-        if end > listed && raw_bytes + length > MOST_RAW {
-            return (listed..end, raw_bytes);
-        }
-        end += 1;
-        raw_bytes += length;
-    }
-    // Those that are no notes in the tree have nothing of the kind.
-    if end >= session.export.tree().notes().len() {
-        end = all.min(listed + LISTED).max(end);
-    }
-    (listed..end, raw_bytes)
 }
 
 /// How many of these items go with the first statement: at least one.

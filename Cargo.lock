@@ -5956,6 +5956,8 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "zettel-api",
+ "zettel-export",
  "zip",
 ]
 

@@ -244,7 +244,7 @@ describe("what was chosen for an import", () => {
     first.unmount();
     // It was discarded elsewhere. The start lists it, and nobody opens it.
     await openImport({ imports: [anImport({ is: "cancelled", left: { is: "nothing" } })] });
-    await heading("Start with an export from Trilium");
+    await heading("Start with an export");
     await waitFor(() => expect(readChoices(ready.id)).toEqual(noChoices));
   });
 

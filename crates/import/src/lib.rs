@@ -1,7 +1,11 @@
-//! Reads the ZIP export of a Trilium instance: HTML format, format version 2.
+//! Reads the ZIP exports of other programs, and those of Zettel itself. [`Program::of`] says whose an archive is.
 //!
 //! The input is any seekable reader and the output is typed data. Nothing here touches a
 //! database, the network or the filesystem, and nothing is async: run it on a blocking thread.
+//!
+//! [`Archive`], which vets the ZIP, and the [`Limits`] are the same for all of them. Then each program has a reader of its
+//! own. That of Zettel is [`ZettelExport`]: its pages are blocks already, by the types that wrote them. All else here is
+//! about Trilium, whose exports are HTML, in format version 2:
 //!
 //! 1. [`Export::open`] vets the archive against the caller's [`Limits`] and reads the note tree.
 //! 2. [`Export::skip_reason`] says which notes are not imported, and why. Every note of the export is among the notes of
@@ -17,17 +21,20 @@ mod convert;
 mod document;
 mod error;
 mod export;
+mod foreign;
 mod html;
 mod language;
 mod limits;
 mod links;
 mod listed;
 mod plan;
+mod program;
 mod report;
 mod special;
 mod text;
 mod tree;
 mod warning;
+mod zettel;
 
 pub use archive::{
     Archive, ArchiveError, EntryPath, EntryState, IgnoredEntry, IgnoredReason, PathProblem,
@@ -41,12 +48,19 @@ pub use document::{
 };
 pub use error::ImportError;
 pub use export::Export;
+pub use foreign::Foreign;
 pub use language::CodeLanguage;
 pub use limits::{Limits, RATIO_FLOOR_BYTES};
 pub use listed::Listed;
+pub use program::Program;
 pub use report::{SkipReason, UnresolvedLink, UnresolvedReason};
 pub use tree::{
     Attachment, AttachmentId, BodyFormat, ClonePlacement, InvalidId, MetaError, Note, NoteId,
     NoteTree, NoteType, RejectedNote, RejectedProblem,
 };
 pub use warning::{ContentLoss, CountedWarning, LossKind, NoteWarning, Warning};
+pub use zettel_export::ThreadRecord;
+
+pub use zettel::{
+    Lack, Missing, Moved, PageFile, Pieces, Sheet, SheetId, ZettelError, ZettelExport,
+};

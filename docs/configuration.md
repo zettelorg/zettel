@@ -1154,7 +1154,7 @@ They are in the database, in the only row of the table `instance_settings`. Ther
 | `max_file_bytes`        | `268435456` (256 MiB)  | 1 MiB to 4 GiB  | the largest file that can be put on a page                                                   |
 | `workspace_quota_bytes` | `21474836480` (20 GiB) | from 0          | how much room all files of one workspace may take                                            |
 | `workspaces_per_person` | `3`                    | from 1          | how many workspaces somebody can have made that are still there. Server admins have no limit |
-| `max_import_bytes`      | `8589934592` (8 GiB)   | 1 MiB to 64 GiB | the largest export that can be uploaded to bring notes in from Trilium                       |
+| `max_import_bytes`      | `8589934592` (8 GiB)   | 1 MiB to 64 GiB | the largest export of Trilium or Zettel that can be uploaded to bring notes in               |
 
 On Kubernetes with CloudNativePG, this allows files of 1 GiB:
 

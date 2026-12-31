@@ -4,13 +4,14 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use sqlx::FromRow;
 use zettel_api::{
-    FileId, FileName, ImportItemFilter, ImportOutcome, ImportWarning, ItemOrdinal, PageId,
-    PageTitle, TagId, WarningCount,
+    FileId, FileName, Icon, ImportItemFilter, ImportOutcome, ImportWarning, ItemOrdinal, OtherName,
+    PageId, PageTitle, TagId, WarningCount,
 };
 
-use super::{ImportJob, Progress};
+use super::{ImportJob, PageTimes, Progress};
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::codec::decode;
+use crate::comments::{ImportedThread, put_imported_threads};
 use crate::files::{Incoming, NewFile, Purpose, Stored, put_on_pages};
 use crate::steps::{in_time, statement};
 use crate::tags::put_tags;
@@ -49,10 +50,16 @@ pub struct ImportedPage {
 pub struct PageText {
     pub page: PageId,
     pub title: PageTitle,
+    pub icon: Option<Icon>,
+    pub other_names: Vec<OtherName>,
+    /// `None` if the program does not say: it is made now then.
+    pub times: Option<PageTimes>,
     pub body: FirstBody,
     /// The pages that the body names.
     pub links: Vec<PageId>,
     pub files: Vec<ImportedFile>,
+    /// What was said about it, oldest first. Those about words have their marks in the body.
+    pub threads: Vec<ImportedThread>,
 }
 
 impl ImportedPage {
@@ -68,6 +75,9 @@ impl ImportedPage {
         all.map(|(text, above)| ImportedPlace {
             id: text.page,
             title: &text.title,
+            icon: text.icon.as_ref(),
+            other_names: &text.other_names,
+            times: text.times,
             above,
         })
     }
@@ -275,6 +285,10 @@ impl Db {
         }
         let bodies: Vec<_> = texts.iter().map(|text| (text.page, &text.body)).collect();
         seed_bodies(&mut tx, writer, &bodies).await?;
+        let threads = texts
+            .iter()
+            .map(|text| (text.page, text.threads.as_slice()));
+        put_imported_threads(&mut tx, &threads.collect::<Vec<_>>(), self.clock).await?;
         let tags = pages
             .iter()
             .flat_map(|page| page.tags.iter().map(|tag| (page.text.page, *tag)));

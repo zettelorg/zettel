@@ -1,0 +1,333 @@
+//! The pages of an export, in the tree that they were in.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use zettel_api::{Icon, OtherName, PageId, PageTitle, Position, SpaceId, TagId, Timestamp};
+use zettel_export::PageHead;
+
+use super::{
+    Archive, EntryPath, Exported, Lack, Manifest, MetaError, Missing, PageFile, SpaceRecord, Why,
+};
+use crate::foreign::Foreign;
+use crate::tree::MAX_LEVELS;
+
+/// Which page of an export something is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SheetId {
+    /// A page, by its id where it comes from.
+    Page(Foreign<PageId>),
+    /// A space, whose pages are below it.
+    Space(Foreign<SpaceId>),
+}
+
+/// Why a page is not below the one that it was below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moved {
+    /// The export does not have that one.
+    ParentMissing,
+    /// It would be deeper than pages can be.
+    TooDeep,
+}
+
+/// A page of an export, without what is on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sheet {
+    /// Where it comes from.
+    pub id: SheetId,
+    /// What it is called.
+    pub title: PageTitle,
+    /// Its icon.
+    pub icon: Option<Icon>,
+    /// What else it is called.
+    pub other_names: Vec<OtherName>,
+    /// When it was made and edited last, as the file says it. `None` for a space.
+    pub times: Option<(Timestamp, Timestamp)>,
+    /// The page above it, by its place among the sheets. `None` at the top of the export.
+    pub parent: Option<usize>,
+    /// Why it is there, if it was somewhere else.
+    pub moved: Option<Moved>,
+    /// How many of its files the export could not take along.
+    pub lost_files: usize,
+    /// Its Markdown or HTML, if the archive has that.
+    pub text: Option<EntryPath>,
+    /// Its file for Zettel. `None` for a space.
+    pub record: Option<EntryPath>,
+    pub(super) tags: Vec<TagId>,
+    pub(super) files: Range<usize>,
+}
+
+/// What is known of a page before its place is.
+#[derive(Debug)]
+pub(super) struct Loose {
+    sheet: Sheet,
+    page: PageId,
+    space: Option<SpaceId>,
+    above: Option<PageId>,
+    position: Option<Position>,
+}
+
+/// What the heads of all pages say, while they are read one after the other.
+#[derive(Debug)]
+pub(super) struct Gathered {
+    pub(super) pages: Vec<Loose>,
+    pub(super) missing: Vec<Missing>,
+    pub(super) files: Vec<PageFile>,
+    pub(super) held_bytes: usize,
+    most_held: usize,
+    lost_files: HashMap<PageId, usize>,
+}
+
+/// What a page or a file takes in the tables that find it by its id.
+const FOR_A_TABLE: usize = 128;
+
+impl Gathered {
+    pub(super) fn within(most_held: usize, manifest: &Manifest) -> Result<Self, MetaError> {
+        let mut gathered = Self {
+            pages: Vec::new(),
+            missing: Vec::new(),
+            files: Vec::new(),
+            held_bytes: 0,
+            most_held,
+            lost_files: HashMap::new(),
+        };
+        gathered.hold(manifest.tags.len() * 256 + manifest.people.len() * 256)?;
+        for left in &manifest.left_out {
+            match left.why {
+                Why::Gone => gathered.lacks(left.page_id.0.to_string(), &left.title, Lack::Gone)?,
+                Why::FileLost => {
+                    gathered.hold(FOR_A_TABLE)?;
+                    *gathered.lost_files.entry(left.page_id).or_default() += 1;
+                }
+                // The file of the page for Zettel says the one, and has all that the other is about.
+                Why::Damaged | Why::TooLarge => {}
+            }
+        }
+        Ok(gathered)
+    }
+
+    fn hold(&mut self, bytes: usize) -> Result<(), MetaError> {
+        self.held_bytes = self.held_bytes.saturating_add(bytes);
+        match self.held_bytes > self.most_held {
+            true => Err(MetaError::TooManyDetails),
+            false => Ok(()),
+        }
+    }
+
+    fn lacks(&mut self, id: String, title: &str, lack: Lack) -> Result<(), MetaError> {
+        let title = PageTitle::nearest(title).as_str().to_owned();
+        self.hold(size_of::<Missing>() + id.len() + title.len())?;
+        self.missing.push(Missing { id, title, lack });
+        Ok(())
+    }
+
+    /// A page whose file says nothing. It is called by its id at least.
+    pub(super) fn missing(&mut self, record: &EntryPath, lack: Lack) -> Result<(), MetaError> {
+        self.lacks(id_in(record).to_owned(), "", lack)
+    }
+
+    pub(super) fn page<R>(
+        &mut self,
+        record: EntryPath,
+        head: PageHead,
+        archive: &Archive<R>,
+    ) -> Result<(), MetaError> {
+        // Each file is the only one with its name, so no two pages have one id.
+        if head.id.0.to_string() != id_in(&record) {
+            return self.missing(&record, Lack::Damaged);
+        }
+        let first = self.files.len();
+        for file in head.files {
+            let Ok(entry) = EntryPath::parse(&file.path) else {
+                continue;
+            };
+            let known = archive.known(&entry);
+            let text = known.as_ref().map_or(entry.as_str().len(), |_known| 0);
+            self.hold(size_of::<PageFile>() + FOR_A_TABLE + text + file.file.name.as_str().len())?;
+            self.files.push(PageFile {
+                id: Foreign::new(file.file.id),
+                name: file.file.name,
+                is_image: file.file.kind == zettel_api::FileKind::Image,
+                entry: known.unwrap_or(entry),
+            });
+        }
+        let names = head.other_names.iter().map(|name| name.as_str().len());
+        let names = names.sum::<usize>() + head.other_names.len() * size_of::<OtherName>();
+        let tags = head.tags.len() * size_of::<TagId>();
+        self.hold(size_of::<Loose>() + FOR_A_TABLE + head.title.as_str().len() + names + tags)?;
+        let text = EntryPath::parse(&head.path).ok();
+        self.pages.push(Loose {
+            sheet: Sheet {
+                id: SheetId::Page(Foreign::new(head.id)),
+                title: head.title,
+                icon: head.icon,
+                other_names: head.other_names,
+                times: Some((head.created_at, head.updated_at)),
+                parent: None,
+                moved: None,
+                lost_files: self.lost_files.get(&head.id).copied().unwrap_or_default(),
+                text: text.and_then(|text| archive.known(&text)),
+                record: Some(record),
+                tags: head.tags,
+                files: first..self.files.len(),
+            },
+            page: head.id,
+            space: head.space_id,
+            above: head.parent_id.filter(|above| *above != head.id),
+            position: head.position,
+        });
+        Ok(())
+    }
+}
+
+/// What the file of a page is called, which is the id of the page.
+fn id_in(record: &EntryPath) -> &str {
+    let name = record.file_name();
+    name.strip_suffix(super::ENDING).unwrap_or(name)
+}
+
+/// Puts the pages into their tree.
+pub(super) fn sheets(mut pages: Vec<Loose>, manifest: &Manifest) -> Vec<Sheet> {
+    // A page without a position is one whose siblings the reader could not know: last, by its id, as in the archive.
+    pages.sort_by(|a, b| {
+        let key = |page: &Loose| (page.position.is_none(), page.position.clone(), page.page);
+        key(a).cmp(&key(b))
+    });
+    let mut tree = Tree::of(pages, manifest);
+    if manifest.exported == Exported::Workspace {
+        let mut spaces: Vec<&SpaceRecord> = manifest.spaces.iter().collect();
+        spaces.sort_by(|a, b| (&a.position, a.id).cmp(&(&b.position, b.id)));
+        for space in spaces {
+            tree.space(space);
+        }
+    }
+    let tops = std::mem::take(&mut tree.tops);
+    tree.grow(tops, None);
+    tree.leave_none();
+    tree.sheets
+}
+
+/// A page and where it goes.
+struct Spot {
+    page: usize,
+    parent: Option<usize>,
+    level: usize,
+}
+
+#[derive(Default)]
+struct Tree {
+    /// `None` once it has its place.
+    loose: Vec<Option<Loose>>,
+    below: Vec<Vec<usize>>,
+    /// Those that are in no other page, in their order.
+    tops: Vec<usize>,
+    sheets: Vec<Sheet>,
+}
+
+impl Tree {
+    fn of(pages: Vec<Loose>, manifest: &Manifest) -> Self {
+        let by_id = pages.iter().enumerate();
+        let by_id: HashMap<PageId, usize> = by_id.map(|(at, page)| (page.page, at)).collect();
+        let mut tree = Self {
+            below: vec![Vec::new(); pages.len()],
+            ..Self::default()
+        };
+        for (at, mut page) in pages.into_iter().enumerate() {
+            match page.above.map(|above| by_id.get(&above)) {
+                Some(Some(above)) => {
+                    if let Some(below) = tree.below.get_mut(*above) {
+                        below.push(at);
+                    }
+                }
+                Some(None) => {
+                    // The page that was exported was somewhere, and nobody has asked for what is above it.
+                    let is_whole = manifest.exported == Exported::Page { page_id: page.page };
+                    page.sheet.moved = (!is_whole).then_some(Moved::ParentMissing);
+                    tree.tops.push(at);
+                }
+                None => tree.tops.push(at),
+            }
+            tree.loose.push(Some(page));
+        }
+        tree
+    }
+
+    /// A space is a page with its pages below it. One without any is left out: there is nothing in it.
+    fn space(&mut self, space: &SpaceRecord) {
+        let is_in_it = |at: &usize| {
+            let page = self.loose.get(*at).and_then(Option::as_ref);
+            page.is_some_and(|page| page.space == Some(space.id))
+        };
+        let (own, others): (Vec<_>, Vec<_>) = self.tops.iter().partition(|at| is_in_it(at));
+        self.tops = others;
+        if own.is_empty() {
+            return;
+        }
+        let place = self.sheets.len();
+        self.sheets.push(Sheet {
+            id: SheetId::Space(Foreign::new(space.id)),
+            title: PageTitle::nearest(space.name.as_str()),
+            icon: space.icon.clone(),
+            other_names: Vec::new(),
+            times: None,
+            parent: None,
+            moved: None,
+            lost_files: 0,
+            text: None,
+            record: None,
+            tags: Vec::new(),
+            files: 0..0,
+        });
+        self.grow(own, Some(place));
+    }
+
+    /// Gives these pages their places below `parent`, each before the pages below it.
+    fn grow(&mut self, pages: Vec<usize>, parent: Option<usize>) {
+        let level = 1 + usize::from(parent.is_some());
+        let spot = |page| Spot {
+            page,
+            parent,
+            level,
+        };
+        let mut open: Vec<Spot> = pages.into_iter().rev().map(spot).collect();
+        while let Some(Spot {
+            page,
+            parent,
+            level,
+        }) = open.pop()
+        {
+            // Somebody can have written that a page is below itself.
+            let Some(loose) = self.loose.get_mut(page).and_then(Option::take) else {
+                continue;
+            };
+            let place = self.sheets.len();
+            let is_too_deep = level > MAX_LEVELS;
+            let mut sheet = loose.sheet;
+            sheet.parent = parent;
+            sheet.moved = is_too_deep.then_some(Moved::TooDeep).or(sheet.moved);
+            self.sheets.push(sheet);
+            let (parent, level) = match level < MAX_LEVELS {
+                true => (Some(place), level + 1),
+                // Beside this one.
+                false => (parent, MAX_LEVELS + 1),
+            };
+            let below = self.below.get_mut(page).map(std::mem::take);
+            let below = below.unwrap_or_default().into_iter().rev();
+            open.extend(below.map(|page| Spot {
+                page,
+                parent,
+                level,
+            }));
+        }
+    }
+
+    /// What is left are pages that are below each other in a circle. The first of each goes to the top.
+    fn leave_none(&mut self) {
+        for at in 0..self.loose.len() {
+            if let Some(page) = self.loose.get_mut(at).and_then(Option::as_mut) {
+                page.sheet.moved = Some(Moved::ParentMissing);
+                self.grow(vec![at], None);
+            }
+        }
+    }
+}

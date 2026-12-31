@@ -107,6 +107,19 @@ fn color_of(name: &TagName) -> BlockColor {
 /// `forbidden` for a guest, and `conflict` if the workspace would have more than 5,000 tags. Nothing may be
 /// committed then. Otherwise fails if a query fails.
 pub async fn ensure_tags(tx: &mut WorkspaceTx, names: &[TagName]) -> Result<Vec<TagId>, DbError> {
+    let names: Vec<_> = names.iter().map(|name| (name, None)).collect();
+    ensure_colored_tags(tx, &names).await
+}
+
+/// The same for tags that had a colour where they come from. One that is there keeps its own.
+///
+/// # Errors
+///
+/// As for [`ensure_tags`].
+pub(crate) async fn ensure_colored_tags(
+    tx: &mut WorkspaceTx,
+    names: &[(&TagName, Option<BlockColor>)],
+) -> Result<Vec<TagId>, DbError> {
     tx.require(WorkspaceRole::Member)?;
     if names.is_empty() {
         return Ok(Vec::new());
@@ -114,7 +127,7 @@ pub async fn ensure_tags(tx: &mut WorkspaceTx, names: &[TagName]) -> Result<Vec<
     let property = property(tx).await?;
     let positions = at_the_end(tx, property, names.len()).await?;
     let workspace = tx.scope().workspace_id().0;
-    let texts: Vec<&str> = names.iter().map(TagName::as_str).collect();
+    let texts: Vec<&str> = names.iter().map(|(name, _)| name.as_str()).collect();
     // Two of the names may be the same tag. The first one makes it.
     let made = sqlx::query(
         "INSERT INTO property_options (workspace_id, property_id, id, name, color, position)
@@ -136,7 +149,7 @@ pub async fn ensure_tags(tx: &mut WorkspaceTx, names: &[TagName]) -> Result<Vec<
     .bind(
         names
             .iter()
-            .map(|name| color_of(name).as_str())
+            .map(|(name, color)| color.unwrap_or_else(|| color_of(name)).as_str())
             .collect::<Vec<_>>(),
     )
     .bind(positions.into_iter().map(String::from).collect::<Vec<_>>())
