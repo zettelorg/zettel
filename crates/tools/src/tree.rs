@@ -21,10 +21,10 @@ const PAGES: &str = "page_ids";
 
 /// Said beside what the route says about itself. A model that does only what is said here reads the whole tree: the test
 /// `whoever_does_as_the_tool_says_reads_everything_in_a_few_calls` in `crates/db/tests/db/tree/crawl.rs` counts its calls.
-pub(crate) const ABOUT: &str = "Each line of `tree` has a title and its id in the last brackets, indented below what it is in. `+5`: 5 pages are directly \
-     below, and none is shown. To read on, send all ids with a `+` together as `page_ids`; one with `space` in its brackets goes \
-     alone, as `space_id`. `+5 rows` is a database: send its id only for its rows. If `next` is not null, send it as `after` and \
-     say no place. For everything, send `depth` 5 and `limit` 500 each time.";
+pub(crate) const ABOUT: &str = "Without arguments: every space with the pages at its top. Each line of `tree` has a title and its id in the last \
+     brackets, indented below what it is in. `+5`: 5 pages are directly below, and not shown. To read on, send all ids with a \
+     `+` together as `page_ids`; one with `space` in its brackets goes alone, as `space_id`. `+5 rows` is a database: send its id \
+     only for its rows. If `next` is not null, send it as `after`, alone.";
 
 /// For somebody who can open nothing of what they have asked for.
 const NOTHING: &str = "There is nothing here that this token can open.";

@@ -18,10 +18,13 @@ small_number! {
     TreeDepth(u8, "u8"), "the depth of a tree", 1..=5
 }
 
-impl Default for TreeDepth {
-    fn default() -> Self {
-        Self(2)
-    }
+impl TreeDepth {
+    /// For whoever says no depth and asks about everything: each space with the pages at its top. That is the first look, and
+    /// it has to stay small.
+    pub const OF_EVERYTHING: Self = Self(1);
+
+    /// The same for whoever asks about a space or some pages.
+    pub const OF_A_PLACE: Self = Self(2);
 }
 
 small_number! {
@@ -57,8 +60,7 @@ mod tests {
     }
 
     #[test]
-    fn what_is_left_out_is_three_levels_and_300_items() {
-        assert_eq!(TreeDepth::default().get(), 3);
+    fn a_part_has_300_items_if_nobody_says_how_many_and_a_depth_has_bounds() {
         assert_eq!(Limit::<PageTree>::USUAL.get(), 300);
         for (depth, is_fine) in [(0, false), (1, true), (5, true), (6, false)] {
             assert_eq!(TreeDepth::try_from(depth).is_ok(), is_fine, "{depth}");

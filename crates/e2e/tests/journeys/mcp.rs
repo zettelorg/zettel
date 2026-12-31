@@ -47,7 +47,7 @@ async fn changes(way: Way) -> Result<()> {
         assert!(tools.contains(&tool.to_owned()), "{tools:?}");
     }
 
-    let tree = desk.call("get_page_tree", json!({})).await?;
+    let tree = desk.call("get_page_tree", json!({ "depth": 5 })).await?;
     let Told::Done(tree) = tree else {
         anyhow::bail!("{tree:?}");
     };

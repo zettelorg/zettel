@@ -61,8 +61,8 @@ impl Asked {
             }
         };
         Ok(WantedTree {
+            depth: self.depth.unwrap_or_else(|| from.usual_depth()),
             from,
-            depth: self.depth.unwrap_or_default(),
             limit: part.limit,
         })
     }
@@ -71,7 +71,8 @@ impl Asked {
 /// Shows the tree of pages: of all spaces, of one, or below some pages.
 ///
 /// It has a few levels, in the order that people see. Without `page_ids` and `space_id` it has every space that the
-/// caller can open, with the pages in it. `subpages` says how many pages are directly below an item, and they are in the
+/// caller can open, with the pages at its top, and further down only for a `depth`. For everything in few requests, send
+/// `depth` 5 and `limit` 500 each time. `subpages` says how many pages are directly below an item, and they are in the
 /// answer all together or not at all. So to read on, ask for every item that has `subpages` and none of them behind it:
 /// up to 100 pages in one request, as `page_ids`, and a space as `space_id`. Every page of `page_ids` is in the answer,
 /// in that order, with what is below it as far as there is room, the shortest lists first. One that is missing is in the
@@ -96,7 +97,7 @@ impl Asked {
         ("workspace_id" = WorkspaceId, Path),
         ("page_ids" = Option<Vec<PageId>>, Query, style = Form, explode = false, description = "1 to 100 pages, to show what is below them"),
         ("space_id" = Option<SpaceId>, Query, description = "Only what is in this space"),
-        ("depth" = Option<TreeDepth>, Query, description = "1 to 5 levels below the first; 2 by default"),
+        ("depth" = Option<TreeDepth>, Query, description = "1 to 5 levels below the first; 2 by default, 1 for all spaces"),
         PartOf<PageTree>,
     ),
     responses(
@@ -133,8 +134,8 @@ mod tests {
 
     fn usual(from: TreeFrom) -> WantedTree {
         WantedTree {
+            depth: from.usual_depth(),
             from,
-            depth: TreeDepth::default(),
             limit: Limit::USUAL,
         }
     }
@@ -157,6 +158,24 @@ mod tests {
         let ids = vec![page.0.to_string(); 101].join(",");
         assert!(wanted(&format!("page_ids={ids}")).is_err());
         assert!(wanted("page_ids=").is_err());
+    }
+
+    /// The first look at a workspace has to be a small one, and so has the rest of it.
+    #[test]
+    fn everything_is_shown_less_deep_than_one_place() {
+        let depth = |query: &str| wanted(query).unwrap().depth.get();
+        let id = PageId::generate().0;
+        assert_eq!(depth(""), 1);
+        assert_eq!(depth(&format!("space_id={id}")), 2);
+        assert_eq!(depth(&format!("page_ids={id}")), 2);
+        assert_eq!(depth("depth=3"), 3);
+        let after = |space_id| {
+            let id = PageId::generate();
+            let cursor = TreeCursor::from(TreePlace::Detached { space_id, id });
+            depth(&format!("after={}", String::from(cursor)))
+        };
+        assert_eq!(after(None), 1);
+        assert_eq!(after(Some(SpaceId::generate())), 2);
     }
 
     /// Whoever sends the same again with `after` gets what somebody gets who sends `after` alone.

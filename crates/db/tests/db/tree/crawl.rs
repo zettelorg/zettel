@@ -59,11 +59,11 @@ impl Reader {
     }
 }
 
-/// Reads everything, and fails if that takes more than `most` calls.
+/// Reads everything, and fails if that takes more than `most` calls. Without a depth, as somebody who says none.
 async fn read_all(
     db: &Db,
     scope: &Scope,
-    (depth, limit): (TreeDepth, Limit<PageTree>),
+    (depth, limit): (Option<TreeDepth>, Limit<PageTree>),
     most: usize,
 ) -> Result<Vec<PageId>> {
     let mut reader = Reader::default();
@@ -71,6 +71,7 @@ async fn read_all(
     while let Some(from) = reader.next()? {
         reader.calls += 1;
         ensure!(reader.calls <= most, "more than {most} calls");
+        let depth = depth.unwrap_or_else(|| from.usual_depth());
         let wanted = WantedTree { from, depth, limit };
         let part = db.page_tree(scope, &wanted).await?;
         reader.take(&part.items, &wanted.from);
@@ -141,7 +142,7 @@ async fn whoever_does_as_the_tool_says_reads_everything_in_a_few_calls() -> Resu
         Ok(all.map(|page| page.id).collect())
     };
     // However little there is in one answer, there is an end, and nothing comes twice.
-    let least = (TreeDepth::MIN, Limit::ONE);
+    let least = (Some(TreeDepth::MIN), Limit::ONE);
     assert_eq!(read_all(&db, &member, least, 20).await?, all().await?);
 
     let fixtures = Tree::new(&test_db, a);
@@ -159,8 +160,8 @@ async fn whoever_does_as_the_tool_says_reads_everything_in_a_few_calls() -> Resu
     assert!(all.len() > 4_980, "one part has them all: {}", all.len());
     // With 500 in each, 10 calls are the fewest there can be, and 17 with 300.
     for (asked, most) in [
-        ((TreeDepth::MAX, Limit::MOST), 15),
-        ((TreeDepth::default(), Limit::USUAL), 22),
+        ((Some(TreeDepth::MAX), Limit::MOST), 15),
+        ((None, Limit::USUAL), 22),
     ] {
         assert_eq!(read_all(&db, &member, asked, most).await?, all, "{asked:?}");
     }
