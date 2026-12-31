@@ -13,5 +13,9 @@
  * - `clone_without_original`: it is a further place of a note that is not in the export.
  * - `shared_file`: its file is the content of another note.
  * - `unreadable`: what the export says of the page is damaged.
+ * - `unsafe_name`: a file in a folder of notes has a name that no path can have.
+ * - `unpacks_too_far`: one of those unpacks to more than two hundred times its size in the ZIP. So does a picture of one
+ *   colour, and so does an attack.
+ * - `no_file`: one of those is a link to something else, or a device.
  */
-export type ImportSkip = "unsupported_type" | "script" | "protected" | "unsupported_format" | "missing_file" | "too_large" | "invalid_id" | "duplicate_id" | "clone_without_original" | "shared_file" | "unknown_packing" | "unreadable";
+export type ImportSkip = "unsupported_type" | "script" | "protected" | "unsupported_format" | "missing_file" | "too_large" | "invalid_id" | "duplicate_id" | "clone_without_original" | "shared_file" | "unknown_packing" | "unreadable" | "unsafe_name" | "unpacks_too_far" | "no_file";

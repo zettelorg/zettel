@@ -15,7 +15,7 @@ use super::{ImportedColumn, ImportedGroup, ImportedProperties, ImportedProperty,
 use crate::DbError;
 use crate::access::{as_person, readable_cte};
 use crate::codec::decode;
-use crate::imports::start::existing_cte;
+use crate::imports::existing::existing_cte;
 use crate::properties::stored_kind;
 
 /// A property of the workspace that a page names, as it is stored with the page until the import starts.

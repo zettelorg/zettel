@@ -22,7 +22,7 @@ interface Moment {
 interface Draggable {
   element: HTMLElement;
   canDrag?: () => boolean;
-  getInitialData?: () => Data;
+  getInitialData?: (moment: { input: Input; element: HTMLElement }) => Data;
 }
 interface Target {
   element: HTMLElement;
@@ -81,7 +81,10 @@ function tell(event: "onDragStart" | "onDrag" | "onDrop", moment: Moment): void 
 export function drag(row: HTMLElement) {
   const from = draggables.get(row);
   if (from === undefined || from.canDrag?.() === false) return null;
-  const source: Dragged = { element: row, data: from.getInitialData?.() ?? {} };
+  const source: Dragged = {
+    element: row,
+    data: from.getInitialData?.({ input: { clientX: 0, clientY: 0 }, element: row }) ?? {},
+  };
   const at = (input: Input, dropTargets: Dragged[]): Moment => ({
     source,
     location: { current: { input, dropTargets } },

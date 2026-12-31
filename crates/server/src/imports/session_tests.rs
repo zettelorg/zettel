@@ -33,7 +33,7 @@ fn opened() -> Result<Source<std::io::Cursor<Vec<u8>>>> {
     let middle = TriliumNote::other("b", "B", "canvas").child(inner);
     let notes = [TriliumNote::text("a", "A", "").child(middle)];
     let zip = std::io::Cursor::new(export(&notes)?);
-    Ok(Source::open(zip, &Limits::default())?)
+    Ok(Source::open(zip, &Limits::default(), &|| false)?)
 }
 
 #[test]

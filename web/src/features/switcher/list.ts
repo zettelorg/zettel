@@ -2,10 +2,9 @@ import type { PageId } from "@/api/types";
 import type { TextQuestion, TextState } from "@/features/search";
 import type { IndexState } from "@/lib/title-index";
 
-import { answerTo, localAnswer, textRows, withText } from "./answer";
+import { localAnswer, textRows } from "./answer";
 import type { Asked } from "./asked";
 import { placeIsFree, verdictOf, type Guesses } from "./guesses";
-import type { Hand } from "./hand";
 import type { NearPages, NearRows } from "./near";
 import { inOrder, type Row } from "./rows";
 import type { Lists } from "./view";
@@ -20,7 +19,6 @@ export interface ListInput {
   /** `undefined` where there is no server to ask. */
   state: TextState | undefined;
   guesses: Guesses;
-  hand: Hand;
   near: NearPages;
   /** The person asked for all pages found by title. */
   all: boolean;
@@ -45,7 +43,6 @@ export interface List {
  */
 export function listOf(input: ListInput): List | null {
   const { asked, lists, titles, question, state, all, gone } = input;
-  const answer = state === undefined ? null : answerTo(question, state);
   const guesses = input.guesses.now(verdictOf(question, state), placeIsFree(state));
   const local = localAnswer({
     typed: asked.typed(),
@@ -61,8 +58,7 @@ export function listOf(input: ListInput): List | null {
   if (local === null) return null;
   const listed = new Set<string>(local.rows.map(({ key }) => key));
   const text = textRows({ question, state, listed, gone, late: guesses === "shown" });
-  const grows = answer !== null && input.hand.mayGrow(answer.question);
-  const rows = inOrder([...withText(local.rows, grows ? answer : null), ...text.rows]);
+  const rows = inOrder([...local.rows, ...text.rows]);
   return {
     rows,
     near: input.near.now({ question, state, rows, gone }),

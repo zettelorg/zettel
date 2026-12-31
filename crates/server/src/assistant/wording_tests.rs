@@ -100,7 +100,7 @@ fn an_answer_is_the_text_alone() {
         ("The plan.", "The plan."),
         ("Here is the corrected text:\n\nThe plan.", "The plan."),
         (
-            "Sure! Here\u{2019}s a better version:\nThe plan.",
+            "Sure! Here\u{2019}s the improved version:\n\nThe plan.",
             "The plan.",
         ),
         ("**Here is the translation:**\n\nThe plan.", "The plan."),
@@ -138,6 +138,30 @@ fn a_first_line_of_the_text_stays() {
         "Of course!\nWe are coming.",
         "Voici la version corrigée :\n\n- Un",
         "Shopping:\n\n- Milk",
+        "This is the new version of the plan.\n\nIt has a second page.",
+        "This is the new version:\n\n- One",
+        "Here is the new version:\n\n- One",
+        "Here is the corrected version.\n\nPlease read it.",
+        "Here is the corrected version:\nplease read it.",
+        "Here is the corrected version of the contract:\n\n- One",
+        "Here is a shorter version:\n\nWe leave at noon.",
+        "Here are the revised numbers:\n\n| a | b |\n| - | - |",
+        "Below is the edited list:\n\n- One",
+        "Here is the text:\n\nRoses are red.",
+        "The corrected version:\n\n- One",
+        "Sure! We are coming.\n\nSee you.",
+        "Certainly, this is the longer way.\n\nIt is nicer.",
+        "Okay. The translated letters are here.\n\nThere are three.",
+        "This is a simplified drawing.\n\nIt has no doors.",
+        "Our version of the story:\n\nIt was night.",
+        "Dear Ana,\n\nhere is the improved version:",
+        "Das ist die neue Version.\n\nSie hat zwei Seiten.",
+        "Hier ist die korrigierte Fassung:\n\n- Eins",
+        "Hier ist der \u{fc}berarbeitete Text:\n\nWir fahren.",
+        "Dies ist die k\u{fc}rzere Strecke.\n\nSie ist steil.",
+        "Nat\u{fc}rlich! Wir kommen.\n\nBis bald.",
+        "Anbei die \u{dc}bersetzung:\n\nLiebe Ana,",
+        "Version 2 ist da:\n\n- Neu",
         "Here is a long list of everything that was said about the new version of the plan:\n\n- One",
     ] {
         for source in ["Teh plan.", "- one\n- two"] {
@@ -149,9 +173,13 @@ fn a_first_line_of_the_text_stays() {
     for source in [
         "Here is teh corrected version:\n\n- Go",
         "Voici le texte corrig\u{e9} :\n",
+        "Dear Ana, here is teh version that you wanted.",
+        "Teh plan.\n\nWhat we need:\n\n- Milk",
     ] {
         assert_eq!(cleaned(own, source, BareFence::Wrapping), own);
     }
+    // Somebody has asked for a letter that sends one.
+    assert_eq!(cleaned(own, "Teh plan.", BareFence::Code), own);
 }
 
 #[test]

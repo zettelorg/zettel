@@ -229,9 +229,15 @@ impl Worker {
             let begun = Instant::now();
             let held = if is_all { all } else { memo.held };
             let limits = for_size(limits(archive.max_file_bytes, held), archive.bytes);
-            let opened = self.compute(share, move |_share| Source::open(reader, &limits));
+            let over = end.clone();
+            let opened = self.compute(share, move |_share| {
+                Source::open(reader, &limits, &|| over.is_cancelled())
+            });
             let (share, opened) = self.in_time(opened).await?;
             check(&trouble)?;
+            if end.is_cancelled() {
+                return Err(Halt::Stopping);
+            }
             let mut export = match opened {
                 Err(error) if holds_too_much(&error) && !is_all => {
                     memo.opens_with_all = memo.held >= most_held;

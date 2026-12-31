@@ -246,12 +246,12 @@ impl ReadableView {
         };
         let words: Vec<_> = [before, option].into_iter().enumerate().map(word).collect();
         self.or_trouble(|| {
+            // All files, also after the first with it: how much work it is must not say how the pages are spread over them.
+            let mut is_there = false;
             for segment in &self.segments {
-                if !self.sequences(segment, Part::Text, &words)?.is_empty() {
-                    return Ok(true);
-                }
+                is_there |= !self.sequences(segment, Part::Text, &words)?.is_empty();
             }
-            Ok(false)
+            Ok(is_there)
         })
     }
 

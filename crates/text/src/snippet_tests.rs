@@ -145,6 +145,10 @@ fn a_phrase_goes_on_from_one_line_into_the_next_but_not_from_a_heading() {
         shown(&body),
         ("full\ntext and\n[full text]".to_owned(), under)
     );
+    // Nor over a line that has no word.
+    body[1].text = "…";
+    body[2].text = "text";
+    assert_eq!(shown(&body).0, "full\n…\ntext");
 }
 
 #[test]

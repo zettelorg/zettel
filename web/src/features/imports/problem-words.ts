@@ -17,8 +17,8 @@ export const problemWords = {
     again: "new_export",
   },
   not_an_export: {
-    title: "This ZIP is no export of Trilium or Zettel",
-    text: "It lacks the list of notes that both programs put into every export. A folder that was zipped by hand does not have it. In Trilium, right-click a note and choose Export. In Zettel, choose Export in the menu of a page or a space.",
+    title: "There are no notes in this ZIP that can be read",
+    text: "It is no export of Trilium or Zettel, and it has no files that end in .md. For Obsidian or another program with notes in Markdown, zip the whole folder of your notes. In Trilium, right-click a note and choose Export. In Zettel, choose Export in the menu of a page or a space.",
     again: "new_export",
   },
   not_a_trilium_export: {

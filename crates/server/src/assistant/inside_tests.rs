@@ -3,18 +3,23 @@ use std::path::{Path, PathBuf};
 use proptest::prelude::*;
 use serde_json::json;
 
+use super::super::look::{Fits, LEAST_TEXT, fits};
 use super::*;
 
 const PAGE: &str = "0190a8a0-0000-7000-8000-000000000001";
 
-fn cut(markdown: &str) -> Vec<(String, Option<PageId>)> {
+fn page(markdown: &str) -> Read<MarkdownBody> {
     let body = json!({
         "id": PAGE, "title": "Rent", "icon": null, "state": "live", "parent_page_id": null, "space_id": null,
         "in_space_id": null, "detached": false, "path": [], "url": "", "tags": [],
         "edited_at": "2026-12-25T15:00:00.000000Z", "subpages": { "count": 0, "pages": [] },
         "version": "0".repeat(64), "markdown": markdown, "part": 1, "parts": 1, "loses": [],
     });
-    let read = Read(serde_json::from_value::<MarkdownBody>(body).unwrap());
+    Read(serde_json::from_value::<MarkdownBody>(body).unwrap())
+}
+
+fn cut(markdown: &str) -> Vec<(String, Option<PageId>)> {
+    let read = page(markdown);
     let pieces = read.pieces(0).into_iter();
     let pieces = pieces.map(|piece| {
         // Whoever reads on from there gets the same from there on.
@@ -140,4 +145,37 @@ fn a_page_is_told_once_with_the_most_that_is_known() {
         told,
         [(1, first), (4, near()), (3, without()), (2, without())]
     );
+}
+
+proptest! {
+    /// Whoever reads on where a text was cut comes further each time, and to its end, however long its links are.
+    #[test]
+    fn a_reading_always_gets_further_than_where_it_began(
+        parts in prop::collection::vec(("[aé ]{0,90}", prop::option::of("[bü ]{1,200}")), 0..6),
+        room in LEAST_TEXT..160_usize,
+    ) {
+        let text: String = parts.iter().map(|(before, link)| match link {
+            Some(words) => format!("{before}[{words}](zettel:page/{PAGE})"),
+            None => before.clone(),
+        }).collect();
+        let read = page(&text);
+        let mut from = 0;
+        loop {
+            let mut left = room;
+            let mut cut = None;
+            for (nth, piece) in read.pieces(from).into_iter().enumerate() {
+                match fits(piece, nth == 0, left) {
+                    Fits::Whole => left -= piece.text.len(),
+                    Fits::UpTo(kept) => {
+                        cut = Some(piece.at + kept);
+                        break;
+                    }
+                    Fits::NotEvenAlone => left = left.saturating_sub(40),
+                }
+            }
+            let Some(at) = cut else { break };
+            prop_assert!(at > from, "{at} after {from}: {text}");
+            from = at;
+        }
+    }
 }

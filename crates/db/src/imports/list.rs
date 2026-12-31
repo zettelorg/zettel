@@ -12,9 +12,9 @@ use zettel_api::{
     ItemOrdinal, PageId, PartOf, ReportedLabels, UserId, WorkspaceRole,
 };
 
+use super::existing::{Charges, Existing, existing};
 use super::over::WAITS;
 use super::properties::{Expected, expected};
-use super::start::{Existing, existing};
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::tree::part;
@@ -133,20 +133,22 @@ impl ImportRow {
         Ok(match self.status.as_str() {
             "uploading" => ImportStatus::Uploading,
             "analysing" => ImportStatus::Analysing,
-            "ready" => ImportStatus::Ready {
-                report: {
-                    let mut report = self.report()?;
-                    expected.add_to(&mut report.warnings)?;
-                    report
-                },
-                existing: decode(existing.notes)?,
-                room: import_room(
-                    self.files_charge - existing.files_charge,
-                    self.unlinked_charge - existing.unlinked_charge,
-                    self.free,
-                )?,
-                dropped_at: (there(self.ready_at)? + WAITS).into(),
-            },
+            "ready" => {
+                let (now, earlier) = existing.needs(Charges {
+                    files: self.files_charge,
+                    unlinked: self.unlinked_charge,
+                    free: self.free,
+                })?;
+                let mut report = self.report()?;
+                expected.add_to(&mut report.warnings)?;
+                ImportStatus::Ready {
+                    report,
+                    existing: now.existing,
+                    room: now.room,
+                    earlier,
+                    dropped_at: (there(self.ready_at)? + WAITS).into(),
+                }
+            }
             "importing" => ImportStatus::Running {
                 root_page_id: PageId(there(self.root_page_id)?),
                 done: decode(self.made)?,

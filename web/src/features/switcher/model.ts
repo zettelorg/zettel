@@ -6,7 +6,6 @@ import { canBeChosen, canBeSelected, firstByItself, movedBy, selectedAfterMore }
 import { Asked } from "./asked";
 import { announcementFor, viewOf, type Shown } from "./draw";
 import { Guesses } from "./guesses";
-import { Hand } from "./hand";
 import { listOf } from "./list";
 import { NearPages, nothingNear } from "./near";
 import type { Row } from "./rows";
@@ -50,7 +49,6 @@ export class SwitcherModel {
   /** What is asked: the text, the filters, and the one that is being typed. */
   readonly #asked = new Asked();
   readonly #guesses: Guesses;
-  readonly #hand = new Hand();
   /** The person asked for every page found by title, and not only the first few. */
   #allTitles = false;
   /** How many text hits were listed when more were asked for, until those are there. */
@@ -164,7 +162,6 @@ export class SwitcherModel {
     const to = movedBy(this.#choosable(), this.view().selected, by);
     if (to === null) return;
     this.#selected = to;
-    this.#hand.moved();
     // Whoever chooses a row is not waiting for another one.
     this.#held = null;
     this.#changed();
@@ -172,7 +169,6 @@ export class SwitcherModel {
 
   /** The pointer is on a row. */
   select(key: Row["key"]): void {
-    this.#hand.pointed();
     if (key === this.#selected || !this.#choosable().some((row) => row.key === key)) return;
     this.#selected = key;
     this.#held = null;
@@ -225,7 +221,6 @@ export class SwitcherModel {
     this.#none = false;
     this.#guesses.asked();
     this.#nearPages.typed();
-    this.#hand.typed();
     this.#memory.apply({ type: "typed", at: this.#clock.now() });
     this.#stopAnnounce?.();
     this.#stopAnnounce = this.#clock.after(ANNOUNCE_MS, this.#announce);
@@ -289,7 +284,6 @@ export class SwitcherModel {
     this.#rested = false;
     this.#selected = null;
     this.#held = null;
-    this.#hand.closed();
     this.#titles.ask("");
     this.#texts?.ask(null);
     this.#texts?.forget();
@@ -321,7 +315,6 @@ export class SwitcherModel {
       question: this.#question(),
       state: this.#texts?.state(),
       guesses: this.#guesses,
-      hand: this.#hand,
       near: this.#nearPages,
       all: this.#allTitles,
       gone: this.#gone,

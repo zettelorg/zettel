@@ -125,7 +125,7 @@ export function ImportPage() {
   return (
     <SettingsPage
       title={TITLE}
-      description={`Bring notes from Trilium, or pages from another workspace of Zettel, into ${name}. You see what will come along, and what will not, before anything is imported.`}
+      description={`Bring notes from Obsidian, Trilium or a folder of Markdown, or pages from another workspace of Zettel, into ${name}. You see what will come along, and what will not, before anything is imported.`}
     >
       <Stage>
         <Steps />

@@ -8,8 +8,11 @@ export interface PanelPlace {
   /** Who has the room: the one that asked for it last. */
   shown: string | null;
   /** Asks for the room under this name, and gives back how to give it up. */
-  show: (id: string, label: string) => () => void;
+  show: (id: string, label: string, width: PanelWidth) => () => void;
 }
+
+/** `wide` is for a whole page beside the screen, and `usual` for a list of short things. */
+export type PanelWidth = "usual" | "wide";
 
 const Place = createContext<PanelPlace | null>(null);
 
@@ -19,6 +22,7 @@ export const PanelSlotPlace = Place;
 export interface PanelSlotProps {
   /** What the panel is called as a part of the page: "Comments". */
   label: string;
+  width?: PanelWidth;
   /** Something else has asked for the room since, and is shown there. */
   onCovered?: () => void;
   children: ReactNode;
@@ -34,11 +38,11 @@ export interface PanelSlotProps {
  * one that came last is drawn, and the one before it again when that is gone. Outside the shell
  * nothing is drawn.
  */
-export function PanelSlot({ label, onCovered, children }: PanelSlotProps) {
+export function PanelSlot({ label, width = "usual", onCovered, children }: PanelSlotProps) {
   const id = useId();
   const place = use(Place);
   const show = place?.show;
-  useEffect(() => show?.(id, label), [show, id, label]);
+  useEffect(() => show?.(id, label, width), [show, id, label, width]);
   const isShown = place?.shown === id;
   const wasShown = useRef(false);
   useEffect(() => {

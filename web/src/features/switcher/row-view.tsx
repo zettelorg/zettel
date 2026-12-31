@@ -115,8 +115,6 @@ function Place({ row, now }: { row: PageRow; now: string }) {
 export function RowView({ row, now }: { row: Row; now: string }) {
   switch (row.kind) {
     case "page":
-      // What the server says of it has a line of its text as well.
-      if (row.hit !== undefined && row.group === "pages") return <HitRow hit={row.hit} />;
       return (
         <>
           <PageGlyph icon={row.page.icon} />

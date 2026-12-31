@@ -39,7 +39,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   files, behind the same trait `Embed`, for the tests of others, and never a dependency of an app crate but for those.
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
   is saved together. `crates/{text,find,doc,collab,meaning}` are pure: no I/O, no async and no clock of their own.
-- `crates/import` (`zettel-import`): reads the exports of Trilium and of Zettel itself, which are untrusted, and says what is in them.
+- `crates/import` (`zettel-import`): reads the exports of Trilium and of Zettel itself, and folders of notes, which are untrusted, and says what is in them.
   `Program::of` tells whose an archive is, `Archive` and `Limits` are the same for all, and each program has a reader of its own. That of Trilium
   knows no blocks. That of Zettel (`zettel/`) reads the sidecar types of `zettel-export`, a page in pieces (`read_back.rs` there), each as a `Metered`: whoever wants one says how much memory it may take, and there is no other way to its bytes
   (`zettel/records.rs`).
@@ -47,6 +47,12 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   more `Source` with a folder beside `trilium/` and `zettel/`. An id in a file names something in that file and never becomes an id in the database: it is a `Foreign`, and
   a test has the list of who may open one. A time from a file is a `PastTime`. **Whatever Zettel exports it imports**: a
   new limit of either side gets its case in `crates/export/tests/export/reliable.rs`, and no entry is packed tighter than `MOST_RATIO`.
+  **A folder of Markdown**, also a vault of Obsidian, is `vault/`: it says what each note is and where each link leads, by paths. What its texts say is read by
+  `read_foreign` in `crates/doc/src/markdown/foreign/`, which goes through the one parser and gives [`Changed`] for whatever a page says in another way. Such a note
+  is known by its path: `existing_cte!` in `crates/db/src/imports/existing.rs` says when two imports are of one folder. What becomes of properties is
+  one function, `crates/server/src/imports/notes/properties.rs`. The made-up vault with every feature is in `crates/test-support/src/vault.rs`, and what becomes of it in
+  `crates/server/tests/http/imports/vault.txt`. Whether a folder is that of an earlier import, the server proposes and a person decides (`imports/existing.rs` in `crates/db`):
+  nothing goes below a page that is there without that.
 - `crates/export` (`zettel-export`): what a workspace is as files in one ZIP: the names (`Name`, which only a `Folder`
   makes, with the room that the longest path leaves it), the `Plan` of where each page goes, a page as Markdown or HTML, the files for Zettel (`sidecar`: the
   types that a reader of an export has too) and the ZIP itself, written piece by piece. It is pure as well, and
@@ -593,6 +599,21 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   letters; what changes its place is built from what it was (`rebuilt`). It belongs to the letters that were marked (`followed.ts`), and only `focus.ts` moves the keyboard: never from the page.
 - **The assistant** (`features/assistant`) is loaded when somebody opens it first. An answer is `AiBlock`s, drawn by `answer.tsx` as characters: nothing there makes a
   link, a picture or a frame of what a model wrote, but links to the pages that the server names. The shell has one panel (`PanelSlot`): of several the last one asked for is shown.
+- **Databases** (`features/databases`, `docs/tables.md` for people): `rows/store.ts` reads the rows of a view part by part and **asks one question at a time**, so that each
+  answer is newer than what is there; a row that has changed is asked about with the last one that has been read, which tells whether it belongs above. `rows/shown.ts` keeps the row that
+  the person is in, or one that is being made or dragged, where it is (`Fixed`), whatever the server says of its place. `desk.ts` is the one way to change a row:
+  it sends, says it to every list, and keeps the `was` for undo (`steps.ts`; many changes as one are a `Group`), in the order in which the person did it and not in that of the answers
+  (`History.now`). `rows.property.test.tsx` moves rows, writes and takes back while answers are on their way.
+  **A value that somebody writes is stored, on its way, or kept and shown**, and one class decides which: `ValueWrites` (`features/properties/writes.ts`), for a cell and for a value under the
+  title of a page. It is sent with what it may replace, never without: "Use mine" says what the person was shown. A change that failed is carried on in the next one of its cell (`held.ts`),
+  one without an answer is looked at before it goes again, and each cell has a draft for each tab (`cell-drafts.ts`), which another tab takes over once that one is gone
+  (`left-behind.ts`, by a lock). What is typed over a value that is not stored yet stands beside it (`cells.ts`). An editor speaks to it by `useCellEditing` alone, saves only what was touched,
+  and says when it is gone from the screen (`onGone`): whoever takes a field away keeps its text so. `writes.property.test.ts` holds the class to that with random tabs, answers and other people, and
+  `table.property.test.tsx` the table: a new way to write a value, or to change a table under somebody's hands, gets its event there. `VITE_ROUNDS` runs more of them.
+  What the app writes as text it reads back as the same value: a number only by `numbers.ts`, which is tried in many languages.
+  What a request says is in `web/src/api/{values,rows,views}.ts`.
+  Filters and order are the person's own (`OwnSetup`) until they are saved. What only a database looks like is in `databases.css`, which comes with its code: a class of
+  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`testing/server.ts`).
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.

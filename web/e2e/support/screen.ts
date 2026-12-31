@@ -17,6 +17,8 @@ export interface Made {
   notShared: string;
   /** The link to a thread that is about some words of a page. */
   thread: string;
+  /** A database with a table, a board and a calendar, which the guest can read. */
+  database: string;
   /** The screen of a tag that is on `page`. */
   tag: string;
 }

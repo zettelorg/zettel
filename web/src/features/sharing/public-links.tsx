@@ -1,15 +1,18 @@
 import { Globe } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState, type RefObject } from "react";
 
 import { errorMessage } from "@/api/errors";
 import { limits } from "@/api/limits";
 import type { PageId, PublicAbove, PublicLink, PublicLinksAllowed } from "@/api/types";
+import { useWorkspace } from "@/app/session";
 import { Confirm, Failures, type Confirmable, type Secret } from "@/features/settings";
 import { Button, Callout, FormError, Icon, Skeleton } from "@/ui";
 
 import { LinkForm } from "./link-form";
 import { LinkRow, type Asking } from "./link-row";
 import { isOutOfDate, OutOfDate } from "./out-of-date";
+import { pageQuery } from "./queries";
 import {
   called,
   fresh,
@@ -259,6 +262,8 @@ function PublicLinksSection({ page, named, onShow }: PublicLinksSectionProps) {
     },
   });
   const heading = useId();
+  const { id: workspace } = useWorkspace();
+  const isDatabase = useQuery(pageQuery(workspace, page)).data?.kind === "database";
   const { data, error } = state.links;
   const ask = (next: Asking) => {
     // A failure of the last time is not the next form's.
@@ -279,6 +284,12 @@ function PublicLinksSection({ page, named, onShow }: PublicLinksSectionProps) {
       {data !== undefined && <Above above={data.above} />}
       {data !== undefined && data.allowed !== "yes" && (
         <p className="text-xs text-pretty text-ink-muted">{off[data.allowed]}</p>
+      )}
+      {data?.allowed === "yes" && isDatabase && (
+        <p className="text-xs text-pretty text-ink-muted">
+          Visitors see the text of this database and, if a link shows the pages inside too, its rows
+          as a list of pages. They see no columns and no values.
+        </p>
       )}
       {data?.allowed === "yes" && (
         <List

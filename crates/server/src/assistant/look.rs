@@ -31,6 +31,10 @@ const FOUND: usize = 10;
 
 /// The most that a mark such as ` [[s3]]` has, in bytes.
 pub(super) const MARK: usize = 20;
+/// The least room for the text of a page. With less a reading could end where it began, and is not begun.
+pub(super) const LEAST_TEXT: usize = 64;
+/// What stands for a link whose words have no room even at the beginning.
+const TOO_LONG: &str = "(a link with words that have no room here)";
 /// What is kept free for what is said at the end of a result.
 const NOTE: usize = 400;
 
@@ -302,7 +306,7 @@ impl Looking<'_> {
         let there = self.there(&named).await?;
         let about = about_body(read.answer(), part);
         let mut sheet = Sheet::new(self.most);
-        if about.len() + MARK > sheet.left() {
+        if about.len() + MARK + LEAST_TEXT > sheet.left() {
             return Err(Nothing::no_room());
         }
         let number = self.give(read.page(), read.answer().title.as_str());
@@ -356,13 +360,18 @@ impl Looking<'_> {
         there: &BTreeSet<PageId>,
         sheet: &mut Sheet,
     ) -> Option<usize> {
-        for Piece { text, at, page } in body.pieces(from) {
-            if text.len() + MARK > sheet.left() {
-                // The words of a link are the title of its page: all of them are there, with its mark, or none.
-                let whole = page.and_then(|_| opening(text)).unwrap_or(text.len());
-                let kept = text.floor_char_boundary(whole.min(sheet.left()));
-                sheet.text += &text[..kept];
-                return Some(at + kept);
+        for (nth, piece) in body.pieces(from).into_iter().enumerate() {
+            let Piece { text, at, page } = piece;
+            match fits(piece, nth == 0, sheet.left()) {
+                Fits::Whole => {}
+                Fits::UpTo(kept) => {
+                    sheet.text += &text[..kept];
+                    return Some(at + kept);
+                }
+                Fits::NotEvenAlone => {
+                    sheet.text += TOO_LONG;
+                    continue;
+                }
             }
             sheet.text += text;
             let Some(page) = page.filter(|page| there.contains(&page.id())) else {
@@ -432,6 +441,30 @@ impl Looking<'_> {
             cut(names.join("\n"), self.most)
         })
     }
+}
+
+/// How much of a piece of a text has room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Fits {
+    Whole,
+    /// So many bytes. Whoever reads on begins there.
+    UpTo(usize),
+    /// Nothing is before the words of a link, and they have no room: whoever read on from here would come here again.
+    NotEvenAlone,
+}
+
+/// A reading that begins with at least [`LEAST_TEXT`] always comes further than where it began.
+pub(super) fn fits(piece: Piece<'_>, is_first: bool, left: usize) -> Fits {
+    let Piece { text, page, .. } = piece;
+    if text.len() + MARK <= left {
+        return Fits::Whole;
+    }
+    // The words of a link are the title of its page: all of them are there, with its mark, or none.
+    let whole = page.and_then(|_| opening(text)).unwrap_or(text.len());
+    if whole == 0 && is_first {
+        return Fits::NotEvenAlone;
+    }
+    Fits::UpTo(text.floor_char_boundary(whole.min(left)))
 }
 
 /// What a page is called for a model.

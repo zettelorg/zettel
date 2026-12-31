@@ -18,7 +18,7 @@ import { AppShell } from "@/ui";
 
 import { homeWorkspace } from "../landing";
 import { ShellFrame } from "../landmark";
-import { type PanelPlace, PanelSlotPlace } from "../panel-slot";
+import { type PanelPlace, PanelSlotPlace, type PanelWidth } from "../panel-slot";
 import { useMe, WorkspaceScope } from "../session";
 import { SidebarSlotTargets } from "../sidebar-slot";
 import { TopbarSlotTarget } from "../topbar-slot";
@@ -98,6 +98,7 @@ function useEditorAhead(): void {
 interface Panel {
   id: string;
   label: string;
+  width: PanelWidth;
 }
 
 /**
@@ -109,8 +110,8 @@ function usePanel() {
   // In the order in which they were asked for. The last one is shown.
   const [asked, setAsked] = useState<readonly Panel[]>([]);
   const [target, setTarget] = useState<HTMLElement | null>(null);
-  const show = useCallback((id: string, label: string) => {
-    setAsked((all) => [...all, { id, label }]);
+  const show = useCallback<PanelPlace["show"]>((id, label, width) => {
+    setAsked((all) => [...all, { id, label, width }]);
     return () => setAsked((all) => all.filter((one) => one.id !== id));
   }, []);
   const top = asked.at(-1);
@@ -121,6 +122,7 @@ function usePanel() {
       ? {}
       : {
           panelLabel: top.label,
+          panelWidth: top.width,
           panel: <div ref={setTarget} className="flex min-h-0 flex-1 flex-col" />,
         };
   return { place, room };

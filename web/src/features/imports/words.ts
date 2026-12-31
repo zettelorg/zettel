@@ -1,60 +1,9 @@
-import type { ImportSkip, ImportWarning } from "@/api/types";
+import type { ImportWarning } from "@/api/types";
 
 /**
- * The words of the import: what the names in an export mean, why a note is left out and what will
- * differ. Written for somebody who has never looked inside an export.
+ * The words of the import: what will differ from the original. Written for somebody who has never
+ * looked inside an export.
  */
-
-/** What the types of notes in an export are called here, in the plural. */
-const types: Partial<Record<string, string>> = {
-  page: "Pages",
-  database: "Databases",
-  space: "Spaces",
-  text: "Text notes",
-  code: "Code notes",
-  file: "Files",
-  image: "Images",
-  book: "Books and collections",
-  canvas: "Canvas drawings",
-  mermaid: "Mermaid diagrams",
-  mindMap: "Mind maps",
-  relationMap: "Relation maps",
-  render: "Rendered notes",
-  search: "Saved searches",
-  webView: "Web views",
-  noteMap: "Note maps",
-  launcher: "Launcher entries",
-  doc: "Built-in help pages",
-  contentWidget: "Built-in widgets",
-  spreadsheet: "Spreadsheets",
-};
-
-/** The name of a type of note. One that is not known here keeps the name that it has there. */
-export function typeName(noteType: string): string {
-  const known = Object.hasOwn(types, noteType) ? types[noteType] : undefined;
-  if (known !== undefined) return known;
-  return noteType === "" ? "Notes without a type" : `Notes of the type “${noteType}”`;
-}
-
-/** Why a note does not become a page. */
-export const skipWords = {
-  unsupported_type: "Zettel has nothing that could hold a note of this type.",
-  // Only an older server says so: today's keeps them as code.
-  script:
-    "It is a script or a widget of Trilium, which older versions of Zettel left out. Import the export again to bring it along as code.",
-  protected:
-    "It is protected in Trilium, and the export holds only a placeholder for it. Unlock your protected notes in Trilium and export again to bring it along.",
-  unsupported_format: "Its text was not exported as HTML.",
-  missing_file: "The export does not contain its file.",
-  too_large: "It is larger than this server takes.",
-  invalid_id: "The export gives it no usable id.",
-  duplicate_id: "The export gives another note the same id.",
-  clone_without_original: "It is a second place of a note that is not in this export.",
-  shared_file: "Its file is the content of another note in the export.",
-  unknown_packing:
-    "Its content is packed in a way that this server cannot read. Upload the file as it was exported.",
-  unreadable: "What the export says about it is damaged.",
-} as const satisfies Record<ImportSkip, string>;
 
 /** What a warning means for the pages, from what is lost to what only looks different. */
 export type WarningGroup = "empty" | "text_only" | "left_out" | "changed" | "moved" | "export";
@@ -120,7 +69,11 @@ export const warningWords = {
     group: "left_out",
     what: "Scripts and style sheets inside notes.",
   },
-  comment_removed: { group: "left_out", what: "Hidden comments in the markup of notes." },
+  comment_removed: { group: "left_out", what: "Comments in the notes that a reader does not see." },
+  comment_unclear: {
+    group: "changed",
+    what: "Signs of a comment (%%) that nobody can say the end of. They stay, and so does the text between them: look whether everybody may read it.",
+  },
   drawing_removed: {
     group: "left_out",
     what: "Drawings inside the text of a note. Their text is kept.",
@@ -156,6 +109,10 @@ export const warningWords = {
   people_and_access_left_out: {
     group: "left_out",
     what: "Who made and changed the pages, who could open them, and their public links. The pages are yours now, and whoever can open the place that you choose can open them.",
+  },
+  hidden_files: {
+    group: "left_out",
+    what: "Hidden files, such as the settings and the trash of Obsidian.",
   },
   comments_left_out: {
     group: "left_out",
@@ -213,6 +170,34 @@ export const warningWords = {
     group: "changed",
     what: "Comments that you wrote yourself, as the file says. They come in your name, without a name before them.",
   },
+  properties_as_table: {
+    group: "changed",
+    what: "Notes with properties at their top. They are a table at the top of the page. Titles, tags, aliases and dates are taken over.",
+  },
+  front_matter_as_code: {
+    group: "changed",
+    what: "Notes whose front matter cannot be read. It stands at the top of the page as it was written.",
+  },
+  callout_as_toggle: {
+    group: "changed",
+    what: "Callouts that were folded. They become toggles, with their icon and without their color.",
+  },
+  footnote_as_text: {
+    group: "changed",
+    what: "Footnotes. They stand where they were written, with their mark as text.",
+  },
+  html_as_text: {
+    group: "changed",
+    what: "HTML in the text of a note. It stays as it was written.",
+  },
+  picture_moved: {
+    group: "changed",
+    what: "Pictures in a heading or a table. They come after it.",
+  },
+  picture_as_link: {
+    group: "changed",
+    what: "Pictures between bold words or the like. They become links to the picture.",
+  },
   heading_level_lost: {
     group: "changed",
     what: "Headings below the third level. They become headings of the third level.",
@@ -239,7 +224,7 @@ export const warningWords = {
   },
   link_unresolved: {
     group: "changed",
-    what: "Links to notes that are not imported. Their text is kept.",
+    what: "Links to notes or files that are not there. Their text is kept.",
   },
   diagram_as_code: {
     group: "changed",
@@ -349,6 +334,10 @@ export const warningWords = {
   invalid_mime_type: {
     group: "export",
     what: "Files whose kind the export states in a way that cannot be right. It is worked out from the file instead.",
+  },
+  name_guessed: {
+    group: "export",
+    what: "Files whose name was written by an older system. It is read with the likeliest letters, and links to them may not be found.",
   },
   invalid_file_name: {
     group: "export",

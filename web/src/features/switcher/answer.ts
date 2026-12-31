@@ -261,21 +261,9 @@ export interface TextRows {
 }
 
 /**
- * The rows of the pages found by title, each with what the server says of it: the line of its text
- * that has what was typed. Only once the rows may grow, see `Hand`.
- */
-export function withText(rows: readonly Row[], answer: TextAnswer | null): readonly Row[] {
-  if (answer === null) return rows;
-  const hits = new Map(answer.hits.map((hit) => [hit.id, hit]));
-  return rows.map((row) => {
-    const hit = row.kind === "page" ? hits.get(row.key) : undefined;
-    return hit === undefined || row.kind !== "page" ? row : { ...row, hit };
-  });
-}
-
-/**
  * The rows for what the server found in the text of pages. A page that is listed above is not
- * repeated. Until the answer to the question is there, the rows of the one before stay, marked as
+ * repeated, and its row stays as it is: with a line of its text it would be taller, and every row below it would move
+ * under the pointer. Until the answer to the question is there, the rows of the one before stay, marked as
  * stale: they hold their place, and cannot be chosen.
  */
 export function textRows({ question, state, listed, gone, late }: TextInput): TextRows {

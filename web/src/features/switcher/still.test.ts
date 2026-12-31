@@ -6,6 +6,7 @@ import { aHit } from "@/test/search";
 import type { Offer } from "./actions";
 import { GUESS_AFTER_MS } from "./guesses";
 import { lists, moreFollow, setUp, textSource } from "./model-testing";
+import type { Row } from "./rows";
 
 /** No row moves under a hand or a key: tried with what the two sides can say, in every order in which it can come. */
 
@@ -21,6 +22,9 @@ function dice(seed: number) {
   };
 }
 
+/** A page found by its title is drawn as it was, whatever the server says of it: a line more would move the others. */
+const drawn = (row: Row) => (row.kind === "page" ? { ...row, best: null } : row.key);
+
 function play(seed: number) {
   const roll = dice(seed);
   const some = (most: number) => {
@@ -32,9 +36,9 @@ function play(seed: number) {
   const chosen: string[] = [];
   model.onChosen((row) => chosen.push(row.key));
 
-  let before: readonly string[] = [];
+  let before: readonly unknown[] = [];
   const look = (what: string) => {
-    const now: readonly string[] = model.view().rows.map(({ key }) => key);
+    const now = model.view().rows.map(drawn);
     expect(now.slice(0, before.length), `${what}, seed ${seed}`).toEqual(before);
     before = now;
   };

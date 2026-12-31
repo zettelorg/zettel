@@ -1,5 +1,7 @@
 //! From Markdown to blocks.
 
+mod aside;
+
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -13,8 +15,9 @@ use zettel_api::{
 };
 
 use super::fence::Fence;
-use super::inline::{Alone, Piece, ReadLine, State, is_break, read_line, take_icon};
-use super::{Losses, Names, OtherWords, Reading, SEPARATOR, parse_as, shown, toggle};
+use super::icon::take_icon;
+use super::inline::{Alone, Piece, ReadLine, State, read_line};
+use super::{Losses, Names, OtherWords, Reading, parse_as, shown};
 use crate::blocks::{ListNumbers, clean, lines_mut};
 
 /// The most blocks in one text, which are all that a page may have. Table cells count too.
@@ -68,36 +71,31 @@ pub(super) fn parse_within<'a>(
     max_blocks: usize,
 ) -> Result<Parsed, ParseError> {
     let parser = parser(markdown);
-    let definitions = parser.reference_definitions().iter();
-    let mut builder = Builder {
-        markdown,
+    let definitions = definitions(&parser);
+    let builder = Builder::new(
+        (markdown, definitions),
+        State::new(names, reading),
         max_blocks,
-        definitions: definitions.map(|(name, _)| name.to_lowercase()).collect(),
-        blocks: Vec::new(),
-        cells: 0,
-        state: State::new(names, reading),
-        numbers: ListNumbers::default(),
-        containers: Vec::new(),
-        level: 0,
-        waiting: None,
-        line: None,
-        code: None,
-        html: String::new(),
-        rows: Vec::new(),
-        cell_end: 0,
-    };
-    for (event, source) in parser.into_offset_iter() {
-        builder.event(event, source)?;
-    }
-    builder.end_line()?;
-    if !builder.definitions.is_empty() {
-        builder.state.lost.insert(MarkdownLoss::LinkDefinition);
-    }
-    Ok(Parsed {
-        blocks: builder.blocks,
-        lost: builder.state.lost,
-        unclear: builder.state.unclear,
-    })
+    );
+    let steps = parser.into_offset_iter();
+    builder.read(steps.map(|(event, source)| Step::Event(event, source)))
+}
+
+/// The names of the addresses that the text defines for its links.
+pub(super) fn definitions(parser: &Parser<'_>) -> HashSet<String> {
+    let definitions = parser.reference_definitions().iter();
+    definitions.map(|(name, _)| name.to_lowercase()).collect()
+}
+
+/// The next thing in a text.
+#[derive(Debug)]
+pub(super) enum Step<'a> {
+    /// As the parser finds it, and where.
+    Event(Event<'a>, Range<usize>),
+    /// A piece of the line that is open, or of a new one.
+    Piece(Piece<'a>),
+    /// A block whose first line and then what is inside of it come next, until the end of a quote.
+    Host(BlockContent),
 }
 
 pub(super) fn parser(markdown: &str) -> Parser<'_> {
@@ -127,8 +125,10 @@ enum Destination {
     Cell,
 }
 
-struct Builder<'a> {
+pub(super) struct Builder<'a> {
     markdown: &'a str,
+    /// Whether its links can name pages, files and people by their ids. In a text from elsewhere no id is one of ours.
+    has_ids: bool,
     max_blocks: usize,
     blocks: Vec<Block>,
     cells: usize,
@@ -151,6 +151,60 @@ struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
+    pub(super) fn new(
+        (markdown, definitions): (&'a str, HashSet<String>),
+        state: State<'a>,
+        max_blocks: usize,
+    ) -> Self {
+        Self {
+            markdown,
+            has_ids: true,
+            max_blocks,
+            definitions,
+            blocks: Vec::new(),
+            cells: 0,
+            state,
+            numbers: ListNumbers::default(),
+            containers: Vec::new(),
+            level: 0,
+            waiting: None,
+            line: None,
+            code: None,
+            html: String::new(),
+            rows: Vec::new(),
+            cell_end: 0,
+        }
+    }
+
+    pub(super) fn without_ids(self) -> Self {
+        Self {
+            has_ids: false,
+            ..self
+        }
+    }
+
+    pub(super) fn read(
+        mut self,
+        steps: impl IntoIterator<Item = Step<'a>>,
+    ) -> Result<Parsed, ParseError> {
+        for step in steps {
+            match step {
+                Step::Event(event, source) => self.event(event, source)?,
+                Step::Piece(piece) => self.piece(piece),
+                Step::Host(content) => self.host(content)?,
+            }
+        }
+        self.end_line()?;
+        if !self.definitions.is_empty() {
+            self.state.lost.insert(MarkdownLoss::LinkDefinition);
+        }
+        Ok(Parsed {
+            blocks: self.blocks,
+            lost: self.state.lost,
+            unclear: self.state.unclear,
+        })
+    }
+
     fn event(&mut self, event: Event<'a>, source: Range<usize>) -> Result<(), ParseError> {
         if let Event::Start(Tag::Link { id, .. } | Tag::Image { id, .. }) = &event
             && !id.is_empty()
@@ -342,6 +396,15 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    fn host(&mut self, content: BlockContent) -> Result<(), ParseError> {
+        self.begin_block()?;
+        let block = self.add(content)?;
+        self.containers.push(Container::Host { is_toggle: false });
+        self.level += 1;
+        self.waiting = Some(block);
+        Ok(())
+    }
+
     /// Ends the innermost quote or item, and the toggles in it that have no end.
     fn close(&mut self) {
         self.waiting = None;
@@ -451,7 +514,7 @@ impl<'a> Builder<'a> {
         if let Some(block) = self.blocks.get_mut(host)
             && let BlockContent::Callout { icon, .. } = &mut block.content
         {
-            *icon = take_icon(pieces);
+            *icon = take_icon(pieces).or_else(|| icon.take());
         }
     }
 
@@ -473,65 +536,6 @@ impl<'a> Builder<'a> {
             });
         }
         Ok(())
-    }
-
-    /// The cells of a row past the number of columns, which the parser leaves out as GitHub does.
-    fn further_cells(&mut self, row: &str) -> Result<(), ParseError> {
-        let row = row.trim().trim_start_matches('|').trim_end();
-        if row.is_empty() {
-            return Ok(());
-        }
-        // The one form of `\|` in a table, even in code, that is not the end of a cell.
-        let row = row.strip_suffix('|').unwrap_or(row).replace("\\|", "\0");
-        for cell in row.split('|') {
-            let cell = cell.replace('\0', "|");
-            let text = self.read_text(one_line(cell.trim()));
-            self.add_cell(text)?;
-        }
-        Ok(())
-    }
-
-    /// Finds the ends of toggles in a block of HTML. Everything else in it is text.
-    fn html_block(&mut self, html: &str) -> Result<(), ParseError> {
-        let mut rest = html;
-        let mut text = String::new();
-        while !rest.is_empty() {
-            if let Some((summary, after)) = toggle::begin(rest) {
-                self.html_text(&mut text)?;
-                self.begin_block()?;
-                let text = self.read_text(one_line(&summary));
-                self.open(BlockContent::Toggle { text })?;
-                rest = after;
-                continue;
-            }
-            let (line, after) = toggle::split_line(rest);
-            let is_toggle =
-                |container: &Container| matches!(container, Container::Host { is_toggle: true });
-            if line.trim() == toggle::END && self.containers.last().is_some_and(is_toggle) {
-                self.html_text(&mut text)?;
-                self.begin_block()?;
-                self.containers.pop();
-                self.level -= 1;
-            } else {
-                text.push_str(line);
-                text.push('\n');
-            }
-            rest = after;
-        }
-        self.html_text(&mut text)
-    }
-
-    fn html_text(&mut self, text: &mut String) -> Result<(), ParseError> {
-        let html = std::mem::take(text);
-        let html = html.trim_end();
-        if html.is_empty() || html == SEPARATOR {
-            return Ok(());
-        }
-        self.piece(match is_break(html) {
-            true => Piece::Html(html.to_owned().into()),
-            false => Piece::Text(html.to_owned().into()),
-        });
-        self.end_line()
     }
 
     fn heading_level(&mut self, level: Level) -> HeadingLevel {
@@ -571,26 +575,17 @@ fn quote(kind: Option<BlockQuoteKind>) -> BlockContent {
 
 fn block_of(alone: Alone) -> BlockContent {
     match alone {
-        Alone::Image { file_id, alt } => BlockContent::Image {
+        Alone::Image {
             file_id,
             alt,
-            width: None,
+            width,
+        } => BlockContent::Image {
+            file_id,
+            alt,
+            width,
             align: ImageAlign::default(),
         },
         Alone::File { file_id, name } => BlockContent::File { file_id, name },
         Alone::PageLink(page_id) => BlockContent::PageLink { page_id },
     }
-}
-
-/// Markdown that can only be a line of text. What would be a block of its own stays as it is.
-fn one_line(markdown: &str) -> Vec<Piece<'_>> {
-    let mut events = parser(markdown);
-    if !matches!(events.next(), Some(Event::Start(Tag::Paragraph))) {
-        let text = Some(markdown).filter(|text| !text.trim().is_empty());
-        return text
-            .map(|text| Piece::Text(text.into()))
-            .into_iter()
-            .collect();
-    }
-    events.filter_map(|event| Piece::of(event).ok()).collect()
 }

@@ -7,7 +7,9 @@ use std::io::{Cursor, Write as _};
 use proptest::prelude::*;
 use zettel_api::{Block, BlockContent, ExportFormat, Inline, LongLines, WIRE_LIMITS};
 use zettel_export::{MOST_RATIO, Metered, PageContent, PageNotRead, PageRecord};
-use zettel_import::{Archive, ArchiveError, ImportError, Limits, PageRoom, Program, ZettelExport};
+use zettel_import::{
+    Archive, ArchiveError, IgnoredReason, ImportError, Limits, PageRoom, Program, ZettelExport,
+};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -280,12 +282,15 @@ fn a_bomb_is_still_refused() {
     for (name, without) in [
         ("General/Trip/_files/film.mp4", ""),
         ("bomb", ""),
-        // Of another program, or of nobody.
+        // Of another program.
         ("!!!meta.json", ""),
-        ("Trip.html", "zettel/export.json"),
     ] {
         assert!(is_bomb(with(name, without), &usual), "{name}");
     }
+    // Of nobody: that file stays out.
+    let folder =
+        Archive::open(Cursor::new(with("Trip.html", "zettel/export.json")), &usual).unwrap();
+    assert!(left_out(&folder).contains(&"Trip.html"));
     // One that says it is a page is no page, and takes no more memory than any other.
     let id = page_id(9).0;
     let export = open(with(&format!("zettel/pages/{id}.json"), ""), &usual).unwrap();
@@ -319,7 +324,7 @@ fn a_text_that_nobody_reads_refuses_no_export() {
         blocks.clone()
     });
     assert_eq!(export.archive().ignored().len(), 1);
-    // Of any other program it is a bomb.
+    // Without the sign of Zettel it is a folder of notes, where such a file stays out.
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     for (name, bytes) in unpacked(&zip) {
@@ -329,9 +334,15 @@ fn a_text_that_nobody_reads_refuses_no_export() {
         }
     }
     let other = writer.finish().unwrap().into_inner();
-    let refused = Archive::open(Cursor::new(other), &small).err();
-    assert!(matches!(
-        refused,
-        Some(ArchiveError::ExpansionTooHigh { .. })
-    ));
+    let folder = Archive::open(Cursor::new(other), &small).unwrap();
+    assert!(!left_out(&folder).is_empty());
+}
+
+/// What unpacks to too much, of an archive that is read all the same.
+fn left_out<R>(archive: &Archive<R>) -> Vec<&str> {
+    let ignored = archive.ignored().iter();
+    ignored
+        .filter(|entry| entry.reason == IgnoredReason::ExpansionTooHigh)
+        .map(|entry| &*entry.name)
+        .collect()
 }

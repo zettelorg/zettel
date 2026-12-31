@@ -36,7 +36,14 @@ pub(crate) async fn note_values(
     let became = values.iter().map(|it| as_json(&it.became));
     let became: Vec<String> = became.collect::<Result<_, _>>()?;
     let size = was.iter().chain(&became).map(String::len).sum::<usize>();
-    if size > MOST_OF_VALUES {
+    // A cell can have more than a request can say: whoever adds to it does not see all of it. Nobody could read that back.
+    let is_too_long = |value: &SaidValue| {
+        value
+            .listed()
+            .is_some_and(|all| all.len() > SaidValue::MAX_IN_A_CELL)
+    };
+    let mut all = values.iter().flat_map(|it| [&it.was, &it.became]);
+    if size > MOST_OF_VALUES || all.any(is_too_long) {
         return Ok(());
     }
     sqlx::query(

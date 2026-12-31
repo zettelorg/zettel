@@ -113,8 +113,12 @@ pub(super) fn parse(html: &Hoisted<'_>, room: usize) -> Result<Dom, NoDom> {
             return Err(NoDom::NoRoom);
         }
     }
+    let (nodes, hides_words) = parser.finish();
+    if hides_words {
+        return Err(NoDom::TooComplex);
+    }
     let mut dom = Dom {
-        nodes: parser.finish(),
+        nodes,
         work: Work::for_markup(html.size, CONVERTING_PER_BYTE),
     };
     // Nodes can move with everything below them, so the depths seen while parsing are not final.
@@ -151,6 +155,27 @@ fn is_reopened(tag: &str) -> bool {
 /// Elements in which the HTML standard has parsers drop text. Trilium writes neither.
 fn drops_text(tag: &str) -> bool {
     matches!(tag, "frameset" | "template")
+}
+
+/// Whether the tokenizer says with this that it takes words for attributes, which nothing would show: another tag begins in
+/// one, or the markup ends in it. [`keep_words`](super::instructions::keep_words) has made text of those before, but it
+/// cannot always know in which element the parser is.
+fn hides_words(error: &str) -> bool {
+    let (is_end, state) = match error.strip_prefix("Saw EOF in state ") {
+        Some(state) => (true, state),
+        None => match error.strip_prefix("Saw < in state ") {
+            Some(state) => (false, state),
+            None => return false,
+        },
+    };
+    let is = |names: &[&str]| names.contains(&state);
+    is(&["BeforeAttributeName", "AttributeName", "AfterAttributeName"])
+        || is_end
+            && (is(&[
+                "TagName",
+                "AfterAttributeValueQuoted",
+                "SelfClosingStartTag",
+            ]) || state.starts_with("AttributeValue"))
 }
 
 /// Puts embedded content back into text and images, the only places where it is of use.
@@ -226,6 +251,7 @@ struct Sink {
     most_attributes: Cell<usize>,
     /// Counts the parser's calls, to notice when it is busy inside one endless tag.
     calls: Cell<usize>,
+    hides_words: Cell<bool>,
     /// Stands in for the name of a node that is not an element. The parser never asks for one.
     no_name: RefCell<QualName>,
 }
@@ -239,6 +265,7 @@ impl Sink {
             nodes: RefCell::new(vec![new_node(NodeData::Document)]),
             deepest: Cell::new(0),
             calls: Cell::new(0),
+            hides_words: Cell::new(false),
             no_name: RefCell::new(QualName::new(None, ns!(), local_name!(""))),
         }
     }
@@ -379,14 +406,19 @@ impl Sink {
 
 impl TreeSink for Sink {
     type Handle = NodeId;
-    type Output = Vec<Node>;
+    /// Also whether some words are in none of them.
+    type Output = (Vec<Node>, bool);
     type ElemName<'a> = Ref<'a, QualName>;
 
-    fn finish(self) -> Vec<Node> {
-        self.nodes.into_inner()
+    fn finish(self) -> (Vec<Node>, bool) {
+        (self.nodes.into_inner(), self.hides_words.get())
     }
 
-    fn parse_error(&self, _message: Cow<'static, str>) {}
+    fn parse_error(&self, message: Cow<'static, str>) {
+        if hides_words(&message) {
+            self.hides_words.set(true);
+        }
+    }
 
     fn get_document(&self) -> NodeId {
         DOCUMENT

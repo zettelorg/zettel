@@ -35,11 +35,11 @@ test("Enter opens the best page, whoever found it, and a page is found by where 
 }) => {
   await claim(page, ana, "Family");
   const space_id = await teamSpace(page, "General");
-  // Two pages with one title. Only the page above says which is which.
+  // Two pages with one title. Only the page above says which is which, and the row shows that. It has no text: the row is
+  // there before the server answers, and one that grows then would move the others.
   for (const above of ["Kitchen", "Workshop"]) {
     const parent = await makePage(page, above, { in: "space", space_id });
-    const id = await makePage(page, "Budget", { in: "page", page_id: parent });
-    await write(page, id, `${above === "Kitchen" ? "Cupboards" : "Planks"} and paint.`);
+    await makePage(page, "Budget", { in: "page", page_id: parent });
   }
   // One word of it in a title, and all of it in a text.
   const id = await makePage(page, "Letters", { in: "space", space_id });
@@ -49,7 +49,6 @@ test("Enter opens the best page, whoever found it, and a page is found by where 
 
   await openSwitcher(page);
   await page.keyboard.type("budget workshop");
-  await expect(selected(page)).toContainText("Planks and paint.");
   await expect(selected(page)).toContainText("General / Workshop");
   await page.keyboard.press("Enter");
   await expect(heading(page, "Budget")).toBeFocused();

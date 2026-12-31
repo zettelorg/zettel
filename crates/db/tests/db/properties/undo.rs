@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, ChangedValues, NewColumn, PageId, ParentRef, PartOf};
+use zettel_api::{ApiErrorCode, ChangedValues, NewColumn, PageId, ParentRef, PartOf, SaidValue};
 use zettel_db::{DbError, Scope};
 use zettel_test_support::fixtures::Tree;
 
@@ -211,5 +211,41 @@ async fn what_has_gone_since_is_put_back_all_the_same() -> Result<()> {
         .texts(stored, &[&made.novel.0.to_string()])
         .await?;
     assert_eq!(stored, [Some("2".to_owned())]);
+    stage.end().await
+}
+
+/// Whoever does not see what a cell has can bring it over the limit of a request. What a program does to such a cell is told all the
+/// same, without what was there: nobody could send that back.
+#[tokio::test]
+async fn a_cell_with_more_than_a_request_can_say_breaks_no_list() -> Result<()> {
+    let (stage, source) = stage().await?;
+    let made = &stage.made;
+    let tree = Tree::new(&stage.test_db, &stage.world.a);
+    let top = ParentRef::Space {
+        space_id: stage.pages.team.id,
+    };
+    let mut hidden = Vec::new();
+    for n in 0..SaidValue::MAX_IN_A_CELL {
+        hidden.push(tree.page(top, &format!("Hidden {n}")).await?);
+    }
+    let change = async |by: &Scope, body: Value| {
+        let edits = edits(body)?;
+        anyhow::Ok(stage.db.change_page_values(by, made.novel, &edits).await?)
+    };
+    let all = json!({ "values": { "Goes with": hidden } });
+    change(&stage.member, all).await?;
+    let one_more = json!({ "add": { "Goes with": [source] } });
+    change(&stage.guest, one_more).await?;
+    let owner = (&stage.world.a, &stage.world.a.member);
+    let program = begun(&stage.test_db, &stage.db, owner, "change_page_properties").await?;
+    change(&program, json!({ "values": { "Goes with": "" } })).await?;
+    let lines = stage
+        .db
+        .token_activity(&stage.member, PartOf::default())
+        .await?;
+    let [line] = &lines.items[..] else {
+        panic!("one line: {lines:?}");
+    };
+    assert_eq!(line.values_were, None);
     stage.end().await
 }

@@ -76,8 +76,6 @@ export type PageRow = Found & {
   kind: "page";
   /** The page's id: a row is its page, wherever in the list it stands. */
   key: PageId;
-  /** What the server says of it, with a line of its text, once that is there and may be shown. */
-  hit?: SearchHit;
 } & PagePlace;
 
 /** A page the server found, by its text, its title or another of its names. */

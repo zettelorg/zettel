@@ -1,22 +1,25 @@
 # Import
 
-Zettel brings notes in from **Trilium**, and pages from **another workspace of Zettel**, on this server or on another one. You hand over
-one ZIP. The server finds out by itself which of the two programs has made it, shows what would come along and what would not, and makes
-no page before you say so.
+Zettel brings notes in from **Obsidian**, from **any folder with notes in Markdown**, from **Trilium**, and pages from **another workspace of
+Zettel**, on this server or on another one. You hand over one ZIP. The server finds out by itself what it is, shows what would come along and what
+would not, and makes no page before you say so.
 
 ## Making the file
 
+- **Of a vault of Obsidian or any other folder of Markdown**, zip the whole folder, with its pictures and other files. `ztl import` takes the folder
+  as it is, and packs it by itself.
 - **In Trilium**, right-click the note at the top of the tree, or one further down, and choose **Export**, with its subnotes and as HTML.
 - **In Zettel**, choose **Export** in the menu of a page or of a space, or in the settings of the workspace under **General**, or run
   `ztl export family.zip`. Markdown and HTML are both read: everything is taken from the [files for Zettel](export.md#the-files-for-zettel) in the
   archive. So a change that you make to the Markdown or HTML in it is not imported.
 
-Upload the file as it is. A ZIP that was unpacked and packed again is read as well, if nothing in it has another place or name.
+Upload the file as it is. A ZIP that was unpacked and packed again is read as well, also with the folder around it, if nothing
+in it has another place or name.
 
 ## Bringing it in
 
 - **In the browser:** **Settings → Import**.
-- **With `ztl`**, signed in with `ztl login --password`: `ztl import family.zip` sends the file and shows the report, and
+- **With `ztl`**, signed in with `ztl login --password`: `ztl import family.zip` or `ztl import ~/Notes` sends the file or the folder and shows the report, and
   `ztl imports start <IMPORT> …` makes the pages. [ztl.md](ztl.md) has an example.
 - **By the API**, with a session: `POST /api/workspaces/{workspace_id}/imports?name=…` takes the bytes, `GET …/imports/{import_id}` has the report
   once the import is `ready`, and `POST …/imports/{import_id}/start` begins. No API token gets at imports.
@@ -26,10 +29,64 @@ window, and a server that starts again goes on with it. If you stop it, the page
 
 A page from Trilium has the time of its import: Trilium does not write into an export when a note was made.
 
-**Importing the same file twice makes no page twice.** A note or page that an earlier import has brought into this workspace, and that you can
+A page from Markdown has the times that its note says (`created`, `updated`, `modified` and the like at its top, and `date` if there is no other). One that
+no page can have, in the future or before 1970, is only in the table at the top, where `date` always stays. If a note says none, it has the
+time of its file in the ZIP, unless all files have the same one: that is when they were packed or copied. A ZIP has no time zone, so such a time can be
+some hours off.
+
+**Importing the same file twice makes no page twice,** unless you say so for a folder of notes. A note or page that an earlier import has brought into this workspace, and that you can
 open and that is not in the trash, is left as it is. Only the others are made, and links lead to those that are there. This is by the id that a page
 has where it comes from, so it also holds for a later export of the same pages: what has changed there since is not taken over.
 Pages that were made here in another way do not count: an export that you import into the workspace that it came from is a second copy.
+
+## What comes from Obsidian and from Markdown
+
+It is a vault of Obsidian if it has the folder `.obsidian`, or if a note names another one in double brackets. Everything else is Markdown.
+
+**A folder is a page**, with everything in it below. The note that belongs to it is its text: `Trip.md` beside the folder `Trip`, or `index.md`, `README.md`
+or `Trip.md` in it. A folder that has only pictures and files in it is no page. If the ZIP has one folder with everything in it, that is not made a page.
+
+| In a note                                                        | On its page                                                                                                                                                                                                                                                                   |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title` at its top                                               | the title. Without it, in Markdown the heading that the note begins with, and else the name of the file, which is another name of the page if it is not the title                                                                                                             |
+| `aliases`                                                        | other names, up to ten                                                                                                                                                                                                                                                        |
+| `tags`, and in Obsidian `#tags` in the text                      | tags, those that you leave ticked. `#home/rooms` is one tag with that name. The words stay in the text                                                                                                                                                                        |
+| all other properties                                             | a table at the top, with each value as it was written. What cannot be read as properties stands there as code                                                                                                                                                                 |
+| links to other notes, by a path or as `[[name]]`                 | links to their pages. `[[name]]` finds a note as Obsidian does: by its path, beside the note, or the one with the fewest folders above it, and a folder only if there is no such note                                                                                         |
+| a link to a heading or a block (`[[Trip#Day two]]`, `#^packing`) | a link to the page. The words of the heading stay                                                                                                                                                                                                                             |
+| pictures and files, also as `![[map.png\|300]]`                  | on the page, with their width. A picture in a table or a heading comes after it                                                                                                                                                                                               |
+| an address on the web without brackets                           | a link                                                                                                                                                                                                                                                                        |
+| a picture on the web                                             | a link, because loading it would tell its server who reads the page                                                                                                                                                                                                           |
+| `![[Another note]]`                                              | a link to it                                                                                                                                                                                                                                                                  |
+| callouts, quotes, lists, tables, code                            | the same here. A callout that is folded (`[!faq]-`) is a toggle, and one of a kind that Obsidian does not know is a note                                                                                                                                                      |
+| tasks                                                            | tasks. Every state but open and done, such as `[/]`, is open                                                                                                                                                                                                                  |
+| `==highlights==`                                                 | text with a color behind it                                                                                                                                                                                                                                                   |
+| formulas, footnotes, HTML                                        | as they are written: a page draws none of them                                                                                                                                                                                                                                |
+| a canvas                                                         | a page with what is written on its cards, from the top down, and the canvas as a file                                                                                                                                                                                         |
+| a drawing of Excalidraw                                          | the words of the note, and the note itself as a file: the drawing is in it                                                                                                                                                                                                    |
+| `%%comments%%`                                                   | **left out**, as Obsidian shows them to nobody who reads the note. One that begins in the middle of a line ends in the same paragraph or at the end of a line, and `100%%` is no comment. Where it is not certain what is one, all of it stays, and the report names the note |
+
+Hidden files stay out, and the report says how many: the settings of Obsidian, its trash, and what systems put beside files. A link to a note that is
+not there is its text, with the address behind it if that says something else. Files that no note shows go to the end of the page of their folder, or on a page
+"Files", if you choose so. A note that cannot be read, or is longer than 16 MiB, has a page with its file on it. A file
+whose name no path can have, a link to another file, and one that unpacks to more than 200 times its size stay out, and the report names each.
+
+**A note in a folder has no id.** It is known by its path in the folder that was packed. So if you import the same folder again later, a note that is
+at the same path is left as it is, also if its text has changed since. A note that was moved or renamed in between is another one, and comes in as a second
+page.
+
+Whether two folders are the same one, only you know: the diary of somebody else has a note for each day as well, and your notes at work can have the same templates
+as those at home. So the report asks if an earlier import can be of the same folder, because half of the smaller one of the two has the same paths:
+
+- **Go on with that import**: a note that has a page gets no second one. New notes go where they are in the folder, also below pages that are there, and **whoever
+  can open those can open them**. If a public link shows such a page, you are asked about that too.
+- **Import it as a new folder**: every note gets a new page.
+
+The first is what happens if you say nothing, if nothing in the folder has changed, or at least three notes and half of the smaller
+folder say the same as then. Otherwise it is the second. Empty notes count
+for neither. With `ztl` or the API you say it with `earlier_folder`, which is `go_on` or `as_new`.
+
+If you go on, pages that are there stay as they are, so a new file that no new note shows goes on a page "Files", if you want such files.
 
 ## What comes from Trilium
 

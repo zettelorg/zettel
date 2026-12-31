@@ -105,10 +105,14 @@ impl Files {
     }
 
     pub(crate) fn in_memory() -> Self {
+        let memory = RamDirectory::create();
         Self {
-            inner: Box::new(RamDirectory::create()),
+            inner: Box::new(memory.clone()),
             folder: None,
-            shared: Arc::default(),
+            shared: Arc::new(Shared {
+                in_use: Arc::new(InUse::in_memory(memory)),
+                ..Shared::default()
+            }),
         }
     }
 
@@ -181,8 +185,12 @@ impl Files {
                 Source::Disk(Arc::clone(folder), reader)
             }
             None => {
-                let file = self.inner.get_file_handle(Path::new(name));
-                Source::Memory(file.map_err(io::Error::other)?)
+                let reader = self.shared.in_use.reader(PathBuf::from(name));
+                let file = self.inner.get_file_handle(reader.name());
+                Source::Memory {
+                    file: file.map_err(io::Error::other)?,
+                    _reader: reader,
+                }
             }
         };
         let read = |range| self.shared.read(&source, range);
@@ -246,7 +254,11 @@ struct Sealed {
 enum Source {
     Disk(Arc<Folder>, Reader),
     /// Nothing damages it there, so it is not checked again.
-    Memory(Arc<dyn FileHandle>),
+    Memory {
+        file: Arc<dyn FileHandle>,
+        /// Only there so that the file stays.
+        _reader: Reader,
+    },
 }
 
 impl Source {
@@ -256,7 +268,7 @@ impl Source {
                 let size = folder.file(file.name())?.metadata()?.len();
                 usize::try_from(size).map_err(io::Error::other)
             }
-            Self::Memory(file) => Ok(file.len()),
+            Self::Memory { file, .. } => Ok(file.len()),
         }
     }
 
@@ -268,7 +280,7 @@ impl Source {
                 folder.file(file.name())?.read_exact_at(&mut bytes, start)?;
                 Ok(bytes)
             }
-            Self::Memory(file) => Ok(file.read_bytes(range)?.to_vec()),
+            Self::Memory { file, .. } => Ok(file.read_bytes(range)?.to_vec()),
         }
     }
 }
@@ -281,7 +293,7 @@ impl Sealed {
         if range.end > self.parts.length {
             return self.shared.noted(Err(NotWhole::End.into()));
         }
-        if let Source::Memory(file) = &self.source {
+        if let Source::Memory { file, .. } = &self.source {
             return file.read_bytes(range);
         }
         let (first, end) = (range.start / PART, range.end.div_ceil(PART));
@@ -363,13 +375,13 @@ impl Directory for Files {
     }
 
     fn delete(&self, path: &Path) -> Result<(), DeleteError> {
-        match &self.folder {
-            Some(folder) => {
-                let in_use = &self.shared.in_use;
-                in_use.remove(&folder.path.join(path), || self.inner.delete(path))?;
-            }
-            None => self.inner.delete(path)?,
-        }
+        let place = match &self.folder {
+            Some(folder) => folder.path.join(path),
+            None => path.to_owned(),
+        };
+        self.shared
+            .in_use
+            .remove(&place, || self.inner.delete(path))?;
         self.seals().remove(&name_of(path));
         Ok(())
     }

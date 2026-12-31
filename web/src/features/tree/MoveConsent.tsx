@@ -1,6 +1,6 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
-import type { PageId } from "@/api/types";
+import type { PageId, ParentRef } from "@/api/types";
 import { useMe } from "@/app/session";
 
 import { AccessChangeConfirm, AccessChangeConfirmSeveral } from "./AccessChangeConfirm";
@@ -26,6 +26,28 @@ function useAtTopOfPrivate(): (pages: readonly PageId[]) => boolean {
     pages.every((page) => state.tree.byId.get(page)?.space_id === own.id);
 }
 
+interface AccessQuestionProps {
+  title: string;
+  pages: readonly PageId[];
+  destination: ParentRef;
+  onConfirm: () => Promise<unknown>;
+  onClose: () => void;
+}
+
+/**
+ * Who loses the pages is decided by where they are when the question opens. After the yes the tree shows them where they
+ * go, and the question would say something else about them while it is being answered.
+ */
+function AccessQuestion({ title, pages, ...question }: AccessQuestionProps) {
+  const atTopOfPrivate = useAtTopOfPrivate();
+  const [fromPrivate] = useState(() => atTopOfPrivate(pages));
+  return pages.length === 1 ? (
+    <AccessChangeConfirm {...question} action="move" title={title} fromPrivate={fromPrivate} />
+  ) : (
+    <AccessChangeConfirmSeveral {...question} count={pages.length} fromPrivate={fromPrivate} />
+  );
+}
+
 /**
  * Asks before a move that changes who can open pages, or that puts them where a public link shows
  * them, and sends it when the person agrees. One question at a time, the oldest first: each names
@@ -36,7 +58,6 @@ export function MoveConsent() {
   const [asked] = useSyncExternalStore(asking.subscribe, asking.get);
   const state = useTree();
   const { accept } = useTreeActions();
-  const atTopOfPrivate = useAtTopOfPrivate();
   // A page that is gone cannot be moved any more: its question goes with it, unasked.
   const moves = (asked?.moves ?? []).filter(
     ({ page }) => state.status !== "ready" || state.tree.byId.has(page),
@@ -50,7 +71,6 @@ export function MoveConsent() {
   const { page, parent } = first;
   const title = state.status === "ready" ? (state.tree.byId.get(page)?.title ?? "") : "";
   const count = moves.length;
-  const fromPrivate = atTopOfPrivate(moves.map((move) => move.page));
   const dialog = {
     // The yes to one question may bring the other: that one is put, and this dialog is done.
     onConfirm: () =>
@@ -63,22 +83,13 @@ export function MoveConsent() {
   const key = `${asked.moves.map((move) => move.page).join(" ")} ${parentKey(parent)} ${asked.about}`;
   switch (asked.about) {
     case "access_change":
-      return count === 1 ? (
-        <AccessChangeConfirm
+      return (
+        <AccessQuestion
           key={key}
           {...dialog}
-          action="move"
           title={title}
+          pages={moves.map((move) => move.page)}
           destination={parent}
-          fromPrivate={fromPrivate}
-        />
-      ) : (
-        <AccessChangeConfirmSeveral
-          key={key}
-          {...dialog}
-          count={count}
-          destination={parent}
-          fromPrivate={fromPrivate}
         />
       );
     case "public":
