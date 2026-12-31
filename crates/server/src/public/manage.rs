@@ -11,9 +11,9 @@ use zettel_api::{
     PublicLinkSecret, PublicLinkSettings, ShownAddress, WorkspaceId,
 };
 use zettel_db::Scope;
-use zettel_db::public::{LinkPlace, LinksOfPage, NewAddress};
+use zettel_db::public::{AskedAddress, LinkPlace, LinksOfPage, NewAddress};
 
-use super::address::{Opened, address_of};
+use super::address::address_of;
 use crate::app_error::AppError;
 use crate::auth::{FullMemberSession, Scoped};
 use crate::error::Refusals;
@@ -276,9 +276,10 @@ pub(crate) async fn revoke_public_link(
 
 /// Reads the address of a public link again.
 ///
-/// For a person with full access to the page, at a browser, and for nobody else. Each time is written to the
-/// log of the workspace. It is a POST, though it changes nothing else: an answer with a secret in it, and a line
-/// in the log that says who asked, are only for a page of this server, and no link on another site leads here.
+/// For a person with full access to the page, at a browser, and for nobody else. Each time that
+/// it is shown is written to the log of the workspace. It is a POST, though it changes nothing else: an answer
+/// with a secret in it, and a line in the log that says who asked, are only for a page of this server, and no
+/// link on another site leads here.
 /// `shown_once`: the address cannot be shown again. Nothing is kept of it, because the link is older than that, or
 /// it was sealed with another secret key than the server has now. A new address can be had. `not_found` also for a link that the page does not have.
 /// `page_trashed`: the page is in the trash, where it has no link.
@@ -308,17 +309,17 @@ pub(crate) async fn read_public_link_address(
     Scoped(scope, _): Scoped<FullMemberSession>,
     PathParams(LinkPath { page_id, link_id }): PathParams<LinkPath>,
 ) -> Result<Json<ShownAddress>, AppError> {
-    let stored = state
+    let open = |stored: &_| state.addresses().open(stored);
+    let asked = state
         .db()
-        .show_public_link_address(&scope, page_id, link_id);
-    let stored = stored.await?;
-    Ok(Json(match state.addresses().open(&stored) {
-        Opened::Secret(secret) => ShownAddress::Address {
+        .show_public_link_address(&scope, page_id, link_id, &open);
+    Ok(Json(match asked.await? {
+        AskedAddress::Given(secret) => ShownAddress::Address {
             address: address_of(&state.config().public_url, &secret),
         },
-        Opened::ShownOnce => ShownAddress::ShownOnce,
-        Opened::Damaged => {
-            let (workspace, link) = (stored.place.workspace.0, stored.place.link.0);
+        AskedAddress::NotKept => ShownAddress::ShownOnce,
+        AskedAddress::DoesNotOpen => {
+            let (workspace, link) = (scope.workspace_id().0, link_id.0);
             tracing::warn!(
                 %workspace, %link,
                 "the address of a public link does not open: ZETTEL_SECRET_KEY is another one than when it was \

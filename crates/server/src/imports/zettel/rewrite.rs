@@ -6,7 +6,7 @@ use zettel_api::{
     Block, BlockContent, FileId, ImportWarning, Inline, LinkHref, LinkTarget, Mark, PageId,
     ThreadId, UserId,
 };
-use zettel_doc::blocks::{known, lines_mut};
+use zettel_doc::blocks::{SOMEBODY, known, lines_mut};
 use zettel_import::{EntryState, Foreign, ZettelExport};
 
 use super::super::blocks::{Files, WantedFile};
@@ -16,9 +16,6 @@ use super::super::types::ordinal;
 
 /// What stands in the place of a page that is not there. An export has no name for one that it does not have.
 const NO_PAGE: &str = "(a page that was not imported)";
-
-/// Who a person is whom the export has no name for.
-const SOMEBODY: &str = "Someone";
 
 /// Writes a page anew, block by block.
 pub(super) struct Rewrite<'a, R> {

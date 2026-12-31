@@ -36,8 +36,9 @@ impl Payload {
                 .body(json.clone())),
             Self::File { path, bytes } => {
                 let file = File::open(path).await;
-                let file = file.map_err(|error| {
-                    ClientError::NoClient(format!("{} is not there: {error}", path.display()))
+                let file = file.map_err(|error| ClientError::Unreadable {
+                    path: path.display().to_string(),
+                    why: error.to_string(),
                 })?;
                 Ok(request
                     .header(header::CONTENT_TYPE, "application/octet-stream")
@@ -45,5 +46,27 @@ impl Payload {
                     .body(file))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// It says which file, and nothing of the client or the server.
+    #[tokio::test]
+    async fn a_file_that_cannot_be_read_is_named() {
+        zettel_tls::use_ring();
+        let request = reqwest::Client::new().post("http://localhost");
+        let file = Payload::File {
+            path: "nowhere/family.zip".into(),
+            bytes: 1,
+        };
+        let error = file.put_into(request).await.unwrap_err();
+        let said = error.to_string();
+        assert!(
+            said.starts_with("cannot read nowhere/family.zip: "),
+            "{said}"
+        );
     }
 }

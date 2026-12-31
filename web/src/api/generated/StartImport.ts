@@ -8,6 +8,6 @@ import type { UnlinkedChoice } from "./UnlinkedChoice";
  */
 export type StartImport = { parent: ParentRef, 
 /**
- * Those labels of the report that become tags, by their names: at most 1,000.
+ * Those labels of the report that become tags, by their names: at most 5,000.
  */
 tags: Array<TagName>, unlinked_attachments: UnlinkedChoice, };

@@ -42,6 +42,16 @@ const DIRECTORY_PIECE: usize = 64 << 10;
 /// How much room the packer is given at a time.
 const ROOM: usize = 32 << 10;
 
+/// No entry unpacks to more than so many times what it takes in the archive. A reader takes an entry that does for a
+/// bomb, and a page can say the same word a million times: so whatever packs better than this is filled up.
+pub const MOST_RATIO: u64 = 100;
+
+/// How much an entry may lack before it is filled up in the middle: what the packer still holds may be enough.
+const LATER: u64 = 64 << 10;
+
+/// A piece of deflate with nothing in it: any number of them can stand between two others that begin at a byte.
+const NOTHING: [u8; 5] = [0, 0, 0, 0xFF, 0xFF];
+
 /// How the bytes of an entry are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pack {
@@ -96,6 +106,8 @@ struct Entry {
     /// What it said it would have, and whether that made its sizes long.
     said: u64,
     long: bool,
+    /// What it was filled up with: see [`MOST_RATIO`].
+    filled: u64,
     /// Bytes that a test says have gone through, without sending them.
     pretended: u64,
 }
@@ -211,6 +223,7 @@ impl ZipWriter {
             size: 0,
             said: size,
             long,
+            filled: 0,
             pretended: 0,
         });
         Ok(())
@@ -229,7 +242,8 @@ impl ZipWriter {
             Pack::Small => &mut self.small,
             Pack::AsItIs => &mut self.as_it_is,
         };
-        pump(packer, bytes, &mut self.out, false)
+        pump(packer, bytes, &mut self.out, Until::Read)?;
+        entry.fill(packer, &mut self.out, LATER)
     }
 
     /// Ends the open entry.
@@ -238,13 +252,14 @@ impl ZipWriter {
     ///
     /// When no entry is open, or it got 4 GiB although it said it would not.
     pub fn end(&mut self) -> Result<(), ZipError> {
-        let entry = self.open.take().ok_or(ZipError::NotOpen)?;
+        let mut entry = self.open.take().ok_or(ZipError::NotOpen)?;
         let packer = match entry.pack {
             Pack::Small => &mut self.small,
             Pack::AsItIs => &mut self.as_it_is,
         };
-        pump(packer, &[], &mut self.out, true)?;
-        let packed = packer.total_out() + entry.pretended;
+        entry.fill(packer, &mut self.out, 0)?;
+        pump(packer, &[], &mut self.out, Until::End)?;
+        let packed = packer.total_out() + entry.filled + entry.pretended;
         let size = entry.size + entry.pretended;
         let fits = |number: u64| u32::try_from(number).ok().filter(|it| *it < u32::MAX);
         let short = fits(size).zip(fits(packed));
@@ -428,12 +443,51 @@ impl Listed<'_> {
     }
 }
 
-/// Packs `input` onto `out`, and with `last` everything that the packer still holds.
-fn pump(pack: &mut Compress, input: &[u8], out: &mut Vec<u8>, last: bool) -> Result<(), ZipError> {
-    let flush = if last {
-        FlushCompress::Finish
-    } else {
-        FlushCompress::None
+impl Entry {
+    /// Fills the entry up if it takes less than [`MOST_RATIO`] allows, by more than `later`.
+    fn fill(
+        &mut self,
+        packer: &mut Compress,
+        out: &mut Vec<u8>,
+        later: u64,
+    ) -> Result<(), ZipError> {
+        let least = self.size.div_ceil(MOST_RATIO);
+        if least <= packer.total_out() + self.filled + later {
+            return Ok(());
+        }
+        // After this what is there ends with a byte.
+        pump(packer, &[], out, Until::Byte)?;
+        let lacks = least.saturating_sub(packer.total_out() + self.filled);
+        for _ in 0..lacks.div_ceil(NOTHING.len() as u64) {
+            out.extend_from_slice(&NOTHING);
+            self.filled += NOTHING.len() as u64;
+        }
+        Ok(())
+    }
+}
+
+/// How far the packer goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Until {
+    /// It has read everything, and can hold on to some of it.
+    Read,
+    /// All of it is there, and ends with a byte. More can follow.
+    Byte,
+    /// It is the end of the entry.
+    End,
+}
+
+/// Packs `input` onto `out`, and as much of what the packer still holds as `until` says.
+fn pump(
+    pack: &mut Compress,
+    input: &[u8],
+    out: &mut Vec<u8>,
+    until: Until,
+) -> Result<(), ZipError> {
+    let flush = match until {
+        Until::Read => FlushCompress::None,
+        Until::Byte => FlushCompress::Sync,
+        Until::End => FlushCompress::Finish,
     };
     let mut rest = input;
     loop {
@@ -446,7 +500,12 @@ fn pump(pack: &mut Compress, input: &[u8], out: &mut Vec<u8>, last: bool) -> Res
         rest = rest.get(read..).unwrap_or_default();
         let done = match status {
             Status::StreamEnd => true,
-            Status::Ok | Status::BufError => !last && rest.is_empty(),
+            Status::Ok | Status::BufError => match until {
+                Until::Read => rest.is_empty(),
+                Until::End => false,
+                // It has more if it has used all the room.
+                Until::Byte => out.len() < out.capacity(),
+            },
         };
         if done {
             return Ok(());

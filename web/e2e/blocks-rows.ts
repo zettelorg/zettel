@@ -257,6 +257,7 @@ export const ROWS: Record<StepName, Row> = {
     },
   },
   ...NAMED_ROWS,
+  // The page is made first: the letter is typed before its block arrives, and stays where it was.
   subpage: {
     page: ["one", "/sub"],
     late: "at once",

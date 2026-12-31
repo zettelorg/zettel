@@ -12,7 +12,7 @@ use zettel_db::imports::{
 use zettel_doc::blocks::{held, links, weigh};
 use zettel_import::ImportError;
 
-use super::blocks::{FileContent, Unfit, WantedFile, change_files};
+use super::blocks::{FileContent, WantedFile, change_files};
 use super::care::Care;
 use super::files::{Arrivals, Arrived};
 use super::parts::Part;
@@ -39,7 +39,7 @@ pub(super) struct Drafted {
     pub(super) parts: Vec<Part>,
     tags: Vec<TagId>,
     outcome: PageOutcome,
-    tally: Tally,
+    pub(super) tally: Tally,
 }
 
 impl Drafted {
@@ -180,10 +180,13 @@ fn draft<R: Read + Seek>(
     ) = match made {
         Ok(whole) if whole.is_lost => (whole, PageOutcome::Failed),
         Ok(whole) => (whole, PageOutcome::Imported),
-        Err(NoPages::Unfit) => {
-            let original = original(session, ordinal, unlinked, bounds)?;
-            (original, PageOutcome::Failed)
-        }
+        Err(NoPages::Unfit) => match original(session, ordinal, unlinked, (care, bounds)) {
+            Ok(original) => (original, PageOutcome::Failed),
+            Err(NoPages::Export(error)) => return Err(error.into()),
+            Err(error @ (NoPages::Unfit | NoPages::NoRoom)) => {
+                return Err(MakeError::Bug(error.into()));
+            }
+        },
         Err(NoPages::NoRoom) => return Err(MakeError::NoRoom),
         Err(NoPages::Export(error)) => return Err(error.into()),
     };
@@ -216,34 +219,40 @@ fn draft<R: Read + Seek>(
 }
 
 /// The page of a note whose content cannot be on one: it has the original as a file.
-fn original<R>(
-    session: &Session<R>,
+fn original<R: Read + Seek>(
+    session: &mut Session<R>,
     ordinal: ItemOrdinal,
     unlinked: &[String],
-    bounds: Bounds<'_>,
-) -> anyhow::Result<Whole> {
-    if let Ok(original) = with_original(session, ordinal, unlinked, bounds) {
-        return Ok(original);
+    (care, bounds): (Care, Bounds<'_>),
+) -> Result<Whole, NoPages> {
+    match with_original(session, ordinal, unlinked, (care, bounds)) {
+        Err(NoPages::Unfit | NoPages::NoRoom) => {}
+        made => return made,
     }
     // There are so many of them that no page can have them.
-    let mut original = with_original(session, ordinal, &[], bounds)?;
+    let mut original = with_original(session, ordinal, &[], (care, bounds))?;
     original
         .tally
         .add(ImportWarning::FilesLeftOut, unlinked.len());
     Ok(original)
 }
 
-fn with_original<R>(
-    session: &Session<R>,
+fn with_original<R: Read + Seek>(
+    session: &mut Session<R>,
     ordinal: ItemOrdinal,
     unlinked: &[String],
-    bounds: Bounds<'_>,
-) -> Result<Whole, Unfit> {
-    let beside = session.beside(bounds.room);
-    let export = &session.export;
+    (care, bounds): (Care, Bounds<'_>),
+) -> Result<Whole, NoPages> {
+    let room = match care {
+        Care::None | Care::OneByOne => bounds.room,
+        // It could be what was said about it that cannot be stored.
+        Care::WithoutContent => 0,
+    };
+    let (export, beside) = session.split((room, session.is_all));
     let (mut draft, extras) = export.without_content(ordinal, unlinked, beside)?;
     let mut tally = std::mem::take(&mut draft.tally);
     tally.once(ImportWarning::PageTooLarge);
+    let export = &session.export;
     for entry in export.originals(ordinal, session.max_file_bytes) {
         draft.begin_with(WantedFile {
             id: FileId::generate(),

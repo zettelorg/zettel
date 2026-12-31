@@ -70,7 +70,8 @@ fn try_whole<R: Read + Seek>(
     unlinked: &[String],
     bounds: Bounds<'_>,
 ) -> Result<Whole, NoPages> {
-    let (export, beside) = session.split(bounds.room);
+    let is_all = has_all(session, bounds);
+    let (export, beside) = session.split((bounds.room, is_all));
     let Content {
         mut draft,
         extras,

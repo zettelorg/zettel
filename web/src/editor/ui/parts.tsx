@@ -131,7 +131,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     ),
     format: ({ editor }) => <Bar editor={editor} state={format} lazy={formatLazy} />,
     link: ({ editor }) => <Links editor={editor} state={format} lazy={formatLazy} links={links} />,
-    suggest: ({ editor }) => <SuggestMenu editor={editor} sources={sources} />,
+    suggest: ({ editor }) => <SuggestMenu editor={editor} sources={sources} lazy={formatLazy} />,
   };
   const parts = Object.entries(drawn).map(([name, Part]) => ({ name, Part }));
   const shown = loadShown ? lazily(loadShown) : sharedShown;

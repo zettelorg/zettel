@@ -186,7 +186,7 @@ version.
 | `exported`           | `{"what":"workspace"}`, `{"what":"space","space_id":…}` or `{"what":"page","page_id":…}`.                                                     |
 | `workspace`          | Its `id` and `name`.                                                                                                                          |
 | `spaces`             | The spaces that the reader can open: `id`, `kind`, `name`, `icon`, `position`, and `folder`, its folder at the top of the archive, or `null`. |
-| `tags`               | The tags that the pages in the archive have, each as `GET …/tags` gives it.                                                                   |
+| `tags`               | The tags that the pages in the archive have, each as `GET …/tags` gives it, also one that was made while the export ran.                      |
 | `people`             | Who made the pages, edited them last, is named on them or in their comments, as far as the reader can know: `user_id` and `display_name`.     |
 | `counts`             | `pages`, `files` and `file_bytes` that are in the archive.                                                                                    |
 | `left_out`           | What is missing: `why`, `page_id`, `title`, `path`, and `file` with its `id` and `name`, or `null`.                                           |

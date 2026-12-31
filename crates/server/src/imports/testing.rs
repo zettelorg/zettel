@@ -23,7 +23,7 @@ const MOST_FILE: u64 = 256 << 20;
 pub(super) fn session(zip: Vec<u8>) -> Result<InMemory> {
     let mut export = Source::open(Cursor::new(zip), &limits(MOST_FILE, 128 * MIB))?;
     let (mut places, mut ids) = (Vec::new(), Vec::new());
-    for item in export.items(0..export.count())? {
+    for item in export.items(0..export.count(), &|| false)? {
         if let NewItemState::Pending { page, .. } = item.state {
             ids.push(item.source_id);
             places.push(NotePlace {
@@ -75,7 +75,10 @@ impl Found {
 pub(super) fn read(zip: Vec<u8>) -> Result<Found> {
     let mut session = session(zip)?;
     let all = 0..session.export.count();
-    let (items, report) = (session.export.items(all)?, session.export.report());
+    let (items, report) = (
+        session.export.items(all, &|| false)?,
+        session.export.report(&|| false),
+    );
     let unread = items
         .iter()
         .filter(|item| matches!(item.state, NewItemState::Pending { .. }));

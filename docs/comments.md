@@ -22,7 +22,8 @@ them. Where several threads lie on the same words, each more press opens the nex
 | Two people comment on the same words at once | both threads are there                                                                  |
 | The page is not saved yet when you send      | the comment waits until it is, and shows so: **Change it** takes it back into its field |
 
-A comment can be about 5,000 characters of text at most, in 100 pieces, and one letter has 20 threads at most. Code takes no comment.
+A comment has at most 2,000 characters and mentions at most 20 people. The words that it is on can be at most 5,000 characters, in 100 pieces
+of text, and one letter has at most 20 threads. Code takes no comment.
 
 ## Mentions
 

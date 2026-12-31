@@ -29,10 +29,12 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
 - `crates/import` (`zettel-import`): reads the exports of Trilium and of Zettel itself, which are untrusted, and says what is in them.
   `Program::of` tells whose an archive is, `Archive` and `Limits` are the same for all, and each program has a reader of its own. That of Trilium
-  knows no blocks. That of Zettel (`zettel/`) reads the sidecar types of `zettel-export`, a page in pieces (`read_back.rs` there) within the memory that it gets.
+  knows no blocks. That of Zettel (`zettel/`) reads the sidecar types of `zettel-export`, a page in pieces (`read_back.rs` there), each as a `Metered`: whoever wants one says how much memory it may take, and there is no other way to its bytes
+  (`zettel/records.rs`).
   `crates/server/src/imports/` makes pages of what they find: one engine, which asks a `Source` (`source.rs`) and knows no program. A further program is one
   more `Source` with a folder beside `trilium/` and `zettel/`. An id in a file names something in that file and never becomes an id in the database: it is a `Foreign`, and
-  a test has the list of who may open one. A time from a file is a `PastTime`.
+  a test has the list of who may open one. A time from a file is a `PastTime`. **Whatever Zettel exports it imports**: a
+  new limit of either side gets its case in `crates/export/tests/export/reliable.rs`, and no entry is packed tighter than `MOST_RATIO`.
 - `crates/export` (`zettel-export`): what a workspace is as files in one ZIP: the names (`Name`, which only a `Folder`
   makes, with the room that the longest path leaves it), the `Plan` of where each page goes, a page as Markdown or HTML, the files for Zettel (`sidecar`: the
   types that a reader of an export has too) and the ZIP itself, written piece by piece. It is pure as well, and
@@ -475,8 +477,8 @@ several links, and nobody asks first what the others show, because one of them m
 **A page has several links, and the address of each is a secret that is kept.** A visitor is found by a hash of it. Beside the hash the server keeps
 the address, sealed with `ZETTEL_SECRET_KEY` or, without that key, as it is (`KeptAddress`), so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and
 not the assistant (`Scope::require_person` in the database, `FullMemberSession` at the route). Every statement that names the columns `address_sealed` and `address_plain` is in
-`crates/db/src/public/address.rs`, and what is kept leaves `zettel-db` by `show_public_link_address`, for the one route that shows it (a POST with the effect `read`) and writes
-the audit line in the same transaction, and by `inspect_link_addresses`, for `zettel verify`. Only `Addresses` (`crates/server/src/public/address.rs`)
+`crates/db/src/public/address.rs`, and what is kept leaves `zettel-db` by `show_public_link_address`, for the one route that shows it (a POST with the effect `read`), which has the server open it inside of its transaction and writes
+the audit line there if it opened (`AskedAddress`), and by `inspect_link_addresses`, for `zettel verify`. Only `Addresses` (`crates/server/src/public/address.rs`)
 seals one and opens one. `crates/db/tests/db/public/sealed.rs` and `crates/server/src/address_exits_tests.rs` read the sources and have the list of each
 file that names any of this: a new one is a decision. A list, an export, a search, a log line and an error have no address. What a link is to the person
 who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once: a link from before every address was kept), `ShownAddress`, `PublicLinkEnding`. The most links of one page is
@@ -529,7 +531,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
 - **Text goes where its neighbours go.** Yjs cannot move text: an Enter, a join, a page link in a line and a program delete it and write
   it again. What somebody types into it meanwhile follows the letters that it was typed beside: `leftBehind.ts` and
-  `beside.ts` in `web/src/editor/collab`, and the caret by the same (`caretKeeper.ts`). On the server a paragraph becomes another one only if
+  `beside.ts` in `web/src/editor/collab`, and the caret by the same (`caretKeeper.ts`). Whatever is about some letters of the page and
+  writes nothing, as the comment that is being written, follows the letters themselves (`lettersIn` and `placeOfLetters` in `followed.ts`), and never
+  looks for what they say. What it knows more than the guard of where text went (`rewritten.ts`) is for that alone: a wrong match there costs no text. On the server a paragraph becomes another one only if
   they say the same (`crates/doc/src/blocks/likeness.rs`, for blocks and for rows). The mix `sentences` of the editor's fuzz tests, and
   `crates/doc/tests/blocks/in_their_place.rs`, look at _where_ a text is, not only whether it is there.
 - **Comments on words:** the text and the comments beside it tell each other of threads and marked words by one object, `TextComments`
@@ -538,6 +542,10 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   text is a file of its own (`drawnLater`), because the file of the editor is at its cap. What somebody typed for a comment is kept by
   `web/src/api/comment-drafts.ts` with its page and its thread, so that it can be shown when they are gone (`features/comments/lost.tsx`,
   `kept.tsx`); the test beside it lists who may drop one. A thread in an address stands behind the `#` (`threadHash`). `docs/comments.md` says it for people.
+- **The editor's first file** has a cap, and what answers a key, a paste or a drop is in it; what only draws is fetched when there is
+  nothing else to do (`editor/ui/lazy.ts`). A menu that opens while typing has its names from the start, and its signs from
+  `format/formatParts.ts`. Tables and the simple marks are our own (`schema/table.ts`, `schema/simpleMarks.ts`), because Tiptap's bring
+  Markdown and column widths along.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.

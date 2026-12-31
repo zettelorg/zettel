@@ -16,6 +16,8 @@ mod memory;
 #[cfg(test)]
 mod read_back;
 #[cfg(test)]
+mod reliable;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod threads;

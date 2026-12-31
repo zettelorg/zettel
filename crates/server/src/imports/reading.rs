@@ -62,6 +62,10 @@ fn read<R: Read + Seek>(
         Ok(whole) => whole,
         Err(NoPages::Unfit) => {
             tally.once(ImportWarning::PageTooLarge);
+            // Whoever reads the report knows as well what becomes of what was said about it.
+            let (export, beside) = session.split((bounds.room, session.is_all));
+            let (draft, _extras) = export.without_content(ordinal, &[], beside)?;
+            tally.add_all(&draft.tally);
             let originals = session.export.originals(ordinal, session.max_file_bytes);
             let sizes = originals.into_iter();
             let sizes = sizes.filter_map(|file| session.export.archive().size_of(file));

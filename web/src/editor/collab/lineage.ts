@@ -17,6 +17,9 @@ export const ofRoot = ({ span, root }: Copied, part: Span): Span => ({
   len: part.len,
 });
 
+const isOriginal = ({ span, root }: Copied): boolean =>
+  span.client === root.client && span.clock === root.clock;
+
 /** Copies are found by a part of what they were first typed as, in steps of so many characters. */
 const STEP = 64;
 
@@ -32,12 +35,34 @@ export class Lineage {
   /** Those that can still be alive, by where their root is. */
   private readonly copies = new Map<string, Copied[]>();
 
+  private learner: ((from: Span, to: Span) => void) | null = null;
+
   constructor(body: Y.XmlFragment) {
     this.body = body;
   }
 
+  /** The parts of a text that are not known to be a copy of anything. */
+  newIn(spans: readonly Span[]): Span[] {
+    const all = spans.flatMap((span) => [...this.rootsOf(span)]);
+    return all.filter(isOriginal).map(({ span }) => span);
+  }
+
+  /** Whether none of it is known to be one. */
+  isNew(spans: readonly Span[]): boolean {
+    return spans.every((span) => [...this.rootsOf(span)].every(isOriginal));
+  }
+
+  /** Tells somebody all that is known here, and from now on whatever is learnt, before it is. */
+  tell(learner: (from: Span, to: Span) => void): void {
+    for (const written of this.written.values()) {
+      for (const { root, span } of written) learner(root, span);
+    }
+    this.learner = learner;
+  }
+
   /** `to` says the same as `from`, character by character. */
   add(from: Span, to: Span): void {
+    this.learner?.(from, to);
     for (const { span, root } of [...this.rootsOf(from)]) {
       const clock = to.clock + span.clock - from.clock;
       this.insert({ span: { client: to.client, clock, len: span.len }, root });
@@ -107,6 +132,33 @@ export class Lineage {
     // What is dead stays dead, so nobody has to look at it again.
     if (dead.size > 0) this.forget(root, dead);
     return alive;
+  }
+
+  /**
+   * All places of these letters on the page, as themselves or as copies. One that this document has
+   * never heard of, as it was typed into another one, is nowhere.
+   */
+  liveOf(letters: readonly Span[]): SpanSet {
+    const live = new SpanSet([]);
+    const { doc } = this.body;
+    if (!doc) return live;
+    const known = letters.flatMap((one) => {
+      const len = Math.min(one.len, Y.getState(doc.store, one.client) - one.clock);
+      return len > 0 ? [{ ...one, len }] : [];
+    });
+    for (const { root } of known.flatMap((one) => [...this.rootsOf(one)])) {
+      const copies = [...stepsOf(root)].flatMap((key) => this.copies.get(key) ?? []);
+      const written = copies.flatMap((copy) => {
+        const part = common(copy.root, root);
+        return part ? [ofRoot(copy, part)] : [];
+      });
+      for (const { struct, part } of [root, ...written].flatMap((one) => [
+        ...itemsIn(doc.store, one),
+      ])) {
+        if (isAlive(struct)) live.add(part);
+      }
+    }
+    return live;
   }
 
   /** Where this letter is on the page: itself first, and then its copies. */

@@ -53,7 +53,7 @@ describe("a block that goes away while somebody types in it", () => {
     const pair = new Pair(blocks);
     runAt(pair.a, 1, 0, moveUp);
     select(pair.b, 0, 1);
-    pair.b.editor.chain().toggleBold().insertContent("a👩‍💻b").run();
+    pair.b.editor.chain().toggleMark("bold").insertContent("a👩‍💻b").run();
     expect(pair.merged()).toBe("two | oa👩‍💻bne | three");
     const { content } = pair.a.editor.getJSON();
     expect(content[1]?.content?.[1]).toEqual({

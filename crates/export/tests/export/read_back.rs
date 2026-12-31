@@ -4,12 +4,26 @@ use std::io::{self, Read};
 
 use serde_json::{Value, json};
 use zettel_api::{Block, ExportFormat};
-use zettel_export::{PageContent, PageNotRead, PagePieces, PageRecord};
+use zettel_export::{
+    Manifest, Metered, PageContent, PageHead, PageNotRead, PagePieces, PageRecord, PageRoom,
+};
 
 use crate::support::{Setting, Sheet, file_id, page_id, thread, unpacked, written};
 
 const GOLDEN: &str = include_str!("../../../api/src/blocks_golden.json");
-const PLENTY: usize = 512 << 20;
+const PLENTY: PageRoom = within(512 << 20);
+
+const fn within(room: usize) -> PageRoom {
+    PageRoom::of(room)
+}
+
+fn head(mut json: &[u8]) -> Result<PageHead, PageNotRead> {
+    PageRecord::read_head(Metered::new(&mut json, PLENTY))
+}
+
+fn pieces(mut json: impl Read, room: PageRoom) -> Result<PagePieces, PageNotRead> {
+    PageRecord::read_pieces(Metered::new(&mut json, room))
+}
 
 fn record(sheet: Sheet) -> Vec<u8> {
     let name = format!("zettel/pages/{}.json", sheet.id.0);
@@ -31,24 +45,53 @@ fn trip() -> Sheet {
 #[test]
 fn a_page_is_the_same_in_pieces() {
     let json = record(trip());
-    let whole = PageRecord::read(&json).unwrap();
-    let head = PageRecord::read_head(&*json).unwrap();
-    assert_eq!((head.id, &head.path), (whole.id, &whole.path));
-    assert_eq!((head.space_id, head.parent_id), (whole.space_id, None));
-    assert_eq!((&head.title, &head.icon), (&whole.title, &whole.icon));
-    assert_eq!(head.other_names, whole.other_names);
-    let times = (whole.created_at, whole.updated_at);
-    assert_eq!((head.created_at, head.updated_at), times);
-    assert_eq!((head.tags, head.files), (whole.tags, whole.files));
-    let PageContent::Whole { blocks } = whole.content else {
+    // A field that is new in an export does not compile here before somebody has said what becomes of it.
+    let PageRecord {
+        id,
+        path,
+        space_id,
+        parent_id,
+        placement,
+        position,
+        title,
+        other_names,
+        icon,
+        tags,
+        created_at,
+        // Nobody is made to have written something by a file.
+        created_by: _,
+        updated_at,
+        edited_by: _,
+        files,
+        content,
+        threads,
+    } = serde_json::from_slice(&json).unwrap();
+    let expected = PageHead {
+        id,
+        path,
+        space_id,
+        parent_id,
+        placement,
+        position,
+        title,
+        other_names,
+        icon,
+        tags,
+        created_at,
+        updated_at,
+        files,
+    };
+    assert_eq!(head(&json).unwrap(), expected);
+    let PageContent::Whole { blocks } = content else {
         panic!("its content is missing");
     };
     let expected = PagePieces {
         blocks: Some(blocks),
-        threads: whole.threads,
-        lacks_threads: false,
+        threads,
+        comments_left_out: 0,
+        is_damaged: false,
     };
-    assert_eq!(PageRecord::read_pieces(&*json, PLENTY).unwrap(), expected);
+    assert_eq!(pieces(&*json, PLENTY).unwrap(), expected);
 }
 
 /// What another program has written in another order, or an older one without comments.
@@ -66,12 +109,9 @@ fn the_order_of_the_fields_does_not_matter() {
         "{{{}, \"further\": [1]}}",
         fields.collect::<Vec<_>>().join(",")
     );
-    assert_eq!(
-        PageRecord::read_head(json.as_bytes()).unwrap().id,
-        page_id(1)
-    );
-    let pieces = PageRecord::read_pieces(json.as_bytes(), PLENTY).unwrap();
-    assert_eq!(pieces, PagePieces::default());
+    assert_eq!(head(json.as_bytes()).unwrap().id, page_id(1));
+    let read = pieces(json.as_bytes(), PLENTY).unwrap();
+    assert_eq!(read, PagePieces::default());
 }
 
 #[test]
@@ -82,15 +122,13 @@ fn a_file_that_ends_early_or_is_something_else_is_damaged() {
     for end in (0..json.len()).step_by(7) {
         let part = json.get(..end).unwrap();
         // Whatever it is, it is no panic.
-        let _head = PageRecord::read_head(part);
-        let read = PageRecord::read_pieces(part, PLENTY);
+        let _head = head(part);
+        let read = pieces(part, PLENTY);
         if end <= threads {
-            assert!(
-                !matches!(&read, Ok(pieces) if pieces.blocks.is_some() && !pieces.lacks_threads)
-            );
+            assert!(!matches!(&read, Ok(pieces) if pieces.blocks.is_some() && !pieces.is_damaged));
         } else {
             // The text of the page is there, and what was said before the damage.
-            assert!(matches!(read, Ok(pieces) if pieces.blocks.is_some() && pieces.lacks_threads));
+            assert!(matches!(read, Ok(pieces) if pieces.blocks.is_some() && pieces.is_damaged));
         }
     }
     for other in [
@@ -101,10 +139,10 @@ fn a_file_that_ends_early_or_is_something_else_is_damaged() {
         json!({ "content": { "state": "whole", "blocks": [{ "id": null, "indent": 99 }] } }),
     ] {
         let json = other.to_string();
-        let head = PageRecord::read_head(json.as_bytes());
-        assert!(matches!(head, Err(PageNotRead::Damaged(_))), "{json}");
-        let pieces = PageRecord::read_pieces(json.as_bytes(), PLENTY);
-        assert!(matches!(pieces, Err(PageNotRead::Damaged(_))), "{json}");
+        let found = head(json.as_bytes());
+        assert!(matches!(found, Err(PageNotRead::Damaged(_))), "{json}");
+        let read = pieces(json.as_bytes(), PLENTY);
+        assert!(matches!(read, Err(PageNotRead::Damaged(_))), "{json}");
     }
 }
 
@@ -119,9 +157,68 @@ fn what_the_archive_takes_back_at_the_end_is_not_given() {
         }
     }
 
-    let json = record(trip());
-    let read = PageRecord::read_pieces(json.chain(Torn), PLENTY);
+    let whole = record(trip());
+    let json = whole.as_slice();
+    let read = pieces(json.chain(Torn), PLENTY);
     assert!(matches!(read, Err(PageNotRead::Read(_))), "{read:?}");
+    // Also if the JSON is broken before that, wherever, or there is no room for all of it.
+    let threads = json.windows(9).position(|it| it == b"\"threads\"");
+    let end = threads.unwrap() + 40;
+    let broken = [json.get(..end).unwrap(), b"}}}", json.get(end..).unwrap()].concat();
+    assert!(pieces(&*broken, PLENTY).unwrap().is_damaged);
+    let read = pieces(broken.chain(Torn), PLENTY);
+    assert!(matches!(read, Err(PageNotRead::Read(_))), "{read:?}");
+    // What was said is counted, and nobody is quoted.
+    let read = PageRecord::read_comments(Metered::new(&mut json.chain(Torn), PLENTY));
+    assert_eq!((read.threads.len(), read.comments_left_out), (0, 6));
+}
+
+/// Reads this with more and more room, and fails if it ever takes more than that.
+fn is_within(json: &str, mut read: impl FnMut(Metered<'_>) -> Result<(), PageNotRead>) {
+    let start: String = json.chars().take(120).collect();
+    let mut room = 100_000;
+    loop {
+        let mut found = None;
+        let taken = allocation_counter::measure(|| {
+            found = Some(read(Metered::new(&mut json.as_bytes(), within(room))));
+        });
+        assert!(
+            taken.bytes_max <= room as u64 + 2_000,
+            "{start}: {} of {room}",
+            taken.bytes_max
+        );
+        match found.unwrap() {
+            Err(PageNotRead::NoRoom) => room *= 2,
+            Ok(()) | Err(PageNotRead::Damaged(_)) => break,
+            Err(error) => panic!("{start}: {error}"),
+        }
+    }
+    let most = json.len() * 200;
+    assert!(room < most, "{start}: {room} for {}", json.len());
+}
+
+/// JSON of which much is made, or was once.
+fn hostile() -> [Value; 7] {
+    let many: serde_json::Map<String, Value> = (0..50_000)
+        .map(|number| (number.to_string(), json!(0)))
+        .collect();
+    [
+        many.into(),
+        vec![json!([]); 100_000].into(),
+        vec![json!([[], [], {}]); 50_000].into(),
+        vec![json!(0); 200_000].into(),
+        vec![json!({ "a": "" }); 50_000].into(),
+        "x".repeat((1 << 20) + 1).into(),
+        "\u{e9}\n".repeat(200_000).into(),
+    ]
+}
+
+/// Puts more into an object, before everything else.
+fn with_more(object: &Value, more: &Value) -> Value {
+    let mut with = serde_json::Map::new();
+    with.insert("0".to_owned(), more.clone());
+    with.extend(object.as_object().unwrap().clone());
+    with.into()
 }
 
 /// Short JSON can stand for much, so whoever reads it says how much room there is.
@@ -133,7 +230,7 @@ fn a_page_takes_no_more_memory_than_it_may() {
     let paragraph = |text: Value| block(json!({ "type": "paragraph", "text": text }));
     let line_break = json!({ "type": "line_break" });
     let cell = json!({ "kind": "data", "columns": 1, "rows": 1, "text": [] });
-    for json in [
+    let mut pages = vec![
         page(vec![paragraph(json!([])); 5_000].into()),
         page(vec![block(json!({ "type": "divider" })); 5_000].into()),
         page(json!([paragraph(vec![line_break; 20_000].into())])),
@@ -143,34 +240,109 @@ fn a_page_takes_no_more_memory_than_it_may() {
         page(json!([block(
             json!({ "type": "html", "height": null, "text": "a, [b]: {c}\n".repeat(50_000) })
         )])),
-        // What no version knows is passed over.
-        json!({ "further": vec![json!([[], [], {}]); 50_000], "content": { "state": "damaged" } })
-            .to_string(),
         // And what is no page at all.
         page(json!([vec![json!([]); 100_000]])),
-    ] {
-        let start: String = json.chars().take(120).collect();
-        let mut room = 100_000;
-        loop {
-            let mut read = None;
-            let taken = allocation_counter::measure(|| {
-                read = Some(PageRecord::read_pieces(json.as_bytes(), room));
-            });
-            assert!(
-                taken.bytes_max <= room as u64 + 50_000,
-                "{start}: {} of {room}",
-                taken.bytes_max
-            );
-            match read.unwrap() {
-                Err(PageNotRead::NoRoom) => room *= 2,
-                Ok(_) | Err(PageNotRead::Damaged(_)) => break,
-                Err(error) => panic!("{start}: {error}"),
-            }
-        }
-        assert!(
-            room < json.len() * 200,
-            "{start}: {room} for {}",
-            json.len()
+    ];
+    let thread = serde_json::to_value(thread(1, "Lanterns")).unwrap();
+    for more in hostile() {
+        // What no version knows, wherever it is.
+        pages.push(
+            json!({ "content": { "0": more, "state": "damaged" }, "further": more }).to_string(),
         );
+        pages.push(page(json!([block(with_more(
+            &json!({ "type": "divider" }),
+            &more
+        ))])));
+        let threads = json!([thread, with_more(&thread, &more), thread]);
+        let page = json!({ "content": { "state": "damaged" }, "threads": threads });
+        pages.push(page.to_string());
     }
+    for json in pages {
+        is_within(&json, |json| PageRecord::read_pieces(json).map(drop));
+        is_within(&json, |json| {
+            let _read = PageRecord::read_comments(json);
+            Ok(())
+        });
+    }
+}
+
+/// The same for what is read before anything is known of the pages.
+#[test]
+fn what_an_export_says_of_its_pages_takes_no_more_memory_than_it_may() {
+    let head: Value = serde_json::from_slice(&record(trip())).unwrap();
+    let archive = unpacked(&written(&Setting::new(ExportFormat::Markdown), &[trip()]));
+    let manifest: Value = serde_json::from_slice(&archive.last().unwrap().1).unwrap();
+    let file = &head["files"][0];
+    let (space, person) = (&manifest["spaces"][0], &manifest["people"][0]);
+    let gone =
+        json!({ "why": "gone", "page_id": page_id(1), "title": "", "path": "", "file": null });
+    let set = |of: &Value, field: &str, value: Value| {
+        let mut other = of.clone();
+        other[field] = value;
+        other
+    };
+    let mut heads = vec![
+        set(&head, "files", vec![file.clone(); 3_000].into()),
+        set(&head, "tags", vec![json!(page_id(1)); 20_000].into()),
+        set(&head, "other_names", vec!["a"; 100_000].into()),
+    ];
+    let mut manifests = vec![
+        set(&manifest, "spaces", vec![space.clone(); 3_000].into()),
+        set(&manifest, "people", vec![person.clone(); 5_000].into()),
+        set(&manifest, "left_out", vec![gone; 5_000].into()),
+    ];
+    for more in hostile() {
+        heads.push(with_more(&head, &more));
+        heads.push(set(
+            &head,
+            "placement",
+            with_more(&head["placement"], &more),
+        ));
+        heads.push(set(&head, "files", json!([with_more(file, &more), file])));
+        manifests.push(with_more(&manifest, &more));
+        let exported = with_more(&manifest["exported"], &more);
+        manifests.push(set(&manifest, "exported", exported));
+        let kind = set(space, "kind", with_more(&space["kind"], &more));
+        manifests.push(set(&manifest, "spaces", json!([kind, space])));
+    }
+    for head in heads {
+        is_within(&head.to_string(), |json| {
+            PageRecord::read_head(json).map(drop)
+        });
+    }
+    for manifest in manifests {
+        is_within(&manifest.to_string(), |json| Manifest::read(json).map(drop));
+        is_within(&manifest.to_string(), |json| {
+            let _is_newer = Manifest::is_newer(json);
+            Ok(())
+        });
+    }
+}
+
+/// What was said about a page can be a hundred times what is on it. Where there is no room for all of it, the text comes.
+#[test]
+fn a_page_with_more_threads_than_there_is_room_for_keeps_its_text() {
+    let mut page = trip();
+    page.threads = (1..=400)
+        .map(|number| thread(number, &"word ".repeat(200)))
+        .collect();
+    let json = record(page);
+    let room = within(400_000);
+    let wanted = pieces(&*json, room);
+    assert!(matches!(wanted, Err(PageNotRead::NoRoom)), "{wanted:?}");
+    let room = PageRoom {
+        is_last: true,
+        ..room
+    };
+    let read = pieces(&*json, room).unwrap();
+    assert!(read.blocks.is_some_and(|blocks| !blocks.is_empty()));
+    assert!(
+        (1..400).contains(&read.threads.len()),
+        "{}",
+        read.threads.len()
+    );
+    // Whoever reads the report learns of each of the others.
+    assert_eq!(read.comments_left_out, (400 - read.threads.len()) * 3);
+    let none = PageRecord::read_comments(Metered::new(&mut &*json, within(0)));
+    assert_eq!((none.threads.len(), none.comments_left_out), (0, 1_200));
 }

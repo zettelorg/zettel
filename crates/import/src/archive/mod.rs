@@ -15,7 +15,7 @@ use zip::read::{Config, ZipFileEntry};
 use zip::unstable::read::ZipIterable;
 
 use crate::limits::{Limits, RATIO_FLOOR_BYTES};
-use crate::zettel::is_for_zettel;
+use crate::zettel::{is_for_zettel, is_text};
 
 use entry::Entry;
 pub use error::ArchiveError;
@@ -101,9 +101,11 @@ impl<R: Read + Seek> Archive<R> {
         for entry in listing.files()? {
             directory.add(entry?)?;
         }
-        // Entries may share compressed bytes, so the sum is held against the real file size too.
-        directory.check_expansion("all entries together", directory.total, archive_bytes)?;
         directory.entries.sort()?;
+        directory.check_repetitive()?;
+        // Entries may share compressed bytes, so the sum is held against the real file size too.
+        let total = directory.total - directory.repetitive;
+        directory.check_expansion("all entries together", total, archive_bytes)?;
         if let Some(path) = directory
             .oversized
             .keys()
@@ -257,6 +259,13 @@ impl<R> Archive<R> {
         entries.into_iter().map(|(path, _)| path.clone()).collect()
     }
 
+    /// The same for those that were left out for their size.
+    pub(crate) fn oversized_in(&self, start: &str) -> Vec<EntryPath> {
+        let paths = self.oversized.keys();
+        let paths = paths.filter(|path| path.as_str().starts_with(start));
+        paths.cloned().collect()
+    }
+
     /// The size of an entry that was left out for it.
     pub(crate) fn oversized(&self, path: &EntryPath) -> Option<u64> {
         self.oversized.get(path).copied()
@@ -318,6 +327,10 @@ struct Directory {
     ignored: Vec<IgnoredEntry>,
     held_bytes: usize,
     total: u64,
+    /// What the texts of an export of Zettel unpack to that say the same again and again.
+    repetitive: u64,
+    /// The first of them that would be refused in the export of another program.
+    suspect: Option<ArchiveError>,
 }
 
 impl Directory {
@@ -329,6 +342,8 @@ impl Directory {
             ignored: Vec::new(),
             held_bytes: 0,
             total: 0,
+            repetitive: 0,
+            suspect: None,
         }
     }
 
@@ -379,15 +394,26 @@ impl Directory {
 
     /// How large this entry may be.
     fn most(&self, name: &str) -> u64 {
-        match name == META_FILE || is_for_zettel(name) {
-            true => self.limits.max_meta_bytes,
-            false => self.limits.max_entry_bytes,
+        if name == META_FILE {
+            self.limits.max_meta_bytes
+        } else if is_for_zettel(name) {
+            self.limits.max_total_bytes
+        } else {
+            self.limits.max_entry_bytes
         }
     }
 
     fn check_size(&mut self, name: &str, entry: &ZipFileEntry<'_>) -> Result<(), ArchiveError> {
         let size = entry.size();
-        self.check_expansion(name, size, entry.compressed_size())?;
+        let compressed = entry.compressed_size();
+        let checked = self.check_expansion(name, size, compressed);
+        let is_counted = is_text(name) && size <= self.most(name);
+        if is_counted && size > compressed.saturating_mul(self.limits.max_expansion_ratio) {
+            self.repetitive = self.repetitive.saturating_add(size);
+            self.suspect = self.suspect.take().or(checked.err());
+        } else {
+            checked?;
+        }
         // An entry over the cap is left out, so it does not count towards what is unpacked.
         if size > self.most(name) {
             return Ok(());
@@ -399,6 +425,18 @@ impl Directory {
             });
         }
         Ok(())
+    }
+
+    /// Whether the texts that say the same again and again are those of an export of Zettel, and not too much. In any
+    /// other archive they are held against its size like everything else. The entries are sorted.
+    fn check_repetitive(&mut self) -> Result<(), ArchiveError> {
+        let has = |name| EntryPath::parse(name).is_ok_and(|path| self.entries.get(&path).is_some());
+        let is_ours = has(zettel_export::EntryPath::MANIFEST) && !has(META_FILE);
+        if is_ours && self.repetitive <= self.limits.max_repetitive_bytes {
+            return Ok(());
+        }
+        self.repetitive = 0;
+        self.suspect.take().map_or(Ok(()), Err)
     }
 
     fn check_expansion(&self, name: &str, size: u64, compressed: u64) -> Result<(), ArchiveError> {

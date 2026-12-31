@@ -147,7 +147,12 @@ impl Plan {
             by_id: Vec::new(),
             further: (Name::ours(paths::FURTHER), Folder::of_pages(&[])),
         };
-        let ours = [paths::OURS, paths::INDEX, paths::LEFT_OUT, paths::FURTHER];
+        let ours = [
+            paths::OURS,
+            EntryPath::INDEX,
+            EntryPath::LEFT_OUT,
+            paths::FURTHER,
+        ];
         let mut top = Folder::of_pages(&ours);
         match exported {
             Exported::Workspace => plan.workspace(&tree, spaces, &mut top),

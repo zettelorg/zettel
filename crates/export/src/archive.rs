@@ -1,7 +1,7 @@
 //! The archive of an export as it is made: pages and the bytes of files go in one after another, and the bytes
 //! of the ZIP come out. It holds the plan and what is written at the end, and never more than one page.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use zettel_api::{
     CommentAuthor, DisplayName, FileName, Page, PageProperty, Person, Space, StoredFile, Tag,
@@ -37,8 +37,6 @@ pub struct Head {
     pub workspace: WorkspaceRecord,
     /// The spaces that the reader can open.
     pub spaces: Vec<Space>,
-    /// The tags as the reader knows them.
-    pub tags: Vec<Tag>,
     pub exported_at: Timestamp,
     pub app_version: String,
 }
@@ -47,7 +45,9 @@ pub struct Head {
 #[derive(Debug, Clone)]
 pub struct PageData {
     pub page: Page,
-    pub tags: Vec<TagId>,
+    /// Its tags as the reader knows them now. The manifest names each that any page has, also one that was made after the
+    /// export began.
+    pub tags: Vec<Tag>,
     /// Its files whose bytes are there, as the API lists them.
     pub files: Vec<StoredFile>,
     pub properties: Vec<PageProperty>,
@@ -126,7 +126,7 @@ pub struct Archive {
     plan: Plan,
     head: Head,
     people: BTreeMap<UserId, DisplayName>,
-    tags: BTreeSet<TagId>,
+    tags: BTreeMap<TagId, Tag>,
     counts: Counts,
     left_out: Vec<LeftOut>,
     /// How many threads were written of the page whose file for Zettel is open for them.
@@ -142,7 +142,7 @@ impl Archive {
             plan,
             head,
             people: BTreeMap::new(),
-            tags: BTreeSet::new(),
+            tags: BTreeMap::new(),
             counts: Counts::default(),
             left_out: Vec::new(),
             threads: None,
@@ -195,12 +195,7 @@ impl Archive {
         let places = self.places(place, &record, &files);
         let doc = PageDoc {
             record: &record,
-            tags: self
-                .head
-                .tags
-                .iter()
-                .filter(|tag| record.tags.contains(&tag.id))
-                .collect(),
+            tags: data.tags.iter().collect(),
             names: &data.names,
             places: &places,
             inert: files
@@ -215,7 +210,8 @@ impl Archive {
         self.entry(&path, text.as_bytes())?;
         self.record(&record, data.threads)?;
         self.counts.pages += 1;
-        self.tags.extend(&record.tags);
+        self.tags
+            .extend(data.tags.into_iter().map(|tag| (tag.id, tag)));
         self.people.extend(data.names.people);
         let edited_by = record.edited_by.as_ref().map(|by| by.person.clone());
         let by = [data.page.created_by, edited_by].into_iter().flatten();
@@ -488,7 +484,8 @@ impl Archive {
             user_id: *user_id,
             display_name: name.clone(),
         };
-        let used = |tag: &&Tag| self.tags.contains(&tag.id);
+        let mut tags: Vec<Tag> = self.tags.values().cloned().collect();
+        tags.sort_by_cached_key(|tag| (tag.name.as_str().to_lowercase(), tag.id));
         Manifest {
             format: Format::ZettelExport,
             version: Version::One,
@@ -499,7 +496,7 @@ impl Archive {
             exported: self.head.exported,
             workspace: self.head.workspace.clone(),
             spaces: self.head.spaces.iter().map(space).collect(),
-            tags: self.head.tags.iter().filter(used).cloned().collect(),
+            tags,
             people: self.people.iter().map(person).collect(),
             counts: self.counts,
             left_out: self.left_out.clone(),
@@ -524,7 +521,7 @@ fn record(path: &EntryPath, data: &PageData, files: &[FilePlace]) -> PageRecord 
         title: page.title.clone(),
         other_names: page.other_names.clone(),
         icon: page.icon.clone(),
-        tags: data.tags.clone(),
+        tags: data.tags.iter().map(|tag| tag.id).collect(),
         created_at: page.created_at,
         created_by: page.created_by.as_ref().map(|by| by.user_id),
         updated_at: page.updated_at,

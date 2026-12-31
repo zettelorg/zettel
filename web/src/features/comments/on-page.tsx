@@ -29,9 +29,11 @@ export interface OnPageProps {
  * the threads about the page as a whole.
  */
 export function OnPage({ begun, isWritten, ...props }: OnPageProps) {
+  // Nobody writes on a page in the trash, and whoever may do so elsewhere can again once it is back.
+  const may = props.frozen ? "trashed" : props.who.writes ? "write" : "no_right";
   return (
     <>
-      <LostDrafts writes={props.who.writes} begun={begun} isWritten={isWritten} />
+      <LostDrafts may={may} begun={begun} isWritten={isWritten} />
       <Threads {...props} />
     </>
   );

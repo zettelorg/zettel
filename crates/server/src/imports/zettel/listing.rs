@@ -2,11 +2,14 @@
 
 use std::ops::Range;
 
-use zettel_api::{ImportReport, ImportSkip, ImportSource, ImportWarning, PageId, ReportedLabels};
+use zettel_api::{
+    ImportReport, ImportSkip, ImportSource, ImportWarning, PageId, ReportedLabels, StartImport,
+};
 use zettel_db::imports::{NewItem, NewItemState};
 use zettel_import::{Lack, Missing, Moved, Sheet, SheetId, ZettelExport};
 
 use super::super::labels::Labels;
+use super::super::source::IsOver;
 use super::super::tally::Tally;
 use super::super::types::{Types, item, ordinal};
 use super::{labelled, source_id};
@@ -31,8 +34,13 @@ fn skip(lack: Lack) -> ImportSkip {
 }
 
 /// Some of the items: first the pages in their order, and then those that the export names and does not have.
-pub(in crate::imports) fn items<R>(export: &ZettelExport<R>, range: Range<usize>) -> Vec<NewItem> {
+pub(in crate::imports) fn items<R>(
+    export: &ZettelExport<R>,
+    range: Range<usize>,
+    is_over: IsOver<'_>,
+) -> Vec<NewItem> {
     let sheets = export.sheets();
+    let range = range.take_while(|_| !is_over());
     let items = range.filter_map(|index| {
         let item = match sheets.get(index) {
             Some(sheet) => page(export, sheet),
@@ -49,7 +57,9 @@ pub(in crate::imports) fn items<R>(export: &ZettelExport<R>, range: Range<usize>
 fn page<R>(export: &ZettelExport<R>, sheet: &Sheet) -> NewItem {
     let mut tally = Tally::default();
     match sheet.moved {
-        Some(Moved::ParentMissing) => tally.once(ImportWarning::ParentNotImported),
+        Some(Moved::ParentMissing | Moved::ParentHidden) => {
+            tally.once(ImportWarning::ParentNotImported)
+        }
         Some(Moved::TooDeep) => tally.once(ImportWarning::NestedTooDeep),
         None => {}
     }
@@ -81,16 +91,16 @@ fn missing(missing: &Missing) -> NewItem {
 }
 
 /// The report, as far as the list says it.
-pub(in crate::imports) fn report<R>(export: &ZettelExport<R>) -> ImportReport {
+pub(in crate::imports) fn report<R>(export: &ZettelExport<R>, is_over: IsOver<'_>) -> ImportReport {
     let (mut types, mut labels) = (Types::default(), Labels::default());
-    for sheet in export.sheets() {
+    for sheet in export.sheets().iter().take_while(|_| !is_over()) {
         types.add(type_of(sheet), None);
         labels.add(&labelled(export, sheet));
     }
     for missing in export.missing() {
         types.add(PAGE, Some(skip(missing.lack)));
     }
-    let (tags, left_out) = labels.most_used();
+    let (tags, left_out) = labels.most_used(StartImport::MAX_TAGS);
     let (importable, skipped) = (types.importable, types.skipped());
     let (skipped_by, by_type) = types.counts();
     ImportReport {

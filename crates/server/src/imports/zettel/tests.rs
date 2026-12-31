@@ -4,9 +4,10 @@ use std::io::{Cursor, Write as _};
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use zettel_api::{Block, ImportWarning as W, ItemOrdinal, ThreadAnchor, WarningCount};
+use zettel_api::{Block, ImportWarning as W, ItemOrdinal, StartImport, ThreadAnchor, WarningCount};
 use zettel_db::imports::{NewItemState, ResolvedBy};
 
+use super::super::labels::{Labelled, Labels};
 use super::super::testing::{read, session};
 use super::super::whole::{Bounds, Whole, whole};
 
@@ -35,6 +36,10 @@ fn comment(by: Value, text: Value) -> Value {
 
 /// The pages 1, 2 and so on of one space, each with these files, blocks and threads.
 fn export(pages: &[(Value, Value, Value)], files: &[&str]) -> Result<Vec<u8>> {
+    zipped(entries(pages, files))
+}
+
+fn entries(pages: &[(Value, Value, Value)], files: &[&str]) -> Vec<(String, Vec<u8>)> {
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     for (number, (files, blocks, threads)) in (1..).zip(pages) {
         let page = json!({
@@ -62,6 +67,10 @@ fn export(pages: &[(Value, Value, Value)], files: &[&str]) -> Result<Vec<u8>> {
         "zettel/export.json".to_owned(),
         manifest.to_string().into_bytes(),
     ));
+    entries
+}
+
+fn zipped(entries: Vec<(String, Vec<u8>)>) -> Result<Vec<u8>> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, bytes) in entries {
         zip.start_file(name, zip::write::SimpleFileOptions::default())?;
@@ -367,7 +376,37 @@ fn only_the_translation_reads_the_ids_of_a_file() -> Result<()> {
     Ok(())
 }
 
+/// Whatever was one page of Zettel is one again, however many cells or blocks it has.
+#[test]
+fn the_largest_page_stays_one() -> Result<()> {
+    let cell = json!({ "kind": "data", "columns": 1, "rows": 1, "text": [] });
+    let row = json!({ "cells": vec![cell; 60] });
+    let table = json!({ "id": null, "indent": 0, "content": { "type": "table", "rows": vec![row; 1_000] } });
+    for blocks in [json!([table]), vec![paragraph(json!([])); 20_000].into()] {
+        let count = blocks.as_array().map(Vec::len);
+        let (whole, _) = first(export(&[(json!([]), blocks, json!([]))], &[])?)?;
+        assert_eq!(whole.parts.len(), 1);
+        assert_eq!(Some(whole.parts[0].blocks.len()), count);
+        assert_eq!(counts(&whole), []);
+    }
+    Ok(())
+}
+
+/// A workspace can have 5,000 tags, and all of them can come along.
+#[test]
+fn every_tag_is_offered() {
+    let mut labels = Labels::default();
+    for number in 0..5_000 {
+        let mut labelled = Labelled::default();
+        labelled.add(format!("tag {number}").try_into().unwrap(), None);
+        labels.add(&labelled);
+    }
+    let (tags, left_out) = labels.most_used(StartImport::MAX_TAGS);
+    assert_eq!((tags.len(), left_out), (5_000, 0));
+}
+
 mod again;
+mod said;
 
 /// What an import asks for is what it takes: nobody else would know of the rest.
 #[test]

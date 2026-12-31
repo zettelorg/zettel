@@ -87,8 +87,8 @@ pub(super) async fn begin(
     kept: &mut Kept,
 ) -> Result<Begun, AppError> {
     let db = state.db();
-    let asked = tokio::try_join!(db.workspace(scope), db.spaces(scope), db.tags(scope));
-    let (workspace, spaces, tags) = asked?;
+    let asked = tokio::try_join!(db.workspace(scope), db.spaces(scope));
+    let (workspace, spaces) = asked?;
     let leaves = leaves(state, scope, wanted, kept).await?;
     let named: Vec<(SpaceId, SpaceName)> = spaces.iter().map(named).collect();
     let exported = wanted.exported();
@@ -112,7 +112,6 @@ pub(super) async fn begin(
             name: workspace.name,
         },
         spaces,
-        tags,
         exported_at: OffsetDateTime::now_utc().into(),
         app_version: VERSION.to_owned(),
     };

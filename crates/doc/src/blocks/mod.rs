@@ -106,7 +106,7 @@ pub use links::{Links, links};
 pub use marked::{MarkedWords, marked};
 pub use numbers::{ListNumber, ListNumbers, ListPlace};
 pub use one_link::{OneLink, ShownAs};
-pub use people::without_people;
+pub use people::{SOMEBODY, without_people};
 pub use read::read;
 pub use replace::{put_back_among, replace, replace_among};
 pub use seed::{SeedError, known, seed, seed_again, seed_with_threads};

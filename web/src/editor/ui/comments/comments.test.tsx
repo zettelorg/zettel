@@ -99,6 +99,67 @@ describe("a comment on marked text", () => {
     expect(now()).toEqual(["wide", "b wide c", 2]);
   });
 
+  /** Marks words of a line, and begins a comment on them, which is being written from then on. */
+  async function writing(lines: readonly string[], line: number, from: number, to: number) {
+    const opened = await open(lines);
+    const { page, words: asked, tell, text } = opened;
+    caretAt(page, [line, from], [line, to]);
+    await comment();
+    tell({ doing: { is: "writing", words: asked() } });
+    /** What stands out as being commented on, and the letters that the server would be sent. */
+    const now = () => {
+      const between = text().placesOf(asked());
+      return [
+        [...document.querySelectorAll(".commented-now")].map((one) => one.textContent).join(""),
+        between && lettersBetween(page, between.start, between.end),
+        between && placeIn(page, between.start)[0],
+      ];
+    };
+    return { ...opened, now };
+  }
+
+  it("stays on its words, for the eye and for the server, when their line is divided and written in", async () => {
+    const { page, now } = await writing(["The fox jumps over the lazy dog"], 0, 23, 27);
+    caretAt(page, [0, 13]);
+    press(page, "Enter");
+    expect(now()).toEqual(["lazy", "lazy", " over the lazy dog"]);
+    typeText(page, "now ");
+    expect(now()).toEqual(["lazy", "lazy", "now  over the lazy dog"]);
+    press(page, "Mod-z");
+    press(page, "Mod-z");
+    expect(shown(page)).toEqual(["The fox jumps over the lazy dog"]);
+    expect(now()).toEqual(["lazy", "lazy", "The fox jumps over the lazy dog"]);
+  });
+
+  it("stays on them when their line is moved and written in, and joined to another one", async () => {
+    const { page, now } = await writing(["The fox", "below"], 0, 4, 7);
+    press(page, "Mod-Shift-ArrowDown");
+    expect(shown(page)).toEqual(["below", "The fox"]);
+    expect(now()).toEqual(["fox", "fox", "The fox"]);
+    caretAt(page, [1, 7]);
+    typeText(page, "!");
+    expect(now()).toEqual(["fox", "fox", "The fox!"]);
+    caretAt(page, [1, 0]);
+    press(page, "Backspace");
+    expect(shown(page)).toEqual(["belowThe fox!"]);
+    expect(now()).toEqual(["fox", "fox", "belowThe fox!"]);
+  });
+
+  it.each([
+    ["the line below begins with them", ["Notes", "Notes from Monday"], "line"],
+    ["another line says the same", ["TODO", "x", "TODO"], "line"],
+    ["the line below says the same", ["TODO", "TODO"], "text"],
+  ])("goes to no other words when its own are deleted and %s", async (_why, lines, what) => {
+    const { page, now } = await writing(lines, 0, 0, lines[0]?.length ?? 0);
+    const line = page.editor.state.doc.child(0).nodeSize;
+    const range = what === "line" ? { from: 0, to: line } : { from: 1, to: line - 1 };
+    act(() => void page.editor.commands.deleteRange(range));
+    expect(now()).toEqual(["", null, null]);
+    // An undo brings back the words themselves.
+    act(() => void page.editor.commands.undo());
+    expect(now()).toEqual([lines[0], lines[0], lines[0]]);
+  });
+
   it("marks the words again when it is given up", async () => {
     const { page, words: asked, text } = await open(["hello wide world"]);
     caretAt(page, [0, 6], [0, 10]);

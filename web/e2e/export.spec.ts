@@ -120,6 +120,8 @@ test("4. what was exported is imported again, and the server sees by itself what
   await page.getByRole("link", { name: "“Imported from Zettel”" }).click();
   await expect(heading(page, "Imported from Zettel")).toBeVisible();
   await row(page, "Imported from Zettel").press("ArrowRight");
-  await row(page, "General").press("ArrowRight");
+  // The page that was made of the space, and not the space, which has the same name and is at the first level.
+  const isBelow = page.locator('[role="treeitem"]:not([aria-level="1"])');
+  await row(page, "General").and(isBelow).press("ArrowRight");
   await expect(row(page, "Elsewhere")).toHaveCount(2);
 });

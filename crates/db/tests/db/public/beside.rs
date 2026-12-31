@@ -18,7 +18,9 @@ use zettel_db::{Db, DbError, InstanceAdmin};
 use super::consent::is_public;
 use super::kept::full;
 use super::told::{names, told, told_by_each};
-use super::{ALONE, FOR_EVER, address_with, log, new_address, publish, publish_as, visitor};
+use super::{
+    ALONE, FOR_EVER, address_with, log, new_address, opened, publish, publish_as, visitor,
+};
 use crate::support::{refused_as, session};
 use crate::tree::support::Stage;
 
@@ -254,7 +256,8 @@ async fn who_gets_an_address_is_asked_under_the_lock_of_the_workspace() -> Resul
         let lines = log(&stage.test_db).await?.into_iter();
         anyhow::Ok(lines.filter(|line| line.contains("address_shown")).count())
     };
-    db.show_public_link_address(owner, page, link.id).await?;
+    db.show_public_link_address(owner, page, link.id, &opened)
+        .await?;
     assert_eq!(shown().await?, 1);
 
     hold(&stage, ACCESS_THAT_GOES).await?;
@@ -274,7 +277,11 @@ async fn who_gets_an_address_is_asked_under_the_lock_of_the_workspace() -> Resul
     let asking = {
         let other = Db::from_pool(stage.test_db.pool().clone());
         let owner = owner.clone();
-        start(async move { other.show_public_link_address(&owner, page, link.id).await })
+        start(async move {
+            other
+                .show_public_link_address(&owner, page, link.id, &opened)
+                .await
+        })
     };
     stage.test_db.until_waiting(1).await?;
     stage.test_db.open_door().await?;

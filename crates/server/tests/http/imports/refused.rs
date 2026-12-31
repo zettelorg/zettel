@@ -88,9 +88,9 @@ async fn an_archive_that_is_no_export_says_why_and_leaves_nothing() -> Result<()
             ImportProblem::Unsafe,
         ),
         (
-            "a bomb that says it is a page",
+            "a bomb among the files of a page of Zettel",
             zip(&[
-                ("zettel/pages/x.json", &vec![b' '; 40 << 20]),
+                ("Trip/_files/x.png", &vec![b' '; 40 << 20]),
                 ("zettel/export.json", b"{}"),
             ])?,
             ImportProblem::Unsafe,

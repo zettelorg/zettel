@@ -22,7 +22,8 @@ export const NAMED_ROWS = {
     late: "at once",
     act: async (page) => {
       const list = page.getByRole("listbox", { name: "People and pages" });
-      await expect(list.getByRole("group", { name: "People" })).toBeVisible();
+      // The names are there with the sign. Their headings come with what draws the lines.
+      await expect(list.getByRole("option").first()).toBeVisible();
       await page.keyboard.press("Enter");
     },
     then: async (page) => {
@@ -30,5 +31,4 @@ export const NAMED_ROWS = {
       await expect(blocks(page).first()).toHaveText(/^see @.+ X$/);
     },
   },
-  // The page is made first: the letter is typed before its block arrives, and stays where it was.
 } satisfies Partial<Record<string, Row>>;

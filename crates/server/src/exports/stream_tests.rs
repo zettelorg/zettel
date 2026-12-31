@@ -74,7 +74,7 @@ async fn rest(export: &mut Export, first: Bytes) -> Result<BTreeMap<String, Vec<
 
 fn record(entries: &BTreeMap<String, Vec<u8>>, page: PageId) -> Option<PageRecord> {
     let record = entries.get(&format!("zettel/pages/{}.json", page.0))?;
-    PageRecord::read(record).ok()
+    serde_json::from_slice::<PageRecord>(record).ok()
 }
 
 /// A page is read when the bytes of those before it are taken, and not before.
@@ -91,7 +91,7 @@ async fn the_first_bytes_are_given_out_before_the_last_page_is_read() -> Result<
     assert_eq!(record.title.as_str(), "Named afterwards");
     let manifest = entries.get("zettel/export.json").context("no manifest")?;
     assert!(
-        Manifest::read(manifest)?
+        serde_json::from_slice::<Manifest>(manifest)?
             .left_out
             .iter()
             .all(|left| left.page_id != last)
@@ -235,7 +235,7 @@ async fn a_page_that_goes_away_meanwhile_is_left_out_and_named() -> Result<()> {
     let entries = rest(&mut export, first).await?;
     assert!(record(&entries, last).is_none(), "it is there");
     let manifest = entries.get("zettel/export.json").context("no manifest")?;
-    let left_out = Manifest::read(manifest)?.left_out;
+    let left_out = serde_json::from_slice::<Manifest>(manifest)?.left_out;
     let gone: Vec<_> = left_out
         .iter()
         .filter(|left| left.why == Why::Gone)

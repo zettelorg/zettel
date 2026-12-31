@@ -51,35 +51,70 @@ async function placeNow(where: Where, draft: CommentDraft, signal: AbortSignal):
   }
 }
 
-type Why = "no_right" | "words" | "resolved" | "thread" | "comment";
+type Why = "trashed" | "no_right" | "words" | "resolved" | "thread" | "comment";
 
-const sentences: Record<Why, (words: ReactNode) => ReactNode> = {
-  no_right: (words) => (
-    <>You wrote the comment {words}, which was not sent. You can no longer comment on this page.</>
-  ),
-  words: (words) => (
-    <>
-      You wrote the comment {words} on words that you had marked, which was not sent. Mark them
-      again to go on.
-    </>
-  ),
-  resolved: (words) => (
-    <>
-      You wrote the answer {words} to a thread that is resolved by now, which was not sent. Reopen
-      the thread to go on.
-    </>
-  ),
-  thread: (words) => (
-    <>You wrote the answer {words} to a thread that is gone, which was not sent.</>
-  ),
-  comment: (words) => (
-    <>You changed a comment to {words}, which was not saved. The comment is gone.</>
-  ),
+/** What there is to know of the place besides, or to do about it. */
+const besides: Record<Why, string> = {
+  trashed: " The page is in the trash.",
+  no_right: " You can no longer comment on this page.",
+  words: " Mark them again to go on.",
+  resolved: " Reopen the thread to go on.",
+  thread: "",
+  comment: " The comment is gone.",
 };
 
+/** Of which thread an answer is said, where that is the reason. */
+const ofThread = (why: Why): string => {
+  switch (why) {
+    case "resolved":
+      return " to a thread that is resolved by now";
+    case "thread":
+      return " to a thread that is gone";
+    case "trashed":
+    case "no_right":
+    case "words":
+    case "comment":
+      return "";
+  }
+};
+
+/** What somebody did, without what became of it. */
+function whatTheyDid(draft: CommentDraft, why: Why, words: ReactNode): ReactNode {
+  if (changedIn(draft) !== null) return <>You changed a comment to {words}</>;
+  if (isOnWords(draft.place)) {
+    return <>You wrote the comment {words} on words that you had marked</>;
+  }
+  if (draft.thread === null) return <>You wrote the comment {words}</>;
+  return (
+    <>
+      You wrote the answer {words}
+      {ofThread(why)}
+    </>
+  );
+}
+
+/**
+ * The sentence about a draft. One that was sent and has come back says why: nobody may read that it was not sent
+ * where nobody knows, or they send it twice.
+ */
+function sentence(draft: CommentDraft, why: Why, refused: string | null, words: ReactNode) {
+  const did = whatTheyDid(draft, why, words);
+  if (refused !== null)
+    return (
+      <>
+        {did}. {refused}
+      </>
+    );
+  return (
+    <>
+      {did}, which was not {changedIn(draft) === null ? "sent" : "saved"}.{besides[why]}
+    </>
+  );
+}
+
 /** Why a draft has no field to be in, or `null` while it has one. */
-function whyLost(draft: CommentDraft, writes: boolean, now: PlaceNow): Why | null {
-  if (!writes) return "no_right";
+function whyLost(draft: CommentDraft, may: LostDraftsProps["may"], now: PlaceNow): Why | null {
+  if (may !== "write") return may;
   if (isOnWords(draft.place)) return "words";
   switch (now) {
     case "there":
@@ -92,8 +127,8 @@ function whyLost(draft: CommentDraft, writes: boolean, now: PlaceNow): Why | nul
 }
 
 export interface LostDraftsProps {
-  /** Whether there is a field for a comment on this page at all. */
-  writes: boolean;
+  /** Whether there is a field for a comment on this page at all, or why there is none. */
+  may: "write" | "trashed" | "no_right";
   /** The comment on marked words that was begun last, and whether its field is in the panel now. */
   begun: OnWords;
   isWritten: boolean;
@@ -105,8 +140,8 @@ export interface LostDraftsProps {
  * Each stays until it is put away. While the server has not said what became of a place, nothing is
  * said of it, and of a comment that is on its way nobody says that it was not sent.
  */
-export function LostDrafts({ writes, begun, isWritten }: LostDraftsProps) {
-  const { where, isOnItsWay, problem } = useDesk();
+export function LostDrafts({ may, begun, isWritten }: LostDraftsProps) {
+  const { where, isOnItsWay, problemWith } = useDesk();
   const [, setPutAway] = useState(0);
   const drafts = commentDraftsOf(where.page_id);
   const places = drafts.map(({ place }) => place);
@@ -124,11 +159,10 @@ export function LostDrafts({ writes, begun, isWritten }: LostDraftsProps) {
   });
   return drafts.map((draft) => {
     const { place } = draft;
-    const why = whyLost(draft, writes, now?.[place] ?? "there");
-    const isBegun = place === begun.draft;
-    if (why === null || (isBegun && isWritten) || isOnItsWay(place)) return null;
+    const why = whyLost(draft, may, now?.[place] ?? "there");
+    if (why === null || (place === begun.draft && isWritten) || isOnItsWay(place)) return null;
     // Its field was closed before the server refused it, or before anybody knew what became of it.
-    const refused = isBegun ? problem(begun) : null;
+    const refused = problemWith(place);
     return (
       <KeptComment
         key={place}
@@ -136,13 +170,7 @@ export function LostDrafts({ writes, begun, isWritten }: LostDraftsProps) {
         onGone={() => setPutAway((count) => count + 1)}
         className="mt-2"
       >
-        {refused === null
-          ? sentences[why]
-          : (words) => (
-              <>
-                You wrote the comment {words} on words that you had marked. {refused}
-              </>
-            )}
+        {(words) => sentence(draft, why, refused, words)}
       </KeptComment>
     );
   });
