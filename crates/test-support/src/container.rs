@@ -70,7 +70,9 @@ impl TestPostgres {
     /// Durability is switched off (`fsync`, `synchronous_commit`,
     /// `full_page_writes`): nothing here needs to survive a crash, and
     /// `CREATE DATABASE` per test is much faster without it. `max_connections`
-    /// is raised for the parallel test pools.
+    /// is raised for the parallel test pools. A password is hashed once and
+    /// not 4,096 times: a build without optimizations took 50 ms of the
+    /// processor for each connection, and a test opens a dozen.
     ///
     /// # Errors
     ///
@@ -88,6 +90,7 @@ impl TestPostgres {
                 "-c",
                 "max_connections=300",
             ])
+            .with_env_var("POSTGRES_INITDB_ARGS", "-c scram_iterations=1")
             .with_label(LABEL_KEY, LABEL_VALUE)
             .with_label(format!("{LABEL_KEY}.owner-pid"), owner_pid.to_string())
             // Includes pulling the image on a cold machine.
