@@ -9,9 +9,10 @@ import { Confirm, When } from "@/features/settings";
 import { isFocusFree } from "@/lib/focus-free";
 import { Avatar, IconButton, Menu, MenuItem } from "@/ui";
 
-import { type Act, useDesk } from "./desk";
+import { type Act, placeName, useDesk } from "./desk";
 import type { Reader } from "./reader";
 import { Said } from "./said";
+import { useWatched } from "./watched";
 import { throughOf } from "./words";
 import { Writing } from "./write";
 
@@ -121,6 +122,7 @@ export function CommentRow({ thread, comment, reader, frozen, lead, more }: Comm
   const [editing, setEditing] = useState<Opening | null>(null);
   const acts = useFocusBack(editing !== null);
   const place = { at: "comment", thread, comment: comment.id } as const;
+  useWatched(editing === null ? null : placeName(desk.where, place));
   const sending = desk.sending(place);
   const may = mayOf(comment, reader, frozen);
   const failure = desk.failure(comment.id);

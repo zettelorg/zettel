@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NARROW_QUERY } from "@/lib/useMediaQuery";
+import { deferred } from "@/test/deferred";
 import { setMediaQuery } from "@/test/dom";
 
 import {
@@ -9,6 +10,7 @@ import {
   ana,
   aThread,
   ben,
+  T,
   field,
   openPlan,
   panel,
@@ -115,6 +117,25 @@ describe("the panel with all comments of a page", () => {
     expect(await within(side).findByText("Nothing is resolved yet.")).toBeInTheDocument();
     await user.click(within(side).getByRole("tab", { name: "Open" }));
     expect(await within(side).findByRole("article", { name: BY_BEN })).toBeInTheDocument();
+  });
+
+  it("resolves it only after an answer that was sent before has arrived", async () => {
+    const answer = deferred();
+    const server = threadServer([question()]);
+    server.hold(answer.promise);
+    const { user, api } = await openPlan(server);
+    const side = await openPanel(user, "Comments, 1 open");
+    const one = await within(side).findByRole("article", { name: BY_BEN });
+    await user.click(within(one).getByRole("button", { name: "Answer…" }));
+    await waitFor(async () => expect(await field("Answer")).toHaveFocus());
+    await user.keyboard("Yes.{Enter}");
+    await within(side).findByText(/Sending…/);
+    await user.click(within(one).getByRole("button", { name: "Resolve" }));
+    expect(api.calls(`PUT ${T}/state`)).toHaveLength(0);
+    answer.resolve();
+    expect(await screen.findByText("Thread resolved")).toBeInTheDocument();
+    expect(api.calls(`PUT ${T}/state`)).toHaveLength(1);
+    expect(server.kept()[0]?.comments).toHaveLength(2);
   });
 
   it("says what there is to do while it has no thread", async () => {

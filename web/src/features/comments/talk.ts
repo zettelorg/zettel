@@ -1,5 +1,7 @@
-import type { ThreadId } from "@/api/types";
+import type { PageId, ThreadId } from "@/api/types";
 import type { AskedBy, CommentedText, MarkedWords, ShownThreads, TextComments } from "@/editor";
+
+import { outbox } from "./outbox";
 
 /** What the text asks of the comments. */
 interface Asks {
@@ -20,11 +22,13 @@ const NOTHING: ShownThreads = {
  */
 export class Talk implements TextComments {
   readonly #listeners = new Set<() => void>();
+  readonly #page: PageId;
   readonly #asks: Asks;
   #shown = NOTHING;
   #text: CommentedText | null = null;
 
-  constructor(asks: Asks) {
+  constructor(page: PageId, asks: Asks) {
+    this.#page = page;
     this.#asks = asks;
   }
 
@@ -43,7 +47,10 @@ export class Talk implements TextComments {
 
   attach = (text: CommentedText): (() => void) => {
     this.#text = text;
+    // A comment that waits for the page asks the text where its words are, whatever the panel shows.
+    const gone = outbox.textIs(this.#page, text);
     return () => {
+      gone();
       if (this.#text === text) this.#text = null;
     };
   };

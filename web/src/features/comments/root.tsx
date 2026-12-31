@@ -31,7 +31,7 @@ export interface CommentsRootProps extends PageCommentsProps {
 export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: CommentsRootProps) {
   const me = useMe();
   const { slug } = useWorkspace();
-  const { panel, show, made, talk } = comments;
+  const { panel, show, made, goOn, talk } = comments;
   const where = useWhere(node.id);
   const [said, announce] = useSaid();
   const desk = useDeskOf(where, announce);
@@ -73,6 +73,7 @@ export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: C
         writesAtOnce={writesAtOnce}
         begun={begun}
         isWritten={panel.is === "words"}
+        onGoOn={goOn}
       />
       {panel.is !== "closed" && (
         <PanelSlot label="Comments">

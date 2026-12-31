@@ -112,6 +112,17 @@ export function useSaveState(page: PageId): SaveState {
   return useSyncExternalStore(board.subscribe, () => board.news(page).save);
 }
 
+/** The same for whoever is no component. */
+export const saveStateOf = (page: PageId): SaveState => board.news(page).save;
+
+/**
+ * Words of the person that are not stored and are in no document of the editor: the browser and the sign-out ask about
+ * them as about unsaved text. `null`: there are none under that name any more.
+ */
+export function holdWork(name: string, words: { page: PageId; text: string } | null): void {
+  board.hold(name, words && { ...words, others: 0 });
+}
+
 /** Who else has the page open, each person once. */
 export function usePresence(page: PageId): readonly PresentPerson[] {
   return useSyncExternalStore(board.subscribe, () => board.news(page).present);
