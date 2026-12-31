@@ -2,6 +2,7 @@
 
 use super::clause::{Boundary, Clause, Clauses, Polarity, Spelling};
 use super::fold::{is_apostrophe, only_char};
+use super::kin::kin;
 use super::lexeme::Lexeme;
 use super::runs::before_negation;
 use super::stem::stem;
@@ -17,6 +18,12 @@ const MAX_WORDS: usize = 64;
 const FILLER_WORDS: [&str; 2] = [
     include_str!("../data/filler-words-de.txt"),
     include_str!("../data/filler-words-en.txt"),
+];
+
+/// "How long" is a question, and "long" alone is a word like any other.
+const HOW: [&str; 2] = ["how", "wie"];
+const AFTER_HOW: [&str; 8] = [
+    "long", "often", "far", "big", "lange", "oft", "weit", "gross",
 ];
 
 /// Whether the user may still be typing the last word.
@@ -118,6 +125,8 @@ struct Draft {
     required: Vec<(Phrase, Role)>,
     excluded: Vec<Phrase>,
     words: usize,
+    /// Whether the word before asks how something is.
+    follows_how: bool,
 }
 
 impl Draft {
@@ -143,7 +152,7 @@ impl Draft {
                     .push(Phrase::unfinished(&read, text, spelling, before));
             }
             (Polarity::Required, _) => {
-                let role = role(&read.tokens, clause.spelling);
+                let role = role(&read.tokens, clause.spelling, self.follows_how);
                 self.required.push((Phrase::new(&read, spelling), role));
             }
             (Polarity::Excluded, Capacity::Left) => {
@@ -153,6 +162,7 @@ impl Draft {
             (Polarity::Excluded, Capacity::Used) => {}
         }
         self.words += read.tokens.len();
+        self.follows_how = is_how(&read.tokens);
         read.capacity
     }
 
@@ -210,11 +220,20 @@ pub fn is_filler(word: &str) -> bool {
 }
 
 /// A word on its own can be filler. In a compound such as `to-do` it means something.
-fn role(tokens: &[Token], spelling: Spelling) -> Role {
+fn role(tokens: &[Token], spelling: Spelling, follows_how: bool) -> Role {
+    let is_asked = |word: &str| follows_how && AFTER_HOW.contains(&word);
     match (spelling, tokens) {
-        (Spelling::AnyInflection, [token]) if is_filler(&token.text) => Role::Filler,
+        (Spelling::AnyInflection, [token]) if is_filler(&token.text) || is_asked(&token.text) => {
+            Role::Filler
+        }
         _ => Role::Content,
     }
+}
+
+/// Whether the last of some words asks how something is.
+fn is_how(tokens: &[Token]) -> bool {
+    let last = tokens.last();
+    last.is_some_and(|token| HOW.contains(&token.text.as_str()))
 }
 
 /// The words of a clause, as far as there is room for them.
@@ -400,6 +419,16 @@ fn word_operands(word: &str, spelling: Spelling) -> Vec<Operand> {
         (Spelling::AnyInflection, None) => {
             if may_be_part(word) {
                 lexemes.push(Lexeme::Part(word.to_owned()));
+            }
+        }
+    }
+    // What is left of a word may be a word by itself, and other words may have the same left.
+    if spelling == Spelling::AnyInflection
+        && let Some(kin) = kin(word)
+    {
+        for lexeme in [Lexeme::Exact(kin.clone()), Lexeme::Kin(kin)] {
+            if !lexemes.contains(&lexeme) {
+                lexemes.push(lexeme);
             }
         }
     }

@@ -125,7 +125,11 @@ fn typed(step: &Step) -> Option<Pattern> {
             text: text.clone(),
             end,
         }),
-        Lexeme::Part(_) | Lexeme::Stem(_) => None,
+        Lexeme::Part(_)
+        | Lexeme::Form(_)
+        | Lexeme::Stem(_)
+        | Lexeme::Kin(_)
+        | Lexeme::Initials(_) => None,
     }
 }
 

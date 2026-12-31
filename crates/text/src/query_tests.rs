@@ -21,7 +21,7 @@ fn typing(input: &str) -> String {
 fn plain_words_match_any_inflection() {
     assert_eq!(
         submitted("Running fast"),
-        "((running | run | ~run)) & ((fast | ~fast))"
+        "((running | run | ~run | ^running)) & ((fast | ~fast | ^fast))"
     );
 }
 
@@ -53,7 +53,7 @@ fn compounds_are_one_word_or_a_sequence() {
     assert_eq!(submitted("10.0.0.1"), "(10.0.0.1 | (10 <1> 0 <1> 0 <1> 1))");
     assert_eq!(
         submitted("wi-fi"),
-        "((wifi | ~wifi) | ((wi | +wi) <1> (fi | +fi)))"
+        "((wifi | ~wifi | ^wifi) | ((wi | +wi) <1> (fi | +fi)))"
     );
     assert_eq!(submitted("東京都"), "(東京 <1> 京都)");
 }
@@ -82,11 +82,16 @@ fn dashes_exclude_only_directly_before_a_word() {
 
 #[test]
 fn the_last_word_is_a_prefix_while_it_is_typed() {
-    assert_eq!(typing("11 runn"), "(11) & ((runn* | ~runn | +runn*))");
+    assert_eq!(
+        typing("11 runn"),
+        "(11) & ((runn* | ~runn | ^runn | +runn*))"
+    );
     assert_eq!(typing("11 12 "), "(11) & (12)");
     assert_eq!(typing("\"11 12"), "(11 <1> 12*)");
     assert_eq!(typing("\"11 12\""), "(11 <1> 12)");
-    assert_eq!(typing("11 -12"), "(11) & !(12)");
+    assert_eq!(typing("11 -123"), "(11) & !(123)");
+    // That is an option of a command, or a number below nothing.
+    assert_eq!(typing("11 -12"), "(11) & (12*)");
     assert_eq!(typing("10.0.12"), "(10.0.12* | (10 <1> 0 <1> 12*))");
 }
 
@@ -126,7 +131,7 @@ fn filler_words_count_only_alone_or_quoted() {
     assert_eq!(submitted("\"how to\" 11"), "(how <1> to) & (11)");
     assert_eq!(
         submitted("to-do 11"),
-        "((todo | ~todo) | ((to | +to) <1> (do | +do))) & (11)"
+        "((todo | ~todo | ^todo) | ((to | +to) <1> (do | +do))) & (11)"
     );
     assert_eq!(submitted("to do"), "((to | +to)) & ((do | +do))");
     assert_eq!(typing("11 of"), "(11) & ((of* | +of*))");
@@ -196,7 +201,7 @@ fn long_queries_are_shortened_but_exclusions_never_are() {
 #[test]
 fn only_plain_words_look_inside_names() {
     // Words with a stem find parts by it, and all others by the part itself.
-    assert_eq!(submitted("java"), "((java | ~java))");
+    assert_eq!(submitted("java"), "((java | ~java | ^java))");
     assert_eq!(submitted("db"), "((db | +db))");
     assert_eq!(typing("jav"), "((jav* | ~jav | +jav*))");
     assert_eq!(submitted("\"db\" -java -\"ui\""), "(db) & !(java) & !(ui)");

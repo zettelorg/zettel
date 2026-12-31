@@ -1,5 +1,8 @@
 //! Splitting what a user typed at spaces, quotes and dashes.
 
+/// The most characters behind a dash that are an option of a command and no word to leave out.
+const OPTION: usize = 2;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Polarity {
     Required,
@@ -79,10 +82,16 @@ impl<'a> Iterator for Clauses<'a> {
 }
 
 /// A single dash directly before a word or quote excludes it. Other dashes are punctuation, which
-/// keeps `--force` and `a - b` searchable.
+/// keeps `--force` and `a - b` searchable. So is one before a letter or two: that is an option of a command, as in `tar -x`
+/// and `docker run -it`.
 fn split_polarity(clause: &str) -> (Polarity, &str) {
     let rest = clause.trim_start_matches('-');
-    let excludes = clause.len() - rest.len() == 1 && !rest.starts_with(char::is_whitespace);
+    let is_option = || {
+        let word = rest.split(char::is_whitespace).next().unwrap_or_default();
+        word.len() <= OPTION && word.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    };
+    let excludes =
+        clause.len() - rest.len() == 1 && !rest.starts_with(char::is_whitespace) && !is_option();
     let polarity = if excludes {
         Polarity::Excluded
     } else {

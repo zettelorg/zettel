@@ -3,9 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::{ControlFlow, Range};
 
+use super::kin::kin;
 use super::lexeme::Lexeme;
 use super::query::{Operand, Phrase, Step};
-use super::stem::{stem, stem_initial};
+use super::stem::{inflected, stem, stem_initial};
 use super::token::{Group, Token, TokenKind, groups};
 
 /// One place where a phrase occurs.
@@ -27,6 +28,7 @@ pub(super) struct Matcher<'q> {
     parts: Wanted<'q>,
     stems: HashMap<&'q str, Vec<Target>>,
     stem_initials: HashSet<char>,
+    kin: HashMap<&'q str, Vec<Target>>,
 }
 
 /// Texts of one kind to look for.
@@ -85,33 +87,39 @@ impl<'q> Matcher<'q> {
         match operand {
             Operand::Whole(Lexeme::Exact(word)) => self.words.add_whole(word, target),
             Operand::Whole(Lexeme::Part(part)) => self.parts.add_whole(part, target),
-            Operand::Whole(Lexeme::Stem(stem)) | Operand::Prefix(Lexeme::Stem(stem)) => {
+            Operand::Whole(Lexeme::Stem(stem) | Lexeme::Form(stem))
+            | Operand::Prefix(Lexeme::Stem(stem) | Lexeme::Form(stem)) => {
                 self.stem_initials.extend(stem.chars().next());
                 self.stems.entry(stem).or_default().push(target);
             }
+            Operand::Whole(Lexeme::Kin(kin)) | Operand::Prefix(Lexeme::Kin(kin)) => {
+                self.stem_initials.extend(kin.chars().next());
+                self.kin.entry(kin).or_default().push(target);
+            }
+            // A query never asks for one.
+            Operand::Whole(Lexeme::Initials(_)) | Operand::Prefix(Lexeme::Initials(_)) => {}
             Operand::Prefix(Lexeme::Exact(word)) => self.words.prefixes.push((word, target)),
             Operand::Prefix(Lexeme::Part(part)) => self.parts.prefixes.push((part, target)),
         }
     }
 
-    /// Reads `blocks`, each given with the offset of its text, and passes on what matches in each
-    /// group of tokens, together with the offset where that group starts. Phrases do not match
-    /// across blocks.
+    /// Reads `blocks`, each given with the offset of its text and whether a phrase may go on into it from the one before,
+    /// and passes on what matches in each group of tokens, together with the offset where that group starts.
     pub(super) fn scan<'t>(
         &self,
-        blocks: impl IntoIterator<Item = (usize, &'t str)>,
+        blocks: impl IntoIterator<Item = (usize, bool, &'t str)>,
         mut visit: impl FnMut(usize, &[Match]) -> ControlFlow<()>,
     ) {
         let mut matches = Vec::new();
-        for (base, text) in blocks {
-            let mut progress = Progress::default();
+        let mut progress = Progress::default();
+        for (base, goes_on, text) in blocks {
+            if !goes_on {
+                progress = Progress::default();
+            }
             for group in groups(text) {
                 let start = group.tokens.first().map_or(0, |token| token.range.start);
                 matches.clear();
-                self.scan_group(&group, &mut progress, &mut matches);
-                for found in &mut matches {
-                    found.range = base + found.range.start..base + found.range.end;
-                }
+                self.scan_group(&group, (base, &mut progress), &mut matches);
                 if visit(base + start, &matches).is_break() {
                     return;
                 }
@@ -119,7 +127,12 @@ impl<'q> Matcher<'q> {
         }
     }
 
-    fn scan_group(&self, group: &Group, progress: &mut Progress, matches: &mut Vec<Match>) {
+    fn scan_group(
+        &self,
+        group: &Group,
+        (base, progress): (usize, &mut Progress),
+        matches: &mut Vec<Match>,
+    ) {
         let mut joined = group.joined.as_ref();
         for token in &group.tokens {
             let mut hits = Vec::new();
@@ -131,6 +144,7 @@ impl<'q> Matcher<'q> {
             hits.sort_by_key(|(target, _)| *target);
             hits.dedup_by_key(|(target, _)| *target);
             for (target, range) in hits {
+                let range = base + range.start..base + range.end;
                 matches.extend(self.advance(target, range, progress));
             }
             progress.position += 1;
@@ -157,11 +171,22 @@ impl<'q> Matcher<'q> {
     fn find_word(&self, among: &Wanted<'q>, word: &str, range: &Range<usize>, hits: &mut Vec<Hit>) {
         hits.extend(among.matching(word, range));
         let may_match = stem_initial(word).is_none_or(|c| self.stem_initials.contains(&c));
-        if self.stems.is_empty() || !may_match {
+        if (self.stems.is_empty() && self.kin.is_empty()) || !may_match {
             return;
         }
-        if let Some(stem) = stem(word) {
-            hits.extend(targets(&self.stems, &stem, range));
+        // The same names that the index has for a word.
+        let [form, stem] = [inflected(word), stem(word)];
+        let is_plain = std::ptr::eq(among, &self.words);
+        let kin = is_plain.then(|| kin(word)).flatten();
+        for root in [&form, &stem].into_iter().flatten() {
+            hits.extend(targets(&self.stems, root, range));
+        }
+        for root in [&form, &stem, &kin]
+            .into_iter()
+            .flatten()
+            .filter(|_| is_plain)
+        {
+            hits.extend(targets(&self.kin, root, range));
         }
     }
 
@@ -228,7 +253,7 @@ fn targets(
     targets.map(|target| (*target, range.clone()))
 }
 
-/// How far the sequences of one block have come.
+/// How far the sequences have come in blocks of which each goes on from the one before.
 #[derive(Debug, Default)]
 struct Progress {
     position: usize,

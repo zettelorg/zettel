@@ -6,11 +6,14 @@
 # "to be", "to have" and "can". Left out: what turns or narrows the meaning ("not", "against",
 # "only"), and what is an everyday word with a meaning of its own, in English or in German ("down",
 # "same", "own").
-# Added: "can" and "will", which that list leaves out, as they are in every other question.
+# Added: "can" and "will", which that list leaves out, as they are in every other question, and "about", "get",
+# "many", "much" and "say", with their forms, which are in most of the others.
 a
+about
 am
 an
 and
+any
 are
 as
 at
@@ -28,6 +31,9 @@ does
 dont
 for
 from
+get
+gets
+got
 had
 has
 have
@@ -46,15 +52,21 @@ is
 it
 its
 ive
+many
 me
+much
 my
 of
 on
 or
 our
+said
+say
+says
 she
 should
 so
+some
 than
 that
 thats
