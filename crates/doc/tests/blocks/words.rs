@@ -8,7 +8,8 @@ use zettel_doc::engine::{
 };
 use zettel_doc::markdown::render;
 use zettel_doc::words::{
-    HeadingError, Likeness, NotOne, QuoteError, quoted, section, without_title,
+    HeadingError, Likeness, MOST_HEADINGS, NotOne, QuoteError, headings, quoted, section, under,
+    without_title,
 };
 
 use crate::generate::any_page;
@@ -289,9 +290,7 @@ fn a_heading_that_is_not_one_is_refused_with_all_that_there_are() {
                 .to_string()
                 .ends_with(":\n# Notes\n## Notes\n## Plan\n## Plan")
         );
-        let says_what_to_do = error
-            .to_string()
-            .contains("exchange a piece of the section");
+        let says_what_to_do = error.to_string().contains("The number of # can tell");
         assert_eq!(says_what_to_do, count > 0, "{error}");
     }
     let error = put_under(&one(paragraph("a")), "a").unwrap_err();
@@ -352,4 +351,56 @@ proptest! {
             }
         }
     }
+}
+
+/// Whoever asks for one of them sends it back as it is listed, whatever it has in it.
+#[test]
+fn each_heading_that_is_listed_finds_itself() {
+    let long = "a".repeat(161);
+    let have = page(vec![
+        (0, heading(HeadingLevel::One, "Trip")),
+        (0, heading(HeadingLevel::Two, "2 * 3 * 4 = [24](x)")),
+        (0, toggle("more")),
+        (1, heading(HeadingLevel::Two, "# of people")),
+        (0, heading(HeadingLevel::Three, "")),
+        (0, heading(HeadingLevel::Three, &long)),
+        (0, heading(HeadingLevel::Three, "&lt; `b`")),
+        (0, paragraph("c")),
+    ]);
+    let listed = headings(&have, &names());
+    let expected = [
+        "# Trip",
+        "## 2 * 3 * 4 = [24](x)",
+        "## # of people",
+        "### &lt; `b`",
+    ];
+    assert_eq!(listed, expected);
+    for line in listed {
+        let found = under(&have, &names(), &line).unwrap();
+        let words = line.trim_start_matches('#').trim_start();
+        let first = found.of(&have).first().unwrap();
+        let text = heading(HeadingLevel::One, words);
+        let (_, said) = first.content.as_line().unwrap();
+        // One of them begins with a `#` of its own.
+        let is_it = text.as_line().unwrap().1 == said || line == "## # of people";
+        assert!(is_it, "{line}: {first:?}");
+    }
+    assert_eq!(under(&have, &names(), "Trip").unwrap().of(&have), have);
+}
+
+#[test]
+fn of_very_many_headings_the_highest_are_listed_in_their_order() {
+    let level = |number: usize| match number % 3 {
+        0 => HeadingLevel::Three,
+        1 => HeadingLevel::Two,
+        _ => HeadingLevel::One,
+    };
+    let all: Vec<_> = (0..180)
+        .map(|n| (0, heading(level(n), &n.to_string())))
+        .collect();
+    let listed = headings(&page(all), &names());
+    assert_eq!(listed.len(), MOST_HEADINGS);
+    let count = |marker: &str| listed.iter().filter(|it| it.starts_with(marker)).count();
+    assert_eq!((count("# "), count("## "), count("### ")), (60, 40, 0));
+    assert_eq!(listed[..3], ["## 1", "# 2", "## 4"]);
 }

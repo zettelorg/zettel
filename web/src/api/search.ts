@@ -21,6 +21,7 @@ type SaidFilters = Pick<
   | "tag_ids"
   | "tags"
   | "created_by_ids"
+  | "created_by"
   | "edited_from"
   | "edited_to"
   | "created_from"
@@ -71,6 +72,7 @@ export function sayFilters(
     tag_ids: ids((it) => (it.filter === "tag" ? it.tag_id : null)),
     tags: [],
     created_by_ids: ids((it) => (it.filter === "created_by" ? it.user_id : null)),
+    created_by: [],
     ...(edited.from !== null && { edited_from: edited.from }),
     ...(edited.to !== null && { edited_to: edited.to }),
     ...(created.from !== null && { created_from: created.from }),

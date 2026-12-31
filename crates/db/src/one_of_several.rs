@@ -32,13 +32,60 @@ pub enum Named {
     UnknownTag { name: TagName, alike: Vec<TagName> },
     /// The place where the pages go, which `field` says.
     Place { field: &'static str },
-    /// A name in `person` that is not that of one person, and who can be meant.
+    /// A name that is not that of one person, and who can be meant.
     Person {
         name: DisplayName,
         candidates: Vec<Candidate>,
+        said: PersonSaid,
     },
-    /// The address in `email`.
-    Address(EmailAddress),
+    /// An address that nobody has.
+    Address {
+        email: EmailAddress,
+        said: PersonSaid,
+    },
+}
+
+/// Where a request names a person, and so what else could name them there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PersonSaid {
+    /// Who a page or a space is shared with. There is a field for a name, one for an address and one for an id.
+    ShareWith,
+    /// `created_by` of a search, which takes a name or an address.
+    CreatedBy,
+}
+
+impl PersonSaid {
+    fn name_field(self) -> &'static str {
+        match self {
+            Self::ShareWith => "person",
+            Self::CreatedBy => "created_by",
+        }
+    }
+
+    fn address_field(self) -> &'static str {
+        match self {
+            Self::ShareWith => "email",
+            Self::CreatedBy => "created_by",
+        }
+    }
+
+    /// Whom of these to name instead, in the words of the request.
+    fn choice(self, candidates: &[Candidate]) -> String {
+        let (with, has_ids) = match self {
+            Self::ShareWith => ("say so with `email` or `user_id`", true),
+            Self::CreatedBy => ("send their email address in `created_by`", false),
+        };
+        let candidates = listed(candidates, |Candidate { person, email }| {
+            let (name, id) = (person.display_name.as_str(), person.user_id.0);
+            let id = if has_ids {
+                format!(" (`user_id` {id})")
+            } else {
+                String::new()
+            };
+            format!("{name} <{}>{id}", email.as_str())
+        });
+        format!(". If one of these is meant, {with}: {candidates}")
+    }
 }
 
 /// The first of `all`, with commas between them.
@@ -83,7 +130,7 @@ impl Named {
             | Self::UnknownTag { .. }
             | Self::Place { .. }
             | Self::Person { .. }
-            | Self::Address(_)) => return alone,
+            | Self::Address { .. }) => return alone,
         };
         Self::Mixed(Mixed {
             first,
@@ -99,8 +146,8 @@ impl Named {
             Self::Pages(_) | Self::Unfit(_) | Self::Mixed(_) => "page_ids",
             Self::Tag { field, .. } | Self::Place { field } => field,
             Self::UnknownTag { .. } => "tags",
-            Self::Person { .. } => "person",
-            Self::Address(_) => "email",
+            Self::Person { said, .. } => said.name_field(),
+            Self::Address { said, .. } => said.address_field(),
         }
     }
 
@@ -115,7 +162,7 @@ impl Named {
             | Self::UnknownTag { .. }
             | Self::Place { .. }
             | Self::Person { .. }
-            | Self::Address(_) => &[],
+            | Self::Address { .. } => &[],
         };
         let others = others.iter();
         let others = others.map(|(why, pages)| format!("; {}: {}", Listed(pages), why.message));
@@ -138,15 +185,9 @@ impl Named {
                 let alike = listed(alike, |name| format!("\"{}\"", name.as_str()));
                 format!(". These have it in their name: {alike}")
             }
-            Self::Person { candidates, .. } if !candidates.is_empty() => {
-                let candidates = listed(candidates, |Candidate { person, email }| {
-                    let (name, id) = (person.display_name.as_str(), person.user_id.0);
-                    format!("{name} <{}> (`user_id` {id})", email.as_str())
-                });
-                format!(
-                    ". If one of these is meant, say so with `email` or `user_id`: {candidates}"
-                )
-            }
+            Self::Person {
+                candidates, said, ..
+            } if !candidates.is_empty() => said.choice(candidates),
             Self::Pages(_)
             | Self::Mixed(Mixed {
                 rest: Rest::NotSaid,
@@ -156,7 +197,7 @@ impl Named {
             | Self::UnknownTag { .. }
             | Self::Place { .. }
             | Self::Person { .. }
-            | Self::Address(_) => String::new(),
+            | Self::Address { .. } => String::new(),
         }
     }
 }
@@ -188,7 +229,7 @@ impl fmt::Display for Named {
             }
             Self::Place { field } => write!(f, "the place in `{field}`"),
             Self::Person { name, .. } => write!(f, "\"{}\"", name.as_str()),
-            Self::Address(email) => write!(f, "\"{}\"", email.as_str()),
+            Self::Address { email, .. } => write!(f, "\"{}\"", email.as_str()),
         }
     }
 }
@@ -340,12 +381,29 @@ mod tests {
         let named = Named::Person {
             name: name("Anna"),
             candidates: vec![Candidate { person, email }],
+            said: PersonSaid::ShareWith,
         };
-        let said = Refusal::NOBODY_CALLED_THIS.about(named).to_string();
+        let said = Refusal::NOBODY_CALLED_THIS.about(named.clone()).to_string();
         let words = format!(
             ". If one of these is meant, say so with `email` or `user_id`: Annabelle <belle@example.com> (`user_id` {id})"
         );
         assert!(said.ends_with(&words), "{said}");
+        // A search has no field for the id of somebody.
+        let Named::Person {
+            name, candidates, ..
+        } = named
+        else {
+            panic!("it is no person");
+        };
+        let named = Named::Person {
+            name,
+            candidates,
+            said: PersonSaid::CreatedBy,
+        };
+        assert_eq!(named.field(), "created_by");
+        let said = Refusal::NOBODY_CALLED_THIS.about(named).to_string();
+        let words = "send their email address in `created_by`: Annabelle <belle@example.com>";
+        assert!(said.ends_with(words), "{said}");
     }
 
     /// Ten old ids among a hundred take one more request, and not ten, whatever is wrong with each.

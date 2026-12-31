@@ -1,23 +1,23 @@
-=== read, the workspace: 826 characters
+=== read, the workspace: 930 characters
 Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
 This token works in the whole workspace, wherever its owner may. It may read, and change nothing. To write, its owner makes another token that may.
 
 Finding
-- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- `search_pages` finds pages by words, tag, place, person or date, and names spaces that are called so. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces with the pages at their top.
 - Ids come from these answers. The address of a page does as well as its id.
 
 Answers
 - Give the person the `url` of a page that you name.
 - If `next` is not null, or `parts` is more than 1, there is more.
 - An error says what to change: correct it and call again.
-- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+- `find_tools` finds everything else: versions, files, access, groups, notifications, and people, who are in `list_members`.
 
-=== write, the workspace: 1718 characters
+=== write, the workspace: 1822 characters
 Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
 This token works in the whole workspace, wherever its owner may. It may read and write, but not share, and not delete for good.
 
 Finding
-- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- `search_pages` finds pages by words, tag, place, person or date, and names spaces that are called so. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces with the pages at their top.
 - Ids come from these answers. The address of a page does as well as its id.
 
 Writing
@@ -37,14 +37,14 @@ Answers
 - Give the person the `url` of a page that you name.
 - If `next` is not null, or `parts` is more than 1, there is more.
 - An error says what to change: correct it and call again.
-- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+- `find_tools` finds everything else: versions, files, access, groups, notifications, and people, who are in `list_members`.
 
-=== full, the workspace: 1793 characters
+=== full, the workspace: 1897 characters
 Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
 This token works in the whole workspace, wherever its owner may. It may read, write, share and delete for good.
 
 Finding
-- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- `search_pages` finds pages by words, tag, place, person or date, and names spaces that are called so. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces with the pages at their top.
 - Ids come from these answers. The address of a page does as well as its id.
 
 Writing
@@ -65,14 +65,14 @@ Answers
 - Give the person the `url` of a page that you name.
 - If `next` is not null, or `parts` is more than 1, there is more.
 - An error says what to change: correct it and call again.
-- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+- `find_tools` finds everything else: versions, files, access, groups, notifications, and people, who are in `list_members`.
 
-=== admin, the workspace: 1828 characters
+=== admin, the workspace: 1932 characters
 Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
 This token works in the whole workspace, wherever its owner may. It may read, write, share, delete for good, and manage people, groups and spaces.
 
 Finding
-- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- `search_pages` finds pages by words, tag, place, person or date, and names spaces that are called so. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces with the pages at their top.
 - Ids come from these answers. The address of a page does as well as its id.
 
 Writing
@@ -93,28 +93,28 @@ Answers
 - Give the person the `url` of a page that you name.
 - If `next` is not null, or `parts` is more than 1, there is more.
 - An error says what to change: correct it and call again.
-- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+- `find_tools` finds everything else: versions, files, access, groups, notifications, and people, who are in `list_members`.
 
-=== read, a space: 822 characters
+=== read, a space: 887 characters
 Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
 This token works in one space, without its restricted pages. It may read, and change nothing. To write, its owner makes another token that may.
 
 Finding
-- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- `search_pages` finds pages by words, tag, place, person or date, and names spaces that are called so. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces with the pages at their top.
 - Ids come from these answers. The address of a page does as well as its id.
 
 Answers
 - Give the person the `url` of a page that you name.
 - If `next` is not null, or `parts` is more than 1, there is more.
 - An error says what to change: correct it and call again.
-- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+- `find_tools` finds everything else: versions, files, access, groups, notifications.
 
-=== write, a space: 1714 characters
+=== write, a space: 1779 characters
 Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
 This token works in one space, without its restricted pages. It may read and write, but not share, and not delete for good.
 
 Finding
-- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- `search_pages` finds pages by words, tag, place, person or date, and names spaces that are called so. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces with the pages at their top.
 - Ids come from these answers. The address of a page does as well as its id.
 
 Writing
@@ -134,5 +134,5 @@ Answers
 - Give the person the `url` of a page that you name.
 - If `next` is not null, or `parts` is more than 1, there is more.
 - An error says what to change: correct it and call again.
-- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+- `find_tools` finds everything else: versions, files, access, groups, notifications.
 

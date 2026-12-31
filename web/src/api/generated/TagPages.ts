@@ -7,7 +7,7 @@ import type { TagName } from "./TagName";
  */
 export type TagPages = { 
 /**
- * 1 to 100 ids or addresses of pages.
+ * 1 to 100 ids or addresses.
  */
 page_ids: Array<PageId>, 
 /**

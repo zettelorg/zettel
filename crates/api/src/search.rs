@@ -13,8 +13,8 @@ use crate::parts::{InParts, wire_list};
 use crate::text::{is_single_line, wire_text};
 use crate::tree::{as_page_line, page_line};
 use crate::{
-    Day, PageId, PageNode, PageTitle, SpaceId, SpaceName, TagId, TagName, Timestamp, UserId,
-    WrongField,
+    Day, PageId, PageNode, PageTitle, SaidPerson, SpaceId, SpaceName, TagId, TagName, Timestamp,
+    UserId, WrongField,
 };
 
 wire_text! {
@@ -192,7 +192,7 @@ impl SearchCursor {
 
 /// What to search for, and where. Nothing of it is needed: without any of it, it is a list of the pages that were edited
 /// last. A page has to fit everything that is said. Of the things in one list it has to fit one, and `tags` and `tag_ids`
-/// are one list. One that names something the reader cannot see fits no page.
+/// are one list, as are `created_by` and `created_by_ids`. One that names something the reader cannot see fits no page.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 pub struct SearchRequest {
     /// The words to look for.
@@ -221,6 +221,10 @@ pub struct SearchRequest {
     #[serde(default, deserialize_with = "some_things")]
     #[schema(max_items = 20)]
     pub created_by_ids: Vec<UserId>,
+    /// Made by one of these: `me`, email addresses or whole names.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub created_by: Vec<SaidPerson>,
     /// Edited last on this day (UTC) or later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -447,12 +451,28 @@ pub enum IndexProgress {
     Building { percent: u32 },
 }
 
+/// A space whose name was found. Its pages are not in the results for that.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct FoundSpace {
+    pub id: SpaceId,
+    pub name: SpaceName,
+}
+
 wire_list! {
     /// The pages that were found. There is no total: it would count pages that the reader cannot see.
     SearchResponse of SearchHit, after SearchCursor, at most 20, {
+        /// Spaces whose name fits the words, the best first, at most 5. Only in the first part of a search that is limited to
+        /// nothing, and left out if there are none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        spaces: Vec<FoundSpace>,
         read_as: Vec<ReadAs>,
         index: IndexState,
     }
+}
+
+impl SearchResponse {
+    /// The most spaces that are named beside the pages.
+    pub const MAX_SPACES: usize = 5;
 }
 
 small_number! {

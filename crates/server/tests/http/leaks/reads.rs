@@ -23,6 +23,7 @@ use super::page_tree;
 use super::people::{Caller, Stage};
 use super::rows;
 use super::said::{self, Thread};
+use super::searched;
 use super::truth::{File, Truth};
 use super::visitors;
 use crate::described;
@@ -139,12 +140,11 @@ impl Reading<'_> {
         let refused = answer.status.is_client_error();
         let is_fine = answer.is_stub || !answer.status.is_server_error();
         ensure!(is_fine, "{answer:?}");
-        // What a refusal says is the same for everybody, but for a tag that is called by a name that none has: that one
-        // lists tags which the caller can see.
-        let calls_a_tag = answer
-            .error()
-            .is_ok_and(|it| it.field.as_deref() == Some("tags"));
-        let known = if refused && !calls_a_tag {
+        // What a refusal says is the same for everybody, but for a tag or a heading that is called by words that none has:
+        // that one lists those which the caller can see.
+        let field = answer.error().ok().and_then(|it| it.field);
+        let lists_names = matches!(field.as_deref(), Some("tags" | "heading"));
+        let known = if refused && !lists_names {
             Known::default()
         } else {
             // A search repeats the words that it was asked for.
@@ -280,6 +280,8 @@ impl Reading<'_> {
                 }
                 // Of its text. Whoever asks for none gets the same of a short page.
                 (Place::Query, "part") => queries.push("?part=1".to_owned()),
+                // Of its text as well. Whoever cannot open the page must not learn whether it has such a heading.
+                (Place::Query, "heading") => queries.push("?heading=TEXT".to_owned()),
                 // Whether they have read what is there now. Only an answer tells anybody a version, and with one of
                 // their own they get nothing else, or a refusal.
                 (Place::Query, "expected") => {}
@@ -319,7 +321,7 @@ impl Reading<'_> {
             Body::Bytes => bail!("a file is no question"),
         };
         Ok(match schema {
-            "SearchRequest" => self.searches(),
+            "SearchRequest" => searched::questions(self.truth),
             "RowsRequest" => rows::questions(self.truth, false),
             "CountRequest" => rows::questions(self.truth, true),
             // Only for an admin of the server, who may know which workspaces there are, and not what is in them.
@@ -333,37 +335,6 @@ impl Reading<'_> {
             "InviteTokenInput" => vec![(None, json!({ "token": "0".repeat(64) }))],
             other => bail!("teach this test what is asked with a {other}"),
         })
-    }
-
-    /// For everything there is, by its name and by its id.
-    fn searches(&self) -> Vec<(Option<Uuid>, Value)> {
-        let search = |text: &str, field: &str, named: Value| json!({ "text": text, "typing": "in_progress", field: named, "sort": "best" });
-        let truth = self.truth;
-        let words = ["", "SECRET", "secret", "SECRE", "SECRTE"].into_iter();
-        let titles = truth.pages.iter().map(|page| page.title.as_str());
-        let mut searches: Vec<_> = words
-            .chain(titles)
-            .map(|text| (None, search(text, "tags", json!([]))))
-            .collect();
-        let people = truth.accounts.iter();
-        searches.extend(people.map(|user| (None, search("", "created_by_ids", json!([user])))));
-        // Also of a workspace that the caller is not in.
-        let tags = truth.tags.iter();
-        searches.extend(tags.map(|tag| (None, search("", "tags", json!([tag.name])))));
-        let mut about = |id: Uuid, field: &str| {
-            searches.push((Some(id), search("", field, json!([id]))));
-        };
-        for page in &truth.pages {
-            about(page.id, "below_page_ids");
-        }
-        for space in &truth.spaces {
-            about(space.id, "space_ids");
-        }
-        for tag in &truth.tags {
-            about(tag.id, "tag_ids");
-        }
-        about(Uuid::now_v7(), "below_page_ids");
-        searches
     }
 
     /// The first one is about an id that nothing has, if there are any about one.
@@ -542,6 +513,9 @@ async fn read_as(
     }
     if let Err(problem) = complete(stage, workspace, truth, caller).await {
         problems.push(format!("{}: {problem:#}", caller.name));
+    }
+    if let Err(problem) = searched::check(stage, workspace, truth, caller).await {
+        problems.push(format!("what {} searches for: {problem:#}", caller.name));
     }
     if let Err(problem) = inbox::check(stage, workspace, truth, caller).await {
         problems.push(format!("the inbox of {}: {problem:#}", caller.name));

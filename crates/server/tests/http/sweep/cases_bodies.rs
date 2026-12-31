@@ -61,7 +61,10 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/markdown",
             path: read_by_all,
-            query: |w| format!("?part=1&expected={}", String::from(w.read)),
+            query: |w| {
+                let version = String::from(w.read);
+                format!("?part=1&heading=A%20page%20of%20everything&expected={version}")
+            },
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,

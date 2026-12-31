@@ -4,6 +4,7 @@
 //! | ------------------------------------------ | ------------------------------------- |
 //! | the words that a comment is to be about    | [`quoted()`]                          |
 //! | the end of what stands under a heading     | [`section()`]                         |
+//! | a heading and what stands under it         | [`under()`], and [`headings()`] for all |
 //! | new text without the title in front of it  | [`without_title()`]                   |
 //! | pieces of the Markdown of a page           | [`rewrite()`](crate::markdown::rewrite()) |
 //!
@@ -42,5 +43,7 @@ pub(crate) use search::{Places, Searched};
 pub use excerpt::{Excerpt, Written};
 pub use quoted::{QuoteError, quoted};
 pub use search::{Likeness, NotOne};
-pub use section::{HeadingError, HeadingLine, Headings, Section, section};
+pub use section::{
+    HeadingError, HeadingLine, Headings, MOST_HEADINGS, Section, Stretch, headings, section, under,
+};
 pub use title::without_title;

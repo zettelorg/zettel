@@ -1,22 +1,22 @@
 use serde_json::{Value, json};
-use zettel_api::{SearchCertainty, SpaceId, TagId};
+use zettel_api::{SearchCertainty, SpaceId, TagId, UserId};
 
 use super::*;
 
 const NOW: i64 = 1_798_243_200 + 3_600; // 2026-12-26, one hour after midnight
 
 fn read(json: Value) -> Result<Wanted, AppError> {
-    called(json, Vec::new())
+    called(json, Called::default())
 }
 
-fn called(json: Value, tags: Vec<TagId>) -> Result<Wanted, AppError> {
+fn called(json: Value, called: Called) -> Result<Wanted, AppError> {
     let mut whole = json!({ "text": "soup" });
     let fields = json.as_object().unwrap().clone();
     whole.as_object_mut().unwrap().extend(fields);
     let request = serde_json::from_value(whole).unwrap();
     Wanted::read(
         request,
-        tags,
+        called,
         OffsetDateTime::from_unix_timestamp(NOW).unwrap(),
     )
 }
@@ -60,8 +60,50 @@ fn a_range_has_its_first_and_its_last_day() {
 #[test]
 fn a_tag_by_its_name_is_as_good_as_by_its_id() {
     let [by_id, by_name] = [(); 2].map(|()| TagId::generate());
-    let wanted = called(json!({ "tag_ids": [by_id] }), vec![by_name]).unwrap();
+    let named = Called {
+        tags: vec![by_name],
+        ..Called::default()
+    };
+    let wanted = called(json!({ "tag_ids": [by_id] }), named).unwrap();
     assert_eq!(wanted.filters.tags, [by_id, by_name]);
+}
+
+#[test]
+fn a_person_by_their_name_is_as_good_as_by_their_id() {
+    let [by_id, by_name] = [(); 2].map(|()| UserId::generate());
+    let named = Called {
+        people: vec![by_name],
+        ..Called::default()
+    };
+    let wanted = called(json!({ "created_by_ids": [by_id] }), named).unwrap();
+    assert_eq!(wanted.filters.authors, [by_id, by_name]);
+}
+
+/// Only such a search can be for a space.
+#[test]
+fn a_search_that_is_limited_to_something_does_not_look_at_everything() {
+    let is_first = |json: Value| read(json).unwrap().is_first_look_at_everything();
+    assert!(is_first(json!({})));
+    assert!(is_first(
+        json!({ "title_only": true, "limit": 1, "sort": "edited_newest" })
+    ));
+    let after = SearchCursor::from(SearchPlace {
+        as_of: NOW,
+        rank: SearchRank::Best {
+            certainty: SearchCertainty::Complete,
+            score: 1.0,
+        },
+        page_id: PageId::generate(),
+    });
+    for limited in [
+        json!({ "text": " " }),
+        json!({ "after": after }),
+        json!({ "space_ids": [SpaceId::generate()] }),
+        json!({ "tag_ids": [TagId::generate()] }),
+        json!({ "created_from": "2026-01-01" }),
+    ] {
+        assert!(!is_first(limited.clone()), "{limited}");
+    }
 }
 
 #[test]

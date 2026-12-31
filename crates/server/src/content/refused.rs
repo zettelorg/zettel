@@ -7,6 +7,7 @@ use zettel_collab::{CloseReason, EditRefused, QuoteRefused};
 use zettel_db::{DbError, Refusal};
 use zettel_doc::blocks::{COMMENT_RANGE, WriteError};
 use zettel_doc::engine::EditRefusal;
+use zettel_doc::words::HeadingError;
 
 use super::stored::PAGE_DAMAGED;
 use crate::app_error::AppError;
@@ -142,6 +143,27 @@ pub(super) fn not_marked(why: EditRefused, words: WordsBy) -> AppError {
         | EditRefused::Ended(_) => None,
     };
     about_words.unwrap_or_else(|| refused(why, Reached::Nothing))
+}
+
+/// What a heading was named for: to read what stands under it, or to put a text there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HeadingFor {
+    Reading,
+    Writing,
+}
+
+/// For a heading that the page has not, or more than once.
+pub(super) fn no_heading(why: &HeadingError, named_for: HeadingFor) -> AppError {
+    let otherwise = match (why, named_for) {
+        (HeadingError::Missing { .. }, _) => "",
+        (HeadingError::Ambiguous { .. }, HeadingFor::Reading) => {
+            "\nWhere it is the same, leave out `heading` and read the page, or the heading above the one that is meant."
+        }
+        (HeadingError::Ambiguous { .. }, HeadingFor::Writing) => {
+            "\nWhere it is the same, exchange a piece of the section that is meant, for that piece with the new text behind it."
+        }
+    };
+    AppError::bad_request("heading", format!("{why}{otherwise}"))
 }
 
 /// How far a change has come when the room said no.

@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 
 use anyhow::{Result, bail, ensure};
 use uuid::Uuid;
-use zettel_api::{self as api, ApiErrorCode, LiveOrTrashed, MarkdownBody, PathStep, Subpages};
+use zettel_api::{
+    self as api, ApiErrorBody, ApiErrorCode, LiveOrTrashed, MarkdownBody, PathStep, Subpages,
+};
 use zettel_ops::Operation;
 
 use super::people::Caller;
@@ -67,7 +69,11 @@ pub(super) fn all_there(
         _ => return Ok(()),
     }
     if !answer.status.is_success() {
-        let code = answer.error()?.code;
+        let ApiErrorBody { code, field, .. } = answer.error()?;
+        // They can open it, and it has no such heading.
+        if field.as_deref() == Some("heading") {
+            return Ok(());
+        }
         ensure!(code == ApiErrorCode::PageDamaged, "{answer:?}");
         return Ok(());
     }

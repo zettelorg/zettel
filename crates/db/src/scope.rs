@@ -183,6 +183,12 @@ impl Scope {
         names_people(self.reach())
     }
 
+    /// Whether the caller may know who is in the workspace, as the list of the members says it: a guest may not, nor a
+    /// credential that does not go everywhere.
+    pub(crate) fn knows_members(&self) -> bool {
+        !self.is_confined() && self.require(WorkspaceRole::Member).is_ok()
+    }
+
     /// The program that edits something for this person, if it is one.
     #[must_use]
     pub(crate) fn through(&self) -> Option<Through> {

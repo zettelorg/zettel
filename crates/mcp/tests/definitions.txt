@@ -24,7 +24,7 @@ page, the thread or the words have as many comments as they may have. `page_tras
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "quote": {
@@ -98,7 +98,7 @@ else wrote it, whatever the caller may do with the page. `page_trashed`: the pag
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "thread_id": {
@@ -209,7 +209,7 @@ the page is in the trash.
       "type": "array"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "title": {
@@ -337,11 +337,11 @@ share, when other people read this page than the other one. `page_trashed`: this
       "type": "array"
     },
     "from_page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`.",
+      "description": "From `search_pages` or `get_page_tree`.",
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -397,11 +397,11 @@ before or after. `bad_request`: that page is none that the caller can see, or it
   "additionalProperties": false,
   "properties": {
     "after_page_id": {
-      "description": "Goes directly after this page.",
+      "description": "Directly after this page.",
       "type": "string"
     },
     "before_page_id": {
-      "description": "Goes directly before this page.",
+      "description": "Directly before this page.",
       "type": "string"
     },
     "files": {
@@ -447,7 +447,7 @@ before or after. `bad_request`: that page is none that the caller can see, or it
       "type": "string"
     },
     "parent_page_id": {
-      "description": "Goes into this page: its id or address.",
+      "description": "Into this page: its id or address.",
       "type": "string"
     },
     "position": {
@@ -459,7 +459,7 @@ before or after. `bad_request`: that page is none that the caller can see, or it
       "type": "string"
     },
     "space_id": {
-      "description": "Goes to the top of this space.",
+      "description": "At the top of this space.",
       "type": "string"
     },
     "tags": {
@@ -577,7 +577,7 @@ gone for good. `forbidden`: somebody else wrote it, and the caller has no full a
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "thread_id": {
@@ -625,7 +625,7 @@ their space. `conflict`: the page is not in the trash.
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -685,7 +685,7 @@ in the trash.
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "thread_id": {
@@ -716,7 +716,7 @@ recovered first.
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "subpages": {
@@ -775,7 +775,7 @@ Gets a page without its content, also when it is in the trash.
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -795,7 +795,7 @@ That is who may see it or change it. A page or a space above it that the caller 
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -815,7 +815,7 @@ Whoever writes on it writes for all of them. It names nobody.
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -836,7 +836,7 @@ cannot be read; the last version that can is at `recovery`.
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -857,7 +857,7 @@ begin again without text, by `null` as `from` in `recover`.
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -870,10 +870,11 @@ begin again without text, by `null` as `from` in `recover`.
 === get_page_tree
 Shows the tree of pages: of all spaces, of one, or below some pages.
 
-Each line of `tree` has a title and its id in the last brackets, indented below what it is in. `+5`: 5 pages are directly below, and none is shown. To read on, send all ids with a `+` together as `page_ids`; one with `space` in its brackets goes alone, as `space_id`. `+5 rows` is a database: send its id only for its rows. If `next` is not null, send it as `after` and say no place. For everything, send `depth` 5 and `limit` 500 each time.
+Without arguments: every space with the pages at its top. Each line of `tree` has a title and its id in the last brackets, indented below what it is in. `+5`: 5 pages are directly below, and not shown. To read on, send all ids with a `+` together as `page_ids`; one with `space` in its brackets goes alone, as `space_id`. `+5 rows` is a database: send its id only for its rows. If `next` is not null, send it as `after`, alone.
 
 It has a few levels, in the order that people see. Without `page_ids` and `space_id` it has every space that the
-caller can open, with the pages in it. `subpages` says how many pages are directly below an item, and they are in the
+caller can open, with the pages at its top, and further down only for a `depth`. For everything in few requests, send
+`depth` 5 and `limit` 500 each time. `subpages` says how many pages are directly below an item, and they are in the
 answer all together or not at all. So to read on, ask for every item that has `subpages` and none of them behind it:
 up to 100 pages in one request, as `page_ids`, and a space as `space_id`. Every page of `page_ids` is in the answer,
 in that order, with what is below it as far as there is room, the shortest lists first. One that is missing is in the
@@ -895,7 +896,7 @@ ask from the beginning.
       "type": "string"
     },
     "depth": {
-      "description": "1 to 5 levels below the first; 2 by default",
+      "description": "1 to 5 levels below the first; 2 by default, 1 for all spaces",
       "format": "int32",
       "maximum": 5,
       "minimum": 1,
@@ -911,7 +912,7 @@ ask from the beginning.
     "page_ids": {
       "description": "1 to 100 pages, to show what is below them",
       "items": {
-        "description": "A page, from `search_pages` or `get_page_tree`.",
+        "description": "From `search_pages` or `get_page_tree`.",
         "format": "id",
         "type": "string"
       },
@@ -998,7 +999,7 @@ Each part has the thread itself, with its first comment and its newest. A thread
       "type": "integer"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "thread_id": {
@@ -1036,7 +1037,7 @@ Its pictures and files are still files of the page.
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "version_id": {
@@ -1062,7 +1063,7 @@ read now.
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "version_id": {
@@ -1108,7 +1109,7 @@ that it is done, if the caller cannot open the page any more. `page_trashed`: th
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -1181,7 +1182,7 @@ Lists the files of a page, oldest first.
       "type": "integer"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -1306,7 +1307,7 @@ seconds.
       "type": "integer"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -1333,7 +1334,7 @@ A page that is in the trash, that the caller cannot see or that does not exist i
     "ids": {
       "description": "1 to 100 ids, with commas between them",
       "items": {
-        "description": "A page, from `search_pages` or `get_page_tree`.",
+        "description": "From `search_pages` or `get_page_tree`.",
         "format": "id",
         "type": "string"
       },
@@ -1371,7 +1372,7 @@ picture of one is given out.
       "type": "integer"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -1496,7 +1497,7 @@ Lists the tags on a page, by name.
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -1534,7 +1535,7 @@ comment whose `said` is `unreadable` is damaged where it is stored.
       "type": "integer"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "state": {
@@ -1601,7 +1602,7 @@ newest one and those with a name. A page in the trash is `not_found` here.
       "type": "integer"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -1645,24 +1646,24 @@ along.
       "type": "string"
     },
     "after_page_id": {
-      "description": "They go directly after this page.",
+      "description": "Directly after this page.",
       "type": "string"
     },
     "before_page_id": {
-      "description": "They go directly before this page.",
+      "description": "Directly before this page.",
       "type": "string"
     },
     "page_ids": {
-      "description": "1 to 100 ids or addresses of pages.",
+      "description": "1 to 100 ids or addresses.",
       "items": {
-        "description": "A page, from `search_pages` or `get_page_tree`.",
+        "description": "From `search_pages` or `get_page_tree`.",
         "format": "id",
         "type": "string"
       },
       "type": "array"
     },
     "parent_page_id": {
-      "description": "They go into this page: its id or address.",
+      "description": "Into this page: its id or address.",
       "type": "string"
     },
     "position": {
@@ -1674,7 +1675,7 @@ along.
       "type": "string"
     },
     "space_id": {
-      "description": "They go to the top of this space.",
+      "description": "At the top of this space.",
       "type": "string"
     }
   },
@@ -1687,13 +1688,15 @@ along.
 === read_page
 Reads a page as Markdown, with its title, place, tags and the first 50 pages below it.
 
-Read a page before you change its text. If `parts` is more than 1, ask for the others with `part`.
+Read it before you `exchange` or `replace` its text. If `parts` is more than 1, `headings` has what there is: ask for one with `heading`, or for the next `part`.
 
 Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller can see. `loses`
 names what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut between blocks, of
-about 40,000 characters each. A `count` of 1000 `subpages` stands for that many or more: `get_page_tree` has all of
-them. The `version` of one of them does for `exchange`, not for `replace`. Send it as `expected` with the next one:
-`body_changed` says then that the page has changed since, and that the parts do not fit together. `page_damaged`: the
+about 40,000 characters each. With `heading` the text is that heading and all that stands under it, in parts of its own if
+it is long. A `count` of 1000 `subpages` stands for that many or more: `get_page_tree` has all of
+them. The `version` of a part, or of a heading, does for `exchange`, not for `replace`. Send it as `expected` with the next
+part: `body_changed` says then that the page has changed since, and that the parts do not fit together. `bad_request`: the
+page has no such `heading`, or several, and the message lists those that it has. `page_damaged`: the
 content cannot be read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.
 
 {"readOnlyHint":true,"openWorldHint":false}
@@ -1707,8 +1710,15 @@ content cannot be read; the last version that can is at `recovery`. `conflict`: 
       "minLength": 64,
       "type": "string"
     },
+    "heading": {
+      "description": "For only what stands under this heading",
+      "format": "several-lines",
+      "maxLength": 10000,
+      "minLength": 1,
+      "type": "string"
+    },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "part": {
@@ -1735,7 +1745,7 @@ Pages and people in it are called what the caller can see today. `conflict`: the
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "version_id": {
@@ -1837,7 +1847,7 @@ hour.
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "version_id": {
@@ -1906,24 +1916,24 @@ other readers, than one move takes along.
       "type": "string"
     },
     "after_page_id": {
-      "description": "They go directly after this page.",
+      "description": "Directly after this page.",
       "type": "string"
     },
     "before_page_id": {
-      "description": "They go directly before this page.",
+      "description": "Directly before this page.",
       "type": "string"
     },
     "page_ids": {
-      "description": "1 to 100 ids or addresses of pages.",
+      "description": "1 to 100 ids or addresses.",
       "items": {
-        "description": "A page, from `search_pages` or `get_page_tree`.",
+        "description": "From `search_pages` or `get_page_tree`.",
         "format": "id",
         "type": "string"
       },
       "type": "array"
     },
     "parent_page_id": {
-      "description": "They go into this page: its id or address.",
+      "description": "Into this page: its id or address.",
       "type": "string"
     },
     "position": {
@@ -1935,7 +1945,7 @@ other readers, than one move takes along.
       "type": "string"
     },
     "space_id": {
-      "description": "They go to the top of this space.",
+      "description": "At the top of this space.",
       "type": "string"
     }
   },
@@ -1959,7 +1969,7 @@ large. `page_busy` (429): nothing was changed, and the same can be sent again.
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "version_id": {
@@ -1993,7 +2003,7 @@ less than before (`readers`: the first 25 of them, and how many others). `page_t
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },
@@ -2052,15 +2062,16 @@ Runs a tool that `find_tools` has found: `{"name": "duplicate_page", "arguments"
 === search_pages
 Finds pages by words, place, tag, person or date, up to 20 at a time.
 
-Use it whenever you have no id: `{"text": "invoice", "edited_from": "2026-12-01"}`. A page has to fit all of it. Without `text` the last edited come first. `read_page` has the text of one.
+Use it whenever you have no id: `{"text": "invoice", "edited_from": "2026-12-01"}`. A page has to fit all of it. Without `text` the last edited come first. `spaces` in the answer have that name: `get_page_tree` shows what is in one.
 
 It finds only pages that the caller can see. Every field may be left out, and a page has to fit all that are there.
 Without `text` it lists the pages that were edited last. Of the things in one list a page has to fit one: `{"text":
 "invoice", "tags": ["Taxes", "2026"], "edited_from": "2026-12-01"}` finds pages with either tag. Something that the
-caller cannot see fits no page, but a name in `tags` that is none is refused. A day is one in UTC, and either end may
+caller cannot see fits no page, but a name in `tags` or `created_by` that is none is refused. `spaces` in the answer are
+spaces that are called so: `get_page_tree` shows what is in one. A day is one in UTC, and either end may
 stand alone. A POST, so that no address says what somebody looks for. To go on, send the same search with the `next`
-of the answer as its `after`. `bad_request`: there is no tag of that name, a list names more than 20 things, or
-`after` is from another search. `search_too_broad`: it matches too much to look through.
+of the answer as its `after`. `bad_request`: there is no tag of that name, several people are called that, a list names
+more than 20 things, or `after` is from another search. `not_found`: nobody is called that. `search_too_broad`: it matches too much to look through.
 
 {"readOnlyHint":true,"openWorldHint":false}
 {"anthropic/alwaysLoad":true}
@@ -2076,18 +2087,20 @@ of the answer as its `after`. `bad_request`: there is no tag of that name, a lis
     "below_page_ids": {
       "description": "Below one of these pages, at any depth.",
       "items": {
-        "description": "A page, from `search_pages` or `get_page_tree`.",
+        "description": "From `search_pages` or `get_page_tree`.",
         "format": "id",
         "type": "string"
       },
       "maxItems": 20,
       "type": "array"
     },
-    "created_by_ids": {
-      "description": "Made by one of these people, from `list_members`.",
+    "created_by": {
+      "description": "Made by one of these: `me`, email addresses or whole names.",
       "items": {
-        "description": "An account: the `user_id` of a person in `list_members`.",
-        "format": "id",
+        "description": "`me`, an email address, or the whole name of a person.",
+        "format": "single-line",
+        "maxLength": 254,
+        "minLength": 1,
         "type": "string"
       },
       "maxItems": 20,
@@ -2267,7 +2280,7 @@ and are listed.
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "person": {
@@ -2362,7 +2375,7 @@ changes nothing. `page_trashed`: the page is in the trash.
   "additionalProperties": false,
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "state": {
@@ -2416,9 +2429,9 @@ lists. `conflict` also if the workspace would have more than 5,000.
       "type": "array"
     },
     "page_ids": {
-      "description": "1 to 100 ids or addresses of pages.",
+      "description": "1 to 100 ids or addresses.",
       "items": {
-        "description": "A page, from `search_pages` or `get_page_tree`.",
+        "description": "From `search_pages` or `get_page_tree`.",
         "format": "id",
         "type": "string"
       },
@@ -2457,9 +2470,9 @@ or that you cannot see, `page_trashed` for those that are in the trash already.
   "additionalProperties": false,
   "properties": {
     "page_ids": {
-      "description": "1 to 100 ids or addresses of pages.",
+      "description": "1 to 100 ids or addresses.",
       "items": {
-        "description": "A page, from `search_pages` or `get_page_tree`.",
+        "description": "From `search_pages` or `get_page_tree`.",
         "format": "id",
         "type": "string"
       },
@@ -2503,7 +2516,7 @@ three files at a time.
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "show": {
@@ -2547,7 +2560,7 @@ content has to be recovered first. `payload_too_large`: the request has over 8 M
   "additionalProperties": false,
   "properties": {
     "expected": {
-      "description": "The `version` that you have read: refused if it is another one by now.",
+      "description": "The `version` that you have read: refused if the page has changed.",
       "maxLength": 64,
       "minLength": 64,
       "type": "string"
@@ -2583,7 +2596,7 @@ content has to be recovered first. `payload_too_large`: the request has over 8 M
       "type": "array"
     },
     "heading": {
-      "description": "For `append`: the words of a heading, to add it under that.",
+      "description": "For `append`: add it under this heading.",
       "format": "several-lines",
       "maxLength": 10000,
       "minLength": 1,
@@ -2604,7 +2617,7 @@ content has to be recovered first. `payload_too_large`: the request has over 8 M
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "pieces": {
@@ -2827,7 +2840,7 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
         {
           "properties": {
             "page_id": {
-              "description": "A page, from `search_pages` or `get_page_tree`.",
+              "description": "From `search_pages` or `get_page_tree`.",
               "type": "string"
             },
             "type": {
@@ -3152,7 +3165,7 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                 "description": "A link to a page on a line of its own. Readers see the title that the page has for them.",
                 "properties": {
                   "page_id": {
-                    "description": "A page, from `search_pages` or `get_page_tree`.",
+                    "description": "From `search_pages` or `get_page_tree`.",
                     "type": "string"
                   },
                   "type": {
@@ -3351,7 +3364,7 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     }
   },

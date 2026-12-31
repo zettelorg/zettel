@@ -244,6 +244,7 @@ impl Scene {
             // By a name that its page there has. A refusal repeats the name that was asked for.
             "tags" => vec![json!(["Read me"])],
             "created_by_ids" => vec![json!([self.world.a.member.id])],
+            "created_by" => vec![json!(["me"])],
             "sort" | "title_only" | "limit" | "after" => Vec::new(),
             "edited_from" | "edited_to" | "created_from" | "created_to" => Vec::new(),
             "quote" => vec![json!(LINE)],

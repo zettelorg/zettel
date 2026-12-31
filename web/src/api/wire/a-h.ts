@@ -151,6 +151,7 @@ export type { FileContent } from "../generated/FileContent";
 export type { FileDisposition } from "../generated/FileDisposition";
 export type { FileId } from "../generated/FileId";
 export type { FileKind } from "../generated/FileKind";
+export type { FoundSpace } from "../generated/FoundSpace";
 export type { FileList } from "../generated/FileList";
 export type { FileName } from "../generated/FileName";
 export type { Grantee } from "../generated/Grantee";

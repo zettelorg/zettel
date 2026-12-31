@@ -15,7 +15,9 @@ mod rows;
 
 use std::collections::HashSet;
 
-use zettel_api::{ApiErrorCode, Limit, PageId, PageTree, SpaceId, TreeCursor, TreeDepth};
+use zettel_api::{
+    ApiErrorCode, Limit, PageId, PageTree, SpaceId, TreeCursor, TreeDepth, TreePlace,
+};
 
 use self::grown::{Grown, NextLevel};
 use self::lists::List;
@@ -44,6 +46,27 @@ pub enum TreeFrom {
     Pages(PageIds),
     /// The rest of a list that was cut.
     After(TreeCursor),
+}
+
+impl TreeFrom {
+    /// How deep it goes for somebody who does not say. A list that only everything has goes on as it began.
+    #[must_use]
+    pub fn usual_depth(&self) -> TreeDepth {
+        match self {
+            Self::Everything => TreeDepth::OF_EVERYTHING,
+            Self::Space(_) | Self::Pages(_) => TreeDepth::OF_A_PLACE,
+            Self::After(cursor) => match cursor.place() {
+                TreePlace::Space(_) | TreePlace::Detached { space_id: None, .. } => {
+                    TreeDepth::OF_EVERYTHING
+                }
+                TreePlace::Top { .. }
+                | TreePlace::Below { .. }
+                | TreePlace::Detached {
+                    space_id: Some(_), ..
+                } => TreeDepth::OF_A_PLACE,
+            },
+        }
+    }
 }
 
 /// Which part of the tree somebody wants.
