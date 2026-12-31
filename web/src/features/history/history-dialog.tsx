@@ -93,6 +93,12 @@ export function HistoryDialog({ node, onClose }: HistoryDialogProps) {
             Version history
           </p>
           <div className="min-h-0 flex-1 overflow-y-auto">
+            {node.kind === "database" && (
+              <p className="px-4 pt-3 text-xs text-pretty text-ink-muted">
+                These are versions of the text below the rows. Each row has a history of its own,
+                and what you change in the table can be undone there.
+              </p>
+            )}
             <VersionList
               where={where}
               node={node}

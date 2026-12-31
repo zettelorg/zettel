@@ -1,4 +1,11 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import {
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 
 import { clamp } from "../lib/clamp";
 import { readStored, writeStored } from "../lib/storage";
@@ -127,6 +134,8 @@ export interface SplitPaneProps {
    * content always keeps. The default is 320px.
    */
   className?: string;
+  /** For the custom properties that the two columns read. */
+  style?: CSSProperties | undefined;
 }
 
 /**
@@ -148,12 +157,16 @@ export function SplitPane({
   storageKey,
   collapsed = false,
   className,
+  style,
 }: SplitPaneProps) {
   const limits: Limits = { min: minSize, max: maxSize, initial: defaultSize };
   const { size, dragging, ...handlers } = useResize({ limits, storageKey, collapsed });
   const Side = paneLabel === undefined ? "div" : "aside";
   return (
-    <div className={cx("flex h-full min-h-0 min-w-0", dragging && "select-none", className)}>
+    <div
+      style={style}
+      className={cx("flex h-full min-h-0 min-w-0", dragging && "select-none", className)}
+    >
       {!collapsed && (
         <Side
           aria-label={paneLabel}

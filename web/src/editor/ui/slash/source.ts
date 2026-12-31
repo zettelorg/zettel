@@ -22,7 +22,15 @@ export type BlockMakers = Partial<Record<Outside, (editor: Editor) => void>>;
  */
 export type BlockPreparers = Partial<Record<Outside, () => void>>;
 
-const OUTSIDE: readonly Outside[] = ["image", "file", "pageLink", "subpage", "goOn", "write"];
+const OUTSIDE: readonly Outside[] = [
+  "image",
+  "file",
+  "pageLink",
+  "subpage",
+  "database",
+  "goOn",
+  "write",
+];
 
 /** The kind of block as one that needs something from outside, or `null` for one that does not. */
 const outsideOf = (is: Make["is"]): Outside | null => OUTSIDE.find((name) => name === is) ?? null;

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { FileText, Plus } from "lucide-react";
+import { FileText, Plus, Table2 } from "lucide-react";
 
 import type { PageNode } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -11,8 +11,10 @@ import { UNTITLED } from "./names";
 const row =
   "-mx-1.5 flex min-h-row items-center gap-2 rounded-sm px-1.5 py-1 text-left text-base hover:bg-hover";
 
-function Glyph({ icon }: Pick<PageNode, "icon">) {
-  if (icon === null) return <Icon icon={FileText} className="text-ink-faint" />;
+function Glyph({ icon, kind }: Pick<PageNode, "icon" | "kind">) {
+  if (icon === null) {
+    return <Icon icon={kind === "database" ? Table2 : FileText} className="text-ink-faint" />;
+  }
   return (
     <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center leading-none">
       {icon}
@@ -56,7 +58,7 @@ export function Subpages({ node, editable }: SubpagesProps) {
                 {/* The server gives every page its sort key: without one it is not made yet. */}
                 {page.sort_key === null ? (
                   <span aria-busy="true" className={`${row} opacity-60`}>
-                    <Glyph icon={page.icon} />
+                    <Glyph icon={page.icon} kind={page.kind} />
                     <Title title={page.title} />
                   </span>
                 ) : (
@@ -65,7 +67,7 @@ export function Subpages({ node, editable }: SubpagesProps) {
                     params={{ slug, pageRef: pageRef(page) }}
                     className={row}
                   >
-                    <Glyph icon={page.icon} />
+                    <Glyph icon={page.icon} kind={page.kind} />
                     <Title title={page.title} />
                   </Link>
                 )}

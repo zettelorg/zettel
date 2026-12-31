@@ -582,6 +582,19 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   letters; what changes its place is built from what it was (`rebuilt`). It belongs to the letters that were marked (`followed.ts`), and only `focus.ts` moves the keyboard: never from the page.
 - **The assistant** (`features/assistant`) is loaded when somebody opens it first. An answer is `AiBlock`s, drawn by `answer.tsx` as characters: nothing there makes a
   link, a picture or a frame of what a model wrote, but links to the pages that the server names. The shell has one panel (`PanelSlot`): of several the last one asked for is shown.
+- **Databases** (`features/databases`, `docs/tables.md` for people): `rows/store.ts` reads the rows of a view part by part and **asks one question at a time**, so that each
+  answer is newer than what is there; a row that has changed is asked about with the last one that has been read, which tells whether it belongs above. `rows/shown.ts` keeps the row that
+  the person is in, or one that is being made or dragged, where it is (`Fixed`), whatever the server says of its place. `desk.ts` is the one way to change a row:
+  it sends, says it to every list, and keeps the `was` for undo (`steps.ts`; many changes as one are a `Group`).
+  **A value that somebody writes is stored, on its way, or kept and shown**, and one class decides which: `ValueWrites` (`features/properties/writes.ts`), for a cell and for a value under the
+  title of a page. It is sent with what it may replace, never without: "Use mine" says what the person was shown. A change that failed is carried on in the next one of its cell (`held.ts`),
+  one without an answer is looked at before it goes again, and each cell has a draft for each tab (`cell-drafts.ts`), which another tab takes over once that one is gone
+  (`left-behind.ts`, by a lock). What is typed over a value that is not stored yet stands beside it (`cells.ts`). An editor speaks to it by `useCellEditing` alone, saves only what was touched,
+  and says when it is gone from the screen (`onGone`): whoever takes a field away keeps its text so. `writes.property.test.ts` holds the class to that with random tabs, answers and other people, and
+  `table.property.test.tsx` the table: a new way to write a value, or to change a table under somebody's hands, gets its event there. `VITE_ROUNDS` runs more of them.
+  What a request says is in `web/src/api/{values,rows,views}.ts`.
+  Filters and order are the person's own (`OwnSetup`) until they are saved. What only a database looks like is in `databases.css`, which comes with its code: a class of
+  Tailwind that nothing else has is in what every first page loads. Tests play `DatabaseServer` (`testing/server.ts`).
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.

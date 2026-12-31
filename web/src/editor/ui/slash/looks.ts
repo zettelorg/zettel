@@ -62,6 +62,7 @@ export const BLOCK_LOOKS: Record<BlockLook, { icon: LucideIcon; hint: string }> 
   goOn: { icon: PenLine, hint: "From what stands above" },
   write: { icon: Sparkles, hint: "Say what it should be" },
   subpage: { icon: FilePlus, hint: "A new page inside this one" },
+  database: { icon: Table, hint: "Table, board or calendar" },
   colouredCallout: { icon: Info, hint: "A callout in this colour" },
 };
 

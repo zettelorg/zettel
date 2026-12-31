@@ -1,5 +1,5 @@
 import type { PagePlace } from "@/api/place";
-import type { AccessChangeConsent, PageId, PageTitle, PublicConsent } from "@/api/types";
+import type { AccessChangeConsent, PageId, PageKind, PageTitle, PublicConsent } from "@/api/types";
 
 import type { UnsavedTitle } from "./unsaved-titles";
 
@@ -8,6 +8,8 @@ import type { UnsavedTitle } from "./unsaved-titles";
 export interface CreateInput extends PagePlace {
   /** What the page is called from the start. Without it the page has no title yet. */
   title?: PageTitle | undefined;
+  /** A database is a page as well. Its rows are the pages in it. */
+  kind?: PageKind | undefined;
 }
 
 export type RenameInput = UnsavedTitle & { page: PageId };

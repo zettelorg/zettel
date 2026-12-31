@@ -13,6 +13,7 @@ export type Make =
   | { is: "file" }
   | { is: "pageLink" }
   | { is: "subpage" }
+  | { is: "database" }
   /** Help of a language model: it goes on writing, or writes what the person says. */
   | { is: "goOn" }
   | { is: "write" };
@@ -40,6 +41,7 @@ export type BlockLook =
   | "table"
   | "pageLink"
   | "subpage"
+  | "database"
   | "goOn"
   | "write"
   | "colouredCallout";
@@ -98,6 +100,7 @@ const MEDIA: Row[] = [
   ["table", "Table", null, "grid cells", { is: "table" }],
   ["pageLink", "Link to page", "[[", "mention reference", { is: "pageLink" }],
   ["subpage", "Sub-page", null, "child new page", { is: "subpage" }],
+  ["database", "Database", null, "rows", { is: "database" }],
 ];
 
 const HELP: Row[] = [

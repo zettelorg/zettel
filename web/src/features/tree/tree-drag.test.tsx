@@ -5,12 +5,12 @@ import { testId } from "@/test/ids";
 import { listOf } from "@/test/lists";
 import { settle } from "@/test/rest";
 
-import { drag } from "./drag-testing";
+import { drag } from "@/test/drag";
 import { aChild, aNode } from "./testing";
 import { aPage, engineering, openTree, P, row, rowNames } from "./view-testing";
 
 vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
-  const { fakeAdapter } = await import("./drag-testing");
+  const { fakeAdapter } = await import("@/test/drag");
   return fakeAdapter;
 });
 

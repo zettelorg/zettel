@@ -3,7 +3,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useMemo } from "react";
 
 import { pagePath, pageRef } from "@/api/page-ref";
-import type { ParentRef } from "@/api/types";
+import type { PageKind, ParentRef } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { openTab } from "@/lib/windows";
 import { showToast } from "@/ui";
@@ -45,9 +45,9 @@ export function unfolding(parent: ParentRef) {
   return parent.in === "page" ? { pages: [key], groups: [] } : { pages: [], groups: [key] };
 }
 
-function add({ actions, ui }: Tools, parent: ParentRef): void {
+function add({ actions, ui }: Tools, parent: ParentRef, kind: PageKind = "page"): void {
   ui.unfold(unfolding(parent));
-  actions.create.mutate({ parent, order: { to: "last" } });
+  actions.create.mutate({ parent, order: { to: "last" }, kind });
 }
 
 const idsOf = (rows: readonly PageRow[]) => rows.map(({ node }) => node.id);
@@ -128,6 +128,10 @@ function menuEvents(tools: Tools): TreeCommands["menu"] {
     add: (row) => {
       const place = placeIn(row);
       if (place !== null) add(tools, place);
+    },
+    addDatabase: (row) => {
+      const place = placeIn(row);
+      if (place !== null) add(tools, place, "database");
     },
     // In the drawing that closes the menu: its owner gives focus to the row unless the field is there.
     rename: (row) => ui.rename(row.key),

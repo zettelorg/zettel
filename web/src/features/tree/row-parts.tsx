@@ -1,7 +1,7 @@
-import { ChevronRight, FileText, Globe, Lock, Users, type LucideIcon } from "lucide-react";
+import { ChevronRight, FileText, Globe, Lock, Table2, Users, type LucideIcon } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 
-import type { Icon as PageIcon } from "@/api/types";
+import type { Icon as PageIcon, PageKind } from "@/api/types";
 import { cx, Icon, IconButton, type TagColor } from "@/ui";
 
 import { PUBLIC, PUBLIC_MEANS, UNTITLED } from "./names";
@@ -54,10 +54,12 @@ export function Twisty({ twist, onToggle }: TwistyProps) {
   );
 }
 
-/** The emoji of a page, or the sheet of paper every page without one gets. */
-export function PageGlyph({ icon }: { icon: PageIcon | null }) {
-  if (icon === null)
-    return <Icon icon={FileText} className="text-ink-faint in-aria-[current=page]:text-current" />;
+/** The emoji of a page, or the sheet of paper that every page without one gets, and a database its table. */
+export function PageGlyph({ icon, kind }: { icon: PageIcon | null; kind?: PageKind }) {
+  if (icon === null) {
+    const sheet = kind === "database" ? Table2 : FileText;
+    return <Icon icon={sheet} className="text-ink-faint in-aria-[current=page]:text-current" />;
+  }
   return (
     <span
       aria-hidden="true"
