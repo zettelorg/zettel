@@ -100,13 +100,20 @@ export interface PagePropertiesProps {
   editable: boolean;
   /** For a page that has something else to show first: without a property there is not even the way to add one. */
   isQuiet?: boolean;
+  /** What the list is called, where two of them are on the screen. */
+  label?: string;
 }
 
 /**
  * The properties of a page, under its title: each with its name and its value, changed where it stands. Somebody who may
  * only read sees those that have a value, and nothing to press. Without any there is only the quiet way to add one.
  */
-export function PageProperties({ node, editable, isQuiet = false }: PagePropertiesProps) {
+export function PageProperties({
+  node,
+  editable,
+  isQuiet = false,
+  label = "Properties",
+}: PagePropertiesProps) {
   const { asked, items, writes, unsaved } = usePageValues(node.id);
   // Chosen here and without a value so far: the server does not count them to the page yet.
   const [added, setAdded] = useState<readonly Property[]>([]);
@@ -153,7 +160,7 @@ export function PageProperties({ node, editable, isQuiet = false }: PageProperti
   const nameOf = (id: PropertyId | "title") =>
     all.find((one) => one.id === id)?.name ?? "a property";
   return (
-    <section aria-label="Properties" className="mt-4">
+    <section aria-label={label} className="mt-4">
       <dl className="grid gap-0.5">
         {shown.map((property) => {
           const change = changeOf(property);

@@ -1,4 +1,4 @@
-import type { ClipboardEvent, KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, type KeyboardEvent } from "react";
 
 import type { PropertyValue } from "@/api/types";
 import { isTicked } from "@/api/values";
@@ -32,7 +32,7 @@ export function useTableActions({ table, grid, paste, active }: Around) {
   const shown = useShown();
   const { view, own, desk, sheet, rows, editable, isTouched, placeOf } = shown;
   const { lines, columns, fold } = table;
-  const { cursor, editing } = grid;
+  const { cursor, editing, box } = grid;
 
   const tick = (line: Extract<Line, { is: "row" }>, column: Cell["column"]) => {
     const base = rows.valueOf(line.id, column);
@@ -112,12 +112,29 @@ export function useTableActions({ table, grid, paste, active }: Around) {
     event.preventDefault();
     event.stopPropagation();
   };
-  const onClip = (event: ClipboardEvent, isCut: boolean) => {
-    if (editing !== null || !isOnCell(event.target)) return;
-    event.clipboardData.setData("text/plain", paste.copy());
+  const onClip = (event: ClipboardEvent) => {
+    const { activeElement: at } = document;
+    const { clipboardData: data } = event;
+    if (editing !== null || data === null || at === null || !isOnCell(at)) return;
+    if (!(box.current?.contains(at) ?? false)) return;
+    if (event.type === "paste") {
+      if (editable) void paste.paste(data.getData("text/plain"));
+    } else {
+      data.setData("text/plain", paste.copy());
+      if (event.type === "cut" && editable) paste.clear();
+    }
     event.preventDefault();
-    if (isCut && editable) paste.clear();
   };
+  // A cell is no field, so the browser sends these to wherever the last press has left a caret, and not to the cell.
+  const clip = useEffectEvent(onClip);
+  useEffect(() => {
+    const stop = new AbortController();
+    const hear = (event: ClipboardEvent) => clip(event);
+    for (const type of ["copy", "cut", "paste"] as const) {
+      document.addEventListener(type, hear, { signal: stop.signal });
+    }
+    return () => stop.abort();
+  }, []);
 
   const onCell: TableContext["onCell"] = (cell, how) => {
     if (editing !== null) return;
@@ -150,13 +167,6 @@ export function useTableActions({ table, grid, paste, active }: Around) {
     },
     onKeyDown: (event: KeyboardEvent) => {
       if (cursor?.at.line !== HEADER) onKeyDown(event);
-    },
-    onCopy: (event: ClipboardEvent) => onClip(event, false),
-    onCut: (event: ClipboardEvent) => onClip(event, true),
-    onPaste: (event: ClipboardEvent) => {
-      if (editing !== null || !editable || !isOnCell(event.target)) return;
-      event.preventDefault();
-      void paste.paste(event.clipboardData.getData("text/plain"));
     },
   };
   return { events, onCell, onReach, onNew };

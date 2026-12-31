@@ -3,7 +3,6 @@ import { useRef, useState, type PointerEvent } from "react";
 
 import { asPageTitle } from "@/api/single-line";
 import type { GroupKey, PageId, PropertyValue } from "@/api/types";
-import { isTicked } from "@/api/values";
 import {
   cellOf,
   type Change,
@@ -149,7 +148,6 @@ export function CellBox(props: CellProps) {
       aria-colindex={index + 1}
       aria-selected={isMarked || isActive}
       aria-readonly={!editable}
-      {...(property?.kind === "checkbox" && { "aria-checked": isTicked(value) })}
       tabIndex={isActive ? 0 : -1}
       data-active={isActive || undefined}
       onFocus={(event) => {

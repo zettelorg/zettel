@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect } from "vitest";
 
 import type { Database, Row } from "@/api/types";
@@ -56,6 +56,3 @@ export async function cellOf(name: string, column: number): Promise<HTMLElement>
   if (cell === undefined) throw new Error(`${name} has no column ${column}`);
   return cell;
 }
-
-/** Lets everything that is on its way arrive. */
-export const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));

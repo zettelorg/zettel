@@ -110,12 +110,14 @@ describe("a board", () => {
   });
 
   it("does not move under a card that is carried, and has what others changed when it is let go", async () => {
-    const { server, say } = await open();
+    const { server, say, api } = await open();
     const held = drag(await card("Row 1"));
     held?.over(await card("Row 2"), { part: 1 });
     server.setValue(row(2), status, inOption(done));
     act(() => say({ type: "values_changed", page_ids: [row(2)] }));
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    // It is known here by now, and is not shown yet.
+    const SEARCH = "POST /api/workspaces/{workspace_id}/databases/{page_id}/search";
+    await waitFor(() => expect(api.calls(SEARCH).at(-1)?.body).toHaveProperty("page_ids"));
     expect(await inColumn("To do")).toEqual(["Row 1", "Row 2"]);
     held?.cancel();
     await waitFor(async () => expect(await inColumn("Done")).toEqual(["Row 2"]));

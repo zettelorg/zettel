@@ -41,7 +41,7 @@ function Things({ test, property, onValue }: BesideProps & { property: Property 
   return (
     <div ref={setBox} className="min-w-0">
       <Button
-        aria-label={`Compare ${property.name} with: ${names || "nothing yet"}`}
+        aria-label={`Compare ${property.name} with: ${names || "Choose…"}`}
         onClick={() => setOpen(true)}
         className="w-full justify-between"
         iconEnd={<Icon icon={ChevronDown} size="sm" />}

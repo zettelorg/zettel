@@ -37,8 +37,8 @@ function Row({ node }: { node: PageNode }) {
           <bdi className="wrap-anywhere">{shownName(node.title)}</bdi>
         </h2>
       )}
-      <PageTags page={node.id} editable={editable} />
-      <PageProperties node={node} editable={editable} />
+      <PageTags page={node.id} editable={editable} label="Tags of the row" />
+      <PageProperties node={node} editable={editable} label="Properties of the row" />
       <Suspense>
         <PageBody
           workspace={workspace.id}

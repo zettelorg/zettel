@@ -58,7 +58,12 @@ export function HeaderRow({ columns, height, at, onReach, events, pull }: Header
           onReach={() => onReach({ line: HEADER, column: column.id })}
         />
       ))}
-      {editable && <AddColumnMenu />}
+      {/* It is a column as well: the one that is not there yet. */}
+      {editable && (
+        <div role="columnheader" aria-colindex={columns.length + 1}>
+          <AddColumnMenu />
+        </div>
+      )}
     </div>
   );
 }

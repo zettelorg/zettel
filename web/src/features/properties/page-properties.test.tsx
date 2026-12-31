@@ -66,8 +66,8 @@ describe("the properties of a page", () => {
   it("are a list of names and values under its title", async () => {
     await open(some());
     const list = await theList();
-    expect(within(list).getByRole("button", { name: "Area: Garden" })).toBeInTheDocument();
-    expect(within(list).getByRole("button", { name: /^Due: May 1/ })).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /^Area: ?Garden$/ })).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /^Due: ?May 1/ })).toBeInTheDocument();
     expect(within(list).getByRole("checkbox", { name: "Paid" })).not.toBeChecked();
   });
 
@@ -95,11 +95,11 @@ describe("the properties of a page", () => {
         return answers(note, value)(call);
       },
     });
-    await user.click(within(await theList()).getByRole("button", { name: "Note: Ask Ana" }));
+    await user.click(within(await theList()).getByRole("button", { name: /^Note: ?Ask Ana$/ }));
     const field = screen.getByRole("textbox", { name: "Note" });
     await user.clear(field);
     await user.type(field, "Ask Ben{Enter}");
-    expect(await screen.findByRole("button", { name: "Note: Ask Ben" })).toHaveFocus();
+    expect(await screen.findByRole("button", { name: /^Note: ?Ask Ben$/ })).toHaveFocus();
     await waitFor(() => expect(api.calls(CHANGE)).toHaveLength(1));
     expect(api.calls(CHANGE)[0]?.body).toEqual({
       values: { [note.id]: "Ask Ben" },
@@ -147,7 +147,7 @@ describe("the properties of a page", () => {
       [`POST ${O}`]: () => roof,
       [CHANGE]: answers(area, { kind: "select", option: roof }),
     });
-    await user.click(await screen.findByRole("button", { name: "Area: empty" }));
+    await user.click(await screen.findByRole("button", { name: /^Area: ?Empty$/ }));
     await user.keyboard("Roof{Enter}");
     await waitFor(() => expect(api.calls(CHANGE)).toHaveLength(1));
     expect(api.calls(`POST ${O}`)[0]?.body).toEqual({ name: "Roof" });
@@ -162,9 +162,9 @@ describe("the properties of a page", () => {
     const { say } = await open([], "edit", {
       [`GET ${P}`]: () => listOf([has(note, { kind: "text", text })]),
     });
-    await screen.findByRole("button", { name: "Note: Ask Ana" });
+    await screen.findByRole("button", { name: /^Note: ?Ask Ana$/ });
     text = "Ask Cy";
     act(() => say({ type: "values_changed", page_ids: [plan.id] }));
-    expect(await screen.findByRole("button", { name: "Note: Ask Cy" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Note: ?Ask Cy$/ })).toBeInTheDocument();
   });
 });

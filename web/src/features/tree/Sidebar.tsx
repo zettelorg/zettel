@@ -25,17 +25,19 @@ function NewPage() {
   if (home === null) return null;
   return (
     <div className="flex items-center gap-0.5">
-      <button
-        type="button"
-        className={`${sidebarRow} w-auto shrink grow`}
-        // The second click of a double click was meant for the same page, not for another one.
-        onClick={(event) => {
-          if (event.detail <= 1) home.make();
-        }}
-      >
-        <Icon icon={Plus} />
-        <span className="min-w-0 flex-1 truncate">New page</span>
-      </button>
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          className={sidebarRow}
+          // The second click of a double click was meant for the same page, not for another one.
+          onClick={(event) => {
+            if (event.detail <= 1) home.make();
+          }}
+        >
+          <Icon icon={Plus} />
+          <span className="min-w-0 flex-1 truncate">New page</span>
+        </button>
+      </div>
       <Tooltip content="New database: a table, a board or a calendar">
         <IconButton
           icon={Table2}

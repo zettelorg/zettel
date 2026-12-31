@@ -49,9 +49,9 @@ describe("a table", () => {
     ]);
     const table = await theTable();
     expect(table).toHaveAttribute("aria-rowcount", "5");
-    expect(table).toHaveAttribute("aria-colcount", "3");
+    expect(table).toHaveAttribute("aria-colcount", "4");
     const headers = within(table).getAllByRole("columnheader");
-    expect(headers.map(({ textContent }) => textContent)).toEqual(["Name", "Status", "Points"]);
+    expect(headers.map(({ textContent }) => textContent)).toEqual(["Name", "Status", "Points", ""]);
   });
 
   it("invites to type where there is no row yet, and never shows an empty grid", async () => {

@@ -105,7 +105,7 @@ export function TableView() {
           tabIndex={-1}
           aria-label={database.title || "Untitled"}
           aria-rowcount={lines.length + 1}
-          aria-colcount={columns.length}
+          aria-colcount={columns.length + (editable ? 1 : 0)}
           aria-multiselectable="true"
           aria-readonly={!editable}
           {...actions.events}

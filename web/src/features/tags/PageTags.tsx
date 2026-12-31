@@ -13,6 +13,8 @@ export interface PageTagsProps {
   page: PageId;
   /** Whether the reader may put tags on the page and take them off. */
   editable: boolean;
+  /** What the row is called, where two of them are on the screen. */
+  label?: string;
 }
 
 /** One quiet line where the tags would be, with the way to ask again. */
@@ -39,7 +41,7 @@ function NotLoaded({ onRetry }: { onRetry: () => void }) {
  * key that is held, on the field or on the button of a tag, takes one tag at most. A reader of a
  * page without tags sees nothing here.
  */
-export function PageTags({ page, editable }: PageTagsProps) {
+export function PageTags({ page, editable, label = "Tags" }: PageTagsProps) {
   const field = useRef<HTMLInputElement>(null);
   const names = useNamesToAdd(`tag-on:${page}`);
   const tags = usePageTags(page, editable, names.ended);
@@ -77,7 +79,7 @@ export function PageTags({ page, editable }: PageTagsProps) {
       tags.remove(toRemove);
     });
   return (
-    <section aria-label="Tags" className="mt-3" onKeyDownCapture={press.key}>
+    <section aria-label={label} className="mt-3" onKeyDownCapture={press.key}>
       <div className="flex flex-wrap items-center gap-1.5">
         <ul ref={list} className="contents">
           {shown.map(({ tag, provisional }, at) => (

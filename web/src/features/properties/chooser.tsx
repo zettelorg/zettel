@@ -145,7 +145,9 @@ export function PropertyChooser(props: PropertyChooserProps) {
         id={listId}
         role="listbox"
         aria-label="Properties"
-        className="mt-1 max-h-64 overflow-y-auto"
+        // Every kind fits, so that nobody has to find out that there are more.
+        style={{ maxHeight: "21rem" }}
+        className="mt-1 overflow-y-auto"
       >
         {rows.map((row, index) => (
           <div key={row.id} className="contents">
@@ -185,7 +187,7 @@ function Look({ icon, text, hint }: { icon: ReactNode; text: string; hint?: stri
       </span>
       <bdi className="truncate">{text}</bdi>
       {hint !== undefined && (
-        <span className="ml-auto truncate pl-3 text-xs text-ink-faint">{hint}</span>
+        <span className="ml-auto truncate pl-3 text-xs text-ink-muted">{hint}</span>
       )}
     </>
   );

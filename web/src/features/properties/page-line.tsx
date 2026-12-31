@@ -4,7 +4,6 @@ import type { PageProperty, Person, PropertyValue } from "@/api/types";
 import { isTicked } from "@/api/values";
 import { cx, Icon } from "@/ui";
 
-import { valueText } from "./format";
 import { kinds } from "./kinds";
 import { ValueEditor } from "./value-editor";
 import { ValueView } from "./value-view";
@@ -39,7 +38,6 @@ export function PageLine({
   const { name, kind, value } = property;
   const [isOpen, setOpen] = useState(isNew && kind !== "checkbox");
   const [box, setBox] = useState<HTMLElement | null>(null);
-  const label = `${name}: ${valueText(value) || "empty"}`;
   const shown =
     value === null && kind !== "checkbox" ? (
       <span className="text-ink-faint">Empty</span>
@@ -64,7 +62,7 @@ export function PageLine({
             type="button"
             {...(kind === "checkbox"
               ? { role: "checkbox", "aria-checked": isTicked(value), "aria-label": name }
-              : { "aria-label": label, "aria-haspopup": "dialog" })}
+              : { "aria-haspopup": "dialog" })}
             onClick={() =>
               kind === "checkbox"
                 ? onSave({ kind: "checkbox", ticked: !isTicked(value) })
@@ -72,6 +70,7 @@ export function PageLine({
             }
             className={cx(cell, "hover:bg-hover", isOpen && "bg-hover")}
           >
+            <span className="sr-only">{name}: </span>
             {shown}
           </button>
         ) : (

@@ -68,7 +68,6 @@ export function DayCell(props: DayCellProps) {
       role="gridcell"
       data-day={day}
       tabIndex={isTabStop ? 0 : -1}
-      aria-label={`${long.format(at)}, ${count === 1 ? "1 row" : `${count} rows`}`}
       aria-current={isToday ? "date" : undefined}
       onFocus={(event) => {
         if (event.target === event.currentTarget) onFocus();
@@ -78,6 +77,9 @@ export function DayCell(props: DayCellProps) {
       data-outside={isOutside || undefined}
       className="db-day"
     >
+      <span className="sr-only">
+        {long.format(at)}, {count === 1 ? "1 row" : `${count} rows`}
+      </span>
       <span aria-hidden="true" className="db-date">
         {text}
       </span>
