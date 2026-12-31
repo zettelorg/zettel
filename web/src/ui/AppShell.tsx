@@ -177,8 +177,10 @@ export function AppShell({
                 tabIndex={-1}
                 // The last of a screen ends above the bar at the bottom of a phone, and scrolls
                 // under it on the way there. Under a sheet the panel is the one at the bottom.
+                // `relative`: words for a screen reader are `absolute`, and only what they are placed in
+                // clips them. Without it they would make the page as long as the screen, and it would scroll.
                 className={cx(
-                  "min-h-0 min-w-0 flex-1 overflow-y-auto outline-none",
+                  "relative min-h-0 min-w-0 flex-1 overflow-y-auto outline-none",
                   panel == null ? "pb-(--safe-bottom)" : "wide:pb-(--safe-bottom)",
                 )}
               >

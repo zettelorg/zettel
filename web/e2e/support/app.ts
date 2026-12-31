@@ -123,13 +123,24 @@ async function widest(page: Page): Promise<number> {
 }
 
 /**
- * Fails when the page, or what scrolls in it, is wider than the window. A window that was just
- * given another size is drawn anew a moment later, so this waits until it fits.
+ * Run in the page, as text like the one above: how many pixels the page is higher than the window
+ * although its main area scrolls by itself. The page would scroll as well then, and the sidebar with it.
+ */
+const heightBesideTheMain =
+  "[...document.querySelectorAll('main')].some((main) => getComputedStyle(main).overflowY === 'auto') ? document.documentElement.scrollHeight - document.documentElement.clientHeight : 0";
+
+/**
+ * Fails when the page, or what scrolls in it, is wider than the window, or when the page scrolls
+ * beside its main area. A window that was just given another size is drawn anew a moment later, so
+ * this waits until it fits.
  */
 export async function expectFits(page: Page): Promise<void> {
   await expect
     .poll(() => widest(page), { message: "pixels that do not fit the width" })
     .toBeLessThanOrEqual(0);
+  await expect
+    .poll(() => page.evaluate(heightBesideTheMain), { message: "pixels that the page scrolls" })
+    .toBe(0);
 }
 
 /**
