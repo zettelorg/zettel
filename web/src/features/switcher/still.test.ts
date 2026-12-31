@@ -32,9 +32,12 @@ function play(seed: number) {
   const chosen: string[] = [];
   model.onChosen((row) => chosen.push(row.key));
 
-  let before: readonly string[] = [];
+  // A page found by its title is drawn as it was, whatever the server says of it: a line more would move the others.
+  let before: readonly unknown[] = [];
   const look = (what: string) => {
-    const now: readonly string[] = model.view().rows.map(({ key }) => key);
+    const now = model
+      .view()
+      .rows.map((row) => (row.kind === "page" ? { ...row, best: null } : row.key));
     expect(now.slice(0, before.length), `${what}, seed ${seed}`).toEqual(before);
     before = now;
   };
