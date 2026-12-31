@@ -16,6 +16,8 @@ pub struct Title<'t> {
     pub words: &'t [&'t str],
     /// Compounds in one word, each with the words it is made of.
     pub joined: &'t [(&'t str, Range<usize>)],
+    /// Which of the words are written with an accent, as [`zettel_text::TitleWords::accented`] gives it.
+    pub accented: &'t [bool],
 }
 
 /// How well a title answers a query.

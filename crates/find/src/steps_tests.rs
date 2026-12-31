@@ -42,6 +42,7 @@ fn judged(step: &Step, title: &str, in_text: &[usize]) -> Option<Score> {
     let title = Title {
         words: &texts,
         joined: &[],
+        accented: &[],
     };
     let judged = step.judge("", title, (Some(&body), TermSet::NONE), STANDING);
     judged.map(|judged| judged.score)
@@ -99,4 +100,22 @@ fn an_exclusion_that_leaves_nothing_is_none() {
         let is_title = matches!(step.stage, Stage::Title | Stage::InTitle);
         assert_eq!(step.terms.excluded.len(), usize::from(!is_title));
     }
+}
+
+/// Which words of a title have an accent is known before anybody types. Reading that of each title for each letter took most of
+/// the time that a search in titles has.
+#[test]
+fn the_accents_of_a_title_are_not_read_again() {
+    let step = step_of(Stage::Title, "resume", &Words::new(9, &[("resume", 1)]));
+    let judged = |accented: &[bool]| {
+        let title = Title {
+            words: &["resume"],
+            joined: &[],
+            accented,
+        };
+        let judged = step.judge("resume", title, (None, TermSet::NONE), STANDING);
+        judged.unwrap().whole
+    };
+    assert_eq!(judged(&[]), Whole::Title);
+    assert_eq!(judged(&[true]), Whole::AsTyped);
 }

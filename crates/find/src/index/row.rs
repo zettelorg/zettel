@@ -29,6 +29,8 @@ pub(super) struct Named {
     pub(super) text: Box<str>,
     words: Box<[WordId]>,
     joined: Box<[(WordId, Range<u16>)]>,
+    /// See [`Title::accented`].
+    accented: Box<[bool]>,
     /// See [`first_letters`].
     letters: Box<str>,
 }
@@ -88,6 +90,7 @@ impl Named {
         Self {
             words,
             joined: joined.collect(),
+            accented: found.accented(&text),
             letters: first_letters(&texts).into_boxed_str(),
             text: text.into_boxed_str(),
         }
@@ -114,6 +117,7 @@ impl Named {
         look(Title {
             words: &words,
             joined: &joined,
+            accented: &self.accented,
         })
     }
 }

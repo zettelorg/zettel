@@ -54,6 +54,7 @@ fn judge(step: &Step, page: &Page) -> Option<Judged> {
     let title = Title {
         words: &texts,
         joined: &[],
+        accented: &[],
     };
     let proof = |text: &Option<(Evidence, Times)>| {
         let (evidence, times) = (*text)?;

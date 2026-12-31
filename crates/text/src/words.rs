@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use super::block::{Block, BlockKind};
+use super::fold::has_accent;
 use super::lexeme::Lexeme;
 use super::token::{Token, groups};
 
@@ -156,6 +157,20 @@ impl TitleWord {
     #[must_use]
     pub fn range_of(&self, wanted: &str) -> Range<usize> {
         self.0.range_of(wanted)
+    }
+}
+
+impl TitleWords {
+    /// Which of the words are written with an accent in `title`, which they are of. Nothing if none is.
+    #[must_use]
+    pub fn accented(&self, title: &str) -> Box<[bool]> {
+        if !has_accent(title) {
+            return Box::default();
+        }
+        let words = self.words.iter();
+        let words =
+            words.map(|TitleWord(word)| title.get(word.range.clone()).is_some_and(has_accent));
+        words.collect()
     }
 }
 

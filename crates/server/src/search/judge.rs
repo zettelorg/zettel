@@ -18,6 +18,7 @@ fn with_words<T>(name: &str, ask: impl FnOnce(Title<'_>) -> T) -> T {
     ask(Title {
         words: &texts,
         joined: &joined,
+        accented: &words.accented(name),
     })
 }
 

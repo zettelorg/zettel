@@ -21,6 +21,7 @@
 //! pages that the person who searches may read. Every number that ranking depends on is in
 //! [`constants`].
 
+mod accents;
 mod as_title;
 mod best;
 mod body;
@@ -59,7 +60,7 @@ mod order_tests;
 mod testing;
 
 pub use body::{Seen, Stretch, Times, nearness, passage, presence, strength};
-pub use copies::copies_last;
+pub use copies::{Content, copies_last};
 pub use evidence::{Evidence, Proof};
 pub use found::{Found, FoundBy, Hit, best_name};
 pub use index::{Mark, TitleHit, TitleIndex, TitleRow};

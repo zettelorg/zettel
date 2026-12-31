@@ -34,6 +34,7 @@ fn answered(typed: &str, title: &str) -> f64 {
     let title = Title {
         words: &texts,
         joined: &joined,
+        accented: &[],
     };
     let shares = match_title(&terms, title).per_term.into_iter();
     let required = shares

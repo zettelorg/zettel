@@ -88,6 +88,23 @@ fn is_accent(c: char) -> bool {
             | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}')
 }
 
+/// Whether something in `text` is written with an accent that nobody has to type to find it: a letter that is another one
+/// with a mark, whether the two are written as one or one after the other. `ß`, `ø` and `æ` are letters of their own, and
+/// so is `й`.
+pub(super) fn has_accent(text: &str) -> bool {
+    if text.is_ascii() {
+        return false;
+    }
+    text.nfc().any(|c| {
+        let mut has_mark = false;
+        decompose_canonical(c, |part| has_mark |= is_accent(part));
+        has_mark
+            && !fold(c.encode_utf8(&mut [0; 4]))
+                .chars()
+                .eq(c.to_lowercase())
+    })
+}
+
 fn is_invisible(c: char) -> bool {
     matches!(c,
         '\u{00AD}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}'
@@ -122,6 +139,36 @@ fn replacement(c: char) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_accent_is_a_mark_on_a_letter() {
+        for with in [
+            "Résumé",
+            "Re\u{301}sume\u{301}",
+            "Größe",
+            "ŻÓŁW",
+            "Ελλάδα",
+            "ёлка",
+            "ǿ",
+        ] {
+            assert!(has_accent(with), "{with}");
+        }
+        for without in [
+            "Resume",
+            "Straße",
+            "Smørrebrød",
+            "æther",
+            "кий",
+            "ки\u{438}\u{306}",
+            "東京",
+            "ガ",
+            "한글",
+            "\u{201C}it\u{201D}",
+            "☕",
+        ] {
+            assert!(!has_accent(without), "{without}");
+        }
+    }
 
     #[test]
     fn folds_case_and_accents() {

@@ -16,6 +16,7 @@ fn with_title<T>(title: &str, look: impl FnOnce(Title<'_>) -> T) -> T {
     look(Title {
         words: &texts,
         joined: &joined,
+        accented: &[],
     })
 }
 

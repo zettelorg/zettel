@@ -1,7 +1,8 @@
 //! A search, step by step. The browser and the server go through the same ones.
 
-use zettel_text::{Pattern, TitleWord, WordEnd, title_words};
+use zettel_text::{Pattern, WordEnd};
 
+use crate::accents::TypedWords;
 use crate::as_title::{AsTitle, Language};
 use crate::constants::{ENOUGH, SPLIT};
 use crate::evidence::{Evidence, Proof};
@@ -41,7 +42,7 @@ pub struct Step {
     pub wording: Option<Wording>,
     spelled: Vec<usize>,
     /// What was typed, with its accents.
-    typed: String,
+    typed: TypedWords,
 }
 
 /// What a step says of a page that it finds.
@@ -164,7 +165,7 @@ impl Steps {
             title: Some(title),
             wording: None,
             spelled: Vec::new(),
-            typed: self.text.clone(),
+            typed: TypedWords::new(&self.text),
         })
     }
 
@@ -185,7 +186,7 @@ impl Steps {
             Reading::AsTyped => &self.text,
             Reading::OtherLayout(text) => text,
         };
-        let typed = text.clone();
+        let typed = TypedWords::new(text);
         Some(Step {
             stage,
             wording: match (stage, self.language) {
@@ -234,11 +235,6 @@ fn loosen(term: &mut Term) {
             proof: Proof::new(Evidence::Respelled, SPLIT),
         });
     }
-}
-
-/// Whether every letter is one of the first alphabet of all computers. Quotation marks are no letters.
-fn is_plain(word: &str) -> bool {
-    word.chars().all(|c| c.is_ascii() || !c.is_alphabetic())
 }
 
 /// Which of the required terms a page has.
@@ -322,11 +318,15 @@ impl Step {
         (body, place): (Option<&BodyMatch>, TermSet),
         standing: Standing,
     ) -> Option<Judged> {
-        let words = title.words.len();
-        if self.title.as_ref().is_some_and(|t| !t.may_be(name, words)) {
+        let words = title;
+        if self
+            .title
+            .as_ref()
+            .is_some_and(|t| !t.may_be(name, words.words.len()))
+        {
             return None;
         }
-        let title = match_title(&self.terms, title);
+        let title = match_title(&self.terms, words);
         let has = Has::new(&self.terms, &title, (body, place));
         if has.own == 0 || has.own + has.above < self.least() {
             return None;
@@ -337,7 +337,7 @@ impl Step {
             place,
             standing,
             whole: Whole::WordMissing,
-            accents: self.accents(name),
+            accents: self.typed.compare(words),
         };
         let (whole, certainty) = self.verdict(&has, &signals);
         signals.whole = whole;
@@ -345,30 +345,6 @@ impl Step {
             score: score(&signals, &self.terms).with(certainty),
             whole,
         })
-    }
-
-    /// Whether a name has the typed words with the accents that were typed.
-    fn accents(&self, name: &str) -> Accents {
-        if name.is_ascii() && self.typed.is_ascii() {
-            return Accents::AsTyped;
-        }
-        for typed in self.typed.split_whitespace() {
-            let folded = title_words(typed);
-            let (mut is_there, mut is_alike) = (false, false);
-            for word in name.split_whitespace() {
-                let named = title_words(word);
-                let texts = named.words.iter().map(TitleWord::text);
-                if texts.eq(folded.words.iter().map(TitleWord::text)) {
-                    is_there = true;
-                    // Both are written with an accent, or both without.
-                    is_alike |= is_plain(word) == is_plain(typed);
-                }
-            }
-            if is_there && !is_alike {
-                return Accents::Otherwise;
-            }
-        }
-        Accents::AsTyped
     }
 
     fn verdict(&self, has: &Has, signals: &Signals) -> (Whole, Certainty) {

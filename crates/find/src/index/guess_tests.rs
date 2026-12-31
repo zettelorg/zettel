@@ -106,6 +106,28 @@ fn a_title_with_the_accents_that_were_typed_comes_first() {
     assert_eq!(found(&index, "RESUME OF LENA")[0], 2);
 }
 
+/// `ß` and `ø` are letters of their own, and an accent is the same one whether it is written as one with its letter or not.
+#[test]
+fn a_letter_of_its_own_is_no_accent() {
+    let index = index(&[
+        "Straße 9 Strasse",
+        "Straße",
+        "Re\u{301}sume\u{301}",
+        "Smørrebrød",
+        "Smorrebrod 2",
+    ]);
+    let whole = |text: &str| {
+        let hits = index.search(text);
+        let first = hits.first().unwrap();
+        (first.number, first.whole)
+    };
+    assert_eq!(whole("strasse"), (1, Whole::Title));
+    assert_eq!(whole("straße"), (1, Whole::Title));
+    assert_eq!(whole("résumé"), (2, Whole::Title));
+    assert_eq!(whole("re\u{301}sume\u{301}"), (2, Whole::Title));
+    assert_eq!(whole("smorrebrod"), (3, Whole::Title));
+}
+
 /// A word that only begins like the typed one is found, and stands below whatever has the word.
 #[test]
 fn salad_is_no_salary() {
