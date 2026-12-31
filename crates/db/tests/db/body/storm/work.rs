@@ -8,7 +8,7 @@ use zettel_api::VersionCause;
 use zettel_collab::{Batch, LogSeq, SaveResult, StartOverReason};
 use zettel_db::body::{
     BodyRef, NewBody, NewRevision, NewSnapshot, PageContent, Projection, ReadBody, Restart,
-    SaveError,
+    SaveError, Within,
 };
 use zettel_doc::blocks::seed;
 use zettel_doc::engine::{ClientId, DocEngine as _};
@@ -169,7 +169,11 @@ async fn project(server: &Server, body: BodyRef, pause: Duration) -> Result<&'st
     db.capture_revision(writer, &body, &revision).await?;
     let projection = Projection { at, content };
     db.store_projection(writer, &body, &projection).await?;
-    let Some(plain) = db.projected_body(&body).await? else {
+    let Some(plain) = db
+        .projected_body(&body, usize::MAX)
+        .await?
+        .and_then(Within::whole)
+    else {
         return Ok("projected");
     };
     // Whatever is said to be the newest version has the text of that.

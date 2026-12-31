@@ -196,8 +196,9 @@ export class Pool {
       board.tell(page, { save, present });
       if (!session.hasUnsent) board.stored(page, session.document.clientID);
       if (waitsForRoom(session)) this.makeRoom();
+      // Not at once: the session is in the middle of what it does.
+      if (isOver(entry)) queueMicrotask(() => this.forgetEnd(page, entry));
     };
-    const stops = [session.subscribe(tell), uploadsOf(session.document).subscribe(board.touch)];
     const entry: Entry = {
       session,
       holders: 0,
@@ -205,10 +206,20 @@ export class Pool {
       seen: () => undefined,
       stop: () => stops.forEach((stop) => stop()),
     };
+    const stops = [session.subscribe(tell), uploadsOf(session.document).subscribe(board.touch)];
     this.entries.set(page, entry);
     tell();
     this.changed();
     return entry;
+  }
+
+  /**
+   * Closes a page that came to its end while nobody looked at it. Whoever opens it gets a new start,
+   * and its screen would say what the old one had come to until then: that a page is damaged, say,
+   * with the way to recover it, and after that that its text is being loaded.
+   */
+  private forgetEnd(page: PageId, entry: Entry): void {
+    if (this.entries.get(page) === entry && isOver(entry)) this.close(page);
   }
 
   /** The pages that nobody looks at and that hold nothing of the person, used longest ago first. */

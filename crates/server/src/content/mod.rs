@@ -13,6 +13,7 @@ mod reading;
 mod recovery;
 mod refused;
 mod restoring;
+mod share;
 mod showing;
 mod stored;
 #[cfg(test)]

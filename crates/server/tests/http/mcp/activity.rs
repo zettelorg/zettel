@@ -11,7 +11,7 @@ use zettel_api::{
     TokenReadsList, TokenScope, TokenVia,
 };
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
-use zettel_test_support::{Seen, TestDb, until_found, until_seen, until_some};
+use zettel_test_support::{Seen, TestDb, until_equal, until_found, until_seen, until_some};
 
 use super::{Assistant, Told};
 use crate::support::App;
@@ -289,6 +289,49 @@ async fn what_a_token_may_not_do_is_listed_as_tried() -> Result<()> {
         scene.activity(&a.owner).await?.is_empty(),
         "somebody else sees it"
     );
+    scene.db.close().await
+}
+
+/// A tool that runs others does not run what the list of its caller has, and one that only reads runs no change. No route
+/// hears of such a call, and the owner of the token does: it is how a program goes around what they have allowed.
+#[tokio::test]
+async fn a_change_by_the_wrong_tool_is_listed_as_tried() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, member) = (&scene.world.a, &scene.world.a.member);
+    let token = a.api_token(&scene.db, member, TokenScope::Write).await?;
+    let assistant = Assistant::new(&scene.app, &token);
+    let page = scene.pages.child.0.to_string();
+    let title = json!({ "page_id": page, "title": "Budget 2027" });
+    let copy = json!({ "page_id": page, "subpages": "none" });
+    let read = json!({ "page_id": page });
+    for (runner, name, arguments) in [
+        ("run_tool", "change_page", &title),
+        ("run_tool", "change_page", &title),
+        ("run_read_tool", "duplicate_page", &copy),
+        // Nobody is told of what does not exist.
+        ("run_tool", "paint_page", &read),
+    ] {
+        let outer = json!({ "name": name, "arguments": arguments });
+        let told = assistant.call(runner, outer).await?;
+        assert_eq!(told.code(), "bad_request", "{runner} {name}");
+    }
+    let refused = refused(ApiErrorCode::BadRequest);
+    let (mcp, subject) = (TokenVia::Mcp, Some(page));
+    let wanted = [
+        ("change_page".to_owned(), mcp, 2, subject.clone(), refused),
+        ("duplicate_page".to_owned(), mcp, 1, subject, refused),
+    ];
+    until_equal("every attempt is counted", &wanted.to_vec(), async || {
+        let lines = scene.activity(member).await?;
+        let mut lines: Vec<_> = lines
+            .into_iter()
+            .map(|it| (it.operation, it.via, it.attempts, it.subject, it.outcome))
+            .collect();
+        lines.sort_by(|one, other| one.0.cmp(&other.0));
+        Ok(lines)
+    })
+    .await?;
+    assert!(scene.activity(&a.owner).await?.is_empty());
     scene.db.close().await
 }
 

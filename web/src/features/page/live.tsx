@@ -98,13 +98,17 @@ function stoppedWords({ why, unsent }: Extract<SaveState, { is: "stopped" }>): W
   return { full, icon: TriangleAlert, tone: "danger" };
 }
 
-/** What the page says about its changes, or `null` when it has nothing to say. */
-export function saveWords(state: SaveState): Words | null {
+/**
+ * What the page says about its changes, or `null` when it has nothing to say. Whoever may only read
+ * it has no changes, so nothing of theirs is "Saved". Everything else is still said: they may have
+ * typed something before they lost the right to.
+ */
+export function saveWords(state: SaveState, writes: boolean): Words | null {
   switch (state.is) {
     case "opening":
       return null;
     case "saved":
-      return { full: "Saved", icon: Check, tone: "quiet" };
+      return writes ? { full: "Saved", icon: Check, tone: "quiet" } : null;
     case "saving":
       return { full: "Saving…", icon: LoaderCircle, tone: "quiet" };
     case "cut_off":
@@ -129,28 +133,29 @@ const tones: Record<Tone, string> = {
  * What a screen reader is told. Not every "Saving…" and "Saved", which come with every word that is
  * typed: only that something is not saved, and that it is saved again after that.
  */
-function useSpoken(words: Words | null): string {
+function useSpoken(words: Words | null, isSaved: boolean): string {
   const [spoken, setSpoken] = useState("");
   const trouble = words !== null && words.tone !== "quiet" ? words.full : null;
-  const isSaved = words?.full === "Saved";
+  // To whoever has nothing to save, that the trouble is over is nothing to say.
+  const saved = isSaved ? (words?.full ?? "") : null;
   useEffect(() => {
     // A moment later, so that the place it is said in is there before the words are.
     const timer = setTimeout(() => {
-      setSpoken((was) => trouble ?? (isSaved && was !== "" ? "Saved" : was));
+      setSpoken((was) => trouble ?? (saved !== null && was !== "" ? saved : was));
     }, 0);
     return () => clearTimeout(timer);
-  }, [trouble, isSaved]);
+  }, [trouble, saved]);
   return spoken;
 }
 
 /**
  * Whether what was typed is saved, in the top bar, where it is seen from anywhere on a long page.
- * It says "Saved" only once the server has confirmed every change.
+ * It says "Saved" only once the server has confirmed every change, and only to whoever `writes`.
  */
-export function SaveIndicator({ page }: { page: PageId }) {
+export function SaveIndicator({ page, writes }: { page: PageId; writes: boolean }) {
   const state = useSaveState(page);
-  const words = saveWords(state);
-  const spoken = useSpoken(words);
+  const words = saveWords(state, writes);
+  const spoken = useSpoken(words, state.is === "saved");
   const narrow = useMediaQuery(NARROW_QUERY);
   return (
     <>

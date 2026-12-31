@@ -143,6 +143,67 @@ async fn an_old_version_comes_back_while_somebody_types() -> Result<()> {
     stage.end().await
 }
 
+/// Longer than a person pauses between two letters, on any machine, is what it takes to read and compare so many lines.
+const MANY: usize = 3_000;
+
+/// Somebody types on a large page without a pause, and it is restored with one request: they wait for that, for a moment, and
+/// nothing that they type is lost.
+#[tokio::test]
+async fn a_large_page_comes_back_while_somebody_types_without_a_pause() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (a, page) = (&stage.world.a, stage.pages.root);
+    let owner = stage.member(&a.owner)?;
+    let many = |what: &str| -> String {
+        let lines = (0..MANY).map(|number| format!("\n\n{what} {number}"));
+        lines.collect()
+    };
+    replace(&owner, page, &format!("The plan{}", many("Step"))).await?;
+    replace(&owner, page, &format!("Something else{}", many("Other"))).await?;
+    let version = replaced(&owner, page).await?;
+
+    let mut mia = PageClient::open(at(&stage, page), &a.member, Browser::new(1)?).await?;
+    let (enough, mut is_enough) = watch::channel(false);
+    let (restored, is_restored) = watch::channel(false);
+    let typing = async {
+        let mut typed = Vec::new();
+        while !*is_restored.borrow() {
+            let line = format!("Line {}.", typed.len());
+            mia.write(&line).await?;
+            typed.push(line);
+            enough.send_replace(typed.len() >= LINES);
+            // As often as a browser sends what is typed.
+            mia.listen(Duration::from_millis(8)).await?;
+        }
+        mia.saved().await?;
+        anyhow::Ok(typed)
+    };
+    let restoring = async {
+        is_enough.wait_for(|enough| *enough).await?;
+        let restore = owner.call("restore_version", &[&page, &version]);
+        // Once. Whoever has to ask again and again while others type never gets there.
+        let answer = restore.get::<RestoredVersion>().await?;
+        restored.send_replace(true);
+        anyhow::Ok(answer)
+    };
+    let (typed, answer) = tokio::try_join!(typing, restoring)?;
+
+    let now = read(&owner, page).await?;
+    ensure!(now.iter().any(|line| line == "The plan"), "it is not back");
+    let old = now.iter().filter(|line| line.starts_with("Other ")).count();
+    assert_eq!(old, 0, "of what was there before");
+    let steps = now.iter().filter(|line| line.starts_with("Step ")).count();
+    assert_eq!(steps, MANY);
+    let kept = answer.kept.context("nothing was kept")?;
+    let kept = owner.call("read_version", &[&page, &kept]);
+    let kept = lines(&kept.get::<VersionMarkdown>().await?.markdown);
+    for line in &typed {
+        let is_somewhere = kept.contains(line) || now.contains(line);
+        ensure!(is_somewhere, "{line} is lost");
+    }
+    mia.until(|tab| tab.lines() == now).await?;
+    stage.end().await
+}
+
 /// The text, the version of what was there, and the line in the log: all of it is there, or the page is as it was.
 #[tokio::test]
 async fn a_server_that_is_killed_has_restored_all_of_it_or_nothing() -> Result<()> {

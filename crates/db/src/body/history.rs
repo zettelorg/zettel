@@ -19,6 +19,7 @@ use zettel_api::{
 
 use super::column::point;
 use super::json::read_blocks;
+use super::within::Within;
 use crate::codec::decode;
 use crate::editor::{How, editor};
 use crate::tree::{LivePage, part};
@@ -227,7 +228,8 @@ impl Db {
         stored_version(&mut conn, page.ids(), version).await
     }
 
-    /// What was on the page.
+    /// What was on the page. `most` is how many bytes of JSON the caller has memory for: a longer text stays in the
+    /// database.
     ///
     /// # Errors
     ///
@@ -236,18 +238,27 @@ impl Db {
         &self,
         page: &PageHistory,
         version: VersionId,
-    ) -> Result<VersionText, DbError> {
+        most: usize,
+    ) -> Result<Within<VersionText>, DbError> {
         let (workspace, id) = page.ids();
-        let blocks: Option<String> = sqlx::query_scalar(
-            "SELECT blocks::text FROM page_revision
-              WHERE workspace_id = $1 AND page_id = $2 AND id = $3",
+        // `OFFSET 0`: it is written out once.
+        let blocks: Option<(i64, Option<String>)> = sqlx::query_as(
+            "SELECT octet_length(written.json)::bigint,
+                    CASE WHEN octet_length(written.json) <= $4 THEN written.json END
+               FROM (SELECT blocks::text AS json FROM page_revision
+                      WHERE workspace_id = $1 AND page_id = $2 AND id = $3 OFFSET 0) written",
         )
         .bind(workspace)
         .bind(id)
         .bind(version.0)
+        .bind(i64::try_from(most).unwrap_or(i64::MAX))
         .fetch_optional(&self.pool)
         .await?;
-        Ok(VersionText(blocks.ok_or(Refusal::NO_VERSION)?))
+        let (bytes, text) = blocks.ok_or(Refusal::NO_VERSION)?;
+        Ok(match text {
+            Some(text) => Within::Whole(VersionText(text)),
+            None => Within::Longer(decode(bytes)?),
+        })
     }
 
     /// Gives a version another name, or takes the name away. Then it can be deleted because of its age, as soon as the

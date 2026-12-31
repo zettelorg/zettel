@@ -107,7 +107,7 @@ pub use numbers::{ListNumber, ListNumbers, ListPlace};
 pub use one_link::{OneLink, ShownAs};
 pub use people::without_people;
 pub use read::read;
-pub use replace::{replace, replace_among};
+pub use replace::{put_back_among, replace, replace_among};
 pub use seed::{SeedError, seed, seed_again};
 pub use size::held;
 pub use text::SearchText;

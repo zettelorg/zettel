@@ -2,7 +2,7 @@
 
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, header};
-use zettel_db::{Credential, Refusal};
+use zettel_db::{Credential, Principal, Refusal};
 use zettel_tools::Caller;
 
 use crate::AppState;
@@ -11,26 +11,30 @@ use crate::auth::ai_client;
 
 /// The program with the token in the request. 401 without a valid one, also for somebody who is signed in at
 /// a browser: nothing here ever reads the cookie, so no other site can make a browser act here.
-pub(super) async fn caller(parts: &Parts, state: &AppState) -> Result<Caller, AppError> {
+pub(super) async fn caller(
+    parts: &Parts,
+    state: &AppState,
+) -> Result<(Principal, Caller), AppError> {
     let program = ai_client(parts, state).await?;
-    let credential = program.as_ref().map(|program| program.credential());
-    let Some(Credential::Token {
+    let program = program.ok_or(Refusal::SIGN_IN_FIRST)?;
+    let Credential::Token {
         workspace_id,
         power,
         space,
         ..
-    }) = credential
+    } = program.credential()
     else {
         return Err(Refusal::SIGN_IN_FIRST.into());
     };
     let authorization = parts.headers.get(header::AUTHORIZATION).cloned();
     let authorization = authorization.ok_or(Refusal::SIGN_IN_FIRST)?;
-    Ok(Caller {
+    let caller = Caller {
         workspace_id: *workspace_id,
         power: *power,
         reach: *space,
         authorization: secret(authorization),
-    })
+    };
+    Ok((program, caller))
 }
 
 /// Keeps a header out of everything that writes down a request.

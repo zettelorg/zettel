@@ -51,7 +51,7 @@ pub(crate) async fn get_page_blocks(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<Json<PageBody>, AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::View);
-    let (Content { at, blocks }, _) = stored::read(&state, &page.await?).await?;
+    let (Content { at, blocks }, _claim) = stored::read(&state, &page.await?).await?;
     let version = PageVersion::of(page_id, at);
     Ok(Json(PageBody { version, blocks }))
 }

@@ -14,6 +14,7 @@
 //! 3. they still may;
 //! 4. the version before it is kept, unless something is only added, and is taken back if step 5 refuses for whatever
 //!    reason. It stays if the change may have been stored, and if the request or the server ends just here;
+//!    Whoever has lost against somebody who types has the room for themselves then, before the page is read again;
 //! 5. the room takes the change, if the page is still what was read, and stores it. That it was made, by which name and
 //!    for which program, is stored in the same transaction. So it does not matter whether anybody still waits.
 
@@ -38,11 +39,15 @@ use super::refused::{
 };
 use super::stored::{self, Content};
 use crate::app_error::AppError;
-use crate::collab::{BodyStore, OpenPage};
+use crate::collab::{AlonePage, BodyStore, OpenPage, VersionTurn};
 use crate::{AppState, Lane};
 
 /// How often a change of whatever is there is made again because somebody was typing.
 const TRIES: usize = 8;
+
+/// So many of them are made while others go on. Who types without a pause is faster than a change of a large page each
+/// time, so after that they wait for it.
+const IN_PASSING: usize = 2;
 
 /// Which version of a page may be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +126,13 @@ pub(super) struct Replaced<Note> {
     /// The version with what was there. `None`: that was the same.
     pub(super) kept: Option<VersionId>,
     pub(super) note: Note,
+}
+
+/// A page that somebody has for themselves, to make something else of it. Everybody goes on when it is dropped.
+#[derive(Debug)]
+struct Quiet {
+    alone: AlonePage,
+    turn: VersionTurn,
 }
 
 /// A page that is open for a change, for somebody who may make it.
@@ -276,8 +288,21 @@ impl<'a> Writing<'a> {
     ) -> Result<Replaced<C::Note>, AppError> {
         let mut claimed = change.takes();
         let mut tries = 0;
+        let mut have: Option<Claim> = None;
         while tries < TRIES {
-            let read = stored::read_to_change(self.state, &self.page, claimed);
+            // Before it is read, and with the memory of the last try: the others wait for no more than has to be.
+            let quiet = match (tries < IN_PASSING, expected) {
+                (true, _) | (false, Expected::Version(_)) => None,
+                (false, Expected::Any) => {
+                    let quiet = self.quiet().await?;
+                    if quiet.is_none() {
+                        tries += 1;
+                        continue;
+                    }
+                    quiet
+                }
+            };
+            let read = stored::read_once_more(self.state, &self.page, (have.take(), claimed));
             let (current, claim) = read.await?;
             let current = Arc::new(current);
             if expected != Expected::Any && expected != Expected::Version(current.at) {
@@ -296,24 +321,37 @@ impl<'a> Writing<'a> {
             // if it had none, a mark that comes back with the text is the mark of nothing.
             let known = self.threads().await?;
             let (wanted, note) = change.make(&current, &known, &claim).await?;
+            have = Some(claim.clone());
             let wanted = (wanted, known);
-            match (self.put(C::KEPT, current, wanted, claim).await?, expected) {
+            let put = self.put(C::KEPT, (current, claim), wanted, quiet);
+            match (put.await?, expected) {
                 (Some((at, kept)), _) => return Ok(Replaced { at, kept, note }),
                 (None, Expected::Version(_)) => return Err(BODY_CHANGED.into()),
                 (None, Expected::Any) => {}
             }
         }
-        // Somebody types without a pause.
+        // It takes longer than others can be made to wait.
         Err(AppError::PageBusy)
+    }
+
+    /// The page for this change alone. In this order: whoever has their turn waits for the room, and nobody the other way
+    /// around. `None`: it was over before everything that came first was stored.
+    async fn quiet(&self) -> Result<Option<Quiet>, AppError> {
+        let turn = replacing(self.state, self.page.body()).await?;
+        match self.room.alone().await {
+            Ok(alone) => Ok(Some(Quiet { alone, turn })),
+            Err(EditRefused::Changed) => Ok(None),
+            Err(why) => Err(refused(why, Reached::Nothing)),
+        }
     }
 
     /// `None`: the page is not `current` any more, and nothing was changed. `why`: of the version that is kept.
     async fn put(
         &self,
         why: VersionCause,
-        current: Arc<Content>,
+        (current, claim): (Arc<Content>, Claim),
         (wanted, known): (Wanted, KnownThreads),
-        claim: Claim,
+        quiet: Option<Quiet>,
     ) -> Result<Option<(BodyPoint, Option<VersionId>)>, AppError> {
         let have = Arc::clone(&current);
         let held_there = claim.clone();
@@ -331,17 +369,25 @@ impl<'a> Writing<'a> {
         let to_keep = if is_changed { held(&current.blocks) } else { 0 };
         let replaced = async {
             // Nobody else who replaces something finds the version of this try and rests on it, in case it is taken back.
-            let _turn = replacing(self.state, self.id()).await?;
+            let (turn, alone) = match quiet {
+                Some(Quiet { alone, turn }) => (turn, Some(alone)),
+                None => (replacing(self.state, self.page.body()).await?, None),
+            };
             let kept = match is_changed {
-                true => self.keep(current, why).await?,
+                true => self.keep(&turn, current, why).await?,
                 false => None,
             };
-            let edited = self.edit(|tell| Plan::replace(at, blocks, known, tell));
+            let edited = self.edit_with(alone.as_ref(), |tell| match why {
+                VersionCause::BeforeRestore => Plan::bring_back(at, blocks, known, tell),
+                VersionCause::Auto | VersionCause::BeforeReplace | VersionCause::BeforeRestart => {
+                    Plan::replace(at, blocks, known, tell)
+                }
+            });
             let edited = edited.await;
             drop(claim);
             // Or there would be one for every try, and the history would tell of a change that never was.
             if let Some(kept) = kept.filter(|_| has_changed_nothing(&edited)) {
-                self.take_back(kept).await;
+                self.take_back(&turn, kept).await;
             }
             let version = kept.map(|kept| kept.version);
             Ok(edited?.map(|at| (at, version)))
@@ -374,6 +420,7 @@ impl<'a> Writing<'a> {
     /// There is a way back from everything that was replaced.
     async fn keep(
         &self,
+        turn: &VersionTurn,
         current: Arc<Content>,
         cause: VersionCause,
     ) -> Result<Option<Kept>, AppError> {
@@ -385,14 +432,13 @@ impl<'a> Writing<'a> {
                 cause,
                 content: PageContent::new(current.blocks.clone()),
             });
-        let body = self.page.body();
-        Ok(self.store.capture_revision(body, made.await?).await?)
+        Ok(self.store.capture_revision(turn, made.await?).await?)
     }
 
     /// The version stays if that fails: it only has a text that was on the page. What became of the change is the answer
     /// all the same.
-    async fn take_back(&self, kept: Kept) {
-        let forgotten = self.store.forget_revision(self.page.body(), kept).await;
+    async fn take_back(&self, turn: &VersionTurn, kept: Kept) {
+        let forgotten = self.store.forget_revision(turn, kept).await;
         if let Err(error) = forgotten {
             let page = self.id().0;
             tracing::warn!(error = ?anyhow::Error::from(error), ?page, "a version stays that was kept for nothing");
@@ -401,13 +447,26 @@ impl<'a> Writing<'a> {
 
     /// Gives a plan to the room. `None`: the page is another version than the one that it was made for.
     async fn edit(&self, plan: impl FnOnce(Tell) -> Plan) -> Result<Option<BodyPoint>, AppError> {
+        self.edit_with(None, plan).await
+    }
+
+    /// The same for somebody who may have the room for themselves.
+    async fn edit_with(
+        &self,
+        alone: Option<&AlonePage>,
+        plan: impl FnOnce(Tell) -> Plan,
+    ) -> Result<Option<BodyPoint>, AppError> {
         let (tell, told) = oneshot::channel();
         let plan = plan(Box::new(move |planned| {
             // Whoever asked may have stopped waiting.
             let _ = tell.send(planned);
         }));
         let plan = plan.with(Arc::clone(&self.receipt));
-        let refusal = match self.room.edit(plan).await {
+        let edited = match alone {
+            None => self.room.edit(plan).await,
+            Some(alone) => self.room.edit_alone(plan, alone).await,
+        };
+        let refusal = match edited {
             Ok(at) => return Ok(Some(at)),
             Err(refusal) => refusal,
         };

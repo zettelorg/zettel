@@ -90,7 +90,7 @@ async fn replace(
         cause: VersionCause::BeforeRestart,
         content: new.content.clone(),
     };
-    rooms.store.capture_revision(body, revision).await?;
+    rooms.keep_version(body, revision).await?;
     let restart = Restart { reason, from };
     let begun = rooms.store.start_over(body, restart, new).await?;
     Ok(begun.map_or(StartOverResult::NotNow, |_| StartOverResult::Done))

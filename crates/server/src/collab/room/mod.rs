@@ -2,6 +2,7 @@
 //! and does what that answers. Nothing here waits for a socket, and nothing for the database.
 
 mod accounts;
+mod alone;
 mod footprint;
 mod jobs;
 mod live;
@@ -25,6 +26,7 @@ use super::registry::{Handle, Stage};
 use super::{Rooms, SMALL};
 use crate::Lane;
 use crate::http::lines::Turn;
+pub(super) use alone::Alone;
 pub(super) use footprint::Shares;
 use live::Live;
 
@@ -75,6 +77,8 @@ pub(super) enum ToRoom {
         loads: Vec<Load>,
         reply: oneshot::Sender<Result<BodyPoint, EditRefused>>,
     },
+    /// Somebody changes the whole page, and for a moment what everybody else sends waits.
+    Alone(Alone),
     /// The text between two places that the mark of a comment thread would lie on.
     Words {
         range: TextRange,

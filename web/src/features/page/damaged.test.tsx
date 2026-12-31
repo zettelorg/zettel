@@ -72,6 +72,8 @@ describe("a page whose text the server cannot read", () => {
     const again = await asked(served, 2);
     await screen.findByRole("status", { name: "Loading the text" }, { timeout: 5000 });
     expect(callout()).not.toBeInTheDocument();
+    // Nor is it offered to recover the page and then taken back.
+    expect(served.api.calls(RECOVERY)).toHaveLength(0);
     act(() => {
       again.accept();
       again.drop(UNREADABLE);

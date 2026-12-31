@@ -16,15 +16,15 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, any};
 use axum::{Extension, Router};
 use tokio_util::sync::CancellationToken;
-use zettel_api::ApiErrorCode;
-use zettel_db::Channel;
-use zettel_mcp::Options;
+use zettel_api::{ApiErrorCode, WorkspaceId};
+use zettel_db::{Channel, Principal};
+use zettel_mcp::{Options, TurnedAway};
 
 use crate::app_error::AppError;
 use crate::meta::VERSION;
 use crate::openapi::catalog;
 use crate::router::wrong_method;
-use crate::{ApiError, AppState, http};
+use crate::{ApiError, AppState, activity, http};
 
 const PATH: &str = "/api/mcp";
 
@@ -66,21 +66,33 @@ fn framed(endpoint: MethodRouter) -> Router {
     http::framed(endpoint, TIME_LIMIT, http::frames::CLOSED)
 }
 
-/// Lets a request in that comes with a valid token, and with options that exist.
+/// Lets a request in that comes with a valid token, and with options that exist. A change that no route heard of, because
+/// it was not to be made by the tool that was called, is written down here for the owner of the token.
 async fn let_in(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    match admitted(&state, request).await {
-        Ok(request) => next.run(request).await,
-        Err(refusal) => refused(refusal),
+    let (program, workspace, mut request) = match admitted(&state, request).await {
+        Ok(admitted) => admitted,
+        Err(refusal) => return refused(refusal),
+    };
+    let turned_away = TurnedAway::default();
+    request.extensions_mut().insert(turned_away.clone());
+    let response = next.run(request).await;
+    if let Some(wanted) = turned_away.wanted() {
+        activity::turned_away(&state, (&program, workspace), wanted).await;
     }
+    response
 }
 
-async fn admitted(state: &AppState, request: Request) -> Result<Request, ApiError> {
+async fn admitted(
+    state: &AppState,
+    request: Request,
+) -> Result<(Principal, WorkspaceId, Request), ApiError> {
     let (mut parts, body) = request.into_parts();
     if http::is_from_elsewhere(state.config().public_url.origin(), &parts.headers) {
         let message = "a page of another site sent this";
         return Err(ApiError::new(ApiErrorCode::CrossOrigin, message));
     }
-    let caller = caller::caller(&parts, state).await?;
+    let (program, caller) = caller::caller(&parts, state).await?;
+    let workspace = caller.workspace_id;
     let options = Options::read(parts.uri.query());
     let options = options.map_err(|problem| {
         let field = problem.option().to_owned();
@@ -94,7 +106,8 @@ async fn admitted(state: &AppState, request: Request) -> Result<Request, ApiErro
     let bytes = Bytes::from_request(whole, state).await;
     let bytes = bytes.map_err(AppError::from)?;
     http::check_values(&bytes)?;
-    Ok(Request::from_parts(parts, Body::from(bytes)))
+    let request = Request::from_parts(parts, Body::from(bytes));
+    Ok((program, workspace, request))
 }
 
 /// Clients need the header to know that they have to send a token.
@@ -116,7 +129,7 @@ mod tests {
     use serde_json::{Value, json};
     use tokio::time::Instant;
     use tower::ServiceExt as _;
-    use zettel_api::{TokenPower, TokenScope, WorkspaceId};
+    use zettel_api::{TokenPower, TokenScope};
     use zettel_db::Db;
     use zettel_test_support::unreachable_pool;
     use zettel_tools::Caller;

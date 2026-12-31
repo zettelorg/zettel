@@ -164,7 +164,7 @@ function LivePage({ node, maker }: LivePageProps) {
     <>
       <TopbarSlot>
         <Breadcrumbs node={node} />
-        <SaveIndicator page={node.id} />
+        <SaveIndicator page={node.id} writes={editable} />
         <Edited node={node} onHistory={editable ? openHistory : null} />
         <PagePresence page={node.id} />
         {/* The node that the row of the tree draws its mark from: the two cannot differ. */}

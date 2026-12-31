@@ -3,7 +3,9 @@
 use zettel_api::{
     Block, BlockColor, BlockContent, HtmlHeight, Inline, LongLines, Mark, TextKind, TodoState,
 };
-use zettel_doc::blocks::{WriteError, check_new, read, replace, write};
+use zettel_doc::blocks::{
+    KnownThreads, WriteError, check_new, put_back_among, read, replace, write,
+};
 use zettel_doc::engine::{
     AttrValue, DocEngine, Edit, Element, Node, NodePath, OctoEngine, TextRun,
 };
@@ -247,6 +249,52 @@ fn a_moved_block_leaves_foreign_content_behind() {
     assert_eq!(edits.len(), 2, "{edits:?}");
     let shown = format!("{edits:?}");
     assert!(!shown.contains("Foreign"), "{shown}");
+}
+
+/// This version cannot make another one of it, so the others move around it, however many they are.
+#[test]
+fn a_block_that_cannot_be_copied_stays_and_the_others_move() {
+    let poll = |id: &str| {
+        let poll = Element::new("poll").with_attribute("id", id);
+        poll.with_child(TextRun::new(id)).with_child(Node::Foreign)
+    };
+    let line = |id: &str| node(id, id).into();
+    let current = tree(vec![
+        poll("p").into(),
+        line("a"),
+        line("b"),
+        line("c"),
+        poll("q").into(),
+    ]);
+    let have = read(&current);
+    let wanted = |order: [usize; 5]| order.map(|at| have[at].clone());
+
+    // All three lines go above the first one.
+    let lines_first = wanted([1, 2, 3, 0, 4]);
+    let edits = replace(&current, &lines_first).unwrap();
+    assert!(!format!("{edits:?}").contains("poll"), "{edits:?}");
+    let put = |edit: &Edit| {
+        let Edit::Replace { range, nodes, .. } = edit else {
+            panic!("{edit:?}");
+        };
+        (range.clone(), nodes.len())
+    };
+    let moved: Vec<_> = edits.iter().map(put).collect();
+    assert_eq!(moved, [(1..4, 0), (0..0, 3)]);
+    let known = KnownThreads::default();
+    let back = put_back_among(&current, &lines_first, &known).unwrap();
+    assert_eq!(back, edits);
+
+    // Neither of the two can go past the other one. A program is told so, and a version comes back without that.
+    let turned = wanted([4, 2, 1, 3, 0]);
+    let refused = replace(&current, &turned);
+    assert!(
+        matches!(refused, Err(WriteError::Unsupported { .. })),
+        "{refused:?}"
+    );
+    let back = put_back_among(&current, &turned, &known).unwrap();
+    let as_far_as_possible = wanted([0, 2, 1, 3, 4]);
+    assert_eq!(back, replace(&current, &as_far_as_possible).unwrap());
 }
 
 /// The block that has the id stays, not the one that only looks the same.

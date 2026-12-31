@@ -7,12 +7,17 @@
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderMap, HeaderName, Method, header};
 use axum::middleware::Next;
-use axum::response::{IntoResponse as _, Response};
+use axum::response::{IntoResponse as _, Redirect, Response};
 use zettel_api::ApiErrorCode;
 
 use crate::{ApiError, AppState};
 
 const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+const SEC_FETCH_MODE: HeaderName = HeaderName::from_static("sec-fetch-mode");
+const SEC_FETCH_DEST: HeaderName = HeaderName::from_static("sec-fetch-dest");
+
+/// Where the app begins. It finds the workspace by itself.
+const APP: &str = "/";
 
 /// The one route that somebody else's server calls. It sends neither header, and the handler reads
 /// no cookie: it trusts only the signed token in the body.
@@ -39,11 +44,24 @@ pub(crate) async fn same_origin_only(
     if may_pass(request.method(), route, request.headers(), own) {
         return next.run(request).await;
     }
+    if is_a_link_to_a_download(request.method(), route, request.headers()) {
+        return Redirect::to(APP).into_response();
+    }
     ApiError::new(
         ApiErrorCode::CrossOrigin,
         "this request does not come from the address of this server (ZETTEL_PUBLIC_URL)",
     )
     .into_response()
+}
+
+/// Whether somebody has clicked a link to an export on another site, and not a page has asked for one. The browser shows
+/// the answer in place of that page, so it is the app that they get, and not an error for programs: there they can export
+/// what they want, by a click of their own.
+fn is_a_link_to_a_download(method: &Method, route: &str, headers: &HeaderMap) -> bool {
+    *method == Method::GET
+        && TAKE_A_TURN.contains(&route)
+        && says_only(headers, &SEC_FETCH_MODE, "navigate")
+        && says_only(headers, &SEC_FETCH_DEST, "document")
 }
 
 /// Whether the rule lets a request to `route` pass, on a server that browsers reach at `own`.
@@ -261,6 +279,37 @@ mod tests {
         let exports: Vec<_> = exports.map(|it| (it.method, it.path.as_str())).collect();
         let listed = TAKE_A_TURN.map(|route| (zettel_ops::Method::Get, route));
         assert_eq!(exports, listed);
+    }
+
+    /// What a page asks for, in a frame or by a script, is refused in words for programs as before.
+    #[test]
+    fn only_a_click_on_a_link_to_an_export_opens_the_app() {
+        let click: Sent = &[
+            ("sec-fetch-site", b"cross-site"),
+            ("sec-fetch-mode", b"navigate"),
+            ("sec-fetch-dest", b"document"),
+        ];
+        let frame: Sent = &[
+            ("sec-fetch-mode", b"navigate"),
+            ("sec-fetch-dest", b"iframe"),
+        ];
+        let script: Sent = &[("sec-fetch-mode", b"no-cors"), ("sec-fetch-dest", b"image")];
+        let opens = |method: Method, route: &str, sent: Sent| {
+            let sent = sent.iter().map(|(name, value)| {
+                let value = HeaderValue::from_bytes(value).unwrap();
+                (HeaderName::from_static(name), value)
+            });
+            is_a_link_to_a_download(&method, route, &sent.collect())
+        };
+        for route in TAKE_A_TURN {
+            assert!(!passes(&Method::GET, route, click), "it begins an export");
+            assert!(opens(Method::GET, route, click), "{route}");
+            for other in [frame, script, &[]] {
+                assert!(!opens(Method::GET, route, other), "{route} {other:?}");
+            }
+            assert!(!opens(Method::POST, route, click), "{route}");
+        }
+        assert!(!opens(Method::GET, "/api/session", click));
     }
 
     #[test]

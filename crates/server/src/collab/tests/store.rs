@@ -24,7 +24,7 @@ use zettel_doc::engine::ClientId;
 use zettel_test_support::passes;
 
 use super::page::Page;
-use crate::collab::{BodyStore, Stored};
+use crate::collab::{BodyStore, Stored, VersionTurn};
 
 /// What becomes of one save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -495,8 +495,12 @@ impl BodyStore for FakeStore {
         }))
     }
 
-    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, Option<Kept>> {
-        Box::pin(self.read(body, move |page| {
+    fn capture_revision<'a>(
+        &'a self,
+        turn: &'a VersionTurn,
+        revision: NewRevision,
+    ) -> Stored<'a, Option<Kept>> {
+        Box::pin(self.read(turn.body(), move |page| {
             let cause = revision.cause;
             page.revisions.push(revision);
             Some(Kept {
@@ -507,8 +511,8 @@ impl BodyStore for FakeStore {
         }))
     }
 
-    fn forget_revision(&self, body: BodyRef, _kept: Kept) -> Stored<'_, ()> {
-        Box::pin(self.read(body, |page| drop(page.revisions.pop())))
+    fn forget_revision<'a>(&'a self, turn: &'a VersionTurn, _kept: Kept) -> Stored<'a, ()> {
+        Box::pin(self.read(turn.body(), |page| drop(page.revisions.pop())))
     }
 
     fn mark_damaged(&self, body: BodyRef, damaged: DamagedBody) -> Stored<'_, bool> {
@@ -557,7 +561,7 @@ impl BodyStore for FakeStore {
     fn recover_body<'a>(
         &'a self,
         _scope: &'a Scope,
-        _page: PageId,
+        _turn: &'a VersionTurn,
         _recovery: Recovery,
         _new: NewBody,
     ) -> Stored<'a, Option<Position>> {

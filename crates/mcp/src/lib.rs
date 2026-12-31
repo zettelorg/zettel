@@ -23,7 +23,9 @@ mod serve;
 mod short;
 #[cfg(test)]
 mod testing;
+mod turned_away;
 mod whole;
 
 pub use options::{BadOption, Options, Shown};
 pub use serve::service;
+pub use turned_away::{TurnedAway, Wanted};
