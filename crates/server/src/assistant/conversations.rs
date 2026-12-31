@@ -8,7 +8,8 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
     AiConversation, AiConversationEdit, AiConversationId, AiConversationList, AiConversationTurns,
-    AiLookup, AiPage, AiSource, AiTurn, NewAiConversation, PageId, PageNode, PartOf, WorkspaceId,
+    AiLookup, AiPage, AiSource, AiTurn, NewAiConversation, NoNext, PageId, PageNode, PartOf,
+    WorkspaceId,
 };
 use zettel_db::assistant::{Lookup, StoredConversation, StoredTurn};
 
@@ -27,7 +28,8 @@ pub(crate) struct ConversationPath {
 
 /// Lists the caller's conversations with the assistant in this workspace, the one that was used last first.
 ///
-/// There are at most 500. Nobody else gets them, whatever they are in the workspace.
+/// `running` is the question that is being answered at the moment, in whichever of them: read it as `get_assistant_turn` says,
+/// or it is stopped. There are at most 500 conversations. Nobody else gets them, whatever they are in the workspace.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/assistant/conversations",
@@ -45,7 +47,14 @@ pub(crate) async fn list_assistant_conversations(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
 ) -> Result<Json<AiConversationList>, AppError> {
-    Ok(Json(state.db().ai_conversations(&scope).await?.into()))
+    let db = state.db();
+    let (items, running) =
+        tokio::try_join!(db.ai_conversations(&scope), db.running_ai_turn(&scope))?;
+    Ok(Json(AiConversationList {
+        items,
+        next: NoNext,
+        running,
+    }))
 }
 
 /// Begins a conversation with the assistant, in which nothing is asked yet.

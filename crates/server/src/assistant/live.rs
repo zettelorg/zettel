@@ -32,9 +32,11 @@ pub(super) const GONE_AFTER: Duration = Duration::from_secs(90);
 /// How many may wait for news of one question: its person in several tabs. Others are told how it stands at once.
 const WATCHERS: usize = 8;
 
-/// How the mark of a page begins that is not there as a whole yet. No number is longer.
+/// How the mark of a page begins.
 const MARK: &str = "[[";
-const LONGEST_MARK: usize = 12;
+
+/// The most of an answer that is kept while it comes, in bytes: more than is stored, however many of them a character has.
+const LONGEST: usize = AnswerText::MAX_CHARS * 4;
 
 /// One question that is being answered.
 #[derive(Debug)]
@@ -59,6 +61,30 @@ struct Now {
     turn: StoredTurn,
     /// What the model writes, as far as it has come.
     text: String,
+}
+
+/// A question as it is at one moment.
+#[derive(Debug)]
+pub(super) struct Seen {
+    turn: StoredTurn,
+    /// What the model wrote, as it came.
+    pub(super) text: String,
+    pub(super) revision: AiRevision,
+}
+
+impl Seen {
+    /// It as its reader may have it. Going through a long text takes the processor a while.
+    pub(super) fn shown(self) -> StoredTurn {
+        StoredTurn {
+            answer: AnswerText::of(without_half_a_mark(&self.text)),
+            ..self.turn
+        }
+    }
+
+    /// The pages that it names, for whoever looks them up before that.
+    pub(super) fn turn(&self) -> &StoredTurn {
+        &self.turn
+    }
 }
 
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -88,23 +114,41 @@ impl Live {
     }
 
     /// Changes what whoever asks is told.
-    pub(super) fn change(&self, change: impl FnOnce(&mut StoredTurn, &mut String)) {
+    pub(super) fn change(&self, change: impl FnOnce(&mut StoredTurn)) {
+        change(&mut lock(&self.now).turn);
+        self.tell();
+    }
+
+    /// Adds what the model writes. What is longer than any answer that is stored is not kept.
+    pub(super) fn write(&self, text: &str) {
         let mut now = lock(&self.now);
-        let Now { turn, text } = &mut *now;
-        change(turn, text);
+        let left = LONGEST.saturating_sub(now.text.len());
+        now.text += &text[..text.floor_char_boundary(left)];
         drop(now);
+        self.tell();
+    }
+
+    /// Forgets what the model has written so far.
+    pub(super) fn begin_anew(&self) {
+        lock(&self.now).text.clear();
+        self.tell();
+    }
+
+    fn tell(&self) {
         self.revision
             .send_modify(|revision| *revision = revision.next());
     }
 
     /// The question as it is now, and which state of it that is.
-    pub(super) fn now(&self) -> (StoredTurn, AiRevision) {
+    pub(super) fn now(&self) -> Seen {
         // Before the look: whatever changes in between is news to whoever sends this number back.
         let revision = *self.revision.borrow();
         let now = lock(&self.now);
-        let mut turn = now.turn.clone();
-        turn.answer = AnswerText::of(without_half_a_mark(&now.text));
-        (turn, revision)
+        Seen {
+            turn: now.turn.clone(),
+            text: now.text.clone(),
+            revision,
+        }
     }
 
     /// Waits until there is something else than in the state `seen`, for some time at most, and a
@@ -159,8 +203,10 @@ fn without_half_a_mark(text: &str) -> &str {
     let at = text
         .rfind(MARK)
         .or_else(|| text.ends_with('[').then(|| text.len() - 1));
+    // `[[s3, s12` can still become one, and `[[Rent` cannot.
+    let can_become_one = |mark: &str| mark.bytes().all(|byte| b"[]s, 0123456789".contains(&byte));
     match at {
-        Some(at) if text.len() - at < LONGEST_MARK && !text[at..].contains("]]") => &text[..at],
+        Some(at) if !text[at..].contains("]]") && can_become_one(&text[at..]) => &text[..at],
         Some(_) | None => text,
     }
 }

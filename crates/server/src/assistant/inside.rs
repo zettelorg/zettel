@@ -5,6 +5,7 @@
 //! only what is on the list of `http/assistant.rs` answers, and only about what is open to the assistant. The
 //! session is shown anew with every request, so whoever signs out has ended it.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::net::SocketAddr;
 
@@ -113,8 +114,15 @@ impl Read<SearchResponse> {
 /// How the address of a page is written in the Markdown of another one.
 const TO_A_PAGE: &str = "(zettel:page/";
 
-/// A text that ends where the address of this page stood.
-type Before<'a> = (&'a str, ReadPage);
+/// A piece of the text of a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Piece<'a> {
+    pub(super) text: &'a str,
+    /// Where it begins, in bytes from the beginning of the part.
+    pub(super) at: usize,
+    /// It ends where the address of this page stands. The last one ends with the text.
+    pub(super) page: Option<ReadPage>,
+}
 
 impl Read<MarkdownBody> {
     pub(super) fn page(&self) -> ReadPage {
@@ -127,25 +135,41 @@ impl Read<MarkdownBody> {
         pages.map(|below| (ReadPage(below.id), below))
     }
 
-    /// Its text, cut where it links to a page: what is before the address of each, with the page, and what is behind
-    /// the last one. The text of such a link is the title of that page.
-    pub(super) fn pieces(&self) -> (Vec<Before<'_>>, &str) {
+    /// The pages that its text links to.
+    pub(super) fn linked(&self) -> BTreeSet<PageId> {
+        let pages = self.pieces(0).into_iter().filter_map(|piece| piece.page);
+        pages.map(ReadPage::id).collect()
+    }
+
+    /// Its text `from` a place in it, cut where it links to a page. The words of such a link are the title of that page, or
+    /// what somebody has written.
+    pub(super) fn pieces(&self, from: usize) -> Vec<Piece<'_>> {
+        let whole = self.0.markdown.as_str();
         let mut pieces = Vec::new();
-        let (mut rest, mut from) = (self.0.markdown.as_str(), 0);
-        while let Some(at) = rest[from..].find(TO_A_PAGE).map(|at| from + at) {
-            let behind = at + TO_A_PAGE.len();
-            let id = rest[behind..].split_once(')');
-            let page = id.and_then(|(id, more)| Some((Uuid::try_parse(id).ok()?, more)));
-            match page {
-                Some((id, more)) => {
-                    pieces.push((&rest[..at], ReadPage(PageId(id))));
-                    (rest, from) = (more, 0);
-                }
-                // Somebody has written it like that.
-                None => from = behind,
+        let mut at = whole.floor_char_boundary(from);
+        // Where to look for the next address: somebody can have written the beginning of one.
+        let mut look = at;
+        while let Some(address) = whole[look..].find(TO_A_PAGE).map(|found| look + found) {
+            let id = &whole[address + TO_A_PAGE.len()..];
+            let id = id.split_once(')').map(|(id, _)| id);
+            let page = id.and_then(|id| Some((Uuid::try_parse(id).ok()?, id.len())));
+            look = address + TO_A_PAGE.len();
+            if let Some((page, length)) = page {
+                pieces.push(Piece {
+                    text: &whole[at..address],
+                    at,
+                    page: Some(ReadPage(PageId(page))),
+                });
+                look += length + 1;
+                at = look;
             }
         }
-        (pieces, rest)
+        pieces.push(Piece {
+            text: &whole[at..],
+            at,
+            page: None,
+        });
+        pieces
     }
 }
 

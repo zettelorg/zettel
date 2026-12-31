@@ -1,7 +1,7 @@
 //! The whole application as one router.
 
 use axum::Router;
-use axum::extract::Request;
+use axum::extract::{Request, State};
 use axum::http::{Method, Uri};
 use axum::response::{IntoResponse as _, Response};
 use utoipa::openapi::OpenApi;
@@ -87,12 +87,17 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
 /// client's URL is not answered with HTML. So is what programs look up about a
 /// server under `/.well-known/`, where a page would look like an answer. An address without its workspace gets here if
 /// nobody could say which one is meant, and is told why.
-async fn no_route(request: Request) -> Response {
+async fn no_route(State(state): State<AppState>, request: Request) -> Response {
     if let Some(why) = request.extensions().get::<NoWorkspace>() {
         return AppError::from(*why).into_response();
     }
     let uri = request.uri();
     let path = uri.path();
+    if path == mcp::PATH && state.config().ai == Ai::Off {
+        let message =
+            "AI is turned off on this server (ZETTEL_AI=off), and so is the address for AI clients";
+        return ApiError::new(ApiErrorCode::UnknownRoute, message).into_response();
+    }
     if http::is_api(path) || path == "/.well-known" || path.starts_with("/.well-known/") {
         let message = format!("no such API route: {}", http::without_secrets(path));
         return ApiError::new(ApiErrorCode::UnknownRoute, message).into_response();

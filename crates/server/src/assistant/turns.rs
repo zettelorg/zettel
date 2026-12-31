@@ -13,7 +13,7 @@ use zettel_api::{
     AiConversationId, AiRevision, AiTurnId, AiTurnNow, AiTurnStanding, AiTurnState, NewAiTurn,
     WorkspaceId,
 };
-use zettel_db::assistant::{AnswerText, AskedTurn, Limit, NotBegun, StoredTurn};
+use zettel_db::assistant::{AnswerText, AskedTurn, NotBegun, StoredTurn};
 use zettel_db::{Refusal, Scope};
 
 use super::conversations::{ConversationPath, shown_turn};
@@ -144,11 +144,10 @@ fn refused(why: NotBegun) -> AppError {
         NotBegun::Off => Refusal::ASSISTANT_OFF.into(),
         NotBegun::NotAgreed => Refusal::ASSISTANT_NOT_AGREED.into(),
         NotBegun::OverLimit { resets_at, limit } => {
-            let whose = match limit {
-                Limit::Person => "a member",
-                Limit::Workspace => "a workspace",
-            };
-            tracing::info!(whose, "has used what it may ask the assistant in a day");
+            tracing::info!(
+                whose = limit.whose(),
+                "has used what it may ask the assistant in a day"
+            );
             let wait = OffsetDateTime::from(resets_at) - OffsetDateTime::now_utc();
             AppError::RateLimited {
                 wait: Duration::try_from(wait).unwrap_or(Duration::from_secs(1)),
@@ -199,16 +198,23 @@ pub(crate) async fn get_assistant_turn(
         }
     }
     drop(live);
-    let (stored, revision) = match turns.find(&scope, conversation_id, turn_id) {
-        Some(live) => live.now(),
-        None => (
-            ended(&state, &scope, (conversation_id, turn_id), seen).await?,
-            AiRevision::MIN,
-        ),
+    let db = state.db();
+    // Neither the text of the answer nor its blocks are made here: that is for the processor.
+    let turn = match turns.find(&scope, conversation_id, turn_id) {
+        Some(live) => {
+            let now = live.now();
+            let revision = now.revision;
+            let pages = db.pages_of_ai_turn(&scope, now.turn()).await?;
+            let shown = move || shown_turn(now.shown(), pages);
+            let turn = state.cpu().run(Lane::Interactive, shown).await?;
+            return Ok(Json(AiTurnNow { turn, revision }));
+        }
+        None => ended(&state, &scope, (conversation_id, turn_id), seen).await?,
     };
-    let pages = state.db().pages_of_ai_turn(&scope, &stored).await?;
-    let shown = move || shown_turn(stored, pages);
+    let pages = db.pages_of_ai_turn(&scope, &turn).await?;
+    let shown = move || shown_turn(turn, pages);
     let turn = state.cpu().run(Lane::Interactive, shown).await?;
+    let revision = AiRevision::MIN;
     Ok(Json(AiTurnNow { turn, revision }))
 }
 

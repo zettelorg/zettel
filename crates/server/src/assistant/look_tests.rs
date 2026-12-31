@@ -54,11 +54,25 @@ fn what_is_said_of_a_page_names_its_space_and_no_page_above_it() {
     ];
     let at = Timestamp::from(time::OffsetDateTime::UNIX_EPOCH);
     assert_eq!(
-        about(3, "Rent", &path, at),
-        "[[s3]] Rent\nSpace: Home. Edited: 1970-01-01\n"
+        about("Rent", &path, at),
+        "Rent\nSpace: Home. Edited: 1970-01-01\n"
     );
     assert_eq!(
-        about(4, "", &[], at),
-        "[[s4]] (without a title)\nEdited: 1970-01-01\n"
+        about("", &[], at),
+        "(without a title)\nEdited: 1970-01-01\n"
     );
+}
+
+#[test]
+fn the_words_of_a_link_begin_where_nobody_has_written_a_bracket() {
+    for (text, words) in [
+        ("See [Rent]", Some("[Rent]")),
+        (r"See [Rent \[2026\]]", Some(r"[Rent \[2026\]]")),
+        (r"a \\[Rent]", Some("[Rent]")),
+        ("[One] and [Two]", Some("[Two]")),
+        (r"none \[", None),
+        ("", None),
+    ] {
+        assert_eq!(opening(text).map(|at| &text[at..]), words, "{text}");
+    }
 }

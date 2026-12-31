@@ -60,7 +60,8 @@ controllers:
           # Who makes workspaces: anyone (default; docs/limits.md says how many) or only admins of the server.
           # ZETTEL_NEW_WORKSPACES: admins
           #
-          # Whether the server has anything to do with AI, the assistant and AI clients: on (default) or off.
+          # Whether the server has anything to do with AI: on (default) or off. "off" also closes /api/mcp to AI clients,
+          # whatever ZETTEL_MCP says.
           # ZETTEL_AI: "off"
           #
           # Whether AI clients can connect at /api/mcp: on (default) or off.

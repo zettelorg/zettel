@@ -26,7 +26,7 @@ use crate::openapi::catalog;
 use crate::router::wrong_method;
 use crate::{ApiError, AppState, http};
 
-const PATH: &str = "/api/mcp";
+pub(crate) const PATH: &str = "/api/mcp";
 
 /// A call inside has 30 seconds, like every request. This is a little more, so that its answer arrives.
 const TIME_LIMIT: Duration = Duration::from_secs(35);

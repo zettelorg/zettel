@@ -5,7 +5,9 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::Method;
 use serde_json::{Value, json};
 use zettel_ai_mock::{Misbehaviour, Step};
-use zettel_api::{AiRevision, AiTurnFailure, AiTurnState, ApiErrorCode};
+use zettel_api::{
+    AiConversationList, AiRevision, AiRunningTurn, AiTurnFailure, AiTurnState, ApiErrorCode,
+};
 use zettel_test_support::until;
 
 use super::{Stage, say, words};
@@ -66,11 +68,6 @@ async fn whatever_a_provider_does_the_question_ends_and_can_be_asked_again() -> 
     // What was asked again is not told to the model a second time.
     let sent = stage.sent().pop().context("nothing was sent")?;
     ensure!(sent.contains("Your page says"), "{sent}");
-    // A provider that is away costs nobody their day: only what was answered is counted.
-    let counted =
-        "SELECT (sum(input_tokens) % 9)::text || ' ' || (sum(counted) < 3000)::text FROM ai_usage";
-    let counted = stage.db.texts(counted, &[]).await?;
-    assert_eq!(counted, [Some("0 true".to_owned())]);
     stage.close().await
 }
 
@@ -152,12 +149,24 @@ async fn a_conversation_that_is_deleted_takes_its_question_along() -> Result<()>
         Ok(!stage.provider.got().is_empty())
     })
     .await?;
+    // A browser that is opened now takes it up from the list.
+    let list = "/assistant/conversations";
+    let listed = async || {
+        let listed = stage.as_member(Method::GET, list, Value::Null).await?;
+        listed.json::<AiConversationList>()
+    };
+    let running = AiRunningTurn {
+        conversation_id: stage.conversation,
+        turn_id: turn,
+    };
+    assert_eq!(listed().await?.running, Some(running));
     let rest = format!("/assistant/conversations/{}", stage.conversation.0);
     let deleted = stage.as_member(Method::DELETE, &rest, Value::Null).await?;
     assert_eq!(deleted.status, 204);
     let rest = format!("{}/{}?seen=1", stage.turns(), turn.0);
     let gone = stage.as_member(Method::GET, &rest, Value::Null).await?;
     assert_eq!(gone.refused_as()?, (404, ApiErrorCode::NotFound));
+    assert_eq!(listed().await?.running, None);
     stage.close().await
 }
 

@@ -143,6 +143,7 @@ async fn one_switch_turns_all_of_it_off() -> Result<()> {
     // No AI client gets in either, and the app is told so that it shows nothing of all this.
     let mcp = app.call(Method::POST, "/api/mcp").undescribed().await?;
     assert_eq!(mcp.refused_as()?, (404, ApiErrorCode::UnknownRoute));
+    ensure!(mcp.error()?.message.contains("ZETTEL_AI=off"), "{mcp:?}");
     let session = send(&app, member, Method::GET, "/api/session", Value::Null).await?;
     let SessionState::Authenticated { me: Me { ai, .. } } = session.json()? else {
         anyhow::bail!("not signed in");

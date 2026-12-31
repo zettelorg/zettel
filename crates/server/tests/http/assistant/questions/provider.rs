@@ -69,12 +69,14 @@ async fn a_model_that_never_answers_comes_to_an_end() -> Result<()> {
     let why = AiTurnFailure::BadAnswer;
     assert_eq!(now.turn.state, AiTurnState::Failed { why });
     let got = stage.provider.got();
-    assert_eq!(got.len(), 11);
+    // Once more without tools, and it calls one all the same.
+    assert_eq!(got.len(), 12);
     let choices: Vec<_> = got
         .iter()
         .map(|got| got.body["tool_choice"].clone())
         .collect();
     assert_eq!(choices[10], "none");
+    assert!(got[11].body["tools"].is_null());
     assert!(choices[..10].iter().all(Value::is_null), "{choices:?}");
     assert_eq!(now.turn.looked_up.len(), 10);
     stage.close().await

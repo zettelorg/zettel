@@ -5,17 +5,19 @@
 //! (`Db::go_on_with_ai_turn`), and nothing goes anywhere else. While the model writes it is asked again every few
 //! seconds whether all of that still holds. Whatever happens, the question gets an end that says it.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use time::OffsetDateTime;
 use tokio::time::{interval, sleep};
 use zettel_ai::chat::{Calls, Chat, End, Heard, Used};
+use zettel_ai::took::{Meter, Piece};
 use zettel_ai::{Address, Broken, Endpoint, Side, Trouble};
 use zettel_api::{AiQuestion, AiTurnFailure, PageId};
 use zettel_db::DbError;
 use zettel_db::assistant::{
-    AnswerText, Destination, Earlier, Ended, FOR_THE_ANSWER, GoOn, Limit, MaySend, Over,
-    RunningTurn, Tokens, TurnEnd,
+    AnswerText, Destination, Earlier, Ended, FOR_THE_ANSWER, GoOn, MaySend, Over, RunningTurn,
+    Tokens, TurnEnd,
 };
 
 use super::inside::ForPerson;
@@ -23,7 +25,7 @@ use super::live::{Live, Seat};
 use super::look::Looking;
 use super::talk::Talk;
 use super::way::{AiOn, NoWay, Reason, to_provider};
-use crate::AppState;
+use crate::{AppState, Lane};
 
 /// For one question from its beginning to its end, waiting for its turn included. The database takes one that is
 /// older than `LONGEST_TURN` for lost.
@@ -44,6 +46,13 @@ const fn failed(why: AiTurnFailure) -> TurnEnd {
     TurnEnd::Failed { why }
 }
 
+/// Why there is no answer of a provider.
+enum Unheard {
+    Broke(AiTurnFailure),
+    /// Nobody waited for its end.
+    Over(WhyOver),
+}
+
 /// A question with all that it takes to answer it.
 pub(super) struct Asked {
     pub(super) state: AppState,
@@ -62,25 +71,24 @@ pub(super) async fn answer(mut asked: Asked, seat: Seat) {
         return;
     };
     if let TurnEnd::OverLimit { limit, .. } = end {
-        let whose = match limit {
-            Limit::Person => "a member",
-            Limit::Workspace => "a workspace",
-        };
         tracing::info!(
-            whose,
+            whose = limit.whose(),
             "a question to the assistant was over the limit of a day"
         );
     }
-    let (text, _) = live.now();
     // What a model would not answer is no answer, and of a server that stops nobody is told half of one.
     let text = match end {
-        TurnEnd::Declined | TurnEnd::Interrupted => AnswerText::default(),
+        TurnEnd::Declined | TurnEnd::Interrupted => String::new(),
         TurnEnd::Done
         | TurnEnd::Stopped
         | TurnEnd::CutOff
         | TurnEnd::OverLimit { .. }
-        | TurnEnd::Failed { .. } => text.answer,
+        | TurnEnd::Failed { .. } => live.now().text,
     };
+    let cleaned = move || AnswerText::of(&text);
+    let text = asked.state.cpu().run(Lane::Interactive, cleaned).await;
+    // Only a server that stops has nobody for it, and stores no answer either.
+    let text = text.unwrap_or_default();
     asked.store(end, &text, used).await;
 }
 
@@ -108,26 +116,30 @@ impl Asked {
         let today = OffsetDateTime::now_utc().date();
         let mut talk = Talk::new(&self.question, today, self.turn.context_tokens(), side);
         loop {
-            let may = match self.may_send(&talk).await {
+            talk.close_if_enough();
+            let may = match self.may_send(&mut talk).await {
                 Ok(may) => may,
                 Err(over) => return over,
             };
             talk.forget_with(may.gone());
+            talk.rests_on(may.from_before().iter().map(|(_, page)| *page));
             self.tell(live, &may);
             let sent = talk.weight(may.earlier());
-            let (heard, took) = tokio::select! {
-                heard = self.ask(&talk, &may, live) => heard,
-                end = &mut halted => (Err(Some(end)), None),
+            let meter = Meter::default();
+            let heard = tokio::select! {
+                heard = self.ask(&talk, &may, (live, &meter)) => heard,
+                end = &mut halted => Err(Unheard::Over(Some(end))),
             };
-            // Nobody has said what a call took that was given up, so it is what it seems to have been.
-            let took = took.unwrap_or_else(|| guessed(sent, live));
+            let took = tokens(took(&heard, &meter, sent));
             *used = used.and(took);
             let from_before = may.from_before().to_vec();
             self.settle(*may, took).await;
             let heard = match heard {
                 Ok(heard) => heard,
-                Err(over) => return over,
+                Err(Unheard::Broke(why)) => return Some(failed(why)),
+                Err(Unheard::Over(over)) => return over,
             };
+            talk.writes_at_most(heard.most_tokens);
             match heard.end {
                 End::Done => return Some(TurnEnd::Done),
                 End::CutOff => return Some(TurnEnd::CutOff),
@@ -135,9 +147,13 @@ impl Asked {
                 End::Calls => {}
             }
             // What a model says before it looks something up is not the answer, which begins anew.
-            live.change(|_, text| text.clear());
+            live.begin_anew();
+            if talk.calls() == Calls::NotNow && talk.take_the_tools() {
+                // It was told to call nothing, and does not hear. Without tools there is nothing to call.
+                continue;
+            }
             if talk.calls() == Calls::NotNow || heard.calls().is_empty() {
-                // It was told to call nothing and does not hear, or it wants something and does not say what.
+                // It calls what it does not have, or it wants something and does not say what.
                 return Some(failed(AiTurnFailure::BadAnswer));
             }
             tokio::select! {
@@ -147,8 +163,26 @@ impl Asked {
         }
     }
 
-    /// Whether the model may be asked once more.
-    async fn may_send(&self, talk: &Talk) -> Result<Box<MaySend>, WhyOver> {
+    /// Whether the model may be asked once more. If nothing is left of the day for a long answer after something was found,
+    /// it is asked for a short one: what it has found is paid for, and would be lost.
+    async fn may_send(&self, talk: &mut Talk) -> Result<Box<MaySend>, WhyOver> {
+        let may = self.may_send_now(talk).await;
+        let has_no_room = matches!(
+            may,
+            Err(Some(
+                TurnEnd::OverLimit { .. }
+                    | TurnEnd::Failed {
+                        why: AiTurnFailure::LimitTooSmall
+                    }
+            ))
+        );
+        if has_no_room && talk.answer_briefly() {
+            return self.may_send_now(talk).await;
+        }
+        may
+    }
+
+    async fn may_send_now(&self, talk: &Talk) -> Result<Box<MaySend>, WhyOver> {
         let db = self.state.db();
         // All that the answer may be is taken beforehand, and not what one usually is: so questions at the same
         // moment pass no limit together, however long the answers get.
@@ -162,39 +196,35 @@ impl Asked {
         }
     }
 
-    /// Asks the model once, and says what that took if the provider did.
+    /// Asks the model once.
     async fn ask(
         &self,
         talk: &Talk,
         may: &MaySend,
-        live: &Live,
-    ) -> (Result<Heard, WhyOver>, Option<Tokens>) {
-        let endpoint = match self.endpoint(may) {
-            Ok(endpoint) => endpoint,
-            Err(why) => return (Err(Some(failed(why))), Some(Tokens::default())),
-        };
+        (live, meter): (&Live, &Meter),
+    ) -> Result<Heard, Unheard> {
+        let endpoint = self.endpoint(may).map_err(Unheard::Broke)?;
         let said = talk.said(may.earlier());
+        let system = talk.system(may.earlier(), may.left_out());
         let chat = Chat {
             model: may.to().model().as_str(),
-            system: Some(talk.system()),
+            system: Some(&system),
             said: &said,
             tools: talk.tools(),
             calls: talk.calls(),
             most_tokens: talk.most_written(),
         };
-        let mut hear = |piece: &str| live.change(|_, text| text.push_str(piece));
+        let mut hear = |piece: Piece<'_>| {
+            meter.hear(piece);
+            if let Piece::Text(text) = piece {
+                live.write(text);
+            }
+        };
         tokio::select! {
-            heard = endpoint.chat(&chat, &mut hear) => match heard {
-                Ok(heard) => {
-                    let used = heard.used.map(tokens);
-                    (Ok(heard), used)
-                }
-                Err(broken) => {
-                    let took = broke(&broken, live);
-                    (Err(Some(failed(reason(&broken, may.to())))), took)
-                }
-            },
-            over = self.is_over() => (Err(over), None),
+            heard = endpoint.chat(&chat, &mut hear) => {
+                heard.map_err(|broken| Unheard::Broke(reason(&broken, may.to())))
+            }
+            over = self.is_over() => Err(Unheard::Over(over)),
         }
     }
 
@@ -232,18 +262,21 @@ impl Asked {
     ) {
         let mut results = Vec::with_capacity(heard.calls().len());
         let most = talk.room_of_each(heard.calls().len());
+        let mut shown = BTreeSet::new();
         for call in heard.calls() {
             let mut looking = Looking {
+                db: self.state.db(),
                 person: &self.person,
                 workspace: self.turn.workspace_id(),
                 turn: &mut self.turn,
                 from_before,
                 most,
+                shown: &mut shown,
             };
             results.push(looking.call(call).await);
-            live.change(|shown, _| shown.looked_up = self.turn.looked_up().to_vec());
+            live.change(|turn| turn.looked_up = self.turn.looked_up().to_vec());
         }
-        talk.add(heard.round, results);
+        talk.add(heard.round, results, shown);
     }
 
     /// Tells whoever reads along which pages the answer that begins now can name.
@@ -257,7 +290,7 @@ impl Asked {
             .collect();
         sources.extend(&before);
         sources.sort_unstable_by_key(|(number, _)| *number);
-        live.change(|turn, _| {
+        live.change(|turn| {
             turn.sources = sources;
             turn.from_before = before.into_iter().map(|(_, page)| page).collect();
         });
@@ -310,32 +343,18 @@ fn tokens(used: Used) -> Tokens {
     }
 }
 
-/// What a call took of which nobody knows it: what it sent, and what has come of the answer.
-fn guessed(sent: u32, live: &Live) -> Tokens {
-    let (turn, _) = live.now();
-    Tokens {
+/// What a call took: what the provider says of it. If it broke off or was given up, it is what came of it, whether anybody
+/// saw that or not. A call that the provider never began to answer took nothing, so whoever tries again and again while it is
+/// away does not use up their day. Only of one that was given up before that nobody knows: the provider has it.
+fn took(heard: &Result<Heard, Unheard>, meter: &Meter, sent: u32) -> Used {
+    let sent_alone = Used {
         input: sent,
-        cached: 0,
-        output: u32::try_from(turn.answer.as_str().len() / 3).unwrap_or(u32::MAX),
-    }
-}
-
-/// What a call took that failed: nothing, if the provider never began to answer. Whoever tries again and again
-/// while it is away must not use up their day.
-fn broke(broken: &Broken, live: &Live) -> Option<Tokens> {
-    let (turn, _) = live.now();
-    match broken.trouble {
-        Trouble::NotReached | Trouble::BadAnswer if !turn.answer.as_str().is_empty() => None,
-        Trouble::NotReached
-        | Trouble::BadAnswer
-        | Trouble::AddressNotAllowed
-        | Trouble::LeadsOutside
-        | Trouble::KeyRefused
-        | Trouble::NoCredit
-        | Trouble::Busy
-        | Trouble::ModelUnknown
-        | Trouble::TooLong
-        | Trouble::Refused => Some(Tokens::default()),
+        ..Used::default()
+    };
+    match heard {
+        Ok(heard) => heard.used.or(meter.took(sent)).unwrap_or(sent_alone),
+        Err(Unheard::Broke(_)) => meter.took(sent).unwrap_or_default(),
+        Err(Unheard::Over(_)) => meter.took(sent).unwrap_or(sent_alone),
     }
 }
 

@@ -1,9 +1,12 @@
 //! A question to the assistant from the moment it is asked to its end, over HTTP and with a made-up provider: what
 //! goes to that provider and when, what comes back, and that each question ends once and says how.
 
+mod cut;
 mod ends;
+mod links;
 mod provider;
 mod reads;
+mod spent;
 mod unasked;
 
 use anyhow::{Context as _, Result, ensure};
@@ -107,6 +110,16 @@ impl Stage {
                 .items
                 .iter()
                 .any(|hit| hit.id == page && hit.snippet.is_some()))
+        })
+        .await
+    }
+
+    async fn until_found_by_title(&self, title: &str) -> Result<()> {
+        until("the page is found by its title", async || {
+            let asked = json!({ "text": title });
+            let found = self.as_member(Method::POST, "/search", asked).await?;
+            let found: SearchResponse = found.json()?;
+            Ok(found.items.iter().any(|hit| hit.title.as_str() == title))
         })
         .await
     }

@@ -4,17 +4,19 @@
 //! shown before. Whatever is said of a page is noted as given to the turn first (`RunningTurn::give`): what
 //! the answer rests on is what was read, whatever the model says about it.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 use zettel_ai::chat::{Call, CallResult, Tool, Went};
 use zettel_api::{
-    LiveOrTrashed, MarkdownBody, PageId, PathStep, SearchHit, SearchResponse, SearchText, TagList,
-    Timestamp, WorkspaceId,
+    IndexState, LiveOrTrashed, MarkdownBody, PageId, PathStep, SearchHit, SearchReason,
+    SearchResponse, SearchText, TagList, Timestamp, WorkspaceId,
 };
+use zettel_db::Db;
 use zettel_db::assistant::{Lookup, RunningTurn};
 
-use super::inside::{ForPerson, NotRead, Read, ReadPage};
+use super::inside::{ForPerson, NotRead, Piece, Read, ReadPage};
 
 const SEARCH: &str = "search_pages";
 const READ: &str = "read_page";
@@ -22,6 +24,11 @@ const TAGS: &str = "list_tags";
 
 /// How many pages one search shows.
 const FOUND: usize = 10;
+
+/// The most that a mark such as ` [[s3]]` has, in bytes.
+const MARK: usize = 20;
+/// What is kept free for what is said at the end of a result.
+const NOTE: usize = 400;
 
 pub(super) fn tools() -> Vec<Tool> {
     let object = |properties: Value, required: Value| {
@@ -53,11 +60,15 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: READ,
             about: "Reads the text of a page as Markdown, by the number in its mark: 3 for [[s3]]. A long page has \
-                    several parts, and says so.",
+                    several parts, and says so. Where one is cut it says how to read on.",
             input: object(
                 json!({
                     "page": { "type": "integer", "description": "The number in the mark of the page." },
                     "part": { "type": "integer", "description": "Which part of a long page. The first one if left out." },
+                    "from": {
+                        "type": "integer",
+                        "description": "Where to read on in a part that was cut: the number that stands at the cut.",
+                    },
                 }),
                 json!(["page"]),
             ),
@@ -89,8 +100,66 @@ impl From<NotRead> for Nothing {
     }
 }
 
+/// What is put down for the model, up to as much as there is room for. A page is noted as given only when what is said of it
+/// is down here: nothing is the source of an answer that the model was never shown.
+struct Sheet {
+    text: String,
+    most: usize,
+}
+
+impl Sheet {
+    fn new(most: usize) -> Self {
+        Self {
+            text: String::new(),
+            most: most.saturating_sub(NOTE),
+        }
+    }
+
+    fn left(&self) -> usize {
+        self.most.saturating_sub(self.text.len())
+    }
+
+    /// A word at the end about what is not here. There is always room for one.
+    fn note(&mut self, words: &str) {
+        self.text += "\n(";
+        self.text += words;
+        self.text += ")\n";
+    }
+}
+
+/// What a search does not show of what it found.
+enum Rest {
+    Nothing,
+    More,
+    /// The turn rests on as many pages as one may.
+    TooMany,
+}
+
+impl Rest {
+    /// What the model is told of it when so many pages are shown.
+    fn words(&self, shown: usize) -> Option<String> {
+        Some(match (self, shown) {
+            (Self::Nothing, 0) => {
+                "No page was found. Try other words, a synonym or fewer words.".to_owned()
+            }
+            (Self::Nothing, _) => return None,
+            (Self::More, 0) => {
+                "Pages were found, and there is no room for them. Answer with what you have.".to_owned()
+            }
+            (Self::More, _) => format!(
+                "There are more pages than these {shown}. If the right one is not among them, search with more exact words."
+            ),
+            (Self::TooMany, _) => {
+                "More pages were found, and these are enough for one question: read what you have, and answer."
+                    .to_owned()
+            }
+        })
+    }
+}
+
 /// Looks things up for one turn.
 pub(super) struct Looking<'a> {
+    pub(super) db: &'a Db,
     pub(super) person: &'a ForPerson,
     pub(super) workspace: WorkspaceId,
     pub(super) turn: &'a mut RunningTurn,
@@ -98,6 +167,8 @@ pub(super) struct Looking<'a> {
     pub(super) from_before: &'a [(u32, PageId)],
     /// How many bytes one result may have.
     pub(super) most: usize,
+    /// Every page of which something was said, also again.
+    pub(super) shown: &'a mut BTreeSet<PageId>,
 }
 
 impl Looking<'_> {
@@ -114,7 +185,7 @@ impl Looking<'_> {
         };
         CallResult {
             id: call.id.clone(),
-            text: cut(text, self.most),
+            text,
             went,
         }
     }
@@ -146,27 +217,41 @@ impl Looking<'_> {
         });
         let found = self.person.search(self.workspace, "/search", &asked).await;
         let found: Read<SearchResponse> = found?;
-        let pages: String = (found.hits())
-            .filter_map(|(page, hit)| self.hit(page, hit))
-            .collect();
-        Ok(if pages.is_empty() {
-            "No page was found.".to_owned()
-        } else {
-            pages
-        })
+        Ok(self.hits(&found))
     }
 
-    /// A page that was found: its mark and title, where and how old it is, and the piece that fits.
-    fn hit(&mut self, page: ReadPage, hit: &SearchHit) -> Option<String> {
-        let number = self.give(page)?;
-        let about = about(number, hit.title.as_str(), &hit.path, hit.updated_at);
-        let snippet = hit.snippet.iter().flat_map(|snippet| &snippet.parts);
-        let snippet: String = snippet.map(|part| part.text.as_str()).collect();
-        let snippet = snippet.split_whitespace().collect::<Vec<_>>().join(" ");
-        Some(match snippet.is_empty() {
-            true => format!("{about}\n"),
-            false => format!("{about}… {snippet} …\n\n"),
-        })
+    /// The pages that were found, the best first, and what is to know of those that are not here.
+    fn hits(&mut self, found: &Read<SearchResponse>) -> String {
+        let mut sheet = Sheet::new(self.most);
+        let mut shown = 0_usize;
+        let mut rest = match found.answer().next {
+            Some(_) => Rest::More,
+            None => Rest::Nothing,
+        };
+        for (page, hit) in found.hits() {
+            let lines = about_hit(hit);
+            // The best are first, so whatever comes after one without room is left out as well.
+            if lines.len() + MARK > sheet.left() {
+                rest = Rest::More;
+                break;
+            }
+            let Some(number) = self.give(page) else {
+                rest = Rest::TooMany;
+                break;
+            };
+            shown += 1;
+            let _always_fits = write!(sheet.text, "[[s{number}]] {lines}");
+        }
+        if let Some(words) = rest.words(shown) {
+            sheet.note(&words);
+        }
+        match found.answer().index {
+            IndexState::Ready => {}
+            IndexState::Building => sheet.note(
+                "The search is still being built, so pages can be missing here. Say so if you do not find what was asked.",
+            ),
+        }
+        sheet.text
     }
 
     async fn read(&mut self, input: &Value) -> Result<String, Nothing> {
@@ -178,38 +263,37 @@ impl Looking<'_> {
         })?;
         self.turn.look_up(Lookup::Page { page });
         let part = number(&input["part"]).unwrap_or(1).max(1);
+        let from = number(&input["from"]).and_then(|from| usize::try_from(from).ok());
         let path = format!("/pages/{}/markdown?part={part}", page.0);
         let read: Read<MarkdownBody> = self.person.get(self.workspace, &path).await?;
-        let body = read.answer();
-        if body.state == LiveOrTrashed::Trashed {
+        if read.answer().state == LiveOrTrashed::Trashed {
             return Err(NotRead::NotThere.into());
+        }
+        let there = self.db.pages_for_ai_turn(self.turn, &read.linked()).await;
+        let there = there.map_err(|error| {
+            tracing::warn!(%error, "nobody can say which pages the assistant may be told of");
+            Nothing::from(NotRead::Failed)
+        })?;
+        let about = about_body(read.answer(), part);
+        let mut sheet = Sheet::new(self.most);
+        if about.len() + MARK > sheet.left() {
+            return Err(Nothing::says(
+                "There is no room for a page any more. Answer with what you have.",
+            ));
         }
         let number = self.give(read.page());
         let number =
             number.ok_or_else(|| Nothing::says("These are enough pages for one question."))?;
-        let mut text = about(number, body.title.as_str(), &body.path, body.edited_at);
-        if !body.tags.is_empty() {
-            let tags: Vec<_> = body.tags.iter().map(|tag| tag.as_str()).collect();
-            let _always_fits = writeln!(text, "Tags: {}", tags.join(", "));
+        let _always_fits = write!(sheet.text, "[[s{number}]] {about}");
+        let cut = self.with_marks(&read, from.unwrap_or(0), &there, &mut sheet);
+        if let Some(at) = cut {
+            sheet.note(&format!(
+                "Cut here: there is no room for more at once. Read on with page {number}, part {part}, from {at}."
+            ));
+        } else if part >= u32::from(read.answer().parts.get()) {
+            self.below(&read, &mut sheet);
         }
-        let parts = u32::from(body.parts.get());
-        if parts > 1 {
-            let _always_fits = writeln!(text, "This is part {part} of {parts}.");
-        }
-        text.push('\n');
-        text += &self.with_marks(&read);
-        for (page, below) in read.below() {
-            // Beyond what one turn may be given nothing more is said.
-            let Some(number) = self.give(page) else {
-                break;
-            };
-            let _always_fits = write!(
-                text,
-                "\nPage below this one: [[s{number}]] {}",
-                below.title.as_str()
-            );
-        }
-        Ok(text)
+        Ok(sheet.text)
     }
 
     /// A page that the model was shown.
@@ -222,27 +306,71 @@ impl Looking<'_> {
         })
     }
 
-    /// The text of a page with the mark of each page that it links to in the place of its address: the model learns
-    /// the title of that page, and can read it by its number. Where a turn may be given no more pages the text
-    /// ends.
-    fn with_marks(&mut self, body: &Read<MarkdownBody>) -> String {
-        let (pieces, rest) = body.pieces();
-        let mut text = String::new();
-        for (before, page) in pieces {
-            let Some(number) = self.give(page) else {
-                let line = before.rfind('\n').unwrap_or(0);
-                text += &before[..line];
-                text += "\n(The rest is not shown: these are enough pages for one question.)";
-                return text;
+    /// The text of a page `from` a place in it, with the mark of each page that it links to in the place of its address: the
+    /// model learns the title of that page, and can read it by its number. Of a page that is not `there` for the
+    /// assistant it gets the words of the link, and nothing that it could ask for. Says where the text is cut, if it is.
+    fn with_marks(
+        &mut self,
+        body: &Read<MarkdownBody>,
+        from: usize,
+        there: &BTreeSet<PageId>,
+        sheet: &mut Sheet,
+    ) -> Option<usize> {
+        for Piece { text, at, page } in body.pieces(from) {
+            if text.len() + MARK > sheet.left() {
+                // The words of a link are the title of its page: all of them are there, with its mark, or none.
+                let whole = page.and_then(|_| opening(text)).unwrap_or(text.len());
+                let kept = text.floor_char_boundary(whole.min(sheet.left()));
+                sheet.text += &text[..kept];
+                return Some(at + kept);
+            }
+            sheet.text += text;
+            let Some(page) = page.filter(|page| there.contains(&page.id())) else {
+                continue;
             };
-            let _always_fits = write!(text, "{before} [[s{number}]]");
+            if let Some(number) = self.give_aside(page) {
+                let _always_fits = write!(sheet.text, " [[s{number}]]");
+            } else if let Some(words) = opening(text) {
+                // The turn rests on as many pages as others may name, so nothing is said of this one.
+                sheet.text.truncate(sheet.text.len() - (text.len() - words));
+                sheet.text += "(another page)";
+            }
         }
-        text + rest
+        None
+    }
+
+    /// The pages below one, as many as there is room for.
+    fn below(&mut self, read: &Read<MarkdownBody>, sheet: &mut Sheet) {
+        let mut lines = String::new();
+        let mut shown = 0_u16;
+        for (page, below) in read.below() {
+            let title = titled(below.title.as_str());
+            if lines.len() + title.len() + MARK + 1 > sheet.left() {
+                break;
+            }
+            let Some(number) = self.give_aside(page) else {
+                break;
+            };
+            shown += 1;
+            let _always_fits = writeln!(lines, "[[s{number}]] {title}");
+        }
+        let count = read.answer().subpages.count.get();
+        if count > 0 {
+            sheet.note(&format!("Pages below this one: {shown} of {count}"));
+            sheet.text += &lines;
+        }
     }
 
     /// The only way from something that was read to a source of the answer.
     fn give(&mut self, page: ReadPage) -> Option<u32> {
+        self.shown.insert(page.id());
         self.turn.give(page.id())
+    }
+
+    /// The same for a page that another one names.
+    fn give_aside(&mut self, page: ReadPage) -> Option<u32> {
+        self.shown.insert(page.id());
+        self.turn.give_aside(page.id())
     }
 
     async fn tags(&mut self) -> Result<String, Nothing> {
@@ -257,17 +385,22 @@ impl Looking<'_> {
         Ok(if names.is_empty() {
             "There are no tags.".to_owned()
         } else {
-            names.join("\n")
+            cut(names.join("\n"), self.most)
         })
     }
 }
 
-/// The lines that a page begins with. Of what is above it only the space is named: a page there is one that the
-/// model is told nothing of.
-fn about(number: u32, title: &str, path: &[PathStep], edited: Timestamp) -> String {
-    let title = Some(title).filter(|title| !title.is_empty());
-    let title = title.unwrap_or("(without a title)");
-    let mut about = format!("[[s{number}]] {title}\n");
+/// What a page is called for a model.
+fn titled(title: &str) -> &str {
+    Some(title)
+        .filter(|title| !title.is_empty())
+        .unwrap_or("(without a title)")
+}
+
+/// The lines that a page begins with, behind its mark. Of what is above it only the space is named: a page there is one that
+/// the model is told nothing of.
+fn about(title: &str, path: &[PathStep], edited: Timestamp) -> String {
+    let mut about = format!("{}\n", titled(title));
     let space = path.iter().find_map(|step| match step {
         PathStep::Space { name } => Some(name.as_str()),
         PathStep::Page { .. } | PathStep::Hidden => None,
@@ -278,6 +411,50 @@ fn about(number: u32, title: &str, path: &[PathStep], edited: Timestamp) -> Stri
         None => writeln!(about, "Edited: {day}"),
     };
     about
+}
+
+/// A page that was found: its title, where and how old it is, and the piece that fits. All that a search says of a page is
+/// made into words here and nowhere else.
+fn about_hit(hit: &SearchHit) -> String {
+    let mut lines = about(hit.title.as_str(), &hit.path, hit.updated_at);
+    if let SearchReason::Without { words } = &hit.reason {
+        let _always_fits = writeln!(lines, "Not on this page: {}", words.join(", "));
+    }
+    let snippet = hit.snippet.iter().flat_map(|snippet| &snippet.parts);
+    let snippet: String = snippet.map(|part| part.text.as_str()).collect();
+    let snippet = snippet.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !snippet.is_empty() {
+        let _always_fits = writeln!(lines, "… {snippet} …");
+    }
+    lines.push('\n');
+    lines
+}
+
+/// What stands before the text of a page.
+fn about_body(body: &MarkdownBody, part: u32) -> String {
+    let mut lines = about(body.title.as_str(), &body.path, body.edited_at);
+    if !body.tags.is_empty() {
+        let tags: Vec<_> = body.tags.iter().map(|tag| tag.as_str()).collect();
+        let _always_fits = writeln!(lines, "Tags: {}", tags.join(", "));
+    }
+    // The values of its properties belong here, as soon as the route says them. Until then the model is told that a page
+    // can have some that it does not see (`ABOUT` in `talk.rs`): change both together.
+    let parts = u32::from(body.parts.get());
+    if parts > 1 {
+        let _always_fits = writeln!(lines, "This is part {part} of {parts}.");
+    }
+    lines.push('\n');
+    lines
+}
+
+/// Where the words of a link begin at whose end `text` stops: `[Rent]` in `See [Rent]`.
+fn opening(text: &str) -> Option<usize> {
+    let is_written_out = |at: usize| {
+        let before = text[..at].bytes().rev();
+        before.take_while(|byte| *byte == b'\\').count() % 2 == 1
+    };
+    let mut places = text.rmatch_indices('[').map(|(at, _)| at);
+    places.find(|at| !is_written_out(*at))
 }
 
 /// A text among the arguments that says something.

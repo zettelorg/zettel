@@ -15,10 +15,13 @@ fn cut(markdown: &str) -> Vec<(String, Option<PageId>)> {
         "version": "0".repeat(64), "markdown": markdown, "part": 1, "parts": 1, "loses": [],
     });
     let read = Read(serde_json::from_value::<MarkdownBody>(body).unwrap());
-    let (pieces, rest) = read.pieces();
-    let pieces = pieces.into_iter();
-    let pieces = pieces.map(|(text, page)| (text.to_owned(), Some(page.id())));
-    pieces.chain([(rest.to_owned(), None)]).collect()
+    let pieces = read.pieces(0).into_iter();
+    let pieces = pieces.map(|piece| {
+        // Whoever reads on from there gets the same from there on.
+        assert_eq!(read.pieces(piece.at)[0], piece);
+        (piece.text.to_owned(), piece.page.map(ReadPage::id))
+    });
+    pieces.collect()
 }
 
 #[test]
@@ -89,6 +92,7 @@ fn there_is_one_way_to_a_provider_and_one_to_a_source() {
         ("Endpoint::new(", "way.rs"),
         ("Ok(AiOn(()))", "way.rs"),
         ("turn.give(", "look.rs"),
+        ("turn.give_aside(", "look.rs"),
     ] {
         let places = found.iter().filter(|(_, text)| text.contains(making));
         let places: Vec<_> = places.map(|(path, _)| path.file_name().unwrap()).collect();

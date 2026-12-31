@@ -1127,6 +1127,17 @@
           },
           "next": {
             "$ref": "#/components/schemas/NoNext"
+          },
+          "running": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AiRunningTurn",
+                "description": "`null` if nothing is being answered. Whoever finds one here can read along, also after a page was loaded anew."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1844,6 +1855,22 @@
         "minimum": 0,
         "type": "integer"
       },
+      "AiRunningTurn": {
+        "description": "The question of the caller that is being answered in a workspace. There is one at a time.",
+        "properties": {
+          "conversation_id": {
+            "$ref": "#/components/schemas/AiConversationId"
+          },
+          "turn_id": {
+            "$ref": "#/components/schemas/AiTurnId"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "turn_id"
+        ],
+        "type": "object"
+      },
       "AiSaid": {
         "description": "What a provider says about a refusal, for a screen: a single line. Nobody knows what a provider writes, so\nonly [`AiSaid::nearest`] makes one.",
         "maxLength": 300,
@@ -2112,6 +2139,7 @@
           "signed_out",
           "switched_off",
           "not_agreed",
+          "limit_too_small",
           "other"
         ],
         "type": "string"
@@ -23616,7 +23644,7 @@
     },
     "/api/workspaces/{workspace_id}/assistant/conversations": {
       "get": {
-        "description": "There are at most 500. Nobody else gets them, whatever they are in the workspace.",
+        "description": "`running` is the question that is being answered at the moment, in whichever of them: read it as `get_assistant_turn` says,\nor it is stopped. There are at most 500 conversations. Nobody else gets them, whatever they are in the workspace.",
         "operationId": "list_assistant_conversations",
         "parameters": [
           {
