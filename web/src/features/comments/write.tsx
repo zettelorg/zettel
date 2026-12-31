@@ -5,7 +5,7 @@ import { CommentField } from "@/editor";
 import { hasCommentDraft } from "@/api/comment-drafts";
 import { Avatar } from "@/ui";
 
-import { type Place, placeName, useDesk } from "./desk";
+import { type Place, placeName, useDesk, type Written } from "./desk";
 import type { Reader } from "./reader";
 import { Said } from "./said";
 
@@ -20,7 +20,7 @@ interface WritingProps {
   reader: Reader;
   /** What stands under the field for now, in place of why the last comment was not taken. */
   problem?: string | null;
-  onSend: (said: Inline[]) => void;
+  onSend: (written: Written) => void;
   onClose: () => void;
 }
 
@@ -43,7 +43,7 @@ export function Writing(props: WritingProps) {
         people={reader.sources.person}
         focused
         problem={problem ?? desk.problem(place)}
-        onSend={onSend}
+        onSend={(said, words) => onSend({ said, words })}
         onClose={onClose}
       />
     </Suspense>
@@ -100,7 +100,7 @@ export function Write({ place, line, label, action, reader, open, onOpen }: Writ
         label={label}
         action={action}
         reader={reader}
-        onSend={(said) => desk.send(place, said, close)}
+        onSend={(written) => desk.send(place, written, close)}
         onClose={close}
       />
     );

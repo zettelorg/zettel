@@ -9,6 +9,7 @@ import { atLeastLevel } from "@/features/sharing";
 import { copyPageLink, threadHash } from "@/features/tree";
 import { VisuallyHidden } from "@/ui";
 
+import { useBegun } from "./begun";
 import { DeskOf, useDeskOf } from "./desk";
 import type { PageCommentsProps } from "./entry";
 import { useNews, useSaid } from "./news";
@@ -29,10 +30,11 @@ export interface CommentsRootProps extends PageCommentsProps {
 export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: CommentsRootProps) {
   const me = useMe();
   const { slug } = useWorkspace();
-  const { panel, show, talk } = comments;
+  const { panel, show, made, talk } = comments;
   const where = useWhere(node.id);
   const [said, announce] = useSaid();
   const desk = useDeskOf(where, announce);
+  const begun = useBegun(panel, where.page_id, desk);
   useNews(where, me.user_id, announce);
   const who = useMemo<Who>(
     () => ({
@@ -45,7 +47,7 @@ export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: C
         ? null
         : (thread) => {
             // Its words stand out in the text while it is the one that is read.
-            show({ is: "one", thread, focus: false });
+            show({ is: "one", thread, focus: "text" });
             if (talk.text?.show(thread) !== true) announce("These words are not on the page now");
           },
     }),
@@ -65,11 +67,20 @@ export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: C
         who={who}
         frozen={trashed}
         writesAtOnce={writesAtOnce}
-        onWords={panel.is === "words"}
+        begun={begun}
+        isWritten={panel.is === "words"}
       />
       {panel.is !== "closed" && (
         <PanelSlot label="Comments">
-          <Panel view={panel} who={who} frozen={trashed} talk={talk} onShow={show} />
+          <Panel
+            view={panel}
+            who={who}
+            frozen={trashed}
+            talk={talk}
+            begun={begun}
+            onShow={show}
+            onMade={made}
+          />
         </PanelSlot>
       )}
     </DeskOf>

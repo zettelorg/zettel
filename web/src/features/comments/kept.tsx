@@ -9,7 +9,7 @@ interface KeptProps {
   draft: CommentDraft;
   /** The sentence about it, around the words. */
   children: (words: ReactNode) => ReactNode;
-  /** It was put away. */
+  /** It was put away. Others can be kept there by now, from another tab. */
   onGone: () => void;
   className?: string;
 }
@@ -19,7 +19,7 @@ interface KeptProps {
  * in: to copy them or to put them away, as for the title of a page.
  */
 export function KeptComment({ draft, children, onGone, className }: KeptProps) {
-  const { place, text } = draft;
+  const { place, text, words } = draft;
   return (
     <div className={cx("flex flex-wrap items-center gap-2 text-sm text-ink-muted", className)}>
       <p className="min-w-0 wrap-anywhere">
@@ -36,7 +36,7 @@ export function KeptComment({ draft, children, onGone, className }: KeptProps) {
         size="sm"
         variant="ghost"
         onClick={() => {
-          dropCommentDraft(place);
+          dropCommentDraft(place, words);
           onGone();
         }}
       >
@@ -57,7 +57,7 @@ export function KeptComments({ page }: { page: PageId }) {
     <KeptComment
       key={draft.place}
       draft={draft}
-      onGone={() => setDrafts((now) => now.filter((one) => one !== draft))}
+      onGone={() => setDrafts(commentDraftsOf(page))}
       className="mt-3 justify-center"
     >
       {(words) => <>You wrote the comment {words} here, which was not sent.</>}

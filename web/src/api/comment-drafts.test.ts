@@ -14,13 +14,27 @@ const thread = testId("ThreadId", 2);
 
 it("keeps the words of a place, and tells of them by their page", () => {
   const draft = { place: "thread:2", page, thread, text: "Yes" };
-  keepCommentDraft(draft, { type: "doc" });
+  const words = { type: "doc" };
+  keepCommentDraft(draft, words);
   keepCommentDraft({ place: "page:9", page: testId("PageId", 9), thread: null, text: "No" }, {});
   expect(keptCommentWords("thread:2")).toEqual({ type: "doc" });
-  expect(commentDraftsOf(page)).toEqual([draft]);
-  dropCommentDraft("thread:2");
+  expect(commentDraftsOf(page)).toEqual([{ ...draft, words }]);
+  expect(dropCommentDraft("thread:2", words)).toBe(false);
   expect(commentDraftsOf(page)).toEqual([]);
   expect(hasCommentDraft("page:9")).toBe(true);
+});
+
+it("drops the words that were sent or shown, and never others that are there by now", () => {
+  const about = { place: "words:1:1", page, thread: null };
+  const sent = { type: "doc", content: ["Is it?"] };
+  keepCommentDraft(
+    { ...about, text: "Is it? Or not?" },
+    { type: "doc", content: ["Is it? Or not?"] },
+  );
+  expect(dropCommentDraft("words:1:1", sent)).toBe(true);
+  expect(commentDraftsOf(page).map(({ text }) => text)).toEqual(["Is it? Or not?"]);
+  keepCommentDraft({ ...about, text: "Is it?" }, { ...sent });
+  expect(dropCommentDraft("words:1:1", sent)).toBe(false);
 });
 
 /**

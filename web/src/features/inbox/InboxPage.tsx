@@ -7,7 +7,7 @@ import { useWorkspace } from "@/app/session";
 import { PageHeading } from "@/lib/page-heading";
 import { Button, EmptyState, Skeleton } from "@/ui";
 
-import { type Mark, useMark } from "./marking";
+import { type Mark, useMark, withMarks } from "./marking";
 import { type Told, toldQuery, type Which } from "./queries";
 import { useFocusKept } from "./focus";
 import { Row } from "./row";
@@ -21,7 +21,16 @@ const empty: Record<Which, { title: string; description: string }> = {
   unread: { title: "You have read everything", description: "What is new comes here by itself." },
 };
 
-type Asked = UseInfiniteQueryResult<Told>;
+type Asked = Pick<
+  UseInfiniteQueryResult<Told>,
+  | "isError"
+  | "isFetching"
+  | "refetch"
+  | "hasNextPage"
+  | "isFetchingNextPage"
+  | "isFetchNextPageError"
+  | "fetchNextPage"
+> & { data: Told | undefined };
 
 function Failed({ onAgain, isAsking }: { onAgain: () => void; isAsking: boolean }) {
   return (
@@ -41,7 +50,13 @@ function More({ asked }: { asked: Asked }) {
   }
   if (!asked.hasNextPage) return null;
   return (
-    <Button variant="ghost" className="mt-2" loading={asked.isFetchingNextPage} onClick={next}>
+    <Button
+      variant="ghost"
+      data-older=""
+      className="mt-2"
+      loading={asked.isFetchingNextPage}
+      onClick={next}
+    >
       Show older
     </Button>
   );
@@ -113,8 +128,9 @@ function Shown({ which, asked, onMark }: Omit<ListedProps, "parts"> & { asked: A
 export function InboxPage() {
   const { id, name } = useWorkspace();
   const [which, setWhich] = useState<Which>("all");
-  const { mutate } = useMark(id);
-  const asked = useInfiniteQuery(toldQuery(id, which));
+  const { marks, mark } = useMark(id);
+  const told = useInfiniteQuery(toldQuery(id, which));
+  const asked = { ...told, data: told.data && withMarks(told.data, marks) };
   const standing = standingOf(asked);
   const place = useFocusKept();
   const isOnly = which === "unread";
@@ -134,12 +150,12 @@ export function InboxPage() {
           Unread only
         </Button>
         {standing.is === "unread" && (
-          <Button size="sm" onClick={() => mutate({ mark: "through", id: standing.newest })}>
+          <Button size="sm" onClick={() => mark({ mark: "through", id: standing.newest })}>
             All as read
           </Button>
         )}
       </div>
-      <Shown which={which} asked={asked} onMark={mutate} />
+      <Shown which={which} asked={asked} onMark={mark} />
     </div>
   );
 }

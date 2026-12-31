@@ -9,7 +9,7 @@ import { Button } from "@/ui";
 
 import type { PageDirectory } from "../ui/pages/directory";
 import { useEditorValue } from "../ui/useEditorValue";
-import { measureOf, openField, send } from "./field";
+import { measureOf, openField, type Send, send } from "./field";
 
 export interface CommentFieldProps {
   /**
@@ -35,8 +35,8 @@ export interface CommentFieldProps {
   focused: boolean;
   /** Why what was sent last was not taken, under the field. */
   problem: string | null;
-  /** Enter or the button, with the comment as the server takes it. */
-  onSend: (said: Inline[]) => void;
+  /** Enter or the button, with the comment (`Send`). */
+  onSend: Send;
   /** Escape or "Cancel". The words stay kept for the place. */
   onClose: () => void;
 }
@@ -49,7 +49,7 @@ const NEAR = limits.comment_chars - Math.floor(limits.comment_chars / 10);
 interface FootProps {
   editor: Editor;
   action: string;
-  onSend: (said: Inline[]) => void;
+  onSend: Send;
   onClose: () => void;
 }
 
@@ -123,7 +123,7 @@ export function CommentField({
         initial: first.current.initial,
         pages,
         people: (id) => latest.current.people(id),
-        send: (said) => latest.current.onSend(said),
+        send: (said, words) => latest.current.onSend(said, words),
         close: () => latest.current.onClose(),
       });
       if (first.current.focused) made.commands.focus("end");

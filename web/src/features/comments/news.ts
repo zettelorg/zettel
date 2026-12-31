@@ -1,11 +1,11 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { nameOf } from "@/api/comment-words";
 import { joined } from "@/api/list";
 import type { Comment, Thread, ThreadId, UserId } from "@/api/types";
 
 import { threadsQuery, type Threads, type Where } from "./queries";
-import { nameOf } from "./words";
 
 /** The open threads as they were read, part by part. */
 type Listed = Pick<Threads, "pages">;

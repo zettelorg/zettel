@@ -57,6 +57,18 @@ describe("the menu behind @", () => {
     expect(pages.getAllByRole("option")).toHaveLength(1);
   });
 
+  it("mentions a person also when they have left while the menu was open, and never makes a page of them", () => {
+    const { pages, rename } = workspace();
+    const page = openPage([""], { ui: [{ pages }] });
+    caretAt(page, [0, 0]);
+    typeText(page, "@be");
+    rename(null);
+    press(page, "Enter");
+    const [piece] = page.editor.state.doc.child(0).children;
+    expect(piece?.type.name).toBe("mention");
+    expect(document.querySelector(".page-link")).toBeNull();
+  });
+
   it("puts a mention with an id of its own, which one undo takes back", () => {
     const page = openPage([""], { ui: [{ pages: workspace().pages }] });
     caretAt(page, [0, 0]);

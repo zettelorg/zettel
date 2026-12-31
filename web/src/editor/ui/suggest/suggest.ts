@@ -21,6 +21,8 @@ export interface Entry {
   icon: LucideIcon | string;
   /** What can be typed instead of asking. */
   shortcut: string | null;
+  /** Does what the entry stands for. The typed words are still in the text. */
+  pick: (asked: Asked, editor: Editor) => void;
 }
 
 /** What was typed to ask: the sign and the words behind it, and where they stand. */
@@ -38,8 +40,6 @@ export interface Source {
   /** Says what the list is, for a screen reader. */
   label: string;
   entries: (query: string, state: EditorState) => readonly Entry[];
-  /** Does what the entry stands for. The typed words are still in the text. */
-  pick: (id: string, asked: Asked, editor: Editor) => void;
 }
 
 export interface Open extends Asked {
@@ -163,14 +163,13 @@ export const pointAt = (editor: Editor, index: number): void => {
   if (openMenu(editor.state)?.index !== index) tell(editor, index);
 };
 
-/** Takes the entry at `index`: closes the menu, then lets its source do the rest. */
-export function pick(editor: Editor, sources: readonly Source[], index: number): boolean {
+/** Takes the entry at `index`: closes the menu, then lets the entry do the rest. */
+export function pick(editor: Editor, index: number): boolean {
   const open = openMenu(editor.state);
   const entry = open?.entries[index];
-  const source = sources.find(({ name }) => name === open?.source);
-  if (!open || !entry || !source) return false;
+  if (!open || !entry) return false;
   tell(editor, "close");
-  source.pick(entry.id, open, editor);
+  entry.pick(open, editor);
   return true;
 }
 
@@ -182,13 +181,13 @@ function step(editor: Editor, by: 1 | -1): boolean {
   return true;
 }
 
-type Key = (editor: Editor, sources: readonly Source[]) => boolean;
+type Key = (editor: Editor) => boolean;
 
 const KEYS: Record<string, Key> = {
   ArrowDown: (editor) => step(editor, 1),
   ArrowUp: (editor) => step(editor, -1),
-  Enter: (editor, sources) => pick(editor, sources, openMenu(editor.state)?.index ?? 0),
-  Tab: (editor, sources) => pick(editor, sources, openMenu(editor.state)?.index ?? 0),
+  Enter: (editor) => pick(editor, openMenu(editor.state)?.index ?? 0),
+  Tab: (editor) => pick(editor, openMenu(editor.state)?.index ?? 0),
   Escape: (editor) => {
     closeMenu(editor);
     return true;
@@ -237,7 +236,7 @@ export const Suggest = Extension.create<{ sources: readonly Source[] }>({
             // A key that an input method takes belongs to the word it composes.
             if (!openMenu(view.state) || event.isComposing || view.composing) return false;
             if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
-            return KEYS[event.key]?.(editor, sources) ?? false;
+            return KEYS[event.key]?.(editor) ?? false;
           },
           handleDOMEvents: {
             blur: () => {

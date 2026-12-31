@@ -3,7 +3,6 @@ import type { Node, Schema } from "@tiptap/pm/model";
 import type { Command, EditorState } from "@tiptap/pm/state";
 import { FileText } from "lucide-react";
 
-import { parseId } from "@/api/boundary";
 import type { PageId } from "@/api/types";
 import { showToast } from "@/ui";
 
@@ -11,8 +10,21 @@ import { createRandomId } from "../../schema/ids";
 import { type FlatBlock, idOf, indexAt, readBlocks } from "../../flat/model";
 import type { PersonEntry } from "../people/directory";
 import { asOneStep, belowFamily, canEdit, runAsStep, type StepName } from "../steps";
-import type { Asked, Entry, Source } from "../suggest/suggest";
+import type { Entry, Source } from "../suggest/suggest";
 import { type PageDirectory, type PageEntry, UNTITLED } from "./directory";
+
+/** Puts a piece where the words were typed, with a space to go on behind it, as one step. */
+const putting =
+  (step: StepName, piece: () => JSONContent): Entry["pick"] =>
+  (asked, editor) => {
+    asOneStep(editor, step, () => {
+      editor
+        .chain()
+        .focus()
+        .insertContentAt(asked, [piece(), { type: "text", text: " " }])
+        .run();
+    });
+  };
 
 const toEntry = ({ id, title, icon, place }: PageEntry): Entry => ({
   id,
@@ -21,6 +33,7 @@ const toEntry = ({ id, title, icon, place }: PageEntry): Entry => ({
   group: "Pages",
   icon: icon ?? FileText,
   shortcut: null,
+  pick: putting("pageLink", () => ({ type: "pageLink", attrs: { pageId: id } })),
 });
 
 /** The sign beside a person is the one that the mention begins with. */
@@ -31,18 +44,12 @@ const toPerson = ({ id, name, hint }: PersonEntry): Entry => ({
   group: "People",
   icon: "@",
   shortcut: null,
+  // Each mention has a name of its own: the same person twice is two mentions.
+  pick: putting("mention", () => ({
+    type: "mention",
+    attrs: { id: createRandomId(), userId: id },
+  })),
 });
-
-/** Puts a piece where the words were typed, with a space to go on behind it, as one step. */
-function put(editor: Editor, asked: Asked, step: StepName, piece: JSONContent): void {
-  asOneStep(editor, step, () => {
-    editor
-      .chain()
-      .focus()
-      .insertContentAt(asked, [piece, { type: "text", text: " " }])
-      .run();
-  });
-}
 
 /**
  * The menus behind "[[" and "@": the pages of the workspace, found by their titles, and behind "@"
@@ -51,24 +58,13 @@ function put(editor: Editor, asked: Asked, step: StepName, piece: JSONContent): 
 export function pageSources(pages: PageDirectory): Source[] {
   const { people } = pages;
   const found = (query: string) => pages.search(query).map(toEntry);
-  const pick: Source["pick"] = (id, asked, editor) => {
-    const userId = parseId("UserId", id);
-    // No page has the id of a person.
-    if (userId !== null && people?.find(userId)) {
-      // Each mention has a name of its own: the same person twice is two mentions.
-      put(editor, asked, "mention", { type: "mention", attrs: { id: createRandomId(), userId } });
-    } else {
-      put(editor, asked, "pageLink", { type: "pageLink", attrs: { pageId: id } });
-    }
-  };
   return [
-    { name: "pages", sign: "[[", label: "Pages", entries: found, pick },
+    { name: "pages", sign: "[[", label: "Pages", entries: found },
     {
       name: "people",
       sign: "@",
       label: "People and pages",
       entries: (query) => [...(people?.search(query).map(toPerson) ?? []), ...found(query)],
-      pick,
     },
   ];
 }

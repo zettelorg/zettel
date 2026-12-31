@@ -8,8 +8,9 @@ import type { DocAnchor, ThreadId } from "@/api/types";
 
 import { formattingOf } from "../format/range";
 import { isTouch } from "../floating";
-import { keep, type Range, rangeOf } from "../kept";
+import { keep, type Range } from "../kept";
 import { canEdit } from "../steps";
+import { lineWith, placeOf } from "./found";
 import type { CommentedText, MarkedWords, ShownThreads, TextComments } from "./talk";
 
 /** How much of the words is shown with the comment: as much as the server keeps of them. */
@@ -27,7 +28,7 @@ export function markedWords(state: EditorState): MarkedWords | null {
   const kept = marked && keep(state, marked);
   if (!marked || !kept) return null;
   const quote = quoteOf(state, marked);
-  return quote === "" ? null : { quote, kept };
+  return quote === "" ? null : { quote, kept, line: lineWith(state, marked, kept) };
 }
 
 /**
@@ -113,8 +114,8 @@ function show(editor: Editor, thread: ThreadId, again: () => void): boolean {
 /** The text of an editor, as the comments beside it use it. `again` draws what stands out in it anew. */
 export const commentedText = (editor: Editor, again: () => void): CommentedText => ({
   show: (thread) => !editor.isDestroyed && show(editor, thread, again),
-  placesOf: ({ kept }) => {
-    const range = editor.isDestroyed ? null : rangeOf(editor.state, kept);
+  placesOf: (words) => {
+    const range = editor.isDestroyed ? null : placeOf(editor.state, words);
     // The letters as they are now: a block that was moved or split meanwhile was written anew.
     const now = range && keep(editor.state, range);
     if (!now) return null;
@@ -123,9 +124,9 @@ export const commentedText = (editor: Editor, again: () => void): CommentedText 
       end: hex(Y.encodeRelativePosition(now.to)),
     };
   },
-  backTo: ({ kept }) => {
+  backTo: (words) => {
     if (!canEdit(editor)) return;
-    const range = rangeOf(editor.state, kept);
+    const range = placeOf(editor.state, words);
     if (range) mark(editor, range);
     editor.view.focus();
   },

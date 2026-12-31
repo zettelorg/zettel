@@ -9,6 +9,7 @@ import type {
   Unread,
 } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { testId, testTime } from "@/test/ids";
 import { aNode } from "@/test/pages";
 import { openApp, W } from "@/test/workspace";
@@ -105,11 +106,11 @@ describe("the inbox in the sidebar", () => {
 
   it("shows no number while nothing is unread, and says when there are more than are counted", async () => {
     const server = inbox([]);
-    const { say } = await openApp({ pages: [plan], more: server.handlers });
+    const { say, api } = await openApp({ pages: [plan], more: server.handlers });
     expect(await link(/^Inbox$/)).toBeInTheDocument();
-    server.handlers[`GET ${N}/count`] = () => ({ count: "more_than", unread: 99 });
+    api.mock({ [`GET ${N}/count`]: () => ({ count: "more_than", unread: 99 }) });
     act(() => say({ type: "inbox_changed" }));
-    await waitFor(() => expect(screen.getByRole("link", { name: /^Inbox/ })).toBeInTheDocument());
+    expect(await link(/^Inbox 99\+ unread$/)).toBeInTheDocument();
   });
 });
 
@@ -158,29 +159,78 @@ describe("the list of what somebody was told", () => {
   });
 
   it("lists what is unread by itself, and the focus goes on from a row that leaves it", async () => {
-    const { user } = await open(inbox(three()));
+    const { user } = await open(
+      inbox([told(5, "reply", "Five,"), told(4, "reply", "Four,"), ...three()]),
+    );
     await user.click(await screen.findByRole("button", { name: "Unread only" }));
     const list = await screen.findByRole("list", { name: "Unread" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-    const [mark] = within(list).getAllByRole("button", { name: "Mark as read" });
-    mark?.focus();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+    // The second one goes, and the focus is on the one that stands in its place, not on the first.
+    within(list).getAllByRole("button", { name: "Mark as read" })[1]?.focus();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(1));
-    expect(await link(/answered on Plan/)).toHaveFocus();
+    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(3));
+    expect(await link(/Look at this/)).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "All as read" }));
     expect(await screen.findByText("You have read everything")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Unread only" })).toHaveFocus());
   });
 
-  it("goes on with what is older when it is asked", async () => {
+  it("leaves the focus where the person has gone, whatever arrives or leaves then", async () => {
     const server = inbox(three());
+    const { user, say } = await open(server);
+    await user.click(await screen.findByRole("button", { name: "Unread only" }));
+    const list = await screen.findByRole("list", { name: "Unread" });
+    (await link(/Look at this/)).focus();
+    await user.click(screen.getByText(/^What people told you/));
+    const { activeElement: here } = document;
+    expect(list).not.toContainElement(here instanceof HTMLElement ? here : null);
+    // The row that had it goes, and another one comes.
+    server.store.all = [told(6, "reply", "Now,"), ...three().slice(1)];
+    act(() => say({ type: "inbox_changed" }));
+    await link(/Now,/);
+    await waitFor(() => expect(within(list).queryByText(/Look at this/)).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(here);
+  });
+
+  it("goes on with what is older when it is asked, with the focus on the first of it", async () => {
+    const server = inbox([told(4, "reply", "Four,"), ...three()]);
     server.store.size = 2;
     const { user } = await open(server);
-    await link(/answered on/);
-    expect(screen.queryByRole("link", { name: /commented on/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Show older" }));
+    await link(/Four,/);
+    expect(screen.queryByRole("link", { name: /answered on Plan.*Yes,/ })).not.toBeInTheDocument();
+    screen.getByRole("button", { name: "Show older" }).focus();
+    await user.keyboard("{Enter}");
     expect(await link(/commented on/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+    await waitFor(async () => expect(await link(/Yes,/)).toHaveFocus());
+  });
+
+  it("shows two quick marks from the press on, whatever answer comes in between", async () => {
+    const server = inbox(three());
+    const [one, two] = [deferred(), deferred()];
+    const waits = [one, two];
+    const { user, say } = await open(server, {
+      [`PUT ${N}/{notification_id}/state`]: async (call) => {
+        const answer = server.handlers[`PUT ${N}/{notification_id}/state`];
+        await waits.shift()?.promise;
+        return answer?.(call) ?? apiFailure("internal");
+      },
+    });
+    const list = within(await screen.findByRole("list", { name: "Inbox" }));
+    const unread = () => list.queryAllByRole("button", { name: "Mark as read" }).length;
+    await user.click(list.getAllByRole("button", { name: "Mark as read" })[0] ?? document.body);
+    await user.click(list.getAllByRole("button", { name: "Mark as read" })[0] ?? document.body);
+    const seen: number[] = [];
+    const watch = new MutationObserver(() => seen.push(unread()));
+    watch.observe(document.body, { attributes: true, childList: true, subtree: true });
+    expect(unread()).toBe(0);
+    one.resolve();
+    expect(await link(/^Inbox 1 unread$/)).toBeInTheDocument();
+    act(() => say({ type: "inbox_changed" }));
+    two.resolve();
+    expect(await link(/^Inbox$/)).toBeInTheDocument();
+    watch.disconnect();
+    expect(new Set(seen)).toEqual(new Set([0]));
   });
 
   it("says what it is for while it is empty, and when it could not be loaded", async () => {

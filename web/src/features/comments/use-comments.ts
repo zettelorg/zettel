@@ -10,12 +10,18 @@ import { threadIn } from "@/features/tree";
 import { type Threads, threadsQuery, useWhere } from "./queries";
 import { Talk } from "./talk";
 
+/**
+ * Who gets the keyboard when a thread is shown. `thread`: somebody followed a link or pressed a key to read it.
+ * `free`: the thread, unless the person has gone on to something else, because it comes when the server
+ * has answered. `text`: they pressed on its words and go on in the text.
+ */
+export type Focus = "thread" | "free" | "text";
+
 /** What the panel shows: all threads, one of them, or the field for a comment on marked words. */
 export type PanelView =
   | { is: "closed" }
   | { is: "all" }
-  /** `focus`: whether the thread gets the keyboard, or whoever pressed on its words goes on in the text. */
-  | { is: "one"; thread: ThreadId; focus: boolean }
+  | { is: "one"; thread: ThreadId; focus: Focus }
   /** `turn` is another number each time that somebody begins, also on the same words. */
   | { is: "words"; words: MarkedWords; turn: number };
 
@@ -27,6 +33,11 @@ const CLOSED: PanelView = { is: "closed" };
 export interface PageCommentsState {
   panel: PanelView;
   show: (panel: PanelView) => void;
+  /**
+   * The comment of this turn has its thread, which takes the place of its field. If the field is not
+   * there any more, the person has closed it or begun another, and nothing is shown to them.
+   */
+  made: (turn: number, thread: ThreadId) => void;
   /** Opens the panel with all threads, or closes it. */
   toggle: () => void;
   /** What the text of the page is given. */
@@ -90,7 +101,7 @@ function useLinked(show: (view: PanelView) => void): void {
   if (hash === seen) return;
   setSeen(hash);
   const thread = threadIn(hash);
-  if (thread !== null) show({ is: "one", thread, focus: true });
+  if (thread !== null) show({ is: "one", thread, focus: "thread" });
 }
 
 /**
@@ -106,7 +117,7 @@ export function usePageComments(node: PageNode, trashed: boolean): PageCommentsS
         turn += 1;
         show({ is: "words", words, turn });
       },
-      open: (thread, by) => show({ is: "one", thread, focus: by === "key" }),
+      open: (thread, by) => show({ is: "one", thread, focus: by === "key" ? "thread" : "text" }),
     });
   });
   useLinked(show);
@@ -125,6 +136,10 @@ export function usePageComments(node: PageNode, trashed: boolean): PageCommentsS
     () => ({
       panel,
       show,
+      made: (turn, thread) =>
+        show((now) =>
+          now.is === "words" && now.turn === turn ? { is: "one", thread, focus: "free" } : now,
+        ),
       toggle: () => show((now) => (now.is === "closed" ? { is: "all" } : CLOSED)),
       text: talk,
       talk,

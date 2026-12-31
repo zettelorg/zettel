@@ -2,7 +2,9 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Comment, Thread } from "@/api/types";
-import type { MockHandlers } from "@/test/api-mock";
+import { commentDraftsOf, keepCommentDraft } from "@/api/comment-drafts";
+import { apiFailure, type MockHandlers } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { testId, testTime } from "@/test/ids";
 
 import { select } from "./fuzz/client";
@@ -15,7 +17,7 @@ const THREAD = testId("ThreadId", 1);
 const named = { people: [], pages: [] };
 
 /** A server that takes one thread about words, and answers with it from then on. */
-function oneThread() {
+function oneThread(until: Promise<void> = Promise.resolve()) {
   const all: Thread[] = [];
   const began = (text: Comment["said"]): Thread => ({
     id: THREAD,
@@ -43,7 +45,8 @@ function oneThread() {
       if (thread === undefined) throw new Error("There is no thread");
       return { thread, items: [thread.first], next: null, named };
     },
-    [`POST ${P}/threads`]: ({ body }) => {
+    [`POST ${P}/threads`]: async ({ body }) => {
+      await until;
       const thread = began({ kind: "text", text: body.text ?? [], markdown: "" });
       all.push(thread);
       return thread;
@@ -65,6 +68,8 @@ async function commentOnFirst() {
   return { editor, field };
 }
 
+const FIELD = "Comment on the marked words";
+const theField = () => screen.findByRole("textbox", { name: FIELD });
 const side = () => screen.findByRole("complementary", { name: "Comments" });
 
 describe("a comment on words of the text", () => {
@@ -102,9 +107,98 @@ describe("a comment on words of the text", () => {
     await app.user.keyboard("Is it?{Enter}");
     expect(await screen.findByText(/sent as soon as the page is saved/)).toBeInTheDocument();
     expect(app.api.calls(`POST ${P}/threads`)).toHaveLength(0);
+    // It is shown as it will go: whoever wants to go on writing takes it back into its field.
+    expect(screen.queryByRole("textbox", { name: FIELD })).not.toBeInTheDocument();
+    await app.user.click(screen.getByRole("button", { name: "Change it" }));
+    await waitFor(async () => expect(await theField()).toHaveFocus());
+    await app.user.keyboard(" Or not?");
+    act(() => app.server.save());
+    await settle(app);
+    expect(app.api.calls(`POST ${P}/threads`)).toHaveLength(0);
+    expect(await theField()).toHaveTextContent("Is it? Or not?");
+    await app.user.keyboard("{Enter}");
+    await waitFor(() => expect(app.api.calls(`POST ${P}/threads`)).toHaveLength(1));
+    expect(app.api.calls(`POST ${P}/threads`)[0]?.body).toMatchObject({
+      text: [{ text: "Is it? Or not?" }],
+    });
+  });
+
+  it("goes by itself once the page is saved, and drops nothing that was typed for it since", async () => {
+    const app = await openApp({ more: oneThread() });
+    await pageText();
+    await settle(app);
+    app.server.autosave = false;
+    const editor = await shownEditor();
+    act(() => {
+      select({ editor }, 0, 0);
+      editor.view.dispatch(editor.state.tr.insertText("First "));
+    });
+    await commentOnFirst();
+    await app.user.keyboard("Is it?{Enter}");
+    await screen.findByText(/sent as soon as the page is saved/);
+    // The same comment is open in another tab, where somebody goes on with it.
+    const [draft] = commentDraftsOf(plan.id);
+    if (draft === undefined) throw new Error("Nothing is kept");
+    keepCommentDraft({ ...draft, text: "Is it? Or not?" }, { type: "doc", more: true });
     act(() => app.server.save());
     await settle(app);
     await waitFor(() => expect(app.api.calls(`POST ${P}/threads`)).toHaveLength(1));
+    expect(await screen.findByText("Comment sent")).toBeInTheDocument();
+    expect(commentDraftsOf(plan.id).map(({ text }) => text)).toEqual(["Is it? Or not?"]);
+  });
+
+  it("does not come back to a panel that was closed, nor to a comment that was begun since", async () => {
+    const answer = deferred();
+    const app = await openApp({ more: oneThread(answer.promise) });
+    await pageText();
+    await settle(app);
+    const { editor } = await commentOnFirst();
+    await app.user.keyboard("Is it?{Enter}");
+    await screen.findByText(/Sending…/);
+    await app.user.click(screen.getByRole("button", { name: "Close the comments" }));
+    // It is on its way: nobody says that it was not sent, or it would be sent twice.
+    expect(screen.queryByText(/which was not sent/)).not.toBeInTheDocument();
+    act(() => editor.view.focus());
+    // Another one is begun, with a field of its own and nothing of the first in it.
+    const { field } = await commentOnFirst();
+    expect(field).toHaveTextContent(/^$/);
+    await app.user.keyboard("And this");
+    answer.resolve();
+    expect(await screen.findByText("Comment sent")).toBeInTheDocument();
+    expect(await theField()).toHaveTextContent("And this");
+    expect(await theField()).toHaveFocus();
+    expect(commentDraftsOf(plan.id).map(({ text }) => text)).toEqual(["And this"]);
+  });
+
+  it("leaves the keyboard to whoever has gone on in the text, with the panel closed or open", async () => {
+    const answer = deferred();
+    const app = await openApp({ more: oneThread(answer.promise) });
+    await pageText();
+    await settle(app);
+    const { editor } = await commentOnFirst();
+    await app.user.keyboard("Is it?{Enter}");
+    await screen.findByText(/Sending…/);
+    act(() => editor.view.focus());
+    answer.resolve();
+    expect(await within(await side()).findByRole("article")).toBeInTheDocument();
+    expect(editor.view.hasFocus()).toBe(true);
+    await app.user.click(screen.getByRole("button", { name: "Close the comments" }));
+    expect(screen.queryByRole("complementary", { name: "Comments" })).not.toBeInTheDocument();
+  });
+
+  it("says why one was refused under that one alone, and not under the next on other words", async () => {
+    const app = await openApp({
+      more: { ...oneThread(), [`POST ${P}/threads`]: () => apiFailure("conflict") },
+    });
+    await pageText();
+    await settle(app);
+    await commentOnFirst();
+    await app.user.keyboard("Is it?{Enter}");
+    expect(await screen.findByText(/These words are being changed/)).toBeInTheDocument();
+    await app.user.keyboard("{Escape}");
+    await commentOnFirst();
+    expect(await theField()).toHaveTextContent("Is it?");
+    expect(within(await side()).queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("goes back to the text when it is closed, and keeps what was typed for the next one", async () => {

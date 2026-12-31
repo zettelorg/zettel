@@ -46,6 +46,12 @@ function foundIn({ data, error }: { data: WholeThread | undefined; error: unknow
   return { is: error === null ? "asked" : "failed" };
 }
 
+/** Whether the keyboard is nobody's, or in the panel itself, where a field has just gone. */
+function isFree(place: HTMLElement | null): boolean {
+  const { activeElement: at } = document;
+  return at === null || at === document.body || place?.contains(at) === true;
+}
+
 export interface OneProps {
   view: Extract<PanelView, { is: "one" }>;
   who: Who;
@@ -76,8 +82,10 @@ export function One({ view, who, frozen, onAll }: OneProps) {
     // Once for each time that it is asked for, and not when somebody answers in it.
     if (name === null || said.current === view) return;
     said.current = view;
-    if (focus) place.current?.querySelector("article")?.focus();
-    else announce(name);
+    if (focus === "text") announce(name);
+    else if (focus === "thread" || isFree(place.current)) {
+      place.current?.querySelector("article")?.focus();
+    }
   }, [view, focus, name, announce]);
   return (
     <div ref={place} className="cm-panel-body">
