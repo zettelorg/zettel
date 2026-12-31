@@ -108,7 +108,7 @@ pub fn write(blocks: &[Block]) -> Result<Vec<Node>, WriteError> {
 ///
 /// # Errors
 ///
-/// As [`write`].
+/// As [`write()`].
 pub fn write_inside(blocks: &[Block], depth: Indent) -> Result<Vec<Node>, WriteError> {
     let mut blocks = canonical(blocks);
     for block in &mut blocks {

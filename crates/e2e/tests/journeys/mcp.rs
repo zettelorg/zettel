@@ -95,10 +95,11 @@ async fn changes(way: Way) -> Result<()> {
 }
 
 async fn done(desk: &Desk, tool: &'static str, arguments: Value) -> Result<Value> {
-    match desk.call(tool, arguments).await? {
-        Told::Done(answer) => Ok(answer),
-        told => anyhow::bail!("{tool}: {told:?}"),
-    }
+    let told = desk.call(tool, arguments).await?;
+    let Told::Done(answer) = told else {
+        anyhow::bail!("{tool}: {told:?}");
+    };
+    Ok(answer)
 }
 
 /// What an answer says about before is all that it takes to go back there.

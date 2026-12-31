@@ -28,10 +28,11 @@ fn route_of(fields: &Value, query: &[(&str, Value)]) -> Result<Operation, String
 
 /// What that route answers.
 fn list_of(fields: &Value, query: &[(&str, Value)]) -> Result<Shape, String> {
-    match route_of(fields, query)?.answer {
-        Answer::Json(shape) => Ok(shape),
-        other => panic!("{other:?}"),
-    }
+    let answer = route_of(fields, query)?.answer;
+    let Answer::Json(shape) = answer else {
+        panic!("{answer:?}");
+    };
+    Ok(shape)
 }
 
 fn pages() -> Value {

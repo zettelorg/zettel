@@ -75,7 +75,7 @@ pub enum DateRange {
 }
 
 /// Some days in UTC: from a first one, to a last one, or between two. The named ones are part of it, and there is always
-/// one, because only [`DaySpan::read`] makes it.
+/// one, because only `DaySpan::read` makes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DaySpan {
     from: Option<Day>,

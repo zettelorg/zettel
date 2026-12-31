@@ -107,12 +107,11 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for `WorkspaceTx::place`, where the caller needs `edit`. [`Refusal::NO_TAG_TO_USE`] about the first tag that a
+    /// As for `WorkspaceTx::place`, where the caller needs `edit`. `Refusal::NO_TAG_TO_USE` about the first tag that a
     /// caller does not know who cannot make one, and `conflict` if the workspace would have more than 5,000 tags.
     /// [`Refusal::NO_ROOM`] and [`Refusal::UPLOAD_ENDED`] for the files. Fails if the writer is not the newest. Otherwise
     /// fails if a query fails.
     ///
-    /// [`Refusal::NO_TAG_TO_USE`]: crate::Refusal::NO_TAG_TO_USE
     /// [`Refusal::NO_ROOM`]: crate::Refusal::NO_ROOM
     /// [`Refusal::UPLOAD_ENDED`]: crate::Refusal::UPLOAD_ENDED
     pub async fn create_page_with(

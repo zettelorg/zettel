@@ -37,22 +37,23 @@ const MOST: i32 = 2_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kept {
     /// People or programs were writing, and some time had passed.
-    AsTimePasses,
+    TimePassed,
     /// The text was about to be replaced: this is the way back to what a person had written.
-    AsTheWayBackToAPerson,
+    WayBackToAPerson,
     /// The same, and only programs had written since the version before.
-    AsTheWayBackToAProgram,
+    WayBackToAProgram,
 }
 
 impl Kept {
     /// Whether it stays in a step that leaves one of each such stretch, although a later one is of the same.
     fn outlasts(self, stretch: Stretch) -> bool {
         match (self, stretch) {
-            (Self::AsTimePasses, _)
-            | (Self::AsTheWayBackToAProgram, Stretch::Day)
+            (Self::TimePassed, _)
+            | (Self::WayBackToAProgram, Stretch::Day)
             | (_, Stretch::Month) => false,
-            (Self::AsTheWayBackToAPerson, Stretch::Day)
-            | (_, Stretch::TenMinutes | Stretch::Hour) => true,
+            (Self::WayBackToAPerson, Stretch::Day) | (_, Stretch::TenMinutes | Stretch::Hour) => {
+                true
+            }
         }
     }
 }
@@ -122,19 +123,19 @@ impl Due {
 
     fn kept(&self, by_a_person: bool) -> Result<Kept, DbError> {
         Ok(match (decode(self.cause.as_str())?, by_a_person) {
-            (VersionCause::Auto, _) => Kept::AsTimePasses,
+            (VersionCause::Auto, _) => Kept::TimePassed,
             (
                 VersionCause::BeforeRestore
                 | VersionCause::BeforeReplace
                 | VersionCause::BeforeRestart,
                 true,
-            ) => Kept::AsTheWayBackToAPerson,
+            ) => Kept::WayBackToAPerson,
             (
                 VersionCause::BeforeRestore
                 | VersionCause::BeforeReplace
                 | VersionCause::BeforeRestart,
                 false,
-            ) => Kept::AsTheWayBackToAProgram,
+            ) => Kept::WayBackToAProgram,
         })
     }
 

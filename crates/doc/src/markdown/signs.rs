@@ -16,26 +16,56 @@ use crate::words::{Layers, character};
 #[derive(Debug, Default)]
 pub(super) struct Signs(Vec<Range<usize>>);
 
+/// What changes in a text about how its characters are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    IntoTable,
+    OutOfTable,
+    /// All of it is code.
+    Code,
+    /// All of it is HTML, which is the line of a toggle.
+    Html,
+    None,
+}
+
+impl Turn {
+    fn of(event: &Event<'_>) -> Self {
+        if matches!(event, Event::Start(Tag::Table(_))) {
+            Self::IntoTable
+        } else if matches!(event, Event::End(TagEnd::Table)) {
+            Self::OutOfTable
+        } else if matches!(event, Event::Start(Tag::CodeBlock(_)) | Event::Code(_)) {
+            Self::Code
+        } else if matches!(event, Event::Start(Tag::HtmlBlock)) {
+            Self::Html
+        } else {
+            Self::None
+        }
+    }
+}
+
 impl Signs {
     pub(super) fn of(markdown: &str) -> Self {
         let mut signs = Self::default();
         let mut is_in_table = false;
         let mut end = 0;
         for (event, source) in parser(markdown).into_offset_iter() {
-            if matches!(event, Event::Start(Tag::Table(_))) {
-                is_in_table = true;
-            } else if matches!(event, Event::End(TagEnd::Table)) {
-                is_in_table = false;
-            } else if matches!(event, Event::Start(Tag::CodeBlock(_)) | Event::Code(_)) {
-                signs.add_text(markdown, end..source.start, Layers::Markdown);
-                if is_in_table {
-                    signs.add_bars(markdown, &source);
+            match Turn::of(&event) {
+                Turn::IntoTable => is_in_table = true,
+                Turn::OutOfTable => is_in_table = false,
+                Turn::Code => {
+                    signs.add_text(markdown, end..source.start, Layers::Markdown);
+                    if is_in_table {
+                        signs.add_bars(markdown, &source);
+                    }
+                    end = source.end;
                 }
-                end = source.end;
-            } else if matches!(event, Event::Start(Tag::HtmlBlock)) {
-                signs.add_text(markdown, end..source.start, Layers::Markdown);
-                signs.add_text(markdown, source.clone(), Layers::Html);
-                end = source.end;
+                Turn::Html => {
+                    signs.add_text(markdown, end..source.start, Layers::Markdown);
+                    signs.add_text(markdown, source.clone(), Layers::Html);
+                    end = source.end;
+                }
+                Turn::None => {}
             }
         }
         signs.add_text(markdown, end..markdown.len(), Layers::Markdown);

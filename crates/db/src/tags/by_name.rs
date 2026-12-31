@@ -226,7 +226,7 @@ impl NamesOfTags {
     ///
     /// [`Refusal::NO_TAG_TO_USE`] about the first name that a caller does not know who cannot make a tag. `conflict` if
     /// the workspace would have more than 5,000 tags. Otherwise fails if a query fails.
-    pub(super) async fn to_put(
+    pub(super) async fn find_or_make(
         &mut self,
         tx: &mut WorkspaceTx,
         names: &[TagName],
@@ -278,7 +278,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// [`Refusal::NO_SUCH_TAG`] about the first name that means none. It lists only tags that the caller may know of.
+    /// `Refusal::NO_SUCH_TAG` about the first name that means none. It lists only tags that the caller may know of.
     /// Otherwise fails if the query fails.
     pub async fn tags_called(
         &self,

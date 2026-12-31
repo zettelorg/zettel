@@ -66,7 +66,7 @@ fn for_readers(mut document: OpenApi, config: &Config) -> OpenApi {
     components.add_security_schemes_from_iter(ways_in(config));
     for item in document.paths.paths.values_mut() {
         for place in operations_of(item) {
-            *place = place.take().filter(|it| is_built(it)).map(with_help);
+            *place = place.take().filter(is_built).map(with_help);
         }
     }
     let paths = &mut document.paths.paths;
