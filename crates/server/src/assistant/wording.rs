@@ -211,72 +211,71 @@ impl BareFence {
     }
 }
 
-/// How models begin what they say about their answer, and not in it.
-const OPENINGS: [&str; 6] = [
-    "here is ",
-    "here's ",
-    "here are ",
-    "this is ",
-    "below is ",
-    "below are ",
+/// How a model says that its answer comes now. The whole line has to be one of these, one of [`DONE`], one of [`IT`] and a
+/// colon: a line of the text itself hardly is, and **a sentence that is lost is worse than one too many**.
+const HERE: [&str; 4] = [
+    "here is the ",
+    "here's the ",
+    "here is your ",
+    "here's your ",
 ];
-/// What may stand before that. All by itself it can be the text: "Of course!"
-const POLITE: [&str; 5] = ["sure", "certainly", "of course", "absolutely", "okay"];
-/// What a model calls its own answer. "Here are the reasons:" has none of these, and is the text.
-const THE_JOB: [&str; 18] = [
+const DONE: [&str; 11] = [
     "corrected",
     "improved",
-    "polished",
     "revised",
     "edited",
     "rewritten",
     "reworded",
+    "polished",
     "shortened",
-    "shorter",
-    "condensed",
-    "lengthened",
     "expanded",
-    "longer",
     "simplified",
-    "simpler",
     "translated",
-    "translation",
-    "version",
 ];
+const IT: [&str; 2] = [" text", " version"];
 
-/// Whether this line says something about the job alone. Only in English: the other languages are asked not to do it as well,
-/// and **what is not known here stays**, because whatever goes is missing on the page.
-fn is_about_the_job(line: &str) -> bool {
+/// Whether this line says that the answer comes, and nothing else. Only in English: the other languages are asked not to do
+/// it as well.
+fn announces(line: &str) -> bool {
     let line = line
         .trim()
-        .trim_matches(['*', '_'])
+        .trim_matches('*')
         .to_lowercase()
         .replace('\u{2019}', "'");
-    let Some(line) = line.strip_suffix([':', '!', '.']) else {
+    let line = ["sure! ", "certainly! "]
+        .iter()
+        .find_map(|it| line.strip_prefix(it))
+        .unwrap_or(&line);
+    let Some(what) = HERE.iter().find_map(|it| line.strip_prefix(it)) else {
         return false;
     };
-    let after_polite = POLITE.iter().find_map(|word| line.strip_prefix(word));
-    let rest = after_polite
-        .map(|rest| rest.trim_start_matches([',', '!', '.', ':', ' ', '-', '\u{2014}']));
-    let rest = rest.unwrap_or(line);
-    let Some(called) = OPENINGS.iter().find_map(|words| rest.strip_prefix(words)) else {
+    let Some(what) = what.strip_suffix(':') else {
         return false;
     };
-    let words: Vec<&str> = called.split_whitespace().collect();
-    words.len() <= 8 && words.iter().any(|word| THE_JOB.contains(word))
+    let done = IT.iter().find_map(|it| what.strip_suffix(it));
+    what == "translation" || done.is_some_and(|done| DONE.contains(&done))
+}
+
+/// Whether the text that was sent could have such a line itself: one that ends in a colon, in whatever language, or one that
+/// speaks of what is here.
+fn could_announce(source: &str) -> bool {
+    let said = source.to_lowercase().replace('\u{2019}', "'");
+    said.lines()
+        .any(|line| line.trim_end().trim_end_matches('*').ends_with(':'))
+        || said.contains("here is")
+        || said.contains("here's")
 }
 
 /// The text in the answer of a model, without what it was asked to leave out. `source` is what it was sent: what stands
-/// there as well is meant.
+/// there as well is meant. Whoever has asked in their own words can have asked for any line.
 pub(super) fn cleaned<'a>(wrote: &'a str, source: &str, fence: BareFence) -> &'a str {
     let source = source.trim_start();
     let mut text = wrote.trim_start_matches(['\n', '\r']);
-    let first_of = |text: &str| text.lines().next().unwrap_or_default().trim().to_owned();
-    // A text that begins with such a line itself, in whatever language, has one in the answer too.
-    let begins_so = first_of(source).ends_with(':') || is_about_the_job(&first_of(source));
     if let Some((first, rest)) = text.split_once('\n')
-        && !begins_so
-        && is_about_the_job(first)
+        && fence == BareFence::Wrapping
+        && rest.starts_with(['\n', '\r', '`'])
+        && announces(first)
+        && !could_announce(source)
     {
         text = rest.trim_start_matches(['\n', '\r']);
     }

@@ -16,7 +16,7 @@ Measures whether search finds the page a person means. Everything here is invent
 | `tests/titles.rs`               | the gate: how many of the 66 queries about titles find their page among the first three                  |
 | `src/texts.rs`                  | the search of the server over that workspace. What the server asks the database is looked up in memory   |
 | `tests/texts.rs`                | the gate for texts: how many of 100 queries find their page among the first 1, 3 and 10                  |
-| `data/birdhouse-*`              | 957 pages of a household and a small company, and 393 judged queries for them (see below)                |
+| `data/birdhouse-*`              | 957 pages of a household and a small company, 394 judged queries, and regression cases (see below)       |
 | `src/birdhouse.rs`              | those pages in workspaces of any size, asked at every entrance                                           |
 | `src/switcher.rs`               | the one list that the quick switcher makes of its own titles and the pages of the server                 |
 | `tests/birdhouse.rs`            | the gate for them: no kind of query does worse than `tests/birdhouse.tsv` says, in small workspaces too  |
