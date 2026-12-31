@@ -4,6 +4,7 @@ mod call;
 mod error;
 mod incoming;
 mod patience;
+mod payload;
 mod repeat;
 
 use std::fmt;
@@ -18,12 +19,13 @@ use zettel_api::{ApiErrorCode, CHANGE_KEY};
 use zettel_ops::{Answer, Catalog, Media, Operation};
 
 pub(crate) use self::call::{
-    Call, END_SESSION, GET_INFO, GET_PAGE, GET_SESSION, GET_TOKEN, START_SESSION,
+    Call, END_SESSION, GET_IMPORT, GET_INFO, GET_PAGE, GET_SESSION, GET_TOKEN, START_SESSION,
 };
 use self::error::chain;
 pub(crate) use self::error::{ClientError, Code, Loss, Refusal, Refusing};
 pub(crate) use self::incoming::Incoming;
 pub(crate) use self::patience::{Earlier, End, Errand, Last, Waits, patiently};
+pub(crate) use self::payload::Payload;
 pub(crate) use self::repeat::Repeat;
 use crate::credentials::Credential;
 use crate::path::{ApiPath, Segment};
@@ -44,12 +46,14 @@ pub(crate) struct Client<'a> {
     catalog: &'a Catalog,
 }
 
+/// The longest that a file takes on its way, while the server says nothing. The server gives up on one that comes too slowly.
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// What a request is made of besides the credential. Without `Debug`: a password may be in the body.
 pub(crate) struct Outgoing {
     pub(crate) method: Method,
     pub(crate) url: Url,
-    /// JSON.
-    pub(crate) body: Option<String>,
+    pub(crate) body: Payload,
     pub(crate) repeat: Repeat,
 }
 
@@ -85,8 +89,26 @@ impl<'a> Client<'a> {
         credential: Option<Credential>,
         catalog: &'a Catalog,
     ) -> Result<Self, ClientError> {
+        Self::waiting(server, credential, catalog, READ_TIMEOUT)
+    }
+
+    /// The same for whoever sends a file, however long that takes.
+    pub(crate) fn for_an_upload(
+        server: Server,
+        credential: Option<Credential>,
+        catalog: &'a Catalog,
+    ) -> Result<Self, ClientError> {
+        Self::waiting(server, credential, catalog, UPLOAD_TIMEOUT)
+    }
+
+    fn waiting(
+        server: Server,
+        credential: Option<Credential>,
+        catalog: &'a Catalog,
+        longest: Duration,
+    ) -> Result<Self, ClientError> {
         zettel_tls::use_ring();
-        let builder = builder(&server);
+        let builder = builder(&server).read_timeout(longest);
         let http = builder
             .build()
             .map_err(|error| ClientError::NoClient(chain(error)))?;
@@ -119,7 +141,7 @@ impl<'a> Client<'a> {
         operation: &Operation,
         path: &Places<'_>,
         query: &[(&str, &str)],
-        body: Option<String>,
+        body: Payload,
     ) -> Result<Delivered<(Option<String>, HeaderMap)>, ClientError> {
         let mut url = self.server.at(&ApiPath::of(&operation.path, path)?);
         if !query.is_empty() {
@@ -171,8 +193,8 @@ impl<'a> Client<'a> {
         };
         let operation = self.catalog.find(id).ok_or(ClientError::NoRoute(id))?;
         let body = match serde_json::to_string(body).map_err(not_understood)? {
-            nothing if nothing == "null" => None,
-            body => Some(body),
+            nothing if nothing == "null" => Payload::Nothing,
+            body => Payload::Json(body),
         };
         let (answer, headers) = match self.call(operation, path, &[], body).await? {
             Delivered::Answered(answer) => answer,
@@ -221,12 +243,7 @@ impl<'a> Client<'a> {
 
     async fn once(&self, outgoing: &Outgoing) -> Result<Reply, ClientError> {
         let request = self.request(outgoing.method.clone(), outgoing.url.clone());
-        let request = match &outgoing.body {
-            Some(body) => request
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(body.clone()),
-            None => request,
-        };
+        let request = outgoing.body.put_into(request).await?;
         let request = named(request, outgoing.repeat);
         let request = request.header(header::ACCEPT, "application/json");
         deliver(request, &self.address_of_server()).await
@@ -349,7 +366,7 @@ impl<'a> Client<'a> {
         let outgoing = Outgoing {
             method,
             url,
-            body: None,
+            body: Payload::Nothing,
             repeat: Repeat::Reads,
         };
         let reply = self.once(&outgoing).await.ok()?;
@@ -368,7 +385,6 @@ fn builder(server: &Server) -> ClientBuilder {
     let builder = reqwest::Client::builder()
         .user_agent(format!("ztl/{}", crate::VERSION))
         .connect_timeout(CONNECT_TIMEOUT)
-        .read_timeout(READ_TIMEOUT)
         // Only `patiently` repeats a request, which knows what the tries before may have done. The library repeats
         // what it could not begin to send on a connection that was kept, and what the server refused in HTTP/2.
         // Without connections that are kept there is no such case.

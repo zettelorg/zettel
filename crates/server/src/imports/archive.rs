@@ -2,7 +2,7 @@
 
 use zettel_api::ImportProblem;
 use zettel_api::PageTitle;
-use zettel_import::{ArchiveError, ImportError, Limits, MetaError};
+use zettel_import::{ArchiveError, ImportError, Limits, MetaError, ZettelError};
 
 const MIB: u64 = 1 << 20;
 
@@ -33,6 +33,9 @@ pub(super) fn limits(max_file_bytes: u64, held: usize) -> Limits {
 pub(super) fn problem(error: &ImportError) -> ImportProblem {
     match error {
         ImportError::Archive(error) => archive_problem(error),
+        ImportError::NotAnExport => ImportProblem::NotAnExport,
+        ImportError::Zettel(ZettelError::NotRead) => ImportProblem::NotAZettelExport,
+        ImportError::Zettel(ZettelError::Newer) => ImportProblem::NewerExport,
         ImportError::MissingMeta => ImportProblem::NotATriliumExport,
         ImportError::Meta(
             MetaError::InvalidJson { .. }
@@ -65,8 +68,8 @@ fn archive_problem(error: &ArchiveError) -> ImportProblem {
         ArchiveError::Invalid { .. }
         | ArchiveError::NotFound { .. }
         | ArchiveError::Corrupt { .. } => ImportProblem::NotAZip,
-        // Trilium encrypts nothing.
-        ArchiveError::Encrypted { .. } => ImportProblem::NotATriliumExport,
+        // No program encrypts its exports.
+        ArchiveError::Encrypted { .. } => ImportProblem::NotAnExport,
         ArchiveError::TooManyEntries { .. }
         | ArchiveError::NamesTooLong { .. }
         | ArchiveError::EntryTooLarge { .. }

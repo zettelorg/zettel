@@ -63,6 +63,7 @@ pub(crate) use json::read_blocks;
 pub(crate) use links::{names_of_people, titles_of};
 pub(crate) use lock::known_migrations;
 pub use lock::{ServerLock, TakenBack};
+pub(crate) use open::FIRST;
 pub use open::{Opened, ReadBody};
 pub use projection::{PROJECTOR_VERSION, PageContent, ProjectedBody, Projection};
 pub use revisions::{Kept, NewRevision};

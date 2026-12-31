@@ -6,6 +6,7 @@
 //! reader as they may know them then.
 
 mod gone;
+mod imported;
 mod inspect;
 mod place;
 mod read;
@@ -16,6 +17,8 @@ mod under_way;
 mod write;
 
 pub use gone::{LeftInText, MarkLeft};
+pub(crate) use imported::put_imported_threads;
+pub use imported::{ImportedComment, ImportedThread, ResolvedBy};
 pub use inspect::{CommentDamage, DamagedComment, InspectedComments};
 pub use place::PlacedThread;
 pub(crate) use place::{confirm_marks, confirmed};

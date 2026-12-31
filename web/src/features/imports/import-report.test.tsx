@@ -40,7 +40,7 @@ describe("the report before an import", () => {
     await openImport({ imports: [ready] });
     await heading("What will be imported");
     expect(typeRows()).toEqual([
-      ["Type in Trilium", "Become pages", "Left out"],
+      ["Type", "Become pages", "Left out"],
       ["Text notes", "4,100", "2"],
       ["Code notes", "112", "60"],
       ["Rendered notes", "0", "20"],
@@ -136,8 +136,9 @@ describe("the report before an import", () => {
 
   it("says in words what will differ, the gravest first, with how often", async () => {
     await openImport({ imports: [ready] });
-    const differ = (await screen.findByRole("heading", { name: "What will differ from Trilium" }))
-      .parentElement;
+    const differ = (
+      await screen.findByRole("heading", { name: "What will differ from the original" })
+    ).parentElement;
     if (differ === null) throw new Error("no warnings");
     expect(
       within(differ)

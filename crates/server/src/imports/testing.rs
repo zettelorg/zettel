@@ -7,12 +7,11 @@ use anyhow::{Context as _, Result};
 use sha2::{Digest as _, Sha256};
 use zettel_api::{ImportReport, ItemOrdinal, WarningCount};
 use zettel_db::imports::{ImportPlaces, NewItem, NewItemState, NotePlace, ReadNote, UnreadNote};
-use zettel_import::Export;
 
 use super::archive::limits;
-use super::listing::List;
 use super::reading::read_some;
 use super::session::{Places, Session};
+use super::source::Source;
 use super::whole::Bounds;
 
 pub(super) type InMemory = Session<Cursor<Vec<u8>>>;
@@ -22,10 +21,9 @@ const MOST_FILE: u64 = 256 << 20;
 
 /// An export, with a page for each note that gets one.
 pub(super) fn session(zip: Vec<u8>) -> Result<InMemory> {
-    let export = Export::open(Cursor::new(zip), &limits(MOST_FILE, 128 * MIB))?;
-    let list = List::new(&export);
+    let mut export = Source::open(Cursor::new(zip), &limits(MOST_FILE, 128 * MIB))?;
     let (mut places, mut ids) = (Vec::new(), Vec::new());
-    for item in list.items(0..export.tree().notes().len(), Vec::new()) {
+    for item in export.items(0..export.count())? {
         if let NewItemState::Pending { page, .. } = item.state {
             ids.push(item.source_id);
             places.push(NotePlace {
@@ -40,9 +38,10 @@ pub(super) fn session(zip: Vec<u8>) -> Result<InMemory> {
         fingerprint: Sha256::digest(ids.join(" ")).to_vec(),
     };
     Ok(Session {
-        places: Places::new(export.tree(), stored, Vec::new())?,
+        places: Places::new(&export, stored, Vec::new())?,
         export,
         max_file_bytes: MOST_FILE,
+        importer: None,
         room: 512 * MIB,
         is_all: true,
         most_of_page: usize::MAX,
@@ -75,11 +74,8 @@ impl Found {
 
 pub(super) fn read(zip: Vec<u8>) -> Result<Found> {
     let mut session = session(zip)?;
-    let raw = session
-        .export
-        .raw_notes(0..session.export.tree().notes().len())?;
-    let list = List::new(&session.export);
-    let (items, report) = (list.items(0..list.count(), raw), list.report());
+    let all = 0..session.export.count();
+    let (items, report) = (session.export.items(all)?, session.export.report());
     let unread = items
         .iter()
         .filter(|item| matches!(item.state, NewItemState::Pending { .. }));

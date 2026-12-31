@@ -13,7 +13,7 @@ import { useCancel } from "./use-import";
 import { Stale } from "./Waiting";
 
 /** What the page is called that everything is put under, until the tree knows better. */
-export const ROOT_TITLE = "Imported from Trilium";
+export const ROOT_TITLE = "Imported pages";
 
 /** A link to the page that an import puts everything under, by the title it has now. */
 export function RootLink({ page, children }: { page: PageId; children?: string }) {

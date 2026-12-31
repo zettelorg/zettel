@@ -28,9 +28,10 @@ pub(crate) struct Named {
     name: FileName,
 }
 
-/// Uploads an export of Trilium, a ZIP with the notes as HTML, and has it analysed.
+/// Uploads an export of Trilium or of Zettel, a ZIP, and has it analysed.
 ///
-/// The body is the file itself, and `Content-Length` says how large it is. Nothing becomes a page before the
+/// The server finds out by itself which program has made it: Trilium, with the notes as HTML, or Zettel, also on another
+/// server, as Markdown or as HTML. The body is the file itself, and `Content-Length` says how large it is. Nothing becomes a page before the
 /// import is started. `import_running`: the caller has one already that is not started. `bad_request`: the
 /// length is missing or wrong, or the file comes too slowly. `payload_too_large`: the file is larger than this
 /// server takes for an import. `quota_exceeded`: the workspace has no room for it. `conflict`: the import was

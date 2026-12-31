@@ -2,6 +2,6 @@
 import type { TagCandidate } from "./TagCandidate";
 
 /**
- * Labels without a value, which can become tags.
+ * Labels without a value, or the tags of an export of Zettel. They can become tags.
  */
 export type ReportedLabels = { "is": "shown", tags: Array<TagCandidate>, } | { "is": "private" };

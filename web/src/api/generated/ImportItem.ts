@@ -5,11 +5,11 @@ import type { ItemOrdinal } from "./ItemOrdinal";
 import type { WarningCount } from "./WarningCount";
 
 /**
- * A note of an export, or a further place of one.
+ * A note of an export, or a further place of one. A page or a space of an export of Zettel.
  */
 export type ImportItem = { ordinal: ItemOrdinal, note: ImportedNote, 
 /**
- * As Trilium calls it.
+ * As in [`TypeCount`].
  */
 note_type: string, state: ImportItemState, 
 /**

@@ -11,10 +11,9 @@ use sha2::{Digest as _, Sha256};
 use zettel_api::ItemOrdinal;
 use zettel_import::{EntryPath, Export, ImportError};
 
-use super::blocks::{FileContent, WantedFile};
-use super::files::is_only_this_file;
-use super::session::Session;
-use super::whole::own_attachments;
+use super::super::blocks::{FileContent, WantedFile};
+use super::super::files::is_only_this_file;
+use super::{note, own_attachments};
 
 type Hash = [u8; 32];
 
@@ -71,8 +70,8 @@ impl Hashes {
 
 /// The attachments of a note that its page does not show, and that are copies of something that it does, by their ids.
 /// Returns how many bytes had to be read for it as well: only those whose size and checksum say that they may be.
-pub(super) fn copies<R: Read + Seek>(
-    session: &mut Session<R>,
+pub(in crate::imports) fn copies<R: Read + Seek>(
+    export: &mut Export<R>,
     ordinal: ItemOrdinal,
     files: &[WantedFile],
 ) -> Result<(Vec<String>, u64), ImportError> {
@@ -86,10 +85,13 @@ pub(super) fn copies<R: Read + Seek>(
             }
             FileContent::Embedded(bytes) => Shown::Embedded(Sha256::digest(bytes).into()),
         };
-        by_size.entry(session.size(file)).or_default().push(shown);
+        by_size
+            .entry(file.size_in(export.archive()))
+            .or_default()
+            .push(shown);
     }
-    let archive = session.export.archive();
-    let others = session.note(ordinal).into_iter().flat_map(own_attachments);
+    let archive = export.archive();
+    let others = note(export, ordinal).into_iter().flat_map(own_attachments);
     let others = others.filter_map(|attachment| {
         let entry = attachment.data_file.as_ref()?;
         let size = archive
@@ -105,16 +107,12 @@ pub(super) fn copies<R: Read + Seek>(
     for (id, entry, size) in others {
         for shown in by_size.get(&size).into_iter().flatten() {
             let is_same = match shown {
-                Shown::Entry(shown) if !session.export.archive().may_be_same(&entry, shown) => {
-                    false
-                }
+                Shown::Entry(shown) if !export.archive().may_be_same(&entry, shown) => false,
                 Shown::Entry(shown) => {
-                    let hash = hashes.of(&mut session.export, &entry)?;
-                    hash.is_some() && hash == hashes.of(&mut session.export, shown)?
+                    let hash = hashes.of(export, &entry)?;
+                    hash.is_some() && hash == hashes.of(export, shown)?
                 }
-                Shown::Embedded(shown) => {
-                    hashes.of(&mut session.export, &entry)?.as_ref() == Some(shown)
-                }
+                Shown::Embedded(shown) => hashes.of(export, &entry)?.as_ref() == Some(shown),
             };
             if is_same {
                 copies.push(id);

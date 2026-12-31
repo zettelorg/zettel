@@ -1,11 +1,10 @@
 //! The list of the notes of an export, as its metadata describes them. Nothing of what is in them is read for it.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use zettel_api::{
-    ImportReport, ImportSkip, ImportWarning, ItemOrdinal, PageId, ReportedLabels, SkipCount,
-    TypeCount,
+    ImportReport, ImportSkip, ImportSource, ImportWarning, ItemOrdinal, PageId, ReportedLabels,
 };
 use zettel_db::imports::{NewItem, NewItemState};
 use zettel_import::{
@@ -13,9 +12,10 @@ use zettel_import::{
     SkipReason,
 };
 
-use super::labels::{Labels, kept};
-use super::tally::{Tally, count, skip};
-use super::whole::own_attachments;
+use super::super::labels::{Labels, kept};
+use super::super::tally::{Tally, count, skip};
+use super::super::types::{Types, item, ordinal};
+use super::{labelled, own_attachments};
 
 /// What the exporter puts beside the notes, for a browser.
 const OWN_FILES: [&str; 4] = ["!!!meta.json", "index.html", "navigation.html", "style.css"];
@@ -23,28 +23,10 @@ const OWN_FILES: [&str; 4] = ["!!!meta.json", "index.html", "navigation.html", "
 /// What stands in the archive for a further place of a note.
 const CLONE_MARK: &str = ".clone.";
 
-/// How much of the name of a type or of an id is kept, in characters. Trilium's own are a few letters long.
-const LONGEST_WORD: usize = 100;
-
-/// How many types a report tells apart. There are 17.
-const MOST_TYPES: usize = 50;
-
-/// The name of all other types.
-const FURTHER_TYPES: &str = "…";
-
-fn word(word: &str) -> String {
-    word.chars().take(LONGEST_WORD).collect()
-}
-
-/// The place in the list of the item with this number.
-fn ordinal(index: usize) -> ItemOrdinal {
-    ItemOrdinal(count(index))
-}
-
 /// All items of an import: the notes in the order of the export, those that have no place in it, and further places of
 /// notes.
 #[derive(Debug)]
-pub(super) struct List<'a, R> {
+pub(in crate::imports) struct List<'a, R> {
     export: &'a Export<R>,
     /// What the export says wrong about notes, beside their content.
     warned: HashMap<&'a NoteId, Tally>,
@@ -58,7 +40,7 @@ enum Entry<'a> {
 }
 
 impl<'a, R> List<'a, R> {
-    pub(super) fn new(export: &'a Export<R>) -> Self {
+    pub(in crate::imports) fn new(export: &'a Export<R>) -> Self {
         let mut warned: HashMap<&NoteId, Tally> = HashMap::new();
         for warning in &export.tree().warnings().items {
             if let Some(note) = &warning.note {
@@ -69,7 +51,7 @@ impl<'a, R> List<'a, R> {
         Self { export, warned }
     }
 
-    pub(super) fn count(&self) -> usize {
+    pub(in crate::imports) fn count(&self) -> usize {
         let tree = self.export.tree();
         tree.notes().len() + tree.rejected().len() + tree.clones().len()
     }
@@ -88,7 +70,7 @@ impl<'a, R> List<'a, R> {
     }
 
     /// Whether no text was exported as HTML, but some in another format.
-    pub(super) fn is_in_wrong_format(&self) -> bool {
+    pub(in crate::imports) fn is_in_wrong_format(&self) -> bool {
         let texts = self.export.tree().notes().iter();
         let mut texts = texts
             .filter(|note| note.note_type == NoteType::Text)
@@ -112,7 +94,7 @@ impl<'a, R> List<'a, R> {
     }
 
     /// Some of the items. `raw` is what the export says of those that are notes.
-    pub(super) fn items(&self, range: Range<usize>, raw: Vec<String>) -> Vec<NewItem> {
+    pub(in crate::imports) fn items(&self, range: Range<usize>, raw: Vec<String>) -> Vec<NewItem> {
         let mut raw = raw.into_iter();
         let items = range.filter_map(|index| {
             Some(match self.entry(index)? {
@@ -146,13 +128,13 @@ impl<'a, R> List<'a, R> {
                 if note.prefix.as_ref().is_some_and(|it| !it.trim().is_empty()) {
                     tally.once(ImportWarning::PrefixLeftOut);
                 }
-                Labels::check(note, &mut tally);
+                Labels::check(&labelled(note), &mut tally);
                 (parent, self.pending(note))
             }
         };
         item(
             note.id.as_str(),
-            (&note.title, &note.note_type),
+            (&note.title, note.note_type.as_str()),
             self.parent(parent),
             (state, tally),
         )
@@ -179,7 +161,7 @@ impl<'a, R> List<'a, R> {
         };
         item(
             &note.id,
-            (&note.title, &note.note_type),
+            (&note.title, note.note_type.as_str()),
             self.parent(note.parent.as_ref()),
             (NewItemState::Skipped(reason), Tally::default()),
         )
@@ -190,40 +172,39 @@ impl<'a, R> List<'a, R> {
         let of = self.parent(Some(&clone.note))?;
         Some(item(
             clone.note.as_str(),
-            (&original.title, &original.note_type),
+            (&original.title, original.note_type.as_str()),
             self.parent(clone.parent.as_ref()),
             (NewItemState::CloneOf(of), Tally::default()),
         ))
     }
 
     /// The report, as far as the list says it: how many files and links there are is found out when the notes are read.
-    pub(super) fn report(&self) -> ImportReport {
+    pub(in crate::imports) fn report(&self) -> ImportReport {
         let tree = self.export.tree();
         let mut types = Types::default();
         let mut labels = Labels::default();
         for note in tree.notes() {
             let reason = self.export.skip_reason(&note.id);
-            types.add(&note.note_type, reason.as_ref().map(skip));
+            types.add(note.note_type.as_str(), reason.as_ref().map(skip));
             if reason.is_none() {
-                labels.add(note);
+                labels.add(&labelled(note));
             }
         }
         for note in tree.rejected() {
             if let NewItemState::Skipped(reason) = self.rejected(note).state {
-                types.add(&note.note_type, Some(reason));
+                types.add(note.note_type.as_str(), Some(reason));
             }
         }
         let others = labels.others;
         let (tags, left_out) = labels.most_used();
+        let (importable, skipped) = (types.importable, types.skipped());
+        let (skipped_by, by_type) = types.counts();
         ImportReport {
+            source: ImportSource::Trilium,
             notes_in_export: count(tree.note_count()),
-            importable: types.importable,
-            skipped: types.skipped_by.values().sum(),
-            skipped_by: types
-                .skipped_by
-                .into_iter()
-                .map(|(reason, notes)| SkipCount { reason, notes })
-                .collect(),
+            importable,
+            skipped,
+            skipped_by,
             clones: count(tree.clones().len()),
             files: 0,
             unlinked_attachments: 0,
@@ -231,7 +212,7 @@ impl<'a, R> List<'a, R> {
             unresolved_links: 0,
             kept_attributes: kept(others, left_out),
             record_mib: 0,
-            by_type: types.counts.into_values().collect(),
+            by_type,
             labels: ReportedLabels::Shown { tags },
             warnings: self.about_the_export().totals(0),
         }
@@ -248,58 +229,6 @@ impl<'a, R> List<'a, R> {
         tally.add(ImportWarning::UnusableEntry, ignored.len());
         tally.add(ImportWarning::UnknownFile, unknown_files(self.export));
         tally
-    }
-}
-
-fn item(
-    source_id: &str,
-    (title, note_type): (&str, &NoteType),
-    parent: Option<ItemOrdinal>,
-    (state, tally): (NewItemState, Tally),
-) -> NewItem {
-    NewItem {
-        ordinal: ItemOrdinal(0),
-        source_id: word(source_id),
-        title: title.to_owned(),
-        note_type: word(note_type.as_str()),
-        parent,
-        state,
-        warnings: tally.counts(),
-        raw: None,
-    }
-}
-
-/// Counts the notes of each type.
-#[derive(Debug, Default)]
-struct Types {
-    importable: u32,
-    skipped_by: BTreeMap<ImportSkip, u32>,
-    counts: BTreeMap<String, TypeCount>,
-}
-
-impl Types {
-    fn add(&mut self, note_type: &NoteType, skipped: Option<ImportSkip>) {
-        let name = word(note_type.as_str());
-        let name = match self.counts.contains_key(&name) || self.counts.len() < MOST_TYPES {
-            true => name,
-            false => FURTHER_TYPES.to_owned(),
-        };
-        let nothing = TypeCount {
-            note_type: name.clone(),
-            importable: 0,
-            skipped: 0,
-        };
-        let of_type = self.counts.entry(name).or_insert(nothing);
-        match skipped {
-            None => {
-                self.importable += 1;
-                of_type.importable += 1;
-            }
-            Some(reason) => {
-                *self.skipped_by.entry(reason).or_default() += 1;
-                of_type.skipped += 1;
-            }
-        }
     }
 }
 

@@ -17,9 +17,7 @@
  * `merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines
  * of text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because
  * loading it would tell its server who reads. `address_as_text`: an address that no link can have here stands
- * behind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `script_as_code`: a script or a
- * widget of Trilium is its source, and does not run. `link_in_code`: code has no links, so what one led to stands after
- * the code. `search_as_text`: of a saved
+ * behind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `search_as_text`: of a saved
  * search there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a
  * link. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the
  * original as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was
@@ -31,5 +29,11 @@
  * `prefix_left_out`: the text that stood before a title in the tree. `attachment_without_content`,
  * `unusable_entry` and `unknown_file`: files that the export does not have, that could not be read from it, or
  * that belong to no note. `damaged_file`: its content turned out to be damaged, and the page has its name.
+ *
+ * The last ones are about an export of Zettel. `people_and_access_left_out`: who made and changed the pages, who could
+ * open them, and their public links are never imported. `space_as_page`: a space is a page with its pages below
+ * it. `mention_as_text`: a mention of somebody is their name. `comment_by_another`: whoever imports a comment has written
+ * it here, and it begins with the name of who wrote it. `comments_left_out`: a comment that could not be read, or one of
+ * more than a page can have.
  */
-export type ImportWarning = "malformed_entry" | "malformed_children" | "malformed_attributes" | "malformed_attachments" | "title_shortened" | "title_cleaned" | "invalid_mime_type" | "shared_file" | "invalid_file_name" | "unusable_file" | "missing_file" | "parent_not_imported" | "parent_unusable" | "nested_too_deep" | "collection_layout_lost" | "damaged_content" | "invalid_utf8" | "markup_too_complex" | "nesting_flattened" | "unsupported_element" | "formatting_lost" | "layout_lost" | "active_content_removed" | "comment_removed" | "unknown_callout" | "custom_task_state" | "formula_as_text" | "diagram_as_code" | "search_as_text" | "web_view_as_link" | "rendered_note_as_link" | "drawing_as_text" | "included_note_as_link" | "embed_as_link" | "note_image_as_link" | "missing_image" | "drawing_removed" | "embedded_data_removed" | "missing_attachment" | "checkbox_lost" | "link_removed" | "anchor_lost" | "truncated" | "heading_level_lost" | "color_changed" | "merged_cells" | "cell_flattened" | "remote_image_as_link" | "address_as_text" | "link_unresolved" | "continued_on_subpages" | "page_too_large" | "files_left_out" | "tags_left_out" | "prefix_left_out" | "attachment_without_content" | "unusable_entry" | "unknown_file" | "damaged_file" | "script_as_code" | "link_in_code";
+export type ImportWarning = "malformed_entry" | "malformed_children" | "malformed_attributes" | "malformed_attachments" | "title_shortened" | "title_cleaned" | "invalid_mime_type" | "shared_file" | "invalid_file_name" | "unusable_file" | "missing_file" | "parent_not_imported" | "parent_unusable" | "nested_too_deep" | "collection_layout_lost" | "damaged_content" | "invalid_utf8" | "markup_too_complex" | "nesting_flattened" | "unsupported_element" | "formatting_lost" | "layout_lost" | "active_content_removed" | "comment_removed" | "unknown_callout" | "custom_task_state" | "formula_as_text" | "diagram_as_code" | "search_as_text" | "web_view_as_link" | "rendered_note_as_link" | "drawing_as_text" | "included_note_as_link" | "embed_as_link" | "note_image_as_link" | "missing_image" | "drawing_removed" | "embedded_data_removed" | "missing_attachment" | "checkbox_lost" | "link_removed" | "anchor_lost" | "truncated" | "heading_level_lost" | "color_changed" | "merged_cells" | "cell_flattened" | "remote_image_as_link" | "address_as_text" | "link_unresolved" | "continued_on_subpages" | "page_too_large" | "files_left_out" | "tags_left_out" | "prefix_left_out" | "attachment_without_content" | "unusable_entry" | "unknown_file" | "damaged_file" | "people_and_access_left_out" | "space_as_page" | "mention_as_text" | "comment_by_another" | "comments_left_out";

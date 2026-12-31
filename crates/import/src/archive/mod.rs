@@ -15,6 +15,7 @@ use zip::read::{Config, ZipFileEntry};
 use zip::unstable::read::ZipIterable;
 
 use crate::limits::{Limits, RATIO_FLOOR_BYTES};
+use crate::zettel::is_for_zettel;
 
 use entry::Entry;
 pub use error::ArchiveError;
@@ -236,6 +237,26 @@ impl<R> Archive<R> {
         self.entries.get(path).is_some()
     }
 
+    /// Whether the archive has something of this name, also if it was left out for its size.
+    pub(crate) fn has_name(&self, path: &EntryPath) -> bool {
+        self.contains(path) || self.oversized.contains_key(path)
+    }
+
+    /// The path itself, if there is a file with it: so that its text is in memory once.
+    pub(crate) fn known(&self, path: &EntryPath) -> Option<EntryPath> {
+        self.entries.known(path)
+    }
+
+    /// The files whose names begin with `start`, in the order that they are in the archive: whoever reads all of them goes
+    /// through it once.
+    pub(crate) fn paths_in(&self, start: &str) -> Vec<EntryPath> {
+        let entries = self.entries.0.iter();
+        let entries = entries.filter(|(path, _)| path.as_str().starts_with(start));
+        let mut entries: Vec<_> = entries.collect();
+        entries.sort_unstable_by_key(|(_, entry)| entry.header_at());
+        entries.into_iter().map(|(path, _)| path.clone()).collect()
+    }
+
     /// The size of an entry that was left out for it.
     pub(crate) fn oversized(&self, path: &EntryPath) -> Option<u64> {
         self.oversized.get(path).copied()
@@ -358,7 +379,7 @@ impl Directory {
 
     /// How large this entry may be.
     fn most(&self, name: &str) -> u64 {
-        match name == META_FILE {
+        match name == META_FILE || is_for_zettel(name) {
             true => self.limits.max_meta_bytes,
             false => self.limits.max_entry_bytes,
         }

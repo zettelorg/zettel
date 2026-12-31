@@ -7,7 +7,7 @@ use proptest::prelude::*;
 use zettel_api::{ReportedLabels, WarningCount};
 use zettel_test_support::trilium::{EVERYTHING, Expected, TriliumNote, everything, export};
 
-use super::super::testing::{Found, read, session};
+use super::super::super::testing::{Found, read, session};
 use super::*;
 
 /// What became of an item, as [`EVERYTHING`] says it.
@@ -49,7 +49,7 @@ fn every_note_of_an_export_with_everything_is_accounted_for() -> Result<()> {
     assert_eq!(report.notes_in_export, importable + skipped);
     assert_eq!(report.clones, Expected::CLONES);
     let session = session(everything()?)?;
-    let list = List::new(&session.export);
+    let list = &session.export;
     assert!(!list.is_in_wrong_format());
     // By type as well.
     let mut by_type = BTreeMap::<&str, (u32, u32)>::new();
@@ -160,7 +160,7 @@ fn an_export_as_markdown_is_told_from_one_that_has_some() -> Result<()> {
     let picture = TriliumNote::picture("picture00000", "p.png", b"p");
     let is_wrong = |notes: &[TriliumNote]| -> Result<bool> {
         let session = session(export(notes)?)?;
-        Ok(List::new(&session.export).is_in_wrong_format())
+        Ok(session.export.is_in_wrong_format())
     };
     assert!(is_wrong(&[markdown("a00000000000"), picture])?);
     let html = TriliumNote::text("b00000000000", "B", "<p>B</p>");
@@ -182,7 +182,7 @@ fn a_report_tells_only_so_many_types_apart() -> Result<()> {
         TriliumNote::other(&format!("note{number}"), "Odd", &note_type)
     });
     let session = session(export(&notes.collect::<Vec<_>>())?)?;
-    let list = List::new(&session.export);
+    let list = &session.export;
     let types = list.report().by_type;
     assert_eq!(types.len(), 51);
     assert!(types.iter().all(|it| it.note_type.chars().count() <= 100));

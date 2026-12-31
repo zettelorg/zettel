@@ -12,6 +12,7 @@ use zettel_api::{
     Person, Placement, Position, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId,
     ThreadAnchor, ThreadId, ThreadStatus, Timestamp, UserId, WorkspaceId, WorkspaceName,
 };
+use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
 /// What the format is called. A file that says anything else is not ours.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +228,26 @@ impl Manifest {
     pub fn read(json: &[u8]) -> Result<Self, NotRead> {
         Ok(serde_json::from_slice(json)?)
     }
+
+    /// Whether this is the manifest of a later version of Zettel than this one: of another version of the format, or with
+    /// blocks that this one does not know. Then nothing of the archive can be read as it is meant.
+    #[must_use]
+    pub fn is_newer(json: &[u8]) -> bool {
+        let said = serde_json::from_slice::<Versions>(json);
+        said.is_ok_and(|said| {
+            said.version > Version::default().into() || said.doc_schema_version > DOC_SCHEMA_VERSION
+        })
+    }
+}
+
+/// What a manifest of any version of the format says of itself.
+#[derive(Debug, Clone, Copy, Deserialize)]
+struct Versions {
+    #[serde(rename = "format")]
+    _format: Format,
+    version: u32,
+    #[serde(default)]
+    doc_schema_version: u32,
 }
 
 impl PageRecord {
@@ -284,5 +305,22 @@ mod tests {
             let written = serde_json::to_vec(&other).unwrap();
             assert!(Manifest::read(&written).is_err(), "{field}");
         }
+    }
+
+    #[test]
+    fn a_manifest_of_a_later_version_says_so() {
+        for (field, value, expected) in [
+            ("version", json!(1), false),
+            ("version", json!(2), true),
+            ("doc_schema_version", json!(DOC_SCHEMA_VERSION), false),
+            ("doc_schema_version", json!(DOC_SCHEMA_VERSION + 1), true),
+            ("format", json!("another"), false),
+        ] {
+            let mut other = manifest();
+            other[field] = value;
+            let written = serde_json::to_vec(&other).unwrap();
+            assert_eq!(Manifest::is_newer(&written), expected, "{field}");
+        }
+        assert!(!Manifest::is_newer(b"[]"));
     }
 }

@@ -56,6 +56,9 @@ An import takes its memory from what is free, so that people who type come first
 1 GiB, a long note can come as a file instead of a page: the report says so before anything is made, and more memory helps. And while people read
 large pages all the time, an import that needs nearly all of that memory may not get on until they stop: smaller ones do.
 
+An export of Zettel itself can have 120,000 pages, and the file for Zettel of one page 256 MiB. A file on a page can be as large as this
+server takes any other: a larger one is left out, and the report says so. [import.md](import.md) says what comes along.
+
 ## Pages for everybody
 
 Whoever reads a page by a [public link](configuration.md#zettel_public_links) has no account, so what they take counts for their address. They have

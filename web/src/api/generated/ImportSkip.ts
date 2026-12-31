@@ -7,10 +7,11 @@
  * - `script`: it is a program or a widget for Trilium. Only older versions of this server left these out.
  * - `protected`: the export has only a placeholder for it.
  * - `unsupported_format`: its text was not exported as HTML.
- * - `missing_file`: the export does not have its file.
+ * - `missing_file`: the export does not have its file, or not the page any more that was to be in it.
  * - `too_large`: its content is larger than this server takes.
  * - `invalid_id`, `duplicate_id`: the export gives it no id of its own.
  * - `clone_without_original`: it is a further place of a note that is not in the export.
  * - `shared_file`: its file is the content of another note.
+ * - `unreadable`: what the export says of the page is damaged.
  */
-export type ImportSkip = "unsupported_type" | "script" | "protected" | "unsupported_format" | "missing_file" | "too_large" | "invalid_id" | "duplicate_id" | "clone_without_original" | "shared_file" | "unknown_packing";
+export type ImportSkip = "unsupported_type" | "script" | "protected" | "unsupported_format" | "missing_file" | "too_large" | "invalid_id" | "duplicate_id" | "clone_without_original" | "shared_file" | "unknown_packing" | "unreadable";

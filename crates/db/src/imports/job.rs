@@ -133,6 +133,12 @@ impl ImportJob {
         self.workspace
     }
 
+    /// Whoever has uploaded it, if their account is still there. Its pages are made in their name.
+    #[must_use]
+    pub fn importer(&self) -> Option<UserId> {
+        self.creator
+    }
+
     /// For the log, and to tell one from another.
     #[must_use]
     pub fn import_id(&self) -> ImportId {

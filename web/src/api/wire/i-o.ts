@@ -20,6 +20,7 @@ export type { ImportProblem } from "../generated/ImportProblem";
 export type { ImportReport } from "../generated/ImportReport";
 export type { ImportRoom } from "../generated/ImportRoom";
 export type { ImportSkip } from "../generated/ImportSkip";
+export type { ImportSource } from "../generated/ImportSource";
 export type { ImportStatus } from "../generated/ImportStatus";
 export type { ImportWarning } from "../generated/ImportWarning";
 export type { Indent } from "../generated/Indent";

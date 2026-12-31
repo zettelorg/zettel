@@ -27,8 +27,12 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `crates/search-eval` measures whether it finds the right page: tests only.
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
-- `crates/import` (`zettel-import`): reads an export of Trilium, which is untrusted, and says what is in it. It
-  knows no blocks: `crates/server/src/imports/` makes pages of what it finds.
+- `crates/import` (`zettel-import`): reads the exports of Trilium and of Zettel itself, which are untrusted, and says what is in them.
+  `Program::of` tells whose an archive is, `Archive` and `Limits` are the same for all, and each program has a reader of its own. That of Trilium
+  knows no blocks. That of Zettel (`zettel/`) reads the sidecar types of `zettel-export`, a page in pieces (`read_back.rs` there) within the memory that it gets.
+  `crates/server/src/imports/` makes pages of what they find: one engine, which asks a `Source` (`source.rs`) and knows no program. A further program is one
+  more `Source` with a folder beside `trilium/` and `zettel/`. An id in a file names something in that file and never becomes an id in the database: it is a `Foreign`, and
+  a test has the list of who may open one. A time from a file is a `PastTime`.
 - `crates/export` (`zettel-export`): what a workspace is as files in one ZIP: the names (`Name`, which only a `Folder`
   makes, with the room that the longest path leaves it), the `Plan` of where each page goes, a page as Markdown or HTML, the files for Zettel (`sidecar`: the
   types that a reader of an export has too) and the ZIP itself, written piece by piece. It is pure as well, and

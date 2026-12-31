@@ -1,4 +1,4 @@
-//! Somebody brings their notes along from Trilium, and all kinds of things happen meanwhile.
+//! Somebody brings their notes along from Trilium, or from another workspace, and all kinds of things happen meanwhile.
 //!
 //! The measure is an import that nobody disturbed, of the same export: another one has to come to the same
 //! pages, whatever happened to it.
@@ -8,6 +8,7 @@ mod breaks;
 pub(crate) mod gate;
 mod killed;
 mod measure;
+mod moving;
 mod people;
 
 use anyhow::{Context as _, Result, bail, ensure};

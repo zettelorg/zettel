@@ -1,17 +1,16 @@
 //! An export that is open for some steps of its import.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use sha2::{Digest as _, Sha256};
 use tokio_util::sync::CancellationToken;
-use zettel_api::{ImportId, ItemOrdinal, PageId, PageTitle, UnlinkedChoice, WorkspaceId};
+use zettel_api::{ImportId, ItemOrdinal, PageId, UnlinkedChoice, UserId, WorkspaceId};
 use zettel_db::imports::{ImportChoices, ImportPlaces, NotePlace};
-use zettel_import::{Export, Note, NoteId, NoteTree};
 
-use super::blocks::Neighbours;
 use super::labels::Tags;
 use super::memory::Share;
 use super::reader::{ArchiveReader, Trouble};
+use super::source::{Beside, Source};
 
 /// What each earlier note takes that links can lead to.
 const BYTES_PER_EARLIER: usize = 128;
@@ -21,8 +20,8 @@ const BYTES_PER_EARLIER: usize = 128;
 pub(super) struct Places {
     /// `None` for one that gets no page.
     pages: Vec<Option<(PageId, Option<ItemOrdinal>)>>,
-    /// The notes of earlier exports.
-    earlier: HashMap<NoteId, PageId>,
+    /// The notes of earlier exports, by their ids in the program that they come from.
+    earlier: HashMap<String, PageId>,
 }
 
 pub(super) fn index(ordinal: ItemOrdinal) -> usize {
@@ -31,21 +30,19 @@ pub(super) fn index(ordinal: ItemOrdinal) -> usize {
 
 impl Places {
     /// Fails if the notes were counted in another way when they were stored.
-    pub(super) fn new(
-        tree: &NoteTree,
+    pub(super) fn new<R>(
+        export: &Source<R>,
         stored: ImportPlaces,
         earlier: Vec<(String, PageId)>,
     ) -> anyhow::Result<Self> {
-        let ids = stored.places.iter().map(|place| {
-            let note = tree.notes().get(index(place.ordinal));
-            note.map_or("", |note| note.id.as_str())
-        });
+        let ids = stored.places.iter();
+        let ids = ids.map(|place| export.source_id(place.ordinal));
         let mut said = Sha256::new();
         for (nth, id) in ids.enumerate() {
             if nth > 0 {
                 said.update(" ");
             }
-            said.update(id);
+            said.update(id.as_deref().unwrap_or_default());
         }
         anyhow::ensure!(
             said.finalize().as_slice() == stored.fingerprint,
@@ -61,14 +58,17 @@ impl Places {
             places.pages.resize(index(ordinal), None);
             places.pages.push(Some((page, parent)));
         }
-        let earlier = earlier.into_iter();
-        let earlier = earlier.filter_map(|(note, page)| Some((NoteId::parse(&note).ok()?, page)));
-        places.earlier = earlier.collect();
+        places.earlier = earlier.into_iter().collect();
         Ok(places)
     }
 
-    pub(super) fn earlier(&self) -> HashSet<NoteId> {
-        self.earlier.keys().cloned().collect()
+    pub(super) fn earlier_ids(&self) -> impl Iterator<Item = &str> {
+        self.earlier.keys().map(String::as_str)
+    }
+
+    /// The page of a note that an earlier import has made.
+    pub(super) fn earlier(&self, note: &str) -> Option<PageId> {
+        self.earlier.get(note).copied()
     }
 
     pub(super) fn held_bytes(&self) -> usize {
@@ -93,32 +93,6 @@ impl Places {
     }
 }
 
-/// Where the links in the notes of an export lead.
-pub(super) struct Around<'a> {
-    pub(super) tree: &'a NoteTree,
-    pub(super) places: &'a Places,
-}
-
-impl Around<'_> {
-    fn ordinal(&self, note: &NoteId) -> Option<ItemOrdinal> {
-        u32::try_from(self.tree.place(note)?).ok().map(ItemOrdinal)
-    }
-}
-
-impl Neighbours for Around<'_> {
-    fn page(&self, note: &NoteId) -> Option<PageId> {
-        match self.ordinal(note) {
-            Some(ordinal) => self.places.page(ordinal),
-            None => self.places.earlier.get(note).copied(),
-        }
-    }
-
-    fn title(&self, note: &NoteId) -> Option<PageTitle> {
-        let note = self.tree.note(note)?;
-        Some(PageTitle::nearest(&note.title))
-    }
-}
-
 /// What somebody has chosen for the pages of an import.
 #[derive(Debug)]
 pub(super) struct Wishes {
@@ -140,9 +114,10 @@ impl Wishes {
 /// An export with all that its notes depend on.
 #[derive(Debug)]
 pub(super) struct Session<R> {
-    pub(super) export: Export<R>,
+    pub(super) export: Source<R>,
     pub(super) places: Places,
     pub(super) max_file_bytes: u64,
+    pub(super) importer: Option<UserId>,
     /// How much memory there is for the work on it.
     pub(super) room: usize,
     /// Whether this server has no more for it.
@@ -152,8 +127,24 @@ pub(super) struct Session<R> {
 }
 
 impl<R> Session<R> {
-    pub(super) fn note(&self, ordinal: ItemOrdinal) -> Option<&Note> {
-        self.export.tree().notes().get(index(ordinal))
+    /// The export, and what its pages depend on beside it. They may take so much memory.
+    pub(super) fn split(&mut self, room: usize) -> (&mut Source<R>, Beside<'_>) {
+        let beside = Beside {
+            places: &self.places,
+            max_file_bytes: self.max_file_bytes,
+            importer: self.importer,
+            room,
+        };
+        (&mut self.export, beside)
+    }
+
+    pub(super) fn beside(&self, room: usize) -> Beside<'_> {
+        Beside {
+            places: &self.places,
+            max_file_bytes: self.max_file_bytes,
+            importer: self.importer,
+            room,
+        }
     }
 
     /// So much memory is there for it now. What it does not take itself is for the work on it.

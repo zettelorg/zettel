@@ -26,7 +26,7 @@ const SCREEN = "/w/family/settings/import";
 test.describe.configure({ mode: "serial" });
 
 const step = (page: Page, name: string | RegExp) => page.getByRole("heading", { level: 2, name });
-const fileInput = (page: Page) => page.getByLabel("The ZIP file from Trilium");
+const fileInput = (page: Page) => page.getByLabel("The ZIP file of the export");
 
 /** Gives up the upload that waits on the screen, which takes a question. */
 async function discard(page: Page): Promise<void> {
@@ -48,8 +48,8 @@ test("1. the screen says how the export is made, and refuses a file that is no Z
 }) => {
   await claim(page, ana, "Family");
   await page.goto(SCREEN);
-  await expect(page.getByRole("heading", { level: 1, name: "Import from Trilium" })).toBeVisible();
-  await expect(step(page, "Start with an export from Trilium")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Import" })).toBeVisible();
+  await expect(step(page, "Start with an export")).toBeVisible();
   const sent: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "POST") sent.push(request.url());
@@ -182,7 +182,7 @@ test("5. an export in Markdown is refused in words that say what to do, and chan
     page.getByText("Nothing was imported, and nothing in the workspace was changed."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Choose another file" }).click();
-  await expect(step(page, "Start with an export from Trilium")).toBeFocused();
+  await expect(step(page, "Start with an export")).toBeFocused();
 });
 
 test("6. a long report scrolls beside the sidebar, and one that is discarded imports nothing", async ({

@@ -101,14 +101,14 @@ impl Stage {
 
 /// An archive as whoever unpacks it has it.
 #[derive(Debug)]
-pub(super) struct Unpacked {
+pub(crate) struct Unpacked {
     /// The names in the order in which they were written.
-    pub(super) names: Vec<String>,
-    pub(super) entries: BTreeMap<String, Vec<u8>>,
+    pub(crate) names: Vec<String>,
+    pub(crate) entries: BTreeMap<String, Vec<u8>>,
 }
 
 impl Unpacked {
-    pub(super) fn read(bytes: &[u8]) -> Result<Self> {
+    pub(crate) fn read(bytes: &[u8]) -> Result<Self> {
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes))?;
         let (mut names, mut entries) = (Vec::new(), BTreeMap::new());
         for number in 0..archive.len() {
@@ -122,23 +122,23 @@ impl Unpacked {
         Ok(Self { names, entries })
     }
 
-    pub(super) fn manifest(&self) -> Result<Manifest> {
+    pub(crate) fn manifest(&self) -> Result<Manifest> {
         let last = self.names.last().context("an empty archive")?;
         ensure!(last == "zettel/export.json", "it ends with {last}");
         Ok(Manifest::read(self.bytes(last)?)?)
     }
 
-    pub(super) fn bytes(&self, name: &str) -> Result<&[u8]> {
+    pub(crate) fn bytes(&self, name: &str) -> Result<&[u8]> {
         let entry = self.entries.get(name);
         Ok(entry.with_context(|| format!("no {name} among {:?}", self.names))?)
     }
 
-    pub(super) fn text(&self, name: &str) -> Result<&str> {
+    pub(crate) fn text(&self, name: &str) -> Result<&str> {
         Ok(std::str::from_utf8(self.bytes(name)?)?)
     }
 
     /// What the archive has for Zettel about each page.
-    pub(super) fn records(&self) -> Result<BTreeMap<PageId, PageRecord>> {
+    pub(crate) fn records(&self) -> Result<BTreeMap<PageId, PageRecord>> {
         let records = self
             .entries
             .iter()
@@ -150,14 +150,14 @@ impl Unpacked {
         records.map(read).collect()
     }
 
-    pub(super) fn record(&self, page: PageId) -> Result<PageRecord> {
+    pub(crate) fn record(&self, page: PageId) -> Result<PageRecord> {
         Ok(PageRecord::read(
             self.bytes(&format!("zettel/pages/{}.json", page.0))?,
         )?)
     }
 
     /// Whether these letters are anywhere in it: in a name, or in what an entry holds.
-    pub(super) fn says(&self, words: &str) -> bool {
+    pub(crate) fn says(&self, words: &str) -> bool {
         let has = |bytes: &[u8]| {
             bytes
                 .windows(words.len())

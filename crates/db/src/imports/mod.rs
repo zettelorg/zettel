@@ -25,6 +25,7 @@ mod links;
 mod list;
 mod over;
 mod pages;
+mod past;
 mod record;
 mod start;
 mod upload;
@@ -34,12 +35,14 @@ use zettel_api::ApiErrorCode;
 
 use crate::Refusal;
 
+pub use crate::comments::{ImportedComment, ImportedThread, ResolvedBy};
 pub use analysis::{NewItem, NewItemState, ReadNote, UnreadNote};
 pub use job::{
     ChosenTag, ImportArchive, ImportChoices, ImportJob, ImportPlaces, ImportStage, MOST_TRIES,
     NotePlace, PendingNote,
 };
 pub use pages::{ImportedFile, ImportedPage, PageOutcome, PageText};
+pub use past::{PageTimes, PastTime};
 pub use upload::ImportUpload;
 
 /// Whether an import still goes on when something was to be stored for it.

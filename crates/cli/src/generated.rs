@@ -60,7 +60,7 @@ pub(crate) async fn run(
             .iter()
             .map(|(name, it)| (*name, it.as_str()))
             .collect();
-        let delivered = client.call(operation, &given.path, &query, body.clone());
+        let delivered = client.call(operation, &given.path, &query, body.clone().into());
         let delivered = delivered.await;
         let refused = delivered.as_ref().err();
         if let Some(yes) = refused.and_then(|error| readers.asked(error)) {

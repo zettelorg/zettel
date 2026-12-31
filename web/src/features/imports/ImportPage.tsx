@@ -13,7 +13,7 @@ import { Uploading } from "./Uploading";
 import { useChoice, useImport, useShow, useUpload } from "./use-import";
 import { Waiting } from "./Waiting";
 
-const TITLE = "Import from Trilium";
+const TITLE = "Import";
 
 function Loading() {
   return (
@@ -109,7 +109,7 @@ function Steps() {
   }
 }
 
-/** `/w/$slug/settings/import`: brings the notes of a Trilium export into the workspace. */
+/** `/w/$slug/settings/import`: brings the notes of an export into the workspace. */
 export function ImportPage() {
   const { role, name } = useWorkspace();
   if (role === "guest") {
@@ -125,7 +125,7 @@ export function ImportPage() {
   return (
     <SettingsPage
       title={TITLE}
-      description={`Move your notes from Trilium into ${name}. You see what will come along, and what will not, before anything is imported.`}
+      description={`Bring notes from Trilium, or pages from another workspace of Zettel, into ${name}. You see what will come along, and what will not, before anything is imported.`}
     >
       <Stage>
         <Steps />
