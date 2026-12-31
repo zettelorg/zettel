@@ -21,16 +21,24 @@ use crate::corpus::{LISTS, Page, ana_can_read};
 
 /// How many results a search shows at once.
 pub const SHOWN: usize = 20;
-/// Who searches.
+/// Who searches in the invented workspace of any size.
 const ANA: &str = "ana";
 
 /// What the database knows of the pages, without their texts.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Known {
+    /// The name of whoever searches.
+    asker: String,
     pages: BTreeMap<u32, Page>,
     /// Other names of pages.
     names: BTreeMap<u32, Vec<String>>,
     authors: BTreeMap<String, UserId>,
+}
+
+impl Default for Known {
+    fn default() -> Self {
+        Self::asked_by(ANA)
+    }
 }
 
 /// A result.
@@ -73,6 +81,17 @@ fn today() -> OffsetDateTime {
 }
 
 impl Known {
+    /// Nothing yet, for somebody who will search.
+    #[must_use]
+    pub fn asked_by(asker: &str) -> Self {
+        Self {
+            asker: asker.to_owned(),
+            pages: BTreeMap::new(),
+            names: BTreeMap::new(),
+            authors: BTreeMap::new(),
+        }
+    }
+
     /// Puts a page into an index, and remembers what the database would know.
     pub fn put(&mut self, writer: &mut Writer, mut page: Page, names: Vec<String>) -> Result<()> {
         let blocks = page.blocks.iter().map(|block| zettel_text::Block {
@@ -123,7 +142,7 @@ impl Known {
         )
     }
 
-    /// Ana, with the pages she opened and marked.
+    /// Whoever searches, with the pages that they opened and marked.
     #[must_use]
     pub fn ana(&self) -> Asker {
         let own = self.pages.values().filter_map(|page| {
@@ -137,7 +156,7 @@ impl Known {
         Asker {
             user: self
                 .authors
-                .get(ANA)
+                .get(&self.asker)
                 .copied()
                 .unwrap_or(UserId(Uuid::nil())),
             now: today().into(),
@@ -155,7 +174,7 @@ impl Known {
             age: Days::new(page.age),
             visits: visits(page),
             favourite: favourite(page),
-            author: if page.author == ANA {
+            author: if page.author == self.asker {
                 Authorship::Own
             } else {
                 Authorship::Other
@@ -189,13 +208,24 @@ impl Known {
     pub fn search(
         &self,
         view: &ReadableView,
-        (filters, asker): (&Filters, &Asker),
+        asked: (&Filters, &Asker),
         text: &str,
+        most: usize,
+    ) -> Result<Vec<Row>> {
+        self.search_as(view, asked, (text, Typing::InProgress), most)
+    }
+
+    /// The same for a text that is still being typed, or is not.
+    pub fn search_as(
+        &self,
+        view: &ReadableView,
+        (filters, asker): (&Filters, &Asker),
+        (text, typing): (&str, Typing),
         most: usize,
     ) -> Result<Vec<Row>> {
         let mut found = Found::<PageId>::default();
         let mut respelled = HashMap::new();
-        let mut search = view.search(text, Typing::InProgress, filters, asker)?;
+        let mut search = view.search(text, typing, filters, asker)?;
         while let Some(step) = search.next(found.len())? {
             let mut matches = search.find(&step)?;
             found.begin(step.clone());

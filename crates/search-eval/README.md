@@ -16,6 +16,10 @@ Measures whether search finds the page a person means. Everything here is invent
 | `tests/titles.rs`               | the gate: how many of the 66 queries about titles find their page among the first three                  |
 | `src/texts.rs`                  | the search of the server over that workspace. What the server asks the database is looked up in memory   |
 | `tests/texts.rs`                | the gate for texts: how many of 100 queries find their page among the first 1, 3 and 10                  |
+| `data/birdhouse-*`              | 957 pages of a household and a small company, and 393 judged queries for them (see below)                |
+| `src/birdhouse.rs`              | those pages in workspaces of any size, asked at every entrance                                           |
+| `src/switcher.rs`               | the one list that the quick switcher makes of its own titles and the pages of the server                 |
+| `tests/birdhouse.rs`            | the gate for them: no kind of query does worse than `tests/birdhouse.tsv` says, in small workspaces too  |
 | `tests/pasted.rs`               | whoever pastes a title finds that page first, in the browser and on the server                           |
 
 `cargo run --release -p zettel-search-eval --example titles -- 125000` measures a larger workspace, and the
@@ -38,3 +42,20 @@ cannot solve it.
 as a miss. The independent queries are not protected like that, so many of their misses are filler pages that answer
 just as well. For queries of one word this ambiguity stays, and in the `person` kind too, because every filler name
 occurs in about one page in ten. Read those rows as comparisons between versions, not as absolute quality.
+
+## Birdhouse
+
+A workspace as people have them: notes of a family and of a small company in four languages, journals, meetings, a few very long
+pages. `birdhouse-queries.json` was judged before anybody searched (`first` by whoever wrote the pages, `second` put as people and
+AI clients put things). `birdhouse-cases.toml` has what those do not have: pieces of words, rare names, headings, pages about
+something against pages that name it, places in the tree, tags. `birdhouse-messy.toml` makes a second workspace of them, as after
+an import: empty pages, many with one title, copies, commands, and one enormous page with every word.
+
+Every query is asked at three entrances: the route, the titles of the browser, and the list of the quick switcher.
+`web/tooling/judged-switcher.test.ts` compares that list with what the switcher shows.
+
+**Two halves.** Of each kind in each set, every second query by a number made of its text is held out. Fit rules and numbers to the
+others alone, and look at the marks of the held-out ones once a change is made: `--example birdhouse` shows them only with
+`-- held`, and never which of them were missed. `-- misses` lists the others.
+
+**Junk** is the number of pages above the first wanted one, among the first ten, that nobody wants.

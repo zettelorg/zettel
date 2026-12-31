@@ -6064,11 +6064,13 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "serde",
+ "serde_json",
  "tempfile",
  "time",
  "toml",
  "uuid",
  "zettel-api",
+ "zettel-doc",
  "zettel-find",
  "zettel-index",
  "zettel-text",
