@@ -11,6 +11,7 @@ import {
   type Page,
 } from "@playwright/test";
 
+import type { MovePage, NewPage } from "../../src/api/types.ts";
 import {
   call,
   claim,
@@ -18,6 +19,7 @@ import {
   newPerson,
   ORIGIN,
   pathOf,
+  type Plain,
   read,
   setupLink,
   whoAmI,
@@ -199,12 +201,12 @@ async function importInto(
   });
   const pages = `/api/workspaces/${path.workspace_id}/pages`;
   const made = await program.post(pages, {
-    data: { ...within(space), title: "Imported" },
+    data: { ...within(space), title: "Imported" } satisfies Plain<NewPage>,
   });
   expect(made.status(), await made.text()).toBe(201);
   const body: unknown = await made.json();
   const moved = await program.post(`${pages}/${read(body, "id")}/move`, {
-    data: { parent_page_id: below, access_change: "ask" },
+    data: { parent_page_id: below, access_change: "ask" } satisfies Plain<MovePage>,
   });
   expect(moved.status(), await moved.text()).toBe(200);
   await program.dispose();
