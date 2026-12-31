@@ -411,6 +411,7 @@ before or after. `bad_request`: that page is none that the caller can see, or it
         "properties": {
           "content": {
             "description": "Base64, up to 700 KiB, if it has no address.",
+            "format": "base64",
             "maxLength": 955736,
             "type": "string"
           },
@@ -2571,6 +2572,7 @@ content has to be recovered first. `payload_too_large`: the request has over 8 M
         "properties": {
           "content": {
             "description": "Base64, up to 700 KiB, if it has no address.",
+            "format": "base64",
             "maxLength": 955736,
             "type": "string"
           },

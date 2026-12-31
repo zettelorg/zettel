@@ -19,7 +19,7 @@ use zettel_ops::{Exposure, Operation};
 use zettel_test_support::{TestDb, until_equal};
 
 use super::world::{Credential, World, swapped, tenant_rows};
-use super::{Case, Promise, Sweep, promises};
+use super::{Case, Origin, Promise, Sweep, promises};
 use crate::mcp::{Assistant, Told, runner_of};
 use crate::support::App;
 
@@ -27,7 +27,7 @@ use crate::support::App;
 /// take longer with every new route.
 type Area = fn() -> Vec<Case>;
 
-const AREAS: [Area; 19] = [
+const AREAS: [Area; 20] = [
     super::cases_tenancy::cases,
     super::cases_spaces::cases,
     super::cases_pages::cases,
@@ -47,6 +47,7 @@ const AREAS: [Area; 19] = [
     super::cases_databases::cases,
     super::cases_many::cases,
     super::cases_inbox::cases,
+    super::cases_tree::cases,
 ];
 
 fn is_tool(operation: &Operation) -> bool {
@@ -233,8 +234,8 @@ async fn workspace_of(db: &TestDb, token: &str) -> Result<String> {
     found.into_iter().flatten().next().context("no such token")
 }
 
-async fn check(case: &Case, promise: &Promise, name: &str) -> Result<()> {
-    let sweep = Sweep::new(case, promise).await?;
+async fn check(origin: &Origin, case: &Case, promise: &Promise, name: &str) -> Result<()> {
+    let sweep = Sweep::new(origin, case, promise).await?;
     let checked = async {
         let definition = definition(&definitions(&sweep).await?, name)?;
         refused_as_its_route_is(&sweep, name, &definition).await
@@ -253,9 +254,11 @@ async fn every_tool_is_a_route() -> Result<()> {
     let cases = super::cases_pages::cases();
     let case = cases.first().context("no case")?;
     let promise = promises.get(case.op).context("no promise")?;
-    let sweep = Sweep::new(case, promise).await?;
+    let origin = Origin::new().await?;
+    let sweep = Sweep::new(&origin, case, promise).await?;
     let all = definitions(&sweep).await;
     sweep.db.close().await?;
+    origin.close().await?;
     let documented = promises.values().filter_map(|promise| promise.operation);
     let routes: BTreeSet<_> = documented.map(|operation| operation.id.as_str()).collect();
     let all = all?;
@@ -384,7 +387,7 @@ fn rows_that_count(rows: Vec<Option<String>>) -> Vec<String> {
 }
 
 async fn refused_as_their_routes_are(area: Area) -> Result<()> {
-    let promises = promises()?;
+    let (promises, origin) = (promises()?, Origin::new().await?);
     let mut problems = Vec::new();
     for case in area() {
         let promise = promises.get(case.op).with_context(|| case.op.to_owned())?;
@@ -392,10 +395,11 @@ async fn refused_as_their_routes_are(area: Area) -> Result<()> {
             continue;
         };
         let name = operation.id.as_str();
-        if let Err(problem) = check(&case, promise, name).await {
+        if let Err(problem) = check(&origin, &case, promise, name).await {
             problems.push(format!("{name}: {problem:#}"));
         }
     }
+    origin.close().await?;
     ensure!(problems.is_empty(), "\n{}", problems.join("\n"));
     Ok(())
 }
@@ -447,4 +451,5 @@ each_area! {
     tools_of_databases_are_refused_as_their_routes_are = 16,
     tools_of_many_rows_are_refused_as_their_routes_are = 17,
     tools_of_the_inbox_are_refused_as_their_routes_are = 18,
+    tools_of_the_tree_are_refused_as_their_routes_are = 19,
 }

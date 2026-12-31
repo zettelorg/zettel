@@ -5491,6 +5491,7 @@
       },
       "FileContent": {
         "description": "The bytes of a file, as base64.",
+        "format": "base64",
         "maxLength": 955736,
         "type": "string"
       },
@@ -10940,6 +10941,25 @@
         ],
         "type": "object"
       },
+      "PageNodeList": {
+        "description": "The pages that were asked for by id, without those that the reader cannot open.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PageNode"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "PageOrder": {
         "description": "Where a page goes among its siblings.",
         "oneOf": [
@@ -11322,25 +11342,6 @@
             "$ref": "#/components/schemas/PageTitle"
           }
         },
-        "type": "object"
-      },
-      "PagesById": {
-        "description": "The pages that were asked for by id, without those that the reader cannot open.",
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/PageNode"
-            },
-            "type": "array"
-          },
-          "next": {
-            "$ref": "#/components/schemas/NoNext"
-          }
-        },
-        "required": [
-          "items",
-          "next"
-        ],
         "type": "object"
       },
       "PagesNow": {
@@ -27821,7 +27822,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagesById"
+                  "$ref": "#/components/schemas/PageNodeList"
                 }
               }
             },

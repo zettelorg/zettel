@@ -4,6 +4,25 @@ use zettel_tools::Tools;
 use super::*;
 use crate::testing::catalog_of_the_api;
 
+/// Holds an argument in short to what it is as a whole, and says whether it is without its fields.
+fn leaves_out_fields(argument: &str, (short, known): (&Value, &Value), about: &str) -> bool {
+    if argument == SAID_ELSEWHERE.0 {
+        assert_eq!(short["type"], known["type"], "{about}");
+        return false;
+    }
+    if argument.ends_with(AN_ID) {
+        assert_eq!(*short, json!({ "type": known["type"] }), "{about}");
+        return false;
+    }
+    if short == known {
+        return false;
+    }
+    let said = short["description"].as_str().unwrap();
+    assert!(said.ends_with(FIELDS), "{about}: {said}");
+    assert!(has_fields(known), "{about}");
+    true
+}
+
 /// Whoever reads only this knows what they do not know, and whatever they are told is so.
 #[test]
 fn what_is_left_out_is_said_to_be_and_the_rest_is_true() {
@@ -24,20 +43,12 @@ fn what_is_left_out_is_said_to_be_and_the_rest_is_true() {
         let (short, known) = (of(&schema), of(&whole));
         assert!(short.keys().eq(known.keys()), "{name}");
         for (argument, short) in &short {
-            if argument == SAID_ELSEWHERE.0 {
-                assert_eq!(short["type"], known[argument]["type"], "{name}: {argument}");
-            } else if argument.ends_with(AN_ID) {
-                assert_eq!(
-                    *short,
-                    json!({ "type": known[argument]["type"] }),
-                    "{name}: {argument}"
-                );
-            } else if *short != known[argument] {
-                let about = short["description"].as_str().unwrap();
-                assert!(about.ends_with(FIELDS), "{name}: {about}");
-                assert!(has_fields(&known[argument]), "{name}: {argument}");
-                fields += 1;
-            }
+            let about = format!("{name}: {argument}");
+            fields += usize::from(leaves_out_fields(
+                argument,
+                (short, &known[argument]),
+                &about,
+            ));
         }
         let all = serde_json::to_string(&*schema).unwrap();
         assert!(!all.contains("$ref") && !all.contains("$defs"), "{name}");

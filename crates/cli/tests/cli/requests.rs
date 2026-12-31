@@ -300,9 +300,11 @@ async fn an_error_names_the_flag_that_has_to_change() {
     ] {
         let server =
             Fake::start(move |_, _| error(409, "conflict", "it clashes", Some(field))).await;
-        let ran = Home::with_token(&server)
-            .run(&command.replace("ID", ID))
-            .await;
+        let home = Home::with_profile(&server.address);
+        home.keep_token(&server.address);
+        // One of these is for a person alone.
+        home.keep_session(&server.address);
+        let ran = home.run(&command.replace("ID", ID)).await;
         assert_eq!(
             ran.failed(6),
             format!("ztl: conflict: it clashes ({how})\n"),

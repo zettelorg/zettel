@@ -1,5 +1,7 @@
 //! What must hold for any page of which pieces are exchanged.
 
+use std::collections::HashSet;
+
 use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
@@ -210,7 +212,8 @@ proptest! {
         }
     }
 
-    /// The blocks around the one with the piece stay as they are, and so does what is beside it in there.
+    /// The blocks around the one with the piece stay as they are, and so does what is beside it in there. If a merge has
+    /// left an id twice, the first block with it has it.
     #[test]
     fn a_piece_without_its_escapes_touches_one_block(nodes in any_page(), place in any::<Index>()) {
         let with = |number: u8| sentence(vec![
@@ -228,6 +231,10 @@ proptest! {
         let mut want = blocks;
         let changed = want.iter_mut().find(|block| block.content == with(3)).unwrap();
         changed.content = with(4);
+        let mut ids = HashSet::new();
+        for block in &mut want {
+            block.id = block.id.take().filter(|id| ids.insert(id.clone()));
+        }
         prop_assert_eq!(parts(rewritten.blocks), parts(want));
     }
 

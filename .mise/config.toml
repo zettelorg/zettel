@@ -416,6 +416,10 @@ run = "bash scripts/cli/package.sh"
 description = "Try the script that lets a release of the desktop app and of `ztl` through to the jobs that build them, with a repository and a GitHub of its own (CI gate)"
 run = "bash scripts/ci/try-desktop-release.sh"
 
+[tasks."test:retry"]
+description = "Try the script that starts a run of CI again when GitHub had no machine for it, with a GitHub of its own (CI gate)"
+run = "bash scripts/ci/try-retry-lost.sh"
+
 [tasks."build:image"]
 description = "Build the container image into docker and smoke-test it (CI gate). Needs Docker"
 # ZETTEL_IMAGE names the result (default zettel:dev). The smoke test runs the image against a throwaway
@@ -526,6 +530,7 @@ depends = [
   "lint:helm",
   "lint:renovate",
   "test:desktop:release",
+  "test:retry",
   "ratchet:lines",
   "ratchet:suppressions",
   "ratchet:complexity",

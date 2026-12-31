@@ -84,7 +84,7 @@ impl KnownTags {
     }
 
     /// Where the tags are, by how they are written without case and accents.
-    fn folded(&self) -> &HashMap<FoldedName, Vec<usize>> {
+    fn by_plain_letters(&self) -> &HashMap<FoldedName, Vec<usize>> {
         self.in_any_accents.get_or_init(|| {
             let mut folded: HashMap<_, Vec<usize>> = HashMap::with_capacity(self.tags.len());
             for (at, tag) in self.tags.iter().enumerate() {
@@ -110,7 +110,7 @@ impl KnownTags {
         if !in_any_case.is_empty() {
             return in_any_case;
         }
-        self.at(self.folded().get(&FoldedName::of(name.as_str())))
+        self.at(self.by_plain_letters().get(&FoldedName::of(name.as_str())))
     }
 
     /// The one tag that `name` means where it can be only one, if there is any.
@@ -226,7 +226,7 @@ impl NamesOfTags {
     ///
     /// [`Refusal::NO_TAG_TO_USE`] about the first name that a caller does not know who cannot make a tag. `conflict` if
     /// the workspace would have more than 5,000 tags. Otherwise fails if a query fails.
-    pub(super) async fn to_put(
+    pub(super) async fn find_or_make(
         &mut self,
         tx: &mut WorkspaceTx,
         names: &[TagName],
@@ -239,14 +239,16 @@ impl NamesOfTags {
             let name = name.clone();
             return Err(Refusal::NO_TAG_TO_USE.about(Named::Tag { name, field }));
         }
+        // Whoever cannot make a tag comes here as well, with names of tags that are there.
+        if new.is_empty() {
+            return Ok(tags);
+        }
         let made = ensure_tags(tx, &new).await?;
         let made = made.into_iter().zip(new);
         let made: Vec<_> = made.map(|(id, name)| NamedTag { id, name }).collect();
         tags.extend(made.iter().cloned());
-        if !made.is_empty() {
-            let known = std::mem::take(&mut self.known.tags);
-            self.known = KnownTags::new(known.into_iter().chain(made).collect());
-        }
+        let known = std::mem::take(&mut self.known.tags);
+        self.known = KnownTags::new(known.into_iter().chain(made).collect());
         Ok(tags)
     }
 
@@ -278,7 +280,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// [`Refusal::NO_SUCH_TAG`] about the first name that means none. It lists only tags that the caller may know of.
+    /// `Refusal::NO_SUCH_TAG` about the first name that means none. It lists only tags that the caller may know of.
     /// Otherwise fails if the query fails.
     pub async fn tags_called(
         &self,

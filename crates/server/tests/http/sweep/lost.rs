@@ -16,13 +16,13 @@ use anyhow::{Context as _, Result, ensure};
 use zettel_api::ChangeKey;
 use zettel_test_support::Stored;
 
-use super::{Case, Promise, Sweep, once};
+use super::{Case, Origin, Promise, Sweep, once};
 
-pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
+pub(super) async fn check(origin: &Origin, case: &Case, promise: &Promise) -> Result<()> {
     if !once::is_named(case, promise) {
         return Ok(());
     }
-    let sweep = Sweep::new(case, promise).await?;
+    let sweep = Sweep::new(origin, case, promise).await?;
     let checked = answers(&sweep).await;
     sweep.db.close().await?;
     checked.context("the database is lost with the commit")

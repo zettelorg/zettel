@@ -1,5 +1,6 @@
 //! Taking in bytes that somebody sends, whatever they are for.
 
+use std::pin::Pin;
 use std::time::Duration;
 
 use axum::body::Body;
@@ -37,7 +38,7 @@ pub(crate) async fn receive<Begun: Arriving>(
     (size, bytes): (u64, Body),
     begin: impl Future<Output = Result<Begun, DbError>>,
 ) -> Result<(Begun, Stored), AppError> {
-    until_too_late(state, async {
+    let received = Box::pin(async {
         let mut chunks = Chunks::new(bytes, size, state.cpu().clone());
         let _turn = tokio::select! {
             // Whether there is room comes before what is wrong with the file.
@@ -51,8 +52,8 @@ pub(crate) async fn receive<Begun: Arriving>(
         let pieces = chunks.pieces().map_err(AppError::from);
         to.store().put(to, pieces).await?;
         Ok((begun, chunks.stored()?))
-    })
-    .await
+    });
+    until_too_late(state, received).await
 }
 
 /// The same for bytes that need no turn here: those of another server, for which whoever calls this has one of another kind,
@@ -62,21 +63,24 @@ pub(super) async fn receive_at_once<To: Send + Sync>(
     (announced, bytes): (Announced, Body),
     begin: impl Future<Output = Result<Upload<To>, DbError>>,
 ) -> Result<(Upload<To>, Stored), AppError> {
-    until_too_late(state, async {
+    let received = Box::pin(async {
         let mut chunks = Chunks::new(bytes, announced, state.cpu().clone());
         let begun = begin.await?;
         let to = begun.blob();
         let pieces = with_room(chunks.pieces().map_err(AppError::from), &begun);
         to.store().put(to, pieces).await?;
         Ok((begun, chunks.stored()?))
-    })
-    .await
+    });
+    until_too_late(state, received).await
 }
 
 /// Ends it with a refusal when the server is about to be gone.
+///
+/// What takes the bytes in is on the heap. It is the largest part of a request that brings files, and each `async fn` that is given
+/// a future has room for it twice: a few of those within each other are more than the stack of a thread has.
 async fn until_too_late<T>(
     state: &AppState,
-    received: impl Future<Output = Result<T, AppError>>,
+    received: Pin<Box<impl Future<Output = Result<T, AppError>>>>,
 ) -> Result<T, AppError> {
     tokio::select! {
         received = received => received,

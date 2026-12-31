@@ -81,7 +81,7 @@ impl Db {
         name: FileName,
         announced: impl Into<Announced>,
     ) -> Result<Upload<NoPageYet>, DbError> {
-        self.begin((scope, None), name, announced.into(), NoPageYet)
+        self.open_upload((scope, None), name, announced.into(), NoPageYet)
             .await
     }
 

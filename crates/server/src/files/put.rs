@@ -10,6 +10,8 @@
 //! **Nobody stops between the two.** [`put`] runs in a task that the server waits for, and not in the request: whoever has
 //! sent all of a file and leaves has it on the page.
 
+use std::pin::Pin;
+
 use zettel_api::{ShowFile, StoredFile, UploadedFile};
 use zettel_db::files::{Stored, Upload};
 use zettel_db::{DbError, PageAccess, Refusal, Scope, StepName, StepNumber};
@@ -43,7 +45,7 @@ pub(super) async fn put(
     state: &AppState,
     page: &PageAccess,
     showing: Showing,
-    arriving: impl Future<Output = Result<(Upload, Stored), AppError>>,
+    arriving: Pin<Box<impl Future<Output = Result<(Upload, Stored), AppError>>>>,
 ) -> Result<UploadedFile, AppError> {
     let file = match showing {
         Showing::NotYet => {

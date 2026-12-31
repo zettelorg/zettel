@@ -47,7 +47,7 @@ fn a_route_is_described_completely() {
 #[test]
 fn operations_are_sorted_and_found_by_id_and_by_path() {
     let list = json!({
-        "operationId": "list_pages", "x-token": "read", "x-effect": null, "parameters": null,
+        "operationId": "get_pages", "x-token": "read", "x-effect": null, "parameters": null,
         "requestBody": null,
     });
     let create = json!({ "operationId": "create_page", "parameters": null });
@@ -72,7 +72,7 @@ fn operations_are_sorted_and_found_by_id_and_by_path() {
     assert_eq!(
         ids,
         [
-            "list_pages",
+            "get_pages",
             "create_page",
             "change_page",
             "set_page",

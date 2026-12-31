@@ -12,6 +12,11 @@ use super::Stage;
 async fn a_list_is_the_same_in_parts_of_any_size() -> Result<()> {
     let stage = Stage::new().await?;
     let owner = &stage.world.a.owner;
+    for title in ["Fish", "Soup"] {
+        let new = json!({ "parent_page_id": stage.pages.root, "title": title });
+        let made = stage.post(owner, "/pages", new).await?;
+        assert_eq!(made.status, 201, "{made:?}");
+    }
     let whole: TreePage = stage.get(owner, "/tree").await?.json()?;
     let ids = |part: &TreePage| {
         part.items

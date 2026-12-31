@@ -354,8 +354,8 @@ impl Db {
     ///
     /// As for `WorkspaceTx::live_page` and `WorkspaceTx::place`, where the caller needs `edit`.
     /// `conflict` if the page would be below itself, and `bad_request` if it would be beside itself. If the move
-    /// changes who can see the page, [`Refusal::ACCESS_CHANGE_TAKES_FULL`] or
-    /// [`Refusal::ACCESS_CHANGE_TAKES_SCOPE`] without `full` on it, and `access_would_change` without their consent. If a public link shows it there,
+    /// changes who can see the page, `Refusal::ACCESS_CHANGE_TAKES_FULL` or
+    /// `Refusal::ACCESS_CHANGE_TAKES_SCOPE` without `full` on it, and `access_would_change` without their consent. If a public link shows it there,
     /// [`Refusal::PUBLIC_TAKES_FULL`] and [`Refusal::WOULD_BE_PUBLIC`] in the same way. Otherwise fails if a query
     /// fails.
     pub async fn move_page(

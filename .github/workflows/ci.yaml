@@ -70,6 +70,7 @@ jobs:
       - run: mise run lint:shell
       - run: mise run lint:helm
       - run: mise run test:desktop:release
+      - run: mise run test:retry
       - run: mise run ratchet:lines
       - run: mise run ratchet:suppressions
       - run: mise run ratchet:complexity
@@ -330,9 +331,9 @@ jobs:
       - run: mise run test:publish
       - run: mise run test:restore
 
-  # Says whether the jobs of the desktop app have something to test: always for main, for a release and for a
-  # run by hand, and for a pull request if it changes one of the files that they read (desktop/scripts/tested.ts
-  # has the list). `paths` of GitHub cannot say it: they are for a whole workflow, and the required check of a
+  # Says whether the jobs of the desktop app have something to test: always for main and for a run by hand, not
+  # for the tag of a release that changes the version alone, and for a pull request if it changes one of the
+  # files that they read (desktop/scripts/tested.ts has the list). `paths` of GitHub cannot say it: they are for a whole workflow, and the required check of a
   # workflow that did not run never comes. It needs the commit with its parents, and nothing is installed.
   changes:
     name: What a pull request changes
@@ -365,7 +366,8 @@ jobs:
   # that exists in memory only; the runners of macOS and Windows have a screen of their own, which is nobody's.
   # The packages of a pull request are kept for a few days, for whoever wants to try one: nothing is signed here,
   # and a release builds its own (desktop-release.yaml). A pull request that changes nothing of what these jobs
-  # read leaves them out (`changes`), and the `ci` job takes that for passed, and nothing else.
+  # read leaves them out (`changes`), and so does the tag of a release, whose commit the run for main tests: a
+  # release of the server does not wait for a Mac. The `ci` job takes that for passed, and nothing else.
   desktop:
     name: Desktop app (${{ matrix.system }})
     needs: changes
@@ -503,9 +505,9 @@ jobs:
           WEB: ${{ needs.web.result }}
           WEB_TEST: ${{ needs.web-test.result }}
           CHANGES: ${{ needs.changes.result }}
-          # Left out is passed for a pull request of which `changes` has said that there is nothing to test, and
-          # only then: whatever is merged is tested whole.
-          DESKTOP: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.desktop == 'no' && needs.desktop.result == 'skipped' && 'success' || needs.desktop.result }}
+          # Left out is passed for a pull request or the tag of a release of which `changes` has said that there is
+          # nothing to test, and only then: whatever is merged is tested whole, by the run for main.
+          DESKTOP: ${{ (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'tag') && needs.changes.result == 'success' && needs.changes.outputs.desktop == 'no' && needs.desktop.result == 'skipped' && 'success' || needs.desktop.result }}
           DESKTOP_ASKED: ${{ needs.changes.outputs.desktop }}
           IMAGE: ${{ needs.image.result }}
           BROWSER: ${{ needs.browser.result }}

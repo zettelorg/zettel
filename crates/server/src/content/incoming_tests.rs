@@ -104,7 +104,7 @@ fn hostile_markdown(size: usize) -> Vec<(&'static str, String)> {
 
 fn expect_enough<T: DeserializeOwned>(form: &str, all: Vec<(&'static str, String)>) {
     let form = documented(form);
-    // The document is read once, by whoever comes first.
+    // The document is read once, by whoever comes first. A list is no object, whatever that may leave out.
     assert!(form.read::<T>(b"[]").is_err());
     for (what, json) in all {
         let (taken, said) = (
@@ -281,6 +281,29 @@ async fn a_short_text_may_take_its_time() {
     let state = without_a_database();
     let (told, seconds) = sent(&state, 20, paced(1, 20)).await;
     assert_eq!((told, seconds), (Ok(20), 20));
+}
+
+/// Whoever does not say how much comes has to wait like for a large one, and keeps nobody else once it is a short one.
+#[tokio::test(start_paused = true)]
+async fn only_a_large_text_keeps_the_turn_of_its_account() {
+    let (state, account) = (without_a_database(), UserId::generate());
+    let nothing_said = HeaderMap::new();
+    let send = |size| {
+        let bytes = Ok::<_, Infallible>(Bytes::from(vec![b'x'; size]));
+        let body = Body::from_stream(stream::iter([bytes]));
+        receive(&state, account, &nothing_said, body)
+    };
+    let short = send(5).await.unwrap();
+    assert!(short.turn.is_none(), "{short:?}");
+    let large = send(2 * MIB).await.unwrap();
+    assert!(large.turn.is_some());
+    let refused = send(5).await;
+    assert!(matches!(refused, Err(AppError::PageBusy)), "{refused:?}");
+    // One that is here as a whole says so by itself, as that of a tool.
+    let whole = receive(&state, account, &nothing_said, Body::from("short")).await;
+    assert_eq!(whole.unwrap().bytes, "short");
+    drop(large);
+    assert_eq!(send(5).await.unwrap().bytes.len(), 5);
 }
 
 #[tokio::test(start_paused = true)]

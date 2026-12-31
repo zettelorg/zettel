@@ -1,5 +1,5 @@
 //! What a request may be called. Every route refuses a name that the document does not have, in its query (but for
-//! [`ANY_QUERY`]) and at any depth of its body, and takes a field that may be left out as `null` as well.
+//! [`described::takes_any_query`]) and at any depth of its body, and takes a field that may be left out as `null` as well.
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Map, Value};
@@ -13,9 +13,6 @@ use crate::described;
 /// What no route takes.
 const STRANGE: &str = "no_such_name";
 
-/// Whoever watches the server asks these, with whatever a monitor or a proxy adds to an address.
-const ANY_QUERY: [&str; 3] = ["GET /api/health", "GET /api/ready", "GET /api/info"];
-
 /// The case, but with one more name than its route has.
 pub(super) async fn check(sweep: &Sweep<'_>, caller: &Credential) -> Result<()> {
     let Some(operation) = sweep.promise.operation else {
@@ -26,7 +23,7 @@ pub(super) async fn check(sweep: &Sweep<'_>, caller: &Credential) -> Result<()> 
     if operation.answer != Documented::Redirect {
         let mark = if query.is_empty() { '?' } else { '&' };
         let strange = format!("{query}{mark}{STRANGE}=1");
-        if ANY_QUERY.contains(&sweep.case.op) {
+        if described::takes_any_query(operation) {
             let call = sweep.call_with(&sweep.app, &sweep.params(), (&strange, body.clone()))?;
             let answer = caller.add_to(call).send().await?;
             ensure!(answer.status == sweep.case.success, "{strange}: {answer:?}");

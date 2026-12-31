@@ -176,12 +176,12 @@ impl Db {
             storing: Storing::TheChange,
         };
         let look_at = Some(to.page);
-        self.begin((page.scope(), look_at), name, announced.into(), to)
+        self.open_upload((page.scope(), look_at), name, announced.into(), to)
             .await
     }
 
     /// Takes the room for an upload of `asked`. Looks at the page that it goes to, if there is one.
-    pub(super) async fn begin<To>(
+    pub(super) async fn open_upload<To>(
         &self,
         (asked, page): (&Scope, Option<PageId>),
         name: FileName,
@@ -191,7 +191,7 @@ impl Db {
         // Room is not the file, which may never come.
         let beforehand = asked.beforehand();
         let room = announced.first_room();
-        let begun = retry(|| self.begin_once((&beforehand, page), room)).await;
+        let begun = retry(|| self.open_upload_once((&beforehand, page), room)).await;
         Ok(Upload {
             asked: asked.clone(),
             name,
@@ -200,7 +200,7 @@ impl Db {
         })
     }
 
-    async fn begin_once(
+    async fn open_upload_once(
         &self,
         (beforehand, page): (&Scope, Option<PageId>),
         room: u64,

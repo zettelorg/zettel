@@ -52,15 +52,17 @@ fn a_piece_occurs_exactly_once() {
         (0, bulleted("three")),
     ]);
     let failed = |of: &[(&str, &str)]| exchange(&current, of).unwrap_err();
-    let twice = |of: &str| match failed(&[(of, "x")]) {
-        RewriteError::NotOne {
+    let twice = |of: &str| {
+        let error = failed(&[(of, "x")]);
+        let RewriteError::NotOne {
             piece: 1,
             why: NotOne::Several { found, how, places },
-        } => {
-            assert_eq!((found, how), (2, Likeness::Exact));
-            places.iter().map(ToString::to_string).collect::<Vec<_>>()
-        }
-        other => panic!("expected two places, not {other:?}"),
+        } = &error
+        else {
+            panic!("expected two places, not {error:?}");
+        };
+        assert_eq!((*found, *how), (2, Likeness::Exact));
+        places.iter().map(ToString::to_string).collect::<Vec<_>>()
     };
     assert_eq!(twice("two"), ["one two", "two ababa"]);
     assert_eq!(twice("aba"), ["two ababa", "two ababa"]);

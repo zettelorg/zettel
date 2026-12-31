@@ -69,6 +69,15 @@ pub(crate) fn exchange(
     answer(operation, got)
 }
 
+/// Whoever watches the server asks these, with whatever a monitor or a proxy adds to an address.
+const ANY_QUERY: [&str; 3] = ["GET /api/health", "GET /api/ready", "GET /api/info"];
+
+/// Whether the route takes names in its query that the document does not have.
+pub(crate) fn takes_any_query(operation: &Operation) -> bool {
+    let route = format!("{} {}", operation.method, operation.path.as_str());
+    ANY_QUERY.contains(&route.as_str())
+}
+
 /// Compares what is sent. `query` is without its `?`, and `body` is empty for none.
 pub(crate) fn request(operation: &Operation, query: &str, body: &[u8]) -> Result<()> {
     if operation.answer == Documented::Redirect {
@@ -87,8 +96,9 @@ pub(crate) fn request(operation: &Operation, query: &str, body: &[u8]) -> Result
             "the document wants {name} in the query"
         );
     }
+    let takes_any = takes_any_query(operation);
     for name in sent {
-        let is_known = known.clone().any(|parameter| parameter.name == name);
+        let is_known = takes_any || known.clone().any(|parameter| parameter.name == name);
         ensure!(is_known, "the document does not know {name} in the query");
     }
     match &operation.body {

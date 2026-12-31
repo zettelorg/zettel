@@ -14,16 +14,17 @@ use zettel_api::{AccessLevel, ApiErrorCode, NotificationList, PageId, Unread};
 use zettel_export::Manifest;
 use zettel_test_support::fixtures::Actor;
 
+use super::confined::with_page;
 use super::world::Credential;
-use super::{Case, Promise, Sweep};
+use super::{Case, Origin, Promise, Sweep};
 use crate::support::Answer;
 
 /// Only for a route that is written, and says a level.
-pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
+pub(super) async fn check(origin: &Origin, case: &Case, promise: &Promise) -> Result<()> {
     let Some(needed) = promise.level else {
         return Ok(());
     };
-    let sweep = Sweep::new(case, promise).await?;
+    let sweep = Sweep::new(origin, case, promise).await?;
     let checked = compare(&sweep, needed).await;
     sweep.db.close().await?;
     checked
@@ -46,6 +47,9 @@ async fn compare(sweep: &Sweep<'_>, needed: AccessLevel) -> Result<()> {
         );
         return Ok(());
     }
+    if is_about_a_place(&hidden)? {
+        return is_nowhere(sweep, caller, &hidden).await;
+    }
     ensure!(
         hidden.refused_as()? == (404, ApiErrorCode::NotFound),
         "without any access: {hidden:?}"
@@ -65,6 +69,31 @@ async fn compare(sweep: &Sweep<'_>, needed: AccessLevel) -> Result<()> {
         let what = format!("with the level {level:?}");
         sweep.refuses(&who, ApiErrorCode::Forbidden, &what).await?;
     }
+    Ok(())
+}
+
+/// Whether an answer refuses the place where a list goes on. A list that is hidden has none, and an empty answer would say
+/// that everything was read.
+fn is_about_a_place(answer: &Answer) -> Result<bool> {
+    let error = answer.error()?;
+    Ok(error.code == ApiErrorCode::BadRequest && error.field.as_deref() == Some("after"))
+}
+
+/// Such an answer is that for a list which has never been there, and with the least level there is a list.
+async fn is_nowhere(sweep: &Sweep<'_>, caller: &Actor, hidden: &Answer) -> Result<()> {
+    let nowhere = with_page(&sweep.world, PageId::generate());
+    let call = sweep.call_about(&sweep.params(), &nowhere)?;
+    let unknown = Credential::cookie(caller).add_to(call).send().await?;
+    ensure!(
+        (hidden.status, &hidden.body) == (unknown.status, &unknown.body),
+        "a hidden list can be told from one that does not exist: {hidden:?}, {unknown:?}"
+    );
+    set_level(sweep, caller, sweep.promise.level).await?;
+    let seen = sweep.send_as(&Credential::cookie(caller)).await?;
+    ensure!(
+        seen.status == StatusCode::OK && !is_empty_list(&seen.body),
+        "it lists nothing to somebody who can see everything: {seen:?}"
+    );
     Ok(())
 }
 
@@ -155,6 +184,7 @@ fn what_depends_on_access_says_so() -> Result<()> {
     let areas = [
         super::cases_spaces::cases(),
         super::cases_pages::cases(),
+        super::cases_tree::cases(),
         super::cases_live::cases(),
         super::cases_bodies::cases(),
         super::cases_versions::cases(),

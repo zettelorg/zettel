@@ -14,6 +14,7 @@ use zettel_api::{ApiErrorCode, UserId, WorkspaceId, WorkspaceRole};
 use zettel_test_support::fixtures::{Actor, World};
 use zettel_test_support::{TestDb, until};
 
+use super::attempts::MOST_ATTEMPTS;
 use super::*;
 use crate::connect::connect;
 use crate::once::Unnamed;
@@ -482,7 +483,7 @@ async fn only_what_postgres_undid_is_tried_again() -> Result<()> {
         matches!(gave_up, Err(DbError::Unavailable(_))),
         "{gave_up:?}"
     );
-    assert_eq!(deadlocks.load(Ordering::SeqCst), 3);
+    assert_eq!(deadlocks.load(Ordering::SeqCst), MOST_ATTEMPTS);
 
     let refusals = AtomicU32::new(0);
     let refused: Result<(), DbError> = retry(|| async {

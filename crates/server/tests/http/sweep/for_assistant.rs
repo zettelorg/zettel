@@ -9,7 +9,7 @@ use zettel_api::{ApiErrorCode, TokenScope};
 use zettel_test_support::fixtures::AssistantWorld;
 
 use super::world::Credential;
-use super::{Case, Promise, Sweep, confined};
+use super::{Case, Origin, Promise, Sweep, confined};
 use crate::support::{App, whole_rows};
 
 /// The routes that answer the assistant, by the ids of their operations, one in a line. Every other route
@@ -20,8 +20,8 @@ const ANSWERS: &str = include_str!("assistant.txt");
 /// What every route but those says to it.
 const ONLY_READS: &str = "the assistant reads pages and does nothing else";
 
-pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
-    let mut sweep = Sweep::new(case, promise).await?;
+pub(super) async fn check(origin: &Origin, case: &Case, promise: &Promise) -> Result<()> {
+    let mut sweep = Sweep::new(origin, case, promise).await?;
     // One with connections of its own: what it writes after an answer is waited for below.
     let apart = App::apart(&sweep.db).await?.as_the_assistant();
     std::mem::replace(&mut sweep.app, apart).stop().await;

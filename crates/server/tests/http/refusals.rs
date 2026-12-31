@@ -28,7 +28,9 @@ async fn who_comes_before_where_before_whether_before_what() -> Result<()> {
     assert_eq!(guest.refused_as()?, (403, ApiErrorCode::Forbidden));
     let bad_path = change(&own).cookie(&world.a.admin).send().await?;
     assert_eq!(bad_path.refused_as()?, (400, ApiErrorCode::BadRequest));
-    assert!(bad_path.error()?.message.contains("UUID"), "{bad_path:?}");
+    let error = bad_path.error()?;
+    assert_eq!(error.field.as_deref(), Some("user_id"));
+    assert!(error.message.contains("an id looks like"), "{error:?}");
     let good_path = own.replace("junk", &world.a.member.id.0.to_string());
     let bad_body = change(&good_path).cookie(&world.a.admin).send().await?;
     assert_eq!(bad_body.refused_as()?, (400, ApiErrorCode::BadRequest));

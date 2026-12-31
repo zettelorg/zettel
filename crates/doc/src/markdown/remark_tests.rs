@@ -1,3 +1,5 @@
+use std::slice;
+
 use zettel_api::{CommentBody, FileId, LinkHref, Mark, PageId, UserId};
 
 use super::super::{NamedThere, Reading, parse_as};
@@ -260,5 +262,5 @@ fn the_authors_own_words_on_a_link_stay_beside_the_title() {
     assert_eq!(again(&markdown, &names, &line).unwrap(), line, "{markdown}");
     // A link that was only words before is no title now.
     let bare = format!("[the old plan](zettel:page/{})", page_id.0);
-    assert_eq!(again(&bare, &names, &[own.clone()]).unwrap(), [own]);
+    assert_eq!(again(&bare, &names, slice::from_ref(&own)).unwrap(), [own]);
 }

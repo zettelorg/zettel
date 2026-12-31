@@ -16,6 +16,10 @@ fn types() -> Value {
         "InviteRole": words, "WorkspaceRole": words,
         "Invite": { "oneOf": [holds("InviteRole"), { "type": "null" }] },
         "Link": secret,
+        "LinkList": { "type": "object", "properties": {
+            "items": { "type": "array", "items": reference("Link") }, "next": reference("NoNext"),
+        } },
+        "NoNext": { "type": "null" },
         "Created": { "type": "object", "properties": {
             "links": { "type": "array", "items": reference("Link") },
         } },
@@ -219,8 +223,12 @@ fn every_rule_is_enforced() {
             "has the secret SignIn",
         ),
         (
-            json!({ "responses": answers(&json!({ "type": "array", "items": reference("Link") })) }),
+            json!({ "responses": answers(&reference("LinkList")) }),
             "has the secret Link",
+        ),
+        (
+            json!({ "responses": answers(&json!({ "type": "array", "items": reference("Page") })) }),
+            "answers with a bare list",
         ),
     ];
     for (changes, want) in cases {

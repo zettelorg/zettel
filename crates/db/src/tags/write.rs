@@ -6,12 +6,14 @@
 //! word on which pages have a tag, and no other one ever gets that id.
 
 use sha2::{Digest as _, Sha256};
+use sqlx::FromRow;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, AccessListId, ApiErrorCode, BlockColor, MOST_TAGS_ON_A_PAGE, Made, NewTag, PageId,
     Position, Tag, TagEdit, TagId, TagName, TagsOfPage, WorkspaceRole,
 };
 
+use super::by_name::NamedTag;
 use super::read::{TagRow, knows, lists_with_tag};
 use super::several::{TagsByPage, changed, tags_of};
 use crate::codec::decode;
@@ -336,29 +338,15 @@ impl Db {
         let known = knows(&self.pool, scope, tag).await;
         let (mut tx, live) = self.write_on_page(scope, page).await?;
         known?;
-        let property: Option<Uuid> = sqlx::query_scalar(
-            "SELECT property_id FROM property_options WHERE workspace_id = $1 AND id = $2",
-        )
-        .bind(scope.workspace_id().0)
-        .bind(tag.0)
-        .fetch_optional(tx.conn())
-        .await?;
-        let property = property.ok_or(Constraint::TagUnknown.refusal())?;
-        let before = tags_of(&mut tx, &[page]).await?;
-        if has(&before, page, tag) {
+        let Tagging {
+            property,
+            before,
+            now,
+        } = Tagging::new(&mut tx, page, tag).await?;
+        if now == before {
             return Ok(changed(page, &before, &before));
         }
-        let has_room: bool = sqlx::query_scalar(
-            "SELECT count(*) < $4 FROM property_values
-              WHERE workspace_id = $1 AND page_id = $2 AND property_id = $3",
-        )
-        .bind(scope.workspace_id().0)
-        .bind(page.0)
-        .bind(property)
-        .bind(i64::try_from(MOST_TAGS_ON_A_PAGE).unwrap_or(i64::MAX))
-        .fetch_one(tx.conn())
-        .await?;
-        if !has_room {
+        if now.values().any(|tags| tags.len() > MOST_TAGS_ON_A_PAGE) {
             return Err(TOO_MANY_ON_A_PAGE.into());
         }
         sqlx::query(
@@ -371,7 +359,7 @@ impl Db {
         .bind(tag.0)
         .execute(tx.conn())
         .await?;
-        commit_tags_of(tx, &live, &before).await
+        commit_tags_of(tx, &live, (&before, &now)).await
     }
 
     /// Takes a tag off a page, if it is there. It is not said whether there is such a tag at all. The answer has the tags of
@@ -397,7 +385,8 @@ impl Db {
     ) -> Result<TagsOfPage, DbError> {
         let (mut tx, live) = self.write_on_page(scope, page).await?;
         let before = tags_of(&mut tx, &[page]).await?;
-        if !has(&before, page, tag) {
+        let now = without(&before, tag);
+        if now == before {
             return Ok(changed(page, &before, &before));
         }
         sqlx::query(
@@ -408,7 +397,7 @@ impl Db {
         .bind(tag.0)
         .execute(tx.conn())
         .await?;
-        commit_tags_of(tx, &live, &before).await
+        commit_tags_of(tx, &live, (&before, &now)).await
     }
 
     async fn write_on_page(
@@ -431,23 +420,84 @@ async fn announce(tx: &mut WorkspaceTx, tag: TagId) -> Result<(), DbError> {
     Ok(())
 }
 
-fn has(tags: &TagsByPage, page: PageId, tag: TagId) -> bool {
-    let on = tags.get(&page);
-    on.is_some_and(|tags| tags.iter().any(|on| on.id == tag))
+#[derive(FromRow)]
+struct TaggingRow {
+    property_id: Uuid,
+    id: Uuid,
+    name: String,
+    is_on: bool,
 }
 
-/// The last step after the tags of a page have changed. `before`: what they were.
+/// What putting a tag on a page makes of the tags of the page. All of it is one question, which reads the tags of the page
+/// once: everybody else who writes in the workspace waits meanwhile.
+struct Tagging {
+    /// The property that holds the tags.
+    property: Uuid,
+    before: TagsByPage,
+    /// The same as `before` if the tag is on the page.
+    now: TagsByPage,
+}
+
+impl Tagging {
+    /// [`Constraint::TagUnknown`] if there is no such tag.
+    async fn new(tx: &mut WorkspaceTx, page: PageId, tag: TagId) -> Result<Self, DbError> {
+        let rows: Vec<TaggingRow> = sqlx::query_as(
+            "SELECT o.property_id, o.id, o.name, bool_or(has.is_on) AS is_on
+               FROM (SELECT v.property_id, v.option_id, TRUE FROM property_values v
+                      WHERE v.workspace_id = $1 AND v.page_id = $2
+                     UNION ALL
+                     SELECT property_id, id, FALSE FROM property_options WHERE workspace_id = $1 AND id = $3
+                    ) has (property_id, option_id, is_on)
+               JOIN property_options o
+                 ON o.workspace_id = $1 AND o.property_id = has.property_id AND o.id = has.option_id
+               JOIN properties t ON t.workspace_id = $1 AND t.id = o.property_id AND t.role = 'tags'
+              GROUP BY o.property_id, o.id, o.name ORDER BY lower(o.name), o.id",
+        )
+        .bind(tx.scope().workspace_id().0)
+        .bind(page.0)
+        .bind(tag.0)
+        .fetch_all(tx.conn())
+        .await?;
+        let wanted = rows.iter().find(|row| row.id == tag.0);
+        let property = wanted.ok_or(Constraint::TagUnknown.refusal())?.property_id;
+        let (mut before, mut now) = (Vec::new(), Vec::new());
+        for row in rows {
+            let tag = NamedTag {
+                id: TagId(row.id),
+                name: decode(row.name)?,
+            };
+            if row.is_on {
+                before.push(tag.clone());
+            }
+            now.push(tag);
+        }
+        Ok(Self {
+            property,
+            before: TagsByPage::from([(page, before)]),
+            now: TagsByPage::from([(page, now)]),
+        })
+    }
+}
+
+/// The same without this tag.
+fn without(tags: &TagsByPage, tag: TagId) -> TagsByPage {
+    let mut left = tags.clone();
+    left.values_mut()
+        .for_each(|tags| tags.retain(|on| on.id != tag));
+    left
+}
+
+/// The last step after the tags of a page have changed: what they were, and what they are.
 async fn commit_tags_of(
     mut tx: WorkspaceTx,
     page: &LivePage,
-    before: &TagsByPage,
+    (before, now): (&TagsByPage, &TagsByPage),
 ) -> Result<TagsOfPage, DbError> {
     let id = page.page_id();
     touch_search(&mut tx, &[id]).await?;
     announce_changed(&mut tx, [(id, page.list().effective())]);
-    let now = tags_of(&mut tx, &[id]).await?;
     tx.commit().await?;
-    Ok(changed(id, before, &now))
+    Ok(changed(id, before, now))
 }
 
 #[cfg(test)]

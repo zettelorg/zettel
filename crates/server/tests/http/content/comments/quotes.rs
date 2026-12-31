@@ -32,8 +32,8 @@ async fn quoted_words_get_the_thread_and_the_rest_of_the_page_stays() -> Result<
         { "type": "text", "text": ".", "marks": [] },
     ]);
     stage.has(page, &[bold, line("Bring boots.")]).await?;
+    let before = stage.settled(page).await?.markdown;
     let edited = stage.edited(page).await?;
-    let before = stage.markdown(page).await?.markdown;
     // As it is read, and as Markdown, over a mark and over the name of somebody.
     let name = member.email.split_once('@').map_or("", |(name, _)| name);
     let plain = stage
@@ -44,8 +44,8 @@ async fn quoted_words_get_the_thread_and_the_rest_of_the_page_stays() -> Result<
         .await?;
     let named = format!("noon, says @{name}.");
     let named = stage.commented(&member, page, about(&named)).await?;
+    assert_eq!(stage.settled(page).await?.markdown, before);
     assert_eq!(stage.edited(page).await?, edited, "nobody has edited it");
-    assert_eq!(stage.markdown(page).await?.markdown, before);
     let marks = marked(&stage.blocks(page).await?);
     let with = |thread: ThreadId| {
         let pieces = marks

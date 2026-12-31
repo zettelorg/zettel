@@ -71,7 +71,7 @@ fn names(tags: &[NamedTag]) -> Vec<TagName> {
 ///
 /// # Errors
 ///
-/// As for [`NamesOfTags::to_put`]. `names` are no more than a page may have.
+/// As for [`NamesOfTags::find_or_make`]. `names` are no more than a page may have.
 pub(crate) async fn put_on_a_new_page(
     tx: &mut WorkspaceTx,
     seen: TagsBefore,
@@ -82,7 +82,7 @@ pub(crate) async fn put_on_a_new_page(
         return Ok(Vec::new());
     }
     let mut known = NamesOfTags::new(tx, seen).await?;
-    let tags = known.to_put(tx, wanted, "tags").await?;
+    let tags = known.find_or_make(tx, wanted, "tags").await?;
     let on: Vec<_> = tags.iter().map(|tag| (page, tag.id)).collect();
     put_tags(tx, &on).await?;
     let now = tags_of(tx, &[page]).await?;
@@ -150,7 +150,7 @@ impl Db {
     /// # Errors
     ///
     /// As for `WorkspaceTx::live_page`, where the caller needs `edit`, about all of the pages for which it is so.
-    /// [`Refusal::NO_TAG_TO_USE`] about a name in `add`, [`Refusal::ON_AND_OFF`], and `conflict` if a page would have more
+    /// `Refusal::NO_TAG_TO_USE` about a name in `add`, `Refusal::ON_AND_OFF`, and `conflict` if a page would have more
     /// than 100 tags or the workspace more than 5,000. Otherwise fails if a query fails.
     pub async fn tag_pages(
         &self,
@@ -171,7 +171,7 @@ impl Db {
         let pages = change.pages().as_slice();
         let live = tx.live_pages(pages, AccessLevel::Edit).await?;
         let mut known = NamesOfTags::new(&mut tx, seen?).await?;
-        let add = known.to_put(&mut tx, change.add(), "add").await?;
+        let add = known.find_or_make(&mut tx, change.add(), "add").await?;
         // After that, so that a name in both is noticed also if there was no such tag.
         let remove = known.to_take(change.remove());
         let is_added = |tag: &&NamedTag| add.iter().any(|other| other.id == tag.id);

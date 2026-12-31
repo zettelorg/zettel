@@ -47,9 +47,18 @@ pub(super) async fn app_for(op: &str, db: &TestDb) -> Result<App> {
     db.run("DELETE FROM page_doc_unseen", &[]).await?;
     let app = App::with_rooms(db).await?;
     // Nor may the rest that a server finds undone when it starts.
-    until("the server has settled what it found undone", async || {
+    until_settled(op, &app).await?;
+    Ok(app)
+}
+
+/// Waits until everything is stored that follows from what is on the pages by now. A page that nobody has open gets it
+/// right after a change, but after the answer. Only a server for `op` that writes text does any of it.
+pub(super) async fn until_settled(op: &str, app: &App) -> Result<()> {
+    if !CHANGE_TEXT.contains(&op) {
+        return Ok(());
+    }
+    until("the server has settled all pages", async || {
         Ok(app.state()?.db().bodies_behind(None, 1).await?.is_empty())
     })
-    .await?;
-    Ok(app)
+    .await
 }

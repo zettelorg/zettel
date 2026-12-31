@@ -7,9 +7,9 @@ use std::collections::HashSet;
 
 use std::sync::Arc;
 
-use zettel_api::{Block, BlockId, BodyPoint, ThreadId, WIRE_LIMITS};
+use zettel_api::{Block, BlockId, BodyPoint, Indent, ThreadId, WIRE_LIMITS};
 use zettel_doc::blocks::{
-    COMMENT_RANGE, KnownThreads, WriteError, comment_mark, held, read, replace_among, write,
+    COMMENT_RANGE, KnownThreads, WriteError, comment_mark, held, read, replace_among, write_inside,
 };
 use zettel_doc::engine::{Beside, Edit, NodePath, TextRange, Tree};
 use zettel_doc::markdown::Names;
@@ -89,7 +89,7 @@ impl Plan {
         Self::new(held(&blocks), move |tree, _| {
             let have = tree.children.len();
             check_blocks(have, have + blocks.len())?;
-            told(inserted(tree, have, blocks), tell)
+            told(inserted(tree, have, Indent::MIN, blocks), tell)
         })
     }
 
@@ -107,7 +107,7 @@ impl Plan {
             let have = tree.children.len();
             check_blocks(have, have + blocks.len())?;
             match section(tree, &names, &heading) {
-                Ok(section) => told(inserted(tree, section.end(), section.inside(blocks)), tell),
+                Ok(section) => told(inserted(tree, section.end(), section.depth(), blocks), tell),
                 Err(error) => {
                     tell(Planned::NoSection(error));
                     Err(EditRefused::Changed)
@@ -166,8 +166,13 @@ fn told(
     }
 }
 
-/// Blocks before the child at `index`. One edit, so that it is there as a whole or not at all, whoever has to undo it.
-fn inserted(tree: &Tree, index: usize, mut blocks: Vec<Block>) -> Result<Vec<Edit>, WriteError> {
+/// Blocks before the child at `index`, inside of what is `depth` deep there. One edit, so that it is there as a whole or not at all, whoever has to undo it.
+fn inserted(
+    tree: &Tree,
+    index: usize,
+    depth: Indent,
+    mut blocks: Vec<Block>,
+) -> Result<Vec<Edit>, WriteError> {
     // It takes long to read a large page, and those who type on it wait meanwhile.
     if blocks.iter().any(|block| block.id.is_some()) {
         let there = read(tree);
@@ -176,7 +181,7 @@ fn inserted(tree: &Tree, index: usize, mut blocks: Vec<Block>) -> Result<Vec<Edi
             block.id = block.id.take().filter(|id| !there.contains(id));
         }
     }
-    let nodes = write(&blocks)?;
+    let nodes = write_inside(&blocks, depth)?;
     let edit = Edit::Insert {
         parent: NodePath::ROOT,
         index,

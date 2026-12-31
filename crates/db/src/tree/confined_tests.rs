@@ -64,7 +64,7 @@ async fn a_confined_token_puts_pages_where_only_readers_of_the_space_are() -> Re
     // token.
     tx.live_page(pages.extended, AccessLevel::View).await?;
     let full = tx.live_page(pages.root, AccessLevel::Full).await;
-    let too_small = Authority::Token(TokenScope::Write).reaches(TokenScope::Full);
+    let too_small = Authority::Token(TokenScope::Write).reaches_there(AccessLevel::Full);
     assert_eq!(refusal(full), too_small.err());
     drop(tx);
     test_db.close().await

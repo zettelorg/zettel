@@ -5,4 +5,4 @@ import type { PageNode } from "./PageNode";
 /**
  * The pages that were asked for by id, without those that the reader cannot open.
  */
-export type PagesById = { items: Array<PageNode>, next: NoNext, };
+export type PageNodeList = { items: Array<PageNode>, next: NoNext, };

@@ -31,6 +31,7 @@ mod cases_spaces;
 mod cases_sso;
 mod cases_tags;
 mod cases_tenancy;
+mod cases_tree;
 mod cases_versions;
 mod confined;
 mod effects;
@@ -43,6 +44,7 @@ mod lost;
 mod makers;
 mod names;
 mod once;
+mod origin;
 mod own;
 mod promise;
 mod rooms;
@@ -60,6 +62,7 @@ use self::given::{
     after_the_latest, after_the_newest, after_the_start, id_of, in_workspace, no_body, no_params,
     no_query,
 };
+use self::origin::Origin;
 use self::promise::{Promise, promises};
 use self::world::{Caller, Credential, World, swapped, tenant_rows};
 use crate::described;
@@ -114,14 +117,13 @@ struct Sweep<'a> {
 }
 
 impl<'a> Sweep<'a> {
-    async fn new(case: &'a Case, promise: &'a Promise) -> Result<Self> {
-        let db = TestDb::new().await?;
+    async fn new(origin: &Origin, case: &'a Case, promise: &'a Promise) -> Result<Self> {
+        let (db, world) = origin.copy().await?;
         Ok(Self {
             case,
             promise,
             is_built: promise.is_built(),
-            // The world is large, and so is what makes it: it is not carried in every test that waits here.
-            world: Box::new(Box::pin(World::create(&db)).await?),
+            world,
             app: rooms::app_for(case.op, &db).await?,
             db,
         })
@@ -531,26 +533,28 @@ impl Sweep<'_> {
 /// Runs every case of one area and reports all that fail.
 async fn sweep(cases: Vec<Case>) -> Result<()> {
     let promises = promises()?;
+    let origin = Origin::new().await?;
     let mut problems = Vec::new();
     for case in &cases {
         let promise = promises.get(case.op).with_context(|| case.op.to_owned())?;
-        let sweep = Sweep::new(case, promise).await?;
+        let sweep = Sweep::new(&origin, case, promise).await?;
         let swept = Box::pin(sweep.run()).await;
         sweep.db.close().await?;
         let mut found = vec![swept];
         if promise.is_built() {
-            found.push(Box::pin(levels::check(case, promise)).await);
-            found.push(Box::pin(once::check(case, promise)).await);
-            found.push(Box::pin(lost::check(case, promise)).await);
+            found.push(Box::pin(levels::check(&origin, case, promise)).await);
+            found.push(Box::pin(once::check(&origin, case, promise)).await);
+            found.push(Box::pin(lost::check(&origin, case, promise)).await);
         }
         if promise.in_space() {
-            found.push(Box::pin(confined::check(case, promise)).await);
+            found.push(Box::pin(confined::check(&origin, case, promise)).await);
         }
-        found.push(Box::pin(for_assistant::check(case, promise)).await);
+        found.push(Box::pin(for_assistant::check(&origin, case, promise)).await);
         for problem in found.into_iter().filter_map(Result::err) {
             problems.push(format!("{}: {problem:#}", case.op));
         }
     }
+    origin.close().await?;
     ensure!(problems.is_empty(), "\n{}", problems.join("\n"));
     Ok(())
 }

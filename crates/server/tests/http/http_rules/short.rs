@@ -5,8 +5,8 @@ use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{ApiErrorCode, ChangeKey, PageId, TokenScope};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, World};
+use zettel_test_support::{TestDb, until};
 
 use crate::support::{Answer, App, Call};
 
@@ -109,8 +109,12 @@ async fn a_change_is_the_same_one_by_either_address() -> Result<()> {
     assert!(made.status.is_success(), "{made:?}");
     let again = send(&scene.whole("tags")).await?;
     assert_eq!(again.refused_as()?, (409, ApiErrorCode::AlreadyDone));
-    let noted = "SELECT count(*)::text FROM token_activity";
-    assert_eq!(scene.db.texts(noted, &[]).await?, [Some("1".to_owned())]);
+    // The line of the second one is taken back a moment after its answer.
+    let noted = "SELECT outcome FROM token_activity WHERE operation = 'create_tag'";
+    until("there is one line, of what was done", async || {
+        Ok(scene.db.texts(noted, &[]).await? == [Some("done".to_owned())])
+    })
+    .await?;
     scene.db.close().await
 }
 

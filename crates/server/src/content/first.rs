@@ -51,7 +51,7 @@ pub(crate) async fn create(
         body: &body,
         files: &waits.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
     };
-    let making = db.create_page_with(scope, &new, Some(text));
+    let making = Box::pin(db.create_page_with(scope, &new, Some(text)));
     let made = ahead.stored_by(making).await;
     // A page that was not made costs nothing.
     if made.as_ref().is_err_and(DbError::has_stored_nothing) {

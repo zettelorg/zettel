@@ -55,6 +55,36 @@ struct Cleanup {
     name: DbName,
 }
 
+/// A database that a test has filled, and that nobody is connected to any more. A test with many steps, each of which needs
+/// the same rows and changes them, fills one and gives each step a copy: that takes a part of the time.
+///
+/// It is made with [`TestDb::into_original`], and dropped as a [`TestDb`] is.
+#[derive(Debug)]
+pub struct Original {
+    db: TestDb,
+    admin: PgConnectOptions,
+}
+
+impl Original {
+    /// A database with everything that is in this one.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`TestDb::new`] does.
+    pub async fn copy(&self) -> anyhow::Result<TestDb> {
+        TestDb::copy_of(self.db.name.clone(), "", &self.admin).await
+    }
+
+    /// Drops the database.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot be dropped.
+    pub async fn close(self) -> anyhow::Result<()> {
+        self.db.close().await
+    }
+}
+
 /// The Postgres that all tests share.
 fn shared() -> anyhow::Result<PgConnectOptions> {
     let url = std::env::var(ADMIN_URL_ENV).with_context(|| {
@@ -145,7 +175,14 @@ impl TestDb {
             .max_connections(POOL_SIZE)
             // A hundred people who come at once share these few, on a machine that is busy with other tests.
             .acquire_timeout(Duration::from_secs(30))
-            .connect_with(admin.clone().database(name.as_str()))
+            // Like the connections of the server (`PLANNER` in `crates/db/src/connect.rs`): compiling a query of a few
+            // milliseconds takes Postgres several hundred, and more on a machine that is busy with other tests.
+            .connect_with(
+                admin
+                    .clone()
+                    .database(name.as_str())
+                    .options([("jit", "off")]),
+            )
             .await;
         match connected {
             Ok(pool) => Ok(Self {
@@ -236,6 +273,17 @@ impl TestDb {
             query = query.bind(*value);
         }
         Ok(query.fetch_all(&self.pool).await?)
+    }
+
+    /// Closes the pool and keeps the database as it is, to be copied. Whatever else is connected to it has to be gone.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the test has another Postgres than the others.
+    pub async fn into_original(self) -> anyhow::Result<Original> {
+        self.pool.close().await;
+        let admin = shared()?;
+        Ok(Original { db: self, admin })
     }
 
     /// Closes the pool and drops the database.

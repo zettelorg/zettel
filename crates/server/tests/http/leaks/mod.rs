@@ -56,11 +56,11 @@ const NAMES: [&str; 16] = [
     "UPDATE pages p SET title = 'SECRET-' || n.number || '.', other_names = ARRAY['SECRET-' || n.number || '.']
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM pages) n WHERE n.id = p.id",
     // A program of everybody who has a token has renamed every page there is, also those that its owner cannot open any
-    // more. What each was called is in the list of what their programs did.
+    // more. What each was called, and what it is called since, is in the list of what their programs did.
     "INSERT INTO token_activity (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id, outcome,
-                                 was_title, was_other_names)
-     SELECT t.workspace_id, uuidv7(), t.user_id, t.id, t.name, 'rest', 'change_page', p.id, 'done', p.title,
-            p.other_names FROM api_tokens t JOIN pages p ON p.workspace_id = t.workspace_id",
+                                 was_title, became_title, was_other_names, became_other_names)
+     SELECT t.workspace_id, uuidv7(), t.user_id, t.id, t.name, 'rest', 'change_page', p.id, 'done', p.title || ' Once',
+            p.title, ARRAY[p.title || ' Once'], p.other_names FROM api_tokens t JOIN pages p ON p.workspace_id = t.workspace_id",
     "UPDATE pages p SET edited_by = p.created_by, edited_via = 'mcp', edited_token = 'TOKEN-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM pages) n WHERE n.id = p.id",
     "UPDATE page_revision r SET contributor_vias = array_fill('rest'::text, ARRAY[cardinality(contributors)]),
@@ -230,6 +230,10 @@ fn setting(name: &str, usual: u64) -> Result<u64> {
 /// How many more worlds there may be, until every kind of change was made.
 const MORE_WORLDS: u64 = 4;
 
+/// How much happens in one of them. So much that hardly a kind of change is missing in the first ones: one more change costs far
+/// less than one more world.
+const CHANGES: u32 = 200;
+
 /// How many worlds at a time.
 const AT_ONCE: usize = 4;
 
@@ -242,7 +246,7 @@ async fn go_through(mut worlds: impl Iterator<Item = u64>, changes: &mut Changes
         {
             going.spawn(async move {
                 let mut changes = Changes::new();
-                world(seed, 80, &mut changes).await?;
+                world(seed, CHANGES, &mut changes).await?;
                 anyhow::Ok(changes)
             });
         }

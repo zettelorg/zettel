@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+#
+# Starts the failed jobs of a run of CI for main again when GitHub had no machine for them, which happens with
+# Macs. docs/ci.md says when, and scripts/ci/retry-lost.sh has each of the rules.
+#
+# GitHub takes this file and the script from main, whatever run has ended. Nothing of that run is used but its
+# number: no code, no artifact, no cache. What it can do is start jobs again that main has started before.
+name: Retry
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    name: Whether GitHub had no machine
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # To start the jobs again, to read why they ended, and for the script.
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start them again if that is all that went wrong
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/retry-lost.sh

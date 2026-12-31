@@ -13,7 +13,7 @@ use zettel_api::{ApiErrorCode, ChangeKey};
 use zettel_ops::Effect;
 
 use super::world::{Credential, all_rows};
-use super::{Case, Promise, SUCCEEDS_ELSEWHERE, Sweep};
+use super::{Case, Origin, Promise, SUCCEEDS_ELSEWHERE, Sweep, rooms};
 use crate::support::Answer;
 
 /// What the second request leaves behind.
@@ -78,11 +78,11 @@ pub(super) fn is_named(case: &Case, promise: &Promise) -> bool {
     is_a_change(case, promise) && NOT_TOLD.iter().all(|(op, ..)| *op != case.op)
 }
 
-pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
+pub(super) async fn check(origin: &Origin, case: &Case, promise: &Promise) -> Result<()> {
     if !is_a_change(case, promise) {
         return Ok(());
     }
-    let sweep = Sweep::new(case, promise).await?;
+    let sweep = Sweep::new(origin, case, promise).await?;
     let checked = twice(&sweep).await;
     sweep.db.close().await?;
     checked.context("twice with one key")
@@ -94,6 +94,7 @@ async fn twice(sweep: &Sweep<'_>) -> Result<()> {
     let first = send(sweep, &caller, key).await?;
     let went_through = first.status == sweep.case.success;
     ensure!(went_through, "the first one failed: {first:?}");
+    rooms::until_settled(sweep.case.op, &sweep.app).await?;
     let before = all_rows(&sweep.db).await?;
     let second = send(sweep, &caller, key).await?;
     let after = all_rows(&sweep.db).await?;

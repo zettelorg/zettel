@@ -105,7 +105,7 @@ async fn groups_are_made_filled_and_deleted() -> Result<()> {
                 let next = done.json::<RemovedFromGroup>()?.afterwards;
                 assert_eq!(next, AfterGroup::StaysOut, "{time}");
             } else {
-                assert_eq!(done.status, StatusCode::NO_CONTENT, "{time}");
+                assert_eq!(done.json::<Group>()?.member_ids, members, "{time}");
             }
         }
         let list = send(&app, &a.member, Method::GET, &groups, Value::Null).await?;

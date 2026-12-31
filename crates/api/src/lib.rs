@@ -193,7 +193,7 @@ pub use grant::{
     LevelSet, LevelsChange, SetAccess, SetGrant, Sharee,
 };
 pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
-pub use id_text::{ID_FORMAT, IdText};
+pub use id_text::{ID_FORMAT, IdText, is_stored_id};
 pub use ids::{
     AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AppSignInId,
     AuditEntryId, CommentId, ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId,
@@ -325,7 +325,7 @@ pub use token::{
     TokenReach, TokenScope,
 };
 pub use trash::{RestorePlace, TrashCursor, TrashCursorError, TrashPart, TrashedPage};
-pub use tree::{PageNode, PageOrder, PagesById, ParentRef, PlaceNow, Placement, TreePage};
+pub use tree::{PageNode, PageNodeList, PageOrder, ParentRef, PlaceNow, Placement, TreePage};
 pub use value::{
     CellNumber, CellText, Days, NamedEdit, NamedValue, NotFinite, OtherPages, PageProperty,
     PagePropertyList, PropertyValue, RelatedPage, RelatedState, SeenValue, Tick, ValueEdit,

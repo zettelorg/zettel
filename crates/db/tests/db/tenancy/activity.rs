@@ -1,5 +1,7 @@
 //! What is written down about programs, below what a client sees of it.
 
+use std::slice;
+
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
@@ -133,7 +135,7 @@ async fn the_tries_of_one_call_are_one_line_which_says_that_it_was_made() -> Res
     let after = another().await?;
     after.end_activity(first, Err(ApiErrorCode::Unavailable));
     after.forget_activity(same);
-    assert_eq!(lines(after).await?, [done.clone()]);
+    assert_eq!(lines(after).await?, slice::from_ref(&done));
 
     // Another call, which hears that this one has made it, was nothing.
     let (_, other) = try_it(new_line(), "create_tag").await?;

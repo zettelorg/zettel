@@ -216,7 +216,7 @@ page_line! {
 
 wire_list! {
     /// The pages that were asked for by id, without those that the reader cannot open.
-    PagesById of PageNode, whole
+    PageNodeList of PageNode, whole
 }
 
 wire_list! {
@@ -227,7 +227,7 @@ wire_list! {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    PagesById::export_all(config)?;
+    PageNodeList::export_all(config)?;
     ParentRef::export_all(config)?;
     PageOrder::export_all(config)?;
     TreePage::export_all(config)

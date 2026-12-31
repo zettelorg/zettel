@@ -12,6 +12,7 @@ fn word(words: &[&str]) -> Value {
     json!({ "type": "string", "enum": words })
 }
 
+/// `"type": null` is how a small document says "anything", which the document of the API says without a `type`.
 fn types() -> Value {
     let text = json!({ "type": "string" });
     json!({
@@ -19,7 +20,7 @@ fn types() -> Value {
             "parent_page_id": text, "before_page_id": text, "position": word(&["first", "last"]),
             "reach": { "oneOf": [{ "type": "null" }, reference("Reach")] },
             "blocks": { "type": "array", "items": reference("Block") },
-            "notes": { "type": "object" }, "whatever": {}, "of": { "type": "object", "additionalProperties": text },
+            "notes": { "type": "object" }, "whatever": { "type": null }, "of": { "type": "object", "additionalProperties": text },
         })),
         "Reach": { "oneOf": [
             object(&json!({ "kind": word(&["space"]), "space_id": text })),
@@ -103,8 +104,8 @@ fn a_deprecated_field_is_known_and_not_told() {
     let schema = object(&json!({
         "title": { "type": "string" }, "edit": { "type": "string", "deprecated": true },
     }));
-    assert_eq!(unknown_name(&schema, &json!({ "edit": "set_title" })), None);
-    let unknown = unknown_name(&schema, &json!({ "edits": 1 })).unwrap();
+    assert_eq!(unknown_name(&schema, json!({ "edit": "set_title" })), None);
+    let unknown = unknown_name(&schema, json!({ "edits": 1 })).unwrap();
     assert_eq!(
         unknown.to_string(),
         "`edits` is not known here. There are `title`"
@@ -163,7 +164,7 @@ fn a_name_is_only_told_as_meant_if_it_can_be() {
     ] {
         let mut json = serde_json::Map::new();
         json.insert(name.to_owned(), 1.into());
-        let unknown = unknown_name(&schema, &Value::Object(json)).unwrap();
+        let unknown = unknown_name(&schema, Value::Object(json)).unwrap();
         assert_eq!(unknown.meant.as_deref(), meant, "{name}");
     }
 }
@@ -206,7 +207,7 @@ fn a_schema_can_have_its_types_beside_it() {
 #[test]
 fn a_query_has_the_names_that_the_route_takes() {
     let changes = json!({
-        "operationId": "list_pages", "x-token": "read", "x-effect": null, "requestBody": null,
+        "operationId": "get_page", "x-token": "read", "x-effect": null, "requestBody": null,
         "parameters": [
             parameter("path", "page_id", true, &reference("PageId")),
             parameter("query", "after", false, &reference("PageId")),

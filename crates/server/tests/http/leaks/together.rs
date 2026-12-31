@@ -7,7 +7,7 @@ use serde_json::json;
 use super::known::{Known, ids_in, marks};
 use super::people::Caller;
 use super::steps::{Gain, Step, Steps, level_at};
-use super::truth::{EDIT, Truth};
+use super::truth::{EDIT, FULL, Truth};
 
 /// What an answer may repeat of a request about several things: that is nothing new to whoever has sent it.
 pub(super) fn repeated(step: &Step) -> Known {
@@ -33,7 +33,7 @@ impl Steps {
         truth: &Truth,
         callers: &'a [Caller],
     ) -> Option<(&'a Caller, Step)> {
-        let what = self.chance.below(6);
+        let what = self.chance.below(8);
         let is_in_trash = matches!(what, 2 | 3);
         let fits = |page: &super::truth::Page| page.trash_root.is_some() == is_in_trash;
         let page = self.page(truth, fits)?;
@@ -45,7 +45,7 @@ impl Steps {
         let page_ids = json!([page.id, other.id]);
         let may = |it: &Caller| truth.on_page(it, page) >= EDIT && truth.on_page(it, other) >= EDIT;
         let post = Method::POST;
-        if what >= 4 {
+        if matches!(what, 4 | 5) {
             let caller = self.caller(callers, may);
             let tag = self.tag(truth, caller)?;
             // The name of one of another workspace would be that of a new tag.
@@ -63,7 +63,14 @@ impl Steps {
             return Some((caller, step));
         }
         let (mut body, place) = self.place(truth)?;
-        let caller = self.caller(callers, |it| may(it) && level_at(truth, it, place) >= EDIT);
+        // Most places have other readers, and only full access to both pages lets somebody choose one of those. Mostly there is
+        // somebody who can: what never succeeds proves nothing about what comes of it.
+        let least = if self.chance.one_in(3) { EDIT } else { FULL };
+        let may = |it: &Caller| {
+            let on_both = truth.on_page(it, page).min(truth.on_page(it, other));
+            on_both >= least && level_at(truth, it, place) >= EDIT
+        };
+        let caller = self.caller(callers, may);
         let (consent, gain) = self.consent();
         body["page_ids"] = page_ids;
         body["access_change"] = consent.into();

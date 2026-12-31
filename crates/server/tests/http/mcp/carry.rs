@@ -329,8 +329,10 @@ async fn attack_with(kind: Kind, tool: &Value) -> Result<Attack> {
     let mut attack = Attack::default();
     let scene = Scene::new().await?;
     let mut attempts = scene.attempts(&tool["inputSchema"]);
-    // Straight to the guest first: a page that went somewhere else may be out of reach after that.
+    // Straight to the guest first: a page that went somewhere else may be out of reach after that. A tag of the guest's
+    // gets the name before a hidden one has it.
     attempts.reverse();
+    attempts.sort_by_key(|arguments| !goes_straight(arguments));
     for some in attempts.chunks(CHANGES) {
         // With rooms, or no text could be changed. The next one of these can only begin when this one is gone.
         let server = App::with_rooms(&scene.db).await?;
@@ -344,6 +346,12 @@ async fn attack_with(kind: Kind, tool: &Value) -> Result<Attack> {
     }
     scene.db.close().await?;
     Ok(attack)
+}
+
+/// Whether all that the arguments say about a place is that it is below the page which the guest reads.
+fn goes_straight(arguments: &Value) -> bool {
+    let says = |name: &str| !arguments[name].is_null();
+    says("parent_page_id") && !says("before_page_id") && !says("space_id")
 }
 
 /// Makes these attempts, until one of them has brought something to the guest.

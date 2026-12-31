@@ -147,7 +147,7 @@ fn ask(
             let arriving = from.arriving(&state, user, |name, size| {
                 state.db().begin_upload(&page, name, size)
             });
-            put(&state, &page, showing, arriving).await
+            put(&state, &page, showing, Box::pin(arriving)).await
         })
     })
 }

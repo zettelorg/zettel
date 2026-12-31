@@ -89,7 +89,7 @@ pub(crate) async fn upload_file(
     let putting = async move {
         let begin = state.db().begin_upload(&page, name, size);
         let arriving = receive(&state, scope.user_id(), (size, file), begin);
-        put(&state, &page, showing, arriving).await
+        put(&state, &page, showing, Box::pin(arriving)).await
     };
     let file = tasks.spawn(putting.in_current_span()).await;
     let file = file.map_err(|gone| AppError::Internal(gone.into()))??;

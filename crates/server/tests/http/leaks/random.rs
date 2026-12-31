@@ -162,7 +162,13 @@ async fn take(
             before.is_unchanged_in(&after),
             "it was refused, or is about something hidden, and changed something"
         );
-        names_only(&repeated(step), &answer)?;
+        let known = if is_nothing_done && answer.status.is_success() {
+            // How the thing is that the hidden one was to be taken off, and that is none of what is hidden.
+            before.known(caller)
+        } else {
+            repeated(step)
+        };
+        names_only(&known, &answer)?;
         if let Some(twin) = twin {
             let nothing = send(stage, caller, &twin.step).await?;
             let is_same = nothing.body == twin.answer(&answer)?.as_bytes();
@@ -187,7 +193,8 @@ async fn take(
     Ok(after)
 }
 
-/// One world, in which `count` things happen.
+/// One world, in which `count` things happen. Everybody reads everything in the middle and at the end: that is what takes the
+/// time, and not the changes.
 pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Result<Tally> {
     let mut stage = Stage::new().await?;
     let pages = super::furnish(&stage.db, &stage.world.a).await?;
@@ -243,7 +250,7 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
                 )
             })?;
         }
-        if number % 40 == 39 || number + 1 == count {
+        if number + 1 == count / 2 || number + 1 == count {
             // What the server does by itself would change what is there while it is read, which takes minutes on a slow
             // machine.
             stage.close_rooms().await?;
