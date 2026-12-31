@@ -3222,7 +3222,8 @@ along.
 === move_row
 Moves a row among the others, and changes the values that put it in another group, as one change.
 
-`{"values": {"Status": "Doing"}, "after_page_id": "…"}`. To undo it, send the `was` of the answer.
+`{"page_id": "…", "row_page_id": "…", "values": {"Status": "Doing"}, "after_page_id": "…"}`: `page_id` is the database, and
+`row_page_id` the row. To undo it, send the `was` of the answer.
 
 It takes `edit` on the row for its values, and on the database for its place. `bad_request`: a value
 does not fit its property, or there is no such row to go before or after. `value_changed`: something has another value by now

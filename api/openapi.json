@@ -24249,7 +24249,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/rows/{row_page_id}": {
       "patch": {
-        "description": "`{\"values\": {\"Status\": \"Doing\"}, \"after_page_id\": \"…\"}`. To undo it, send the `was` of the answer.\n\nIt takes `edit` on the row for its values, and on the database for its place. `bad_request`: a value\ndoes not fit its property, or there is no such row to go before or after. `value_changed`: something has another value by now\nthan `expected` says. `not_found`: the page is no row of this database.",
+        "description": "`{\"page_id\": \"…\", \"row_page_id\": \"…\", \"values\": {\"Status\": \"Doing\"}, \"after_page_id\": \"…\"}`: `page_id` is the database, and\n`row_page_id` the row. To undo it, send the `was` of the answer.\n\nIt takes `edit` on the row for its values, and on the database for its place. `bad_request`: a value\ndoes not fit its property, or there is no such row to go before or after. `value_changed`: something has another value by now\nthan `expected` says. `not_found`: the page is no row of this database.",
         "operationId": "move_row",
         "parameters": [
           {

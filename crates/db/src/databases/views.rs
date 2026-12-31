@@ -217,11 +217,14 @@ impl Db {
             None => None,
         };
         let was = setup_was(&seen.said(), &now.said());
-        let is_other = was != ChangeView::default() || name != before.name;
+        let is_seen = was != ChangeView::default() || name != before.name;
+        // What is stored can become another one although it looks the same: a board whose groups are gone is shown as a table.
+        let setup = to_store(&before.setup, &now.said(), &said);
+        let is_other = is_seen || setup != before.setup;
         let after = StoredView {
             id,
             name,
-            setup: to_store(&before.setup, &now.said(), &said),
+            setup,
             version: if is_other {
                 ViewVersion::generate()
             } else {
@@ -255,7 +258,7 @@ impl Db {
         }
         tx.commit().await?;
         let (position, after_view_id) = ListPlace::said(place);
-        let was = (is_other || place.is_some()).then(|| ChangeView {
+        let was = (is_seen || place.is_some()).then(|| ChangeView {
             name: (after.name != before.name).then(|| before.name.clone()),
             position,
             after_view_id,
