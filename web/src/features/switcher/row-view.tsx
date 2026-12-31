@@ -40,6 +40,7 @@ export const filterIcons = {
 
 const actionIcons = {
   new_page_here: Plus,
+  new_space: LayoutGrid,
   new_page: Plus,
   home: House,
   settings: SlidersHorizontal,

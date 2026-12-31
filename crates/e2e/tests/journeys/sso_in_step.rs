@@ -16,10 +16,10 @@ use super::sso_groups::hears_at_last;
 const SIGNED_OUT: u16 = 4401;
 const NOT_ALLOWED: u16 = 4403;
 
-const KEY: &str = "7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7";
+pub(super) const KEY: &str = "7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7";
 
 /// A server that asks again, as `docs/authentik.md` sets it up.
-async fn stage(people: &[&str]) -> Result<(Stage, Provider)> {
+pub(super) async fn stage(people: &[&str]) -> Result<(Stage, Provider)> {
     let db = TestDb::new().await?;
     let settings = Settings::new(&db.url())?;
     let provider = Provider::start(&settings, people).await?;
@@ -33,14 +33,14 @@ async fn stage(people: &[&str]) -> Result<(Stage, Provider)> {
     Ok((Stage::with(db, &settings).await?, provider))
 }
 
-async fn signs_in(stage: &Stage, provider: &Provider, name: &str) -> Result<Member> {
+pub(super) async fn signs_in(stage: &Stage, provider: &Provider, name: &str) -> Result<Member> {
     let (browser, landed) = sign_in(provider, stage.server.url(), name).await?;
     assert_eq!(landed, "/w/a");
     Ok(browser.member_of(stage.world.a.id))
 }
 
 /// Six minutes pass for whoever is asked about.
-async fn six_minutes_later(db: &TestDb) -> Result<()> {
+pub(super) async fn six_minutes_later(db: &TestDb) -> Result<()> {
     let sql = "UPDATE sso_refresh_tokens
                   SET signed_in_at = signed_in_at - interval '6 minutes', began_at = began_at - interval '6 minutes',
                       given_at = given_at - interval '6 minutes', accepted_at = accepted_at - interval '6 minutes',
@@ -54,7 +54,7 @@ async fn six_minutes_later(db: &TestDb) -> Result<()> {
 }
 
 /// Until the provider has taken everybody's token again. Whoever it refuses keeps this waiting.
-async fn everybody_was_asked_about(db: &TestDb) -> Result<()> {
+pub(super) async fn everybody_was_asked_about(db: &TestDb) -> Result<()> {
     let left = "SELECT subject FROM sso_refresh_tokens
                  WHERE coalesce(accepted_at, given_at) < now() - interval '5 minutes'";
     until("everybody was asked about", async || {

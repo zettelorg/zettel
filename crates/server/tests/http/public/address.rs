@@ -140,7 +140,7 @@ async fn an_address_is_shown_again_to_a_person_with_full_access_and_to_nobody_el
 
 fn with_key(digits: &str) -> Result<Config> {
     Ok(Config {
-        secret_key: Some(SecretKey::parse("ZETTEL_SECRET_KEY", &digits.repeat(32))?),
+        secret_key: Some(SecretKey::parse("ZETTEL_SECRET_KEY", &digits.repeat(32))?.into()),
         ..Config::for_tests()
     })
 }

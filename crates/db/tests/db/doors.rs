@@ -180,6 +180,8 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "previews/work.rs: Machine",
         "public/ends.rs: Machine",
         "search/again.rs: Machine",
+        // Which secret key a server has, at its start.
+        "secret_keys.rs: Machine",
         "sso/app.rs: SigningIn",
         "sso/asking/answer.rs: Machine",
         "sso/asking/turn_away.rs: Machine",
@@ -247,6 +249,11 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         }
     }
     let listed = set([
+        // The server seals with its present key what one from before has sealed. Each statement names the bytes that it has
+        // read: the second one finds others.
+        "assistant/sealed.rs: store_ai_key_again",
+        "public/address.rs: store_link_address_again",
+        "sso/asking/stored.rs: store_token_again",
         // The server ends a question that somebody asked: one statement that finds it running, and the second
         // one finds it ended, whichever of the two it was. At its start it says the same of all that a server
         // before it left running.

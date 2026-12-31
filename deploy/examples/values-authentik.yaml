@@ -28,3 +28,9 @@ controllers:
               secretKeyRef:
                 name: zettel
                 key: secret-key
+          # Only while the secret key is changed: docs/configuration.md, "Another secret key".
+          # ZETTEL_SECRET_KEY_BEFORE:
+          #   valueFrom:
+          #     secretKeyRef:
+          #       name: zettel
+          #       key: secret-key-before

@@ -19,7 +19,7 @@ fn settings(name: Value, shows: &str, ends_at: Value) -> Value {
 }
 
 /// The secret in what the route that shows an address again answers. `None`: it was shown once.
-pub(super) fn shown_again(answer: &Answer) -> Result<Option<String>> {
+pub(crate) fn shown_again(answer: &Answer) -> Result<Option<String>> {
     Ok(match answer.json()? {
         ShownAddress::Address { address } => Some(secret_in(address.expose())?.to_owned()),
         ShownAddress::ShownOnce => None,

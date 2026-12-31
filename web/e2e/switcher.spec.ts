@@ -160,6 +160,7 @@ test("a text that finds nothing keeps the last rows, and then says so", async ({
   await page.keyboard.type(">");
   await expect(group(page, "Actions").getByRole("option")).toHaveText([
     "New page in Private",
+    "New space…",
     "Home",
     "Settings",
     "Invite people",

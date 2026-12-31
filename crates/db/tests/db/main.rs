@@ -30,6 +30,7 @@ mod removal;
 #[cfg(test)]
 mod rows;
 mod search;
+mod secret_keys;
 mod spelling;
 mod sso;
 mod stored;

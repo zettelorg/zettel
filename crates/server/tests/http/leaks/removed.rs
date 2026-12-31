@@ -1,8 +1,11 @@
 //! What was deleted, while its rows are still there.
 
+use std::collections::BTreeSet;
+
 use anyhow::{Context as _, Result, ensure};
 use axum::http::Method;
 use serde_json::Value;
+use uuid::Uuid;
 use zettel_db::Db;
 use zettel_test_support::fixtures::{ImportWorld, PageWorld, Tree};
 
@@ -42,6 +45,21 @@ enum At {
     Another,
 }
 
+/// What there is of one workspace to ask about.
+fn things_of(truth: &Truth, workspace: Uuid) -> Truth {
+    let mut some = truth.clone();
+    some.pages.retain(|it| it.workspace == workspace);
+    some.spaces.retain(|it| it.workspace == workspace);
+    some.tags.retain(|it| it.workspace == workspace);
+    some.imports.retain(|it| it.workspace == workspace);
+    some.talks.retain(|it| it.workspace == workspace);
+    let pages: BTreeSet<Uuid> = some.pages.iter().map(|it| it.id).collect();
+    some.files.retain(|it| pages.contains(&it.page));
+    some.versions.retain(|it| pages.contains(&it.page));
+    some.databases.keep(|page| pages.contains(&page));
+    some
+}
+
 /// Removes most of it, and has these read every route about all that is left.
 async fn nobody_is_told_of_the_rest((stage, readers): (&Stage, Readers), at: At) -> Result<Truth> {
     let db = Db::from_pool(stage.db.pool().clone());
@@ -53,7 +71,7 @@ async fn nobody_is_told_of_the_rest((stage, readers): (&Stage, Readers), at: At)
     );
     let truth = Truth::read(&stage.db).await?;
     // Of the other workspace nothing was deleted, and what is told of that one is looked at elsewhere (`leaks.rs`).
-    let left = truth.things_of(stage.world.a.id.0);
+    let left = things_of(&truth, stage.world.a.id.0);
     let workspace = match at {
         At::Own => stage.world.a.id.0,
         At::Another => stage.world.b.id.0,

@@ -16,6 +16,9 @@ export function called({ title }: Pick<PageNode, "title">): string {
   return title === "" ? "this untitled page" : `“${title}”`;
 }
 
+/** What a move changes besides the place, said before anybody chooses one. */
+export const PLACE_DECIDES = "The place decides who can open a page, unless it is restricted.";
+
 /** Several pages in a sentence, where naming each would be too much. */
 export const countedPages = (count: number): string =>
   count === 1 ? "1 page" : `${count.toLocaleString()} pages`;
