@@ -21,6 +21,7 @@ use zettel_api::{
 use super::manage::{MANAGING, good_links};
 use super::switch::require_on;
 use crate::inspect::Walk;
+use crate::steps::statement;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope, SecretHash, WorkspaceAudit};
 
@@ -387,6 +388,34 @@ impl Db {
         let mut kept = all.collect::<Result<Vec<_>, _>>()?;
         kept.retain(|address| address.kept != KeptAddress::ShownOnce);
         Ok(Some(InspectedAddresses { looked_at, kept }))
+    }
+
+    /// Stores the same address once more, sealed with another key of the server, where `was` still is and still of the same
+    /// secret. Says whether it was there: the link may have a new address, or have ended. The hash by which visitors are found
+    /// stays, so whoever has the address notices nothing. One that is stored as it is stays so.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn store_link_address_again(
+        &self,
+        was: &StoredAddress,
+        now: &SealedAddress,
+    ) -> Result<bool, DbError> {
+        let KeptAddress::Sealed(sealed) = &was.kept else {
+            return Ok(false);
+        };
+        let stored = sqlx::query(
+            "UPDATE public_links SET address_sealed = $5
+              WHERE workspace_id = $1 AND id = $2 AND secret_sha256 = $3 AND address_sealed = $4",
+        )
+        .bind(was.place.workspace.0)
+        .bind(was.place.link.0)
+        .bind(was.hash.as_bytes().to_vec())
+        .bind(sealed.as_bytes())
+        .bind(now.as_bytes());
+        let stored = statement(stored.execute(&self.pool)).await?;
+        Ok(stored.rows_affected() == 1)
     }
 }
 

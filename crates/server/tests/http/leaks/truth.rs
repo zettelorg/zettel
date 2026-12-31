@@ -279,21 +279,6 @@ impl Truth {
         Ok(truth)
     }
 
-    /// What there is of one workspace to ask about.
-    pub(super) fn things_of(&self, workspace: Uuid) -> Self {
-        let mut some = self.clone();
-        some.pages.retain(|it| it.workspace == workspace);
-        some.spaces.retain(|it| it.workspace == workspace);
-        some.tags.retain(|it| it.workspace == workspace);
-        some.imports.retain(|it| it.workspace == workspace);
-        some.talks.retain(|it| it.workspace == workspace);
-        let pages: BTreeSet<Uuid> = some.pages.iter().map(|it| it.id).collect();
-        some.files.retain(|it| pages.contains(&it.page));
-        some.versions.retain(|it| pages.contains(&it.page));
-        some.databases.keep(|page| pages.contains(&page));
-        some
-    }
-
     /// What is stored now, after `self`.
     pub(super) async fn next(&self, db: &TestDb) -> Result<Self> {
         let mut truth = Self::read(db).await?;

@@ -31,6 +31,7 @@ mod public;
 mod refusals;
 mod rows;
 mod sandbox;
+mod sealing;
 mod search;
 mod session;
 mod sharing;

@@ -98,9 +98,9 @@ export function Connection({ connection, secretKey, workspaces }: ConnectionProp
           <Callout tone="danger" title="Enter the key again">
             This server cannot open the stored key: ZETTEL_SECRET_KEY is another one than when the
             key was entered, or is not set. That is so after a backup was put back on a server with
-            another secret key. Set the one from before and start the server again, or enter the key
-            again with “Change…”. Nothing else is lost, and until then nothing goes to this
-            provider.
+            another secret key. Put the one from before into ZETTEL_SECRET_KEY_BEFORE and start the
+            server again, or enter the key again with “Change…”. Nothing else is lost, and until
+            then nothing goes to this provider.
           </Callout>
         )}
         <CheckResult check={connection.check} />
