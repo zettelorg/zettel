@@ -43,7 +43,7 @@ it("drops the words that were sent or shown, and never others that are there by 
  */
 const DROPS: Readonly<Record<string, string>> = {
   "editor/comment/field.ts": "the field was emptied",
-  "features/comments/desk.tsx": "the server has it",
+  "features/comments/sending.ts": "the server has it",
   "features/comments/kept.tsx": "it was put away",
 };
 

@@ -9,6 +9,7 @@ import { Avatar } from "@/ui";
 import { type Place, placeName, useDesk, type Written } from "./desk";
 import type { Reader } from "./reader";
 import { Said } from "./said";
+import { useWatched } from "./watched";
 
 interface WritingProps {
   place: Place;
@@ -92,6 +93,7 @@ export function Write({ place, line, label, action, reader, open, onOpen }: Writ
   // The focus was in the field that has gone: it goes on to the line that stands there again.
   const returning = useRef(false);
   const [opening, setOpening] = useState<Opening>("asked");
+  useWatched(open ? placeName(desk.where, place) : null);
   const close = () => {
     returning.current = true;
     onOpen(false);

@@ -64,7 +64,7 @@ export const READ_AFTER_MS = 4000;
  * Whether a question to the server has failed since `since`, or waits for a connection: what the
  * screen shows was then not brought up to date, whatever was asked for again.
  */
-function couldNotAsk(client: QueryClient, since: number): boolean {
+export function couldNotAsk(client: QueryClient, since: number): boolean {
   return client
     .getQueryCache()
     .findAll()
@@ -73,6 +73,28 @@ function couldNotAsk(client: QueryClient, since: number): boolean {
         state.fetchStatus === "paused" ||
         (state.status === "error" && state.errorUpdatedAt >= since),
     );
+}
+
+/** How the failure of one change is said. */
+export interface OutcomeWords {
+  notDone: string;
+  unknown?: string | undefined;
+  look?: string | undefined;
+  known?: Refusals | undefined;
+}
+
+/**
+ * The whole sentence about a failure. `stale`: the screen could not ask the server what is there now, so
+ * what it shows is as old as it was.
+ */
+export function outcomeWords(error: unknown, words: OutcomeWords, stale: boolean): string {
+  const why = said(error, words.known);
+  // It was done, and only what it answered is lost.
+  if (errorCode(error) === "already_done") return why;
+  // No answer came, or the server broke over it: nobody knows whether it was done, so nobody
+  // says that it was not. Whoever settles the change has asked for what is there by now.
+  if (unknownOutcome(error) === null) return `${words.notDone} ${why}`;
+  return `${words.unknown ?? UNKNOWN} ${words.look ?? (stale ? NOT_ASKED : LOOK_FIRST)}`;
 }
 
 /**
@@ -106,13 +128,14 @@ export function useChange<Input, Answer>(options: ChangeOptions<Input, Answer>) 
   const [unasked, setUnasked] = useState<ReadonlySet<unknown>>(() => new Set());
   const { notDone, known } = options;
   const sentence = (input: Input, error: unknown, stale = unasked.has(error)): string => {
-    const why = said(error, known?.(input));
-    // It was done, and only what it answered is lost.
-    if (errorCode(error) === "already_done") return why;
-    // No answer came, or the server broke over it: nobody knows whether it was done, so nobody
-    // says that it was not. Whoever settles the change has asked for what is there by now.
-    if (unknownOutcome(error) === null) return `${notDone(input)} ${why}`;
-    return `${options.unknown?.(input) ?? UNKNOWN} ${options.look ?? (stale ? NOT_ASKED : LOOK_FIRST)}`;
+    const { unknown, look } = options;
+    const words = {
+      notDone: notDone(input),
+      unknown: unknown?.(input),
+      look,
+      known: known?.(input),
+    };
+    return outcomeWords(error, words, stale);
   };
   const tell = (input: Input, error: Error, stale?: boolean) => {
     showToast({ title: sentence(input, error, stale), tone: "danger", timeout: 0 });

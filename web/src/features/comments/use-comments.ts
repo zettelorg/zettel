@@ -23,7 +23,8 @@ export type PanelView =
   | { is: "all" }
   | { is: "one"; thread: ThreadId; focus: Focus }
   /** `turn` is another number each time that somebody begins, also on the same words. */
-  | { is: "words"; words: MarkedWords; turn: number };
+  /** `draft`: the words that were typed for it before, or `null` for whichever are kept. */
+  | { is: "words"; words: MarkedWords; draft: string | null; turn: number };
 
 export type OpenPanel = Exclude<PanelView, { is: "closed" }>;
 
@@ -38,6 +39,8 @@ export interface PageCommentsState {
    * there any more, the person has closed it or begun another, and nothing is shown to them.
    */
   made: (turn: number, thread: ThreadId) => void;
+  /** Opens the field again for a comment on these words that was begun before. */
+  goOn: (words: MarkedWords, draft: string) => void;
   /** Opens the panel with all threads, or closes it. */
   toggle: () => void;
   /** What the text of the page is given. */
@@ -110,15 +113,17 @@ function useLinked(show: (view: PanelView) => void): void {
  */
 export function usePageComments(node: PageNode, trashed: boolean): PageCommentsState {
   const [panel, show] = useState<PanelView>(CLOSED);
-  const [talk] = useState(() => {
+  const [{ talk, goOn }] = useState(() => {
     let turn = 0;
-    return new Talk({
-      write: (words) => {
-        turn += 1;
-        show({ is: "words", words, turn });
-      },
+    const begin = (words: MarkedWords, draft: string | null) => {
+      turn += 1;
+      show({ is: "words", words, draft, turn });
+    };
+    const made = new Talk(node.id, {
+      write: (words) => begin(words, null),
       open: (thread, by) => show({ is: "one", thread, focus: by === "key" ? "thread" : "text" }),
     });
+    return { talk: made, goOn: begin };
   });
   useLinked(show);
   const where = useWhere(node.id);
@@ -141,9 +146,10 @@ export function usePageComments(node: PageNode, trashed: boolean): PageCommentsS
           now.is === "words" && now.turn === turn ? { is: "one", thread, focus: "free" } : now,
         ),
       toggle: () => show((now) => (now.is === "closed" ? { is: "all" } : CLOSED)),
+      goOn,
       text: talk,
       talk,
     }),
-    [panel, talk],
+    [panel, talk, goOn],
   );
 }
