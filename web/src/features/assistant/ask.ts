@@ -6,7 +6,8 @@ import { talkKeys } from "@/api/talk-keys";
 import type { AiConversationId, AiTurnId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
-import { TALK, TALKS, TURN, type Running } from "./queries";
+import { TALK, TALKS, TURN } from "./queries";
+import type { Running } from "./running";
 
 export interface Question {
   /** `null` begins a conversation with it. */
@@ -49,10 +50,14 @@ export function useAsk({ onTalk, onRunning }: Heard) {
       if (talk === null) onTalk(conversation);
       const path = { workspace_id: id, conversation_id: conversation };
       const body = { question, ...(instead_of !== undefined && { instead_of }) };
-      const now = await request(`POST ${TALK}/turns`, { path, body });
-      onRunning({ ...path, turn_id: now.turn.id });
-      client.setQueryData(talkKeys.turn(id, conversation, now.turn.id), now);
-      await client.invalidateQueries({ queryKey: talkKeys.one(id, conversation) });
+      try {
+        const now = await request(`POST ${TALK}/turns`, { path, body });
+        client.setQueryData(talkKeys.turn(id, conversation, now.turn.id), now);
+        onRunning({ ...path, turn_id: now.turn.id });
+      } finally {
+        // Also after a refusal: somebody has asked there from another tab, and this is not the last question any more.
+        await client.invalidateQueries({ queryKey: talkKeys.one(id, conversation) });
+      }
     },
     // A refusal can mean that the assistant is another one by now, or none.
     onSettled: () =>

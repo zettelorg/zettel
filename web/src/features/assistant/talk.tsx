@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
-import type { AiConversationId, AiTurn } from "@/api/types";
-import { useWorkspace } from "@/app/session";
+import { errorCode } from "@/api/errors";
+import type { AiConversationId, AiTurn, AiTurnId } from "@/api/types";
 import { Button, Skeleton, VisuallyHidden } from "@/ui";
 
 import { useAsk, useStop, type Question } from "./ask";
 import { Field } from "./field";
-import { isRunning, useLiveTurn, useTurns, type Running } from "./queries";
+import { isRunning, useLiveTurn, useTurns } from "./queries";
+import type { Running } from "./running";
 import { Asked, Turn, Waiting } from "./turn";
 import { refusalWords } from "./words";
 
@@ -14,10 +15,12 @@ export interface TalkProps {
   /** `null`: nothing is asked yet, and the first question begins a conversation. */
   talk: AiConversationId | null;
   onTalk: (talk: AiConversationId) => void;
+  /** Somebody opens another one, or begins a new one. */
+  onOpen: (talk: AiConversationId | null) => void;
   field: RefObject<HTMLTextAreaElement | null>;
   /** The question of the reader that is being answered, in whichever conversation. */
   running: Running | null;
-  onRunning: (running: Running | null) => void;
+  onRunning: (running: Running) => void;
 }
 
 /** What a screen reader is told about the last question. The answer itself is there to be read, and not called out. */
@@ -29,14 +32,22 @@ function said(turn: AiTurn | undefined, wasRunning: boolean): string {
   return turn.state.state === "done" ? "The answer is there." : "There is no whole answer.";
 }
 
-/** Keeps the end of the conversation in view while it grows, unless the reader has scrolled away from it. */
-function useEndInView(grows: unknown) {
+/**
+ * Keeps the end of the conversation in view while it grows, unless the reader has scrolled away from
+ * it. When older questions come in front of `first`, what was in view stays where it was.
+ */
+function useEndInView(first: AiTurnId | undefined, grows: unknown) {
   const box = useRef<HTMLDivElement>(null);
   const isAtEnd = useRef(true);
-  useEffect(() => {
+  const before = useRef<{ first: AiTurnId | undefined; height: number }>({ first, height: 0 });
+  useLayoutEffect(() => {
     const at = box.current;
-    if (at !== null && isAtEnd.current) at.scrollTop = at.scrollHeight;
-  }, [grows]);
+    if (at === null) return;
+    const { first: was, height } = before.current;
+    if (was !== undefined && first !== was) at.scrollTop += at.scrollHeight - height;
+    else if (isAtEnd.current) at.scrollTop = at.scrollHeight;
+    before.current = { first, height: at.scrollHeight };
+  }, [first, grows]);
   const toEnd = useCallback(() => {
     isAtEnd.current = true;
   }, []);
@@ -48,30 +59,18 @@ function useEndInView(grows: unknown) {
 }
 
 /** The questions of a conversation, the oldest first, with the last one as far as it has come. */
-function useTalk(talk: AiConversationId, onRunning: TalkProps["onRunning"]) {
-  const { id } = useWorkspace();
+function useTalk(talk: AiConversationId, running: Running | null) {
   const asked = useTurns(talk);
-  const last = asked.data?.[0];
-  const turn = last !== undefined && isRunning(last) ? last.id : null;
-  const running = useMemo<Running | null>(
-    () => (turn === null ? null : { workspace_id: id, conversation_id: talk, turn_id: turn }),
-    [id, talk, turn],
-  );
-  const live = useLiveTurn(running);
+  const here = running?.conversation_id === talk ? running : null;
+  const live = useLiveTurn(here);
   const now = live.data?.turn;
-  const hasEnded = now !== undefined && !isRunning(now);
+  // Somebody has asked it in another tab.
+  const isNew = here !== null && asked.data?.every(({ id }) => id !== here.turn_id) === true;
   const { refetch } = asked;
-  // The list has it as it ended: from then on the live one is not needed.
   useEffect(() => {
-    if (hasEnded) void refetch();
-  }, [hasEnded, refetch]);
-  const isKnown = asked.data !== undefined;
-  useEffect(() => {
-    if (isKnown) onRunning(hasEnded ? null : running);
-  }, [onRunning, running, hasEnded, isKnown]);
-  const turns = (asked.data ?? [])
-    .map((one) => (now !== undefined && one.id === turn ? now : one))
-    .toReversed();
+    if (isNew) void refetch();
+  }, [isNew, refetch]);
+  const turns = (asked.data ?? []).map((one) => (one.id === now?.id ? now : one)).toReversed();
   return { asked, turns, isLost: live.failureCount > 0 };
 }
 
@@ -80,18 +79,38 @@ interface OpenProps {
   /** What is on its way to the server. */
   pending: Question | null;
   ask: (question: Question) => void;
-  onRunning: TalkProps["onRunning"];
+  running: Running | null;
+  onNew: () => void;
 }
 
-function Turns({ talk, pending, ask, onRunning }: OpenProps) {
-  const { asked, turns, isLost } = useTalk(talk, onRunning);
+function Turns({ talk, pending, ask, running: asking, onNew }: OpenProps) {
+  const { asked, turns, isLost } = useTalk(talk, asking);
   const last = turns.at(-1);
   const running = last !== undefined && isRunning(last);
   const [wasRunning, setWasRunning] = useState(running);
   if (running && !wasRunning) setWasRunning(true);
-  const { box, onScroll, toEnd } = useEndInView(turns);
+  const { box, onScroll, toEnd } = useEndInView(turns[0]?.id, turns);
   useEffect(toEnd, [pending, toEnd]);
 
+  const hasOlder = asked.hasNextPage;
+  const hadOlder = useRef(hasOlder);
+  useLayoutEffect(() => {
+    // With the last of them the button is gone, and whoever pressed it by keyboard is still here.
+    if (hadOlder.current && !hasOlder && document.activeElement === document.body)
+      box.current?.focus();
+    hadOlder.current = hasOlder;
+  }, [hasOlder, box]);
+
+  if (errorCode(asked.error) === "not_found") {
+    return (
+      <div className="as-says flex-1">
+        <p role="alert">This conversation was deleted.</p>
+        <Button size="sm" onClick={onNew}>
+          New conversation
+        </Button>
+      </div>
+    );
+  }
   if (asked.data === undefined && asked.error !== null) {
     return (
       <div className="as-says flex-1">
@@ -106,6 +125,7 @@ function Turns({ talk, pending, ask, onRunning }: OpenProps) {
     <div
       ref={box}
       onScroll={onScroll}
+      tabIndex={-1}
       role="group"
       aria-label="The conversation"
       className="as-box min-h-0 flex-1 overflow-y-auto"
@@ -118,7 +138,7 @@ function Turns({ talk, pending, ask, onRunning }: OpenProps) {
           <Skeleton className="w-48" />
         </div>
       )}
-      {asked.hasNextPage && (
+      {hasOlder && (
         <Button
           size="sm"
           variant="ghost"
@@ -181,7 +201,7 @@ function Nothing({ pending }: { pending: Question | null }) {
 }
 
 /** A conversation with the field for the next question. */
-export function Talk({ talk, onTalk, field, running, onRunning }: TalkProps) {
+export function Talk({ talk, onTalk, onOpen, field, running, onRunning }: TalkProps) {
   const asking = useAsk({ onTalk, onRunning });
   const stop = useStop();
   const pending = asking.isPending ? asking.variables : null;
@@ -196,7 +216,8 @@ export function Talk({ talk, onTalk, field, running, onRunning }: TalkProps) {
           talk={talk}
           pending={pending}
           ask={(question) => asking.mutate(question)}
-          onRunning={onRunning}
+          running={running}
+          onNew={() => onOpen(null)}
         />
       )}
       <Field
@@ -204,6 +225,11 @@ export function Talk({ talk, onTalk, field, running, onRunning }: TalkProps) {
         isAsking={asking.isPending || stop.isPending}
         problem={problem === null ? null : refusalWords(problem)}
         onAsk={(question) => asking.mutateAsync({ talk, question })}
+        onShow={
+          running === null || running.conversation_id === talk
+            ? null
+            : () => onOpen(running.conversation_id)
+        }
         onStop={
           running === null
             ? null

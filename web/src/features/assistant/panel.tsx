@@ -1,12 +1,12 @@
 import { MessagesSquare, SquarePen, X } from "lucide-react";
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 import type { AiConversationId, AiStanding } from "@/api/types";
 import { useStanding } from "@/features/ai-settings";
 import { Button, IconButton, Skeleton } from "@/ui";
 
 import { Agree, Off } from "./off";
-import type { Running } from "./queries";
+import type { Running } from "./running";
 import { Talk } from "./talk";
 import { Talks } from "./talks";
 import { refusalWords } from "./words";
@@ -19,7 +19,9 @@ export interface PanelProps {
   view: View;
   onView: (view: View) => void;
   running: Running | null;
-  onRunning: (running: Running | null) => void;
+  onRunning: (running: Running) => void;
+  /** This conversation is gone, with whatever was being answered in it. */
+  onDeleted: (talk: AiConversationId) => void;
   onClose: () => void;
 }
 
@@ -32,16 +34,20 @@ function readyOf(standing: AiStanding | undefined): Ready | null {
   return standing.agreement.state === "given" ? "ready" : "asks_first";
 }
 
-export function Panel({ talk, onTalk, view, onView, running, onRunning, onClose }: PanelProps) {
+export function Panel(props: PanelProps) {
+  const { talk, onTalk, view, onView, running, onRunning, onDeleted, onClose } = props;
   const standing = useStanding();
   const heading = useRef<HTMLHeadingElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const ready = readyOf(standing.data);
+  // How often somebody has opened a conversation here. That a question begins one is nobody opening it.
+  const [opened, setOpened] = useState(0);
   // The focus comes to where a question is written, or to the heading where nothing can be asked.
   useEffect(() => {
     if (ready !== null) (field.current ?? heading.current)?.focus();
-  }, [ready, view, talk]);
+  }, [ready, view, opened]);
   const open = (next: AiConversationId | null) => {
+    setOpened((times) => times + 1);
     onTalk(next);
     onView("talk");
   };
@@ -72,16 +78,10 @@ export function Panel({ talk, onTalk, view, onView, running, onRunning, onClose 
       </header>
       {view === "talks" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <Talks
-            open={talk}
-            onOpen={open}
-            onDeleted={(gone) => {
-              if (gone === talk) onTalk(null);
-            }}
-          />
+          <Talks open={talk} onOpen={open} onDeleted={onDeleted} />
         </div>
       ) : (
-        <Body {...{ standing, talk, onTalk, field, running, onRunning }} />
+        <Body {...{ standing, talk, onTalk, field, running, onRunning }} onOpen={open} />
       )}
     </div>
   );
@@ -90,6 +90,7 @@ export function Panel({ talk, onTalk, view, onView, running, onRunning, onClose 
 interface BodyProps extends Pick<PanelProps, "talk" | "onTalk" | "running" | "onRunning"> {
   standing: ReturnType<typeof useStanding>;
   field: RefObject<HTMLTextAreaElement | null>;
+  onOpen: (talk: AiConversationId | null) => void;
 }
 
 function Body({ standing, ...talk }: BodyProps) {

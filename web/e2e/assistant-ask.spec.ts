@@ -156,3 +156,24 @@ test("on a phone the panel is under the page, and a question can be stopped ther
   const width = await page.evaluate("document.documentElement.scrollWidth");
   expect(width).toBeLessThanOrEqual(390);
 });
+
+test("a question goes on when its conversation is left and when the page is loaded anew", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  const panel = await openPanel(page);
+  const door = models.hold();
+  await panel.getByRole("textbox", { name: "Ask about your pages" }).fill("rent due");
+  await panel.getByRole("button", { name: "Ask" }).click();
+  await expect(panel.getByText(/The rent is due/)).toBeVisible();
+  await panel.getByRole("button", { name: "New conversation" }).click();
+  await expect(panel.getByText(/Another question is being answered/)).toBeVisible();
+  await expectAccessible(page);
+  await page.reload();
+  await openPanel(page);
+  // It is there without anybody looking for it.
+  await expect(panel.getByRole("button", { name: "Stop" })).toBeVisible();
+  door.open();
+  await expect(panel.getByRole("region", { name: "Sources" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Ask" })).toBeVisible();
+});

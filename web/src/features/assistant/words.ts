@@ -13,6 +13,8 @@ const failures: Record<AiTurnFailure, string> = {
   bad_answer: "The language model answered with something that makes no sense.",
   signed_out: "You were signed out while it was answering.",
   switched_off: "The assistant was switched off or changed while it was answering.",
+  limit_too_small:
+    "One question needs more than there is for a whole day here. An admin of this server can raise the limit.",
   not_agreed: "You took your agreement back while it was answering.",
   other: "The language model could not answer this.",
 };
@@ -23,6 +25,7 @@ const forAdmins: ReadonlySet<AiTurnFailure> = new Set<AiTurnFailure>([
   "key_refused",
   "no_credit",
   "model_unknown",
+  "limit_too_small",
   "other",
 ]);
 

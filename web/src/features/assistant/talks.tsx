@@ -1,6 +1,7 @@
 import { Ellipsis } from "lucide-react";
 import { useState } from "react";
 
+import { assistantLimits } from "@/api/assistant-limits";
 import type { AiConversation } from "@/api/types";
 import {
   AlertDialog,
@@ -20,9 +21,6 @@ import { timestamp } from "@/api/boundary";
 import { useDelete, useRename } from "./ask";
 import { useTalks } from "./queries";
 import { refusalWords } from "./words";
-
-/** As long as the server lets a name be. */
-const LONGEST = 200;
 
 function Rename({ talk, onClose }: { talk: AiConversation; onClose: () => void }) {
   const rename = useRename();
@@ -49,7 +47,7 @@ function Rename({ talk, onClose }: { talk: AiConversation; onClose: () => void }
         <TextField
           label="Name"
           value={title}
-          maxLength={LONGEST}
+          maxLength={assistantLimits.assistant_title_chars}
           error={isEmpty ? "Write a name." : error}
           onValueChange={setTitle}
         />
@@ -149,7 +147,7 @@ export function Talks({ open, onOpen, onDeleted }: TalksProps) {
       </div>
     );
   }
-  if (talks.data.length === 0) {
+  if (talks.data.talks.length === 0) {
     return (
       <EmptyState
         title="No conversations yet"
@@ -159,7 +157,7 @@ export function Talks({ open, onOpen, onDeleted }: TalksProps) {
   }
   return (
     <ul aria-label="Conversations" className="grid gap-px p-2">
-      {talks.data.map((talk) => (
+      {talks.data.talks.map((talk) => (
         <Row
           key={talk.id}
           talk={talk}

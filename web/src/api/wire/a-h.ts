@@ -56,6 +56,7 @@ export type { AiPage } from "../generated/AiPage";
 export type { AiPlace } from "../generated/AiPlace";
 export type { AiProvider } from "../generated/AiProvider";
 export type { AiQuestion } from "../generated/AiQuestion";
+export type { AiRunningTurn } from "../generated/AiRunningTurn";
 export type { AiReach } from "../generated/AiReach";
 export type { AiRevision } from "../generated/AiRevision";
 export type { AiSaid } from "../generated/AiSaid";

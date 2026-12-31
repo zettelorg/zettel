@@ -83,6 +83,8 @@
   }
 
   .as-box {
+    /* The panel itself keeps in view what was there when older questions come before it. */
+    overflow-anchor: none;
     padding: 1rem;
   }
 

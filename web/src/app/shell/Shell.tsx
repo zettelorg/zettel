@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import type { Offered, WorkspaceId, WorkspaceSummary } from "@/api/types";
 import { BodyNotices, loadEditor } from "@/editor";
 import { fetched } from "@/lib/fetched-code";
+import { storedNames } from "@/lib/storage";
 import { AppShell } from "@/ui";
 
 import { homeWorkspace } from "../landing";
@@ -95,26 +96,26 @@ function usePanel() {
 }
 
 /**
- * The assistant of the open workspace, for those who can have one: its code is loaded when somebody
- * opens it first, and it stays from then on. Of another workspace it is another one.
+ * The assistant, for those who can have one. Its code is loaded when somebody opens it first, or when
+ * a question was being answered as this tab was loaded anew, and it stays on every screen from then
+ * on: a question goes on there. The panel is that of the open workspace.
  */
 function useAssistant(workspace: WorkspaceSummary | undefined, server: Offered) {
-  const [isOpen, setOpen] = useState(false);
-  const [wanted, setWanted] = useState<WorkspaceId | null>(null);
-  const close = useCallback(() => setOpen(false), []);
-  if (workspace === undefined || workspace.role === "guest" || server === "off") {
-    return { row: null, assistant: null };
-  }
-  const isShown = isOpen && wanted === workspace.id;
+  const [openIn, setOpenIn] = useState<WorkspaceId | null>(null);
+  const [isWanted, setWanted] = useState(() => storedNames("asking:", "sessionStorage").length > 0);
+  const close = useCallback(() => setOpenIn(null), []);
+  const here = workspace === undefined || workspace.role === "guest" ? null : workspace.id;
+  if (server === "off") return { row: null, assistant: null };
+  const isShown = here !== null && openIn === here;
   const toggle = () => {
-    setWanted(workspace.id);
-    setOpen(!isShown);
+    setWanted(true);
+    setOpenIn(isShown ? null : here);
   };
   return {
-    row: <AskRow open={isShown} onToggle={toggle} />,
-    assistant: wanted === workspace.id && (
+    row: here === null ? null : <AskRow open={isShown} onToggle={toggle} />,
+    assistant: isWanted && (
       <Suspense>
-        <Assistant key={workspace.id} open={isShown} onClose={close} />
+        <Assistant here={here} open={isShown} onClose={close} />
       </Suspense>
     ),
   };

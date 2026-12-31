@@ -81,7 +81,7 @@ it("makes no link, no picture and no frame of what a model has written", async (
     pages: [],
     more: {
       "GET /api/workspaces/{workspace_id}/assistant": () => ready,
-      [`GET ${TALKS}`]: () => ({ items: [talk], next: null }),
+      [`GET ${TALKS}`]: () => ({ items: [talk], next: null, running: null }),
       [`GET ${TALK}`]: () => ({ conversation: talk, items: [turn], next: null }),
     },
   });
