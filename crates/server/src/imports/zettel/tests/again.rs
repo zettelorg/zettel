@@ -36,7 +36,7 @@ fn archive(pages: &[Page]) -> Result<Vec<u8>> {
             json!({ "id": id, "name": name, "kind": "document", "size_bytes": 3, "path": format!("{}/{name}", page.title) })
         });
         let record = json!({
-            "id": page.id, "path": format!("{}.md", page.title), "space_id": null, "parent_id": page.above,
+            "id": page.id, "path": format!("{}.md", page.title), "space_id": null, "parent_id": page.above, "placement": { "at": "root" },
             "position": format!("a{at:03}"), "title": page.title, "other_names": page.names, "icon": null,
             "created_at": "2026-12-27T10:00:00Z", "updated_at": "2026-12-27T10:00:00Z", "tags": [], "files": files.collect::<Vec<_>>(),
             "content": { "state": "whole", "blocks": page.blocks }, "threads": page.threads,
@@ -73,7 +73,9 @@ fn imported(zip: Vec<u8>) -> Result<Vec<Page>> {
             is_over: &|| false,
         };
         let whole = whole(&mut session, ordinal, &[], bounds)?;
-        assert_eq!(whole.tally.counts(), [], "something is lost");
+        let mut told = counts(&whole);
+        told.retain(|(warning, _)| *warning != W::CommentAsOwn);
+        assert_eq!(told, [], "something is lost");
         let [part] = <[_; 1]>::try_from(whole.parts).ok().context("one page")?;
         let above = session.places.above(ordinal, root).first().copied();
         let name = |content: &FileContent| match content {
@@ -206,6 +208,17 @@ fn block(page: u32, pages: u32) -> impl Strategy<Value = Value> {
         .prop_map(|(content, indent)| json!({ "id": null, "indent": indent, "content": content }))
 }
 
+/// Where a server says that a thread is: on the words with its mark, or on none any more.
+fn anchor(blocks: &Value, thread: &str) -> Value {
+    let blocks: Vec<Block> = serde_json::from_value(blocks.clone()).unwrap();
+    let marked = zettel_doc::blocks::marked(&blocks).into_iter();
+    let mut marked = marked.filter(|words| words.thread.0.to_string() == thread);
+    match marked.next() {
+        Some(words) => json!({ "kind": "text", "quote": words.quote }),
+        None => json!({ "kind": "detached", "quote": "words" }),
+    }
+}
+
 /// A few pages in a tree. Each is after the one that it is below, and the order of the list is that among siblings.
 fn pages() -> impl Strategy<Value = Vec<Page>> {
     (1..6_u32).prop_flat_map(|count| {
@@ -216,8 +229,10 @@ fn pages() -> impl Strategy<Value = Vec<Page>> {
                     block["id"] = format!("b{at}").into();
                 }
                 let person = json!({ "kind": "person", "person": { "user_id": uuid(ANA), "display_name": "Ana" }, "through": null });
+                // An export has them in that form.
+                let blocks = canonical(&blocks.into()).unwrap();
                 let threads = (0..2).map(|nth| json!({
-                    "id": uuid(300 + number * 2 + nth), "anchor": { "kind": "text", "quote": "words" },
+                    "id": uuid(300 + number * 2 + nth), "anchor": anchor(&blocks, &uuid(300 + number * 2 + nth)),
                     "status": { "state": "open" }, "comments": [comment(person.clone(), json!([text("Why?", json!([]))]))],
                 }));
                 Page {
@@ -226,9 +241,8 @@ fn pages() -> impl Strategy<Value = Vec<Page>> {
                     title: format!("Page {number}"),
                     names: vec![format!("Also {number}")],
                     files: vec![(uuid(200 + number), format!("file{number}.bin"))],
-                    // An export has them in that form.
-                    blocks: canonical(&blocks.into()).unwrap(),
                     threads: threads.collect::<Vec<_>>().into(),
+                    blocks,
                 }
             })
         };

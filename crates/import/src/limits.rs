@@ -23,11 +23,15 @@ pub struct Limits {
     /// Decompressed bytes per compressed byte, for each entry and for the archive as a whole.
     /// Not applied below [`RATIO_FLOOR_BYTES`], where even a high ratio is harmless.
     pub max_expansion_ratio: u64,
-    /// Size of `!!!meta.json`, and of each file for Zettel in an export of Zettel, whatever [`Limits::max_entry_bytes`]
-    /// says. They are read as streams, more than once.
+    /// What the texts in an export of Zettel may unpack to that are over [`Limits::max_expansion_ratio`], all of them
+    /// together. The releases up to 0.3.0 packed whatever a page said, and a page can say one word a million times. They
+    /// are read as streams, within the memory that there is, so only the time that they take has to be bounded.
+    pub max_repetitive_bytes: u64,
+    /// Size of `!!!meta.json`, whatever [`Limits::max_entry_bytes`] says. It is read as a stream, more than once. The
+    /// files for Zettel in its own exports are streams as well, and only [`Limits::max_total_bytes`] bounds them.
     pub max_meta_bytes: u64,
-    /// Entries of the note tree, placements of cloned notes and the exporter's own pages included; the pages of an export
-    /// of Zettel.
+    /// Entries of the note tree, placements of cloned notes and the exporter's own pages included. The
+    /// pages of an export of Zettel are bounded by [`Limits::max_held_bytes`] alone.
     pub max_notes: usize,
     /// Memory for the names in the archive and for what the metadata says, about. It bounds what attributes, attachments
     /// and long texts and paths can add up to.
@@ -46,6 +50,10 @@ pub const RATIO_FLOOR_BYTES: u64 = 1024 * 1024;
 
 const MIB: u64 = 1024 * 1024;
 
+const MAX_EXPANSION_RATIO: u64 = 200;
+// Whatever Zettel writes, it reads.
+const _: () = assert!(zettel_export::MOST_RATIO < MAX_EXPANSION_RATIO);
+
 impl Default for Limits {
     fn default() -> Self {
         Self {
@@ -53,7 +61,8 @@ impl Default for Limits {
             max_entry_bytes: 512 * MIB,
             max_total_bytes: 2 * 1024 * MIB,
             max_read_bytes: 8 * 1024 * MIB,
-            max_expansion_ratio: 200,
+            max_expansion_ratio: MAX_EXPANSION_RATIO,
+            max_repetitive_bytes: 4 * 1024 * MIB,
             max_meta_bytes: 256 * MIB,
             max_notes: 120_000,
             max_held_bytes: 128 << 20,

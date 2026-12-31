@@ -142,7 +142,7 @@ fn is_empty_export(body: &[u8]) -> bool {
     let mut manifest = Vec::new();
     let read = archive.by_name("zettel/export.json");
     let read = read.map(|mut entry| entry.read_to_end(&mut manifest).is_ok());
-    let manifest = Manifest::read(&manifest);
+    let manifest = serde_json::from_slice::<Manifest>(&manifest);
     let has_none = manifest.is_ok_and(|it| it.counts.pages == 0 && it.left_out.is_empty());
     is_bare && read.is_ok_and(|read| read) && has_none
 }

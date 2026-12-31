@@ -64,6 +64,9 @@ pub(crate) enum ClientError {
     NoRoute(&'static str),
     #[error("the HTTP client did not start: {0}")]
     NoClient(String),
+    /// A file of this machine that was to be sent.
+    #[error("cannot read {path}: {why}")]
+    Unreadable { path: String, why: String },
     /// The last try to make a change ended like this, which says nothing about those before it: one of them may have
     /// made it. Only [`ClientError::after`] makes it.
     #[error("{0}")]
@@ -204,7 +207,8 @@ impl ClientError {
             | Self::TooLarge { .. }
             | Self::NotUnderstood { .. }
             | Self::NoRoute(_)
-            | Self::NoClient(_) => Exit::Other,
+            | Self::NoClient(_)
+            | Self::Unreadable { .. } => Exit::Other,
         }
     }
 
@@ -220,7 +224,8 @@ impl ClientError {
             | Self::Redirected { .. }
             | Self::Path(_)
             | Self::NoRoute(_)
-            | Self::NoClient(_) => false,
+            | Self::NoClient(_)
+            | Self::Unreadable { .. } => false,
         }
     }
 
@@ -266,6 +271,7 @@ impl ClientError {
             | Self::Path(_)
             | Self::NoRoute(_)
             | Self::NoClient(_)
+            | Self::Unreadable { .. }
             | Self::Repeated(_) => None,
         }
     }
@@ -290,7 +296,7 @@ impl ClientError {
             Self::Refused(refusal)
             | Self::TooOld { refusal, .. }
             | Self::OtherVersion { refusal, .. } => refusal.settles(),
-            Self::Path(_) | Self::NoRoute(_) | Self::NoClient(_) => true,
+            Self::Path(_) | Self::NoRoute(_) | Self::NoClient(_) | Self::Unreadable { .. } => true,
             Self::Foreign { .. }
             | Self::Redirected { .. }
             | Self::Unreachable { .. }
@@ -314,7 +320,8 @@ impl ClientError {
             | Self::NotUnderstood { .. }
             | Self::Path(_)
             | Self::NoRoute(_)
-            | Self::NoClient(_) => self,
+            | Self::NoClient(_)
+            | Self::Unreadable { .. } => self,
         }
     }
 
@@ -332,7 +339,8 @@ impl ClientError {
             | Self::NotUnderstood { .. }
             | Self::Path(_)
             | Self::NoRoute(_)
-            | Self::NoClient(_) => None,
+            | Self::NoClient(_)
+            | Self::Unreadable { .. } => None,
         }
     }
 }

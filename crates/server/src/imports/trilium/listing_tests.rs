@@ -183,7 +183,7 @@ fn a_report_tells_only_so_many_types_apart() -> Result<()> {
     });
     let session = session(export(&notes.collect::<Vec<_>>())?)?;
     let list = &session.export;
-    let types = list.report().by_type;
+    let types = list.report(&|| false).by_type;
     assert_eq!(types.len(), 51);
     assert!(types.iter().all(|it| it.note_type.chars().count() <= 100));
     let others = types.iter().find(|it| it.note_type == "…");

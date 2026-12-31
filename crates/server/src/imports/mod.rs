@@ -46,16 +46,22 @@ mod zettel;
 
 pub use run::run_imports;
 
+use axum::extract::DefaultBodyLimit;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::AppState;
 
+/// The names of 5,000 tags, with the longest letters in all of them. Any other request here has far less.
+const START_LIMIT: usize = 4 << 20;
+
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
+    let start = OpenApiRouter::new().routes(routes!(routes::start_import));
+    let start = start.layer(DefaultBodyLimit::max(START_LIMIT));
     OpenApiRouter::new()
         .routes(routes!(routes::list_imports, upload::upload_import))
         .routes(routes!(routes::get_import, routes::cancel_import))
         .routes(routes!(routes::list_import_items))
-        .routes(routes!(routes::start_import))
+        .merge(start)
         .routes(routes!(routes::delete_import_record))
 }

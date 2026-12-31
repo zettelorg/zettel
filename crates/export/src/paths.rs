@@ -7,15 +7,11 @@ use crate::names::Name;
 
 /// The folder with the files for Zettel.
 pub(crate) const OURS: &str = "zettel";
-const PAGES: &str = "pages";
-const MANIFEST: &str = "export.json";
 /// The folder for pages whose space the reader cannot open.
 pub(crate) const SHARED: &str = "Shared with me";
-pub(crate) const LEFT_OUT: &str = "Left out.txt";
 /// The folder for pages that are so far down in the tree that their path would be too long below the page
 /// above them.
 pub(crate) const FURTHER: &str = "Further down";
-pub(crate) const INDEX: &str = "index.html";
 
 /// The path of an entry: [names](Name) with `/` between them. So it is never absolute, never leads upwards, and
 /// every system can make a file of it. Only the plan of an archive makes one, and the few here that every archive
@@ -24,6 +20,17 @@ pub(crate) const INDEX: &str = "index.html";
 pub struct EntryPath(String);
 
 impl EntryPath {
+    /// Where [`Self::manifest`] is.
+    pub const MANIFEST: &str = "zettel/export.json";
+    /// The folder with a [`Self::record`] for each page.
+    pub const PAGES: &str = "zettel/pages/";
+    /// What the name of one ends with, after the id of the page.
+    pub const RECORD_ENDING: &str = ".json";
+    /// Where [`Self::index`] is.
+    pub const INDEX: &str = "index.html";
+    /// Where [`Self::left_out`] is.
+    pub const LEFT_OUT: &str = "Left out.txt";
+
     /// The entry `name` with `ending` in the folders `above`, from the top down.
     pub(crate) fn new<'a>(
         above: impl IntoIterator<Item = &'a Name>,
@@ -40,32 +47,32 @@ impl EntryPath {
         Self(path)
     }
 
-    fn ours(names: &[&'static str]) -> Self {
-        Self(names.join("/"))
+    fn ours(path: &'static str) -> Self {
+        Self(path.to_owned())
     }
 
     /// The file that says what the archive is. It is the last entry.
     #[must_use]
     pub fn manifest() -> Self {
-        Self::ours(&[OURS, MANIFEST])
+        Self::ours(Self::MANIFEST)
     }
 
     /// The file with everything about one page.
     #[must_use]
     pub fn record(page: PageId) -> Self {
-        Self(format!("{OURS}/{PAGES}/{}.json", page.0))
+        Self(format!("{}{}{}", Self::PAGES, page.0, Self::RECORD_ENDING))
     }
 
     /// The tree with links, in an export as HTML.
     #[must_use]
     pub fn index() -> Self {
-        Self::ours(&[INDEX])
+        Self::ours(Self::INDEX)
     }
 
     /// The list of what is missing.
     #[must_use]
     pub fn left_out() -> Self {
-        Self::ours(&[LEFT_OUT])
+        Self::ours(Self::LEFT_OUT)
     }
 
     #[must_use]
