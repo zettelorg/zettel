@@ -31,12 +31,25 @@ of text, and one letter has at most 20 threads. Code takes no comment.
 open and whoever is named in its comments: the server tells a guest of nobody else. Everybody sees a name as it is today, and "somebody"
 where they may not know it.
 
-Only a mention **in a comment** tells somebody, and only if they can open the page. One in the text of a page is a name and tells nobody.
+Whoever is mentioned is told of it in their [inbox](#the-inbox), if they can open the page. A mention **in a comment** tells them at once, and
+one **in the text of a page** once it has stood there for a minute or so: take a wrong name away before that, and nobody hears of it.
+
+What holds for a mention in the text:
+
+- **Each one tells once.** Moving it, undoing it, and restoring an older version of the page tell nobody again. If it is taken out of the text,
+  it leaves the inbox too, and is there again when it comes back.
+- **A copy tells nobody by itself**: a page that you duplicate, an import, a version that you bring back. Text that you paste or a block that
+  you duplicate is written anew, so a mention in it is a new one, and tells.
+- **Only who can open the page is told**, at that moment. Somebody who gets the page later is not told of the mentions that were there before.
+  Mention them again, or send them the link. While a page is in the trash, its mentions wait.
+- The inbox says who wrote the mention, and with which program if it was an AI assistant or a script. Nobody is told of what they wrote themselves.
+- What stood in a page before the server knew how to tell of it (up to 0.3) tells nobody.
 
 ## The inbox
 
-**Inbox** in the sidebar has the number of what you have not read in this workspace. You are told when somebody mentions you in a comment,
-answers in a thread that you wrote in, or comments on a page that you made. Following an entry opens the thread and marks it as read.
+**Inbox** in the sidebar has the number of what you have not read in this workspace. You are told when somebody mentions you, in a
+comment or in the text of a page, answers in a thread that you wrote in, or comments on a page that you made. Following an entry opens the
+thread, or the page at the mention, and marks it as read.
 [Limits](limits.md#notifications) says how much of it is kept.
 
 **Copy link** in the menu of a thread gives its address. It opens that thread also when it is resolved, for whoever can open the page.

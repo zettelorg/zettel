@@ -40,7 +40,17 @@ pub struct Row {
     pub author: Option<UserId>,
     /// `None` for somebody at a browser.
     pub through: Option<Through>,
+    pub brings: Brings,
     pub(crate) origin: Origin,
+}
+
+/// Whether what an entry adds to the text is new there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Brings {
+    /// Somebody writes it now.
+    New,
+    /// It was on the page before, in a version that comes back. Whoever is mentioned in it is not told of that.
+    Back,
 }
 
 /// Where the bytes of a row come from.

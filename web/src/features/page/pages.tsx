@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useParams, useRouter } from "@tanstack/react-router";
+import { useLocation, useParams, useRouter } from "@tanstack/react-router";
 import { Suspense, useEffect, useRef, useState, type RefObject } from "react";
 
 import type { Page, PageId, PageNode, PageState, UserId } from "@/api/types";
@@ -19,7 +19,7 @@ import {
   type Asked,
 } from "@/features/sharing";
 import { PageTags } from "@/features/tags";
-import { pageIdOf, pageRef, useInTree, useTree } from "@/features/tree";
+import { mentionIn, pageIdOf, pageRef, useInTree, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
 
 import { usePageDirectory } from "./directory";
@@ -160,6 +160,7 @@ function LivePage({ node, maker }: LivePageProps) {
   if (history && !editable) setHistory(false);
   const save = useSaveState(node.id);
   const comments = usePageComments(node, false);
+  const mention = mentionIn(useLocation({ select: ({ hash }) => hash }));
   return (
     <>
       <TopbarSlot>
@@ -190,6 +191,7 @@ function LivePage({ node, maker }: LivePageProps) {
             links={links}
             comments={comments.text}
             maker={maker}
+            mention={mention}
           />
         </Suspense>
         {/* The editor says that the text cannot be read. What can be done about it follows. */}

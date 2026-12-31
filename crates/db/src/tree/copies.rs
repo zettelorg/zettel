@@ -10,6 +10,7 @@ use zettel_api::{AccessLevel, ApiErrorCode, FileId, PageId, SubpageCopy};
 use super::{LivePage, PagePlace};
 use crate::access::{as_reader, readable_cte};
 use crate::body::{BodyRef, FirstBody, seed_bodies};
+use crate::inbox::Begins;
 use crate::write::WorkspaceTx;
 use crate::{Db, DbError, Refusal, Scope, body};
 
@@ -224,7 +225,7 @@ impl CopyPlan {
             bodies.push((source.copy, body));
         }
         if !bodies.is_empty() {
-            seed_bodies(tx, writer.ok_or_else(missing)?, &bodies).await?;
+            seed_bodies(tx, writer.ok_or_else(missing)?, Begins::Brought, &bodies).await?;
         }
         self.put_previews(tx).await?;
         self.put_files(tx, &text.files).await

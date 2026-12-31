@@ -28,9 +28,10 @@ pub(crate) struct NotificationPath {
 
 /// Lists what the caller was told in the workspace, newest first.
 ///
-/// Somebody is told when a comment mentions them, when somebody answers in a thread that they wrote in, and
-/// when somebody starts a thread on a page that they made. Each notification has its page as it is called now
-/// and its comment as it is now. Only what is about a page that the caller can open now is listed, and nothing
+/// Somebody is told when a comment or the text of a page mentions them, when somebody answers in a thread that they
+/// wrote in, and when somebody starts a thread on a page that they made. Each notification has its page as it is
+/// called now and its comment as it is now. A mention in the text (`page_mention`) is told about a minute after it was
+/// written, and is listed for as long as it stands there. Only what is about a page that the caller can open now is listed, and nothing
 /// about a page in the trash. `named` is as for a thread.
 #[utoipa::path(
     get,

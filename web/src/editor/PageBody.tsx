@@ -1,15 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Editor } from "@tiptap/core";
-import { Selection, TextSelection } from "@tiptap/pm/state";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { keys } from "@/api/keys";
-import type { AccessLevel, PageId, WorkspaceId } from "@/api/types";
+import type { AccessLevel, BlockId, PageId, WorkspaceId } from "@/api/types";
 import { reload } from "@/lib/leave";
 import { Button, Callout, Skeleton } from "@/ui";
 
+import { comeBack, type Left, leftAt } from "./caretLeft";
 import { pageEditorOptions, pageExtensions } from "./extensions";
 import { bodyOf } from "./collab/body";
+import { showMention } from "./mentionShown";
 import { askPage } from "./session/ask";
 import { wholeText } from "./session/copy-offer";
 import { copiedWords, useCopying } from "./session/copying";
@@ -23,7 +24,6 @@ import type { BlockUiOptions, PageDirectory, TextComments } from "./ui";
 import { pageFiles } from "./ui/files/pageFiles";
 import type { LinkSource } from "./ui/shown/link/links";
 import { pageLinks } from "./ui/shown/link/pageLinks";
-import { blockWithId, idAt } from "./ui/steps";
 
 export interface PageBodyProps {
   workspace: WorkspaceId;
@@ -41,6 +41,8 @@ export interface PageBodyProps {
    * to be gone, only whoever made it gets all of its text to copy.
    */
   maker: Maker | null;
+  /** The mention that somebody was led to, which the text shows once. `null` for the page as a whole. */
+  mention: BlockId | null;
 }
 
 const NO_ROOM = "You have too many pages open";
@@ -157,45 +159,7 @@ interface TextProps {
   typing: Typing;
   /** What the blocks need of the app. The same object while it is the same. */
   around: BlockUiOptions;
-}
-
-/** Where the caret was when the text had the focus and lost it by no doing of the person. */
-interface Left {
-  /** The id of the block that the caret was in, and how that block read. */
-  block: string | null;
-  text: string;
-  /** How far into the block the two ends of what was marked were. */
-  anchor: number;
-  head: number;
-}
-
-function leftAt(editor: Editor): Left {
-  const { $anchor, $head } = editor.state.selection;
-  const start = $head.start(1);
-  // What was marked beyond the block is not kept: the caret is where its moving end was.
-  const anchor = $anchor.index(0) === $head.index(0) ? $anchor.pos - start : $head.pos - start;
-  const block = idAt(editor, $head.index(0));
-  return { block, text: $head.node(1).textContent, anchor, head: $head.pos - start };
-}
-
-/**
- * Gives the text its focus back, in the block that the caret was in, found by its id. If the block
- * reads as it did, the caret is where it was in it. If it reads otherwise, the caret is at its end:
- * whoever types goes on there, and a Backspace that is held takes letters of this line and not of
- * the one above. Without the block, the focus goes nowhere.
- */
-function comeBack(editor: Editor, left: Left): void {
-  const block = blockWithId(editor, left.block);
-  if (block === null) return;
-  const { doc, tr } = editor.state;
-  const [start, end] = [block.pos + 1, block.end - 1];
-  const at = (offset: number) => Math.min(start + offset, end);
-  const selection =
-    block.node.textContent === left.text
-      ? TextSelection.create(doc, at(left.anchor), at(left.head))
-      : Selection.near(doc.resolve(end), -1);
-  editor.view.dispatch(tr.setSelection(selection));
-  editor.view.focus();
+  mention: BlockId | null;
 }
 
 /**
@@ -204,10 +168,11 @@ function comeBack(editor: Editor, left: Left): void {
  * was given up takes typing for a moment more, so the focus stays in the text, and no key is caught
  * anywhere. Nothing of that is typed again in the next document: it is put on offer.
  */
-function Text({ body, typing, around }: TextProps) {
+function Text({ body, typing, around, mention }: TextProps) {
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
   const left = useRef<Left | null>(null);
+  const led = useRef<BlockId | null>(null);
   useEffect(() => {
     if (place.current === null) return undefined;
     const made = new Editor({
@@ -224,6 +189,15 @@ function Text({ body, typing, around }: TextProps) {
       made.destroy();
     };
   }, [body, around]);
+  useEffect(() => {
+    const now = editor.current;
+    // Once: the text can get another document later, while the person reads somewhere else.
+    if (now === null || mention === led.current) return;
+    if (mention !== null && !showMention(now, mention)) return;
+    led.current = mention;
+    // A text that does not take typing yet has the focus as soon as it does.
+    if (mention !== null && !now.view.hasFocus()) left.current = leftAt(now);
+  }, [mention, body, around]);
   useEffect(() => {
     const [now, text] = [editor.current, place.current];
     if (now === null || text === null) return undefined;
@@ -324,7 +298,8 @@ function useGone(isGone: boolean, workspace: WorkspaceId, page: PageId): void {
   }, [isGone, client, workspace, page]);
 }
 
-function Open({ session, workspace, page, level, pages, links, comments }: OpenProps) {
+function Open({ session, workspace, page, level, mention, ...given }: OpenProps) {
+  const { pages, links, comments } = given;
   const view = useSyncExternalStore(
     (listener) => session.subscribe(listener),
     () => session.view,
@@ -350,6 +325,7 @@ function Open({ session, workspace, page, level, pages, links, comments }: OpenP
             body={view.body}
             typing={mayWrite(level) ? view.typing : "closed"}
             around={around}
+            mention={mention}
           />
         </Shown>
       )}
