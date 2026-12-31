@@ -40,7 +40,8 @@ mod watch;
 
 pub(crate) use damage::damage_of;
 pub(crate) use memory::{ForContent, Job, Jobs};
-pub(crate) use page::{AlonePage, OpenPage};
+pub(crate) use page::{AlonePage, ChangeMemory, OpenPage, Way};
+pub(crate) use room::TimeAlone;
 pub(crate) use settle::load;
 pub use store::{BodyStore, Stored, WriterDb};
 pub use versions::VersionTurn;

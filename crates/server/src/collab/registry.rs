@@ -13,7 +13,7 @@ use zettel_db::body::BodyRef;
 use super::budgets::SOCKETS_ON_PAGE;
 use super::course::Phase;
 use super::memory::{Amounts, Candidate, Occupied, Payer};
-use super::room::{self, Shares, ToRoom};
+use super::room::{self, Letters, Shares, ToRoom};
 use super::saver::RoomId;
 use super::{Rooms, now, stored_bytes};
 
@@ -43,6 +43,8 @@ pub(super) struct Handle {
     pub(super) id: RoomId,
     pub(super) body: BodyRef,
     inbox: mpsc::Sender<ToRoom>,
+    /// For what waits for nobody: see [`Letters`].
+    questions: mpsc::Sender<ToRoom>,
     stage: watch::Sender<Stage>,
     /// Of the document, as it is stored.
     bytes: AtomicUsize,
@@ -172,7 +174,7 @@ impl Handle {
             reply,
         };
         // Without a room, there is nothing to compare with.
-        self.inbox.send(question).await.ok()?;
+        self.questions.send(question).await.ok()?;
         answer.await.ok()?
     }
 }
@@ -353,11 +355,18 @@ impl Rooms {
             entry.handle.is_leaving.store(false, Ordering::Relaxed);
             return Ok(self.sit(&entry.handle, account));
         }
-        let (inbox, letters) = mpsc::channel(INBOX + SOCKETS_ON_PAGE);
+        let (inbox, everybody) = mpsc::channel(INBOX + SOCKETS_ON_PAGE);
+        // One piece of work at a time asks something of its room.
+        let (questions, asked) = mpsc::channel(1);
+        let letters = Letters {
+            questions: asked,
+            everybody,
+        };
         let handle = Arc::new(Handle {
             id: RoomId(self.registry.next_id()),
             body,
             inbox,
+            questions,
             stage: watch::Sender::new(Stage::Opening),
             bytes: AtomicUsize::new(0),
             has_log: AtomicBool::new(false),

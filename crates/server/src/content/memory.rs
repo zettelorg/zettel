@@ -92,7 +92,7 @@ impl Size {
     }
 
     /// Of blocks of which nothing is known but how long their JSON is. They weigh at least that much.
-    const fn of_length(bytes: usize) -> Self {
+    pub(super) const fn of_length(bytes: usize) -> Self {
         Self {
             weight: bytes,
             bytes,

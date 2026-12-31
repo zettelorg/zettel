@@ -109,7 +109,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `content/share.rs` alone reads the stored text of a page or a version for a request, and has its share of the memory before it asks
   (`text_exits_tests.rs` has the list of files that ask). Versions of one page are kept one after the other: the store takes a
   `VersionTurn` (`collab/versions.rs`) and nothing else, because one that is taken back must have none that rests on it. A change of a
-  whole page that has lost against somebody who types gets the room for itself for a moment (`OpenPage::alone`), and what they type waits.
+  whole page that has lost against somebody who types gets the room for itself for a moment (`OpenPage::alone`), and what they type waits, for five seconds in all of
+  its tries. Whoever has the page or the turn waits for no memory: both are given for memory that is there already (`Stock` in
+  `content/writing/replacing.rs`), and work in the background takes the turn only if it is free (`collab/budgets.rs` has the order).
   `sandbox/` has the empty page in which a block shows HTML that somebody wrote. Its headers are what keeps such a
   source from running and from the session, the page and the network, so read its comment before you change one of them.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
