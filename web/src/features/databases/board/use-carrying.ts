@@ -75,6 +75,7 @@ export function useCarrying(columns: readonly ShownSet[], titleOf: (id: PageId) 
     say(`${titleOf(id)} is in ${nameOf(to.set)} now.`);
     desk
       .move(sheet, id, {
+        set: to.set,
         to: { property, group },
         from: old,
         spot: spotAt(columns, to, id),

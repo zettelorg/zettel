@@ -1,9 +1,10 @@
 import { today, utcOf } from "@/api/days";
 import type { Day, PropertyValue } from "@/api/types";
 
+import { numbers } from "./numbers";
+
 /** A value in words: for the eye in the language of the person, and for a spreadsheet as it takes one. */
 
-const numbers = new Intl.NumberFormat(undefined, { maximumFractionDigits: 15 });
 const short = { timeZone: "UTC", day: "numeric", month: "short" } as const;
 const inYear = new Intl.DateTimeFormat(undefined, short);
 const ofYear = new Intl.DateTimeFormat(undefined, { ...short, year: "numeric" });
@@ -19,8 +20,6 @@ export function daysText(first: Day, last: Day | null): string {
   return days.formatRange(utcOf(first), utcOf(last));
 }
 
-export const numberText = (number: number): string => numbers.format(number);
-
 /** The names of what a value holds, or what it says. */
 export function namesIn(value: PropertyValue): string[] {
   switch (value.kind) {
@@ -29,7 +28,7 @@ export function namesIn(value: PropertyValue): string[] {
     case "url":
       return [value.url];
     case "number":
-      return [numberText(value.number)];
+      return [numbers.show(value.number)];
     case "checkbox":
       return [value.ticked ? "Yes" : "No"];
     case "date":
@@ -64,7 +63,7 @@ export function plainText(value: PropertyValue | null): string {
     case undefined:
       return "";
     case "number":
-      return String(value.number);
+      return numbers.write(value.number);
     case "checkbox":
       return value.ticked ? "TRUE" : "FALSE";
     case "date":

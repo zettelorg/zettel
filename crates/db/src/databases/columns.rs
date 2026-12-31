@@ -205,12 +205,12 @@ impl Db {
         Ok(MovedColumn::new(page, parts, was))
     }
 
-    /// Takes a property of the workspace out of the columns. The pages keep their values of it. A column that is not there
-    /// stays away.
+    /// Takes a property of the workspace out of the columns. The pages keep their values of it.
     ///
     /// # Errors
     ///
-    /// As for [`Db::move_column`], and `conflict` for a property of the database itself.
+    /// As for [`Db::move_column`], so `not_found` also for a column that was taken out before, and `conflict` for a property of the
+    /// database itself.
     pub async fn remove_column(
         &self,
         scope: &Scope,

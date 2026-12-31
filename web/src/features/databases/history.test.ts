@@ -28,12 +28,37 @@ describe("an undo", () => {
     const sending = deferred();
     const history = new History(() => sending.promise);
     history.add(step("the first"));
+    const at = history.now();
     const undone = history.undo();
     // Whatever goes on by itself has gone on by now.
     for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
-    history.add(step("the last"));
+    history.add(step("the last"), at);
     sending.resolve();
     expect(await undone).toEqual({ is: "done", what: "the last" });
+  });
+
+  it("is of the last thing that was done, and not of the last one that was answered", async () => {
+    const history = new History();
+    const [first, second] = [history.now(), history.now()];
+    history.add(step("the second"), second);
+    history.add(step("the first"), first);
+    expect(await history.undo()).toEqual({ is: "done", what: "the second" });
+  });
+
+  it("is over when it is done, whatever was done while it was on its way", async () => {
+    const answer = deferred();
+    const history = new History();
+    const again = step("a name");
+    history.add({ what: "a name", run: () => answer.promise.then(() => ran(again)) });
+    const undone = history.undo();
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+    history.add(step("a number"));
+    answer.resolve();
+    await undone;
+    // Nothing comes again after something new, and what was undone is not undone twice.
+    expect(await history.redo()).toEqual({ is: "nothing" });
+    expect(await history.undo()).toEqual({ is: "done", what: "a number" });
+    expect(await history.undo()).toEqual({ is: "nothing" });
   });
 
   it("can be tried again when no answer came", async () => {

@@ -5,7 +5,7 @@ import { readDay } from "@/api/days";
 import type { OwnSetup } from "@/api/rows";
 import type { Fits, Property, RowTest, SaidValue } from "@/api/types";
 import { thingsIn } from "@/api/values";
-import { kinds, readValue, useSource, ValueEditor, valueOf } from "@/features/properties";
+import { kinds, numbers, readValue, useSource, ValueEditor, valueOf } from "@/features/properties";
 import { Button, Icon, IconButton, Menu, MenuItem, Select, TextField } from "@/ui";
 
 import { useShown } from "../context";
@@ -76,7 +76,9 @@ function Beside({ test, property, onValue }: BesideProps) {
   const beside = wayOf(property, test)?.beside ?? "nothing";
   const label = "Compared with";
   // What is typed goes on when it says something: half a number is none.
-  const [typed, setTyped] = useState(() => String(test.value ?? ""));
+  const [typed, setTyped] = useState(() =>
+    typeof test.value === "number" ? numbers.write(test.value) : String(test.value ?? ""),
+  );
   switch (beside) {
     case "nothing":
       return null;
@@ -202,6 +204,15 @@ export function ColumnChoice({
   );
 }
 
+/** A test has no name of its own. It gets one here, and keeps it when it is changed: what is typed in it is its own. */
+const names = new WeakMap<RowTest, number>();
+let lastName = 0;
+function nameOf(test: RowTest): number {
+  const name = names.get(test) ?? (lastName += 1);
+  names.set(test, name);
+  return name;
+}
+
 export interface FiltersProps {
   tests: readonly RowTest[];
   fits: Fits;
@@ -213,10 +224,13 @@ export interface FiltersProps {
 /** The filters of a view, each as a sentence that can be changed. A row is shown if it fits all of them, or any. */
 export function Filters({ tests, fits, others, onChange }: FiltersProps) {
   const { database } = useShown();
-  const replace = (at: number, test: RowTest | null) =>
+  const replace = (at: number, test: RowTest | null) => {
+    const was = tests[at];
+    if (was !== undefined && test !== null) names.set(test, nameOf(was));
     onChange({
       filters: tests.flatMap((one, index) => (index !== at ? [one] : test === null ? [] : [test])),
     });
+  };
   return (
     <div className="grid gap-2.5">
       {tests.length > 1 && (
@@ -237,8 +251,7 @@ export function Filters({ tests, fits, others, onChange }: FiltersProps) {
       <ul className="grid gap-2">
         {tests.map((test, at) => (
           <TestRow
-            // A test has no name of its own, and its place is what tells it from another one.
-            key={`${at}:${test.property ?? "title"}`}
+            key={nameOf(test)}
             test={test}
             onChange={(next) => replace(at, next)}
             onRemove={() => replace(at, null)}

@@ -67,6 +67,9 @@ export class Desk {
     const hears = {
       landed: (page: PageId, answer: Landed) => this.#landed(page, answer),
       changed: (pages: readonly PageId[]) => this.changed(pages),
+      placed: (page: PageId) => {
+        for (const sheet of this.#sheets) void sheet.placeAnew(page);
+      },
     };
     this.#names = new RowNames(requests.search);
     this.#steps = new Steps(requests, hears);
@@ -74,6 +77,7 @@ export class Desk {
     this.writes = new ValueWrites<Group>(`rows.${database.id}`, database.id, {
       send: (changes, group) => this.#send(changes, group),
       look: (at) => this.#look(at),
+      group: () => new Group(this.history.now()),
       pageOf: (id) => this.#pages.get(id) ?? id,
       isBack: async ({ page, row }) => {
         if (row === undefined) await this.#names.want(page);
@@ -154,7 +158,7 @@ export class Desk {
   }
 
   /** Puts a new row on the screen, and makes a page for it. */
-  add(sheet: Sheet, place: NewRowPlace, title: string, group: Group | null = null): Added {
+  add(sheet: Sheet, place: NewRowPlace, title: string, group?: Group): Added {
     const id = newId();
     const row: Row = {
       ...nodeOf(this.#database),
@@ -198,20 +202,21 @@ export class Desk {
    * Takes a row into another group, or to another place, or both, as one change. Several are sent in the order in which
    * the person has made them, because each says what the row goes after.
    */
-  async move(sheet: Sheet, id: PageId, { to, from, spot, isOrdered }: MoveTo): Promise<void> {
+  async move(sheet: Sheet, id: PageId, { set, to, from, spot, isOrdered }: MoveTo): Promise<void> {
     const page = this.pageOf(id);
     const row = sheet.view().rowOf(id);
     if (page === null || row === undefined) return;
     const goneFrom = from !== null && from.group !== to?.group.group ? from.group : null;
     const mine = {};
+    const at = this.history.now();
     this.#moving.set(id, mine);
-    sheet.fix({ id, page, set: to?.group.group ?? "", goneFrom, spot, row });
+    sheet.fix({ id, page, set, goneFrom, spot, row, isMoving: true });
     const place = spotOf(spot, typeof spot === "object" ? this.pageOf(spot.after) : null);
     const send = () => this.#requests.move(page, sayMove(to, from, isOrdered ? place : null));
     const sent = this.#moved.then(send).then(({ was, values, title: name }) => {
       this.#landed(page, { title: name, values });
       if (was !== undefined)
-        this.history.add(this.#steps.place(page, was, `the place of “${name || "Untitled"}”`));
+        this.history.add(this.#steps.place(page, was, `the place of “${name || "Untitled"}”`), at);
     });
     this.#moved = sent.catch(() => undefined);
     try {
@@ -235,7 +240,8 @@ export class Desk {
 
   async #changeMany(changes: readonly Change[], added: readonly NewRow[]): Promise<void> {
     const cells = changes.length + added.reduce((sum, { cells: count }) => sum + count, 0);
-    const group = new Group(cells === 1 ? "1 cell" : `${cells} cells`);
+    const what = cells === 1 ? "1 cell" : `${cells} cells`;
+    const group = new Group(this.history.now(), what);
     const titles = changes.filter(({ column }) => column === TITLE);
     const rows = [...byPage(changes.filter(({ column }) => column !== TITLE)).values()];
     await Promise.all([
@@ -244,9 +250,9 @@ export class Desk {
       ...added.map(({ sheet, place, title }) => this.add(sheet, place, title, group).made),
     ]);
     group.isOpen = false;
-    const { what, steps, made } = group;
+    const { steps, made } = group;
     const all = made.length === 0 ? steps : [...steps, this.#steps.trash(made, what)];
-    if (all.length > 0) this.history.add(this.#steps.together(all, what));
+    if (all.length > 0) this.history.add(this.#steps.together(all, what), group.at);
   }
 
   /** Puts rows in the trash. Resolves with the way back, or with `null` if there was no page to put there. */
@@ -263,8 +269,9 @@ export class Desk {
     const [first] = ids;
     if (first === undefined || pages.length === 0) return null;
     const what = pages.length === 1 ? `“${this.titleOf(first)}”` : `${pages.length} rows`;
+    const at = this.history.now();
     const { back, error } = await this.#steps.trash(pages, what).run();
-    if (back !== null) this.history.add(back);
+    if (back !== null) this.history.add(back, at);
     if (error === null) this.gone(pages);
     if (error !== null) throw error instanceof Error ? error : new Error("not in the trash");
     return back === null ? null : () => this.history.undo(back);
@@ -324,7 +331,7 @@ export class Desk {
   #keep(step: Step | null, group: Group | null): void {
     if (step === null) return;
     if (group?.isOpen === true) group.steps.push(step);
-    else this.history.add(step);
+    else this.history.add(step, group?.at);
   }
 
   async #make(
@@ -338,7 +345,7 @@ export class Desk {
     for (const sheet of this.#sheets) sheet.made(id, made.id);
     this.#landed(made.id, { title: made.title, values: made.values });
     if (group?.isOpen === true) group.made.push(made.id);
-    else this.history.add(this.#steps.trash([made.id], `“${made.title || "Untitled"}”`));
+    else this.history.add(this.#steps.trash([made.id], `“${made.title || "Untitled"}”`), group?.at);
     // It goes to its place in the list once nobody writes in it.
     void this.writes.settled().then(async () => {
       for (const sheet of this.#sheets) {
@@ -371,7 +378,9 @@ export interface Added {
 
 /** Where a row was dragged. */
 export interface MoveTo {
-  /** The group that it goes into, or `null` for a list without groups. */
+  /** The list in which it is from now on. */
+  set: GroupKey;
+  /** The group that it goes into, or `null` where it stays in the list that it is in. */
   to: OfGroup | null;
   from: RowsGroup | null;
   spot: Spot;

@@ -29,10 +29,11 @@ const D = `${W}/databases/{page_id}`;
 const P = `${W}/pages/{page_id}`;
 const O = `${W}/properties/{property_id}`;
 
-/** Ana and Ben, whom a request can name. */
+/** Ana, Ben and Cy, whom a request can name. */
 export const people = [
   { user_id: testId("UserId", 1), display_name: "Ana" },
   { user_id: testId("UserId", 2), display_name: "Ben" },
+  { user_id: testId("UserId", 3), display_name: "Cy" },
 ];
 
 type Reader = (said: SaidValue, property: Property) => PropertyValue | null;

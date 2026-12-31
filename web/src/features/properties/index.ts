@@ -10,6 +10,7 @@ export { hasOptions, kinds, newKinds } from "./kinds";
 export { PageProperties } from "./lazy";
 export type { PagePropertiesProps } from "./page-properties";
 export { Living } from "./living";
+export { numbers } from "./numbers";
 export { pagePropertiesQuery, propertiesQuery } from "./queries";
 export { readTitle, readValue, type Known, type Read } from "./read";
 export { chosenIn, makeOption, useKnown, usePeopleToName, useSource, valueOf } from "./sources";

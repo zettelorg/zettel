@@ -15,6 +15,8 @@ export interface Landed {
 export interface Hears {
   landed: (page: PageId, answer: Landed) => void;
   changed: (pages: readonly PageId[]) => void;
+  /** The row is at another place again, also for whoever is in it. */
+  placed: (page: PageId) => void;
 }
 
 /** What one request says of one property, out of what it says of several. */
@@ -101,6 +103,7 @@ export class Steps {
       run: async () => {
         const { values, was: back } = await this.#requests.move(page, was);
         this.#hears.landed(page, { values });
+        this.#hears.placed(page);
         return ran(back === undefined ? null : this.place(page, back, what));
       },
     };
@@ -160,15 +163,20 @@ export class Steps {
   }
 }
 
-/** Changes that are made as one: what each of them leaves to be undone comes in here, until the last one is there. */
+/** What was done at one moment: one change, or several as one. */
 export class Group {
-  readonly what: string;
+  readonly at: number;
+  /** What several are called together. `null` for one change. */
+  readonly what: string | null;
+  /** What each of several leaves to be undone comes in here, until the last one is there. */
   readonly steps: Step[] = [];
   /** Rows that were made. */
   readonly made: PageId[] = [];
-  isOpen = true;
+  isOpen: boolean;
 
-  constructor(what: string) {
+  constructor(at: number, what: string | null = null) {
+    this.at = at;
     this.what = what;
+    this.isOpen = what !== null;
   }
 }

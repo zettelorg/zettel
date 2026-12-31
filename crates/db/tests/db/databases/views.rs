@@ -285,6 +285,32 @@ async fn a_view_outlives_what_it_names() -> Result<()> {
     stage.end().await
 }
 
+/// A calendar whose date is gone looks like a table. Whoever makes it one has changed it all the same: everybody else is told, and
+/// has another version of it to go on from.
+#[tokio::test]
+async fn a_view_that_only_looks_the_same_is_another_one() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (made, owner, member) = (&stage.made, &stage.owner, &stage.member);
+    let view = make(&stage, member, made.tasks, week(&stage)).await?;
+    stage.db.delete_property(owner, made.due).await?;
+    let mut signals = stage.db.signals();
+    let to_table = || json!({ "layout": "table", "expected_version": view.version });
+    let changed = change(&stage, owner, view.id, to_table()).await?;
+    assert_ne!(changed.view.version, view.version);
+    assert_eq!(
+        (changed.view.layout, changed.view.missing),
+        (ViewLayout::Table, None)
+    );
+    assert_eq!(changed.was, None, "it looks as it did before");
+    assert!(signals.try_recv().is_ok(), "the others are told");
+    let late = change(&stage, member, view.id, to_table()).await;
+    assert_eq!(refused_as(late), Some(ApiErrorCode::ValueChanged));
+    let again = change(&stage, owner, view.id, json!({ "layout": "table" })).await?;
+    assert_eq!(again.view.version, changed.view.version);
+    assert!(signals.try_recv().is_err(), "nothing was changed");
+    stage.end().await
+}
+
 #[tokio::test]
 async fn a_database_keeps_one_view_and_has_fifty_at_most() -> Result<()> {
     let stage = Stage::new().await?;

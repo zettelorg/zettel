@@ -111,6 +111,34 @@ describe("filters that nothing fits", () => {
   });
 });
 
+describe("two filters of one column", () => {
+  it("keep what is typed in each when one of them is removed", async () => {
+    const between = aView(1, {
+      filters: [
+        { property: points.id, is: "above", value: 1.5 },
+        { property: points.id, is: "below", value: 10 },
+      ],
+    });
+    const { user, api } = await openTasks(rows(), { columns, views: [between] });
+    await user.click(await screen.findByRole("button", { name: "Filter (2)" }));
+    const fields = () => screen.getAllByRole("textbox", { name: "Compared with" });
+    await waitFor(() => expect(fields()).toHaveLength(2));
+    const [first] = screen.getAllByRole("button", { name: "Remove the filter of Points" });
+    await user.click(first ?? document.body);
+    expect(fields()).toHaveLength(1);
+    expect(fields()[0]).toHaveValue("10");
+    // The field stays the same one while somebody types in it.
+    await user.type(fields()[0] ?? document.body, "5");
+    expect(fields()[0]).toHaveValue("105");
+    expect(fields()[0]).toHaveFocus();
+    await waitFor(() =>
+      expect(api.calls(SEARCH).at(-1)?.body).toMatchObject({
+        filters: [{ property: points.id, is: "below", value: 105 }],
+      }),
+    );
+  });
+});
+
 describe("what somebody has set for themselves", () => {
   const two = [aView(1), aView(2, { name: "Second" })];
 

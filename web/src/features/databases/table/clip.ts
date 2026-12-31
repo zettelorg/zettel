@@ -65,8 +65,10 @@ export function layOut<Line, Column>(
 ): Pasted<Line, Column> {
   const [first = []] = rows;
   const isOne = rows.length === 1 && first.length === 1;
+  // Below the last row nothing is marked, and one thing makes one row there.
+  const count = lines.length === 0 ? 1 : marked.lines;
   const filled = isOne
-    ? Array.from({ length: marked.lines }, () =>
+    ? Array.from({ length: count }, () =>
         Array.from({ length: marked.columns }, () => first[0] ?? ""),
       )
     : rows;

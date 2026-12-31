@@ -26,6 +26,8 @@ export interface Sending<Group = never> {
   look: (at: CellAt) => Promise<PropertyValue | null>;
   /** The page of a cell, for the draft: a row that is just being made is called something else on the screen. */
   pageOf?: (page: PageId) => PageId;
+  /** What a change is undone by that is made now and by itself. */
+  group?: () => Group;
   /** Something was kept when the screen was left. It is shown once this has settled. */
   isBack?: (change: Change) => Promise<void>;
 }
@@ -121,7 +123,7 @@ export class ValueWrites<Group = never> {
   }
 
   /** Shows a value and sends it. Settles when the server has answered, whatever it said. */
-  write(change: Change, group: Group | null = null): Promise<void> {
+  write(change: Change, group: Group | null = this.#sending.group?.() ?? null): Promise<void> {
     this.#cells.take(change, group);
     this.#say();
     return this.#turns.take(turnsOf(change), () => this.#go(cellIn(change)));
@@ -149,6 +151,7 @@ export class ValueWrites<Group = never> {
       ...held,
       change: { ...held.change, base },
       standing: { is: "sending" },
+      group: this.#sending.group?.() ?? null,
     } as const;
     if (key === cell) this.#cells.put(cell, next);
     else this.#cells.goBefore(cell, key, next);

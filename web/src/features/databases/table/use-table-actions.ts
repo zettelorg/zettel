@@ -75,13 +75,15 @@ export function useTableActions({ table, grid, paste, active }: Around) {
     const spot = after === undefined ? "start" : { after };
     const title = valueText(now.valueOf(id, TITLE)) || "Untitled";
     say(`${title} is row ${at + by + 1} of ${count} now.`);
-    desk.move(sheet, id, { to: null, from: null, spot, isOrdered: true }).catch((error: unknown) =>
-      showToast({
-        title: `“${title}” was not moved`,
-        description: errorMessage(error),
-        tone: "danger",
-      }),
-    );
+    desk
+      .move(sheet, id, { set, to: null, from: null, spot, isOrdered: true })
+      .catch((error: unknown) =>
+        showToast({
+          title: `“${title}” was not moved`,
+          description: errorMessage(error),
+          tone: "danger",
+        }),
+      );
   };
 
   const shiftActive = (by: 1 | -1) => {

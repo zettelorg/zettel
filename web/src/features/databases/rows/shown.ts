@@ -20,6 +20,8 @@ export interface Fixed {
   /** Where it begins to stand. From then on it keeps its neighbours. */
   spot: Spot;
   row: Row;
+  /** The server has not answered yet to its move: it stays here also when the person goes on to another row. */
+  isMoving?: boolean;
 }
 
 export interface ShownSet {
