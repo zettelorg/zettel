@@ -480,7 +480,10 @@ ends for good as soon as nobody with full access answers for it: a transaction t
 in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on. Whoever can open a page is
 told when a link begins to show it or stops, so that the mark on it is right without a reload: `agree_to_publish` and the end of a link say so
 themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`), always: a page has
-several links, and nobody asks first what the others show, because one of them may be ending at that moment.
+several links, and nobody asks first what the others show, because one of them may be ending at that moment. A link whose time is over is taken away at that moment by
+`run_public_links` (`crates/db/src/public/due.rs`), and never by a list, which only leaves out what is not good. Whatever ends links without the lock of the workspace, as the end of an
+account does, has that worker look once more with the lock (`WriteTx::look_again_at_links`). A change to a link says only what somebody has changed, each beside what they saw there (`sayLinkChange` in
+`web/src/api/link-change.ts`), and `take_in_hand` alone gives a link another keeper, with the line that names both.
 
 **A page has several links, and the address of each is a secret that is kept.** A visitor is found by a hash of it. Beside the hash the server keeps
 the address, sealed with `ZETTEL_SECRET_KEY` or, without that key, as it is (`KeptAddress`), so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and

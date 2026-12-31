@@ -216,9 +216,10 @@ describe("the public links of a page, for somebody with full access", () => {
   it("changes a link from its form, and whoever does keeps it", async () => {
     let now = asked([press]);
     const { user, api, act, row } = await open(() => now, {
-      [`PUT ${L}`]: ({ body }) => {
-        now = asked([aPublicLink({ id: press.id, settings: body })]);
-        return aPublicLink({ id: press.id, settings: body });
+      [`PATCH ${L}`]: () => {
+        const link = aPublicLink({ id: press.id, settings: { ...fresh, name: "Press" } });
+        now = asked([link]);
+        return { link };
       },
     });
     await row("Press");
@@ -233,8 +234,14 @@ describe("the public links of a page, for somebody with full access", () => {
     );
     await user.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(form).not.toBeInTheDocument());
-    expect(api.calls(`PUT ${L}`)[0]?.body).toEqual({ ...fresh, name: "Press" });
-    expect(api.calls(`PUT ${L}`)[0]?.path).toMatchObject({ link_id: press.id });
+    // Her name for it is what it was, so that is not said.
+    expect(api.calls(`PATCH ${L}`)[0]?.body).toEqual({
+      shows: "page_and_below",
+      expected_shows: "page",
+      ends_at: "never",
+      expected_ends_at: press.settings.ends_at,
+    });
+    expect(api.calls(`PATCH ${L}`)[0]?.path).toMatchObject({ link_id: press.id });
     expect(await row("Press")).toHaveTextContent("Kept by you.");
   });
 
@@ -250,7 +257,7 @@ describe("the public links of a page, for somebody with full access", () => {
     await user.tab();
     expect(await within(form).findByText("A link cannot end on a day that is over.")).toBeVisible();
     expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(api.calls(`PUT ${L}`)).toHaveLength(0);
+    expect(api.calls(`PATCH ${L}`)).toHaveLength(0);
   });
 
   it("lets somebody keep a link that another person keeps, and sends nothing about it", async () => {
@@ -271,7 +278,7 @@ describe("the public links of a page, for somebody with full access", () => {
     const [sent, ...more] = api.calls(`POST ${L}/keeper`);
     expect(sent?.path).toMatchObject({ link_id: press.id });
     expect([sent?.body, sent?.query, more]).toEqual([null, {}, []]);
-    expect(api.calls(`PUT ${L}`)).toHaveLength(0);
+    expect(api.calls(`PATCH ${L}`)).toHaveLength(0);
   });
 
   it("ends one link after a question, and the others stay", async () => {

@@ -55,10 +55,10 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::NO_CONTENT,
         },
         Case {
-            op: "PUT /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}",
+            op: "PATCH /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}",
             path: link,
             query: no_query,
-            body: |_| json!({ "name": null, "shows": "page", "ends_at": "2126-12-25T00:00:00.000000Z" }),
+            body: |_| json!({ "name": "For the board", "shows": "page", "ends_at": "2126-12-25T00:00:00.000000Z" }),
             caller: Caller::Member,
             success: StatusCode::OK,
         },

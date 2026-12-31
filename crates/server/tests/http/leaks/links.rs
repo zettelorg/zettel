@@ -164,7 +164,10 @@ impl Steps {
         match (one, self.chance.below(7)) {
             (None, _) | (Some(_), 0 | 1) => self.step("publish", Method::POST, &all, wish, nobody),
             // Whoever changes it keeps it from then on.
-            (Some(one), 2 | 3) => self.step("change a link", Method::PUT, &one, wish, nobody),
+            (Some(one), 2 | 3) => {
+                let wish = json!({ "shows": shows });
+                self.step("change a link", Method::PATCH, &one, wish, nobody)
+            }
             (Some(one), 4) => {
                 let address = format!("{one}/address");
                 self.step("renew a link", Method::POST, &address, Value::Null, nobody)

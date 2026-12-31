@@ -2833,6 +2833,7 @@
           "access_taken_over",
           "public_link_created",
           "public_link_changed",
+          "public_link_taken",
           "public_link_renewed",
           "public_link_address_shown",
           "public_link_ended",
@@ -3762,6 +3763,36 @@
         },
         "type": "object"
       },
+      "ChangePublicLink": {
+        "additionalProperties": false,
+        "description": "What to change about a public link. Say one of `name`, `shows` and `ends_at`, or several: all of them are changed,\nor none is. What is left out stays. `expected_name`, `expected_shows` and `expected_ends_at` say what may be\nreplaced, each beside the one that it is about. Left out, the last change wins.",
+        "properties": {
+          "ends_at": {
+            "$ref": "#/components/schemas/PublicLinkEnd",
+            "description": "`never` for a link that works until somebody ends it."
+          },
+          "expected_ends_at": {
+            "$ref": "#/components/schemas/PublicLinkEnd",
+            "description": "What `ends_at` may replace."
+          },
+          "expected_name": {
+            "$ref": "#/components/schemas/PublicLinkNameInput",
+            "description": "What `name` may replace."
+          },
+          "expected_shows": {
+            "$ref": "#/components/schemas/PublicReach",
+            "description": "What `shows` may replace."
+          },
+          "name": {
+            "$ref": "#/components/schemas/PublicLinkNameInput",
+            "description": "`\"\"` for none."
+          },
+          "shows": {
+            "$ref": "#/components/schemas/PublicReach"
+          }
+        },
+        "type": "object"
+      },
       "ChangeRows": {
         "additionalProperties": false,
         "description": "Changes to rows of one database. All of them happen, or none.",
@@ -4168,6 +4199,22 @@
         "required": [
           "people",
           "others"
+        ],
+        "type": "object"
+      },
+      "ChangedPublicLink": {
+        "description": "A public link as it is after a change.",
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/PublicLink"
+          },
+          "was": {
+            "$ref": "#/components/schemas/ChangePublicLink",
+            "description": "What was there before, beside what the change made of it. Send it as a change to undo this one, for as long as\nnobody has made another change to the same. Only there if something is another one now."
+          }
+        },
+        "required": [
+          "link"
         ],
         "type": "object"
       },
@@ -12538,6 +12585,11 @@
         ],
         "type": "string"
       },
+      "PublicLinkEnd": {
+        "description": "When a public link ends by itself: a moment such as `2027-01-31T22:59:59Z`, or `never`.",
+        "format": "moment-or-never",
+        "type": "string"
+      },
       "PublicLinkEnding": {
         "description": "Whether the reader may end a public link.",
         "enum": [
@@ -12556,6 +12608,14 @@
         "maxLength": 100,
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "PublicLinkNameInput": {
+        "description": "What to call a public link, or `\"\"` for no name.",
+        "format": "single-line",
+        "maxLength": 100,
+        "minLength": 0,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "PublicLinkPage": {
@@ -30034,8 +30094,8 @@
         "x-level": "full",
         "x-token": "none"
       },
-      "put": {
-        "description": "The address stays. The caller keeps the link from now on: it works for as long as they have full access to\nthe page. `not_found` also for a link that the page does not have.",
+      "patch": {
+        "description": "What is left out stays, and so does the address. The caller keeps the link from now on: it works for as long as\nthey have full access to the page. `value_changed`: it has another value by now than the `expected_…` beside it, and\nnothing is changed. To undo a change, send the `was` of the answer. `not_found` also for a link that the page does\nnot have.",
         "operationId": "change_public_link",
         "parameters": [
           {
@@ -30076,7 +30136,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PublicLinkSettings"
+                "$ref": "#/components/schemas/ChangePublicLink"
               }
             }
           },
@@ -30087,11 +30147,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicLink"
+                  "$ref": "#/components/schemas/ChangedPublicLink"
                 }
               }
             },
-            "description": "The link"
+            "description": "The link, and what was there before"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -30124,7 +30184,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Changes the name of a public link, what it shows, and when it ends.",
+        "summary": "Changes the name of a public link, what it shows, or when it ends.",
         "tags": [
           "sharing"
         ],

@@ -191,6 +191,8 @@ export type { ChangedRows } from "../generated/ChangedRows";
 export type { Database } from "../generated/Database";
 export type { Direction } from "../generated/Direction";
 export type { GroupKey } from "../generated/GroupKey";
+export type { ChangePublicLink } from "../generated/ChangePublicLink";
+export type { ChangedPublicLink } from "../generated/ChangedPublicLink";
 export type { ChangeSsoRules } from "../generated/ChangeSsoRules";
 export type { CreatedScimSecret } from "../generated/CreatedScimSecret";
 export type { DecideScimHeld } from "../generated/DecideScimHeld";

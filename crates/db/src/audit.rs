@@ -11,10 +11,10 @@ use std::fmt;
 
 use uuid::Uuid;
 use zettel_api::{
-    AccessListId, AiAddress, AiModelName, ApiTokenId, AuditAction, GroupFill, GroupId, GroupName,
-    GroupRule, InviteId, InviteRole, PageId, PublicLinkId, PublicLinkSettings, SpaceId, SpaceName,
-    TagId, TagName, TakeoverReason, TokenScope, TokenVia, UserId, WorkspaceId, WorkspaceName,
-    WorkspaceRole,
+    AccessListId, AiAddress, AiModelName, ApiTokenId, AuditAction, DisplayName, GroupFill, GroupId,
+    GroupName, GroupRule, InviteId, InviteRole, PageId, PublicLinkId, PublicLinkSettings, SpaceId,
+    SpaceName, TagId, TagName, TakeoverReason, TokenScope, TokenVia, UserId, WorkspaceId,
+    WorkspaceName, WorkspaceRole,
 };
 use zettel_collab::Through;
 
@@ -188,6 +188,12 @@ pub enum WorkspaceAudit<'a> {
     PublicLinkChanged {
         page: PageId,
         settings: &'a PublicLinkSettings,
+    },
+    /// Whoever did it answers for the link from now on, and `from` did before.
+    PublicLinkTaken {
+        page: PageId,
+        link: PublicLinkId,
+        from: &'a DisplayName,
     },
     /// A link got a new address, which whoever asked for it has now. The line says which link, as the one after
     /// it does.
@@ -400,6 +406,10 @@ impl WorkspaceAudit<'_> {
             }
             Self::PublicLinkChanged { page, settings } => {
                 detailed(A::PublicLinkChanged, page.0, &described(settings))
+            }
+            Self::PublicLinkTaken { page, link, from } => {
+                let detail = format!("{} {}", link.0, from.as_str());
+                detailed(A::PublicLinkTaken, page.0, &detail)
             }
             Self::PublicLinkRenewed { page, link } => {
                 detailed(A::PublicLinkRenewed, page.0, &link.0.to_string())
