@@ -6,12 +6,12 @@ use std::io::{Cursor, Write as _};
 
 use proptest::prelude::*;
 use zettel_api::{Block, BlockContent, ExportFormat, Inline, LongLines, WIRE_LIMITS};
-use zettel_export::{MOST_RATIO, PageContent, PageRecord};
+use zettel_export::{MOST_RATIO, Metered, PageContent, PageRecord};
 use zettel_import::{Archive, ArchiveError, ImportError, Limits, PageRoom, Program, ZettelExport};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-use crate::support::{Setting, Sheet, file_id, page_id, tag, tag_id, thread, unpacked, written};
+use crate::support::{Setting, Sheet, file_id, page_id, tag, thread, unpacked, written};
 
 const PLENTY: PageRoom = PageRoom {
     kept: 512 << 20,
@@ -62,7 +62,7 @@ fn is_read(zip: Vec<u8>, sheets: &[Sheet]) {
             let files = export.files_of(&sheet).len();
             let blocks = pieces.blocks.unwrap().to_translate();
             let threads = pieces.threads.to_translate();
-            assert!(!pieces.lacks_threads);
+            assert_eq!((pieces.comments_left_out, pieces.is_damaged), (0, false));
             found.insert(sheet.title.as_str().to_owned(), (blocks, threads, files));
         }
     }
@@ -210,11 +210,10 @@ fn the_largest_pages_are_read_again() {
     full.content = PageContent::Whole {
         blocks: vec![paragraph("x"); WIRE_LIMITS.page_blocks],
     };
-    let mut setting = Setting::new(ExportFormat::Markdown);
-    setting.tags = (0..100)
+    let setting = Setting::new(ExportFormat::Markdown);
+    full.tags = (0..100)
         .map(|number| tag(number, &format!("Tag {number}")))
         .collect();
-    full.tags = (0..100).map(tag_id).collect();
     let sheets = [full];
     is_read(written(&setting, &sheets), &sheets);
 
@@ -288,13 +287,10 @@ fn a_bomb_is_still_refused() {
     let id = page_id(9).0;
     let export = open(with(&format!("zettel/pages/{id}.json"), ""), &usual).unwrap();
     assert_eq!((export.sheets().len(), export.missing().len()), (2, 1));
-    let read = PageRecord::read_pieces(
-        &*vec![b' '; 40 << 20],
-        PageRoom {
-            kept: 1 << 20,
-            all: 1 << 20,
-            is_last: true,
-        },
-    );
+    let room = PageRoom {
+        is_last: true,
+        ..PageRoom::of(1 << 20)
+    };
+    let read = PageRecord::read_pieces(Metered::new(&mut &*vec![b' '; 40 << 20], room));
     assert!(read.is_err());
 }

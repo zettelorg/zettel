@@ -313,9 +313,16 @@ impl Worker {
             return Err(memo.grow());
         }
         let is_last = range.end == kept.session.export.count();
-        let work = self.compute(kept, move |kept| kept.session.export.items(range));
+        let work = self.compute(kept, move |kept| {
+            let is_over = || kept.end.is_cancelled();
+            kept.session.export.items(range, &is_over)
+        });
         let (kept, items) = self.in_time(work).await?;
         check(&kept.trouble)?;
+        if kept.end.is_cancelled() {
+            // Some can be missing because of that.
+            return Err(Halt::Stopping);
+        }
         let mut items = items?;
         while !items.is_empty() {
             let rest = items.split_off(stored_at_once(&items));
@@ -326,8 +333,15 @@ impl Worker {
         if !is_last {
             return Ok(Some(kept));
         }
-        let work = self.compute(kept, |kept| kept.session.export.report());
-        let (_kept, report) = self.in_time(work).await?;
+        let work = self.compute(kept, |kept| {
+            let is_over = || kept.end.is_cancelled();
+            kept.session.export.report(&is_over)
+        });
+        let (kept, report) = self.in_time(work).await?;
+        if kept.end.is_cancelled() {
+            return Err(Halt::Stopping);
+        }
+        drop(kept);
         let finishing = in_time(self.db.finish_listing(job, &report));
         go_on(finishing.await?)?;
         memo.work = USUAL_WORK;

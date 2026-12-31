@@ -17,7 +17,7 @@ use zettel_import::{
     Archive, ArchiveError, EntryPath, Export, ImportError, Limits, Program, ZettelExport,
 };
 
-use super::blocks::{Draft, Unfit, WantedFile};
+use super::blocks::{Draft, WantedFile};
 use super::labels::Labelled;
 use super::parts::Extras;
 use super::session::{Places, index};
@@ -57,6 +57,10 @@ pub(super) struct Beside<'a> {
     pub(super) is_all: bool,
 }
 
+/// Whether nobody waits any more for what is computed. Whatever goes through a list that a file has written asks this between
+/// two items, because nothing can end it from outside.
+pub(super) type IsOver<'a> = &'a dyn Fn() -> bool;
+
 /// The next items to list, and how long what the export says of them is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct NextItems {
@@ -76,10 +80,16 @@ impl<R: Read + Seek> Source<R> {
     }
 
     /// Some of the items of the list, as it describes them.
-    pub(super) fn items(&mut self, range: Range<usize>) -> Result<Vec<NewItem>, ImportError> {
+    ///
+    /// It ends early once nobody waits for them any more.
+    pub(super) fn items(
+        &mut self,
+        range: Range<usize>,
+        is_over: IsOver<'_>,
+    ) -> Result<Vec<NewItem>, ImportError> {
         match self {
-            Self::Trilium(export) => trilium::items(export, range),
-            Self::Zettel(export) => Ok(zettel::items(export, range)),
+            Self::Trilium(export) => trilium::items(export, range, is_over),
+            Self::Zettel(export) => Ok(zettel::items(export, range, is_over)),
         }
     }
 
@@ -93,6 +103,22 @@ impl<R: Read + Seek> Source<R> {
         match self {
             Self::Trilium(export) => trilium::content(export, ordinal, unlinked, beside),
             Self::Zettel(export) => zettel::content(export, ordinal, unlinked, beside),
+        }
+    }
+
+    /// The page of a note with nothing of its content but these attachments, and what was said about it.
+    pub(super) fn without_content(
+        &mut self,
+        ordinal: ItemOrdinal,
+        unlinked: &[String],
+        beside: Beside<'_>,
+    ) -> Result<(Draft, Extras), NoPages> {
+        match self {
+            Self::Trilium(export) => {
+                let draft = trilium::without_content(export, ordinal, unlinked, beside)?;
+                Ok((draft, Extras::default()))
+            }
+            Self::Zettel(export) => zettel::without_content(export, ordinal, unlinked, beside),
         }
     }
 
@@ -157,10 +183,10 @@ impl<R> Source<R> {
     }
 
     /// The report, as far as the list says it: how many files and links there are is found out when the notes are read.
-    pub(super) fn report(&self) -> ImportReport {
+    pub(super) fn report(&self, is_over: IsOver<'_>) -> ImportReport {
         match self {
-            Self::Trilium(export) => trilium::List::new(export).report(),
-            Self::Zettel(export) => zettel::report(export),
+            Self::Trilium(export) => trilium::List::new(export).report(is_over),
+            Self::Zettel(export) => zettel::report(export, is_over),
         }
     }
 
@@ -251,22 +277,6 @@ impl<R> Source<R> {
             size.is_some_and(|size| size <= most_bytes)
         };
         entries.filter(is_there).collect()
-    }
-
-    /// The page of a note with nothing of its content but these attachments.
-    pub(super) fn without_content(
-        &self,
-        ordinal: ItemOrdinal,
-        unlinked: &[String],
-        beside: Beside<'_>,
-    ) -> Result<(Draft, Extras), Unfit> {
-        match self {
-            Self::Trilium(export) => {
-                let draft = trilium::without_content(export, ordinal, unlinked, beside)?;
-                Ok((draft, Extras::default()))
-            }
-            Self::Zettel(export) => zettel::without_content(export, ordinal, unlinked, beside),
-        }
     }
 
     /// Says which notes earlier imports have made, whatever program they come from: links to those stay.

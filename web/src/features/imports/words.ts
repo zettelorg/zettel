@@ -60,7 +60,7 @@ export type WarningGroup = "empty" | "text_only" | "left_out" | "changed" | "mov
 
 /** The groups, the gravest first, each under a heading that is right before an import and after it. */
 export const warningGroups: readonly { group: WarningGroup; title: string }[] = [
-  { group: "empty", title: "Empty pages" },
+  { group: "empty", title: "Empty and damaged pages" },
   { group: "text_only", title: "Pages with only their text" },
   { group: "left_out", title: "Left out of pages" },
   { group: "changed", title: "Kept, and different from the original" },
@@ -77,7 +77,7 @@ interface WarningWords {
 export const warningWords = {
   damaged_content: {
     group: "empty",
-    what: "Notes whose content is damaged in the export.",
+    what: "Notes or pages that are damaged in the export. What can be read of them is there.",
   },
   missing_file: {
     group: "empty",
@@ -158,7 +158,7 @@ export const warningWords = {
   },
   comments_left_out: {
     group: "left_out",
-    what: "Comments that cannot be read, or that are more than a page can have.",
+    what: "Comments that cannot be read, or that are more than a page can have or than there was memory for.",
   },
   shared_file: {
     group: "left_out",
@@ -179,6 +179,10 @@ export const warningWords = {
   comment_by_another: {
     group: "changed",
     what: "Comments by other people. They come in your name, and begin with the name of who wrote them.",
+  },
+  comment_as_own: {
+    group: "changed",
+    what: "Comments that you wrote yourself, as the file says. They come in your name, without a name before them.",
   },
   heading_level_lost: {
     group: "changed",
@@ -299,7 +303,7 @@ export const warningWords = {
   },
   parent_not_imported: {
     group: "moved",
-    what: "Notes under a note that is left out. They move up to the nearest page above it.",
+    what: "Notes or pages under one that is left out, or that whoever made the export could not open. They move up to the nearest page above it.",
   },
   parent_unusable: {
     group: "moved",

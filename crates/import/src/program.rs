@@ -2,7 +2,7 @@
 //! other does.
 
 use crate::archive::{Archive, EntryPath, META_FILE};
-use crate::zettel::MANIFEST;
+use zettel_export::EntryPath as ExportPath;
 
 /// A program whose exports this crate reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +22,7 @@ impl Program {
         // called as the metadata of Trilium.
         if has(META_FILE) {
             Some(Self::Trilium)
-        } else if has(MANIFEST) {
+        } else if has(ExportPath::MANIFEST) {
             Some(Self::Zettel)
         } else {
             None

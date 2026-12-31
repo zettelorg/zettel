@@ -139,16 +139,6 @@ impl<R> Session<R> {
         (&mut self.export, beside)
     }
 
-    pub(super) fn beside(&self, room: usize) -> Beside<'_> {
-        Beside {
-            places: &self.places,
-            max_file_bytes: self.max_file_bytes,
-            importer: self.importer,
-            room,
-            is_all: self.is_all,
-        }
-    }
-
     /// So much memory is there for it now. What it does not take itself is for the work on it.
     pub(super) fn give(&mut self, share: &Share) {
         self.room = share.bytes.saturating_sub(self.held_bytes());

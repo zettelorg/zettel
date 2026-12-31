@@ -15,7 +15,7 @@ use zip::read::{Config, ZipFileEntry};
 use zip::unstable::read::ZipIterable;
 
 use crate::limits::{Limits, RATIO_FLOOR_BYTES};
-use crate::zettel::{MANIFEST, is_for_zettel, is_text};
+use crate::zettel::{is_for_zettel, is_text};
 
 use entry::Entry;
 pub use error::ArchiveError;
@@ -259,6 +259,13 @@ impl<R> Archive<R> {
         entries.into_iter().map(|(path, _)| path.clone()).collect()
     }
 
+    /// The same for those that were left out for their size.
+    pub(crate) fn oversized_in(&self, start: &str) -> Vec<EntryPath> {
+        let paths = self.oversized.keys();
+        let paths = paths.filter(|path| path.as_str().starts_with(start));
+        paths.cloned().collect()
+    }
+
     /// The size of an entry that was left out for it.
     pub(crate) fn oversized(&self, path: &EntryPath) -> Option<u64> {
         self.oversized.get(path).copied()
@@ -424,7 +431,7 @@ impl Directory {
     /// other archive they are held against its size like everything else. The entries are sorted.
     fn check_repetitive(&mut self) -> Result<(), ArchiveError> {
         let has = |name| EntryPath::parse(name).is_ok_and(|path| self.entries.get(&path).is_some());
-        let is_ours = has(MANIFEST) && !has(META_FILE);
+        let is_ours = has(zettel_export::EntryPath::MANIFEST) && !has(META_FILE);
         if is_ours && self.repetitive <= self.limits.max_repetitive_bytes {
             return Ok(());
         }

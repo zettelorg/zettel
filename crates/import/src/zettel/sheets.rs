@@ -1,14 +1,14 @@
 //! The pages of an export, in the tree that they were in.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use zettel_api::{Icon, OtherName, PageId, PageTitle, Position, SpaceId, TagId, Timestamp};
-use zettel_export::PageHead;
-
-use super::{
-    Archive, EntryPath, Exported, Lack, Manifest, MetaError, Missing, PageFile, SpaceRecord, Why,
+use zettel_api::{
+    Icon, OtherName, PageId, PageTitle, Placement, Position, SpaceId, TagId, Timestamp,
 };
+use zettel_export::{EntryPath as ExportPath, Exported, PageHead, SpaceRecord, Why};
+
+use super::{Archive, EntryPath, Lack, Manifest, MetaError, Missing, PageFile};
 use crate::foreign::Foreign;
 
 /// Which page of an export something is.
@@ -25,6 +25,8 @@ pub enum SheetId {
 pub enum Moved {
     /// The export does not have that one.
     ParentMissing,
+    /// Whoever made the export could not open that one.
+    ParentHidden,
     /// It would be deeper than pages can be.
     TooDeep,
 }
@@ -63,6 +65,8 @@ pub(super) struct Loose {
     page: PageId,
     space: Option<SpaceId>,
     above: Option<PageId>,
+    /// Whether it is below a page that nobody could tell of.
+    is_detached: bool,
     position: Option<Position>,
 }
 
@@ -85,7 +89,10 @@ const MAX_LEVELS: usize = 1_000;
 const FOR_A_TABLE: usize = 128;
 
 impl Gathered {
-    pub(super) fn within(most_held: usize, manifest: &Manifest) -> Result<Self, MetaError> {
+    pub(super) fn within(
+        most_held: usize,
+        (manifest, held): (&Manifest, usize),
+    ) -> Result<Self, MetaError> {
         let mut gathered = Self {
             pages: Vec::new(),
             missing: Vec::new(),
@@ -94,7 +101,7 @@ impl Gathered {
             most_held,
             lost_files: HashMap::new(),
         };
-        gathered.hold(manifest.tags.len() * 256 + manifest.people.len() * 256)?;
+        gathered.hold(held)?;
         for left in &manifest.left_out {
             match left.why {
                 Why::Gone => gathered.lacks(left.page_id.0.to_string(), &left.title, Lack::Gone)?,
@@ -107,6 +114,11 @@ impl Gathered {
             }
         }
         Ok(gathered)
+    }
+
+    /// How much memory there is for the rest.
+    pub(super) fn left(&self) -> usize {
+        self.most_held.saturating_sub(self.held_bytes)
     }
 
     fn hold(&mut self, bytes: usize) -> Result<(), MetaError> {
@@ -177,6 +189,7 @@ impl Gathered {
             page: head.id,
             space: head.space_id,
             above: head.parent_id.filter(|above| *above != head.id),
+            is_detached: head.placement == Placement::Detached,
             position: head.position,
         });
         Ok(())
@@ -186,7 +199,7 @@ impl Gathered {
 /// What the file of a page is called, which is the id of the page.
 fn id_in(record: &EntryPath) -> &str {
     let name = record.file_name();
-    name.strip_suffix(super::ENDING).unwrap_or(name)
+    name.strip_suffix(ExportPath::RECORD_ENDING).unwrap_or(name)
 }
 
 /// Puts the pages into their tree.
@@ -200,8 +213,10 @@ pub(super) fn sheets(mut pages: Vec<Loose>, manifest: &Manifest) -> Vec<Sheet> {
     if manifest.exported == Exported::Workspace {
         let mut spaces: Vec<&SpaceRecord> = manifest.spaces.iter().collect();
         spaces.sort_by(|a, b| (&a.position, a.id).cmp(&(&b.position, b.id)));
+        let mut own = tree.in_spaces(&manifest.spaces);
         for space in spaces {
-            tree.space(space);
+            // One that the file has twice is there once.
+            tree.space(space, own.remove(&space.id).unwrap_or_default());
         }
     }
     let tops = std::mem::take(&mut tree.tops);
@@ -222,6 +237,8 @@ struct Tree {
     /// `None` once it has its place.
     loose: Vec<Option<Loose>>,
     below: Vec<Vec<usize>>,
+    /// The page that each is in, if the export has it.
+    above: Vec<Option<usize>>,
     /// Those that are in no other page, in their order.
     tops: Vec<usize>,
     sheets: Vec<Sheet>,
@@ -236,33 +253,45 @@ impl Tree {
             ..Self::default()
         };
         for (at, mut page) in pages.into_iter().enumerate() {
-            match page.above.map(|above| by_id.get(&above)) {
-                Some(Some(above)) => {
-                    if let Some(below) = tree.below.get_mut(*above) {
-                        below.push(at);
-                    }
+            let above = page.above.map(|above| by_id.get(&above));
+            tree.above.push(above.flatten().copied());
+            if let Some(Some(above)) = above {
+                if let Some(below) = tree.below.get_mut(*above) {
+                    below.push(at);
                 }
-                Some(None) => {
-                    // The page that was exported was somewhere, and nobody has asked for what is above it.
-                    let is_whole = manifest.exported == Exported::Page { page_id: page.page };
-                    page.sheet.moved = (!is_whole).then_some(Moved::ParentMissing);
-                    tree.tops.push(at);
-                }
-                None => tree.tops.push(at),
+            } else {
+                // The page that was exported was somewhere, and nobody has asked for what is above it.
+                let is_whole = manifest.exported == Exported::Page { page_id: page.page };
+                page.sheet.moved = match above {
+                    _ if is_whole => None,
+                    Some(_) => Some(Moved::ParentMissing),
+                    None if page.is_detached => Some(Moved::ParentHidden),
+                    None => None,
+                };
+                tree.tops.push(at);
             }
             tree.loose.push(Some(page));
         }
         tree
     }
 
+    /// Takes the pages at the top out that are in a space of the export, for each of these.
+    fn in_spaces(&mut self, spaces: &[SpaceRecord]) -> HashMap<SpaceId, Vec<usize>> {
+        let mut own: HashMap<SpaceId, Vec<usize>> =
+            spaces.iter().map(|space| (space.id, Vec::new())).collect();
+        for at in std::mem::take(&mut self.tops) {
+            let page = self.loose.get(at).and_then(Option::as_ref);
+            let space = page.and_then(|page| page.space);
+            match space.and_then(|space| own.get_mut(&space)) {
+                Some(own) => own.push(at),
+                None => self.tops.push(at),
+            }
+        }
+        own
+    }
+
     /// A space is a page with its pages below it. One without any is left out: there is nothing in it.
-    fn space(&mut self, space: &SpaceRecord) {
-        let is_in_it = |at: &usize| {
-            let page = self.loose.get(*at).and_then(Option::as_ref);
-            page.is_some_and(|page| page.space == Some(space.id))
-        };
-        let (own, others): (Vec<_>, Vec<_>) = self.tops.iter().partition(|at| is_in_it(at));
-        self.tops = others;
+    fn space(&mut self, space: &SpaceRecord, own: Vec<usize>) {
         if own.is_empty() {
             return;
         }
@@ -324,13 +353,26 @@ impl Tree {
         }
     }
 
-    /// What is left are pages that are below each other in a circle. The first of each goes to the top.
+    /// What is left are pages that are below each other in a circle, and what is below those. One of each circle goes to the top.
     fn leave_none(&mut self) {
         for at in 0..self.loose.len() {
-            if let Some(page) = self.loose.get_mut(at).and_then(Option::as_mut) {
-                page.sheet.moved = Some(Moved::ParentMissing);
-                self.grow(vec![at], None);
+            if self.loose.get(at).is_none_or(Option::is_none) {
+                continue;
             }
+            let first = self.in_circle(at);
+            if let Some(page) = self.loose.get_mut(first).and_then(Option::as_mut) {
+                page.sheet.moved = Some(Moved::ParentMissing);
+            }
+            // With everything below the circle, so also with the one that led there.
+            self.grow(vec![first], None);
         }
+    }
+
+    /// The first page of the circle that is above this one, or that it is in.
+    fn in_circle(&self, at: usize) -> usize {
+        let above = |page: &usize| self.above.get(*page).copied().flatten();
+        let mut seen = HashSet::new();
+        let mut way = std::iter::successors(Some(at), above);
+        way.find(|page| !seen.insert(*page)).unwrap_or(at)
     }
 }

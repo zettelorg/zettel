@@ -361,6 +361,7 @@ async fn a_workspace_comes_back_as_it_was() -> Result<()> {
             (W::PeopleAndAccessLeftOut, 1),
             (W::MentionAsText, 1),
             (W::CommentByAnother, 1),
+            (W::CommentAsOwn, 2),
         ]
     );
     let (root, _) = run(&stage, both, &import, empty.top()).await?;

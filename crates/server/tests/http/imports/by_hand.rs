@@ -16,7 +16,7 @@ fn id_text(number: u32) -> String {
 /// An archive that somebody has written by hand: a page with the id `page` and these blocks and threads.
 fn by_hand(page: &str, title: &str, (blocks, threads): (Value, Value)) -> Result<Vec<u8>> {
     let record = json!({
-        "id": page, "path": "Page.md", "space_id": id_text(9), "parent_id": id_text(8), "position": "a1",
+        "id": page, "path": "Page.md", "space_id": id_text(9), "parent_id": id_text(8), "placement": { "at": "child", "parent_id": id_text(8) }, "position": "a1",
         "title": title, "other_names": [], "icon": null, "tags": [],
         // Nobody can have made it before 1970, nor edited it in some year to come.
         "created_at": "1960-01-01T00:00:00Z", "updated_at": "2099-01-01T00:00:00Z", "files": [],

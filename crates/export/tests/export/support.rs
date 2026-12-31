@@ -69,7 +69,7 @@ pub(crate) struct Sheet {
     pub(crate) above: Option<PageId>,
     pub(crate) title: String,
     pub(crate) content: PageContent,
-    pub(crate) tags: Vec<TagId>,
+    pub(crate) tags: Vec<Tag>,
     pub(crate) other_names: Vec<String>,
     /// Each with its bytes.
     pub(crate) files: Vec<(FileId, String, Vec<u8>)>,
@@ -212,7 +212,6 @@ pub(crate) struct Setting {
     pub(crate) format: ExportFormat,
     pub(crate) workspace: String,
     pub(crate) spaces: Vec<Space>,
-    pub(crate) tags: Vec<Tag>,
 }
 
 impl Setting {
@@ -222,7 +221,6 @@ impl Setting {
             format,
             workspace: "Family".to_owned(),
             spaces: vec![space(1, "General")],
-            tags: Vec::new(),
         }
     }
 
@@ -244,7 +242,6 @@ impl Setting {
                 name: WorkspaceName::try_from(self.workspace.clone()).unwrap(),
             },
             spaces: self.spaces.clone(),
-            tags: self.tags.clone(),
             exported_at: at(),
             app_version: "1.2.3".to_owned(),
         };

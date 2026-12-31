@@ -2,7 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use zettel_api::{BlockColor, ImportWarning, MOST_TAGS_ON_A_PAGE, TagCandidate, TagId, TagName};
+use zettel_api::{
+    BlockColor, ImportWarning, MOST_TAGS_ON_A_PAGE, StartImport, TagCandidate, TagId, TagName,
+};
 use zettel_db::imports::ChosenTag;
 
 use super::tally::{Tally, count};
@@ -15,19 +17,36 @@ fn key(label: &TagName) -> String {
 /// What a note is labelled with.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Labelled {
-    /// What can be tags, in their order, each with the colour that it has had.
-    pub(super) names: Vec<(TagName, Option<BlockColor>)>,
+    /// What can be tags, in their order, each with the colour that it has had: no two with one key.
+    names: Vec<(TagName, Option<BlockColor>)>,
+    keys: HashSet<String>,
+    /// How many of them are not looked at.
+    cut: usize,
     /// How many other attributes there are.
     pub(super) others: usize,
 }
 
 impl Labelled {
+    /// As many as a workspace can have tags. Nobody has put more on a note, and whoever writes a file by hand could.
+    const MOST: usize = StartImport::MAX_TAGS;
+
     /// Adds what is not there yet.
     pub(super) fn add(&mut self, name: TagName, color: Option<BlockColor>) {
-        let is_there = self.names.iter().any(|(there, _)| key(there) == key(&name));
-        if !is_there {
-            self.names.push((name, color));
+        let key = key(&name);
+        if self.keys.contains(&key) {
+            return;
         }
+        if self.names.len() >= Self::MOST {
+            self.cut += 1;
+            return;
+        }
+        self.keys.insert(key);
+        self.names.push((name, color));
+    }
+
+    /// Counts tags that nobody can have.
+    pub(super) fn leave_out(&mut self, tags: usize) {
+        self.cut += tags;
     }
 }
 
@@ -43,7 +62,7 @@ impl Labels {
     /// Warns if a note has more than a page can have.
     pub(super) fn check(note: &Labelled, tally: &mut Tally) {
         let too_many = note.names.len().saturating_sub(MOST_TAGS_ON_A_PAGE);
-        tally.add(ImportWarning::TagsLeftOut, too_many);
+        tally.add(ImportWarning::TagsLeftOut, too_many + note.cut);
     }
 
     /// Counts those of a note.
@@ -97,7 +116,7 @@ impl Tags {
         let tags = names.filter_map(|(label, _)| self.0.get(&key(label)));
         let mut tags: Vec<TagId> = tags.copied().filter(|tag| seen.insert(*tag)).collect();
         let too_many = tags.len().saturating_sub(MOST_TAGS_ON_A_PAGE);
-        tally.add(ImportWarning::TagsLeftOut, too_many);
+        tally.add(ImportWarning::TagsLeftOut, too_many + note.cut);
         tags.truncate(MOST_TAGS_ON_A_PAGE);
         tags
     }
@@ -167,6 +186,24 @@ mod tests {
         let mut tally = Tally::default();
         assert_eq!(few.of(&note(many(130))?, &mut tally).len(), 3);
         assert_eq!(tally, Tally::default());
+        Ok(())
+    }
+
+    /// Whoever writes a file by hand can put any number on a page: the time is in proportion to it, and the report says it.
+    #[test]
+    fn more_labels_than_a_workspace_can_have_are_cut_and_counted() -> Result<()> {
+        let begun = std::time::Instant::now();
+        let mut labelled = Labelled::default();
+        for number in 0..300_000 {
+            labelled.add(TagName::try_from(format!("label{number}"))?, None);
+        }
+        labelled.leave_out(2);
+        assert_eq!(labelled.names.len(), StartImport::MAX_TAGS);
+        let mut tally = Tally::default();
+        Labels::check(&labelled, &mut tally);
+        assert_eq!(tally, left_out(300_002 - MOST_TAGS_ON_A_PAGE));
+        // Each compared with each would be a quarter of an hour.
+        assert!(begun.elapsed() < std::time::Duration::from_secs(60));
         Ok(())
     }
 

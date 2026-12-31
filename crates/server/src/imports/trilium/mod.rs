@@ -20,7 +20,7 @@ use super::blocks::{Draft, Neighbours, Surroundings, Unfit, page};
 use super::labels::Labelled;
 use super::parts::Extras;
 use super::session::{Places, index};
-use super::source::{Beside, Content, NextItems};
+use super::source::{Beside, Content, IsOver, NextItems};
 use super::tally::Tally;
 use super::whole::NoPages;
 
@@ -41,10 +41,11 @@ pub(super) fn note<R>(export: &Export<R>, ordinal: ItemOrdinal) -> Option<&Note>
 pub(super) fn items<R: Read + Seek>(
     export: &mut Export<R>,
     range: Range<usize>,
+    is_over: IsOver<'_>,
 ) -> Result<Vec<NewItem>, ImportError> {
     let notes = export.tree().notes().len();
     let raw = export.raw_notes(range.start.min(notes)..range.end.min(notes))?;
-    Ok(List::new(export).items(range, raw))
+    Ok(List::new(export).items(range, raw, is_over))
 }
 
 /// The next notes to list, and how long what the export says of them is.
@@ -76,10 +77,8 @@ pub(super) fn next_items<R>(
 
 /// The labels of a note without a value, and how many other attributes it has.
 pub(super) fn labelled(note: &Note) -> Labelled {
-    let mut labelled = Labelled {
-        names: Vec::new(),
-        others: usize::try_from(note.other_attributes).unwrap_or(usize::MAX),
-    };
+    let mut labelled = Labelled::default();
+    labelled.others = usize::try_from(note.other_attributes).unwrap_or(usize::MAX);
     for label in &note.labels {
         match TagName::try_from(label.to_string()) {
             Ok(label) => labelled.add(label, None),

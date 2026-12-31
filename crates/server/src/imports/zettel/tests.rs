@@ -36,6 +36,10 @@ fn comment(by: Value, text: Value) -> Value {
 
 /// The pages 1, 2 and so on of one space, each with these files, blocks and threads.
 fn export(pages: &[(Value, Value, Value)], files: &[&str]) -> Result<Vec<u8>> {
+    zipped(entries(pages, files))
+}
+
+fn entries(pages: &[(Value, Value, Value)], files: &[&str]) -> Vec<(String, Vec<u8>)> {
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     for (number, (files, blocks, threads)) in (1..).zip(pages) {
         let page = json!({
@@ -63,6 +67,10 @@ fn export(pages: &[(Value, Value, Value)], files: &[&str]) -> Result<Vec<u8>> {
         "zettel/export.json".to_owned(),
         manifest.to_string().into_bytes(),
     ));
+    entries
+}
+
+fn zipped(entries: Vec<(String, Vec<u8>)>) -> Result<Vec<u8>> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, bytes) in entries {
         zip.start_file(name, zip::write::SimpleFileOptions::default())?;
@@ -398,6 +406,7 @@ fn every_tag_is_offered() {
 }
 
 mod again;
+mod said;
 
 /// What an import asks for is what it takes: nobody else would know of the rest.
 #[test]

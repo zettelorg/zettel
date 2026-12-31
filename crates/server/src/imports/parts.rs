@@ -49,13 +49,17 @@ pub(super) struct Extras {
 impl Extras {
     /// All of it belongs to the first page, but for the threads about words, which go where these are.
     pub(super) fn put_on(self, parts: &mut [Part]) {
-        let threads = share_threads(parts, self.threads);
+        let threads = self.threads;
         for part in &mut *parts {
             part.extras.times = self.times;
         }
         if let Some(first) = parts.first_mut() {
-            first.extras = Self { threads, ..self };
+            first.extras = Self {
+                threads: Vec::new(),
+                ..self
+            };
         }
+        share_threads(parts, threads);
     }
 }
 

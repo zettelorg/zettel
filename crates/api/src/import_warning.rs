@@ -40,8 +40,10 @@ use crate::words::words;
 /// The last ones are about an export of Zettel. `people_and_access_left_out`: who made and changed the pages, who could
 /// open them, and their public links are never imported. `space_as_page`: a space is a page with its pages below
 /// it. `mention_as_text`: a mention of somebody is their name. `comment_by_another`: whoever imports a comment has written
-/// it here, and it begins with the name of who wrote it. `comments_left_out`: a comment that could not be read, or one of
-/// more than a page can have.
+/// it here, and it begins with the name of who wrote it. `comment_as_own`: the file says that whoever imports it has written
+/// that comment, so it has no name before it. `comments_left_out`: a comment that could not be read, or one of more than a
+/// page can have, or than there is memory for. An export says `damaged_content` also of a page whose text is there, if its
+/// file is damaged after that.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
 )]
@@ -112,6 +114,7 @@ pub enum ImportWarning {
     SpaceAsPage,
     MentionAsText,
     CommentByAnother,
+    CommentAsOwn,
     CommentsLeftOut,
 }
 words!(ImportWarning {
@@ -180,5 +183,6 @@ words!(ImportWarning {
     SpaceAsPage = "space_as_page",
     MentionAsText = "mention_as_text",
     CommentByAnother = "comment_by_another",
+    CommentAsOwn = "comment_as_own",
     CommentsLeftOut = "comments_left_out",
 });
