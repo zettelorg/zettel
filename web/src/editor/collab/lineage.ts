@@ -52,8 +52,11 @@ export class Lineage {
     return spans.every((span) => [...this.rootsOf(span)].every(isOriginal));
   }
 
-  /** From now on somebody is told all that is learnt here, before it is. */
+  /** Tells somebody all that is known here, and from now on whatever is learnt, before it is. */
   tell(learner: (from: Span, to: Span) => void): void {
+    for (const written of this.written.values()) {
+      for (const { root, span } of written) learner(root, span);
+    }
     this.learner = learner;
   }
 
@@ -133,29 +136,37 @@ export class Lineage {
 
   /**
    * All places of these letters on the page, as themselves or as copies. One that this document has
-   * never heard of, as it was typed into another one, is nowhere.
+   * never heard of, as it was typed into another one, is nowhere. `isTwice`: some of them are there twice, as
+   * when somebody brings back a line that another one has divided meanwhile.
    */
-  liveOf(letters: readonly Span[]): SpanSet {
-    const live = new SpanSet([]);
+  liveOf(letters: readonly Span[]): { places: SpanSet; isTwice: boolean } {
+    const places = new SpanSet([]);
+    const roots = new SpanSet([]);
+    let isTwice = false;
     const { doc } = this.body;
-    if (!doc) return live;
-    const known = letters.flatMap((one) => {
-      const len = Math.min(one.len, Y.getState(doc.store, one.client) - one.clock);
-      return len > 0 ? [{ ...one, len }] : [];
-    });
+    if (!doc) return { places, isTwice };
+    const known = letters.flatMap((one) => knownPart(doc, one));
     for (const { root } of known.flatMap((one) => [...this.rootsOf(one)])) {
-      const copies = [...stepsOf(root)].flatMap((key) => this.copies.get(key) ?? []);
-      const written = copies.flatMap((copy) => {
-        const part = common(copy.root, root);
-        return part ? [ofRoot(copy, part)] : [];
-      });
-      for (const { struct, part } of [root, ...written].flatMap((one) => [
-        ...itemsIn(doc.store, one),
-      ])) {
-        if (isAlive(struct)) live.add(part);
+      for (const { span, root: own } of this.livingOf(doc, root)) {
+        isTwice ||= roots.has(own);
+        roots.add(own);
+        places.add(span);
       }
     }
-    return live;
+    return { places, isTwice };
+  }
+
+  /** What is on the page of a root, as itself and as each of its copies. */
+  private *livingOf(doc: Y.Doc, root: Span): Generator<Copied> {
+    const copies = [...stepsOf(root)].flatMap((key) => this.copies.get(key) ?? []);
+    for (const copy of new Set([{ span: root, root }, ...copies])) {
+      const part = common(copy.root, root);
+      if (!part) continue;
+      for (const { struct, part: span } of itemsIn(doc.store, ofRoot(copy, part))) {
+        const clock = span.clock + copy.root.clock - copy.span.clock;
+        if (isAlive(struct)) yield { span, root: { ...span, client: copy.root.client, clock } };
+      }
+    }
   }
 
   /** Where this letter is on the page: itself first, and then its copies. */
@@ -206,6 +217,12 @@ export class Lineage {
       this.add({ client: id.client, clock: id.clock, len: length }, { client, clock, len: length });
     }
   }
+}
+
+/** The part of some letters that a document has heard of, if there is one. */
+function knownPart(doc: Y.Doc, span: Span): Span[] {
+  const len = Math.min(span.len, Y.getState(doc.store, span.client) - span.clock);
+  return len > 0 ? [{ ...span, len }] : [];
 }
 
 /** What parts of the page were first typed as. */

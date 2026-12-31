@@ -90,6 +90,8 @@ pub enum ImportLeft {
         root_page_id: PageId,
         /// How many notes had got their page.
         made: u32,
+        /// How much of the workspace what is kept of the export takes, in MiB, as in the report. 0: nothing is kept.
+        record_mib: u32,
     },
 }
 

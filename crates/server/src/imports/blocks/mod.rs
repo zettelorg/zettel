@@ -123,6 +123,16 @@ impl Draft {
         self.blocks.insert(0, with_id(content, 0));
         self.files.push(file);
     }
+
+    /// Puts the name of a file there that is larger than this server takes.
+    pub(super) fn begin_without(&mut self, name: &str) {
+        let content = BlockContent::File {
+            file_id: None,
+            name: name.to_owned(),
+        };
+        self.blocks.insert(0, with_id(content, 0));
+        self.tally.once(ImportWarning::FilesLeftOut);
+    }
 }
 
 /// The line at the end of a page that says where the note goes on.

@@ -13,7 +13,7 @@ use std::io::{Read, Seek};
 
 use time::OffsetDateTime;
 use zettel_api::{
-    Block, BlockContent, HeadingLevel, ImageAlign, ImportWarning, Inline, ItemOrdinal,
+    Block, BlockContent, FileId, HeadingLevel, ImageAlign, ImportWarning, Inline, ItemOrdinal,
     MarkdownLoss, TagName,
 };
 use zettel_db::imports::{PageTimes, PastTime};
@@ -23,7 +23,7 @@ use zettel_doc::markdown::{
     weigh_foreign,
 };
 use zettel_doc::words::without_title;
-use zettel_import::{Card, Front, ImportError, Kind, Leaf, Vault, Written};
+use zettel_import::{Card, EntryPath, Front, ImportError, Kind, Leaf, Vault, Written};
 
 use self::around::Around;
 pub(super) use self::listing::{items, report};
@@ -220,9 +220,29 @@ fn line<R>(text: &str, around: &mut Around<'_, R>) -> Vec<Inline> {
 /// The file of a note, on its page.
 fn original<R>(leaf: &Leaf, around: &mut Around<'_, R>) -> Option<Block> {
     let entry = leaf.note.as_ref()?;
+    let file = around.file(entry);
+    Some(shown(file, entry, false))
+}
+
+/// A file on a line of its own. One that stays out leaves its name there.
+fn shown(file_id: Option<FileId>, entry: &EntryPath, is_picture: bool) -> Block {
     let name = entry.file_name().to_owned();
-    let file_id = Some(around.file(entry)?);
-    Some(with_id(BlockContent::File { file_id, name }, 0))
+    let content = match (file_id, is_picture) {
+        (None, _) => BlockContent::Paragraph {
+            text: vec![Inline::Text {
+                text: name,
+                marks: Vec::new(),
+            }],
+        },
+        (Some(_), true) => BlockContent::Image {
+            file_id,
+            alt: name,
+            width: None,
+            align: ImageAlign::Start,
+        },
+        (Some(_), false) => BlockContent::File { file_id, name },
+    };
+    with_id(content, 0)
 }
 
 /// Puts these files of a page at its end.
@@ -233,28 +253,11 @@ fn append<R>(
     blocks: &mut Vec<Block>,
 ) {
     let unlinked: HashSet<&str> = unlinked.iter().map(String::as_str).collect();
-    let files = leaf
-        .files
-        .iter()
-        .filter_map(|file| around.vault.files().get(*file));
+    let files = leaf.files.iter();
+    let files = files.filter_map(|file| around.vault.files().get(*file));
     for file in files.filter(|file| unlinked.contains(&*file.id)) {
-        let name = file.entry.file_name().to_owned();
-        let Some(file_id) = around.file(&file.entry) else {
-            continue;
-        };
-        let content = match file.is_picture() {
-            true => BlockContent::Image {
-                file_id: Some(file_id),
-                alt: name,
-                width: None,
-                align: ImageAlign::Start,
-            },
-            false => BlockContent::File {
-                file_id: Some(file_id),
-                name,
-            },
-        };
-        blocks.push(with_id(content, 0));
+        let file_id = around.file(&file.entry);
+        blocks.push(shown(file_id, &file.entry, file.is_picture()));
     }
 }
 

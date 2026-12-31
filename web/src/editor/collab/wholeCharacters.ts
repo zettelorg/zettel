@@ -4,31 +4,9 @@ import * as Y from "yjs";
 import { idOf } from "../flat/model";
 import { aroundWrites, type Written } from "./binding";
 import { blockId, blocksOf } from "./blocks";
-import { charactersOf, isPlain, sizeOf } from "./characters";
+import { commonEnds, commonUnits, type Ends } from "./commonEnds";
 import { liveText } from "./inlineContent";
 import { Origins, type Stretch } from "./origins";
-
-/** So many units at the beginning and at the end of a text. */
-type Ends = readonly [start: number, end: number];
-
-/** How many of the characters have no more than so many units together, from the first on. */
-function fitting(characters: readonly string[], most: number): number {
-  let size = 0;
-  const over = characters.findIndex((one) => (size += sizeOf([one])) > most);
-  return over === -1 ? characters.length : over;
-}
-
-/** What two texts begin with, and what they end with behind that, but no more than `most`. */
-function commonEnds(old: readonly string[], now: readonly string[], most: Ends): Ends {
-  const [shorter, backwards] = [Math.min(old.length, now.length), old.toReversed()];
-  let start = 0;
-  const longest = Math.min(shorter, fitting(old, most[0]));
-  while (start < longest && old[start] === now[start]) start++;
-  let end = 0;
-  const furthest = Math.min(shorter - start, fitting(backwards, most[1]));
-  while (end < furthest && old.at(-1 - end) === now.at(-1 - end)) end++;
-  return [sizeOf(old.slice(0, start)), sizeOf(old.slice(old.length - end))];
-}
 
 const ANY: Ends = [Infinity, Infinity];
 
@@ -65,14 +43,11 @@ function writeText(text: Y.XmlText, now: string, kept: (length: number) => Ends)
   const old = liveText(text)
     .map((run) => run.text)
     .join("");
-  const [oldUnits, units] = [old.split(""), now.split("")];
   const most = kept(now.length);
-  const isLetters = isPlain(old) && isPlain(now);
-  const [before, after] = isLetters
-    ? [oldUnits, units]
-    : [charactersOf(oldUnits), charactersOf(units)];
-  const [start, end] = commonEnds(before, after, most);
-  const [bindingStart, bindingEnd] = commonEnds(oldUnits, units, ANY);
+  // Nothing of it was written over, as in every other cell of a table that somebody types in.
+  if (old === now && most[0] + most[1] >= now.length) return false;
+  const [start, end] = commonEnds(old, now, most);
+  const [bindingStart, bindingEnd] = commonUnits(old, now);
   if (start === bindingStart && end === bindingEnd) return false;
   text.delete(start, old.length - end - start);
   text.insert(start, now.slice(start, now.length - end));

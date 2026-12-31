@@ -1,6 +1,7 @@
 import "./comments.css";
 
 import { useEffect, useMemo } from "react";
+import { flushSync } from "react-dom";
 
 import { PanelSlot } from "@/app/panel-slot";
 import { useMe, useWorkspace } from "@/app/session";
@@ -46,8 +47,9 @@ export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: C
       goToWords: trashed
         ? null
         : (thread) => {
-            // Its words stand out in the text while it is the one that is read.
-            show({ is: "one", thread, focus: "text" });
+            // Its words stand out in the text while it is the one that is read. The text has to know that before it
+            // goes there: whoever only reads has the focus on those words, and the button that they pressed goes.
+            flushSync(() => show({ is: "one", thread, focus: "text" }));
             if (talk.text?.show(thread) !== true) {
               showToast({ title: "These words are not on the page now" });
             }

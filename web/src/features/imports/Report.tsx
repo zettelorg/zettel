@@ -13,10 +13,11 @@ import { typeName } from "./words";
 
 /** What comes along beside the notes, and what does not, as lines with their numbers. */
 function alsoFigures(report: ImportReport, existing: number): Figure[] {
+  const { notes, Notes } = sourceWords[report.source];
   const figures: Figure[] = [];
   if (existing > 0) {
     figures.push({
-      what: "Notes that are here already",
+      what: `${Notes} that are here already`,
       note: "An earlier import has brought them over. Their pages stay as they are.",
       count: counted(existing),
     });
@@ -41,7 +42,7 @@ function alsoFigures(report: ImportReport, existing: number): Figure[] {
   }
   if (report.unresolved_links > 0) {
     figures.push({
-      what: "Links to notes that are not imported",
+      what: `Links to ${notes} that are not imported`,
       note: "Their text stays, without the link.",
       count: counted(report.unresolved_links),
     });
@@ -60,10 +61,11 @@ const cell = "py-2 text-end tabular-nums";
 
 /** The notes by their type in the export: how many of each become pages, and how many do not. */
 function Types({ report }: { report: ImportReport }) {
+  const words = sourceWords[report.source];
   return (
     <div className="max-w-[36rem] overflow-x-auto">
       <table className="w-full border-y border-line text-base">
-        <caption className="sr-only">Notes of the export by their type</caption>
+        <caption className="sr-only">{words.Notes} of the export by their type</caption>
         <thead>
           <tr className="border-b border-line text-sm text-ink-muted">
             <th scope="col" className="py-2 text-start font-medium">
@@ -91,7 +93,7 @@ function Types({ report }: { report: ImportReport }) {
         <tfoot>
           <tr className="border-t border-line-strong font-medium">
             <th scope="row" className="py-2 text-start font-medium">
-              All notes
+              All {words.notes}
             </th>
             <td className={cell}>{counted(report.importable)}</td>
             <td className={cell}>{counted(report.skipped)}</td>
@@ -137,6 +139,7 @@ export interface ReportProps {
 export function Report({ shown, status, stale }: ReportProps) {
   const { report } = status;
   const gaps = reportGaps(report);
+  const words = sourceWords[report.source];
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-3">
@@ -153,20 +156,20 @@ export function Report({ shown, status, stale }: ReportProps) {
         )}
         {stale && <Stale what="whether this is still so" />}
       </div>
-      <Part title="By type of note">
+      <Part title={`By type of ${words.note}`}>
         <Types report={report} />
         <Figures figures={alsoFigures(report, status.existing)} />
       </Part>
       {report.skipped > 0 && (
-        <Part title="Notes that are left out, and why">
+        <Part title={`${words.Notes} that are left out, and why`}>
           <Reasons counts={report.skipped_by} />
           {/* Below the reasons, and closed: a long export has thousands of them, and what is to be
               decided comes after. */}
           <Folded
-            show={`Show the ${many(report.skipped, "note", "notes")} one by one`}
-            hide="Hide the notes"
+            show={`Show the ${many(report.skipped, words.note, words.notes)} one by one`}
+            hide={`Hide the ${words.notes}`}
           >
-            <Items of={shown.id} state="skipped" label="Notes that are left out" />
+            <Items of={shown.id} state="skipped" label={`${words.Notes} that are left out`} />
           </Folded>
         </Part>
       )}

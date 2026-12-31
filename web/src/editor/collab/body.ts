@@ -8,7 +8,7 @@ import { BlockIdentity } from "./blockIdentity";
 import { CaretKeeper } from "./caretKeeper";
 import { Composition, CompositionGate } from "./composition";
 import { watchEdits } from "./edits";
-import { Followed } from "./followed";
+import { Guarded } from "./guardOf";
 import { InlineIdentity } from "./inlineIdentity";
 import { MergeGuard } from "./mergeGuard";
 import { TEXT_HOLDERS, TextSlots } from "./textSlots";
@@ -65,7 +65,7 @@ export function openBody(doc: Y.Doc, createId: CreateId = createRandomId): PageB
     TextSlots,
     UndoRescue.configure({ guard }),
     CaretKeeper.configure({ guard, body: bodyOf(doc) }),
-    Followed.configure({ guard }),
+    Guarded.configure({ guard }),
     WholeCaret,
     Composition.configure({ gate }),
   ];

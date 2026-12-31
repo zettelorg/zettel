@@ -3,17 +3,22 @@
 //! **This is the only place where a request reads the text of a page or of a version of it.** Each function here has a
 //! [`Claim`] before it asks for a text, says to the database how long that may be, and gives the text back together with
 //! the claim. So whoever waits for memory holds no text meanwhile, however many of them wait. A test reads the sources and
-//! has the list of files that ask for one (`text_exits_tests.rs`).
+//! has the list of files that ask for one (`text_exits_tests.rs`). It has one exception, which waits for no memory: what is
+//! left of a damaged page (`recovery.rs`), one page at a time on the whole server.
 
 use futures_util::future::BoxFuture;
-use zettel_api::{Block, VersionId};
+use zettel_api::{Block, PageId, VersionId};
 use zettel_db::body::{BodyRef, Opened, PageHistory, ProjectedBody, ReadBody, VersionText, Within};
+use zettel_db::public::{SettledBlocks, Visitor};
 use zettel_db::{DbError, Refusal};
 
-use super::memory::{Claim, Size, Work, before_reading, claim, most_to_read, whose};
+use super::memory::{
+    Claim, Size, Work, before_reading, claim, claim_for_visitor, most_to_read, whose,
+};
 use crate::app_error::AppError;
 use crate::collab::{stored_bytes, weigh, weigh_stored};
 use crate::content::stored::Found;
+use crate::http::Network;
 use crate::{AppState, Lane};
 
 /// What there is for somebody with one claim. **Nothing here waits for memory.** Whoever may wait lets go of all that they
@@ -127,6 +132,28 @@ pub(super) async fn version(
         match text.ok_or(Refusal::NO_VERSION)? {
             Enough::There(text) => return Ok((text, share)),
             Enough::Needs(more) => wanted = more,
+        }
+    }
+}
+
+/// The blocks of a page that a public link shows, as they were settled last. `None`: there are none yet.
+pub(crate) async fn for_visitor(
+    state: &AppState,
+    visitor: &Visitor,
+    (network, page): (Network, PageId),
+) -> Result<Option<(SettledBlocks, Claim)>, AppError> {
+    let whose = (visitor.workspace_id(), network);
+    let ask = |most| -> Asked<'_, SettledBlocks> {
+        Box::pin(state.db().visited_blocks(visitor, page, most))
+    };
+    let takes = |size| Work::Blocks.takes(size);
+    let mut wanted = before_reading(None, takes);
+    loop {
+        let share = claim_for_visitor(state, whose, wanted).await?;
+        match json(&share, takes, (ask, SettledBlocks::json)).await? {
+            None => return Ok(None),
+            Some(Enough::There(blocks)) => return Ok(Some((blocks, share))),
+            Some(Enough::Needs(more)) => wanted = more,
         }
     }
 }

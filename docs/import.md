@@ -129,7 +129,9 @@ If a page has more comments than your server has memory for, its text comes firs
 missing. A comment whose words are not on the page any more stays, with the words that it was about.
 
 The report names each of these that the file has, with how often, and every page that is not in the file or cannot be read. A page whose
-content is damaged is made with its title and its comments, and has its file from the archive on it, so nothing goes without a word. A page that was below
+file in the archive is damaged is made with its title and as many of its comments as can be read, and has that file on it. If a page could not be read any
+more when the export was made, the archive has none of its content: it is made with its title and its comments, and the report says that its content is
+damaged. A page that was below
 one that whoever made the export could not open goes to the top, and is named as well.
 
 An export of a **newer Zettel** than yours is not read at all, because an older server could get it wrong. Update the server first.
