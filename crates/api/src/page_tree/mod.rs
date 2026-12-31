@@ -57,8 +57,8 @@ mod tests {
     }
 
     #[test]
-    fn what_is_left_out_is_three_levels_and_300_items() {
-        assert_eq!(TreeDepth::default().get(), 3);
+    fn what_is_left_out_is_two_levels_and_300_items() {
+        assert_eq!(TreeDepth::default().get(), 2);
         assert_eq!(Limit::<PageTree>::USUAL.get(), 300);
         for (depth, is_fine) in [(0, false), (1, true), (5, true), (6, false)] {
             assert_eq!(TreeDepth::try_from(depth).is_ok(), is_fine, "{depth}");

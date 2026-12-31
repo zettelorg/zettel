@@ -155,7 +155,9 @@ fn the_tree_says_how_to_go_on() -> Result<()> {
     assert!(next.to_string().contains("send it as `after`"), "{next}");
     let after = &doc["paths"]["/api/workspaces/{workspace_id}/tree"]["get"]["parameters"];
     assert!(
-        after.to_string().contains("The `next` of the part before"),
+        after
+            .to_string()
+            .contains("The `next` of the answer before"),
         "{after}"
     );
     Ok(())
