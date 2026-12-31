@@ -1,5 +1,7 @@
 //! The parts of a page's text.
 
+use super::token::groups;
+
 /// The most text of one page that is searched, in bytes: about four thousand pages of a book. Whoever stores
 /// the text for search has to keep a little more than this, or nobody notices that a page was cut.
 pub const SEARCHED_TEXT: usize = 8 << 20;
@@ -10,6 +12,13 @@ pub const SEARCHED_TEXT: usize = 8 << 20;
 pub struct Block<'a> {
     pub kind: BlockKind,
     pub text: &'a str,
+}
+
+impl Block<'_> {
+    /// Whether there is anything in it that a page can be found by. One of punctuation alone has nothing.
+    pub(super) fn has_words(&self) -> bool {
+        groups(self.text).next().is_some()
+    }
 }
 
 impl BlockKind {

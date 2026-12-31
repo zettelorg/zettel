@@ -16,7 +16,7 @@ const PAGES: u32 = 1_800;
 /// Words that are on a hidden page and nowhere else, and words that look like them.
 const SECRETS: &str = "Marigold quellbrook xylotrope marigolds Lisbon-Vienna getMarigoldBudget \
                        hinterquellbrook";
-const GUESSES: [&str; 15] = [
+const GUESSES: [&str; 16] = [
     "marigold",
     "marigolt",
     "marigo ",
@@ -32,6 +32,7 @@ const GUESSES: [&str; 15] = [
     "\"marigold quellbrook\"",
     "budget marigold",
     "ьфкшпщдв",
+    "backup -it",
 ];
 
 /// How the pages are spread over the files of an index.
@@ -204,7 +205,14 @@ fn beginnings(texts: impl IntoIterator<Item = String>) -> BTreeSet<String> {
 /// The part `part` of `parts` of all beginnings of all judged queries. They run side by side.
 fn compare(part: usize, parts: usize) {
     let corpus = Corpus::new(1, PAGES).unwrap();
-    let pages: Vec<Page> = all(&corpus).collect();
+    let mut pages: Vec<Page> = all(&corpus).collect();
+    // The option of a command, on pages in every file.
+    for page in pages.iter_mut().step_by(7) {
+        page.blocks.push(Block {
+            is_heading: false,
+            text: "backup -it asks before it begins".to_owned(),
+        });
+    }
     let is_readable = |page: &&Page| ana_can_read(page.list);
     let readable: Vec<Page> = pages.iter().filter(is_readable).cloned().collect();
     assert!(pages.len() > readable.len() + 100);

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { settle } from "@/test/rest";
 import { openApp } from "@/test/workspace";
 
 import { answered, aTalk, aTurn, now, paragraph } from "./testing";
@@ -11,6 +12,7 @@ import {
   BEGIN,
   DELETE,
   FOLLOW,
+  STOP,
   READ,
   conversations,
   field,
@@ -105,6 +107,32 @@ describe("a question that is being answered", () => {
     server.states = [answered(1)];
     expect(await panel.findByText(/On the third\./)).toBeInTheDocument();
     expect(await panel.findByRole("button", { name: "Ask" })).toBeInTheDocument();
+  });
+
+  it("says beside the button that it did not stop, once, and not to the next question or another conversation", async () => {
+    const words = "The server is away";
+    const { panel, user, api } = await ask({
+      [STOP]: () => apiFailure("conflict", { message: words }),
+    });
+    const said = () => screen.queryAllByText(words);
+    await user.click(panel.getByRole("button", { name: "Stop" }));
+    expect(await panel.findByText(words)).toBeInTheDocument();
+    // Nor is it said in a toast, which comes a moment later.
+    await settle();
+    expect(said()).toHaveLength(1);
+    await user.click(panel.getByRole("button", { name: "New conversation" }));
+    expect(said()).toHaveLength(0);
+    await user.click(panel.getByRole("button", { name: "Show the question" }));
+
+    server.states = [answered(1)];
+    await user.type(panel.getByRole("textbox", field), "And?");
+    await panel.findByRole("button", { name: "Ask" });
+    expect(said()).toHaveLength(0);
+    server.states = [aTurn(2, { question: "And?" })];
+    await user.click(panel.getByRole("button", { name: "Ask" }));
+    await panel.findByRole("button", { name: "Stop" });
+    expect(said()).toHaveLength(0);
+    expect(api.calls(STOP)).toHaveLength(1);
   });
 
   it("is taken up from another tab, and can be stopped here", async () => {

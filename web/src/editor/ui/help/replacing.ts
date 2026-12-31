@@ -46,7 +46,7 @@ export function replace(page: OpenPage, change: (blocks: Block[]) => Block[]): v
 export const reworded =
   (old: string, now: string) =>
   (blocks: Block[]): Block[] =>
-    // JSON.parse gives back what was a block before.
+    // A copy: whoever gave the blocks keeps them as they were.
     blocks
       .map((block) => structuredClone(block))
       .map((block) => {
