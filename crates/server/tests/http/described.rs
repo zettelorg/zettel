@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail, ensure};
-use axum::http::{Method, header};
+use axum::http::{Method, StatusCode, header};
 use serde_json::Value;
 use zettel_api::{ApiErrorBody, ApiErrorCode};
 use zettel_doc::media::MediaType;
@@ -66,6 +66,12 @@ pub(crate) fn exchange(
         return Ok(());
     }
     request(operation, query, body)?;
+    if got.status == StatusCode::SEE_OTHER && operation.group.as_str() == "exports" {
+        // Somebody has clicked a link on another site, and is sent to the app. No program is a browser that says so
+        // (`http/origin.rs` in the server).
+        ensure!(got.headers[header::LOCATION] == "/", "it leads elsewhere");
+        return Ok(());
+    }
     answer(operation, got)
 }
 
