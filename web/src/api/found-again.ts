@@ -32,6 +32,18 @@ interface OnPage {
   page_id: PageId;
 }
 
+/**
+ * The names of all tags that a page has. What it had before is lost with the answer, and no screen
+ * says it.
+ */
+export async function tagsOf(ask: Ask, { workspace_id, page_id }: OnPage) {
+  const path = { workspace_id, page_id };
+  const tags = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/tags", { path }),
+  );
+  return { id: page_id, tags: tags.map(({ name }) => name) };
+}
+
 /** The public links of a page, which are few enough to come at once. */
 export function linksOf(ask: Ask, { workspace_id, page_id }: OnPage) {
   const path = { workspace_id, page_id };

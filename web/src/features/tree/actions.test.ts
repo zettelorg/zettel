@@ -95,7 +95,7 @@ describe("create", () => {
         .map(({ id }) => id),
     ).toEqual([page(9), page(4)]);
     expect(store.view().pending.size).toBe(0);
-    expect(opened).toHaveBeenCalledExactlyOnceWith(node);
+    expect(opened).toHaveBeenCalledExactlyOnceWith(aPage(node));
   });
 
   it("takes the placeholder away when the server refuses, and opens nothing", async () => {

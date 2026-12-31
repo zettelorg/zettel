@@ -123,10 +123,11 @@ describe("a new space", () => {
   }
 
   it.each([
-    [null, "edit"],
-    ["Everyone in Family can view", "view"],
-    ["Only people I add", null],
-  ] as const)("sends who can open it: %s", async (who, everyone) => {
+    [null, { everyone: "edit" }],
+    ["Everyone in Family can view", { everyone: "view" }],
+    // Said by leaving it out: nobody but her and whom she lets in.
+    ["Only people I add", {}],
+  ] as const)("sends who can open it: %s", async (who, opening) => {
     const user = userEvent.setup();
     const { api, change } = serveSpaces("admin", [general], {
       [`POST ${W}/spaces`]: () => {
@@ -139,10 +140,9 @@ describe("a new space", () => {
     await user.click(within(form).getByRole("button", { name: "Create space" }));
 
     expect(await row("Recipes")).toBeInTheDocument();
-    expect(api.calls(`POST ${W}/spaces`)[0]).toMatchObject({
-      path: { workspace_id },
-      body: { name: "Recipes", icon: "🍲", everyone },
-    });
+    expect(api.calls(`POST ${W}/spaces`)).toEqual([
+      { path: { workspace_id }, query: {}, body: { name: "Recipes", icon: "🍲", ...opening } },
+    ]);
     expect(screen.queryByRole("dialog", { name: "New space" })).not.toBeInTheDocument();
   });
 

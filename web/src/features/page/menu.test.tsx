@@ -284,7 +284,12 @@ describe("what else a page is called", () => {
     });
     expect(await within(dialog).findByRole("listitem")).toHaveTextContent("Roadmap 2027");
     await user.type(within(dialog).getByRole("textbox", { name: "Other names" }), "Q3 plan{Enter}");
-    await waitFor(() => expect(sent).toEqual([{ other_names: ["Roadmap 2027", "Q3 plan"] }]));
+    // With the names that she saw, so that nothing is put over what somebody has made of them since.
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { other_names: ["Roadmap 2027", "Q3 plan"], expected_other_names: ["Roadmap 2027"] },
+      ]),
+    );
   });
 
   it("is offered to a reader only where there is something to read, and without a way to change it", async () => {

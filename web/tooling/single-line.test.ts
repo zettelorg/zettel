@@ -37,6 +37,7 @@ it("the document says for every text of one line which characters it may hold", 
     "PreviewTitle",
     "ProviderGroup",
     "SearchText",
+    "VersionNameInput",
   ]);
   // One rule for all of them, and it is the one the browser holds a copy of.
   for (const schema of lines.values()) expect(schema.pattern).toBe(`^[^${FORBIDDEN}]*$`);
