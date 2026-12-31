@@ -63,7 +63,7 @@ pub struct Headings {
 
 impl Headings {
     /// The most that are listed.
-    pub const MAX_LISTED: usize = 50;
+    pub const MAX_LISTED: usize = MOST_HEADINGS;
 
     fn of(found: &[Heading]) -> Self {
         let line = |heading: &Heading| HeadingLine {
@@ -172,7 +172,7 @@ pub fn under(blocks: &[Block], names: &Names, heading: &str) -> Result<Stretch, 
     Ok(Stretch(found.index..end))
 }
 
-/// The most headings that [`headings()`] gives.
+/// The most headings that anybody is told of at once: by [`headings()`], and by a refusal.
 pub const MOST_HEADINGS: usize = 100;
 
 /// What there is to ask for with [`under()`]: the headings of some blocks in their order, each with its `#`. If there are more

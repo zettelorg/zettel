@@ -3,7 +3,8 @@
 
 use zettel_api::{FoundSpace, SearchResponse, Space};
 use zettel_db::Scope;
-use zettel_find::{Certainty, Days, TitleIndex, TitleRow};
+use zettel_find::{Certainty, Days, TitleHit, TitleIndex, TitleRow};
+use zettel_text::title_words;
 
 use super::wanted::Wanted;
 use crate::app_error::AppError;
@@ -26,7 +27,8 @@ pub(super) async fn named(
     Ok(found.await?)
 }
 
-/// Those whose names fit, as a title does. If one has every word, a guess is only in its way.
+/// Those whose names fit, as a title does. If one has every word, a guess is only in its way. And a guess has to be one for
+/// all of the text: a page is worth a look if it lacks a word, and a name of one or two words is then another name.
 fn fitting(spaces: Vec<Space>, text: &str) -> Vec<FoundSpace> {
     let mut index = TitleIndex::default();
     index.replace((0..).zip(&spaces).map(|(number, space)| TitleRow {
@@ -36,12 +38,17 @@ fn fitting(spaces: Vec<Space>, text: &str) -> Vec<FoundSpace> {
         age: Days::default(),
         above: None,
     }));
-    let mut hits = index.search(text);
-    if hits.iter().any(|hit| hit.certainty == Certainty::Complete) {
-        hits.retain(|hit| hit.certainty == Certainty::Complete);
-    }
+    let hits = index.search(text);
+    let is_complete = |hit: &&TitleHit| hit.certainty == Certainty::Complete;
+    let has_complete = hits.iter().any(|hit| is_complete(&hit));
+    let words = |text: &str| title_words(text).words.len();
+    let typed = words(text);
     let space = |number: u32| spaces.get(usize::try_from(number).ok()?);
-    let found = hits.iter().filter_map(|hit| space(hit.number));
+    let found = hits.iter().filter_map(|hit| {
+        let space = space(hit.number)?;
+        let fits = is_complete(&hit) || !has_complete && words(space.name.as_str()) == typed;
+        fits.then_some(space)
+    });
     let found = found.map(|space| FoundSpace {
         id: space.id,
         name: space.name.clone(),
@@ -76,6 +83,11 @@ mod tests {
         assert_eq!(found(&names, "family recipes"), ["Family recipes"]);
         // Nothing is called so, and this is what was meant.
         assert_eq!(found(&names, "gardn"), ["Garden"]);
+        assert_eq!(found(&names, "familly recipes"), ["Family recipes"]);
+        // Half of it is, more or less, and that is a search for something else.
+        for other in ["gardn history", "work on the roof", "recipe for soup"] {
+            assert_eq!(found(&names, other), Vec::<String>::new(), "{other}");
+        }
         assert_eq!(found(&names, "invoice"), Vec::<String>::new());
         assert_eq!(found(&[], "work"), Vec::<String>::new());
     }
