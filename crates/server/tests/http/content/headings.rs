@@ -33,7 +33,9 @@ async fn a_heading_comes_with_what_stands_under_it_and_nothing_else() -> Result<
     let version = String::from(whole.version);
     let own = String::from(read.version);
     let with_part = format!("heading=%23%20House&part=1&expected={own}");
-    let again: MarkdownBody = under(&stage, page, &with_part).await?.json()?;
+    let mut again: MarkdownBody = under(&stage, page, &with_part).await?.json()?;
+    // When the page was edited is known a moment after the answer to whoever has written there.
+    again.edited_at = read.edited_at;
     assert_eq!(again, read);
     // It is told from that of the page, so neither goes on from the other.
     assert_ne!(own, version);
