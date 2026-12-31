@@ -224,6 +224,20 @@ values_body! {
     }
 }
 
+impl RowValues {
+    /// What puts back the values that a page had.
+    #[must_use]
+    pub fn undo(page: PageId, were: ValuesWere) -> Self {
+        Self {
+            page_id: page,
+            values: Some(were.values),
+            add: None,
+            remove: None,
+            expected: Some(were.expected),
+        }
+    }
+}
+
 /// Changes to rows of one database. All of them happen, or none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct ChangeRows {
@@ -282,11 +296,36 @@ fn some_changes<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<RowValues>, D:
     a_few(json, 1..=ChangeRows::MAX_ROWS, "rows")
 }
 
+/// The values of one of several rows that a request was about, as they are now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct ChangedRow {
+    /// Of the page.
+    pub id: PageId,
+    pub values: Vec<NamedValue>,
+}
+
 /// Several rows after a change, in the order of the request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct ChangedRows {
-    /// Each with the values that the request was about, and with what these were.
-    pub rows: Vec<ChangedValues>,
+    pub rows: Vec<ChangedRow>,
+    /// What the rows had that the change made something else of. Send it as a request to undo the change. Left out if nothing was
+    /// changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub was: Option<ChangeRows>,
+}
+
+impl From<Vec<ChangedValues>> for ChangedRows {
+    fn from(changed: Vec<ChangedValues>) -> Self {
+        let (mut rows, mut were) = (Vec::with_capacity(changed.len()), Vec::new());
+        for ChangedValues { id, values, was } in changed {
+            rows.push(ChangedRow { id, values });
+            were.extend(was.map(|was| RowValues::undo(id, was)));
+        }
+        let was = (!were.is_empty()).then_some(ChangeRows { rows: were });
+        Self { rows, was }
+    }
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {

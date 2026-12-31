@@ -18,10 +18,11 @@ use utoipa::{PartialSchema, ToSchema};
 use crate::line::line_feeds;
 use crate::newtypes::{composed, is_forbidden, is_invisible};
 use crate::parts::wire_list;
+use crate::property::{as_of_a_property, of_a_property};
 use crate::text::wire_text;
 use crate::{
-    Day, Icon, LinkHref, PageId, PageTitle, Person, Property, PropertyHome, PropertyId,
-    PropertyKind, PropertyName, PropertyOption, PropertyRef, Tag, WrongField,
+    Day, Icon, LinkHref, PageId, PageTitle, Person, Property, PropertyId, PropertyName,
+    PropertyOption, PropertyRef, Tag, WrongField,
 };
 
 wire_text! {
@@ -500,31 +501,13 @@ impl ValuesWere {
     }
 }
 
-/// A property with what a page has of it. It has the fields of a [`Property`] itself, so that it is called by
-/// its id, as everything is that a list has.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct PageProperty {
-    pub id: PropertyId,
-    pub name: PropertyName,
-    pub kind: PropertyKind,
-    /// The options of a select, in their order. Left out for other kinds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub options: Option<Vec<PropertyOption>>,
-    /// Of a relation: the database whose rows it offers first. Left out if there is none that you can open.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub relates_to: Option<PageId>,
-    pub home: PropertyHome,
-    /// The database that it belongs to, with the `home` `database`. Left out otherwise.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub database_id: Option<PageId>,
-    /// `null` if the page has none.
-    pub value: Option<PropertyValue>,
+of_a_property! {
+    /// A property with what a page has of it. It has the fields of a [`Property`] itself, so that it is called by
+    /// its id, as everything is that a list has.
+    pub struct PageProperty {
+        /// `null` if the page has none.
+        pub value: Option<PropertyValue>,
+    }
 }
 
 wire_list! {
@@ -533,28 +516,9 @@ wire_list! {
 }
 
 impl PageProperty {
-    /// The only way to one: a field that a property gets is missing here until it is passed on.
     #[must_use]
     pub fn of(property: Property, value: Option<PropertyValue>) -> Self {
-        let Property {
-            id,
-            name,
-            kind,
-            options,
-            relates_to,
-            home,
-            database_id,
-        } = property;
-        Self {
-            id,
-            name,
-            kind,
-            options,
-            relates_to,
-            home,
-            database_id,
-            value,
-        }
+        as_of_a_property!(property; PageProperty { value })
     }
 }
 

@@ -98,6 +98,10 @@ pub enum AuditAction {
     PrivateSpaceReturned,
     /// Off every page that had it. The other changes of tags are not logged.
     TagDeleted,
+    /// `subject` is the database that it was a column of, or the workspace.
+    PropertyDeleted,
+    /// The same, with `detail` as the name of the property, a colon and that of the option.
+    OptionDeleted,
     /// With the model and where it is.
     AssistantSwitchedOn,
     AssistantSwitchedOff,
@@ -199,6 +203,8 @@ words! {
         SpaceAccessChanged = "space_access_changed",
         PrivateSpaceReturned = "private_space_returned",
         TagDeleted = "tag_deleted",
+        PropertyDeleted = "property_deleted",
+        OptionDeleted = "option_deleted",
         AssistantSwitchedOn = "assistant_switched_on",
         AssistantSwitchedOff = "assistant_switched_off",
         AssistantTakenAway = "assistant_taken_away",
