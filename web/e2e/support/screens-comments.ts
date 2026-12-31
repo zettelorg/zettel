@@ -1,4 +1,4 @@
-import { onPage as underTitle, openPanel, thread } from "./comments.ts";
+import { onPage as underTitle, openPanel, panel, thread } from "./comments.ts";
 import type { Made, Screen } from "./screen.ts";
 
 const PAGE = "/w/$slug/p/$pageRef";
@@ -19,9 +19,9 @@ export const commentScreens: readonly Screen[] = [
     ...onPage,
     name: "resolved comments",
     open: async (page) => {
-      const panel = await openPanel(page);
-      await panel.getByRole("tab", { name: "Resolved" }).click();
-      return panel.getByText("Reopen to answer");
+      const side = await openPanel(page);
+      await side.getByRole("tab", { name: "Resolved" }).click();
+      return side.getByText("Reopen to answer");
     },
   },
   {
@@ -41,6 +41,27 @@ export const commentScreens: readonly Screen[] = [
       return asked.getByRole("textbox", { name: "Answer" });
     },
   },
+  {
+    ...onPage,
+    name: "one thread, by its link",
+    address: ({ thread: address }) => address,
+    open: (page) => Promise.resolve(thread(panel(page), /^Comment by Ana on: Tuesday/)),
+  },
+  {
+    ...onPage,
+    name: "writing a comment on some words",
+    address: ({ thread: address }) => address,
+    open: async (page) => {
+      await page.getByText("We leave").dblclick({ position: { x: 12, y: 12 } });
+      await page
+        .getByRole("toolbar", { name: "Formatting" })
+        .getByRole("button", { name: "Comment", exact: true })
+        .click();
+      return page.getByRole("textbox", { name: "Comment on the marked words" });
+    },
+  },
+  { route: "/w/$slug/inbox" },
+  { route: "/w/$slug/inbox", name: "for a guest, who was told nothing", who: "guest" },
   {
     route: PAGE,
     name: "comments of a page in the trash",

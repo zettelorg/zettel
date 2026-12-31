@@ -6,7 +6,7 @@ import type { BlockSources } from "@/features/blocks";
 import { Confirm, When } from "@/features/settings";
 import { Avatar, IconButton, Menu, MenuItem } from "@/ui";
 
-import { type Act, type Place, useDesk } from "./desk";
+import { type Act, useDesk } from "./desk";
 import type { Reader } from "./reader";
 import { Said } from "./said";
 import { nameOf, throughOf } from "./words";
@@ -117,7 +117,7 @@ export function CommentRow({ thread, comment, reader, frozen, lead, more }: Comm
   const desk = useDesk();
   const [editing, setEditing] = useState(false);
   const acts = useFocusBack(editing);
-  const place: Place = { at: "comment", thread, comment: comment.id };
+  const place = { at: "comment", thread, comment: comment.id } as const;
   const sending = desk.sending(place);
   const may = mayOf(comment, reader, frozen);
   const failure = desk.failure(comment.id);
@@ -141,7 +141,7 @@ export function CommentRow({ thread, comment, reader, frozen, lead, more }: Comm
             action="Save"
             initial={text ?? undefined}
             reader={reader}
-            onSent={stop}
+            onSend={(said) => desk.send(place, said, stop)}
             onClose={stop}
           />
         ) : (

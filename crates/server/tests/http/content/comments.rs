@@ -329,6 +329,30 @@ async fn a_comment_about_words_that_is_sent_twice_is_made_once() -> Result<()> {
     stage.close().await
 }
 
+/// **Two people who comment on the same words at the same moment lose neither comment**: each has a thread, each
+/// thread its mark on all of the words, and whoever lists the threads is told of two.
+#[tokio::test]
+async fn two_comments_on_the_same_words_at_once_are_both_there() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (page, guest) = (stage.pages.extended, &stage.world.a.guest);
+    stage.has(page, &[line("Some words")]).await?;
+    let (one, two) = tokio::try_join!(
+        stage.started(guest, page),
+        stage.started(stage.member(), page)
+    )?;
+    let mut both = [one.id, two.id];
+    both.sort();
+    let words = [("Some words".to_owned(), both.to_vec())];
+    assert_eq!(marked(&stage.blocks(page).await?), words);
+    let about = both.map(|thread| quote("Some words").map(|words| (thread, words)));
+    let about: Vec<_> = about.into_iter().collect::<Result<_>>()?;
+    stage.until_about(page, &about).await?;
+    let list = stage.ask(guest, Method::GET, (page, "/threads"), Value::Null);
+    let list: ThreadList = list.await?.json()?;
+    assert_eq!(list.open_threads, 2);
+    stage.close().await
+}
+
 /// A thread that is deleted takes its mark off the words, by whichever way it goes.
 #[tokio::test]
 async fn a_thread_that_is_deleted_takes_its_mark_off_the_words() -> Result<()> {

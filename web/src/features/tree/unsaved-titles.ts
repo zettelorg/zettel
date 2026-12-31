@@ -71,16 +71,19 @@ export function savedTitle(page: PageId, title: PageTitle): void {
 export const quoted = (title: PageTitle): string =>
   title === "" ? "no title at all" : `“${title}”`;
 
-export async function copyTitle(text: string): Promise<void> {
+/** Copies what somebody has typed and has no field for any more, and says `done` once it is copied. */
+export async function copyTyped(text: string, done: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    showToast({ title: "Title copied" });
+    showToast({ title: done });
   } catch {
     // The browser refuses, as one does on a page that is not served over HTTPS: the text is
     // put where it can be marked and copied by hand.
     showToast({ title: "Copy it from here", description: text, timeout: 0 });
   }
 }
+
+export const copyTitle = (text: string): Promise<void> => copyTyped(text, "Title copied");
 
 /**
  * Where such a title is, for the end of what is said of it. The page may be gone or closed to the

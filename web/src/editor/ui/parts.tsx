@@ -7,15 +7,16 @@ import { BlockPortals, createPortals } from "./blocks/portals";
 import { TodoKey } from "./blocks/todoKey";
 import { TextBlockView } from "./blocks/textBlockView";
 import { BlockViews, type MakeBlockView } from "./blocks/views";
+import type { TextComments } from "./comments/talk";
 import { codeBlockView } from "./code/CodeBlockView";
-import { CodeHighlight } from "./code/highlight";
+import { codeHighlight } from "./code/highlight";
 import { CodeKeys } from "./code/keys";
 import type { FilesContext } from "./files/context";
 import { FileBlocks } from "./files/fileBlocks";
 import { lazyFiles, type LoadFiles, sharedFiles } from "./files/lazy";
 import { pickFiles } from "./files/place";
 import type { FileStore } from "./files/store";
-import { lazyFormat, type LoadFormat, sharedFormat } from "./format/lazy";
+import { type LazyFormat, lazyFormat, type LoadFormat, sharedFormat } from "./format/lazy";
 import { createFormatState, Formatting } from "./format/range";
 import { Bar, Links } from "./format/shown";
 import { createHandleState } from "./handle/held";
@@ -23,6 +24,7 @@ import { HandleHover } from "./handle/hover";
 import { type LoadHandle, sharedHandle } from "./handle/lazy";
 import { HandleShown } from "./handle/shown";
 import { OneHistory } from "./history";
+import { drawnLater } from "./drawnLater";
 import { Layer, type LayerPart } from "./layer";
 import { lazily } from "./lazy";
 import type { PageDirectory } from "./pages/directory";
@@ -75,13 +77,32 @@ export interface BlockUiOptions {
    * link, whatever its kind says.
    */
   links?: LinkShows | null;
+  /** The comments on the page. Without them no words stand out and none can be commented on. */
+  comments?: TextComments | null;
 }
 
 type Part = LayerPart["Part"];
 
+/**
+ * The words with comments on them, drawn once the bar over marked text is there, which begins one.
+ * None where the page has no comments.
+ */
+const commented = (comments: TextComments | null, lazy: LazyFormat): AnyExtension[] =>
+  comments === null
+    ? []
+    : [
+        drawnLater("comments", {
+          wanted: () => true,
+          load: (editor) =>
+            new Promise((resolve) => {
+              lazy.whenHere(({ commentDrawing }) => resolve(commentDrawing(editor, comments)));
+            }),
+        }),
+      ];
+
 /** Every extension of this folder, and what each of them draws over the page. */
 export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
-  const { pages = null, files = null, links = null } = options;
+  const { pages = null, files = null, links = null, comments = null } = options;
   const { loadFiles, loadFormat, loadHandle, loadShown } = options;
   const uploads: FilesContext = { files };
   const lazy = loadFiles ? lazyFiles(loadFiles) : sharedFiles;
@@ -123,12 +144,13 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
   return [
     BlockViews.configure({ more: views }),
     PageLinks.configure({ pages }),
+    ...commented(comments, formatLazy),
     CaretBlockMark,
     TodoKey,
     BlockSteps,
     Frames,
     TableLook,
-    CodeHighlight,
+    codeHighlight(),
     CodeKeys,
     MarkdownShortcuts,
     TypedLinks,

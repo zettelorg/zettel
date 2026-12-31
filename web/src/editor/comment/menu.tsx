@@ -8,7 +8,7 @@ import { SuggestMenu } from "../ui/suggest/SuggestMenu";
 
 /**
  * The menus that open while a comment is typed, which are those of the text of a page: "[[" and
- * "@" offer the pages of the workspace. A menu of people belongs here too, as one more source.
+ * "@" offer the pages of the workspace, and "@" its people as well.
  */
 export function suggestions(pages: PageDirectory | null): AnyExtension[] {
   const sources: readonly Source[] = pages === null ? [] : pageSources(pages);

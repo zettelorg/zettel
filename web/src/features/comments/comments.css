@@ -102,6 +102,18 @@
     overflow-wrap: anywhere;
   }
 
+  button.cm-about {
+    text-align: start;
+    border-radius: var(--radius-xs);
+  }
+
+  button.cm-about:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+  }
+
   .cm-resolved {
     display: flex;
     flex-wrap: wrap;

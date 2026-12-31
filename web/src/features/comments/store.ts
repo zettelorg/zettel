@@ -50,7 +50,11 @@ export function started(client: QueryClient, where: Where, thread: Thread): void
       return list;
     }
     const end = { ...last, items: [...last.items, thread] };
-    return { ...list, pages: [...list.pages.slice(0, -1), end] };
+    const pages = [...list.pages.slice(0, -1), end];
+    return {
+      ...list,
+      pages: pages.map((part) => ({ ...part, open_threads: part.open_threads + 1 })),
+    };
   });
 }
 

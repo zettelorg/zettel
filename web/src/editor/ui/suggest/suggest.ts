@@ -17,7 +17,7 @@ export interface Entry {
   /** A few words under the label. */
   hint: string;
   group: string;
-  /** An emoji, for a page. */
+  /** An emoji, for a page, or a sign. */
   icon: LucideIcon | string;
   /** What can be typed instead of asking. */
   shortcut: string | null;
@@ -214,7 +214,7 @@ function attributes(state: EditorState): Record<string, string> {
 }
 
 /**
- * Menus that open while typing: "/" for blocks, "[[" and "@" for pages. The focus stays in the text,
+ * Menus that open while typing: "/" for blocks, "[[" for pages, "@" for people and pages. The focus stays in the text,
  * the arrow keys and Enter go to the menu, and everything else goes on being typed.
  */
 export const Suggest = Extension.create<{ sources: readonly Source[] }>({

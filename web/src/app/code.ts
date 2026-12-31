@@ -15,6 +15,7 @@ export const tree = fetched(() => import("@/features/tree"));
 export const finder = fetched(() => import("@/features/switcher"));
 export const personal = fetched(() => import("@/features/home"));
 export const page = fetched(() => import("@/features/page"));
+export const inbox = fetched(() => import("@/features/inbox"));
 export const trash = fetched(() => import("@/features/trash"));
 export const spaces = fetched(() => import("@/features/spaces"));
 export const orphans = fetched(() => import("@/features/orphans"));

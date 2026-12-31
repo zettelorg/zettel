@@ -121,7 +121,7 @@ describe("what reads code", () => {
     expect(takers("lowlight")).toEqual(["ui/shown/code/tokenizer.ts"]);
     expect(takers("highlight.js")).toEqual(["ui/shown/code/tokenizer.ts"]);
     expect(takers("ui/shown/code/tokenizer")).toEqual([
-      "editor/ui/code/highlight.ts",
+      "editor/ui/code/colours.ts",
       "ui/shown/code/answer.ts",
     ]);
     expect(takers("ui/shown/code/answer")).toEqual([

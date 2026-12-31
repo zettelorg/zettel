@@ -40,7 +40,7 @@ Who can make any at all is [`ZETTEL_NEW_WORKSPACES`](configuration.md#zettel_new
 
 ## Notifications
 
-Each person has an inbox in each workspace, with what they were told of comments.
+Each person has an [inbox](comments.md#the-inbox) in each workspace, with what they were told of comments.
 
 - It keeps the newest 500 notifications, read or not, and none for longer than 180 days. What is older goes within an hour.
 - Of one writer it holds the newest 100 and never more. So somebody who writes much cannot push out what everybody else told a

@@ -19,9 +19,9 @@ import { pool } from "./session/pages";
 import type { Body, Session, View } from "./session/session";
 import type { Maker, Typing } from "./session/view";
 import "./session/session.css";
-import type { FileStore, PageDirectory } from "./ui";
+import type { BlockUiOptions, PageDirectory, TextComments } from "./ui";
 import { pageFiles } from "./ui/files/pageFiles";
-import type { LinkShows, LinkSource } from "./ui/shown/link/links";
+import type { LinkSource } from "./ui/shown/link/links";
 import { pageLinks } from "./ui/shown/link/pageLinks";
 import { blockWithId, idAt } from "./ui/steps";
 
@@ -34,6 +34,8 @@ export interface PageBodyProps {
   pages: PageDirectory;
   /** What the server knows of where the links of the page lead. The same object, as `pages` is. */
   links: LinkSource;
+  /** The comments on the page. The same object, as `pages` is. `null` where none are shown. */
+  comments: TextComments | null;
   /**
    * Who made the page, once the page itself has said: `null` until then. Of a page that turns out
    * to be gone, only whoever made it gets all of its text to copy.
@@ -153,9 +155,8 @@ function Stopped({ why, hasText }: { why: StopReason; hasText: boolean }) {
 interface TextProps {
   body: Body;
   typing: Typing;
-  pages: PageDirectory;
-  files: FileStore;
-  links: LinkShows;
+  /** What the blocks need of the app. The same object while it is the same. */
+  around: BlockUiOptions;
 }
 
 /** Where the caret was when the text had the focus and lost it by no doing of the person. */
@@ -203,7 +204,7 @@ function comeBack(editor: Editor, left: Left): void {
  * was given up takes typing for a moment more, so the focus stays in the text, and no key is caught
  * anywhere. Nothing of that is typed again in the next document: it is put on offer.
  */
-function Text({ body, typing, pages, files, links }: TextProps) {
+function Text({ body, typing, around }: TextProps) {
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
   const left = useRef<Left | null>(null);
@@ -212,7 +213,7 @@ function Text({ body, typing, pages, files, links }: TextProps) {
     const made = new Editor({
       ...pageEditorOptions,
       element: place.current,
-      extensions: pageExtensions(body, { pages, files, links }),
+      extensions: pageExtensions(body, around),
       editable: false,
     });
     editor.current = made;
@@ -222,7 +223,7 @@ function Text({ body, typing, pages, files, links }: TextProps) {
       editor.current = null;
       made.destroy();
     };
-  }, [body, pages, files, links]);
+  }, [body, around]);
   useEffect(() => {
     const [now, text] = [editor.current, place.current];
     if (now === null || text === null) return undefined;
@@ -240,7 +241,7 @@ function Text({ body, typing, pages, files, links }: TextProps) {
     };
     document.addEventListener("focusin", elsewhere);
     return () => document.removeEventListener("focusin", elsewhere);
-  }, [typing, body, pages, files, links]);
+  }, [typing, body, around]);
   // No ancestor of the text may have a transform: what is drawn around the blocks is placed by the
   // window's own coordinates.
   return <div ref={place} className="mt-6" />;
@@ -323,13 +324,15 @@ function useGone(isGone: boolean, workspace: WorkspaceId, page: PageId): void {
   }, [isGone, client, workspace, page]);
 }
 
-function Open({ session, workspace, page, level, pages, links: known }: OpenProps) {
+function Open({ session, workspace, page, level, pages, links, comments }: OpenProps) {
   const view = useSyncExternalStore(
     (listener) => session.subscribe(listener),
     () => session.view,
   );
-  const files = useMemo(() => pageFiles(workspace, page), [workspace, page]);
-  const links = useMemo(() => pageLinks(known), [known]);
+  const around = useMemo(
+    () => ({ pages, comments, links: pageLinks(links), files: pageFiles(workspace, page) }),
+    [pages, comments, links, workspace, page],
+  );
   const stopped = stoppedFor(view);
   const waiting = waitingFor(view);
   const isGone = stopped === "gone" || stopped === "forbidden";
@@ -346,9 +349,7 @@ function Open({ session, workspace, page, level, pages, links: known }: OpenProp
           <Text
             body={view.body}
             typing={mayWrite(level) ? view.typing : "closed"}
-            pages={pages}
-            files={files}
-            links={links}
+            around={around}
           />
         </Shown>
       )}

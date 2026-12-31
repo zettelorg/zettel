@@ -1,7 +1,8 @@
 import { Suspense, useRef } from "react";
 
-import type { Inline } from "@/api/types";
-import { CommentField, hasCommentDraft } from "@/editor";
+import type { Inline, ThreadId } from "@/api/types";
+import { CommentField } from "@/editor";
+import { hasCommentDraft } from "@/api/comment-drafts";
 import { Avatar } from "@/ui";
 
 import { type Place, placeName, useDesk } from "./desk";
@@ -17,26 +18,32 @@ interface WritingProps {
   /** The comment that is being changed. */
   initial?: readonly Inline[] | undefined;
   reader: Reader;
-  /** The server has the comment. */
-  onSent: () => void;
+  /** What stands under the field for now, in place of why the last comment was not taken. */
+  problem?: string | null;
+  onSend: (said: Inline[]) => void;
   onClose: () => void;
 }
 
+const threadOf = (place: Place): ThreadId | null => ("thread" in place ? place.thread : null);
+
 /** The field for a comment at a place. Until its code is there, the room of one line is kept. */
-export function Writing({ place, label, action, initial, reader, onSent, onClose }: WritingProps) {
+export function Writing(props: WritingProps) {
+  const { place, label, action, initial, reader, problem = null, onSend, onClose } = props;
   const desk = useDesk();
   return (
     <Suspense fallback={<div className="cm-field-wait" aria-hidden="true" />}>
       <CommentField
         place={placeName(desk.where, place)}
+        page={desk.where.page_id}
+        thread={threadOf(place)}
         label={label}
         action={action}
         initial={initial}
         pages={reader.pages}
         people={reader.sources.person}
         focused
-        problem={desk.problem(place)}
-        onSend={(said) => desk.send(place, said, onSent)}
+        problem={problem ?? desk.problem(place)}
+        onSend={onSend}
         onClose={onClose}
       />
     </Suspense>
@@ -64,7 +71,8 @@ export function Pale({ text, reader }: PaleProps) {
   );
 }
 
-interface WriteProps extends Pick<WritingProps, "place" | "label" | "action" | "reader"> {
+interface WriteProps extends Pick<WritingProps, "label" | "action" | "reader"> {
+  place: Exclude<Place, { at: "words" }>;
   /** What the quiet line says: "Add a comment…". */
   line: string;
   open: boolean;
@@ -92,7 +100,7 @@ export function Write({ place, line, label, action, reader, open, onOpen }: Writ
         label={label}
         action={action}
         reader={reader}
-        onSent={close}
+        onSend={(said) => desk.send(place, said, close)}
         onClose={close}
       />
     );

@@ -9,12 +9,16 @@ import type { PageId } from "@/api/types";
 import { glyph } from "../blocks/glyphs";
 import { BlockView, type BlockViewProps } from "../blocks/view";
 import type { MakeBlockView } from "../blocks/views";
+import { type Names, SOMEBODY } from "../people/directory";
 import { type PageDirectory, shownTitle } from "./directory";
 
-const pageOf = (node: Node): PageId | null => {
-  const id: unknown = node.attrs["pageId"];
-  return typeof id === "string" ? parseId("PageId", id) : null;
-};
+/** The id that a node keeps under `name`, if it is one. */
+function idIn<Brand extends "PageId" | "UserId">(brand: Brand, name: string, { attrs }: Node) {
+  const id: unknown = attrs[name];
+  return typeof id === "string" ? parseId(brand, id) : null;
+}
+
+const pageOf = (node: Node): PageId | null => idIn("PageId", "pageId", node);
 
 /**
  * A click goes to the page, if this person can read it. With Ctrl, Cmd or Shift the browser opens
@@ -121,16 +125,40 @@ export const pageBlockView =
   (props) =>
     new PageBlockView(props, pages);
 
-/** Draws the links to pages that stand in a line, and opens a chosen one with Enter. */
-export const PageLinks = Extension.create<{ pages: PageDirectory | null }>({
+/** "@Ana", as whoever reads it sees her: with her name of today, or as "somebody". */
+function mentionView(node: Node, names: Names | undefined): NodeView {
+  const dom = document.createElement("span");
+  dom.className = "mention";
+  const name = document.createElement("bdi");
+  dom.append("@", name);
+  const user = idIn("UserId", "userId", node);
+  const draw = () => {
+    name.textContent = (user && names?.find(user)) ?? SOMEBODY;
+  };
+  draw();
+  const stop = names?.subscribe(draw);
+  return { dom, destroy: () => stop?.() };
+}
+
+interface NamesInLines {
+  pages: PageDirectory | null;
+  /** Who knows what people are called, if that is not the directory of pages. */
+  people?: Names;
+}
+
+/** Draws the links to pages and the people that stand in a line, and opens a chosen page with Enter. */
+export const PageLinks = Extension.create<NamesInLines>({
   name: "pageLinks",
   addOptions: () => ({ pages: null }),
   addProseMirrorPlugins() {
-    const { pages } = this.options;
+    const { pages, people = pages?.people } = this.options;
     return [
       new Plugin({
         props: {
-          nodeViews: { pageLink: (node) => new PageLinkView(node, pages) },
+          nodeViews: {
+            pageLink: (node) => new PageLinkView(node, pages),
+            mention: (node) => mentionView(node, people),
+          },
           handleKeyDown: ({ state: { selection } }, event) => {
             const id =
               event.key === "Enter" && selection instanceof NodeSelection

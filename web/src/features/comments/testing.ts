@@ -181,7 +181,8 @@ const reads = (store: Store): MockHandlers => ({
     const state = query["state"] ?? "open";
     const inState = [...store.all.values()].filter(({ status }) => status.state === state);
     const { part, next } = partOf(inState, query["after"], store.part);
-    return { items: part.map(shown), next, named: store.named };
+    const open = [...store.all.values()].filter(({ status }) => status.state === "open");
+    return { open_threads: open.length, items: part.map(shown), next, named: store.named };
   },
   [`GET ${T}`]: ({ path, query }) => {
     if (store.isDown) return apiFailure("internal");

@@ -522,6 +522,12 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   `beside.ts` in `web/src/editor/collab`, and the caret by the same (`caretKeeper.ts`). On the server a paragraph becomes another one only if
   they say the same (`crates/doc/src/blocks/likeness.rs`, for blocks and for rows). The mix `sentences` of the editor's fuzz tests, and
   `crates/doc/tests/blocks/in_their_place.rs`, look at _where_ a text is, not only whether it is there.
+- **Comments on words:** the text and the comments beside it tell each other of threads and marked words by one object, `TextComments`
+  (`web/src/editor/ui/comments/talk.ts`), which `usePageComments` makes and nothing else. The text stores the mark and asks `lookOf` how the
+  words of a thread look: a highlight is a decoration of one thread that the server has listed for this person. What only draws over the
+  text is a file of its own (`drawnLater`), because the file of the editor is at its cap. What somebody typed for a comment is kept by
+  `web/src/api/comment-drafts.ts` with its page and its thread, so that it can be shown when they are gone (`features/comments/lost.tsx`,
+  `kept.tsx`); the test beside it lists who may drop one. A thread in an address stands behind the `#` (`threadHash`). `docs/comments.md` says it for people.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.
