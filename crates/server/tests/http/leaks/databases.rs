@@ -35,6 +35,12 @@ impl Stored {
         Ok(serde_json::from_str(&row)?)
     }
 
+    /// Only those of some pages.
+    pub(super) fn keep(&mut self, is_one: impl Fn(Uuid) -> bool) {
+        self.pages.retain(|page| is_one(*page));
+        self.views.retain(|(page, _)| is_one(*page));
+    }
+
     /// Whether the tree leaves a page out for this caller: it is a row of a database that they can open, which
     /// lists its rows itself. A row of a database that they cannot open is in the tree, as any page is that
     /// was shared with them alone.

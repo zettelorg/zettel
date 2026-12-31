@@ -86,7 +86,7 @@ pub(super) async fn mark(db: &TestDb) -> Result<()> {
 /// A thread as the rows have it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Thread {
-    page: Uuid,
+    pub(super) page: Uuid,
     id: Uuid,
     is_resolved: bool,
     comments: usize,

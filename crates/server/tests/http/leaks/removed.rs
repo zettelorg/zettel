@@ -8,7 +8,7 @@ use zettel_db::Db;
 use zettel_test_support::fixtures::{ImportWorld, PageWorld, Tree};
 
 use super::people::{Readers, Stage};
-use super::reads::{Tally, everything};
+use super::reads::{Tally, everything_about};
 use super::truth::Truth;
 
 /// Both workspaces with all kinds of things, and `pages` more pages below one of the first.
@@ -47,8 +47,11 @@ async fn nobody_is_told_of_the_rest(
         "it was not stopped"
     );
     let truth = Truth::read(&stage.db).await?;
+    // Of the other workspace nothing was deleted, and what is told of that one is looked at elsewhere (`leaks.rs`).
+    let left = truth.things_of(stage.world.a.id.0);
     for workspace in workspaces {
-        everything((stage, readers), *workspace, &truth, &mut Tally::default()).await?;
+        let asked = (stage, readers);
+        everything_about(&left, asked, *workspace, &truth, &mut Tally::default()).await?;
     }
     Ok(truth)
 }
