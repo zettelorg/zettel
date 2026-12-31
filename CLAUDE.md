@@ -123,7 +123,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `running`, and the trigger `ai_turns_end_once` holds it. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
   (`Sealing`): the keys of those providers, the addresses of public links, and the refresh tokens of people. `Vault::try_open` says with which key a thing
   opens (`Tried`), and `sealing.rs` seals again what one from before has sealed (`ZETTEL_SECRET_KEY_BEFORE`): only a `Resealed` takes the place of a sealed thing, and only where that
-  still is as it was read. A new kind of sealed thing is a variant of `SealedThing` there, or an old key goes while something is under it. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
+  still is as it was read. A new kind of `Sealing` gets its place in the way through all of them (`after`, `SealedWalk`), which does not
+  compile without it, and its column a line in `crates/db/tests/catalog/sealed.rs`, or an old key goes while something is under it. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
   gets a question and then a code, never a session, and the app exchanges the code. There is no way to ask how such an attempt stands, and none may be added: whoever began it could
   have sent its address to somebody else. `scim/` is where a program of the provider writes that list, with a secret that opens nothing else: its routes are in no document, so no tool and no
   command is made of them, and `crates/oidc-mock/src/scim.rs` sends what authentik does. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what

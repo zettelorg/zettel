@@ -151,7 +151,7 @@ async fn a_secret_key_is_changed_and_nobody_notices() -> Result<()> {
         ran.code == 1
             && ran
                 .err
-                .contains("ZETTEL_SECRET_KEY_BEFORE is not a key that this server has had")
+                .contains("ZETTEL_SECRET_KEY_BEFORE opens nothing here")
             && !ran.err.contains(WRONG),
         "{ran:?}"
     );
@@ -216,6 +216,34 @@ async fn a_secret_key_is_changed_and_nobody_notices() -> Result<()> {
     }
     let last = it.links.first().context("no link")?;
     ensure!(!log.contains(last.address.expose()));
+    drop((it.provider, it.models));
+    it.stage.end().await
+}
+
+/// Somebody changes the key and says nothing of the old one, at the first start of a server that writes down which keys it has
+/// had. It says what is closed, and nothing is lost by it: with the old key back, everything opens.
+#[tokio::test]
+async fn a_key_that_is_changed_without_a_word_takes_nothing() -> Result<()> {
+    let mut it = Sealed::new().await?;
+    let settings = it.stage.server.settings().clone();
+    let before = it.rows().await?;
+    it.stop().await?;
+    it.stage.db.run("DELETE FROM secret_keys", &[]).await?;
+    let another = settings.clone().set("ZETTEL_SECRET_KEY", WRONG);
+    it.stage.server = another.start().await?;
+    it.stage
+        .server
+        .says("sealed with a key that is not set here")
+        .await?;
+    six_minutes_later(&it.stage.db).await?;
+    let aside = "SELECT subject FROM sso_refresh_tokens WHERE closed_at IS NOT NULL";
+    until("the token is set aside", async || {
+        Ok(it.stage.db.texts(aside, &[]).await?.len() == 1)
+    })
+    .await?;
+    it.restart(&settings).await?;
+    ensure!(it.rows().await? == before, "something was written");
+    it.everything_works().await?;
     drop((it.provider, it.models));
     it.stage.end().await
 }

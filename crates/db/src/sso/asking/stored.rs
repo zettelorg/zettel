@@ -7,12 +7,14 @@ use super::SealedRefreshToken;
 use crate::steps::statement;
 use crate::{Db, DbError};
 
-/// Where tokens are. **A token goes from the first two to the last one and never back**, so whoever looks through them in this
-/// order meets each.
+/// Where tokens are. **A token goes from each to one further down and never back**: the app comes for its session and gets it, or
+/// a question, and a yes makes a connection. So whoever looks through them in this order meets each. Whoever takes one along
+/// deletes its row and goes on with the bytes that this gives back: whoever wants to seal the row again waits for that, and then
+/// finds none, or it was sealed before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Table {
-    PendingLinks,
     AppSignIns,
+    PendingLinks,
     Connections,
 }
 
@@ -25,7 +27,7 @@ pub struct TokenWalk {
 
 impl Default for TokenWalk {
     fn default() -> Self {
-        Self::at(Some(Table::PendingLinks))
+        Self::at(Some(Table::AppSignIns))
     }
 }
 
@@ -33,7 +35,7 @@ impl TokenWalk {
     /// The beginning of this table.
     fn at(table: Option<Table>) -> Self {
         let first = match table {
-            Some(Table::PendingLinks | Table::AppSignIns) => Uuid::nil().to_string(),
+            Some(Table::AppSignIns | Table::PendingLinks) => Uuid::nil().to_string(),
             Some(Table::Connections) | None => String::new(),
         };
         let after = (first, String::new());
@@ -90,12 +92,12 @@ impl Db {
             Table::PendingLinks => (
                 "SELECT id::text, '', subject, refresh_sealed FROM sso_pending_links
                   WHERE refresh_sealed IS NOT NULL AND id > $1::uuid AND $2::text = '' ORDER BY id LIMIT $3",
-                Some(Table::AppSignIns),
+                Some(Table::Connections),
             ),
             Table::AppSignIns => (
                 "SELECT id::text, '', subject, refresh_sealed FROM sso_app_sign_ins
                   WHERE refresh_sealed IS NOT NULL AND id > $1::uuid AND $2::text = '' ORDER BY id LIMIT $3",
-                Some(Table::Connections),
+                Some(Table::PendingLinks),
             ),
             Table::Connections => (
                 "SELECT issuer, subject, subject, sealed FROM sso_refresh_tokens
@@ -146,7 +148,7 @@ impl Db {
                   WHERE id = $1::uuid AND $2::text = '' AND refresh_sealed = $3"
             }
             Table::Connections => {
-                "UPDATE sso_refresh_tokens SET sealed = $4 WHERE issuer = $1 AND subject = $2 AND sealed = $3"
+                "UPDATE sso_refresh_tokens SET sealed = $4, closed_at = NULL WHERE issuer = $1 AND subject = $2 AND sealed = $3"
             }
         };
         let stored = sqlx::query(sql)

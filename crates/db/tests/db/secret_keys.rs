@@ -8,7 +8,7 @@ use zettel_api::{PageId, PublicLinkId};
 use zettel_db::assistant::SealedKey;
 use zettel_db::public::{KeptAddress, LinksOfPage, SealedAddress, StoredAddress};
 use zettel_db::sso::{SealedRefreshToken, StoredToken, TokenWalk};
-use zettel_db::{Db, Emptied, KeyId, KeyUse, Scope, Walk};
+use zettel_db::{Db, Emptied, KeyId, KeyUse, Others, Scope, Walk};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{AssistantWorld, ISSUER};
 
@@ -25,6 +25,7 @@ async fn uses(db: &Db) -> Result<BTreeSet<(KeyId, &'static str)>> {
     let word = |is| match is {
         KeyUse::Present => "present",
         KeyUse::Before => "before",
+        KeyUse::Missing => "missing",
         KeyUse::Over => "over",
     };
     Ok(keys.map(|(key, is)| (key, word(is))).collect())
@@ -38,18 +39,18 @@ async fn a_key_is_from_before_until_nothing_is_left_under_it() -> Result<()> {
         Ok(())
     };
     are(&[]).await?;
-    db.use_secret_key(OLD, &[]).await?;
+    db.use_secret_key(OLD, Others::Unnamed).await?;
     are(&[(OLD, "present")]).await?;
     // The next start with the same key writes nothing.
     let row = "SELECT xmin::text FROM secret_keys";
     let before = test.texts(row, &[]).await?;
-    db.use_secret_key(OLD, &[]).await?;
+    db.use_secret_key(OLD, Others::Unnamed).await?;
     assert_eq!(test.texts(row, &[]).await?, before);
 
-    // Another key. The one before it counts as one also if nobody has named it.
-    db.use_secret_key(NEW, &[]).await?;
-    are(&[(OLD, "before"), (NEW, "present")]).await?;
-    db.use_secret_key(NEW, &[OLDER, OLD]).await?;
+    // Another key, and nobody has said anything about the one before it, until somebody does.
+    db.use_secret_key(NEW, Others::Unnamed).await?;
+    are(&[(OLD, "missing"), (NEW, "present")]).await?;
+    db.use_secret_key(NEW, Others::Named(&[OLDER, OLD])).await?;
     are(&[(OLDER, "before"), (OLD, "before"), (NEW, "present")]).await?;
 
     // Whoever is not the server with the present key has no say.
@@ -59,12 +60,12 @@ async fn a_key_is_from_before_until_nothing_is_left_under_it() -> Result<()> {
         .await?;
     are(&[(OLDER, "before"), (OLD, "over"), (NEW, "present")]).await?;
     // It stays so at the next start, with the variable still there.
-    db.use_secret_key(NEW, &[OLDER, OLD]).await?;
+    db.use_secret_key(NEW, Others::Named(&[OLDER, OLD])).await?;
     db.nothing_is_left_under(NEW, Emptied::All).await?;
     are(&[(OLDER, "over"), (OLD, "over"), (NEW, "present")]).await?;
 
     // Back to the old one: what is sealed is under the new one now.
-    db.use_secret_key(OLD, &[NEW]).await?;
+    db.use_secret_key(OLD, Others::Named(&[NEW])).await?;
     are(&[(OLDER, "over"), (OLD, "present"), (NEW, "before")]).await?;
     test.close().await
 }
@@ -73,10 +74,10 @@ async fn a_key_is_from_before_until_nothing_is_left_under_it() -> Result<()> {
 #[tokio::test]
 async fn whoever_says_it_at_the_same_time_says_the_same() -> Result<()> {
     let (test, _, db) = world().await?;
-    db.use_secret_key(OLD, &[]).await?;
+    db.use_secret_key(OLD, Others::Unnamed).await?;
     for (present, before) in [(NEW, OLD), (OLD, NEW), (NEW, OLD), (OLD, NEW)] {
         let others = [before];
-        let start = || db.use_secret_key(present, &others);
+        let start = || db.use_secret_key(present, Others::Named(&others));
         tokio::try_join!(start(), start(), start(), start())?;
         let expected = BTreeSet::from([(present, "present"), (before, "before")]);
         assert_eq!(uses(&db).await?, expected);
@@ -217,7 +218,7 @@ fn text(token: &StoredToken) -> Result<String> {
     Ok(String::from_utf8(token.token().as_bytes().to_vec())?)
 }
 
-/// Those that wait for a yes and for the app come first: that is the way that they go.
+/// Those that the app comes for are first, and then those that wait for a yes: that is the way that they go.
 #[tokio::test]
 async fn every_token_is_found_and_stored_again_wherever_it_is() -> Result<()> {
     let (test, _, db) = world().await?;
@@ -232,7 +233,7 @@ async fn every_token_is_found_and_stored_again_wherever_it_is() -> Result<()> {
             .filter_map(|word| Some(word.split(' ').next()?.to_owned()))
             .collect())
     };
-    let expected = [["waits"; 3], ["comes"; 3], ["kept"; 3]].concat();
+    let expected = [["comes"; 3], ["waits"; 3], ["kept"; 3]].concat();
     assert_eq!(kinds(&all)?, expected);
     for token in &all {
         assert!(!format!("{token:?}").contains(token.subject()), "{token:?}");
@@ -252,11 +253,11 @@ async fn every_token_is_found_and_stored_again_wherever_it_is() -> Result<()> {
 #[tokio::test]
 async fn whoever_only_looks_can_look_at_all_of_it() -> Result<()> {
     let test = TestDb::new().await?;
-    handle(&test).use_secret_key(OLD, &[]).await?;
+    handle(&test).use_secret_key(OLD, Others::Unnamed).await?;
     let db = zettel_db::connect_to_inspect(&test.url()).await?;
     assert_eq!(uses(&db).await?, BTreeSet::from([(OLD, "present")]));
     assert_eq!(all_tokens(&db).await?.len(), 0);
-    assert!(db.use_secret_key(NEW, &[]).await.is_err());
+    assert!(db.use_secret_key(NEW, Others::Unnamed).await.is_err());
     db.close().await;
     test.close().await
 }

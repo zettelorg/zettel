@@ -137,7 +137,40 @@ impl Db {
         Ok(())
     }
 
-    /// Gives a token up that is good for nothing, such as one that does not open. Nothing happens to the person, and
+    /// No key of the server opens this token. It is kept, because the key that does may be missing for now, and nobody is asked
+    /// about with it: see [`Db::try_closed_tokens_again`]. Nothing happens to the person, whose next sign-in brings another
+    /// one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn set_token_aside(&self, asking: &Asking) -> Result<(), DbError> {
+        sqlx::query(
+            "UPDATE sso_refresh_tokens SET closed_at = now(), asked_at = NULL
+              WHERE issuer = $1 AND subject = $2 AND id = $3 AND question = $4",
+        )
+        .bind(&asking.issuer)
+        .bind(&asking.subject)
+        .bind(asking.id)
+        .bind(asking.question)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// A server that starts may have another key than the one before it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn try_closed_tokens_again(&self) -> Result<(), DbError> {
+        sqlx::query("UPDATE sso_refresh_tokens SET closed_at = NULL WHERE closed_at IS NOT NULL")
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Gives a token up that is good for nothing any more. Nothing happens to the person, and
     /// their next sign-in brings another one. `false` if it is not there any more, or somebody has asked with it since.
     ///
     /// # Errors

@@ -206,6 +206,7 @@ pub(super) fn summary(found: &Verified) -> String {
             PLAIN_ADDRESSES_ARE_DAMAGED,
         ));
     }
+    text.push_str(&sealed(found.tokens, &TOKENS));
     text.push_str(&under_an_old_key(found.under_an_old_key));
     match found.disk {
         Disk::Sound => {}
@@ -218,9 +219,14 @@ pub(super) fn summary(found: &Verified) -> String {
 fn under_an_old_key(left: UnderAnOldKey) -> String {
     match left {
         UnderAnOldKey::NotAsked => String::new(),
-        UnderAnOldKey::Left(0) => "Sealed with a key of ZETTEL_SECRET_KEY_BEFORE: nothing. That variable can go. Keep the \
+        UnderAnOldKey::CanGo => "Sealed with a key of ZETTEL_SECRET_KEY_BEFORE: nothing. That variable can go. Keep the \
                                    key as long as you keep backups that were made before this.\n"
             .to_owned(),
+        UnderAnOldKey::Unclear { closed } => format!(
+            "Sealed with a key of ZETTEL_SECRET_KEY_BEFORE: nothing. But {} of all that is sealed open with no key that is set \
+             here: the key in that variable is another one than the server had, or one more belongs there.\n",
+            grouped(closed)
+        ),
         UnderAnOldKey::Left(left) => format!(
             "Sealed with a key of ZETTEL_SECRET_KEY_BEFORE: {}. The server seals them again while it runs, and needs that \
              variable until nothing is left.\n",
@@ -247,6 +253,14 @@ const ADDRESSES: SealedWords = SealedWords {
     without_key: "A server without it shows none of them again, and the links work.",
     // It goes by why they do not open: see `summary`.
     advice: "",
+};
+
+const TOKENS: SealedWords = SealedWords {
+    what: "Refresh tokens, with which the sign-in provider is asked about people",
+    without_key: "A server without it asks about nobody.",
+    advice: "A token that does not open was sealed with another ZETTEL_SECRET_KEY than the one that is set here, or it is not \
+             what was stored.\nPut the secret key that the server had then into ZETTEL_SECRET_KEY_BEFORE, or have those people \
+             sign in through the provider once more. Nothing else is lost by it.\n",
 };
 
 /// What a server without a secret key has kept.

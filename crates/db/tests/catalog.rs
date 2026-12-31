@@ -12,6 +12,8 @@ use self::only_a_bug::ONLY_A_BUG;
 
 #[path = "catalog/only_a_bug.rs"]
 mod only_a_bug;
+#[path = "catalog/sealed.rs"]
+mod sealed;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
 const GLOBAL: [&str; 29] = [
