@@ -19,8 +19,8 @@ use super::write::{KnownThreads, Threads};
 ///
 /// A version can have an id twice, as a page can after a merge. A block that stays is the one of the page, so it has
 /// the id by which the page knows it, and no other block of the version has that id then. That is how
-/// [`replace`](super::replace()) finds each of them again. It still refuses one that has to move and has content in it
-/// that no editor writes, of which the blocks say nothing.
+/// [`put_back_among`](super::put_back_among()) finds each of them again. One that has content in it that no editor writes,
+/// of which the blocks say nothing, stays where it is there.
 #[must_use]
 pub fn bring_back(
     have: &[Block],

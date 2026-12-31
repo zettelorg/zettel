@@ -98,7 +98,7 @@ export function SuggestMenu({ editor, sources }: { editor: Editor; sources: read
               index={index}
               isActive={index === open.index}
               onPoint={(at) => pointAt(editor, at)}
-              onPick={(at) => pick(editor, sources, at)}
+              onPick={(at) => pick(editor, at)}
             />
           ))}
         </div>

@@ -4,7 +4,7 @@
  * Why a note does not become a page.
  *
  * - `unsupported_type`: there is nothing here that could hold a note of this type.
- * - `script`: it is a program or a widget for Trilium.
+ * - `script`: it is a program or a widget for Trilium. Only older versions of this server left these out.
  * - `protected`: the export has only a placeholder for it.
  * - `unsupported_format`: its text was not exported as HTML.
  * - `missing_file`: the export does not have its file, or not the page any more that was to be in it.

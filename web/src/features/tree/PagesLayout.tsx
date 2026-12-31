@@ -4,12 +4,14 @@ import { useEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { keys } from "@/api/keys";
 import { sessionEnded, useWorkspace } from "@/app/session";
+import { askVersion, watchVersion } from "@/features/update";
 import { showToast } from "@/ui";
 
 import type { WorkspaceEnd } from "./events";
 import { createLive } from "./live";
 import { Sidebar } from "./Sidebar";
 import { LiveTree } from "./tree";
+import { useWorkspaceEvents } from "./workspace-events";
 
 const endings = {
   removed: (name: string) => `You are no longer a member of ${name}.`,
@@ -69,13 +71,24 @@ export function WorkspacePages({ leave = true, children }: WorkspacePagesProps) 
   return <LiveTree value={live}>{children}</LiveTree>;
 }
 
+/** The connection is gone while the server is updated, and `ready` says that it is there again. */
+function VersionWatch() {
+  useEffect(watchVersion, []);
+  useWorkspaceEvents(({ type }) => {
+    if (type === "ready") void askVersion();
+  });
+  return null;
+}
+
 /**
  * Around every screen of a workspace: the pages of the workspace, kept current for as long as one
- * of its screens is shown, and the tree of them in the sidebar.
+ * of its screens is shown, and the tree of them in the sidebar. And whoever offers to reload once the
+ * server has another version.
  */
 export function PagesLayout() {
   return (
     <WorkspacePages>
+      <VersionWatch />
       <Sidebar />
       <Outlet />
     </WorkspacePages>

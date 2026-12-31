@@ -41,7 +41,8 @@ export interface Kept {
 
 const bindingOf = (state: EditorState) => ySyncPluginKey.getState(state)?.binding ?? null;
 
-const lineOf = (node: Node): string => node.textBetween(0, node.content.size, NOT_TEXT, NOT_TEXT);
+export const lineOf = (node: Node): string =>
+  node.textBetween(0, node.content.size, NOT_TEXT, NOT_TEXT);
 
 function standing({ doc }: EditorState, { from, to }: Range): Stood | null {
   const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
@@ -74,7 +75,7 @@ function beforeNext(doc: Y.Doc, position: Y.RelativePosition): Y.RelativePositio
 }
 
 /** Where the letters that the ends are tied to stand now, if they are alive and in order. */
-function byLetters(state: EditorState, kept: Kept): Range | null {
+export function byLetters(state: EditorState, kept: Kept): Range | null {
   const binding = bindingOf(state);
   if (!binding) return null;
   const at = (position: Y.RelativePosition) =>

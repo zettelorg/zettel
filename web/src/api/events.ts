@@ -1,10 +1,11 @@
 import { backoff, onWake, wasGood } from "@/lib/backoff";
 import { elapsed } from "@/lib/elapsed";
 import { onErase } from "@/lib/erasers";
-import { countSignIn, signInCount } from "@/lib/session-end";
+import { signInCount } from "@/lib/session-end";
 
 import { handEvent, socketEvent } from "./boundary";
 import { openSocket } from "./client";
+import { waitForSignIn, waitNoMore } from "./events-resume";
 import { request } from "./request";
 import { type Refusal, whyRefused } from "./why-refused";
 import type { WorkspaceEvent, WorkspaceId } from "./types";
@@ -39,29 +40,6 @@ const refusedWhy = async (workspace: WorkspaceId): Promise<EventsEnd | null> =>
       request("GET /api/workspaces/{workspace_id}", { path: { workspace_id: workspace } }),
     )
   ];
-
-/** How to open the sockets again that ended with their session. */
-const waitingForSignIn = new Set<() => void>();
-/** The same person has a session again, so every socket that ended for want of one goes on. */
-export function resumeWorkspaceEvents(): void {
-  countSignIn();
-  const waiting = [...waitingForSignIn];
-  waitingForSignIn.clear();
-  for (const connect of waiting) connect();
-}
-
-/**
- * Connects once the person has signed in again, and `true` until then. If they have since the
- * socket was opened, it ended with the session before that, and the new one is tried at once.
- */
-function waitForSignIn(connect: () => void, signInsBefore: number): boolean {
-  if (signInCount() === signInsBefore) {
-    waitingForSignIn.add(connect);
-    return true;
-  }
-  connect();
-  return false;
-}
 
 /**
  * Listens to what changes in a workspace, and reconnects by itself until `close()` or one of the
@@ -116,7 +94,7 @@ export function openWorkspaceEvents(workspace: WorkspaceId, on: EventHandlers): 
   const close = () => {
     stop.abort();
     clearTimeout(timer);
-    waitingForSignIn.delete(connect);
+    waitNoMore(connect);
     socket?.close(1000);
     forget();
   };

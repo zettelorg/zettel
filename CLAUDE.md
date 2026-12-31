@@ -111,6 +111,10 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `http/frames.rs`. What becomes of one note of each kind is in
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
   the processor longer than a moment.
+  `content/share.rs` alone reads the stored text of a page or a version for a request, and has its share of the memory before it asks
+  (`text_exits_tests.rs` has the list of files that ask). Versions of one page are kept one after the other: the store takes a
+  `VersionTurn` (`collab/versions.rs`) and nothing else, because one that is taken back must have none that rests on it. A change of a
+  whole page that has lost against somebody who types gets the room for itself for a moment (`OpenPage::alone`), and what they type waits.
   `sandbox/` has the empty page in which a block shows HTML that somebody wrote. Its headers are what keeps such a
   source from running and from the session, the page and the network, so read its comment before you change one of them.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
@@ -464,13 +468,13 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
 several links, and nobody asks first what the others show, because one of them may be ending at that moment.
 
 **A page has several links, and the address of each is a secret that is kept.** A visitor is found by a hash of it. Beside the hash the server keeps
-the address sealed, so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and
-not the assistant (`Scope::require_person` in the database, `FullMemberSession` at the route). Every statement that names the column `address_sealed` is in
-`crates/db/src/public/address.rs`, and a sealed address leaves `zettel-db` by `show_public_link_address`, for the one route that shows it (a POST with the effect `read`) and writes
+the address, sealed with `ZETTEL_SECRET_KEY` or, without that key, as it is (`KeptAddress`), so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and
+not the assistant (`Scope::require_person` in the database, `FullMemberSession` at the route). Every statement that names the columns `address_sealed` and `address_plain` is in
+`crates/db/src/public/address.rs`, and what is kept leaves `zettel-db` by `show_public_link_address`, for the one route that shows it (a POST with the effect `read`) and writes
 the audit line in the same transaction, and by `inspect_link_addresses`, for `zettel verify`. Only `Addresses` (`crates/server/src/public/address.rs`)
 seals one and opens one. `crates/db/tests/db/public/sealed.rs` and `crates/server/src/address_exits_tests.rs` read the sources and have the list of each
 file that names any of this: a new one is a decision. A list, an export, a search, a log line and an error have no address. What a link is to the person
-who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once), `ShownAddress`, `PublicLinkEnding`. The most links of one page is
+who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once: a link from before every address was kept), `ShownAddress`, `PublicLinkEnding`. The most links of one page is
 `PublicLinkSettings::MAX_PER_PAGE`, counted under the lock of the workspace, and what a page shows to anybody is the most that any of its links shows
 (`crates/db/src/public/shown.rs`).
 
@@ -523,6 +527,12 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   `beside.ts` in `web/src/editor/collab`, and the caret by the same (`caretKeeper.ts`). On the server a paragraph becomes another one only if
   they say the same (`crates/doc/src/blocks/likeness.rs`, for blocks and for rows). The mix `sentences` of the editor's fuzz tests, and
   `crates/doc/tests/blocks/in_their_place.rs`, look at _where_ a text is, not only whether it is there.
+- **Comments on words:** the text and the comments beside it tell each other of threads and marked words by one object, `TextComments`
+  (`web/src/editor/ui/comments/talk.ts`), which `usePageComments` makes and nothing else. The text stores the mark and asks `lookOf` how the
+  words of a thread look: a highlight is a decoration of one thread that the server has listed for this person. What only draws over the
+  text is a file of its own (`drawnLater`), because the file of the editor is at its cap. What somebody typed for a comment is kept by
+  `web/src/api/comment-drafts.ts` with its page and its thread, so that it can be shown when they are gone (`features/comments/lost.tsx`,
+  `kept.tsx`); the test beside it lists who may drop one. A thread in an address stands behind the `#` (`threadHash`). `docs/comments.md` says it for people.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.

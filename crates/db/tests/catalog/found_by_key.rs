@@ -6,13 +6,10 @@ use sqlx::PgPool;
 
 /// Keys of older tables that no index finds, as `table.key`, each with why that is borne so far. A new key gets
 /// its index, not a line here.
-const READ_WHOLE: [&str; 3] = [
+const READ_WHOLE: [&str; 2] = [
     // No store is ever deleted or changed, so nobody looks for its blobs by it.
     "blobs.blobs_store_id_fkey",
     "dropped_blobs.dropped_blobs_store_id_fkey",
-    // Its index is for private spaces alone. Only those have an owner, but Postgres does not conclude that from
-    // the check, so it reads all spaces when a member leaves. There are few of them.
-    "spaces.spaces_owner_fkey",
 ];
 
 /// Foreign keys whose rows no index finds. An index finds them if it begins with all columns of the key, in any

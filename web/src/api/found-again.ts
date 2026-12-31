@@ -1,4 +1,3 @@
-import type { Lost } from "./errors";
 import { findInParts, itemsOf } from "./list";
 import type { RequestInput, RouteKey } from "./request";
 import type {
@@ -51,26 +50,24 @@ export function linksOf(ask: Ask, { workspace_id, page_id }: OnPage) {
 }
 
 /**
- * A public link with its address, once more: the server keeps the address if it has a secret key,
- * and shows it again to whoever has full access to the page. If it keeps none, the address is
- * `lost`. `undefined` for a link that has ended since.
+ * A public link with its address, once more: the server keeps the address and shows it again to
+ * whoever has full access to the page. `undefined` for a link that has ended since, or whose
+ * address the server cannot show.
  */
 export async function linkWithAddress(
   ask: Ask,
   { workspace_id, page_id }: OnPage,
   link_id: PublicLinkId | undefined,
-  lost: Lost,
 ) {
-  if (link_id === undefined) return lost;
+  if (link_id === undefined) return undefined;
   const path = { workspace_id, page_id };
   const link = (await linksOf(ask, path)).find(({ id }) => id === link_id);
   if (link === undefined) return undefined;
-  if (link.address === "shown_once") return lost;
   const shown = await ask(
     "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address/read",
     { path: { ...path, link_id } },
   );
-  return shown.kind === "address" ? { link, address: shown.address } : lost;
+  return shown.kind === "address" ? { link, address: shown.address } : undefined;
 }
 
 /** A thread of comments with the first part of them, or nothing where no thread is named. */

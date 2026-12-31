@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runErasers } from "../lib/erasers";
 import { testId } from "../test/ids";
 import { mockSockets, type MockSocket } from "../test/socket-mock";
-import { openWorkspaceEvents, resumeWorkspaceEvents, type EventHandlers } from "./events";
+import { openWorkspaceEvents, type EventHandlers } from "./events";
+import { resumeWorkspaceEvents } from "./events-resume";
 
 const workspace = testId("WorkspaceId", 1);
 const page = testId("PageId", 2);

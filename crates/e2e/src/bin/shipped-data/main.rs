@@ -33,10 +33,10 @@ async fn fill(db: TestDb) -> Result<TestDb> {
     let settings = Settings::new(&db.url())?
         .set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY)
         .set("ZETTEL_LINK_PREVIEWS_ALLOW", site.address().to_string());
-    let provider = Provider::start(&settings, &[people::AT_THE_PROVIDER]).await?;
+    let mut provider = Provider::start(&settings, &people::AT_THE_PROVIDER).await?;
     let settings = people::by_rules(provider.known_to(settings));
     let mut stage = Stage::with(db, &settings).await?;
-    people::come(&stage, &provider).await?;
+    people::come(&stage, &mut provider).await?;
     text::write(&stage).await?;
     things::add(&stage, &site).await?;
     stop(&mut stage).await?;

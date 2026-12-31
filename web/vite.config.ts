@@ -126,6 +126,17 @@ const namedFiles: Plugin = {
   },
 };
 
+const build = buildOf();
+
+/** For the server, which tells an open tab by it whether it has another app by now (`Info.ui`). */
+const buildFile: Plugin = {
+  name: "zettel:build-file",
+  apply: "build",
+  generateBundle() {
+    this.emitFile({ type: "asset", fileName: "build.txt", source: build });
+  },
+};
+
 /** The library names the third of them by its file, from beside it, where no alias finds it. */
 const plainEnvironment: Plugin = {
   name: "zettel:plain-environment",
@@ -139,8 +150,8 @@ const plainEnvironment: Plugin = {
 
 export default defineConfig({
   base: "/",
-  define: { __ZETTEL_BUILD__: JSON.stringify(buildOf()) },
-  plugins: [react(), tailwindcss(), namedFiles, plainEnvironment],
+  define: { __ZETTEL_BUILD__: JSON.stringify(build) },
+  plugins: [react(), tailwindcss(), namedFiles, buildFile, plainEnvironment],
   resolve: {
     alias: {
       // The same alias as `paths` in tsconfig.app.json.

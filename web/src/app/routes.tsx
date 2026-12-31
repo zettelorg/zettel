@@ -104,6 +104,12 @@ const pageScreen = createRoute({
   component: lazyRouteComponent(code.page, "PageScreen"),
 });
 
+const inbox = createRoute({
+  getParentRoute: () => found,
+  path: "/inbox",
+  component: lazyRouteComponent(code.inbox, "InboxPage"),
+});
+
 const trashed = createRoute({
   getParentRoute: () => found,
   path: "/trash",
@@ -293,6 +299,7 @@ export const routeTree = root.addChildren([
           found.addChildren([
             home,
             pageScreen,
+            inbox,
             trashed,
             tagged,
             settingsLayout.addChildren(settingsPages),

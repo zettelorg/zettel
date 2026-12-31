@@ -4,12 +4,12 @@ import type { Editor } from "@tiptap/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { limits } from "@/api/limits";
-import type { Inline, UserId } from "@/api/types";
+import type { Inline, PageId, ThreadId, UserId } from "@/api/types";
 import { Button } from "@/ui";
 
 import type { PageDirectory } from "../ui/pages/directory";
 import { useEditorValue } from "../ui/useEditorValue";
-import { measureOf, openField, send } from "./field";
+import { measureOf, openField, type Send, send } from "./field";
 
 export interface CommentFieldProps {
   /**
@@ -17,6 +17,10 @@ export interface CommentFieldProps {
    * is written at. Whoever sends them forgets them with `dropCommentDraft` once they are stored.
    */
   place: string;
+  /** The page that the comment is on. The words are kept with it: they can outlive their place. */
+  page: PageId;
+  /** The thread that the comment is in, or `null` for one that begins a thread. */
+  thread: ThreadId | null;
   /** The name of the field for a screen reader, and what it says while it is empty. */
   label: string;
   /** What the button that sends says: "Comment", "Answer", "Save". */
@@ -31,8 +35,8 @@ export interface CommentFieldProps {
   focused: boolean;
   /** Why what was sent last was not taken, under the field. */
   problem: string | null;
-  /** Enter or the button, with the comment as the server takes it. */
-  onSend: (said: Inline[]) => void;
+  /** Enter or the button, with the comment (`Send`). */
+  onSend: Send;
   /** Escape or "Cancel". The words stay kept for the place. */
   onClose: () => void;
 }
@@ -45,13 +49,13 @@ const NEAR = limits.comment_chars - Math.floor(limits.comment_chars / 10);
 interface FootProps {
   editor: Editor;
   action: string;
-  onSend: (said: Inline[]) => void;
+  onSend: Send;
   onClose: () => void;
 }
 
 /** Under the text: how much room is left when it gets short, and the two buttons. */
 function Foot({ editor, action, onSend, onClose }: FootProps) {
-  const { letters, fits } = useEditorValue(editor, measureOf);
+  const { letters, people, fits } = useEditorValue(editor, measureOf);
   const left = limits.comment_chars - letters;
   return (
     <div className="cmf-foot">
@@ -60,6 +64,11 @@ function Foot({ editor, action, onSend, onClose }: FootProps) {
         <span role="status" className="cmf-count" data-over="">
           {whole.format(-left)} too many: a comment has at most {whole.format(limits.comment_chars)}{" "}
           characters
+        </span>
+      )}
+      {people > limits.comment_people && (
+        <span role="status" className="cmf-count" data-over="">
+          A comment mentions at most {whole.format(limits.comment_people)} people
         </span>
       )}
       <Button size="sm" variant="ghost" onClick={onClose}>
@@ -83,6 +92,8 @@ function Foot({ editor, action, onSend, onClose }: FootProps) {
  */
 export function CommentField({
   place,
+  page,
+  thread,
   label,
   action,
   initial,
@@ -106,11 +117,13 @@ export function CommentField({
       if (element === null) return undefined;
       const made = openField(element, {
         place,
+        page,
+        thread,
         label,
         initial: first.current.initial,
         pages,
         people: (id) => latest.current.people(id),
-        send: (said) => latest.current.onSend(said),
+        send: (said, words) => latest.current.onSend(said, words),
         close: () => latest.current.onClose(),
       });
       if (first.current.focused) made.commands.focus("end");
@@ -120,7 +133,7 @@ export function CommentField({
         made.destroy();
       };
     },
-    [place, label, pages],
+    [place, page, thread, label, pages],
   );
   return (
     <div className="cmf">

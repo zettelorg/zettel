@@ -388,7 +388,7 @@ words!(ImportItemFilter {
 /// Why a note does not become a page.
 ///
 /// - `unsupported_type`: there is nothing here that could hold a note of this type.
-/// - `script`: it is a program or a widget for Trilium.
+/// - `script`: it is a program or a widget for Trilium. Only older versions of this server left these out.
 /// - `protected`: the export has only a placeholder for it.
 /// - `unsupported_format`: its text was not exported as HTML.
 /// - `missing_file`: the export does not have its file, or not the page any more that was to be in it.
@@ -443,37 +443,5 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn a_state_is_named_beside_what_belongs_to_it() {
-        let page_id = PageId::generate();
-        for (state, written) in [
-            (ImportItemState::Pending, json!({ "is": "pending" })),
-            (
-                ImportItemState::Imported { page_id },
-                json!({ "is": "imported", "page_id": page_id }),
-            ),
-            (
-                ImportItemState::Skipped {
-                    reason: ImportSkip::Script,
-                },
-                json!({ "is": "skipped", "reason": "script" }),
-            ),
-            (
-                ImportItemState::Clone { of: ItemOrdinal(3) },
-                json!({ "is": "clone", "of": 3 }),
-            ),
-        ] {
-            assert_eq!(serde_json::to_value(state).unwrap(), written);
-            let read: ImportItemState = serde_json::from_value(written.clone()).unwrap();
-            assert_eq!(read, state);
-            // Whoever wants to see only these asks with the same word.
-            let word = written["is"].as_str().unwrap();
-            assert!(ImportItemFilter::try_from(word).is_ok(), "{word}");
-        }
-    }
-}
+#[path = "import_tests.rs"]
+mod tests;

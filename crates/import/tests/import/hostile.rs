@@ -1,7 +1,7 @@
 //! Markup built to exhaust the stack, memory or time.
 
 use anyhow::Result;
-use zettel_import::{ConvertedNote, Warning};
+use zettel_import::{Block, ConvertedNote, ImageSource, Warning};
 
 use crate::support::{convert, counted, warnings};
 
@@ -110,7 +110,109 @@ fn warnings_are_bounded() -> Result<()> {
     let html: String = (0..5000).map(|n| format!("<x-{n}>t</x-{n}>")).collect();
     let note = convert_quickly(html)?;
     assert!(note.warnings.len() <= 201);
-    assert!(warnings(&note).contains(&Warning::Truncated));
+    Ok(())
+}
+
+/// How often there is a warning of the kind that `is_it` knows.
+fn count(note: &ConvertedNote, is_it: fn(&Warning) -> bool) -> usize {
+    let warnings = note.warnings.iter().filter(|it| is_it(&it.warning));
+    warnings.map(|it| it.count).sum()
+}
+
+#[test]
+fn every_warning_beyond_the_most_that_are_kept_is_counted() -> Result<()> {
+    // Of each kind more than are kept, and by turns.
+    let html: String = (0..250)
+        .map(|n| {
+            format!(
+                "<pre><a href=\"javascript:{n}\">x</a></pre><img src=\"no{n}.png\"><!--{n}--><x-{n}></x-{n}>\
+                 <p style=\"text-align:{n}\">a<a href=\"#here\">b</a></p>"
+            )
+        })
+        .collect();
+    let note = convert_quickly(html)?;
+    assert!(note.warnings.len() <= 210, "{}", note.warnings.len());
+    let kinds: [fn(&Warning) -> bool; 5] = [
+        |it| matches!(it, Warning::LinkRemoved { .. }),
+        |it| matches!(it, Warning::MissingImage { .. }),
+        |it| matches!(it, Warning::CommentRemoved { .. }),
+        |it| matches!(it, Warning::UnsupportedElement { .. }),
+        |it| *it == Warning::AnchorLost,
+    ];
+    for (nth, kind) in kinds.into_iter().enumerate() {
+        assert_eq!(count(&note, kind), 250, "{nth}");
+    }
+    assert!(!warnings(&note).contains(&Warning::Truncated));
+    Ok(())
+}
+
+#[test]
+fn php_without_an_end_is_one_piece() -> Result<()> {
+    for piece in [
+        "<?php ",
+        "<?php",
+        "<?=",
+        "<?",
+        "<?xml ",
+        "<pre><?php ",
+        "<pre><?php x</pre>",
+        "<?php &",
+        "<title><?php ",
+        "<a b=\"<?php ",
+        "</<?php ",
+    ] {
+        convert_quickly(piece.repeat(200_000))?;
+    }
+    let note = convert_quickly("<?php ".repeat(200_000))?;
+    assert_eq!(warnings(&note), []);
+    assert_eq!(note.document.blocks.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn much_php_stays_within_the_budget() -> Result<()> {
+    for piece in [
+        "<?=?>",
+        "<?php a() ?><p>x</p>",
+        "<pre><?=?>",
+        "<p><b><?=?>",
+        "<?xml ?>",
+    ] {
+        convert_quickly(piece.repeat(100_000))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_very_long_srcset_is_read_once() -> Result<()> {
+    let long = (0..5_000).map(|n| format!("https://a.example/{n}.png {n}w,"));
+    let note = convert_quickly(format!("<img srcset='{}'>", long.collect::<String>()))?;
+    let last = "https://a.example/4999.png";
+    assert!(note.document.blocks.iter().any(|block| matches!(block,
+        Block::Image(image) if matches!(&image.source, ImageSource::Remote(url) if url.as_str() == last))));
+    for (piece, times) in [
+        (",", 1_000_000),
+        ("a.png (", 200_000),
+        ("a, ", 300_000),
+        ("1w ", 300_000),
+    ] {
+        convert_quickly(format!("<img srcset='{}'>", piece.repeat(times)))?;
+    }
+    // Every image of a picture looks for the first source that says something.
+    let (sources, images) = ("<source>".repeat(20_000), "<img>".repeat(20_000));
+    convert_quickly(format!("<picture>{sources}{images}</picture>"))?;
+    Ok(())
+}
+
+#[test]
+fn links_in_code_do_not_multiply() -> Result<()> {
+    let address = format!("https://a.example/{}", "x".repeat(7000));
+    let html = format!("<pre><a href='{address}'>x{}", "<pre>y".repeat(100_000));
+    convert_quickly(html)?;
+    let nested = "<span data-url=x>".repeat(140);
+    convert_quickly(format!("<pre>{nested}{}", "<i> </i>".repeat(40_000)))?;
+    let many = (0..50_000).map(|n| format!("<a href='https://a.example/{n}'>x</a>"));
+    convert_quickly(format!("<pre>{}</pre>", many.collect::<String>()))?;
     Ok(())
 }
 

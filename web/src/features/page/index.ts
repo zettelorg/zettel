@@ -1,3 +1,3 @@
 export { askForPage } from "./ahead";
-export { KeptTitle } from "./kept-title";
+export { KeptWords } from "./kept-words";
 export { PageScreen } from "./pages";

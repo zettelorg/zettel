@@ -1,19 +1,19 @@
-//! What is kept of the address of a public link lets anybody in who has the secret key of the server as well. So
-//! it is read and written in one file, and leaves the crate by two functions. Rust cannot hold everybody to
+//! What is kept of the address of a public link lets anybody in, sealed or not, if they have the secret key of the
+//! server where it is sealed. So it is read and written in one file, and leaves the crate by two functions. Rust cannot hold everybody to
 //! that: whoever has the pool can write a statement. So this reads the sources.
 
 use anyhow::Result;
 
 use crate::doors::sources;
 
-/// The one file that may name the column.
+/// The one file that may name the columns.
 const HOME: &str = "public/address.rs";
 
 #[test]
-fn the_sealed_address_is_named_in_one_file() -> Result<()> {
+fn what_is_kept_of_an_address_is_named_in_one_file() -> Result<()> {
     let mut named = Vec::new();
     for (name, code) in sources()? {
-        if code.contains("address_sealed") {
+        if code.contains("address_sealed") || code.contains("address_plain") {
             named.push(name);
         }
     }
@@ -43,7 +43,7 @@ fn no_statement_reads_every_column_of_a_link() -> Result<()> {
 /// It leaves the file as a `StoredAddress`, which two functions give out: the one for the route that shows an
 /// address again, and the one for `zettel verify`. Nothing else makes one, and it cannot be written to a client.
 #[test]
-fn a_sealed_address_leaves_by_two_functions() -> Result<()> {
+fn a_kept_address_leaves_by_two_functions() -> Result<()> {
     let sources = sources()?;
     let home = sources.iter().find(|(name, _)| name == HOME);
     let (_, home) = home.expect("the file is there");

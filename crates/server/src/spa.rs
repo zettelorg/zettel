@@ -23,16 +23,40 @@ pub(crate) fn serve(uri: &Uri) -> Response {
     }
 }
 
+/// Which build of the UI this is, or `None` without one: the same text that the UI has in itself (`web/src/lib/build.ts`),
+/// so a tab knows whether the server has another one than itself. A version does not say that: whoever builds the
+/// image without one has the same before an update and after it.
 #[cfg(feature = "embed-ui")]
-fn asset(path: &str) -> Option<Response> {
-    use axum::http::HeaderValue;
+pub(crate) fn build() -> Option<&'static str> {
+    use std::sync::LazyLock;
 
+    static BUILD: LazyLock<Option<String>> = LazyLock::new(|| {
+        let build = String::from_utf8(file("build.txt")?.data.into_owned()).ok()?;
+        (!build.is_empty()).then_some(build)
+    });
+    BUILD.as_deref()
+}
+
+#[cfg(not(feature = "embed-ui"))]
+pub(crate) fn build() -> Option<&'static str> {
+    None
+}
+
+#[cfg(feature = "embed-ui")]
+fn file(path: &str) -> Option<rust_embed::EmbeddedFile> {
     // Relative to this crate's manifest directory.
     #[derive(rust_embed::Embed)]
     #[folder = "../../web/dist"]
     struct Assets;
 
-    let file = <Assets as rust_embed::Embed>::get(path)?;
+    <Assets as rust_embed::Embed>::get(path)
+}
+
+#[cfg(feature = "embed-ui")]
+fn asset(path: &str) -> Option<Response> {
+    use axum::http::HeaderValue;
+
+    let file = file(path)?;
     let content_type = HeaderValue::from_str(file.metadata.mimetype()).ok()?;
     // Vite content-hashes everything under assets/, so those can be cached
     // forever. index.html names the current hashes and must never be cached.

@@ -22,7 +22,9 @@ use crate::words::words;
 /// `merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines
 /// of text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because
 /// loading it would tell its server who reads. `address_as_text`: an address that no link can have here stands
-/// behind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `search_as_text`: of a saved
+/// behind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `script_as_code`: a script or a
+/// widget of Trilium is its source, and does not run. `link_in_code`: code has no links, so what one led to stands after
+/// the code. `search_as_text`: of a saved
 /// search there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a
 /// link. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the
 /// original as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was
@@ -104,6 +106,8 @@ pub enum ImportWarning {
     UnusableEntry,
     UnknownFile,
     DamagedFile,
+    ScriptAsCode,
+    LinkInCode,
     PeopleAndAccessLeftOut,
     SpaceAsPage,
     MentionAsText,
@@ -170,6 +174,8 @@ words!(ImportWarning {
     UnusableEntry = "unusable_entry",
     UnknownFile = "unknown_file",
     DamagedFile = "damaged_file",
+    ScriptAsCode = "script_as_code",
+    LinkInCode = "link_in_code",
     PeopleAndAccessLeftOut = "people_and_access_left_out",
     SpaceAsPage = "space_as_page",
     MentionAsText = "mention_as_text",

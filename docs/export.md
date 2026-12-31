@@ -38,7 +38,8 @@ it. One export runs at a time for an account, and four on a server; whoever come
 come back. A reader who takes less than 16 KiB a second loses the connection, and so does an export after twelve hours.
 [limits.md](limits.md#exports) has these numbers, and how many pages a server can export at once. A link on another site begins no
 export in the browser of somebody who is signed in, where the browser says where a request comes from, as all current ones do: it
-would take their turn, so it is refused with the status 403 and the code `cross_origin`. An address that you type or keep as a bookmark works, and so does every program with a token.
+would take their turn. Whoever clicks one gets the app, where they can export what they want, and what a page asks for by itself is
+refused with the status 403 and the code `cross_origin`. An address that you type or keep as a bookmark works, and so does every program with a token.
 
 ## What is in it
 

@@ -1,18 +1,21 @@
 import { createLink } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { cx, Icon, sidebarRow } from "@/ui";
 
 interface NavAnchorProps extends ComponentProps<"a"> {
   icon: LucideIcon;
+  /** What stands at the end of the row, such as a number. */
+  end?: ReactNode;
 }
 
-function NavAnchor({ icon, className, children, ...props }: NavAnchorProps) {
+function NavAnchor({ icon, end, className, children, ...props }: NavAnchorProps) {
   return (
     <a {...props} className={cx(sidebarRow, className)}>
       <Icon icon={icon} />
       <span className="min-w-0 flex-1 truncate">{children}</span>
+      {/* The space is for a screen reader, which hears both as one name. */} {end}
     </a>
   );
 }

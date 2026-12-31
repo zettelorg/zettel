@@ -3,6 +3,7 @@
 mod by_hand;
 mod everything;
 mod from_zettel;
+mod losses;
 mod refused;
 mod running;
 mod support;

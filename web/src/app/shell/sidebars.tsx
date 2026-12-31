@@ -1,8 +1,9 @@
-import { House, SlidersHorizontal, Trash2 } from "lucide-react";
+import { House, Inbox, SlidersHorizontal, Trash2 } from "lucide-react";
 
 import type { WorkspaceSummary } from "@/api/types";
 
 import { NavRow } from "./nav";
+import { UnreadCount } from "./unread";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 /** Tells the shell where a place of the sidebar is, and `null` when it is gone. */
@@ -33,6 +34,14 @@ export function WorkspaceSidebar({
       <nav aria-label="Workspace" className="mt-1 flex flex-col gap-px">
         <NavRow to="/w/$slug" params={{ slug }} activeOptions={{ exact: true }} icon={House}>
           Home
+        </NavRow>
+        <NavRow
+          to="/w/$slug/inbox"
+          params={{ slug }}
+          icon={Inbox}
+          end={<UnreadCount workspace={workspace.id} />}
+        >
+          Inbox
         </NavRow>
         <div ref={actionsPlace} className="flex flex-col gap-px" />
       </nav>

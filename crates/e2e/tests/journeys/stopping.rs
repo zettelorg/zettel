@@ -170,3 +170,24 @@ async fn a_server_that_is_still_starting_stops_as_cleanly() -> Result<()> {
     assert!(ended.success(), "{ended}");
     db.close().await
 }
+
+/// Whatever reads its log has gone before it: a pipe that was closed, or the log driver of a container that ends. It
+/// still saves what it was given, and ends as if somebody had read all of it.
+#[tokio::test]
+async fn a_server_whose_log_nobody_reads_goes_on_and_stops_as_cleanly() -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let owner = stage.member(&stage.world.a.owner)?;
+    let top = stage.pages.team.top();
+    stage.server.stop_reading().await;
+    let page = owner.write_page(top, "Nobody reads the log").await?;
+    // Whoever is connected gives it more to say while it stops.
+    let _listens = owner.listen().await?;
+    stage.server.terminate()?;
+    let ended = stage.server.ends().await?;
+    ensure!(ended.success(), "{ended}");
+
+    stage.server = stage.server.settings().clone().start().await?;
+    let tree = owner.tree().await?;
+    ensure!(tree.iter().any(|node| node.id == page), "it is not saved");
+    stage.end().await
+}

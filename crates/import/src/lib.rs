@@ -58,7 +58,7 @@ pub use tree::{
     Attachment, AttachmentId, BodyFormat, ClonePlacement, InvalidId, MetaError, Note, NoteId,
     NoteTree, NoteType, RejectedNote, RejectedProblem,
 };
-pub use warning::{ContentLoss, CountedWarning, LossKind, NoteWarning, Warning};
+pub use warning::{ContentLoss, Counted, CountedWarning, LossKind, NoteWarning, Warning};
 pub use zettel_export::{PageRoom, ThreadRecord};
 
 pub use zettel::{

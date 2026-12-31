@@ -169,18 +169,32 @@ const PAGE = `${WORKSPACE}/pages/{page_id}`;
  * is what most tests mean. So is a workspace without tags and a page that nothing links to: every
  * open page asks for its tags, for those it could get, for the pages that link to it, and for the
  * threads of comments on it, of which most pages in a test have none. The share dialog of a page
- * asks for its public links, which most pages do not have. A page that is open for writing also
+ * asks for its public links, which most pages do not have. Every workspace shows how much its reader has not read, which is
+ * nothing, and an open page asks who could be mentioned on it, which is nobody. A page that is open for writing also
  * asks what the server shows of links, which is everything. A handler of the test's own replaces
  * it.
  */
 const byDefault: MockHandlers = {
   "GET /api/auth/methods": passwordOnly,
-  "GET /api/info": () => ({ name: "zettel", version: "0.0.0", link_previews: "on", embeds: "on" }),
+  "GET /api/info": () => ({
+    name: "zettel",
+    version: "0.0.0",
+    ui: null,
+    link_previews: "on",
+    embeds: "on",
+  }),
   [`GET ${WORKSPACE}/tags`]: () => listOf([]),
   [`GET ${PAGE}/tags`]: () => listOf([]),
   [`GET ${PAGE}/backlinks`]: () => ({ items: [], next: null }),
   [`GET ${PAGE}/public-links`]: () => ({ allowed: "yes", items: [], next: null, above: [] }),
-  [`GET ${PAGE}/threads`]: () => ({ items: [], next: null, named: { people: [], pages: [] } }),
+  [`GET ${PAGE}/threads`]: () => ({
+    open_threads: 0,
+    items: [],
+    next: null,
+    named: { people: [], pages: [] },
+  }),
+  [`GET ${WORKSPACE}/members`]: () => listOf([]),
+  [`GET ${WORKSPACE}/notifications/count`]: () => ({ count: "exactly", unread: 0 }),
 };
 
 /**

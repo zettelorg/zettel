@@ -101,7 +101,7 @@ fn every_note_is_importable_or_skipped_with_a_reason() -> Result<()> {
     assert_eq!(
         ids,
         [
-            "root1", "plants", "under", "manual", "board", "photo", "damaged", "absent"
+            "root1", "plants", "under", "manual", "board", "photo", "script", "damaged", "absent"
         ]
     );
     let format = "markdown".to_owned();
@@ -111,7 +111,6 @@ fn every_note_is_importable_or_skipped_with_a_reason() -> Result<()> {
             ("drawing", SkipReason::UnsupportedType),
             ("markdown", SkipReason::UnsupportedFormat { format }),
             ("lost", SkipReason::MissingFile),
-            ("script", SkipReason::Script),
             ("hidden", SkipReason::Protected),
             ("secret", SkipReason::Protected),
             ("future", SkipReason::UnsupportedType),
@@ -249,9 +248,9 @@ fn code_files_and_images_become_one_block() -> Result<()> {
 fn notes_that_cannot_be_converted_say_why() -> Result<()> {
     let mut export = garden()?;
     assert!(matches!(
-        export.convert(&id("script")?),
+        export.convert(&id("lost")?),
         Err(ImportError::NotImportable {
-            reason: SkipReason::Script,
+            reason: SkipReason::MissingFile,
             ..
         })
     ));

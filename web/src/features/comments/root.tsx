@@ -3,16 +3,19 @@ import "./comments.css";
 import { useEffect, useMemo } from "react";
 
 import { PanelSlot } from "@/app/panel-slot";
-import { useMe } from "@/app/session";
+import { useMe, useWorkspace } from "@/app/session";
 import { loadCommentField } from "@/editor";
 import { atLeastLevel } from "@/features/sharing";
+import { copyPageLink, threadHash } from "@/features/tree";
 import { VisuallyHidden } from "@/ui";
 
+import { useBegun } from "./begun";
 import { DeskOf, useDeskOf } from "./desk";
-import { type PageCommentsProps, useWhere } from "./entry";
+import type { PageCommentsProps } from "./entry";
 import { useNews, useSaid } from "./news";
 import { OnPage } from "./on-page";
 import { Panel } from "./panel";
+import { useWhere } from "./queries";
 import type { Who } from "./reader";
 
 export interface CommentsRootProps extends PageCommentsProps {
@@ -24,18 +27,14 @@ export interface CommentsRootProps extends PageCommentsProps {
  * The comments of a page, once they are needed: the threads under its title, the panel with all of
  * them, every change to them, and the one region that tells a screen reader what happened.
  */
-export function CommentsRoot({
-  node,
-  pages,
-  trashed,
-  panel,
-  onPanelChange,
-  writesAtOnce,
-}: CommentsRootProps) {
+export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: CommentsRootProps) {
   const me = useMe();
+  const { slug } = useWorkspace();
+  const { panel, show, made, talk } = comments;
   const where = useWhere(node.id);
   const [said, announce] = useSaid();
   const desk = useDeskOf(where, announce);
+  const begun = useBegun(panel, where.page_id, desk);
   useNews(where, me.user_id, announce);
   const who = useMemo<Who>(
     () => ({
@@ -43,8 +42,16 @@ export function CommentsRoot({
       rules: !trashed && atLeastLevel(node.level, "full"),
       me: { id: me.user_id, name: me.display_name },
       pages,
+      copyLink: (thread) => void copyPageLink(slug, node, threadHash(thread)),
+      goToWords: trashed
+        ? null
+        : (thread) => {
+            // Its words stand out in the text while it is the one that is read.
+            show({ is: "one", thread, focus: "text" });
+            if (talk.text?.show(thread) !== true) announce("These words are not on the page now");
+          },
     }),
-    [trashed, node.level, me.user_id, me.display_name, pages],
+    [trashed, node, me.user_id, me.display_name, pages, slug, show, talk, announce],
   );
   // Whoever may answer has the field before the first key, not after it.
   useEffect(() => {
@@ -56,10 +63,24 @@ export function CommentsRoot({
       <VisuallyHidden>
         <span role="status">{said}</span>
       </VisuallyHidden>
-      <OnPage who={who} frozen={trashed} writesAtOnce={writesAtOnce} />
-      {panel && (
+      <OnPage
+        who={who}
+        frozen={trashed}
+        writesAtOnce={writesAtOnce}
+        begun={begun}
+        isWritten={panel.is === "words"}
+      />
+      {panel.is !== "closed" && (
         <PanelSlot label="Comments">
-          <Panel who={who} frozen={trashed} onClose={() => onPanelChange(false)} />
+          <Panel
+            view={panel}
+            who={who}
+            frozen={trashed}
+            talk={talk}
+            begun={begun}
+            onShow={show}
+            onMade={made}
+          />
         </PanelSlot>
       )}
     </DeskOf>

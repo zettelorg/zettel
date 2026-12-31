@@ -139,9 +139,10 @@ describe("what somebody wrote", () => {
   });
 
   it("is not for others to change or delete, unless they have full access", async () => {
-    await openPlan(threadServer([question()]));
-    await thread(BY_BEN);
-    expect(screen.queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument();
+    const { user } = await openPlan(threadServer([question()]));
+    await user.click(await screen.findByRole("button", { name: "Actions for the comment by Ben" }));
+    expect(await screen.findByRole("menuitem", { name: "Copy link" })).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem")).toHaveLength(1);
   });
 
   it("is deleted by somebody with full access, who can delete the whole thread too", async () => {

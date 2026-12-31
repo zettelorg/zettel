@@ -279,14 +279,13 @@ const answers: { [Route in Change]: Again<Route> } = {
     input: { path, body },
   }) => linkPreview(ask, path, body.href),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/move": samePage,
-  // The server shows the address again if it keeps it. If not, the one that got lost is gone:
-  // the link is taken back, or a new address takes its place.
+  // The server keeps the address, and shows it again.
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links": ({ ask, input, made }) =>
-    linkWithAddress(ask, input.path, idOf.link(made), "secret"),
+    linkWithAddress(ask, input.path, idOf.link(made)),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address": ({
     ask,
     input: { path },
-  }) => linkWithAddress(ask, path, path.link_id, "link"),
+  }) => linkWithAddress(ask, path, path.link_id),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/address/read": never,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}/keeper": async ({
     ask,

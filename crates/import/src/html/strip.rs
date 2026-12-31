@@ -6,6 +6,7 @@
 //! kept as it is, tags and all.
 
 use super::kind::Kind;
+use super::srcset;
 use super::work::Work;
 use crate::links::{data_header, is_data};
 
@@ -194,6 +195,11 @@ impl<'a> Stripper<'a> {
                 self.push_value(value);
             }
         }
+        if name == "img" && attribute(tag, "src").is_none_or(|src| src.trim().is_empty()) {
+            self.work.charge(2 * tag.len());
+            let largest = attribute(tag, "srcset").and_then(srcset::largest);
+            self.push_value(largest.unwrap_or_default());
+        }
         // Any other starts a new line, or the words on either side of it would run together.
         if !Kind::runs_on(&name) {
             self.text.push(BREAK);
@@ -224,7 +230,7 @@ impl<'a> Stripper<'a> {
 }
 
 /// Where a tag ends if its quoted values are respected.
-fn tag_end(markup: &str) -> Option<usize> {
+pub(super) fn tag_end(markup: &str) -> Option<usize> {
     let mut quote = None;
     let mut previous = b' ';
     for (position, byte) in markup.bytes().enumerate() {
@@ -337,6 +343,17 @@ mod tests {
         assert_eq!(paragraphs("<a title=\"open>text</a>"), ["text"]);
         let data = "<img alt=me src=\"data:image/png;base64,AAAA\"><a href=' DATA:x'>y</a>";
         assert_eq!(paragraphs(data), ["me y"]);
+    }
+
+    #[test]
+    fn an_image_without_src_has_the_address_of_its_largest_picture() {
+        for (html, expected) in [
+            ("<img alt=me srcset='s.png 1w, l.png 2w'>", "me l.png"),
+            ("<img src=a.png srcset='s.png 1w, l.png 2w'>", "a.png"),
+            ("<img srcset='data:image/png;base64,AA 2x'>x", "x"),
+        ] {
+            assert_eq!(paragraphs(html).join(" "), expected, "{html}");
+        }
     }
 
     #[test]

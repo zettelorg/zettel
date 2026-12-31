@@ -26,7 +26,8 @@ use crate::schema::{NodeKind, attribute, own_attribute_names};
 /// - A block with the same id is changed in place, and only where it is different: attribute by
 ///   attribute, cell by cell and word by word, so that whoever types in it at that moment keeps what
 ///   they type where they type it. It may have comments that the page has already, and no others.
-/// - A block that moved is removed, and a copy of it is put in with what is different.
+/// - A block that moved is removed, and a copy of it is put in with what is different. One that this version does not know,
+///   with content that no editor writes, cannot be copied: it stays, and the others move around it.
 /// - A wanted block without an id, or with one that is not in the page, counts as the one with the same
 ///   content, if there is one.
 /// - Very many changes in a very long page are one, which replaces everything from the first to the
@@ -40,7 +41,8 @@ use crate::schema::{NodeKind, attribute, own_attribute_names};
 ///
 /// # Errors
 ///
-/// When a block that is new or has changed has content that can only be read.
+/// When a block that is new or has changed has content that can only be read, or two blocks that cannot be copied are wanted
+/// in another order.
 pub fn replace(current: &Tree, wanted: &[Block]) -> Result<Vec<Edit>, WriteError> {
     replace_among(current, wanted, &KnownThreads::default())
 }
@@ -58,6 +60,37 @@ pub fn replace_among(
     wanted: &[Block],
     known: &KnownThreads,
 ) -> Result<Vec<Edit>, WriteError> {
+    changes_to(current, wanted, known, Unmovable::IsRefused)
+}
+
+/// The same for an older version of the page, which [`bring_back`](super::bring_back()) has made of what can be written.
+/// Two blocks that cannot be copied stay in the order that they have, whatever that of the version is: nobody could put
+/// them into it, and to refuse would keep all of the version from coming back.
+///
+/// # Errors
+///
+/// As [`replace`], but for that order.
+pub fn put_back_among(
+    current: &Tree,
+    wanted: &[Block],
+    known: &KnownThreads,
+) -> Result<Vec<Edit>, WriteError> {
+    changes_to(current, wanted, known, Unmovable::Stays)
+}
+
+/// What becomes of a block that cannot be copied and is wanted on the other side of another such block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unmovable {
+    IsRefused,
+    Stays,
+}
+
+fn changes_to(
+    current: &Tree,
+    wanted: &[Block],
+    known: &KnownThreads,
+    unmovable: Unmovable,
+) -> Result<Vec<Edit>, WriteError> {
     let (places, have): (Vec<usize>, Vec<Block>) = placed(current).into_iter().unzip();
     // A merge can leave an id in a page twice. The second block with it counts as having none.
     let have = canonical(&have);
@@ -67,7 +100,19 @@ pub fn replace_among(
         .map(|place| element(&current.children[*place]))
         .collect();
     let can_stay = |pair: Pair| can_become(elements[pair.have], &have[pair.have], &want[pair.want]);
-    let Alignment { partner, stay } = align(&have, &want, can_stay);
+    let is_fixed = |at: usize| cannot_be_copied(elements[at], &have[at]);
+    let mut alignment = align(&have, &want, can_stay);
+    if unmovable == Unmovable::Stays {
+        let in_order = alignment.in_their_order(want.clone(), is_fixed);
+        if in_order != want {
+            want = canonical(&in_order);
+            let can_stay =
+                |pair: Pair| can_become(elements[pair.have], &have[pair.have], &want[pair.want]);
+            alignment = align(&have, &want, can_stay);
+        }
+    }
+    alignment.around(is_fixed);
+    let Alignment { partner, stay } = alignment;
     for (want, partner) in want.iter_mut().zip(&partner) {
         if let Some(have) = partner.map(|partner| &have[partner]) {
             want.id = want.id.take().or_else(|| have.id.clone());
@@ -95,7 +140,8 @@ pub fn replace_among(
         return Ok(vec![Edit::ReplaceAll { nodes }]);
     }
     if steps > MAX_STEPS {
-        return Ok(vec![page.rewrite()?]);
+        // Not over a block that cannot be copied. Then it takes as long as it takes.
+        return Ok(page.rewrite().map_or(edits, |all| vec![all]));
     }
     Ok(edits)
 }
@@ -353,6 +399,13 @@ impl Page<'_> {
         let stored = stored_indent(&element.attributes);
         Indent::try_from(deepest).map_or(stored, |deepest| stored.min(deepest))
     }
+}
+
+/// Whether nobody can put this block anywhere else: this version does not know what it is, so it is not written anew, and
+/// has content that the engine does not write.
+fn cannot_be_copied(element: Option<&Element>, block: &Block) -> bool {
+    matches!(block.content, BlockContent::Unsupported { .. })
+        && element.is_some_and(|element| element.children.iter().any(has_foreign))
 }
 
 fn has_foreign(node: &Node) -> bool {

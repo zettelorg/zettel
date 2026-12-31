@@ -72,7 +72,7 @@ pub enum News {
 }
 
 /// What became of things that are sealed with the secret key of the server: the keys of connections to
-/// providers, which belong to no workspace, and the addresses of public links.
+/// providers, which belong to no workspace, and addresses of public links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Sealed {
     /// None is stored.
@@ -134,8 +134,12 @@ pub struct Verified {
     /// Notifications about a comment that is not where they say. Nothing of a comment is lost with one.
     pub damaged_notifications: u64,
     pub keys: Sealed,
-    /// The addresses of public links that are kept to be shown again.
-    pub addresses: Sealed,
+    /// The addresses of public links that a server with a secret key has kept to show them again.
+    pub sealed_addresses: Sealed,
+    /// Those that one without a secret key has kept, as they are.
+    pub plain_addresses: u64,
+    /// Those of them that are not the address by which their link is found.
+    pub damaged_plain_addresses: u64,
 }
 
 impl Verified {
@@ -143,7 +147,9 @@ impl Verified {
     pub fn is_whole(&self) -> bool {
         let damaged = self.damaged_tables + self.damaged_pages + self.damaged_files;
         let damaged = damaged + self.damaged_comments + self.damaged_notifications;
-        self.disk == Disk::Sound && damaged + self.keys.damaged() + self.addresses.damaged() == 0
+        let damaged = damaged + self.damaged_plain_addresses;
+        self.disk == Disk::Sound
+            && damaged + self.keys.damaged() + self.sealed_addresses.damaged() == 0
     }
 }
 

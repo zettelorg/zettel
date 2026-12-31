@@ -1,17 +1,16 @@
 //! The addresses of public links: where a new one is made, and where one that is kept is opened again.
 //!
 //! An address is `<the server>/shared/<secret>`. The database has the hash of the secret, by which a visitor is
-//! found, and the secret itself sealed with `ZETTEL_SECRET_KEY`, for whoever has full access to the page and asks
-//! for the address again. A server without that key seals nothing, and shows each address once.
+//! found, and the secret itself, for whoever has full access to the page and asks for the address again. With
+//! `ZETTEL_SECRET_KEY` it is sealed there, and without it is stored as it is. A server that gets a key later
+//! leaves what is there as it is and seals each address that it makes from then on.
 //!
-//! What is sealed is bound to its link, so it opens in no other row, and it counts as the address only if it has
-//! the hash that visitors are found by. `zettel verify` asks the same of every link.
+//! What is sealed is bound to its link, so it opens in no other row, and whatever is kept counts as the address
+//! only if it has the hash that visitors are found by. `zettel verify` asks the same of every link.
 
 use zettel_api::{PublicLinkSecret, SecretUrl};
 use zettel_db::SecretHash;
-use zettel_db::public::{
-    AddressKeeping, KeptAddress, LinkPlace, NewAddress, SealedAddress, StoredAddress,
-};
+use zettel_db::public::{KeptAddress, LinkPlace, NewAddress, SealedAddress, StoredAddress};
 
 use crate::app_error::AppError;
 use crate::auth::random_bytes;
@@ -21,7 +20,7 @@ use crate::vault::{Sealing, SecretKey, Vault};
 /// What the handlers share.
 #[derive(Debug)]
 pub(crate) struct Addresses {
-    /// `None` without `ZETTEL_SECRET_KEY`: no address is kept.
+    /// `None` without `ZETTEL_SECRET_KEY`: addresses are kept as they are.
     vault: Option<Vault>,
 }
 
@@ -29,9 +28,9 @@ pub(crate) struct Addresses {
 #[derive(Debug)]
 pub(crate) enum Opened {
     Secret(PublicLinkSecret),
-    /// Nothing is kept of it, or this server has no key.
+    /// Nothing is kept of it.
     ShownOnce,
-    /// What is kept does not open with the key of this server, or is not the address of the link.
+    /// What is kept takes another key than this server has, or is not the address of the link.
     Damaged,
 }
 
@@ -58,14 +57,6 @@ impl Addresses {
         }
     }
 
-    /// Whether this server can show an address again, for the database, which says so of each link.
-    pub(crate) fn keeping(&self) -> AddressKeeping {
-        match self.vault {
-            Some(_) => AddressKeeping::Kept,
-            None => AddressKeeping::ShownOnce,
-        }
-    }
-
     /// A new secret for the link at `place`, with what is stored of it. **The only place that makes the two**,
     /// so what is kept is always of the secret that visitors are found by.
     pub(crate) fn make(
@@ -74,7 +65,7 @@ impl Addresses {
     ) -> Result<(PublicLinkSecret, NewAddress), AppError> {
         let secret = PublicLinkSecret::from_bytes(&random_bytes()?);
         let kept = match &self.vault {
-            None => KeptAddress::ShownOnce,
+            None => KeptAddress::Plain(secret.clone()),
             Some(vault) => KeptAddress::Sealed(seal(vault, &secret, place)?),
         };
         let new = NewAddress::new(place, SecretHash::of(&secret), kept);
@@ -82,23 +73,23 @@ impl Addresses {
     }
 
     /// Whether what is stored of an address opens here, and is the address of its link: what `zettel verify`
-    /// asks of each one that has something sealed.
+    /// asks of each one that is kept.
     pub(crate) fn opens(&self, stored: &StoredAddress) -> bool {
         matches!(self.open(stored), Opened::Secret(_))
     }
 
-    /// The secret behind what is stored of an address. **The only way from what is sealed to an address.**
+    /// The secret behind what is stored of an address. **The only way from what is kept to an address.**
     pub(crate) fn open(&self, stored: &StoredAddress) -> Opened {
-        match (&self.vault, &stored.kept) {
-            (None, _) | (_, KeptAddress::ShownOnce) => Opened::ShownOnce,
-            (Some(vault), KeptAddress::Sealed(sealed)) => {
-                let opened = open(vault, sealed, stored.place);
-                // One that opens and is another secret leads nowhere, or to another link.
-                let opened =
-                    opened.filter(|secret| SecretHash::of(secret).matches(stored.hash.as_bytes()));
-                opened.map_or(Opened::Damaged, Opened::Secret)
-            }
-        }
+        let secret = match (&stored.kept, &self.vault) {
+            (KeptAddress::ShownOnce, _) => return Opened::ShownOnce,
+            (KeptAddress::Plain(secret), _) => Some(secret.clone()),
+            (KeptAddress::Sealed(sealed), Some(vault)) => open(vault, sealed, stored.place),
+            (KeptAddress::Sealed(_), None) => None,
+        };
+        // One of another secret leads nowhere, or to another link.
+        secret
+            .filter(|secret| SecretHash::of(secret).matches(stored.hash.as_bytes()))
+            .map_or(Opened::Damaged, Opened::Secret)
     }
 }
 
@@ -211,22 +202,29 @@ mod tests {
     }
 
     #[test]
-    fn a_server_without_a_secret_key_keeps_nothing_and_shows_nothing() {
-        let none = Addresses::new(None);
-        assert_eq!(none.keeping(), AddressKeeping::ShownOnce);
-        let here = place();
-        let (_, new) = none.make(here).unwrap();
-        assert_eq!(new.kept(), &KeptAddress::ShownOnce);
-        let shown_once = stored(here, &new, KeptAddress::ShownOnce);
-        assert!(matches!(none.open(&shown_once), Opened::ShownOnce));
+    fn a_server_without_a_secret_key_keeps_an_address_as_it_is_and_opens_none_that_is_sealed() {
+        let (none, ours, here) = (Addresses::new(None), addresses("ab"), place());
+        let (secret, new) = none.make(here).unwrap();
+        assert_eq!(new.kept(), &KeptAddress::Plain(secret.clone()));
+        let plain = stored(here, &new, new.kept().clone());
+        // Also on a server that has got a key since.
+        for server in [&none, &ours] {
+            let Opened::Secret(opened) = server.open(&plain) else {
+                panic!("it does not open");
+            };
+            assert_eq!(opened, secret);
+        }
 
-        // What a server with a key has sealed stays shut on one without.
-        let ours = addresses("ab");
-        assert_eq!(ours.keeping(), AddressKeeping::Kept);
         let (_, new, sealed) = kept(&ours, here);
         let whole = stored(here, &new, KeptAddress::Sealed(sealed));
-        assert!(matches!(none.open(&whole), Opened::ShownOnce));
-        assert!(matches!(ours.open(&shown_once), Opened::ShownOnce));
+        assert!(matches!(none.open(&whole), Opened::Damaged));
+        // Not the secret that visitors are found by.
+        let swapped = stored(here, &new, KeptAddress::Plain(secret));
+        assert!(matches!(none.open(&swapped), Opened::Damaged));
+        // From a version that kept none.
+        let old = stored(here, &new, KeptAddress::ShownOnce);
+        assert!(matches!(none.open(&old), Opened::ShownOnce));
+        assert!(matches!(ours.open(&old), Opened::ShownOnce));
     }
 
     #[test]

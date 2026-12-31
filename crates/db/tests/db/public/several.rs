@@ -4,9 +4,9 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessLevel, ApiErrorCode, GrantChange, Grantee, PageId, PartOf, PublicLinkAddress,
-    PublicLinkId, PublicLinkSettings, PublicLinksSwitch, SetGrant, TokenScope,
+    PublicLinkId, PublicLinkSecret, PublicLinkSettings, PublicLinksSwitch, SetGrant, TokenScope,
 };
-use zettel_db::public::{AddressKeeping, KeptAddress, LinksOfPage, SealedAddress};
+use zettel_db::public::{KeptAddress, LinksOfPage, SealedAddress};
 use zettel_db::{Db, DbError, Refusal, Scope};
 use zettel_test_support::fixtures::AssistantWorld;
 
@@ -261,21 +261,20 @@ fn sealed(byte: u8) -> KeptAddress {
     sealed.map_or(KeptAddress::ShownOnce, KeptAddress::Sealed)
 }
 
-/// What is kept of an address goes to whoever has full access to the page, each time with a line in the log, and
-/// only from a server that can open it.
+/// What is kept of an address goes to whoever has full access to the page, each time with a line in the log.
 #[tokio::test]
 async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() -> Result<()> {
     let stage = Stage::new().await?;
     let (pages, a) = (&stage.pages, &stage.world.a);
     let page = pages.restricted;
-    let db = stage.db.clone().with_link_addresses(AddressKeeping::Kept);
-    let member = scope(&db, &a.member, a.id).await?;
+    let db = &stage.db;
+    let member = scope(db, &a.member, a.id).await?;
     let (first, _) = address_with(&member, PublicLinkId::generate(), sealed(7));
     let link = db
         .create_public_link(&member, page, &FOR_EVER, &first)
         .await?;
     assert_eq!(link.address, PublicLinkAddress::Kept);
-    let (once, _) = publish(&db, &member, page).await?;
+    let (once, _) = publish(db, &member, page).await?;
     assert_eq!(once.address, PublicLinkAddress::ShownOnce);
     let lines = async || {
         let all = log(&stage.test_db).await?.into_iter();
@@ -331,24 +330,17 @@ async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() 
     let renewed = db.renew_public_link(&member, page, &renewed).await?;
     assert_eq!(renewed.address, PublicLinkAddress::ShownOnce);
 
-    // A server without the secret key hands out nothing of what another one sealed, and says so in its lists.
+    // A server without a secret key keeps one as it is, in the place of what was sealed and the other way round.
+    let secret = PublicLinkSecret::from_bytes(&[9; 32]);
+    let (plain, _) = address_with(&member, link.id, KeptAddress::Plain(secret.clone()));
+    for (another, kept) in [(&second, sealed(8)), (&plain, KeptAddress::Plain(secret))] {
+        let renewed = db.renew_public_link(&member, page, another).await?;
+        assert_eq!(renewed.address, PublicLinkAddress::Kept);
+        let shown = db.show_public_link_address(&member, page, link.id).await?;
+        assert_eq!(shown.kept, kept);
+    }
     db.renew_public_link(&member, page, &second).await?;
-    let without = &stage.db;
-    assert_eq!(links_of(without, &stage.member, page).await?.len(), 2);
-    let listed = without
-        .page_access(&stage.member, page, AccessLevel::Full)
-        .await?;
-    let listed = without.page_public_links(&listed).await?.items;
-    assert!(
-        listed
-            .iter()
-            .all(|link| link.address == PublicLinkAddress::ShownOnce)
-    );
-    let shown = without
-        .show_public_link_address(&stage.member, page, link.id)
-        .await?;
-    assert_eq!(shown.kept, KeptAddress::ShownOnce);
-    assert_eq!(lines().await?.len(), 2);
+    assert_eq!(lines().await?.len(), 4);
 
     // One that has ended has no address.
     db.revoke_public_links(&member, page, LinksOfPage::One(link.id))
@@ -458,7 +450,7 @@ async fn a_link_that_is_over_goes_when_its_address_is_asked_for() -> Result<()> 
 async fn no_address_is_handed_out_while_the_server_has_links_turned_off() -> Result<()> {
     let stage = Stage::new().await?;
     let (pages, a) = (&stage.pages, &stage.world.a);
-    let db = stage.db.clone().with_link_addresses(AddressKeeping::Kept);
+    let db = &stage.db;
     let owner = &stage.owner;
     let (address, _) = address_with(owner, PublicLinkId::generate(), sealed(7));
     let link = db

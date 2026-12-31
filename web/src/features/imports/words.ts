@@ -38,7 +38,9 @@ export function typeName(noteType: string): string {
 /** Why a note does not become a page. */
 export const skipWords = {
   unsupported_type: "Zettel has nothing that could hold a note of this type.",
-  script: "It is a script or a widget that only runs inside Trilium.",
+  // Only an older server says so: today's keeps them as code.
+  script:
+    "It is a script or a widget of Trilium, which older versions of Zettel left out. Import the export again to bring it along as code.",
   protected:
     "It is protected in Trilium, and the export holds only a placeholder for it. Unlock your protected notes in Trilium and export again to bring it along.",
   unsupported_format: "Its text was not exported as HTML.",
@@ -209,6 +211,14 @@ export const warningWords = {
   diagram_as_code: {
     group: "changed",
     what: "Mermaid diagrams. Their source is on the page as code, and is not drawn yet.",
+  },
+  script_as_code: {
+    group: "changed",
+    what: "Scripts and widgets of Trilium. They are kept as code and do not run here.",
+  },
+  link_in_code: {
+    group: "changed",
+    what: "Links in code. The code is unchanged and has no links in it, so they stand below it.",
   },
   search_as_text: {
     group: "changed",

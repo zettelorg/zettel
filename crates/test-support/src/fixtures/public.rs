@@ -39,8 +39,7 @@ impl<'a> PublicLinks<'a> {
         Ok(self.publish_link(page, keeper, shows).await?.secret)
     }
 
-    /// The same, with its id. Nothing is kept of its address, as on a server without a secret key: only a
-    /// server can seal one.
+    /// The same, with its id. Nothing is kept of its address, as in a version that kept none.
     ///
     /// # Errors
     ///

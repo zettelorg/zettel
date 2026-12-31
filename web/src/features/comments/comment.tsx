@@ -1,15 +1,16 @@
 import { Ellipsis } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { nameOf, UNREADABLE_COMMENT } from "@/api/comment-words";
 import type { Comment, CommentAuthor, Inline, ThreadId } from "@/api/types";
 import type { BlockSources } from "@/features/blocks";
 import { Confirm, When } from "@/features/settings";
 import { Avatar, IconButton, Menu, MenuItem } from "@/ui";
 
-import { type Act, type Place, useDesk } from "./desk";
+import { type Act, useDesk } from "./desk";
 import type { Reader } from "./reader";
 import { Said } from "./said";
-import { nameOf, throughOf } from "./words";
+import { throughOf } from "./words";
 import { Writing } from "./write";
 
 interface ByProps {
@@ -117,7 +118,7 @@ export function CommentRow({ thread, comment, reader, frozen, lead, more }: Comm
   const desk = useDesk();
   const [editing, setEditing] = useState(false);
   const acts = useFocusBack(editing);
-  const place: Place = { at: "comment", thread, comment: comment.id };
+  const place = { at: "comment", thread, comment: comment.id } as const;
   const sending = desk.sending(place);
   const may = mayOf(comment, reader, frozen);
   const failure = desk.failure(comment.id);
@@ -141,7 +142,7 @@ export function CommentRow({ thread, comment, reader, frozen, lead, more }: Comm
             action="Save"
             initial={text ?? undefined}
             reader={reader}
-            onSent={stop}
+            onSend={(written) => desk.send(place, written, stop)}
             onClose={stop}
           />
         ) : (
@@ -176,7 +177,7 @@ interface ShownProps {
 /** What a comment says, as far as it can be read. */
 function Shown({ text, sources }: ShownProps) {
   if (text === null) {
-    return <p className="cm-unreadable">This comment cannot be read by this version of Zettel.</p>;
+    return <p className="cm-unreadable">{UNREADABLE_COMMENT}</p>;
   }
   return <Said text={text} sources={sources} />;
 }

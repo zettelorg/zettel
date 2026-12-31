@@ -51,6 +51,26 @@ async fn while_somebody_types_a_page_is_settled_every_ten_seconds() -> Result<()
     Ok(())
 }
 
+/// Somebody who replaces the text keeps a version, and takes it back if somebody else was faster. One that is made when
+/// the page settles would name only those who have written since that one, which is gone a moment later.
+#[tokio::test]
+async fn a_version_waits_until_one_that_may_be_taken_back_is_certain() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    let turn = rig.collab.version_turn(rig.bodies[0]).await;
+    let mut ana = rig.open(0, 1).await?;
+    ana.write("one").await?;
+    ana.saved().await?;
+    ana.listen(Duration::from_secs(20)).await?;
+    page(&rig, 0, |page| {
+        assert_eq!(page.projections.len(), 1, "what is read does not wait");
+        assert!(page.revisions.is_empty(), "a version rests on another one");
+    });
+    drop(turn);
+    ana.listen(ms(100)).await?;
+    page(&rig, 0, |page| assert_eq!(page.revisions.len(), 1));
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_long_log_becomes_a_snapshot_with_the_same_text() -> Result<()> {
     let rig = Rig::new(1).await?;

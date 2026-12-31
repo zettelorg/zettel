@@ -38,16 +38,8 @@ pub const EVERYTHING: [(&str, &str, Expected); 37] = [
         Expected::Skipped(ImportSkip::MissingFile),
     ),
     ("brokenphoto0", "image", Expected::Page),
-    (
-        "widget000000",
-        "code",
-        Expected::Skipped(ImportSkip::Script),
-    ),
-    (
-        "backend00000",
-        "code",
-        Expected::Skipped(ImportSkip::Script),
-    ),
+    ("widget000000", "code", Expected::Page),
+    ("backend00000", "code", Expected::Page),
     (
         "secret000000",
         "text",

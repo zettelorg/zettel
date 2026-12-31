@@ -6,7 +6,11 @@ import type { ThreadId } from "./ThreadId";
 /**
  * The threads of a page, oldest first. With the first and the last comment of each, a part has twice as many comments.
  */
-export type ThreadList = { named: NamedInComments, items: Array<Thread>, 
+export type ThreadList = { 
+/**
+ * How many threads of the page are open, whatever this list was asked for and however far it goes.
+ */
+open_threads: number, named: NamedInComments, items: Array<Thread>, 
 /**
  * Where the list goes on: send it as `after`. `null` on the last part.
  */

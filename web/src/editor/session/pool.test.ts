@@ -118,6 +118,20 @@ describe("a page that somebody points at", () => {
     expect(held.session.view.save).toEqual({ is: "saved" });
   });
 
+  it("is as if it had never been opened when it came to its end before anybody looked", async () => {
+    const { site, pool } = open();
+    pool.prefetch(W, page(1));
+    await site.quiet();
+    site.server(page(1)).closeAll(4410);
+    await site.quiet();
+    // A screen that opens now says nothing of that end: it asks the server itself.
+    expect(board.news(page(1)).save).toEqual({ is: "opening" });
+    expect(pool.get(page(1))).toBeNull();
+    pool.hold(W, page(1));
+    await site.quiet();
+    expect(site.server(page(1)).sockets).toHaveLength(2);
+  });
+
   it("does not close a page that was open before, when the pointer goes elsewhere", () => {
     const { pool } = open();
     pool.hold(W, page(1)).release();

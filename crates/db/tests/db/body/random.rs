@@ -16,7 +16,7 @@ use zettel_collab::{
 use zettel_db::Scope;
 use zettel_db::body::{
     BodyRef, LogPage, NewBody, NewSnapshot, PageContent, Projection, ReadBody, Restart, SaveError,
-    Started, start,
+    Started, Within, start,
 };
 use zettel_doc::blocks::seed;
 use zettel_doc::engine::{ClientId, DocEngine as _};
@@ -296,8 +296,9 @@ impl Run<'_> {
         let Started { db, writer, .. } = &*self.started;
         db.store_projection(writer, &body, &projection).await?;
         let plain = db
-            .projected_body(&body)
+            .projected_body(&body, usize::MAX)
             .await?
+            .and_then(Within::whole)
             .context("it is not projected")?;
         ensure!(plain.at == projection.at.into());
         ensure!(plain.blocks().await? == projection.content.blocks());

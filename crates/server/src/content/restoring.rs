@@ -2,7 +2,8 @@
 //!
 //! It is one more edit of the page, made as every other one by a program: see `writing.rs`. So the version of what is
 //! there now is stored first, everybody who has the page open gets the change as if somebody had typed it, and if
-//! anybody has typed a letter that is not in that version, it is all done again.
+//! anybody has typed a letter that is not in that version, it is all done again, and what they type waits for it after some
+//! tries.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -13,12 +14,13 @@ use zettel_api::{
     AuditAction, MarkdownLoss, PageId, PageVersion, RestoredVersion, VersionCause, VersionId,
     WorkspaceId,
 };
-use zettel_db::body::VersionText;
+use zettel_db::body::PageHistory;
 use zettel_doc::blocks::{KnownThreads, bring_back, held};
 
 use super::memory::Claim;
+use super::share::Weighed;
 use super::stored::Content;
-use super::versions::{VersionPath, takes};
+use super::versions::VersionPath;
 use super::writing::{Change, Expected, Replaced, Wanted, Writing};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
@@ -72,7 +74,8 @@ pub(crate) async fn restore_version(
     let writing = Writing::begin_with(&state, &scope, page_id, receipt).await?;
     let restoring = Restoring {
         state: &state,
-        text: db.version_text(&page, version_id).await?,
+        page: &page,
+        older: Weighed::of(&state, &page, version_id).await?,
     };
     let Replaced { at, kept, note } = writing.replace(Expected::Any, &restoring).await?;
     Ok(Json(RestoredVersion {
@@ -84,7 +87,9 @@ pub(crate) async fn restore_version(
 
 struct Restoring<'a> {
     state: &'a AppState,
-    text: VersionText,
+    page: &'a PageHistory,
+    /// It is read for each try, with the memory of that one.
+    older: Weighed,
 }
 
 impl Change for Restoring<'_> {
@@ -94,7 +99,7 @@ impl Change for Restoring<'_> {
     const KEPT: VersionCause = VersionCause::BeforeRestore;
 
     fn takes(&self) -> usize {
-        takes(&self.text)
+        self.older.takes()
     }
 
     /// A comment thread that was deleted since the version does not come back with its words, and one that is
@@ -105,7 +110,7 @@ impl Change for Restoring<'_> {
         known: &KnownThreads,
         claim: &Claim,
     ) -> Result<(Wanted, Self::Note), AppError> {
-        let older = self.text.clone().blocks().await?;
+        let older = self.older.blocks(self.state, self.page, claim).await?;
         let (current, claim) = (Arc::clone(current), claim.clone());
         let known = known.clone();
         let made = self.state.cpu().run(Lane::Interactive, move || {

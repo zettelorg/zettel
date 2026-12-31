@@ -162,14 +162,14 @@ describe("SecretDialog", () => {
     const address = `https://notes.example.org/shared/${"cd".repeat(32)}`;
     await renderAtAnAddress(
       <SecretDialog
-        secret={{ kind: "public_link", value: address, expiresAt: null }}
+        secret={{ kind: "link_address", value: address, expiresAt: null }}
         onClose={() => undefined}
       />,
     );
-    const dialog = screen.getByRole("dialog", { name: "Copy the public link" });
-    expect(within(dialog).getByLabelText("Public link")).toHaveValue(address);
+    const dialog = screen.getByRole("dialog", { name: "Copy the address of the public link" });
+    expect(within(dialog).getByLabelText("Address")).toHaveValue(address);
     expect(within(dialog).getByRole("note")).toHaveTextContent(
-      "This address is shown only this once. Copy it now and give it to whoever should read the page. Anybody who has it can read the page, without an account. If it gets lost, make a new address for the link. The old one then stops working.",
+      "Anybody who has this address can read the page, without an account. Give it to whoever should read it. You can copy it again from the list of links, for as long as you have full access to the page.",
     );
     expect(within(dialog).getByText("Works until somebody ends it.")).toBeInTheDocument();
   });
