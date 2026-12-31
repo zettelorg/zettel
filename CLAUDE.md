@@ -109,7 +109,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   end, `talk.rs` says what goes along, `look.rs` has its tools, and `live.rs` what is being answered now, which its person reads by asking again and again what is
   new. Four types say what is allowed, and a test keeps every other way out: `AiOn` (the switch `ZETTEL_AI` is on), `MaySend` (the database lets this one call go,
   for a person who has agreed), `to_provider` (`way.rs`, the one place that makes an `Endpoint`), and `ReadPage` (`inside.rs`, a page of which a route has said
-  something: only such a one becomes a source). `inside.rs` alone makes a request `Channel::Assistant`. Whatever of a result does not fit is not given: `look.rs`
+  something: only such a one becomes a source). `inside.rs` alone makes a request `Channel::Assistant`. Help with a marked text (`texts.rs`, `help.rs`) goes through the same `Under` in `zettel-db`, which alone makes a `MaySend`, and
+  the same `call.rs`; nothing of it is stored. `Masked` in `zettel-doc` puts a number in the place of each address before the text goes out, and takes no other back. Whatever of a result does not fit is not given: `look.rs`
   notes a page as given when it is written down for the model, and `talk.rs` forgets what it has looked up when one of those is gone. A question ends once: every statement that ends one asks for
   `running`, and the trigger `ai_turns_end_once` holds it. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
   (`Sealing`): the keys of those providers, and the addresses of public links. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
@@ -553,6 +554,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   nothing else to do (`editor/ui/lazy.ts`). A menu that opens while typing has its names from the start, and its signs from
   `format/formatParts.ts`. Tables and the simple marks are our own (`schema/table.ts`, `schema/simpleMarks.ts`), because Tiptap's bring
   Markdown and column widths along.
+- **Help with a text** is in the editor (`editor/ui/help`, a file of its own that the first help fetches), which knows only `TextHelp`: `features/text-help` asks the server.
+  A suggestion is on the page only after a press, as the step `help`. `apply.ts` changes a line word by word (`pieces.ts`), so that a word that stays is the same
+  letters, with its comment and its colour. It belongs to the letters that were marked (`followed.ts`).
 - **The assistant** (`features/assistant`) is loaded when somebody opens it first. An answer is `AiBlock`s, drawn by `answer.tsx` as characters: nothing there makes a
   link, a picture or a frame of what a model wrote, but links to the pages that the server names. The shell has one panel (`PanelSlot`): of several the last one asked for is shown.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks

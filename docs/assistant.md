@@ -31,6 +31,22 @@ When there is no answer, the panel says why, and _Try again_ asks the same once 
 | needs more than there is for a whole day  | The limit for a day is too small for any question. A server admin can raise it at the connection            |
 | the server stopped while it was answering | It was started again. The question is there, and nothing of the answer                                      |
 
+## Help with a text
+
+Mark text on a page and press _Help_ in the bar above it, or press Alt and F10 and then Enter. Choose what is to be done, such as _Fix spelling and grammar_,
+_Make shorter_ or _Translate…_, or say it in your own words. In the menu that opens with `/` there is _Continue writing_ and _Ask for text_ as well.
+
+The suggestion appears beside the text while the model writes it. **Nothing on the page changes until you press a button**: _Replace_, _Insert below_, _Copy_,
+_Try again_ or _Discard_. One undo takes back what was put on the page. If somebody has changed the marked text meanwhile, the card says so before you replace it.
+
+- **Words that stay are the same words**: with the comments on them, their colours, and the mentions that they are.
+- **Links, mentions and links to pages stay what they are.** The model gets a number for each, so it cannot lead one elsewhere or make a new one. One that it leaves
+  out is gone, with one undo to get it back.
+- You need to be able to edit the page, and its space has to be open to the assistant. What a page gives to the model is up to whoever may edit it.
+- Nothing of a suggestion is kept: it is gone when you close the card or load the page anew. What you typed to ask for it stays until you ask.
+
+There is no such button on a server or in a workspace that has no assistant. The limits for a day are the same as for questions.
+
 ## Who decides what
 
 | Who                      | What they decide                                                                              |
@@ -146,10 +162,13 @@ again. The log of the workspace has a line for each of these, and for a move to 
 - The key of the connection, which it was made for.
 - When somebody asks: the question, up to 50 earlier questions of the same conversation with their answers, the day, and what the assistant finds and reads for
   it. That is the title, the space, the tags and the text of pages.
+- When somebody asks for help with a text: the text that they marked, at most 20,000 characters, as Markdown, and what is to be done with it. Of a link, a mention, a
+  link to a page, a picture and a file there is a number in place of the address or the name, and colours and comments are left out. The page around it does not go
+  along. Only for _Continue writing_ and _Ask for text_ the title of the page goes along, and about 2,000 characters: the last ones up to the end of the line with the caret.
 - When a server admin checks a connection: made-up text, and nothing of your notes.
 - The name `zettel`. Nothing about the machine that the server runs on, and nobody's name or email address.
 
-Nothing else is ever sent: no page is read in the background, and opening the panel asks nobody.
+Nothing else is ever sent: no page is read in the background, and opening the panel or the card, or marking a text, asks nobody.
 
 **What pages say to the model.** Somebody could write a page that tells the model what to do. It can do nothing but read what you can read, and its answer is shown
 as text: a link or a picture that it writes is there as characters, and your browser loads nothing from it. What is listed as a source was read by the server, whatever
