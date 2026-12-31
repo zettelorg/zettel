@@ -55,11 +55,12 @@ export function useCarrying(columns: readonly ShownSet[], titleOf: (id: PageId) 
     return group == null ? "" : nameOfGroup(group, property);
   };
 
-  const begin = (id: PageId, from: GroupKey, by: Carried["by"]) => {
+  const begin = (id: PageId, from: GroupKey, by: Carried["by"]): boolean => {
     const to = placeIn(columns, from, id);
-    if (to === null) return;
+    if (to === null) return false;
     sheet.freeze(true);
     setNow({ id, from, to, by });
+    return true;
   };
   const end = () => {
     setNow(null);
@@ -95,8 +96,7 @@ export function useCarrying(columns: readonly ShownSet[], titleOf: (id: PageId) 
     if (held === null) {
       if (event.key !== " ") return;
       event.preventDefault();
-      begin(id, set, "keys");
-      say(`${titleOf(id)} is picked up, in ${nameOf(set)}.`);
+      if (begin(id, set, "keys")) say(`${titleOf(id)} is picked up, in ${nameOf(set)}.`);
       return;
     }
     event.preventDefault();

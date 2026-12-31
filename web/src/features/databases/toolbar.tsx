@@ -6,7 +6,6 @@ import { limits } from "@/api/limits";
 import type { OwnSetup } from "@/api/rows";
 import type { ViewId } from "@/api/types";
 import { sayCopy, saySetup } from "@/api/views";
-import { freeName } from "@/features/properties";
 import { Button, Icon, Popover, showToast } from "@/ui";
 
 import { useShown } from "./context";
@@ -15,6 +14,7 @@ import { NameDialog } from "./dialogs";
 import { Filters } from "./setup/filters";
 import { Sorts } from "./setup/sorts";
 import { ViewMenu } from "./setup/view-menu";
+import { freeViewName } from "./view-tabs";
 
 /** Whether the person has set anything for themselves. */
 const isOwn = (own: OwnSetup) => Object.keys(own).length > 0;
@@ -26,22 +26,31 @@ const counted = (word: string, count: number) => (count === 0 ? word : `${word} 
  * looks for something.
  */
 export function OwnBar({ onMade }: { onMade: (view: ViewId) => void }) {
-  const { database, view, own, setOwn, setup, editable } = useShown();
+  const { database, view, asked, own, setOwn, setup, editable } = useShown();
   const [naming, setNaming] = useState(false);
+  const [isSaving, setSaving] = useState(false);
   if (!isOwn(own)) return null;
-  const save = () =>
-    void setup.changeView(view, saySetup(own, view), true).then(
-      () => setOwn({}),
-      (error: unknown) =>
-        showToast({
-          title:
-            errorCode(error) === "value_changed"
-              ? "Somebody has changed this view meanwhile"
-              : "The view was not changed",
-          description: "Yours is still set for you. Look at the view, and save it again.",
-          tone: "danger",
-        }),
-    );
+  const save = () => {
+    setSaving(true);
+    // A change of one's own that is still on its way makes it another version, and is none of somebody else.
+    const isAlone = asked === view;
+    void setup
+      .changeView(view, (now) => saySetup(own, isAlone ? view : now), true)
+      .then(
+        // What was set meanwhile is not saved.
+        () => setOwn((now) => (now === own ? {} : now)),
+        (error: unknown) =>
+          showToast({
+            title:
+              errorCode(error) === "value_changed"
+                ? "Somebody has changed this view meanwhile"
+                : "The view was not changed",
+            description: "Yours is still set for you. Look at the view, and save it again.",
+            tone: "danger",
+          }),
+      )
+      .finally(() => setSaving(false));
+  };
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-sm bg-sunken py-1 pr-1 pl-2.5 text-sm">
       <p className="mr-auto text-ink-muted">Only you see the rows like this.</p>
@@ -55,7 +64,7 @@ export function OwnBar({ onMade }: { onMade: (view: ViewId) => void }) {
       )}
       {/* Somebody who does not see all filters of a view would take the others away. */}
       {editable && !view.in_part && (
-        <Button size="sm" onClick={save}>
+        <Button size="sm" loading={isSaving} onClick={save}>
           Save for everybody
         </Button>
       )}
@@ -63,15 +72,12 @@ export function OwnBar({ onMade }: { onMade: (view: ViewId) => void }) {
         <NameDialog
           title="Save as a new view"
           label="Name of the view"
-          name={freeName(
-            view.name,
-            database.views.map(({ name }) => name),
-          )}
+          name={freeViewName(view.name, database)}
           max={limits.property_name_chars}
           submitLabel="Save"
           alwaysSaves
           onSave={async (name) => {
-            const made = await setup.addView(sayCopy(name, view, own));
+            const made = await setup.addView(() => sayCopy(name, view, own), true);
             if (made === null) return;
             setOwn({});
             onMade(made.id);

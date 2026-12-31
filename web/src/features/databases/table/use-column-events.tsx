@@ -2,12 +2,12 @@ import { useState, type ReactNode } from "react";
 
 import { limits } from "@/api/limits";
 import type { Property, PropertyId } from "@/api/types";
-import { sayGroupBy, sayLook } from "@/api/views";
+import { sayGroupBy } from "@/api/views";
 import { errorMessage } from "@/api/errors";
 import { type ColumnId, TITLE } from "@/features/properties";
 import { AlertDialog } from "@/ui";
 
-import { type Column, inOrder, movedColumn, withWidth } from "../columns";
+import { type Column, inOrder, movedColumn, withHidden, withWidth } from "../columns";
 import { useShown } from "../context";
 import { NameDialog } from "../dialogs";
 import { OptionsDialog } from "../setup/options-dialog";
@@ -28,19 +28,16 @@ export function useColumnEvents(columns: readonly Column[], onBack: () => void) 
   const close = () => setAsked(null);
 
   const reorder = (id: PropertyId, before: PropertyId | null) => {
-    const order = movedColumn(
-      inOrder(database, view).map((property) => property.id),
-      id,
-      before,
-    );
-    void setup.look(view, sayLook({ order }), { column_order: order });
+    void setup.look(view, (now) => {
+      const order = inOrder(database, now).map((property) => property.id);
+      return { order: movedColumn(order, id, before) };
+    });
   };
   const resize = (id: ColumnId, width: number | null) => {
-    const others = view.widths.filter(({ property, field }) =>
-      id === TITLE ? field !== "title" : property !== id,
-    );
-    const widths = width === null ? others : withWidth(view, id, width);
-    void setup.look(view, sayLook({ widths }), { widths });
+    void setup.look(view, (now) => ({ widths: withWidth(now, id, width) }));
+  };
+  const hide = (id: ColumnId) => {
+    if (id !== TITLE) void setup.ask(view, (now) => ({ hidden: withHidden(now, id, true) }));
   };
   /** The column that this one goes before when it moves one place. Only those that are shown count. */
   const beside = (id: PropertyId, by: 1 | -1): PropertyId | null => {
@@ -54,7 +51,7 @@ export function useColumnEvents(columns: readonly Column[], onBack: () => void) 
         sorts: [id === TITLE ? { field: "title", direction } : { property: id, direction }],
       }),
     filter: () => onFilter(id),
-    groupBy: () => void setup.changeView(view, sayGroupBy(id === TITLE ? null : id)),
+    groupBy: () => void setup.changeView(view, () => sayGroupBy(id === TITLE ? null : id)),
     rename: () => property !== null && setAsked({ is: "rename", property }),
     options: () => property !== null && setAsked({ is: "options", property: property.id }),
     move: (by) => {
@@ -62,10 +59,7 @@ export function useColumnEvents(columns: readonly Column[], onBack: () => void) 
       reorder(id, beside(id, by));
     },
     width: (by) => resize(id, by === null ? null : width + by * STEP),
-    hide: () => {
-      if (id === TITLE) return;
-      void setup.changeView(view, sayLook({ hidden: [...view.hidden, id] }));
-    },
+    hide: () => hide(id),
     remove: () => property !== null && setAsked({ is: "remove", property }),
   });
 

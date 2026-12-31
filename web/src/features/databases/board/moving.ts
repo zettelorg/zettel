@@ -54,6 +54,29 @@ export function spotAt(columns: Columns, { set, at }: CardPlace, id: PageId): Sp
   return after === undefined ? "start" : { after };
 }
 
+/** The card beside another one, for the arrows. `columns` are those of which the cards are drawn. */
+export function besideCard(
+  columns: Columns,
+  set: GroupKey,
+  id: PageId,
+  key: ArrowKey,
+): { set: GroupKey; id: PageId } | null {
+  const [across, down] = step[key];
+  const index = columns.findIndex((column) => column.key === set);
+  const at = columns[index]?.ids.indexOf(id) ?? -1;
+  if (at < 0) return null;
+  if (down !== 0) {
+    const next = columns[index]?.ids[at + down];
+    return next === undefined ? null : { set, id: next };
+  }
+  for (let other = index + across; columns[other] !== undefined; other += across) {
+    const column = columns[other];
+    const next = column?.ids[Math.min(at, column.ids.length - 1)];
+    if (column !== undefined && next !== undefined) return { set: column.key, id: next };
+  }
+  return null;
+}
+
 /** The columns as they look while a card is carried: it is drawn where it would go. */
 export function withCarried<Column extends Pick<ShownSet, "key" | "ids">>(
   columns: readonly Column[],

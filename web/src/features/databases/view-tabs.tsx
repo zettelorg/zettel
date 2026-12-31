@@ -1,7 +1,7 @@
 import { Calendar, Columns3, Plus, Table2, type LucideIcon } from "lucide-react";
 
 import { limits } from "@/api/limits";
-import type { Database, Property, ViewId, ViewLayout } from "@/api/types";
+import type { Database, NewColumn, Property, ViewId, ViewLayout } from "@/api/types";
 import { sayNewView, type NewLayout } from "@/api/views";
 import { freeName } from "@/features/properties";
 import { Icon, IconButton, Menu, MenuItem, Tab, TabList } from "@/ui";
@@ -15,6 +15,13 @@ export const layouts: Record<ViewLayout, { name: string; icon: LucideIcon }> = {
   calendar: { name: "Calendar", icon: Calendar },
 };
 
+/** A name for one more view, which none of them has. */
+export const freeViewName = (name: string, { views }: Pick<Database, "views">): string =>
+  freeName(
+    name,
+    views.map((view) => view.name),
+  );
+
 /**
  * What a board or a calendar needs: the column that it goes by. If the database has none, one is made, because somebody who
  * wants a calendar wants days in it.
@@ -27,16 +34,16 @@ export async function layoutOf(
   if (layout === "table") return { layout };
   const isBoard = layout === "board";
   const fits = ({ kind }: Property) => (isBoard ? canGroup(kind) : kind === "date");
-  const [select] = database.columns.filter(({ kind }) => isBoard && kind === "select");
-  const found = select ?? database.columns.find(fits);
-  const taken = database.columns.map(({ name }) => name);
-  const made =
-    found ??
-    (await setup.addColumn(
-      isBoard
-        ? { name: freeName("Status", taken), kind: "select", options: ["To do", "Doing", "Done"] }
-        : { name: freeName("Date", taken), kind: "date" },
-    ));
+  const foundIn = ({ columns }: Database) =>
+    columns.find(({ kind }) => isBoard && kind === "select") ?? columns.find(fits);
+  const newIn = ({ columns }: Database): NewColumn => {
+    const taken = columns.map(({ name }) => name);
+    return isBoard
+      ? { name: freeName("Status", taken), kind: "select", options: ["To do", "Doing", "Done"] }
+      : { name: freeName("Date", taken), kind: "date" };
+  };
+  // Another press can have made one meanwhile.
+  const made = foundIn(database) ?? (await setup.findColumn(foundIn, newIn));
   if (made === null) return null;
   return isBoard ? { layout, group_by: made.id } : { layout, date_property: made.id };
 }
@@ -53,11 +60,8 @@ export function ViewTabs({ database, setup, editable, onMade }: ViewTabsProps) {
   const add = async (layout: ViewLayout) => {
     const wanted = await layoutOf(layout, database, setup);
     if (wanted === null) return;
-    const name = freeName(
-      layouts[layout].name,
-      database.views.map((view) => view.name),
-    );
-    const made = await setup.addView(sayNewView(name, wanted));
+    const { name } = layouts[layout];
+    const made = await setup.addView((now) => sayNewView(freeViewName(name, now), wanted));
     if (made !== null) onMade(made.id);
   };
   return (

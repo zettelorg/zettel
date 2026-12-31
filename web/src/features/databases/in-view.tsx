@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 
 import { errorCode, errorMessage } from "@/api/errors";
 import type { OwnSetup } from "@/api/rows";
@@ -19,10 +19,11 @@ import { firstTest } from "./setup/tests";
 import { TableView } from "./table/table-view";
 import { OwnBar, Toolbar } from "./toolbar";
 import { questionOf, rowsDependOn, useDeskView, useSheet } from "./use-database";
-import { useSetup } from "./use-setup";
+import type { Setup } from "./use-setup";
 import { useToday } from "./use-today";
 import { ViewTabs } from "./view-tabs";
 import { RowsState, Waiting } from "./waiting";
+import { WaitingChanges } from "./waiting-changes";
 
 const BoardView = lazy(async () => ({ default: (await import("./board/board-view")).BoardView }));
 const CalendarView = lazy(async () => ({
@@ -105,18 +106,19 @@ export interface InViewProps {
   editable: boolean;
   /** What the person has set for themselves. */
   own: OwnSetup;
-  setOwn: (own: OwnSetup) => void;
+  setOwn: Shown["setOwn"];
+  setup: Setup;
   onOpen: (row: PageId) => void;
   onView: (view: ViewId) => void;
 }
 
 /** One view, with its tools. */
 export function InView(props: InViewProps) {
-  const { database, node, view, desk, editable, own, setOwn, onOpen, onView } = props;
+  const { database, node, view, desk, editable, own, setOwn, setup, onOpen, onView } = props;
   const [filtering, setFiltering] = useState(false);
   const [span, setSpan] = useState<Span>(() => spanNow("month"));
   const [said, setSaid] = useState("");
-  const setup = useSetup(database);
+  const waiting = useSyncExternalStore(setup.waiting.subscribe, setup.waiting.view);
   const isNarrow = useMediaQuery(NARROW_QUERY);
   const isCoarse = useMediaQuery("(pointer: coarse)");
   const question = withSpan(questionOf(database, view, own), view, span);
@@ -138,6 +140,7 @@ export function InView(props: InViewProps) {
     database,
     node,
     view,
+    asked: WaitingChanges.askedOf(view, waiting),
     own,
     setOwn,
     span,

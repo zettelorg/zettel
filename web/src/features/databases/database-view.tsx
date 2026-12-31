@@ -1,7 +1,7 @@
 import "./databases.css";
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { errorMessage } from "@/api/errors";
 import type { OwnSetup } from "@/api/rows";
@@ -15,7 +15,9 @@ import { InView } from "./in-view";
 import { databaseQuery } from "./queries";
 import { RowMenu } from "./row-menu";
 import { useDesk } from "./use-database";
+import { useSetup } from "./use-setup";
 import { Waiting } from "./waiting";
+import { WaitingChanges } from "./waiting-changes";
 
 export interface DatabaseViewProps {
   node: PageNode;
@@ -43,7 +45,10 @@ function focusOn(box: HTMLElement | null, ...wanted: readonly string[]): void {
 }
 
 function Opened(props: DatabaseViewProps & { database: Database }) {
-  const { database, node, editable, onWhole, onBeside, peek } = props;
+  const { database: read, node, editable, onWhole, onBeside, peek } = props;
+  const setup = useSetup(read);
+  const waiting = useSyncExternalStore(setup.waiting.subscribe, setup.waiting.view);
+  const database = useMemo(() => WaitingChanges.shownIn(read, waiting), [read, waiting]);
   const desk = useDesk(database);
   const isNarrow = useMediaQuery(NARROW_QUERY);
   // The view that the person has looked at last, on this computer.
@@ -88,7 +93,13 @@ function Opened(props: DatabaseViewProps & { database: Database }) {
           desk={desk}
           editable={editable}
           own={owns[view.id] ?? nothing}
-          setOwn={(own) => setOwns((now) => ({ ...now, [view.id]: own }))}
+          setup={setup}
+          setOwn={(own) =>
+            setOwns((now) => ({
+              ...now,
+              [view.id]: typeof own === "function" ? own(now[view.id] ?? nothing) : own,
+            }))
+          }
           onOpen={(row) => {
             if (isNarrow) {
               onWhole(row);

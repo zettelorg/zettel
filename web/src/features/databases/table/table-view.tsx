@@ -5,6 +5,7 @@ import { useKnown } from "@/features/properties";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 
 import { useShown } from "../context";
+import { useKeptFocus } from "../use-kept-focus";
 import { useIsFiltered } from "../no-rows";
 import { ALL } from "../rows/model";
 import { Table, type TableContext } from "./context";
@@ -96,6 +97,9 @@ export function TableView() {
         .flatMap((line) => (line.is === "row" ? [line.id] : [])),
     [lines, range?.lines],
   );
+  const kept = useKeptFocus(box, (_, table_) =>
+    editing === null ? table_.querySelector<HTMLElement>("[data-active]") : null,
+  );
   const events = useColumnEvents(columns, grid.focus);
   const actions = useTableActions({ table, grid, paste, active: activeLine });
 
@@ -134,8 +138,13 @@ export function TableView() {
           aria-multiselectable="true"
           aria-readonly={!editable}
           {...actions.events}
-          onFocus={() => setInside(true)}
-          onBlur={({ relatedTarget: to, currentTarget }) => {
+          onFocus={(event) => {
+            kept.onFocus(event);
+            setInside(true);
+          }}
+          onBlur={(event) => {
+            const { relatedTarget: to, currentTarget } = event;
+            kept.onBlur(event);
             // An editor beside its cell is drawn elsewhere, and is still in it.
             if (!currentTarget.contains(to)) setInside(editing !== null);
           }}

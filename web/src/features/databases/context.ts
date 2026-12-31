@@ -13,9 +13,11 @@ export interface Shown {
   database: Database;
   node: PageNode;
   view: View;
+  /** The view with all that was asked for it and is still on its way: for the settings themselves. */
+  asked: View;
   /** What the person has set for themselves in the place of what the view says. */
   own: OwnSetup;
-  setOwn: (own: OwnSetup) => void;
+  setOwn: (own: OwnSetup | ((now: OwnSetup) => OwnSetup)) => void;
   /** The days that a calendar shows. */
   span: Span;
   setSpan: (span: Span) => void;

@@ -10,7 +10,8 @@ import { Button, IconButton, Select } from "@/ui";
 
 import { useShown } from "../context";
 import { ALL } from "../rows/model";
-import { onDay } from "../use-new-row";
+import { useKeptFocus } from "../use-kept-focus";
+import { onDay, useOpenedRow } from "../use-new-row";
 import { Agenda } from "./agenda";
 import { type Entry, shifted } from "./bars";
 import { daysIn, firstWeekday, nextSpan, type Span, spanNow } from "./span";
@@ -89,8 +90,8 @@ function useEntries(date: Property | undefined): readonly Entry[] {
 
 /** A database as a calendar: each row on the days of its date. */
 export function CalendarView() {
-  const { database, view, span, setSpan, desk, sheet, rows, editable, placeOf, onOpen } =
-    useShown();
+  const { database, view, span, setSpan, desk, sheet, rows, editable, placeOf } = useShown();
+  const make = useOpenedRow();
   const isNarrow = useMediaQuery(NARROW_QUERY);
   const first = useMemo(() => firstWeekday(), []);
   const days = useMemo(() => daysIn(span, first), [span, first]);
@@ -120,8 +121,7 @@ export function CalendarView() {
   const add = (day: Day) => {
     if (date === undefined) return;
     // It has no name yet, and gets one where it is opened.
-    const { made } = desk.add(sheet, onDay(placeOf(ALL), date, day), "");
-    void made.then((page) => page !== null && onOpen(page));
+    make(() => desk.add(sheet, onDay(placeOf(ALL), date, day), ""));
   };
   /** Goes to another day with the keys, and to other weeks if it is not on the screen. */
   const go = (day: Day) => {
@@ -149,10 +149,22 @@ export function CalendarView() {
       pointed.end(carried);
       if (!wentAlong.current || entry === undefined) return;
       wentAlong.current = false;
-      // Its row can have to be read first in these weeks. The day that it is on has the keyboard meanwhile.
-      go(addDays(entry.first, carried?.by ?? 0));
+      // Its row can have to be read first in these weeks. The day that it is on is the one to be in meanwhile.
+      const day = addDays(entry.first, carried?.by ?? 0);
+      setWanted(day);
+      if (!days.includes(day)) setSpan({ ...span, day });
     },
   };
+  // It is drawn on another day when it is put back, and there can be no room for it on the day that it is on.
+  const kept = useKeptFocus(grid, ({ dataset }, box) => {
+    const id = dataset["entry"];
+    const day = shown.find((entry) => entry.id === id)?.first ?? dataset["more"];
+    return (
+      box.querySelector<HTMLElement>(`[data-entry="${id ?? ""}"]`) ??
+      box.querySelector<HTMLElement>(`[data-day="${day ?? ""}"]`) ??
+      box.querySelector<HTMLElement>('[data-day][tabindex="0"]')
+    );
+  });
   const now_ = today();
   const stop =
     wanted !== null && days.includes(wanted) ? wanted : days.includes(now_) ? now_ : days[0];
@@ -172,6 +184,7 @@ export function CalendarView() {
       ) : (
         <Weeks
           grid={grid}
+          kept={kept}
           days={days}
           span={span}
           entries={shown}

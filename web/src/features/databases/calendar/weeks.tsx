@@ -8,6 +8,7 @@ import { type Bar, barsOf, type Entry, weeksOf } from "./bars";
 import { DayCell } from "./day-cell";
 import { EntryBar, LANE, UNDER_DATE } from "./entry";
 import type { Span } from "./span";
+import type { useKeptFocus } from "../use-kept-focus";
 import type { CarryingDays } from "./use-carrying-days";
 
 const weekday = new Intl.DateTimeFormat(undefined, { timeZone: "UTC", weekday: "short" });
@@ -30,6 +31,7 @@ const arrows: Partial<Record<string, (day: Day) => Day>> = {
 
 export interface WeeksProps {
   grid: RefObject<HTMLDivElement | null>;
+  kept: ReturnType<typeof useKeptFocus>;
   days: readonly Day[];
   span: Span;
   entries: readonly Entry[];
@@ -51,7 +53,7 @@ function goIn(element: HTMLElement, key: "ArrowUp" | "ArrowDown" | "Escape"): vo
   (key === "Escape" ? cell : (all[at] ?? cell)).focus();
 }
 
-interface WeekProps extends Omit<WeeksProps, "grid" | "days"> {
+interface WeekProps extends Omit<WeeksProps, "grid" | "kept" | "days"> {
   week: readonly Day[];
   isOpen: boolean;
   onOpen: (day: Day) => void;
@@ -128,7 +130,7 @@ function Week({
 }
 
 /** The days of a month or of a week, as a grid with a row for each week. */
-export function Weeks({ grid, days, ...rest }: WeeksProps) {
+export function Weeks({ grid, kept, days, ...rest }: WeeksProps) {
   const { database } = useShown();
   // A day of which somebody wants to see everything makes its week as high as that takes.
   const [opened, setOpened] = useState<Day | null>(null);
@@ -139,6 +141,7 @@ export function Weeks({ grid, days, ...rest }: WeeksProps) {
       </p>
       <div
         ref={grid}
+        {...kept}
         role="grid"
         tabIndex={-1}
         aria-label={database.title || "Untitled"}

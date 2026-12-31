@@ -1,11 +1,10 @@
 import { useMemo, useState } from "react";
 
 import type { GroupKey, Person } from "@/api/types";
-import { sayLook } from "@/api/views";
 import { TITLE } from "@/features/properties";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 
-import { type Column, shownColumns } from "../columns";
+import { type Column, shownColumns, withFolded } from "../columns";
 import { useShown } from "../context";
 import { type Line, linesOf } from "./lines";
 
@@ -56,9 +55,9 @@ export function useLines(): TableLines {
     );
   }, [database.columns, rows]);
   const fold = (set: GroupKey) => {
-    const next = folded.includes(set) ? folded.filter((one) => one !== set) : [...folded, set];
-    if (!editable) setOwnFolds(next);
-    else void setup.look(view, sayLook({ folded: next }), { folded: next });
+    const isFolded = !folded.includes(set);
+    if (!editable) setOwnFolds(withFolded(folded, set, isFolded));
+    else void setup.look(view, (now) => ({ folded: withFolded(now.folded, set, isFolded) }));
   };
   return { columns, lines, linesNow, folded, fold, seen, pull };
 }

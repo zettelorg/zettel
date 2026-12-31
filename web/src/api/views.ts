@@ -14,7 +14,12 @@ export interface Look {
   folded?: readonly GroupKey[];
 }
 
-export const sayLook = ({ order, hidden, widths, folded }: Look): ChangeView => ({
+export const sayLook = ({
+  order,
+  hidden,
+  widths,
+  folded,
+}: Look): Partial<Pick<View, "column_order" | "hidden" | "widths" | "folded">> => ({
   ...(order !== undefined && { column_order: [...order] }),
   ...(hidden !== undefined && { hidden: [...hidden] }),
   ...(widths !== undefined && { widths: [...widths] }),

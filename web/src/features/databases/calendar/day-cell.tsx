@@ -85,7 +85,7 @@ export function DayCell(props: DayCellProps) {
       </span>
       {children}
       {more > 0 && (
-        <button type="button" data-more tabIndex={-1} onClick={onMore} className="db-more">
+        <button type="button" data-more={day} tabIndex={-1} onClick={onMore} className="db-more">
           {more} more
         </button>
       )}

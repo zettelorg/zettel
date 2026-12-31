@@ -5,6 +5,7 @@ import { TITLE, ValueView, valueText } from "@/features/properties";
 import { cx } from "@/ui";
 
 import { useShown } from "../context";
+import { type ArrowKey, arrowOf } from "./moving";
 import type { Carrying } from "./use-carrying";
 
 export interface CardProps {
@@ -17,7 +18,7 @@ export interface CardProps {
   carrying: Carrying;
   onFocus: () => void;
   /** An arrow, while no card is carried: to the next card in that direction. */
-  onArrow: (key: string) => void;
+  onArrow: (key: ArrowKey) => void;
 }
 
 function Name({ icon, title }: { icon: PageIcon | null; title: string }) {
@@ -72,9 +73,10 @@ export function Card({
   }, [isHeld, now?.to.set, now?.to.at]);
   const keys = (event: KeyboardEvent) => {
     if (mayMove) onKeyDown(event, id, set);
-    if (event.defaultPrevented || !event.key.startsWith("Arrow")) return;
+    const arrow = arrowOf(event.key);
+    if (event.defaultPrevented || arrow === undefined) return;
     event.preventDefault();
-    onArrow(event.key);
+    onArrow(arrow);
   };
   return (
     <button

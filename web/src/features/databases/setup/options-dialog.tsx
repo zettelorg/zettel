@@ -7,7 +7,15 @@ import { keys } from "@/api/keys";
 import { limits } from "@/api/limits";
 import { request } from "@/api/request";
 import { fitted, onOneLine } from "@/api/single-line";
-import type { AccessLevel, BlockColor, ChangeOption, Property, PropertyOption } from "@/api/types";
+import type {
+  AccessLevel,
+  BlockColor,
+  ChangeOption,
+  Database,
+  OptionId,
+  Property,
+  PropertyOption,
+} from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { atLeastLevel } from "@/features/sharing";
 import {
@@ -96,25 +104,38 @@ export function OptionsDialog({ property, level, onClose }: OptionsDialogProps) 
   });
   const gone = asked?.deleted_options ?? [];
   const path = { workspace_id, property_id: property.id };
-  const run = (send: () => Promise<unknown>) => {
+  const run = (send: (now: Database) => Promise<unknown>, onFailed?: () => void) => {
     setError(null);
-    void setup.run({ notDone: "", send, isSaid: true }).catch(setError);
+    void setup.run({ notDone: "", send, isSaid: true }).catch((failure: unknown) => {
+      setError(failure);
+      onFailed?.();
+    });
   };
-  const change = ({ id: option_id }: PropertyOption, body: ChangeOption) =>
-    run(() => request(`PATCH ${O}/{option_id}`, { path: { ...path, option_id }, body }));
-  const move = (at: number, by: 1 | -1) => {
-    const option = options[at];
-    const after = options[by === 1 ? at + 1 : at - 2];
-    if (option === undefined) return;
-    change(option, after === undefined ? { position: "first" } : { after_option_id: after.id });
-  };
+  const send = (option_id: OptionId, body: ChangeOption) =>
+    request(`PATCH ${O}/{option_id}`, { path: { ...path, option_id }, body });
+  const change = ({ id }: PropertyOption, body: ChangeOption) => run(() => send(id, body));
+  const optionsIn = ({ columns }: Database) =>
+    columns.find((column) => column.id === property.id)?.options ?? [];
+  /** Whether it is there by then: the press before has done the same thing already. */
+  const has = (now: Database, id: OptionId) => optionsIn(now).some((option) => option.id === id);
+  /** One place from where it is by then: another press can have moved it already. */
+  const move = ({ id }: PropertyOption, by: 1 | -1) =>
+    run(async (now) => {
+      const all = optionsIn(now);
+      const at = all.findIndex((option) => option.id === id);
+      const after = all[by === 1 ? at + 1 : at - 2];
+      if (at < 0 || (by === 1 ? after === undefined : at === 0)) return;
+      await send(id, after === undefined ? { position: "first" } : { after_option_id: after.id });
+    });
   const add = () => {
     const name = onOneLine(typed).trim();
     if (name === "") return;
-    run(async () => {
-      await request(`POST ${O}`, { path, body: { name } });
-      setTyped("");
-    });
+    // Another press makes no second one.
+    setTyped("");
+    run(
+      () => request(`POST ${O}`, { path, body: { name } }),
+      () => setTyped((now) => now || name),
+    );
   };
   return (
     <Dialog
@@ -168,14 +189,14 @@ export function OptionsDialog({ property, level, onClose }: OptionsDialogProps) 
               size="sm"
               label={`Move ${option.name} up`}
               disabled={at === 0}
-              onClick={() => move(at, -1)}
+              onClick={() => move(option, -1)}
             />
             <IconButton
               icon={ArrowDown}
               size="sm"
               label={`Move ${option.name} down`}
               disabled={at === options.length - 1}
-              onClick={() => move(at, 1)}
+              onClick={() => move(option, 1)}
             />
             {mayDelete && (
               <IconButton
@@ -183,9 +204,11 @@ export function OptionsDialog({ property, level, onClose }: OptionsDialogProps) 
                 size="sm"
                 label={`Delete ${option.name}`}
                 onClick={() =>
-                  run(() =>
-                    request(`DELETE ${O}/{option_id}`, { path: { ...path, option_id: option.id } }),
-                  )
+                  run(async (now) => {
+                    if (!has(now, option.id)) return;
+                    const at = { ...path, option_id: option.id };
+                    await request(`DELETE ${O}/{option_id}`, { path: at });
+                  })
                 }
               />
             )}
@@ -224,11 +247,12 @@ export function OptionsDialog({ property, level, onClose }: OptionsDialogProps) 
                   size="sm"
                   aria-label={`Bring back ${name}`}
                   onClick={() =>
-                    run(() =>
-                      request(`POST ${O}/{option_id}/restore`, {
+                    run(async (now) => {
+                      if (has(now, id)) return;
+                      await request(`POST ${O}/{option_id}/restore`, {
                         path: { ...path, option_id: id },
-                      }),
-                    )
+                      });
+                    })
                   }
                 >
                   Bring back

@@ -15,10 +15,10 @@ import { useState } from "react";
 import { csvUrl } from "@/api/csv";
 import { errorMessage } from "@/api/errors";
 import { limits } from "@/api/limits";
-import type { Property, PropertyId, ViewLayout } from "@/api/types";
-import { sayCopy, sayDateProperty, sayGroupBy, sayLayout, sayLook } from "@/api/views";
+import type { PropertyId, ViewLayout } from "@/api/types";
+import { sayCopy, sayDateProperty, sayGroupBy, sayLayout } from "@/api/views";
 import { useWorkspace } from "@/app/session";
-import { freeName, kinds } from "@/features/properties";
+import { kinds } from "@/features/properties";
 import {
   AlertDialog,
   Button,
@@ -34,29 +34,27 @@ import {
   MenuSub,
 } from "@/ui";
 
-import { inOrder } from "../columns";
+import { inOrder, withHidden } from "../columns";
 import { useShown } from "../context";
 import { NameDialog } from "../dialogs";
 import { canGroup } from "../table/column-menu";
-import { layoutOf, layouts } from "../view-tabs";
+import { freeViewName, layoutOf, layouts } from "../view-tabs";
 import { ColumnChooser } from "./add-column";
 
 /** Which columns the view shows. Each press shows or hides one. */
 function Columns({ onAdd }: { onAdd: () => void }) {
-  const { database, view, setup } = useShown();
-  const toggle = ({ id }: Property, isShown: boolean) => {
-    const hidden = isShown ? [...view.hidden, id] : view.hidden.filter((one) => one !== id);
-    void setup.changeView(view, sayLook({ hidden }));
-  };
+  const { database, view, asked, setup } = useShown();
   return (
     <MenuSub icon={TableProperties} label="Columns">
       {inOrder(database, view).map((property) => {
-        const isShown = !view.hidden.includes(property.id);
+        const isShown = !asked.hidden.includes(property.id);
         return (
           <MenuCheckboxItem
             key={property.id}
             checked={isShown}
-            onCheckedChange={() => toggle(property, isShown)}
+            onCheckedChange={() =>
+              void setup.ask(view, (now) => ({ hidden: withHidden(now, property.id, isShown) }))
+            }
           >
             {property.name}
           </MenuCheckboxItem>
@@ -89,7 +87,7 @@ function Groups() {
             icon: kinds[kind].icon,
           })),
         ]}
-        onChoose={(id) => void setup.changeView(view, sayGroupBy(id === NONE ? null : id))}
+        onChoose={(id) => void setup.changeView(view, () => sayGroupBy(id === NONE ? null : id))}
       />
     </MenuSub>
   );
@@ -104,7 +102,7 @@ function Dates() {
       <MenuChoice
         value={view.date_property}
         options={offered.map(({ id, name }) => ({ value: id, label: name }))}
-        onChoose={(id) => void setup.changeView(view, sayDateProperty(id))}
+        onChoose={(id) => void setup.changeView(view, () => sayDateProperty(id))}
       />
     </MenuSub>
   );
@@ -118,12 +116,11 @@ export function ViewMenu() {
   const close = () => setAsked(null);
   const show = async (layout: ViewLayout) => {
     const wanted = await layoutOf(layout, database, setup);
-    if (wanted !== null) void setup.changeView(view, sayLayout(wanted));
+    if (wanted !== null) void setup.changeView(view, () => sayLayout(wanted));
   };
   // The file has what the view says, and its route takes nothing else.
   const isOwnSetup = Object.keys(own).length > 0;
   const download = isOwnSetup ? "Download the saved view as CSV" : "Download as CSV";
-  const names = database.views.map(({ name }) => name);
   return (
     <>
       <Menu
@@ -155,7 +152,9 @@ export function ViewMenu() {
             </MenuItem>
             <MenuItem
               icon={Copy}
-              onClick={() => void setup.addView(sayCopy(freeName(view.name, names), view, own))}
+              onClick={() =>
+                void setup.addView((now) => sayCopy(freeViewName(view.name, now), view, own))
+              }
             >
               Duplicate view
             </MenuItem>
@@ -185,7 +184,7 @@ export function ViewMenu() {
           label="Name of the view"
           name={view.name}
           max={limits.property_name_chars}
-          onSave={(name) => setup.changeView(view, { name }, true)}
+          onSave={(name) => setup.changeView(view, () => ({ name }), true)}
           onClose={close}
         />
       )}

@@ -1,4 +1,12 @@
-import type { ColumnWidth, Database, Property, PropertyId, PropertyKind, View } from "@/api/types";
+import type {
+  ColumnWidth,
+  Database,
+  GroupKey,
+  Property,
+  PropertyId,
+  PropertyKind,
+  View,
+} from "@/api/types";
 import { type ColumnId, TITLE } from "@/features/properties";
 
 /** A column as a view shows it. The first one is always the name of the row, which is the title of its page. */
@@ -52,14 +60,32 @@ export function shownColumns(database: Pick<Database, "columns">, shape: Shape):
   ];
 }
 
-/** The widths of a view with another one for a column. */
-export function withWidth(shape: Shape, id: ColumnId, width: number): ColumnWidth[] {
+/** The widths of a view with another one for a column, or with the usual one. */
+export function withWidth(shape: Shape, id: ColumnId, width: number | null): ColumnWidth[] {
   const isIt = ({ property, field }: ColumnWidth) =>
     id === TITLE ? field === "title" : property === id;
+  const others = shape.widths.filter((one) => !isIt(one));
+  if (width === null) return others;
   const fitting = Math.round(Math.min(WIDEST, Math.max(NARROWEST, width)));
   const which: Pick<ColumnWidth, "field" | "property"> =
     id === TITLE ? { field: "title" } : { property: id };
-  return [...shape.widths.filter((one) => !isIt(one)), { ...which, width: fitting }];
+  return [...others, { ...which, width: fitting }];
+}
+
+/** What a view hides, with or without a column. */
+export function withHidden({ hidden }: Shape, id: PropertyId, isHidden: boolean): string[] {
+  const others = hidden.filter((one) => one !== id);
+  return isHidden ? [...others, id] : others;
+}
+
+/** The groups that are folded, with or without one. */
+export function withFolded(
+  folded: readonly GroupKey[],
+  set: GroupKey,
+  isFolded: boolean,
+): GroupKey[] {
+  const others = folded.filter((one) => one !== set);
+  return isFolded ? [...others, set] : others;
 }
 
 /** The order of all columns once one stands directly before another one, or last. */

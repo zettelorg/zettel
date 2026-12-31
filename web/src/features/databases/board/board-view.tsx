@@ -2,20 +2,20 @@ import { ChevronsLeftRight, ChevronsRightLeft, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { GroupKey, PageId, Property } from "@/api/types";
-import { sayLook } from "@/api/views";
 import { readTitle, TextEditor, TITLE, valueText } from "@/features/properties";
 import { atLeastLevel } from "@/features/sharing";
 import { Button, Icon, IconButton } from "@/ui";
 
-import { shownColumns } from "../columns";
+import { shownColumns, withFolded } from "../columns";
 import { useShown } from "../context";
 import { newId } from "../desk-parts";
 import { nameOfGroup } from "../group-name";
 import { asWords } from "../rows/sheet";
 import type { ShownSet } from "../rows/shown";
 import { GroupLook } from "../table/row-lines";
+import { useKeptFocus } from "../use-kept-focus";
 import { Card } from "./card";
-import { withCarried } from "./moving";
+import { type ArrowKey, besideCard, withCarried } from "./moving";
 import { type Carrying, HOW, useCarrying } from "./use-carrying";
 
 interface ColumnProps {
@@ -27,7 +27,7 @@ interface ColumnProps {
   focused: string | null;
   onFocused: (card: string) => void;
   onFold: () => void;
-  onArrow: (id: PageId, key: string) => void;
+  onArrow: (id: PageId, key: ArrowKey) => void;
 }
 
 /** "New card" at the end of a column: its name is typed where it will stand. */
@@ -171,29 +171,6 @@ function Column(props: ColumnProps) {
   );
 }
 
-/** The card beside another one, for the arrows. */
-function besideCard(
-  columns: readonly ShownSet[],
-  set: GroupKey,
-  id: PageId,
-  key: string,
-): string | null {
-  const index = columns.findIndex((column) => column.key === set);
-  const ids = columns[index]?.ids ?? [];
-  const at = ids.indexOf(id);
-  if (key === "ArrowUp" || key === "ArrowDown") {
-    const next = ids[at + (key === "ArrowUp" ? -1 : 1)];
-    return next === undefined ? null : `${set}/${next}`;
-  }
-  const by = key === "ArrowLeft" ? -1 : 1;
-  for (let other = index + by; columns[other] !== undefined; other += by) {
-    const column = columns[other];
-    const next = column?.ids[Math.min(at, column.ids.length - 1)];
-    if (column !== undefined && next !== undefined) return `${column.key}/${next}`;
-  }
-  return null;
-}
-
 /** A database as a board: a column for each option, person or tick, and a card for each row. */
 export function BoardView() {
   const { database, view, rows, setup, editable } = useShown();
@@ -206,32 +183,48 @@ export function BoardView() {
   const { now } = carrying;
   // Under the pointer the card stays where it was taken, and a line says where it would go. With the keys it goes along.
   const columns = now?.by === "keys" ? withCarried(rows.sets, now.id, now.from, now.to) : rows.sets;
-  const cards = columns.flatMap(({ key, ids }) => ids.map((id) => `${key}/${id}`));
+  // A folded column is open while the card with the keyboard is in it, also one that is carried there.
+  const [visited, setVisited] = useState<GroupKey | null>(null);
+  const isHere = (set: GroupKey) => set === visited || (now?.by === "keys" && now.to.set === set);
+  const isFolded = (set: GroupKey) => folded.includes(set) && !isHere(set);
+  const drawn = columns.flatMap(({ key, ids, tail }) =>
+    isFolded(key) ? [] : [{ key, ids: [...ids, ...tail] }],
+  );
+  const cards = drawn.flatMap(({ key, ids }) => ids.map((id) => `${key}/${id}`));
   const focused = wanted !== null && cards.includes(wanted) ? wanted : (cards[0] ?? null);
   const values = shownColumns(database, view).flatMap(({ property: column }) =>
     column === null || column.id === view.group_by ? [] : [column],
   );
   const fold = (set: GroupKey) => {
-    const next = folded.includes(set) ? folded.filter((one) => one !== set) : [...folded, set];
-    if (!editable) setOwnFolds(next);
-    else void setup.look(view, sayLook({ folded: next }), { folded: next });
+    // One that is open for the keyboard alone is folded for everybody already.
+    if (visited === set) setVisited(null);
+    if (folded.includes(set) && visited === set) return;
+    const next = !folded.includes(set);
+    if (!editable) setOwnFolds(withFolded(folded, set, next));
+    else void setup.look(view, (is) => ({ folded: withFolded(is.folded, set, next) }));
   };
-  const go = (set: GroupKey, id: PageId, key: string) => {
-    const next = besideCard(columns, set, id, key);
+  const go = (set: GroupKey, id: PageId, key: ArrowKey) => {
+    const next = besideCard(drawn, set, id, key);
     if (next === null) return;
-    setFocused(next);
-    const [column = "", card = ""] = next.split("/");
-    const at = columns.findIndex((one) => one.key === column);
-    board.current?.children[at]
-      ?.querySelector<HTMLElement>(`[data-card="${CSS.escape(card)}"]`)
-      ?.focus();
+    const at = columns.findIndex((one) => one.key === next.set);
+    board.current?.children[at]?.querySelector<HTMLElement>(`[data-card="${next.id}"]`)?.focus();
   };
+  // A card that is put back, or that the server does not let go, is drawn anew where it was.
+  const kept = useKeptFocus(
+    board,
+    ({ dataset }, box) =>
+      box.querySelector<HTMLElement>(`[data-card="${dataset["card"] ?? ""}"]`) ??
+      box.querySelector<HTMLElement>('[data-card][tabindex="0"]'),
+    (from, to) => {
+      if (from.closest(".db-column") !== to?.closest(".db-column")) setVisited(null);
+    },
+  );
   return (
     <>
       <p id="board-how" hidden>
         {HOW}
       </p>
-      <div ref={board} className="db-board">
+      <div ref={board} className="db-board" {...kept}>
         {columns.map((column) => (
           <Column
             key={column.key}
@@ -239,9 +232,12 @@ export function BoardView() {
             property={property}
             values={values}
             carrying={carrying}
-            isFolded={folded.includes(column.key)}
+            isFolded={isFolded(column.key)}
             focused={focused}
-            onFocused={setFocused}
+            onFocused={(card) => {
+              setFocused(card);
+              setVisited(column.key);
+            }}
             onFold={() => fold(column.key)}
             onArrow={(id, key) => go(column.key, id, key)}
           />
