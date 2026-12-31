@@ -3,9 +3,10 @@
 
 use std::collections::BTreeSet;
 
+use sqlx::PgConnection;
 use sqlx::types::Uuid;
 use sqlx::types::time::Date;
-use zettel_api::{PageId, PropertyId, PropertyKind};
+use zettel_api::{PageId, PropertyId, PropertyKind, WorkspaceId};
 
 use super::cell::Cell;
 use super::known::{KnownProperties, stored_kind};
@@ -102,7 +103,7 @@ impl NewValues {
         }
     }
 
-    async fn insert(self, tx: &mut WorkspaceTx) -> Result<(), DbError> {
+    async fn insert(self, conn: &mut PgConnection, workspace: WorkspaceId) -> Result<(), DbError> {
         if self.pages.is_empty() {
             return Ok(());
         }
@@ -119,7 +120,7 @@ impl NewValues {
              -- A page that is put back can be there already, by somebody else, and closed to whoever puts it back.
              ON CONFLICT (workspace_id, page_id, property_id, slot) DO NOTHING",
         )
-        .bind(tx.scope().workspace_id().0)
+        .bind(workspace.0)
         .bind(self.pages)
         .bind(self.properties)
         .bind(self.kinds)
@@ -130,10 +131,45 @@ impl NewValues {
         .bind(self.last_days)
         .bind(self.people)
         .bind(self.targets)
-        .execute(tx.conn())
+        .execute(conn)
         .await?;
         Ok(())
     }
+}
+
+/// What a page has of a property that it had nothing of.
+#[derive(Debug)]
+pub(crate) struct FirstValue {
+    pub(crate) page: PageId,
+    pub(crate) property: PropertyId,
+    pub(crate) kind: PropertyKind,
+    pub(crate) cell: Cell,
+}
+
+/// Stores what pages have that are new, or as good as new. It is no edit of theirs, and nobody has taken anything away. Where
+/// somebody was faster, theirs stays.
+pub(crate) async fn insert_first(
+    conn: &mut PgConnection,
+    workspace: WorkspaceId,
+    values: Vec<FirstValue>,
+) -> Result<(), DbError> {
+    let mut new = NewValues::default();
+    for value in values {
+        let FirstValue {
+            page,
+            property,
+            kind,
+            cell,
+        } = value;
+        new.add(&Swap {
+            page,
+            property,
+            kind,
+            before: Cell::Empty,
+            after: cell,
+        });
+    }
+    new.insert(conn, workspace).await
 }
 
 /// Takes away what goes: of what holds one value, whatever was there, and otherwise only the things that are named, so that a
@@ -259,7 +295,8 @@ pub(super) async fn store(
     let mut new = NewValues::default();
     swaps.iter().for_each(|swap| new.add(swap));
     take_away(tx, swaps).await?;
-    new.insert(tx).await?;
+    let workspace = tx.scope().workspace_id();
+    new.insert(tx.conn(), workspace).await?;
     note_taken(tx, known, swaps).await?;
     date_pages(tx, swaps).await?;
     let line = swaps.iter().map(|swap| NotedValue {

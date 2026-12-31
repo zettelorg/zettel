@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use std::io::{Read, Seek, Write};
 use std::ops::Range;
 
-use zettel_api::{FileId, ImportReport, ItemOrdinal, PageTitle, UserId};
+use zettel_api::{FileId, ImportId, ImportReport, ItemOrdinal, PageTitle, UserId};
 use zettel_db::imports::NewItem;
 use zettel_import::{
     Archive, ArchiveError, EntryPath, Export, ImportError, Limits, Program, ZettelExport,
@@ -47,6 +47,8 @@ pub(super) struct Content {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Beside<'a> {
     pub(super) places: &'a Places,
+    /// Which import it is.
+    pub(super) import: ImportId,
     /// How large a file may be.
     pub(super) max_file_bytes: u64,
     /// Whoever imports it, if their account is still there.
@@ -60,9 +62,9 @@ pub(super) struct Beside<'a> {
 /// What becomes of the comments on a page that has nothing of its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Said {
-    /// They come along, as far as there is room.
+    /// They come along, as far as there is room, and so do the properties of the page.
     Kept,
-    /// They are only counted: it could be one of them that cannot be stored.
+    /// Both are only counted: it could be one of them that cannot be stored.
     Counted,
 }
 

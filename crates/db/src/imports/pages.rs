@@ -8,7 +8,8 @@ use zettel_api::{
     PageId, PageTitle, TagId, WarningCount,
 };
 
-use super::{ImportJob, PageTimes, Progress};
+use super::properties::{Told, Waiting, put_properties};
+use super::{ImportJob, ImportedProperties, PageTimes, Progress};
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::codec::decode;
 use crate::comments::{ImportedThread, put_imported_threads};
@@ -20,9 +21,14 @@ use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError};
 
 /// The tables that an import fills, each counted by a statement.
-const COUNTS: [&str; 9] = [
+const COUNTS: [&str; 14] = [
     "ANALYZE pages",
     "ANALYZE access_lists",
+    "ANALYZE databases",
+    "ANALYZE properties",
+    "ANALYZE property_options",
+    "ANALYZE database_columns",
+    "ANALYZE database_views",
     "ANALYZE property_values",
     "ANALYZE page_link",
     "ANALYZE page_projection",
@@ -43,6 +49,8 @@ pub struct ImportedPage {
     /// Pages of their own right below it, if it is too much for one.
     pub goes_on: Vec<PageText>,
     pub tags: Vec<TagId>,
+    /// Of its own page.
+    pub properties: ImportedProperties,
     pub outcome: PageOutcome,
     pub warnings: Vec<WarningCount>,
 }
@@ -136,21 +144,33 @@ async fn still_pending<'a>(
     Ok(pages.map(|(page, _)| page).collect())
 }
 
-/// Writes down that these are made, and which of the pages they name are still to come.
+/// What came of what the notes had of properties.
+#[derive(Default)]
+struct OfProperties {
+    told: Told,
+    waiting: HashMap<ItemOrdinal, Vec<Waiting>>,
+}
+
+/// Writes down that these are made, and what they name that is still to come.
 async fn mark_made(
     tx: &mut WorkspaceTx,
     job: &ImportJob,
     pages: &[&ImportedPage],
-    landed: &HashMap<PageId, Landed>,
+    (landed, of_properties): (&HashMap<PageId, Landed>, &OfProperties),
 ) -> Result<(), DbError> {
     let json =
         |value: serde_json::Result<String>| value.map_err(|error| DbError::Internal(error.into()));
     let (mut ordinals, mut states) = (Vec::<i32>::new(), Vec::new());
     let (mut warnings, mut named, mut further) = (Vec::new(), Vec::new(), Vec::new());
+    let mut waiting = Vec::new();
     for page in pages {
+        let waits = of_properties.waiting.get(&page.ordinal);
+        let waits = waits.map_or(&[][..], Vec::as_slice);
+        waiting.push(json(serde_json::to_string(waits))?);
         ordinals.push(decode(page.ordinal.0)?);
         states.push(page.outcome.state().as_str());
         let mut told = page.warnings.clone();
+        of_properties.told.add_to(page.ordinal, &mut told);
         let moved = ImportWarning::ParentNotImported;
         if landed.get(&page.text.page) == Some(&Landed::FurtherUp)
             && told.iter().all(|it| it.warning != moved)
@@ -168,9 +188,9 @@ async fn mark_made(
     }
     sqlx::query(
         "WITH made AS (SELECT * FROM unnest($3::integer[], $4::text[], $5::text[], $6::text[],
-                                                  $7::text[])
-                                       AS made (ordinal, state, warnings, named, further))
-         UPDATE import_items n SET state = made.state, warnings = made.warnings::jsonb,
+                                                  $7::text[], $8::text[])
+                                       AS made (ordinal, state, warnings, named, further, waiting))
+         UPDATE import_items n SET state = made.state, warnings = made.warnings::jsonb, values_ahead = made.waiting::jsonb,
                 further_pages = ARRAY(SELECT it::uuid FROM jsonb_array_elements_text(made.further::jsonb) AS it),
                 links_ahead = ARRAY(
                   SELECT it::uuid FROM jsonb_array_elements_text(made.named::jsonb) AS it
@@ -184,6 +204,7 @@ async fn mark_made(
     .bind(warnings)
     .bind(named)
     .bind(further)
+    .bind(waiting)
     .execute(tx.conn())
     .await?;
     sqlx::query("UPDATE imports SET tries = 0 WHERE workspace_id = $1 AND id = $2")
@@ -295,7 +316,13 @@ impl Db {
             .iter()
             .flat_map(|page| page.tags.iter().map(|tag| (page.text.page, *tag)));
         put_tags(&mut tx, &tags.collect::<Vec<_>>()).await?;
-        mark_made(&mut tx, job, &pages, &landed).await?;
+        let mut of_properties = OfProperties::default();
+        let has = pages
+            .iter()
+            .map(|page| (page.ordinal, page.text.page, &page.properties));
+        let has: Vec<_> = has.collect();
+        of_properties.waiting = put_properties(&mut tx, &has, &mut of_properties.told).await?;
+        mark_made(&mut tx, job, &pages, (&landed, &of_properties)).await?;
         tx.commit().await?;
         Ok(Progress::Stored)
     }

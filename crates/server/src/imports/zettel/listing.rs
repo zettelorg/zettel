@@ -15,10 +15,12 @@ use super::super::types::{Types, item, ordinal};
 use super::{labelled, source_id};
 
 const PAGE: &str = "page";
+const DATABASE: &str = "database";
 const SPACE: &str = "space";
 
 fn type_of(sheet: &Sheet) -> &'static str {
     match sheet.id {
+        SheetId::Page(_) if sheet.is_database => DATABASE,
         SheetId::Page(_) => PAGE,
         SheetId::Space(_) => SPACE,
     }

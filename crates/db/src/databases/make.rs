@@ -14,7 +14,7 @@ use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
 
 /// What the first view of a database is called.
-const FIRST_VIEW: &str = "Table";
+pub(crate) const FIRST_VIEW: &str = "Table";
 
 /// Makes a page a database, with one view: a table of all rows and all columns. `false` if it is one already.
 async fn turn(tx: &mut WorkspaceTx, page: PageId) -> Result<bool, DbError> {
@@ -40,7 +40,7 @@ async fn turn(tx: &mut WorkspaceTx, page: PageId) -> Result<bool, DbError> {
 }
 
 /// Stores a view, and says which version it has.
-pub(super) async fn insert_view(
+pub(crate) async fn insert_view(
     tx: &mut WorkspaceTx,
     database: PageId,
     (id, name): (ViewId, &str),

@@ -24,7 +24,10 @@ async fn texts(who: &Member, root: PageId) -> Result<BTreeMap<String, (usize, St
         let below = tree
             .iter()
             .filter(|page| page.parent_page_id == Some(above));
-        for (nth, page) in below.enumerate() {
+        let mut below: Vec<_> = below.collect();
+        // The list has them by their ids.
+        below.sort_by_key(|page| page.sort_key.clone());
+        for (nth, page) in below.into_iter().enumerate() {
             let read: Value = who.call("read_page", &[&page.id]).get().await?;
             let markdown = read["markdown"].as_str().context("no text")?;
             let way = format!("{way}/{}", page.title.as_str());
@@ -35,13 +38,104 @@ async fn texts(who: &Member, root: PageId) -> Result<BTreeMap<String, (usize, St
     Ok(texts)
 }
 
-/// A page with many below it, a file, and what was said about it. Returns the page and the thread.
+/// What else there is below the page: a database and its rows.
+const TASKS: u32 = 3;
+
+/// A database below a page, whose rows name each other and the last day, with a board of its own.
+async fn tasks(who: &Member, trip: PageId, day: PageId) -> Result<()> {
+    let made = value!({
+        "title": "Tasks", "parent_page_id": trip,
+        "columns": [
+            { "name": "Status", "kind": "select", "options": ["To do", "Done"] },
+            { "name": "When", "kind": "relation" },
+            { "name": "Cost", "kind": "number" },
+        ],
+    });
+    let made: Value = who.call("create_database", &[]).body(&made).get().await?;
+    let database: PageId = serde_json::from_value(made["id"].clone())?;
+    for (title, values) in [
+        (
+            "Tickets",
+            value!({ "Status": "Done", "When": [day], "Cost": 2.5 }),
+        ),
+        (
+            "Tent",
+            value!({ "Status": "To do", "When": [day, database] }),
+        ),
+    ] {
+        let row = value!({ "title": title, "values": values });
+        let row = who.call("create_row", &[&database]).body(&row);
+        row.get::<Value>().await?;
+    }
+    let board = value!({
+        "name": "Board", "layout": "board", "group_by": "Status",
+        "filters": [{ "property": "When", "is": "any_of", "value": [day] }],
+        "sorts": [{ "property": "Cost", "direction": "descending" }],
+    });
+    let board = who.call("create_view", &[&database]).body(&board);
+    board.get::<Value>().await?;
+    Ok(())
+}
+
+/// The database as people see it by its board: what its columns and views are called, and its rows with their values.
+async fn board(who: &Member, database: PageId) -> Result<Value> {
+    let found: Value = who.call("get_database", &[&database]).get().await?;
+    let names = |list: &Value| -> Vec<Value> {
+        let list = list.as_array().into_iter().flatten();
+        list.map(|it| it["name"].clone()).collect()
+    };
+    let columns = &found["columns"];
+    let options = names(&columns[0]["options"]);
+    let search = value!({ "view_id": found["views"][1]["id"] });
+    let rows = who.call("search_rows", &[&database]).body(&search);
+    let rows: Value = rows.get().await?;
+    let rows = rows["items"].as_array().context("no rows")?.iter();
+    let rows = rows.map(|row| {
+        let values = row["values"].as_array().into_iter().flatten();
+        let values = values.map(|it| {
+            let of = &it["value"];
+            let mut pages = names_of_pages(&of["pages"]);
+            pages.sort();
+            value!([it["name"], of["option"]["name"], of["number"], pages])
+        });
+        value!([row["title"], values.collect::<Vec<_>>()])
+    });
+    let rows: Vec<Value> = rows.collect();
+    Ok(value!([
+        names(columns),
+        options,
+        names(&found["views"]),
+        rows
+    ]))
+}
+
+fn names_of_pages(pages: &Value) -> Vec<String> {
+    let pages = pages.as_array().into_iter().flatten();
+    pages.map(|page| page["title"].to_string()).collect()
+}
+
+/// The page with this title.
+async fn called(who: &Member, title: &str) -> Result<PageId> {
+    let tree = who.tree().await?;
+    let page = tree.iter().find(|page| page.title.as_str() == title);
+    Ok(page.with_context(|| format!("no {title}"))?.id)
+}
+
+/// A page with a database and many pages below it, a file, and what was said about it. Returns the page and the thread.
 async fn trip(here: &Stage, who: &Member) -> Result<(PageId, Value)> {
     let trip = who.write_page(here.pages.team.top(), "Trip").await?;
     let below = ParentRef::Page { page_id: trip };
     for number in 0..DAYS {
         who.write_page(below, &format!("Day {number}")).await?;
     }
+    let last = called(who, &format!("Day {}", DAYS - 1)).await?;
+    tasks(who, trip, last).await?;
+    // It comes before the days that its rows name.
+    let first = value!({ "page_ids": [called(who, "Tasks").await?], "parent_page_id": trip, "position": "first" });
+    who.call("move_pages", &[])
+        .body(&first)
+        .get::<Value>()
+        .await?;
     upload(who, trip, content(CHUNK + 1)).await?;
     let says = value!({ "text": [{ "type": "text", "text": "Who drives?", "marks": [] }] });
     let says: zettel_api::NewThread = serde_json::from_value(says)?;
@@ -78,7 +172,7 @@ async fn pages_move_from_one_server_to_another() -> Result<()> {
     ensure!(report.source == ImportSource::Zettel, "{report:?}");
     assert_eq!(
         (report.importable, report.unlinked_attachments),
-        (DAYS + 1, 1)
+        (DAYS + 1 + TASKS, 1)
     );
     let start = value!({ "parent": into.top(), "tags": [], "unlinked_attachments": "append" });
     newcomer.write_secret("start.json", &start.to_string())?;
@@ -108,12 +202,13 @@ async fn pages_move_from_one_server_to_another() -> Result<()> {
     else {
         anyhow::bail!("it is not done");
     };
-    assert_eq!((outcome.imported, outcome.failed), (DAYS + 1, 0));
+    assert_eq!((outcome.imported, outcome.failed), (DAYS + 1 + TASKS, 0));
 
     // Each page once, where it was, and with what was on it.
     let after = texts(&owner, root_page_id).await?;
     let before = texts(&from, page).await?;
-    assert_eq!(u32::try_from(after.len())?, DAYS + 1);
+    // The tree has the database, and not its rows.
+    assert_eq!(u32::try_from(after.len())?, DAYS + 2);
     for (way, (nth, text)) in &before {
         let (at, found) = after
             .get(&format!("/Trip{way}"))
@@ -125,6 +220,9 @@ async fn pages_move_from_one_server_to_another() -> Result<()> {
         .iter()
         .find(|page| page.parent_page_id == Some(root_page_id));
     let new = new.context("no trip")?.id;
+    let found = board(&owner, called(&owner, "Tasks").await?).await?;
+    assert_eq!(found, board(&from, called(&from, "Tasks").await?).await?);
+    assert_eq!(found[3].as_array().map(Vec::len), Some(2), "{found}");
     let threads: Value = owner.call("list_threads", &[&new]).get().await?;
     let first = &threads["items"][0];
     // In the name of whoever brought it, who is another person here.
@@ -150,7 +248,7 @@ async fn pages_move_from_one_server_to_another() -> Result<()> {
     let ImportStatus::Ready { existing, .. } = status(&owner, again.id).await? else {
         anyhow::bail!("{again:?}");
     };
-    assert_eq!(existing, DAYS + 1);
+    assert_eq!(existing, DAYS + 1 + TASKS);
     let left = "SELECT id::text FROM blobs WHERE state = 'uploading'";
     assert_eq!(there.db.texts(left, &[]).await?.len(), 0);
     here.end().await?;

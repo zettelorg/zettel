@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use zettel_api::{
-    Icon, OtherName, PageId, PageTitle, Placement, Position, SpaceId, TagId, Timestamp,
+    Icon, OtherName, PageId, PageTitle, Placement, Position, PropertyId, SpaceId, TagId, Timestamp,
 };
 use zettel_export::{EntryPath as ExportPath, Exported, PageHead, SpaceRecord, Why};
 
@@ -54,6 +54,8 @@ pub struct Sheet {
     pub text: Option<EntryPath>,
     /// Its file for Zettel. `None` for a space.
     pub record: Option<EntryPath>,
+    /// Whether the pages below it are its rows.
+    pub is_database: bool,
     pub(super) tags: Vec<TagId>,
     pub(super) files: Range<usize>,
 }
@@ -76,6 +78,7 @@ pub(super) struct Gathered {
     pub(super) pages: Vec<Loose>,
     pub(super) missing: Vec<Missing>,
     pub(super) files: Vec<PageFile>,
+    pub(super) by_property: HashMap<Foreign<PropertyId>, Foreign<PageId>>,
     pub(super) held_bytes: usize,
     most_held: usize,
     lost_files: HashMap<PageId, usize>,
@@ -97,6 +100,7 @@ impl Gathered {
             pages: Vec::new(),
             missing: Vec::new(),
             files: Vec::new(),
+            by_property: HashMap::new(),
             held_bytes: 0,
             most_held,
             lost_files: HashMap::new(),
@@ -174,6 +178,13 @@ impl Gathered {
         let tags = head.tags.len() * size_of::<TagId>();
         self.hold(size_of::<Loose>() + FOR_A_TABLE + head.title.as_str().len() + names + tags)?;
         let text = EntryPath::parse(&head.path).ok();
+        let own = head.database.as_deref().unwrap_or_default();
+        self.hold(own.len().saturating_mul(FOR_A_TABLE))?;
+        for property in own {
+            // One that two databases claim to have is that of the first.
+            let home = self.by_property.entry(Foreign::new(*property));
+            home.or_insert(Foreign::new(head.id));
+        }
         self.pages.push(Loose {
             sheet: Sheet {
                 id: SheetId::Page(Foreign::new(head.id)),
@@ -188,6 +199,7 @@ impl Gathered {
                     .map_or(absent, |lost| lost.max(absent)),
                 text: text.and_then(|text| archive.known(&text)),
                 record: Some(record),
+                is_database: head.database.is_some(),
                 tags: head.tags,
                 files: first..self.files.len(),
             },
@@ -312,6 +324,7 @@ impl Tree {
             lost_files: 0,
             text: None,
             record: None,
+            is_database: false,
             tags: Vec::new(),
             files: 0..0,
         });

@@ -385,7 +385,7 @@ fn a_thread_goes_with_its_words() -> Result<()> {
     Ok(())
 }
 
-/// Whatever a file names is a [`Foreign`](zettel_import::Foreign) to everybody but these two, which put ids of this server
+/// Whatever a file names is a [`Foreign`](zettel_import::Foreign) to everybody but these three, which put ids of this server
 /// in its place. Whoever adds a line here decides that one more place may read an id of a file as it is.
 #[test]
 fn only_the_translation_reads_the_ids_of_a_file() -> Result<()> {
@@ -408,7 +408,11 @@ fn only_the_translation_reads_the_ids_of_a_file() -> Result<()> {
     found.sort_unstable();
     assert_eq!(
         found,
-        ["imports/zettel/rewrite.rs", "imports/zettel/threads.rs"]
+        [
+            "imports/zettel/properties.rs",
+            "imports/zettel/rewrite.rs",
+            "imports/zettel/threads.rs"
+        ]
     );
     Ok(())
 }
@@ -443,6 +447,7 @@ fn every_tag_is_offered() {
 }
 
 mod again;
+mod of_properties;
 mod said;
 
 /// What an import asks for is what it takes: nobody else would know of the rest.
@@ -460,6 +465,13 @@ fn a_page_takes_no_more_memory_than_it_may() -> Result<()> {
         );
         json!({ "id": uuid(number), "anchor": { "kind": "page" }, "status": { "state": "open" }, "comments": vec![said; 20] })
     };
+    // As many properties as there is place for, each with its options, beside a short text.
+    let options: Vec<_> = (0..40).map(|nth| json!({ "id": uuid(1_000 + nth), "name": format!("Option {nth}"), "color": "blue" })).collect();
+    let select = |number: u32| {
+        json!({ "id": uuid(number), "name": format!("Select {number}"), "kind": "select", "home": "workspace",
+        "options": options, "value": { "kind": "select", "option": options[0] } })
+    };
+    let selects: Vec<Value> = (100..600).map(select).collect();
     for (blocks, threads) in [
         (vec![short; 6_000], json!([])),
         (
@@ -478,9 +490,20 @@ fn a_page_takes_no_more_memory_than_it_may() -> Result<()> {
             Vec::new(),
             (100..400).map(thread).collect::<Vec<_>>().into(),
         ),
+        (Vec::new(), json!("properties")),
     ] {
         let start: String = json!(blocks.first()).to_string().chars().take(80).collect();
-        let mut session = session(export(&[(json!([]), blocks.into(), threads)], &[])?)?;
+        let has_properties = threads == "properties";
+        let threads = if has_properties { json!([]) } else { threads };
+        let mut entries = entries(&[(json!([]), blocks.into(), threads)], &[]);
+        for (name, json) in &mut entries {
+            if has_properties && name.starts_with("zettel/pages/") {
+                let mut page: Value = serde_json::from_slice(json)?;
+                page["properties"] = json!(selects);
+                *json = page.to_string().into_bytes();
+            }
+        }
+        let mut session = session(zipped(entries)?)?;
         let mut room = 1 << 20;
         let taken = loop {
             let bounds = Bounds {
