@@ -44,10 +44,47 @@ fn numbered<T: PartialEq>(all: &mut Vec<T>, item: T) -> usize {
     })
 }
 
+/// What stands for an address: where it leads, and the words if these are the address themselves. An address that is
+/// only written in the text leads nowhere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Address {
+    href: Option<LinkHref>,
+    said: Option<String>,
+}
+
+/// Whether the words of a link are its address, as somebody has typed it: with or without what it begins with.
+fn is_address_of(words: &str, href: &LinkHref) -> bool {
+    let bare = |text: &str| {
+        let text = text.trim().to_lowercase();
+        let text = text
+            .split_once("://")
+            .map_or(text.as_str(), |(_, rest)| rest);
+        let text = text.strip_prefix("mailto:").unwrap_or(text);
+        let text = text.strip_prefix("www.").unwrap_or(text);
+        text.trim_end_matches('/').to_owned()
+    };
+    let (words, address) = (bare(words), bare(href.as_str()));
+    !words.is_empty() && (words == address || words.contains('.') && address.starts_with(&words))
+}
+
+/// The first address that is written in `text`: where it begins, and how long it is.
+fn written_address(text: &str) -> Option<(usize, usize)> {
+    let at = ["https://", "http://"]
+        .iter()
+        .filter_map(|scheme| text.find(scheme))
+        .min()?;
+    let rest = &text[at..];
+    let end = rest.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"'));
+    let address = &rest[..end.unwrap_or(rest.len())];
+    // What ends a sentence is not a part of it.
+    let address = address.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '*', '_']);
+    Some((at, address.len()))
+}
+
 /// What the numbers stand for, by their places.
 #[derive(Debug, Clone, Default)]
 struct Held {
-    links: Vec<LinkHref>,
+    links: Vec<Address>,
     pages: Vec<PageId>,
     files: Vec<FileId>,
     /// Each mention by itself: the same person can be mentioned twice.
@@ -55,17 +92,76 @@ struct Held {
 }
 
 impl Held {
+    fn hide_text(&mut self, text: &mut String, marks: &mut [Mark]) {
+        let href = marks.iter_mut().find_map(|mark| {
+            if let Mark::Link { href } = mark {
+                return Some(href);
+            }
+            None
+        });
+        if let Some(href) = href {
+            let said = is_address_of(text, href).then(|| text.clone());
+            let address = Address {
+                href: Some(href.clone()),
+                said,
+            };
+            let is_said = address.said.is_some();
+            let place = numbered(&mut self.links, address);
+            if let Some(stand_in) = link(place) {
+                if is_said {
+                    *text = stand_in.as_str().to_owned();
+                }
+                *href = stand_in;
+            }
+            return;
+        }
+        // Code stays as it is, to the letter.
+        if marks.contains(&Mark::Code) {
+            return;
+        }
+        let mut hidden = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some((at, length)) = written_address(rest) {
+            let said = rest[at..at + length].to_owned();
+            let place = numbered(
+                &mut self.links,
+                Address {
+                    href: None,
+                    said: Some(said),
+                },
+            );
+            hidden.push_str(&rest[..at]);
+            hidden.push_str(&format!("{LINK}{}", place + 1));
+            rest = &rest[at + length..];
+        }
+        *text = hidden + rest;
+    }
+
+    /// The words with the addresses that were written in them.
+    fn show_text(&self, text: &str) -> String {
+        let mut shown = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = rest.find(LINK) {
+            let behind = &rest[at + LINK.len()..];
+            let digits = behind.bytes().take_while(u8::is_ascii_digit).count();
+            let place = behind[..digits]
+                .parse()
+                .ok()
+                .and_then(|it: usize| it.checked_sub(1));
+            let said = place.and_then(|place| self.links.get(place)?.said.as_deref());
+            shown.push_str(&rest[..at]);
+            shown.push_str(said.unwrap_or(&rest[at..at + LINK.len() + digits]));
+            rest = &behind[digits..];
+        }
+        shown + rest
+    }
+
     fn hide_line(&mut self, line: &mut Vec<Inline>) {
         for piece in line {
             match piece {
-                Inline::Text { marks, .. } => {
+                Inline::Text { text, marks } => {
                     marks.retain(|mark| !matches!(mark, Mark::Comment { .. }));
-                    for mark in marks {
-                        if let Mark::Link { href } = mark {
-                            let place = numbered(&mut self.links, href.clone());
-                            *href = link(place).unwrap_or_else(|| href.clone());
-                        }
-                    }
+                    self.hide_text(text, marks);
                 }
                 Inline::Mention { id, user_id } => {
                     self.mentions.push((id.take(), *user_id));
@@ -125,14 +221,14 @@ impl Held {
             return None;
         };
         let number: usize = address.strip_prefix(LINK)?.parse().ok()?;
-        self.links.get(number.checked_sub(1)?).cloned()
+        self.links.get(number.checked_sub(1)?)?.href.clone()
     }
 
     fn show_line(&self, line: &mut Vec<Inline>, told: &mut BTreeSet<usize>) {
         let shown = std::mem::take(line).into_iter().filter_map(|piece| {
             Some(match piece {
                 Inline::Text { text, marks } => Inline::Text {
-                    text: shortened(&text),
+                    text: self.show_text(&shortened(&text)),
                     marks: marks
                         .into_iter()
                         .filter_map(|mark| match mark {

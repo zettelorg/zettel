@@ -145,6 +145,37 @@ fn text_that_looks_like_a_number_is_text() {
     assert_eq!(beside[0].content, blocks[0].content);
 }
 
+/// The words of a link can be the address itself, and somebody can have written one without a link.
+#[test]
+fn an_address_in_the_words_is_a_number_too() {
+    let far = "https://wiki.example.org/secret?key=1";
+    let line = vec![
+        text(far, vec![to(far)]),
+        text(", ", vec![]),
+        text("wiki.example.org/secret", vec![to(far)]),
+        text(" and http://192.168.1.7:8080/admin. Go", vec![]),
+    ];
+    let blocks = vec![paragraph("a", line.clone())];
+    let masked = Masked::new(&blocks).unwrap();
+    let sent = masked.markdown();
+    for secret in ["wiki", "key=1", "192.168", "admin"] {
+        assert!(!sent.contains(secret), "{sent}");
+    }
+    assert!(sent.contains(". Go"), "{sent}");
+    assert_eq!(masked.changed(sent).unwrap(), blocks);
+    let new = masked.changed(&sent.replace("Go", "Run")).unwrap();
+    let (_, now) = new[0].content.as_line().unwrap();
+    assert_eq!(now[..3], line[..3]);
+    assert_eq!(
+        now[3],
+        text(" and http://192.168.1.7:8080/admin. Run", vec![])
+    );
+    // Words that are no address stay, and a number that is made up is only words.
+    let other = masked.changed("https://link.invalid/9").unwrap();
+    let (_, other) = other[0].content.as_line().unwrap();
+    assert_eq!(other, [text("https://link.invalid/9", vec![])]);
+}
+
 fn line() -> impl Strategy<Value = Vec<Inline>> {
     let marks = prop_oneof![
         Just(vec![]),
@@ -155,6 +186,8 @@ fn line() -> impl Strategy<Value = Vec<Inline>> {
     ];
     let piece = prop_oneof![
         4 => ("[a-z*_\\[\\]()` ]{1,8}", marks).prop_map(|(words, marks)| text(&words, marks)),
+        1 => Just(text(SITE, vec![to(SITE)])),
+        1 => Just(text("https://example.org/b_c", vec![])),
         1 => (1..4_u128).prop_map(|n| Inline::PageLink { page_id: PageId(Uuid::from_u128(n)) }),
         1 => (1..4_u128).prop_map(|n| Inline::Mention { id: None, user_id: UserId(Uuid::from_u128(n)) }),
     ];
