@@ -712,6 +712,20 @@ ZETTEL_OIDC_AUTO_REDIRECT=yes
 Error: ZETTEL_OIDC_AUTO_REDIRECT="yes" must be on or off, or true or false
 ```
 
+### `ZETTEL_AI`
+
+Whether this server has anything to do with AI: `off` turns off the [assistant](assistant.md) that answers questions, and closes `/api/mcp` to AI programs such as Claude Code as well.
+
+- **Default:** `on`. Nothing goes anywhere by itself: a server admin has to connect a provider, a workspace has to switch the assistant on, and each member has to agree and ask.
+- **Values:** `on` or `off`, or `true` or `false`. With `off` nothing is sent to a language model whatever is set up, nobody sees the assistant, and `ZETTEL_MCP` is off as well, whatever it says: an AI program that asks at `/api/mcp` is told that `ZETTEL_AI` is off. What was set up and asked before is kept, and there again with `on`.
+- **Example:** `ZETTEL_AI=off`
+- **Depends on:** nothing
+
+```console
+ZETTEL_AI=never
+Error: ZETTEL_AI="never" must be on or off, or true or false
+```
+
 ### `ZETTEL_MCP`
 
 Whether AI assistants can connect, at `/api/mcp`. [mcp.md](mcp.md) says what they can do then.
@@ -719,7 +733,7 @@ Whether AI assistants can connect, at `/api/mcp`. [mcp.md](mcp.md) says what the
 - **Default:** `on`. Nothing connects by itself: somebody has to make an API token for it first.
 - **Values:** `on` or `off`, or `true` or `false`. With `off` there is no such address. API tokens go on working for everything else.
 - **Example:** `ZETTEL_MCP=off`
-- **Depends on:** nothing
+- **Depends on:** [`ZETTEL_AI`](#zettel_ai). Where that is off, so is this
 
 ```console
 ZETTEL_MCP=no

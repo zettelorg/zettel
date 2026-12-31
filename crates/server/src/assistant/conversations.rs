@@ -8,7 +8,8 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
     AiConversation, AiConversationEdit, AiConversationId, AiConversationList, AiConversationTurns,
-    AiLookup, AiPage, AiSource, AiTurn, NewAiConversation, PageId, PageNode, PartOf, WorkspaceId,
+    AiLookup, AiPage, AiSource, AiTurn, NewAiConversation, NoNext, PageId, PageNode, PartOf,
+    WorkspaceId,
 };
 use zettel_db::assistant::{Lookup, StoredConversation, StoredTurn};
 
@@ -22,12 +23,13 @@ use crate::{ApiError, AppState, Lane};
 /// `{conversation_id}` in the path, with the workspace left to `Scoped`.
 #[derive(Debug, Deserialize)]
 pub(crate) struct ConversationPath {
-    conversation_id: AiConversationId,
+    pub(super) conversation_id: AiConversationId,
 }
 
 /// Lists the caller's conversations with the assistant in this workspace, the one that was used last first.
 ///
-/// There are at most 500. Nobody else gets them, whatever they are in the workspace.
+/// `running` is the question that is being answered at the moment, in whichever of them: read it as `get_assistant_turn` says,
+/// or it is stopped. There are at most 500 conversations. Nobody else gets them, whatever they are in the workspace.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/assistant/conversations",
@@ -45,7 +47,14 @@ pub(crate) async fn list_assistant_conversations(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
 ) -> Result<Json<AiConversationList>, AppError> {
-    Ok(Json(state.db().ai_conversations(&scope).await?.into()))
+    let db = state.db();
+    let (items, running) =
+        tokio::try_join!(db.ai_conversations(&scope), db.running_ai_turn(&scope))?;
+    Ok(Json(AiConversationList {
+        items,
+        next: NoNext,
+        running,
+    }))
 }
 
 /// Begins a conversation with the assistant, in which nothing is asked yet.
@@ -172,6 +181,7 @@ pub(crate) async fn delete_assistant_conversation(
 ) -> Result<StatusCode, AppError> {
     let db = state.db();
     db.delete_ai_conversation(&scope, conversation_id).await?;
+    state.assistant().live.stop_in(conversation_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -203,7 +213,7 @@ impl Readable {
     }
 
     /// A turn as its person gets it.
-    pub(super) fn turn(&self, turn: StoredTurn) -> AiTurn {
+    fn turn(&self, turn: StoredTurn) -> AiTurn {
         let sources = turn.sources.iter().map(|(number, page)| AiSource {
             number: *number,
             page: self.page(*page),
@@ -225,9 +235,20 @@ impl Readable {
     }
 }
 
+impl From<Vec<PageNode>> for Readable {
+    fn from(pages: Vec<PageNode>) -> Self {
+        Self(pages.into_iter().map(|page| (page.id, page)).collect())
+    }
+}
+
+/// One question for its person, who can read `pages`. Reading Markdown takes the processor a while when an answer is
+/// long.
+pub(super) fn shown_turn(turn: StoredTurn, pages: Vec<PageNode>) -> AiTurn {
+    Readable::from(pages).turn(turn)
+}
+
 fn shown(stored: StoredConversation) -> AiConversationTurns {
-    let pages = stored.pages.into_iter().map(|page| (page.id, page));
-    let readable = Readable(pages.collect());
+    let readable = Readable::from(stored.pages);
     AiConversationTurns {
         conversation: stored.conversation,
         items: (stored.turns.into_iter())

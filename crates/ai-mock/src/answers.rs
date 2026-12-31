@@ -6,13 +6,18 @@ use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
-use futures_util::stream;
+use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
 
-use crate::{FORGETFUL, KEY, MODEL, Misbehaviour, WITHOUT_TOOLS};
+use crate::reads::next_step;
+use crate::{FORGETFUL, KEY, MODEL, Misbehaviour, Step, WITHOUT_TOOLS};
 
 /// What it says when nothing else is asked for.
 const READY: &str = "ready";
+/// The tool of a check.
+const LOOK_UP: &str = "look_up";
+/// About so many characters of a text come at once.
+const PIECE: usize = 12;
 
 #[derive(Clone, Copy)]
 enum Speaks {
@@ -26,6 +31,7 @@ pub(crate) async fn answer(
     body: &Value,
     needs_key: bool,
     how: Option<Misbehaviour>,
+    step: impl FnOnce() -> Option<Step>,
 ) -> Response {
     let sent = headers.get(header::AUTHORIZATION);
     let sent = sent.and_then(|it| it.to_str().ok()).unwrap_or_default();
@@ -38,9 +44,8 @@ pub(crate) async fn answer(
     if needs_key && sent != KEY {
         return refusal(StatusCode::UNAUTHORIZED, "there is no such key");
     }
-    if how == Some(Misbehaviour::OnlyMaxTokens) && !body["max_completion_tokens"].is_null() {
-        let message = "Unsupported parameter: max_completion_tokens";
-        return refusal(StatusCode::BAD_REQUEST, message);
+    if let Some(words) = how.as_ref().and_then(|how| cannot(how, body)) {
+        return refusal(StatusCode::BAD_REQUEST, &words);
     }
     let speaks = match route {
         "GET /v1/models" => return models(headers),
@@ -52,12 +57,38 @@ pub(crate) async fn answer(
     if ![MODEL, WITHOUT_TOOLS, FORGETFUL].contains(&model) {
         return refusal(StatusCode::NOT_FOUND, "there is no such model");
     }
-    let has_tool = body["tools"].is_array();
-    if has_tool && model == WITHOUT_TOOLS {
+    if body["tools"].is_array() && model == WITHOUT_TOOLS {
         return refusal(StatusCode::BAD_REQUEST, "this model does not support tools");
     }
-    let said = reply(model, &body["messages"][0]["content"].to_string());
-    streamed(speaks, has_tool, &said, how)
+    let step = match step() {
+        Some(step) => step,
+        None if offers(body, LOOK_UP) => Step::Call {
+            name: LOOK_UP.to_owned(),
+            input: json!({ "word": "boiler" }),
+        },
+        None if body["tools"].is_array() => next_step(body),
+        None => Step::Say(reply(model, &body["messages"][0]["content"].to_string())),
+    };
+    streamed(speaks, &step, how)
+}
+
+/// What it says about a request that asks for more than it can or knows.
+fn cannot(how: &Misbehaviour, body: &Value) -> Option<String> {
+    if *how == Misbehaviour::OnlyMaxTokens {
+        let newer = ["stream_options", "max_completion_tokens"];
+        let newer = newer.into_iter().find(|name| !body[*name].is_null())?;
+        return Some(format!("Unsupported parameter: {newer}"));
+    }
+    let Misbehaviour::AtMost(most) = how else {
+        return None;
+    };
+    let asked = [&body["max_tokens"], &body["max_completion_tokens"]];
+    let asked = asked.into_iter().find_map(Value::as_u64)?;
+    (asked > u64::from(*most)).then(|| {
+        format!(
+            "max_tokens is too large: {asked}. This model supports at most {most} completion tokens"
+        )
+    })
 }
 
 /// The answer of a provider that does not come as far as a model.
@@ -77,7 +108,9 @@ async fn refused(how: &Misbehaviour, sent: &str) -> Option<Response> {
         | Misbehaviour::Endless
         | Misbehaviour::LongLine
         | Misbehaviour::FailInside
-        | Misbehaviour::OnlyMaxTokens => None,
+        | Misbehaviour::Pause
+        | Misbehaviour::OnlyMaxTokens
+        | Misbehaviour::AtMost(_) => None,
     }
 }
 
@@ -119,10 +152,16 @@ fn reply(model: &str, question: &str) -> String {
     }
 }
 
-fn streamed(speaks: Speaks, has_tool: bool, said: &str, how: Option<Misbehaviour>) -> Response {
+/// Whether the request has a tool of this name, in either protocol.
+fn offers(body: &Value, name: &str) -> bool {
+    let mut tools = body["tools"].as_array().into_iter().flatten();
+    tools.any(|tool| tool["name"] == name || tool["function"]["name"] == name)
+}
+
+fn streamed(speaks: Speaks, step: &Step, how: Option<Misbehaviour>) -> Response {
     let whole = match speaks {
-        Speaks::Claude => claude(has_tool, said),
-        Speaks::Compatible => compatible(has_tool, said),
+        Speaks::Claude => claude(step),
+        Speaks::Compatible => compatible(step),
     };
     let first = whole.first().cloned().unwrap_or_default();
     let body = match how {
@@ -130,9 +169,20 @@ fn streamed(speaks: Speaks, has_tool: bool, said: &str, how: Option<Misbehaviour
             Body::from("event: message_start\ndata: {\"choices\": <html>\n\n")
         }
         Some(Misbehaviour::BreakOff) => {
-            let broken = std::io::Error::other("it breaks off here");
-            let pieces = [Ok(Bytes::from(first)), Err(broken)];
-            Body::from_stream(stream::iter(pieces))
+            // What came before is sent once the next piece is not there at once.
+            let breaks = stream::once(async {
+                tokio::task::yield_now().await;
+                Err(std::io::Error::other("it breaks off here"))
+            });
+            let begun = stream::iter([Ok(Bytes::from(first))]);
+            Body::from_stream(begun.chain(breaks))
+        }
+        // It begins to answer, and stays quiet then.
+        Some(Misbehaviour::Pause) => {
+            let half = whole.len() / 2;
+            let begun: Vec<_> = whole.into_iter().take(half).collect();
+            let begun = stream::iter([Ok::<_, Infallible>(Bytes::from(begun.concat()))]);
+            Body::from_stream(begun.chain(stream::pending()))
         }
         Some(Misbehaviour::Endless) => endless(first.clone(), first),
         Some(Misbehaviour::LongLine) => endless("data: ".to_owned(), "x".repeat(64 << 10)),
@@ -158,27 +208,50 @@ fn endless(first: String, more: String) -> Body {
     Body::from_stream(pieces)
 }
 
-fn compatible(has_tool: bool, said: &str) -> Vec<String> {
+/// `text` in pieces, as a model writes it.
+fn pieces(text: &str) -> Vec<String> {
+    let characters: Vec<char> = text.chars().collect();
+    let pieces = characters.chunks(PIECE);
+    pieces.map(|piece| piece.iter().collect()).collect()
+}
+
+fn compatible(step: &Step) -> Vec<String> {
     let event = |delta: Value, finish: Value| {
         let choice = json!({ "index": 0, "delta": delta, "finish_reason": finish });
         format!("data: {}\n\n", json!({ "choices": [choice] }))
     };
-    let (delta, finish) = if has_tool {
-        let function = json!({ "name": "look_up", "arguments": "{\"word\":\"boiler\"}" });
-        let call = json!({ "index": 0, "id": "call_1", "type": "function", "function": function });
-        (json!({ "tool_calls": [call] }), "tool_calls")
-    } else {
-        (json!({ "content": said }), "stop")
+    let (deltas, finish) = match step {
+        Step::Call { name, input } => {
+            let function = json!({ "name": name, "arguments": input.to_string() });
+            let call =
+                json!({ "index": 0, "id": "call_1", "type": "function", "function": function });
+            (vec![json!({ "tool_calls": [call] })], "tool_calls")
+        }
+        Step::Say(text) => (said(text), "stop"),
+        Step::CutOff(text) => (said(text), "length"),
+        Step::Decline => (Vec::new(), "content_filter"),
     };
-    vec![
-        event(json!({ "role": "assistant", "content": "" }), Value::Null),
-        event(delta, Value::Null),
-        event(json!({}), finish.into()),
-        "data: [DONE]\n\n".to_owned(),
-    ]
+    let mut events = vec![event(
+        json!({ "role": "assistant", "content": "" }),
+        Value::Null,
+    )];
+    events.extend(deltas.into_iter().map(|delta| event(delta, Value::Null)));
+    events.push(event(json!({}), finish.into()));
+    let usage = json!({ "prompt_tokens": 9, "completion_tokens": 4 });
+    events.push(format!(
+        "data: {}\n\n",
+        json!({ "choices": [], "usage": usage })
+    ));
+    events.push("data: [DONE]\n\n".to_owned());
+    events
 }
 
-fn claude(has_tool: bool, said: &str) -> Vec<String> {
+fn said(text: &str) -> Vec<Value> {
+    let pieces = pieces(text).into_iter();
+    pieces.map(|piece| json!({ "content": piece })).collect()
+}
+
+fn claude(step: &Step) -> Vec<String> {
     let event = |event: Value| {
         let name = event["type"].as_str().unwrap_or_default();
         format!("event: {name}\ndata: {event}\n\n")
@@ -188,28 +261,36 @@ fn claude(has_tool: bool, said: &str) -> Vec<String> {
         "id": "msg_1", "type": "message", "role": "assistant", "model": MODEL, "content": [],
         "stop_reason": null, "stop_sequence": null, "usage": usage,
     });
-    let (block, delta, stop) = if has_tool {
-        let block = json!({ "type": "tool_use", "id": "toolu_1", "name": "look_up", "input": {} });
-        let part = "{\"word\":\"boiler\"}";
-        let delta = json!({ "type": "input_json_delta", "partial_json": part });
-        (block, delta, "tool_use")
-    } else {
-        let block = json!({ "type": "text", "text": "" });
-        (
-            block,
-            json!({ "type": "text_delta", "text": said }),
-            "end_turn",
-        )
+    let text = json!({ "type": "text", "text": "" });
+    let written = |text: &str| {
+        let pieces = pieces(text).into_iter();
+        let deltas = pieces.map(|piece| json!({ "type": "text_delta", "text": piece }));
+        deltas.collect::<Vec<_>>()
     };
+    let (block, deltas, stop) = match step {
+        Step::Call { name, input } => {
+            let block = json!({ "type": "tool_use", "id": "toolu_1", "name": name, "input": {} });
+            let part = input.to_string();
+            let delta = json!({ "type": "input_json_delta", "partial_json": part });
+            (block, vec![delta], "tool_use")
+        }
+        Step::Say(said) => (text, written(said), "end_turn"),
+        Step::CutOff(said) => (text, written(said), "max_tokens"),
+        Step::Decline => (text, Vec::new(), "refusal"),
+    };
+    let deltas = deltas
+        .into_iter()
+        .map(|delta| json!({ "type": "content_block_delta", "index": 0, "delta": delta }));
     let ended = json!({ "stop_reason": stop, "stop_sequence": null });
-    [
+    let begins = [
         json!({ "type": "message_start", "message": message }),
         json!({ "type": "content_block_start", "index": 0, "content_block": block }),
-        json!({ "type": "content_block_delta", "index": 0, "delta": delta }),
+    ];
+    let ends = [
         json!({ "type": "content_block_stop", "index": 0 }),
         json!({ "type": "message_delta", "delta": ended, "usage": { "output_tokens": 4 } }),
         json!({ "type": "message_stop" }),
-    ]
-    .map(event)
-    .to_vec()
+    ];
+    let all = begins.into_iter().chain(deltas).chain(ends);
+    all.map(event).collect()
 }

@@ -91,8 +91,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `ONLY_FOUND` (`definition.rs`), whose tools are in no list, and are found and run. Which list has a tool under its own name is one
   function, `is_listed` (`docs/mcp.md` says what no list has, and a test compares). `ALWAYS_THERE` are the few that Claude Code loads from the start. `run_tool` runs every tool, and `run_read_tool` only what reads. The tests there go
   over the routes as they are and as they will be once every one is built.
-- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
-  it only checks a connection. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
+- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. It checks a
+  connection, and makes one call of a conversation with tools (`Endpoint::chat`), whose text is heard as it comes. What a model wrote goes
+  back to it as it came (`Round`). A small difference between programs that speak chat completions is a `Dialect` or a case in `compatible/reading.rs`. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
   (`sort_all_objects`) before you write it to a file, a model or a person.
 - `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
@@ -104,7 +105,13 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
-  be in the network of the server. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
+  be in the network of the server. It answers questions as well: `turns.rs` has the routes, `run.rs` asks the model and looks up what it wants to know until there is an
+  end, `talk.rs` says what goes along, `look.rs` has its tools, and `live.rs` what is being answered now, which its person reads by asking again and again what is
+  new. Four types say what is allowed, and a test keeps every other way out: `AiOn` (the switch `ZETTEL_AI` is on), `MaySend` (the database lets this one call go,
+  for a person who has agreed), `to_provider` (`way.rs`, the one place that makes an `Endpoint`), and `ReadPage` (`inside.rs`, a page of which a route has said
+  something: only such a one becomes a source). `inside.rs` alone makes a request `Channel::Assistant`. Whatever of a result does not fit is not given: `look.rs`
+  notes a page as given when it is written down for the model, and `talk.rs` forgets what it has looked up when one of those is gone. A question ends once: every statement that ends one asks for
+  `running`, and the trigger `ai_turns_end_once` holds it. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
   (`Sealing`): the keys of those providers, and the addresses of public links. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
   gets a question and then a code, never a session, and the app exchanges the code. There is no way to ask how such an attempt stands, and none may be added: whoever began it could
   have sent its address to somebody else. `scim/` is where a program of the provider writes that list, with a secret that opens nothing else: its routes are in no document, so no tool and no
@@ -458,7 +465,7 @@ may call (`answers_a_change` in `crates/ops/src/rules.rs`).
    the line of the token (`was_…` and `became_…` in `token_activity`): nothing is put back over what somebody has written since.
 7. `mise run gen`, and add a new type to the part of `web/src/api/types.ts` that has its first letter (`web/src/api/wire/`). A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more (one about properties or a database in
-   `done-before-databases.ts`, a part of that table). That shows how things are now: if a screen takes
+   `done-before-databases.ts` and one about the assistant in `done-before-assistant.ts`, parts of that table). That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
    to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
@@ -546,6 +553,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   nothing else to do (`editor/ui/lazy.ts`). A menu that opens while typing has its names from the start, and its signs from
   `format/formatParts.ts`. Tables and the simple marks are our own (`schema/table.ts`, `schema/simpleMarks.ts`), because Tiptap's bring
   Markdown and column widths along.
+- **The assistant** (`features/assistant`) is loaded when somebody opens it first. An answer is `AiBlock`s, drawn by `answer.tsx` as characters: nothing there makes a
+  link, a picture or a frame of what a model wrote, but links to the pages that the server names. The shell has one panel (`PanelSlot`): of several the last one asked for is shown.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.
@@ -598,7 +607,7 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **Codegen is one-way.** Change the Rust types in `crates/api`, run `mise run gen`, and commit the
   output. Never hand-edit `api/openapi.json`, `web/src/api/generated/**` or
   `web/src/editor/contract/generated/**`; `check:gen` fails on any drift. A limit that the UI has to know is in
-  `WIRE_LIMITS`, and in `web/src/api/limits.ts`, which `tsc` compares with it.
+  `WIRE_LIMITS`, and in `web/src/api/limits.ts` (`assistant-limits.ts` for the assistant), which `tsc` compares with it.
 - **ts-rs is the only source of wire types.** Every type that crosses the HTTP boundary (bodies,
   errors, and everything they contain) lives in `crates/api`, derives serde + `ToSchema` + `TS`,
   and is reachable from `zettel_api::export_typescript`. `crates/server/tests/wire_types.rs` fails

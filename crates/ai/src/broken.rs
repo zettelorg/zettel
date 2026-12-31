@@ -22,6 +22,8 @@ pub enum Trouble {
     Busy,
     /// The provider does not know the model, or the address has a part too much or too little.
     ModelUnknown,
+    /// What was sent is more than the model can read.
+    TooLong,
     /// It is there and speaks another language, or too much of it.
     BadAnswer,
     /// It refuses for a reason of its own.
@@ -53,9 +55,11 @@ impl Broken {
             401 | 403 => Trouble::KeyRefused,
             402 => Trouble::NoCredit,
             404 => Trouble::ModelUnknown,
+            413 => Trouble::TooLong,
             408 | 429 | 503 | 529 => Trouble::Busy,
             // A redirect among them: it is not followed.
             100..=399 => Trouble::BadAnswer,
+            400 | 422 if said.is_some_and(is_about_length) => Trouble::TooLong,
             _ => Trouble::Refused,
         };
         Self {
@@ -63,6 +67,19 @@ impl Broken {
             said: said.and_then(|said| words(said, key)),
         }
     }
+}
+
+/// There is no status for it, so each says it in its own words: Anthropic, `OpenAI`, vLLM, llama.cpp.
+fn is_about_length(said: &str) -> bool {
+    let said = said.to_lowercase();
+    let words = [
+        "prompt is too long",
+        "context length",
+        "context_length",
+        "context window",
+        "context size",
+    ];
+    words.iter().any(|words| said.contains(words))
 }
 
 fn words(said: &str, key: Option<&ProviderKey>) -> Option<String> {
@@ -90,12 +107,27 @@ mod tests {
             (402, Trouble::NoCredit),
             (403, Trouble::KeyRefused),
             (404, Trouble::ModelUnknown),
+            (413, Trouble::TooLong),
             (429, Trouble::Busy),
             (500, Trouble::Refused),
             (529, Trouble::Busy),
         ] {
             assert_eq!(Broken::of_status(status, None, None), trouble.into());
         }
+    }
+
+    #[test]
+    fn a_text_that_is_too_long_is_told_from_other_refusals() {
+        for said in [
+            "prompt is too long: 1200000 tokens > 1000000 maximum",
+            "This model's maximum context length is 8192 tokens.",
+            "the request exceeds the available context size, try increasing it",
+        ] {
+            let broken = Broken::of_status(400, Some(said), None);
+            assert_eq!(broken.trouble, Trouble::TooLong, "{said}");
+        }
+        let other = Broken::of_status(400, Some("this model does not support tools"), None);
+        assert_eq!(other.trouble, Trouble::Refused);
     }
 
     #[test]

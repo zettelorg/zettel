@@ -4,14 +4,15 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, ApiErrorCode, FileId, PageOrder, PartOf, SpaceAssistant, UserId, WorkspaceId,
-    WorkspaceRole,
+    AccessLevel, ApiErrorCode, FileId, PageId, PageOrder, PartOf, SpaceAssistant, UserId,
+    WorkspaceId, WorkspaceRole,
 };
 use zettel_db::{Authority, Db, Principal, Reach, Refusal, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, AssistantWorld, PageWorld};
 
 use super::address;
+use super::asked::Asking;
 use crate::support::{refusal, refused_as, scope, session_hash, world};
 
 /// `actor` as the assistant shows them.
@@ -343,4 +344,22 @@ async fn the_assistant_is_told_the_titles_of_open_pages_and_the_name_of_nobody()
         }
     }
     test_db.close().await
+}
+
+/// A page can name others that are in the trash, gone, closed to the assistant or not for its reader. A turn that rested on one
+/// would lose all that it has read, and its conversation would be forgotten for good.
+#[tokio::test]
+async fn only_pages_that_are_there_are_given_because_another_one_names_them() -> Result<()> {
+    let t = Asking::begin().await?;
+    let turn = t.ask("When is the rent due?").await?;
+    let (root, child, diary) = (t.pages.root, t.pages.child, t.pages.diary);
+    let named = [root, child, diary, PageId::generate()].into();
+    let there = t.db.pages_for_ai_turn(&turn, &named).await?;
+    assert_eq!(there, [root, child].into());
+    let trash = "UPDATE pages SET trashed_at = now(), trash_root_id = id WHERE id = $1::uuid";
+    t.test_db.run(trash, &[&child.0.to_string()]).await?;
+    let there = t.db.pages_for_ai_turn(&turn, &named).await?;
+    assert_eq!(there, [root].into());
+    assert!(t.db.pages_for_ai_turn(&turn, &[].into()).await?.is_empty());
+    t.test_db.close().await
 }

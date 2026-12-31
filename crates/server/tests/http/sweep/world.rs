@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::ops::Deref;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, header};
 use serde_json::Value;
 use zettel_api::{
@@ -52,6 +52,9 @@ pub(super) struct World {
     /// Of the member, with one question that was answered from `child`.
     pub(super) conversation: AiConversationId,
     conversation_of_b: AiConversationId,
+    /// That question.
+    pub(super) turn: String,
+    turn_of_b: String,
     /// Beside `pages`, and by a link for everybody.
     pub(super) public: Public,
     public_of_b: Public,
@@ -181,6 +184,13 @@ impl Deref for World {
     }
 }
 
+/// The one question of a conversation, by its id.
+async fn question_of(db: &TestDb, conversation: AiConversationId) -> Result<String> {
+    let sql = "SELECT id::text FROM ai_turns WHERE conversation_id = $1::uuid";
+    let found = db.texts(sql, &[&conversation.0.to_string()]).await?;
+    found.into_iter().flatten().next().context("no question")
+}
+
 impl World {
     /// The member's link of the restricted page gets an address that the server keeps, in both workspaces, so
     /// that the route which shows it again has one to show. The links of the open page keep theirs from the
@@ -208,17 +218,24 @@ impl World {
         let assistant = AssistantWorld::create(db, &people.a).await?;
         let assistant_of_b = AssistantWorld::create(db, &people.b).await?;
         let (member, member_of_b) = (&people.a.member, &people.b.member);
+        // Whoever has asked something has agreed to where it went.
+        assistant.agree(db, &people.a, member).await?;
+        assistant_of_b.agree(db, &people.b, member_of_b).await?;
         let comments = CommentWorld::create(db, &people.a, &pages).await?;
         let comments_of_b = CommentWorld::create(db, &people.b, &pages_of_b).await?;
         let talk = Talk::create(db, &people.a, &pages, &people.both).await?;
         let talk_of_b = Talk::create(db, &people.b, &pages_of_b, &people.both).await?;
         // Until the pages have their text.
         let nothing = PageVersion::from([0; PageVersion::BYTES]);
+        let conversation = AssistantWorld::talk(db, &people.a, member, pages.child).await?;
+        let conversation_of_b =
+            AssistantWorld::talk(db, &people.b, member_of_b, pages_of_b.child).await?;
         let (in_a, in_b) = ((&people.a, &people.both), (&people.b, &people.both));
         let mut world = Self {
-            conversation: AssistantWorld::talk(db, &people.a, member, pages.child).await?,
-            conversation_of_b: AssistantWorld::talk(db, &people.b, member_of_b, pages_of_b.child)
-                .await?,
+            conversation,
+            conversation_of_b,
+            turn: question_of(db, conversation).await?,
+            turn_of_b: question_of(db, conversation_of_b).await?,
             told: Told::create(db, in_a, &pages, (&comments, &talk)).await?,
             told_of_b: Told::create(db, in_b, &pages_of_b, (&comments_of_b, &talk_of_b)).await?,
             bodies: BodyWorld::create(db, &people.a, &pages).await?,
@@ -438,6 +455,8 @@ pub(super) fn swapped(world: &World) -> World {
         assistant_of_b: world.assistant,
         conversation: world.conversation_of_b,
         conversation_of_b: world.conversation,
+        turn: world.turn_of_b.clone(),
+        turn_of_b: world.turn.clone(),
         public: world.public_of_b.clone(),
         public_of_b: world.public.clone(),
         comments: world.comments_of_b,

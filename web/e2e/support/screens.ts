@@ -128,6 +128,15 @@ export const screens: readonly Screen[] = [
   },
   {
     route: "/w/$slug/",
+    name: "the assistant, where nothing is connected",
+    open: async (page) => {
+      await showSidebar(page);
+      await press(page, "Ask the assistant");
+      return page.getByRole("complementary", { name: "Assistant" });
+    },
+  },
+  {
+    route: "/w/$slug/",
     name: "workspace menu",
     part: MENU,
     open: async (page) => {

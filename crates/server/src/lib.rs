@@ -52,7 +52,7 @@ pub mod verify;
 
 pub use activity::keep_token_reads;
 pub use collab::Collab;
-pub use config::{Config, Embeds, Mcp, PublicLinks, PublicUrl};
+pub use config::{Ai, Config, Embeds, Mcp, PublicLinks, PublicUrl};
 pub use cpu::{Cpu, CpuPanic, Lane};
 pub use error::ApiError;
 pub use exports::Exports;

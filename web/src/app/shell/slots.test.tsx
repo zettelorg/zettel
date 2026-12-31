@@ -47,6 +47,15 @@ function BrokenScreen(): never {
 // Each in a module with one screen: two screens of one mocked module, loaded at the same moment,
 // do not both get the mock.
 vi.mock("@/features/page", () => ({ PageScreen: ScreenWithSlots }));
+// Its own tests are beside it: here it is only somebody else who wants the panel.
+vi.mock("@/features/assistant", () => ({
+  Assistant: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+    open && (
+      <PanelSlot label="Assistant" onCovered={onClose}>
+        <p>ask</p>
+      </PanelSlot>
+    ),
+}));
 vi.mock("@/features/trash", () => ({ TrashPage: BrokenScreen }));
 
 const openIn = async (path: string) => {
@@ -105,6 +114,29 @@ describe("what a screen draws in the shell", () => {
     await waitFor(() =>
       expect(screen.queryByRole("complementary", { name: "Notes" })).not.toBeInTheDocument(),
     );
+  });
+
+  it("shows the panel that was asked for last, and the one before it once that is gone", async () => {
+    const { user } = await openPage();
+    const notes = () => screen.queryByRole("complementary", { name: "Notes" });
+    const assistant = () => screen.queryByRole("complementary", { name: "Assistant" });
+    const row = await screen.findByRole("button", { name: "Ask the assistant" });
+    await user.click(await screen.findByRole("button", { name: "Notes" }));
+    await waitFor(() => expect(notes()).toBeInTheDocument());
+    await user.click(row);
+    await waitFor(() => expect(assistant()).toBeInTheDocument());
+    expect(notes()).not.toBeInTheDocument();
+    await user.click(row);
+    await waitFor(() => expect(notes()).toBeInTheDocument());
+
+    // The other way round the assistant is closed, as its row says.
+    await user.click(screen.getByRole("button", { name: "Notes" }));
+    await user.click(row);
+    await waitFor(() => expect(assistant()).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Notes" }));
+    await waitFor(() => expect(notes()).toBeInTheDocument());
+    expect(assistant()).not.toBeInTheDocument();
+    await waitFor(() => expect(row).toHaveAttribute("aria-pressed", "false"));
   });
 
   it("is gone with the screen", async () => {

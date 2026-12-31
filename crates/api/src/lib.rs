@@ -149,9 +149,9 @@ pub use admin::{
 pub use ai::{
     AiAddress, AiAgreement, AiAgreementInput, AiCheck, AiCheckInput, AiChoice, AiConnection,
     AiConnectionInput, AiConnectionName, AiDestination, AiFailure, AiKey, AiKeyChange, AiKeyState,
-    AiLongText, AiMaker, AiModel, AiModelCheck, AiModelList, AiModelName, AiModelResult, AiOffer,
-    AiOverview, AiPlace, AiProvider, AiReach, AiSaid, AiSecretKey, AiSettings, AiSettingsInput,
-    AiStanding, AiTools, AiTrouble, AiWorkspace,
+    AiLongText, AiMaker, AiModel, AiModelCheck, AiModelList, AiModelName, AiModelResult, AiOff,
+    AiOffer, AiOverview, AiPlace, AiProvider, AiReach, AiSaid, AiSecretKey, AiSettings,
+    AiSettingsInput, AiStanding, AiTools, AiTrouble, AiWorkspace,
 };
 pub use app_sign_in::{
     AnswerAppSignIn, AppPort, AppSignIn, AppSignInAddress, AppSignInAnswer, AppSignInChallenge,
@@ -178,8 +178,8 @@ pub use comments::{
 pub use conversation::{
     AiBlock, AiContent, AiConversation, AiConversationEdit, AiConversationList,
     AiConversationTitle, AiConversationTurns, AiInline, AiLookup, AiMark, AiPage, AiQuestion,
-    AiSource, AiTableCell, AiTableRow, AiTurn, AiTurnFailure, AiTurnStanding, AiTurnState,
-    NewAiConversation, kept_of_answer,
+    AiRevision, AiRunningTurn, AiSource, AiTableCell, AiTableRow, AiTurn, AiTurnFailure, AiTurnNow,
+    AiTurnStanding, AiTurnState, NewAiConversation, NewAiTurn, kept_of_answer,
 };
 pub use database::{
     ColumnAndPlace, ColumnDraft, Database, DatabaseDraft, DatabaseParts, MoveColumn, NewColumn,
@@ -385,9 +385,10 @@ pub struct Info {
 }
 
 /// Whether this server has something, as its admin has set it up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum Offered {
+    #[default]
     On,
     Off,
 }

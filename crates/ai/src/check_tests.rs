@@ -210,12 +210,14 @@ async fn an_older_program_gets_the_name_that_it_knows() {
     let endpoint = endpoint(&provider, Protocol::Compatible, Some(KEY));
     check(&endpoint, MODEL, None, 0).await.answer.unwrap();
     let asked = provider.got();
-    let [first, second, ..] = asked.as_slice() else {
+    let [first, second, third, ..] = asked.as_slice() else {
         panic!("{asked:?}");
     };
     assert_eq!(first.body["max_completion_tokens"], 2_000);
-    assert_eq!(second.body["max_tokens"], 2_000);
-    assert!(second.body["max_completion_tokens"].is_null());
+    assert!(first.body["stream_options"].is_object());
+    assert!(second.body["stream_options"].is_null());
+    assert_eq!(third.body["max_tokens"], 2_000);
+    assert!(third.body["max_completion_tokens"].is_null());
 }
 
 #[tokio::test]

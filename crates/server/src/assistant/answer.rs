@@ -21,9 +21,25 @@ use zettel_api::{
 };
 use zettel_doc::markdown::{Names, parse};
 
-/// How the model names a page that it was given: `[[s3]]` for the one with the number 3.
+/// How the model names a page that it was given: `[[s3]]` for the one with the number 3, and `[[s1, s2]]` for two.
 const CITE_OPEN: &str = "[[s";
 const CITE_CLOSE: &str = "]]";
+
+/// The numbers in a mark, and what is behind it. `after` begins behind its `[[s`. `None` if it is something else.
+fn cited(after: &str) -> Option<(Vec<u32>, &str)> {
+    let (inside, behind) = after.split_once(CITE_CLOSE)?;
+    let numbers = inside.split(',').enumerate().map(|(place, one)| {
+        let one = one.trim();
+        let digits = if place == 0 {
+            one
+        } else {
+            one.trim_start_matches(['[', 's'])
+        };
+        let is_number = digits.bytes().all(|byte| byte.is_ascii_digit());
+        is_number.then(|| digits.parse().ok()).flatten()
+    });
+    Some((numbers.collect::<Option<_>>()?, behind))
+}
 
 /// The pages that a turn rests on, by their numbers.
 struct Cited<'a>(&'a [(u32, PageId)]);
@@ -54,9 +70,7 @@ impl Cited<'_> {
         let mut rest = text;
         while let Some(open) = rest.find(CITE_OPEN) {
             let after = &rest[open + CITE_OPEN.len()..];
-            let digits = after.bytes().take_while(u8::is_ascii_digit).count();
-            let number = after[..digits].parse::<u32>().ok();
-            let (Some(number), true) = (number, after[digits..].starts_with(CITE_CLOSE)) else {
+            let Some((numbers, behind)) = cited(after) else {
                 // Not a mark: the characters stay, and the search goes on behind them.
                 let kept = open + CITE_OPEN.len();
                 line.text(&rest[..kept], marks);
@@ -64,10 +78,9 @@ impl Cited<'_> {
                 continue;
             };
             line.text(&rest[..open], marks);
-            if self.has(number) {
-                line.0.push(AiInline::Cite { number });
-            }
-            rest = &after[digits + CITE_CLOSE.len()..];
+            let known = numbers.into_iter().filter(|number| self.has(*number));
+            line.0.extend(known.map(|number| AiInline::Cite { number }));
+            rest = behind;
         }
         line.text(rest, marks);
     }

@@ -176,6 +176,11 @@ impl Reading<'_> {
                 .iter()
                 .map(|it| vec![("{tag_id}", it.id)])
                 .collect()
+        } else if path.contains("{turn_id}") {
+            let talks = truth.talks.iter();
+            let turns = talks.flat_map(|it| it.turns.iter().map(|turn| (it.id, *turn)));
+            let named = |(talk, turn)| vec![("{conversation_id}", talk), ("{turn_id}", turn)];
+            turns.map(named).collect()
         } else if path.contains("{conversation_id}") {
             let talks = truth.talks.iter();
             talks.map(|it| vec![("{conversation_id}", it.id)]).collect()
@@ -208,6 +213,8 @@ impl Reading<'_> {
                     queries.extend(parts);
                 }
                 (Place::Query, "after") => queries.push(String::new()),
+                // Which state of a question they have. One that has ended is told at once, whatever it is.
+                (Place::Query, "seen") => queries.push("?seen=1".to_owned()),
                 // How much of a list there is at once changes nothing about what is in it.
                 (Place::Query, "limit") => {}
                 (Place::Query, "state") if said::lists(operation) => queries.extend(said::states()),
@@ -474,6 +481,7 @@ async fn read_as(
 pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
     let rest = [
         "/assistant/conversations/{conversation_id}",
+        "/assistant/conversations/{conversation_id}/turns/{turn_id}",
         "/audit",
         "/databases/{page_id}",
         "/databases/{page_id}/csv",

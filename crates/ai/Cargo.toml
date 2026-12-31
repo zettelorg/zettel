@@ -24,6 +24,8 @@ zettel-reach = { workspace = true }
 zettel-tls = { workspace = true }
 
 [dev-dependencies]
+futures-util = { workspace = true }
+proptest = { workspace = true }
 rcgen = { workspace = true }
 tokio = { workspace = true, features = ["io-util"] }
 tokio-rustls = { workspace = true }

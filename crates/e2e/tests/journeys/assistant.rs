@@ -216,8 +216,15 @@ async fn what_somebody_asked_is_theirs_and_a_killed_server_leaves_a_question_tha
     // A question that was being answered when the server was killed: its row says that it is running.
     AssistantWorld::create(&stage.db, &a).await?;
     let asked = AssistantWorld::talk(&stage.db, &a, &a.member, stage.pages.child).await?;
+    // A question that has ended never runs again, so the row is made anew.
     let running = "UPDATE ai_turns SET state = 'running', ended_at = NULL, answer = ''";
-    assert_eq!(stage.db.run(running, &[]).await?, 1);
+    for (sql, rows) in [
+        ("ALTER TABLE ai_turns DISABLE TRIGGER ai_turns_end_once", 0),
+        (running, 1),
+        ("ALTER TABLE ai_turns ENABLE TRIGGER ai_turns_end_once", 0),
+    ] {
+        assert_eq!(stage.db.run(sql, &[]).await?, rows, "{sql}");
+    }
     stage.server.kill().await?;
     stage.server = stage.server.settings().clone().start().await?;
     let member = stage.member(&a.member)?;

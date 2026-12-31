@@ -62,6 +62,9 @@ create_assistant_conversation    Refused  add      no: RefusesTokens  -         
 get_assistant_conversation       Refused  read     no: RefusesTokens  -              -              -
 rename_assistant_conversation    Refused  change   no: RefusesTokens  -              -              -
 delete_assistant_conversation    Refused  destroy  no: RefusesTokens  -              -              -
+start_assistant_turn             Refused  change   no: RefusesTokens  -              -              -
+get_assistant_turn               Refused  read     no: RefusesTokens  -              -              -
+cancel_assistant_turn            Refused  change   no: RefusesTokens  -              -              -
 get_assistant_settings           Refused  read     no: RefusesTokens  -              -              -
 set_assistant_settings           Refused  change   no: RefusesTokens  -              -              -
 list_audit                       Admin    read     listed             run_read_tool  run_read_tool  -

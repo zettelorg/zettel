@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { assistantSettingsKeys } from "@/api/assistant-settings-keys";
 import { keys } from "@/api/keys";
 import type { RecentPage, TreePage } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
@@ -226,7 +227,11 @@ describe("the pages of a workspace, live", () => {
     },
     {
       type: "workspace_changed",
-      stale: [keys.session, keys.assistant(workspace), keys.assistantSettings(workspace)],
+      stale: [
+        keys.session,
+        keys.assistant(workspace),
+        assistantSettingsKeys.ofWorkspace(workspace),
+      ],
       kept: keys.members(workspace),
     },
   ])(

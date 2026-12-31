@@ -230,6 +230,40 @@ pub(super) async fn turns_of(
     let turns = rows.into_iter().map(StoredTurn::try_from);
     let mut turns: Vec<StoredTurn> = turns.collect::<Result<_, _>>()?;
     let next = turns.last().filter(|_| has_older).map(|turn| turn.id);
+    add_named(pool, workspace, &mut turns).await?;
+    Ok((turns, next))
+}
+
+/// One question of a conversation. `None` if it has none of that id.
+pub(super) async fn turn_of(
+    pool: &sqlx::PgPool,
+    workspace: WorkspaceId,
+    conversation: AiConversationId,
+    turn: AiTurnId,
+) -> Result<Option<StoredTurn>, DbError> {
+    let row: Option<TurnRow> = sqlx::query_as(
+        "SELECT id, question, answer, state, failure, resets_at, standing, model, started_at, 1::bigint AS there
+           FROM ai_turns WHERE workspace_id = $1 AND conversation_id = $2 AND id = $3",
+    )
+    .bind(workspace.0)
+    .bind(conversation.0)
+    .bind(turn.0)
+    .fetch_optional(pool)
+    .await?;
+    let mut turns: Vec<StoredTurn> = row
+        .map(StoredTurn::try_from)
+        .into_iter()
+        .collect::<Result<_, _>>()?;
+    add_named(pool, workspace, &mut turns).await?;
+    Ok(turns.pop())
+}
+
+/// Adds to each turn what it rests on and what was looked up in it.
+async fn add_named(
+    pool: &sqlx::PgPool,
+    workspace: WorkspaceId,
+    turns: &mut [StoredTurn],
+) -> Result<(), DbError> {
     let ids: Vec<Uuid> = turns.iter().map(|turn| turn.id.0).collect();
     let sources = sqlx::query_as(
         "SELECT turn_id, page_id, number, from_before FROM ai_sources
@@ -259,7 +293,7 @@ pub(super) async fn turns_of(
             turn.looked_up.push(lookup);
         }
     }
-    Ok((turns, next))
+    Ok(())
 }
 
 /// A row of `ai_sources`: the turn, the page that it rests on, the number of that page in the conversation,
