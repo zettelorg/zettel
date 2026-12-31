@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use zettel_api::{PageId, UserId};
 use zettel_find::constants::{CANDIDATES, ROUNDS};
-use zettel_find::{Days, Favourite, Share, Stage, Typing, Visits};
+use zettel_find::{Days, Favourite, Stage, Typing, Visits};
 use zettel_index::{
     Asker, Candidate, Dated, Filters, Index, LookIn, Order, OwnPage, People, ReadableView,
     Respelling,
@@ -12,16 +12,21 @@ use zettel_index::{
 
 use crate::support::{Sheet, asker, day, id, index, lists};
 
-fn number(PageId(page): PageId) -> u32 {
+pub(crate) fn number(PageId(page): PageId) -> u32 {
     u32::try_from(page.as_u128()).unwrap()
 }
 
-fn view(index: &Index) -> ReadableView {
+pub(crate) fn view(index: &Index) -> ReadableView {
     index.view(&lists([0]), People::default()).unwrap()
 }
 
 /// All candidates of a step in order.
-fn candidates(view: &ReadableView, asker: &Asker, text: &str, stage: Stage) -> Vec<Candidate> {
+pub(crate) fn candidates(
+    view: &ReadableView,
+    asker: &Asker,
+    text: &str,
+    stage: Stage,
+) -> Vec<Candidate> {
     let filters = Filters::default();
     let mut search = view
         .search(text, Typing::InProgress, &filters, asker)
@@ -413,10 +418,17 @@ fn a_word_that_no_page_has_is_not_asked_for() {
     };
     let text = "xylotrope quellbrook deposit ";
     assert_eq!(found(text, Stage::Typed), BTreeSet::new());
-    assert_eq!(found(text, Stage::OneDropped), BTreeSet::from([1, 2]));
-    // Of the words that are known, only one may be missing.
+    assert_eq!(found(text, Stage::SomeMissing), BTreeSet::from([1, 2]));
+    // Any word that is known is enough, and what has more of them comes first.
     let text = "deposit parking space quellbrook ";
-    assert_eq!(found(text, Stage::OneDropped), BTreeSet::from([2]));
+    assert_eq!(found(text, Stage::SomeMissing), BTreeSet::from([1, 2]));
+    let listed = pages(&candidates(
+        &view(&index),
+        &asker(0),
+        text,
+        Stage::SomeMissing,
+    ));
+    assert_eq!(listed, [2, 1]);
 }
 
 #[test]
@@ -487,7 +499,12 @@ fn any_known_word_is_enough_in_the_end() {
     ];
     let index = index(&sheets, 2);
     let text = "hat eine xylotrope tetanusimpfung quellbrook ";
-    let found = pages(&candidates(&view(&index), &asker(0), text, Stage::Rarest));
+    let found = pages(&candidates(
+        &view(&index),
+        &asker(0),
+        text,
+        Stage::SomeMissing,
+    ));
     assert_eq!(BTreeSet::from_iter(found), BTreeSet::from([1, 2]));
 }
 
@@ -555,37 +572,4 @@ fn no_text_is_too_much() {
         assert!(steps <= 7, "{start}");
         println!("{start}: {:?}", before.elapsed());
     }
-}
-
-/// "holzhaus" may be `holz` and `haus`, on a page that has both. Where only one of them is, the page has
-/// nothing of that word, so nothing of it stands near another word there either.
-#[test]
-fn half_of_a_split_word_stands_near_nothing() {
-    // Each page that is found without one of the words, with what it has of the split one and how near.
-    let dropped = |sheets: &[Sheet], text, split: usize| {
-        let found = candidates(&view(&index(sheets, 1)), &asker(0), text, Stage::OneDropped);
-        let of = |candidate: &Candidate| {
-            let body = candidate.body.as_ref().unwrap();
-            (number(candidate.page), body.per_term[split], body.nearness)
-        };
-        found.iter().map(of).collect::<Vec<_>>()
-    };
-    let titled = |number, title, word: &str| Sheet {
-        blocks: vec![word.to_owned()],
-        ..Sheet::new(number, title)
-    };
-    let nothing = |page| (page, Share::NONE, Share::NONE);
-
-    // The half in a text, beside the title. A newer page without any of it still comes first.
-    let older = Sheet {
-        edited: -1,
-        ..titled(0, "книга", "holz")
-    };
-    let sheets = [older, titled(1, "", "haus"), titled(2, "книга", "stein")];
-    let found = dropped(&sheets, "книга holzhaus \"\"", 1);
-    assert_eq!(found, [nothing(2), nothing(0)]);
-
-    // The half in a title, beside the text.
-    let sheets = [titled(0, "", "holz"), titled(1, "haus", "книга")];
-    assert_eq!(dropped(&sheets, "holzhaus книга", 0), [nothing(1)]);
 }

@@ -6,12 +6,13 @@ use anyhow::Result;
 use zettel_api::{AuditAction, BlockColor, Grantee, PartOf};
 use zettel_test_support::fixtures::{Tags, Tree};
 
-use super::{ids, tagged, told_of_a_tag, touched};
+use super::{ids, read_all_again, tagged, told_of_a_tag, touched};
 use crate::tree::support::{Stage, VIEW};
 
-/// It may be on a hundred thousand pages, so nobody has to read one of them again because of it.
+/// Search reads the pages again that it was on, because they were found by what it is called. Nobody else has to: there
+/// may be a hundred thousand.
 #[tokio::test]
-async fn a_deleted_tag_is_on_no_page_and_the_pages_are_as_they_were() -> Result<()> {
+async fn a_deleted_tag_is_on_no_page_and_only_search_reads_those_pages_again() -> Result<()> {
     let (stage, tags) = tagged().await?;
     let Stage {
         db, pages, admin, ..
@@ -29,6 +30,9 @@ async fn a_deleted_tag_is_on_no_page_and_the_pages_are_as_they_were() -> Result<
     let hidden = db.page_access(&stage.member, pages.restricted, VIEW);
     assert_eq!(db.tags_on_page(&hidden.await?).await?, []);
     assert_eq!(touched(&stage, &mut known).await?, BTreeSet::new());
+    read_all_again(&stage).await?;
+    let had = [pages.child, pages.trashed, pages.restricted];
+    assert_eq!(touched(&stage, &mut known).await?, had.into());
 
     // It cannot be brought back, so it is written down who did it.
     let log = db.audit(admin, PartOf::default()).await?.items;
@@ -46,6 +50,7 @@ async fn a_deleted_tag_is_on_no_page_and_the_pages_are_as_they_were() -> Result<
     ];
     assert_eq!(log.collect::<Vec<_>>(), expected);
     // Whoever deletes one twice changes nothing.
+    let mut signals = db.signals();
     db.delete_tag(admin, tags.internal).await?;
     assert!(signals.try_recv().is_err());
     assert_eq!(db.audit(admin, PartOf::default()).await?.items.len(), 2);

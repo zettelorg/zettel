@@ -157,6 +157,9 @@ pub struct Verified {
     pub plain_addresses: u64,
     /// Those of them that are not the address by which their link is found.
     pub damaged_plain_addresses: u64,
+    /// What the sign-in provider is asked with about people. One that does not open is no damage: the next sign-in of that
+    /// person brings another one.
+    pub tokens: Sealed,
     /// What a running server still has to seal again. It is no damage: it opens.
     pub under_an_old_key: UnderAnOldKey,
 }
@@ -221,10 +224,9 @@ pub async fn verify(
     look.at_databases().await?;
     look.at_keys(secret_key).await?;
     look.at_addresses(secret_key).await?;
-    // What is asked with at the sign-in provider belongs to no workspace.
-    let keys = secret_key.filter(|keys| keys.have_changed() && workspace.is_none());
-    if let Some(keys) = keys {
-        look.at_old_keys(keys).await?;
+    // What the sign-in provider is asked with belongs to no workspace.
+    if workspace.is_none() {
+        look.at_tokens_and_old_keys(secret_key).await?;
     }
     Ok(look.found)
 }

@@ -1,12 +1,14 @@
 //! What a result shows.
 
 use sqlx::FromRow;
+use uuid::Uuid;
 use zettel_api::{PageId, PageNode};
 use zettel_doc::blocks::SearchText;
 
 use super::uuids;
 use crate::access::{as_reader, readable_cte, readable_level};
 use crate::codec::decode;
+use crate::comments::{TO_READ_COMMENTS, plain_text, readable_comments};
 use crate::tree::{NodeRow, Way, WayRow, nodes, way};
 use crate::{Db, DbError, Scope};
 
@@ -61,6 +63,32 @@ const SHOWN: &str = nodes!(
 );
 
 impl Db {
+    /// What people say about these pages, as plain text, page by page in the order of the threads. Nothing of a page that
+    /// the caller cannot read now.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn said_about(
+        &self,
+        scope: &Scope,
+        pages: &[PageId],
+    ) -> Result<Vec<(PageId, String)>, DbError> {
+        let sql = concat!(
+            readable_cte!(),
+            "SELECT t.page_id, c.body::text FROM ",
+            readable_comments!("$6"),
+            " WHERE p.id = ANY($5) AND p.trashed_at IS NULL ORDER BY t.page_id, t.id, c.id"
+        );
+        let said = as_reader::<(Uuid, String)>(sql, scope)
+            .bind(uuids(pages))
+            .bind(TO_READ_COMMENTS.as_i16());
+        let said = said.fetch_all(&self.pool).await?.into_iter();
+        Ok(said
+            .filter_map(|(page, body)| Some((PageId(page), plain_text(&body)?)))
+            .collect())
+    }
+
     /// Those of `pages` that the caller can read now, by id, with all that a list of results shows of them.
     ///
     /// Whoever has lost a page since it was [`confirmed`](Db::confirm) does not get it here.

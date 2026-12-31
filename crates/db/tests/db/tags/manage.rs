@@ -10,7 +10,7 @@ use zettel_api::{
 use zettel_db::{Constraint, DbError, WorkspaceSignal};
 use zettel_test_support::fixtures::{PageWorld, TagWorld};
 
-use super::{name, new, rename, tagged, told_of_a_tag, touched};
+use super::{name, new, read_all_again, rename, tagged, told_of_a_tag, touched};
 use crate::support::{refused_as, scope, token_scope};
 use crate::tenancy::{code, tenant_rows};
 use crate::tree::support::{Stage, announced};
@@ -165,18 +165,28 @@ async fn guests_make_no_tags_and_only_admins_delete_them() -> Result<()> {
     stage.close().await
 }
 
-/// Search holds the ids of tags, so it does not care about their names.
+/// Pages are found by what their tags are called, so search reads them again for a new name. For a new colour it does not.
 #[tokio::test]
-async fn search_reads_nothing_again_for_a_new_name() -> Result<()> {
+async fn search_reads_the_pages_again_for_a_new_name_alone() -> Result<()> {
     let (stage, tags) = tagged().await?;
     let Stage { db, pages, .. } = &stage;
     let mut known = BTreeSet::new();
     touched(&stage, &mut known).await?;
     let color = BlockColor::Violet;
-    for edit in [rename("Other")?, TagEdit::Recolor { color }] {
+    let same = rename("internal")?;
+    for (edit, read_again) in [
+        (rename("Other")?, vec![pages.child, pages.trashed]),
+        (TagEdit::Recolor { color }, Vec::new()),
+        (rename("Other")?, Vec::new()),
+        (same, vec![pages.child, pages.trashed]),
+    ] {
         db.edit_tag(&stage.member, tags.internal, &edit).await?;
+        // Nobody waits for that.
+        assert_eq!(touched(&stage, &mut known).await?, BTreeSet::new());
+        read_all_again(&stage).await?;
+        let touched = touched(&stage, &mut known).await?;
+        assert_eq!(touched, read_again.into_iter().collect(), "{edit:?}");
     }
-    assert_eq!(touched(&stage, &mut known).await?, BTreeSet::new());
 
     // Whoever knows a tag only from its pages is told by who can read those.
     let mut signals = db.signals();

@@ -70,6 +70,7 @@ function saidOf(shown: Shown, rows: readonly Row[]) {
     pending: asked.pending,
     unread: asked.unread,
     readAs,
+    query: answer?.query ?? null,
   });
   return { words, note, textNote: textNoteNow, readAs, lines };
 }

@@ -70,7 +70,7 @@ pub use principal::{
 pub use removal::Removed;
 pub use scope::{CameWith, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
-pub use secret_keys::{Emptied, KeyId, KeyUse};
+pub use secret_keys::{Emptied, KeyId, KeyUse, Others};
 pub use signal::{AccountSignal, Committed, KnownTo, PageSet, Readers, WorkspaceSignal};
 pub use steps::in_time;
 pub use stub::NotBuilt;
@@ -117,6 +117,8 @@ pub struct Db {
     imports_due: Arc<Notify>,
     /// Somebody has asked for the preview of a link: see `previews/work.rs`.
     previews_due: Arc<Notify>,
+    /// Search has to read pages again: see `search/again.rs`.
+    read_again_due: Arc<Notify>,
     removals: Removals,
     hub: Hub,
     queue: Queue,
@@ -163,6 +165,7 @@ impl Db {
             dropped: Arc::default(),
             imports_due: Arc::default(),
             previews_due: Arc::default(),
+            read_again_due: Arc::default(),
             removals: Removals::default(),
             hub: Hub::new(),
             queue: Queue::default(),

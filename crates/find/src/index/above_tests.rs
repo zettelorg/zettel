@@ -1,4 +1,4 @@
-//! What the pages above a page decide: between equal pages, and nothing else.
+//! What the pages above a page answer: weakly, what the page does not have itself.
 
 use super::tests::{found, row};
 use super::*;
@@ -28,14 +28,13 @@ fn of_two_equal_pages_the_one_below_what_was_typed_comes_first() {
     ]);
     assert_eq!(found(&index, "meeting"), [2, 3, 5]);
     assert_eq!(found(&index, "meeting notes"), [2, 3, 5]);
-    // After the page that is called so: both under "Website" before the one under "Kitchen",
-    // however deep.
-    assert_eq!(found(&index, "website meeting"), [1, 3, 5, 2]);
-    assert_eq!(found(&index, "kitchen meeting"), [0, 2, 3, 5]);
+    // Both under "Website" have both words, however deep they are, and all others lack one.
+    assert_eq!(found(&index, "website meeting")[..2], [3, 5]);
+    assert_eq!(found(&index, "kitchen meeting")[0], 2);
 }
 
 #[test]
-fn what_is_above_a_page_only_decides_between_equal_pages() {
+fn what_is_above_a_page_counts_less_than_what_is_in_its_title() {
     let mut index = tree(&[
         ("Website", None),
         ("Meeting notes", Some(0)),
@@ -43,15 +42,15 @@ fn what_is_above_a_page_only_decides_between_equal_pages() {
         ("Website meeting", None),
     ]);
     // A title that has both words is a better answer than a page below one of them, and the
-    // page below "Website" comes before its equal that is somewhere else.
-    assert_eq!(found(&index, "website meeting"), [3, 0, 1, 2]);
+    // page below "Website" has both all the same.
+    assert_eq!(found(&index, "website meeting")[..2], [3, 1]);
     // And a page nobody is below is not found by a word of what is above another.
     assert_eq!(found(&index, "website"), [0, 3]);
-    // The person opens the other page often: that counts for more than its place.
+    // However often the person opens the other page.
     index.personal([(2, Visits::new(9.0, Days::new(0.0)))], []);
     let listed = found(&index, "website meeting");
     let place = |number: u32| listed.iter().position(|listed| *listed == number);
-    assert!(place(2) < place(1), "{listed:?}");
+    assert!(place(1) < place(2), "{listed:?}");
 }
 
 #[test]
@@ -75,7 +74,7 @@ fn among_more_equal_pages_than_are_shown_those_below_what_was_typed_are_kept() {
     assert_eq!(listed.len(), TITLES_FOUND);
     assert_eq!(
         listed.iter().position(|number| *number == last),
-        Some(1),
+        Some(0),
         "{listed:?}"
     );
 }

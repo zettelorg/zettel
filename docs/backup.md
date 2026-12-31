@@ -202,7 +202,10 @@ give the link a new address there, which ends the old one. Only somebody with fu
 that, or end the link. The nightly job deletes no old backup until no such link is left. Without any `ZETTEL_SECRET_KEY` the command only counts the
 addresses that are sealed, as it does with the keys, and still looks at those that are stored as they are.
 
-**If it says that something is sealed with a key of `ZETTEL_SECRET_KEY_BEFORE`:** nothing is damaged. The server seals it again while it runs. Once it says that nothing is, that variable can go.
+**If it says that something is sealed with a key of `ZETTEL_SECRET_KEY_BEFORE`:** nothing is damaged. The server seals it again while it runs. Once it says that nothing is, that variable can go. If it cannot say whether it can go, something opens with no key, and
+this server has had a key that is not in there, or there is one in there that it does not know: add the one that is missing if you have it.
+
+**If it says that what the sign-in provider is asked with does not open:** nothing is damaged, and no backup is kept for it. It is used again once its key is there, and each person's next sign-in brings another one.
 
 It does not look at the older versions of pages, and it cannot know about a page that is missing altogether.
 

@@ -4,9 +4,9 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use crate::best::best;
-use crate::score::Score;
-use crate::stage::Certainty;
-use crate::steps::Step;
+use crate::score::{Score, Whole};
+use crate::stage::{Certainty, Stage};
+use crate::steps::{Judged, Step};
 
 /// What a page is called there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -16,8 +16,7 @@ pub enum FoundBy {
     Name(usize),
 }
 
-/// The pages that the steps of a search have found, each by a key. A page that has all that was typed
-/// comes before every guess, whatever their scores. Of two pages that are equal the lower key comes first.
+/// The pages that the steps of a search have found, each by a key. Of two pages that are equal the lower key comes first.
 #[derive(Debug)]
 pub struct Found<K> {
     hits: Vec<Hit<K>>,
@@ -33,14 +32,19 @@ pub struct Hit<K> {
     pub score: Score,
     pub by: FoundBy,
     pub certainty: Certainty,
+    pub whole: Whole,
     /// The place of its step in [`Found::steps`].
     step: usize,
 }
 
 /// The best of all names of a page, the first of equal ones: so the title before the others.
-pub fn best_name(names: impl IntoIterator<Item = (Score, FoundBy)>) -> Option<(Score, FoundBy)> {
-    let better = |best: (Score, FoundBy), next: (Score, FoundBy)| {
-        if next.0 > best.0 { next } else { best }
+pub fn best_name(names: impl IntoIterator<Item = (Judged, FoundBy)>) -> Option<(Judged, FoundBy)> {
+    let better = |best: (Judged, FoundBy), next: (Judged, FoundBy)| {
+        if next.0.score > best.0.score {
+            next
+        } else {
+            best
+        }
     };
     names.into_iter().reduce(better)
 }
@@ -66,21 +70,37 @@ impl<K: Copy + Ord> Found<K> {
         self.hits.len()
     }
 
+    /// How many of them are sure. The others keep nobody from looking further.
+    #[must_use]
+    pub fn sure(&self) -> usize {
+        let sure = self
+            .hits
+            .iter()
+            .filter(|hit| hit.certainty == Certainty::Complete);
+        sure.count()
+    }
+
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.hits.is_empty()
     }
 
-    /// Whether the current step has anything to say about a page. It has not if an earlier one found it,
-    /// unless both are readings of the same text.
+    /// Whether the current step has anything to say about a page. It has not if the page is sure already, unless both are
+    /// readings of the same text.
     #[must_use]
     pub fn wants(&self, key: K) -> bool {
-        let looks_again = self.steps.last().is_some_and(|s| s.stage.looks_again());
-        looks_again || !self.places.contains_key(&key)
+        let is_reading = |step: &Step| match step.stage {
+            Stage::Title | Stage::InTitle | Stage::Typed => true,
+            Stage::InParts | Stage::Inside | Stage::Respelled | Stage::SomeMissing => false,
+        };
+        let known = self.places.get(&key).and_then(|at| self.hits.get(*at));
+        known.is_none_or(|hit| {
+            hit.certainty == Certainty::Guessed || self.steps.last().is_some_and(is_reading)
+        })
     }
 
     /// Adds a page to the current step, or if it is there already keeps the better of the two.
-    pub fn add(&mut self, key: K, score: Score, by: FoundBy) {
+    pub fn add(&mut self, key: K, Judged { score, whole }: Judged, by: FoundBy) {
         if !self.wants(key) {
             return;
         }
@@ -89,6 +109,7 @@ impl<K: Copy + Ord> Found<K> {
             score,
             by,
             certainty: score.certainty(),
+            whole,
             step: self.steps.len().saturating_sub(1),
         };
         let at = self.places.get(&key);
@@ -109,46 +130,9 @@ impl<K: Copy + Ord> Found<K> {
         most: usize,
         is_wanted: impl Fn(&Hit<K>) -> bool,
     ) -> impl Iterator<Item = (Hit<K>, &Step)> {
-        self.best_by(most, is_wanted, |_, _, _| 0)
-    }
-
-    /// The same, where `above` decides between pages that are equal, and only between those. It is
-    /// asked, with the number of the step that found the page and the step, how much the pages above it
-    /// have of what was typed, and the page with more comes first. It is asked about nothing when no
-    /// two of the best are equal.
-    pub fn best_by(
-        &self,
-        most: usize,
-        is_wanted: impl Fn(&Hit<K>) -> bool,
-        mut above: impl FnMut(&Hit<K>, usize, &Step) -> u32,
-    ) -> impl Iterator<Item = (Hit<K>, &Step)> {
         let hits = self.hits.iter().copied().filter(|hit| is_wanted(hit));
-        let hits: Vec<Hit<K>> = hits.collect();
         let place = |hit: &Hit<K>| (Reverse(hit.score), hit.key);
-        let first: Vec<Hit<K>> = best(hits.clone(), most, place).collect();
-        let chosen = match first.last().map(|hit| hit.score) {
-            Some(last) if has_equals(&first, &hits, last) => {
-                // Everything that is not worse than the last of the best could take its place.
-                let level = hits.into_iter().filter(|hit| hit.score >= last);
-                let weighed = level.map(|hit| {
-                    let step = self.steps.get(hit.step);
-                    (hit, step.map_or(0, |step| above(&hit, hit.step, step)))
-                });
-                let key = |(hit, has): &(Hit<K>, u32)| (Reverse(hit.score), Reverse(*has), hit.key);
-                let chosen = best(weighed.collect(), most, key);
-                chosen.map(|(hit, _)| hit).collect()
-            }
-            Some(_) | None => first,
-        };
         let step = |hit: Hit<K>| Some((hit, self.steps.get(hit.step)?));
-        chosen.into_iter().filter_map(step)
+        best(hits.collect(), most, place).filter_map(step)
     }
-}
-
-/// Whether two of the best are equal, or one of them and a page that was left out: only then is there
-/// anything to decide.
-fn has_equals<K>(first: &[Hit<K>], all: &[Hit<K>], last: Score) -> bool {
-    let mut among = first.iter().zip(first.iter().skip(1));
-    let scored = |hits: &[Hit<K>]| hits.iter().filter(|hit| hit.score == last).count();
-    among.any(|(one, next)| one.score == next.score) || scored(all) > scored(first)
 }

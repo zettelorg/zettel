@@ -12,7 +12,7 @@ import {
   found,
   group,
   hit,
-  inText,
+  pagesFound,
   line,
   nodes,
   openSwitcher,
@@ -83,7 +83,7 @@ test("“More results” keeps the selection in its place, and then selects the 
   await page.route(SEARCH, (route) => inTwoParts(route, node, second.opened));
   await openSwitcher(page);
   await page.keyboard.type("hit");
-  await expect(inText(page)).toHaveCount(21);
+  await expect(pagesFound(page)).toHaveCount(21);
   await expect(selected(page)).toHaveText(/^Hit 10/);
   for (let step = 0; step < 20; step += 1) await page.keyboard.press("ArrowDown");
   await expect(selected(page)).toHaveText("More results");
@@ -105,7 +105,7 @@ test("“More results” keeps the selection in its place, and then selects the 
   await expect(page).toHaveURL(/\/w\/family$/);
   second.open();
   // The part is there: its first page is selected, where the row was.
-  await expect(inText(page)).toHaveCount(40);
+  await expect(pagesFound(page)).toHaveCount(40);
   await expect(selected(page)).toHaveText(/^Hit 30/);
   expect(await scrolledTo()).toBeGreaterThanOrEqual(scrolled);
   await expect(page).toHaveURL(/\/w\/family$/);

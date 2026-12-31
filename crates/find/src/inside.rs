@@ -9,7 +9,8 @@ use std::cmp::Reverse;
 use zettel_text::{Pattern, WordEnd};
 
 use crate::best::best;
-use crate::constants::{COMPOUNDS, INSIDE, INSIDE_WORD, PER_ERROR, SPELLINGS, TWO_ERRORS};
+use crate::constants::{COMPOUNDS, INSIDE_WORD, PER_ERROR, SPELLINGS, TWO_ERRORS};
+use crate::evidence::{Evidence, Proof};
 use crate::quality::{Likeness, is_number, quality};
 use crate::share::Share;
 use crate::terms::{Alternative, Term, Terms};
@@ -29,8 +30,8 @@ pub(crate) fn add(terms: &mut Terms, words: &dyn Vocabulary) -> bool {
         });
         let before = term.alternatives.len();
         for (word, _) in longer {
-            if let Some(share) = quality(&typed.text, &word, typed.end, Likeness::Certain) {
-                term.offer(Alternative::word(word, WordEnd::Whole, share));
+            if let Some(proof) = quality(&typed.text, &word, typed.end, Likeness::Certain) {
+                term.offer(Alternative::word(word, WordEnd::Whole, proof));
             }
         }
         if term.alternatives.len() > before {
@@ -50,10 +51,12 @@ pub(crate) fn respelled(typed: &Pattern, words: &dyn Vocabulary) -> Vec<Alternat
     let longer = best(longer, SPELLINGS, |longer| {
         (Reverse(longer.pages), longer.word.clone())
     });
-    let credit =
-        |errors: Errors| INSIDE.times(Share::new(1.0 - PER_ERROR * f64::from(errors.count())));
+    let proof = |errors: Errors| {
+        let right = Share::new(1.0 - PER_ERROR * f64::from(errors.count()));
+        Proof::new(Evidence::Inside, right)
+    };
     longer
-        .map(|longer| Alternative::word(longer.word, WordEnd::Whole, credit(longer.errors)))
+        .map(|longer| Alternative::word(longer.word, WordEnd::Whole, proof(longer.errors)))
         .collect()
 }
 

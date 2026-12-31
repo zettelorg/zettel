@@ -12,6 +12,8 @@ use self::only_a_bug::ONLY_A_BUG;
 
 #[path = "catalog/only_a_bug.rs"]
 mod only_a_bug;
+#[path = "catalog/sealed.rs"]
+mod sealed;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
 const GLOBAL: [&str; 29] = [
@@ -52,7 +54,7 @@ const GLOBAL: [&str; 29] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 55] = [
+const TENANT: [&str; 56] = [
     "access_grants",
     "access_lists",
     "ai_agreements",
@@ -102,6 +104,7 @@ const TENANT: [&str; 55] = [
     "property_options",
     "property_values",
     "public_links",
+    "search_again",
     "spaces",
     "taken_values",
     "token_activity",

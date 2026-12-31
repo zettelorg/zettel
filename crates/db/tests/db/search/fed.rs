@@ -1,8 +1,9 @@
 //! What the server reads for its index.
 
-use anyhow::Result;
-use zettel_api::PageId;
+use anyhow::{Context as _, Result};
+use zettel_api::{CommentBody, PageId};
 use zettel_db::search::PageToIndex;
+use zettel_test_support::fixtures::{Comments, words};
 
 use super::{Library, sorted};
 
@@ -31,13 +32,21 @@ async fn an_index_gets_everything_about_a_live_page_and_the_ids_of_the_others() 
         names,
         text,
         version,
+        parent,
         ..
     } = child.unwrap().clone();
     assert_eq!((list, space), (p.team.list, p.team.id));
     assert_eq!(author, Some(stage.world.a.owner.id));
+    assert_eq!(parent, Some(p.root));
     let mut expected = [library.tags.read_me, library.tags.internal];
     expected.sort_unstable();
-    assert_eq!(tags, expected);
+    let (ids, names_of_tags): (Vec<_>, Vec<_>) = tags.into_iter().unzip();
+    assert_eq!(ids, expected);
+    let known = db.tags(&stage.member).await?;
+    for (id, name) in ids.iter().zip(names_of_tags) {
+        let tag = known.iter().find(|tag| tag.id == *id);
+        assert_eq!(tag.map(|tag| tag.name.as_str()), Some(name.as_str()));
+    }
     assert_eq!((title.as_str(), names.len()), ("Budget", 0));
     let lines: Vec<_> = text.lines().map(|line| line.text).collect();
     assert_eq!(lines, ["First line", "second"]);
@@ -60,6 +69,53 @@ async fn an_index_gets_everything_about_a_live_page_and_the_ids_of_the_others() 
     // In another workspace there is no such page.
     let other = db.pages_to_index(stage.world.b.id, &asked, TEXT).await?;
     assert_eq!((other.pages.len(), other.gone.len()), (0, asked.len()));
+    library.stage.close().await
+}
+
+/// Whoever can read a page reads what people say about it, but for a thread that is not there yet.
+#[tokio::test]
+async fn an_index_gets_what_people_say_about_a_page() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, page) = (&library.stage, library.stage.pages.child);
+    let (db, a) = (&stage.db, &stage.world.a);
+    let comments = Comments::new(&stage.test_db, a);
+    let (thread, _) = comments
+        .thread(page, &a.owner, &words("Who has the key?"))
+        .await?;
+    comments
+        .answer((page, thread), &a.member, &words("It is on the hook."))
+        .await?;
+    let (hidden, _) = comments
+        .thread(page, &a.owner, &words("Not there yet"))
+        .await?;
+    let placing = "UPDATE comment_threads SET anchor = 'placing' WHERE id = $1::uuid";
+    stage.test_db.run(placing, &[&hidden.0.to_string()]).await?;
+    let said = async || {
+        let read = db.pages_to_index(a.id, &[page], TEXT).await?;
+        let page = read.pages.into_iter().next();
+        anyhow::Ok(page.map(|page| (page.version, page.comments)))
+    };
+    let (before, lines) = said().await?.context("no page")?;
+    assert_eq!(lines, ["Who has the key?", "It is on the hook."]);
+    let shown = db.said_about(&stage.member, &[page]).await?;
+    assert_eq!(shown.len(), 2);
+    assert_eq!(
+        db.said_about(&stage.member, &[stage.pages.trashed]).await?,
+        []
+    );
+
+    // Whoever says more has the page read again.
+    let more = CommentBody::try_from(words("Which hook?"))?;
+    db.add_comment(&stage.member, (page, thread), &more).await?;
+    let (after, lines) = said().await?.context("no page")?;
+    assert_ne!(after, before);
+    assert_eq!(lines.len(), 3);
+    // One that is damaged takes nothing from the page, nor from the others.
+    let damage = "UPDATE comments SET body = '[7]' WHERE id = (SELECT id FROM comments WHERE thread_id = $1::uuid ORDER BY id LIMIT 1)";
+    stage.test_db.run(damage, &[&thread.0.to_string()]).await?;
+    let (_, lines) = said().await?.context("no page")?;
+    assert_eq!(lines, ["It is on the hook.", "Which hook?"]);
+    assert_eq!(db.said_about(&stage.member, &[page]).await?.len(), 2);
     library.stage.close().await
 }
 

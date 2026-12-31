@@ -88,7 +88,13 @@ impl Kept {
         self.stage.db.texts(sql, &[]).await
     }
 
-    /// What a server does at its start, and in the background until it is done.
+    /// Every key that the database knows is over, but for the present one.
+    async fn is_settled(&self) -> Result<bool> {
+        let left = "SELECT encode(id, 'hex') FROM secret_keys WHERE NOT is_present AND nothing_left_at IS NULL";
+        Ok(self.stage.db.texts(left, &[]).await?.is_empty())
+    }
+
+    /// What a server does at its start, and in the background until it is done. Whether there was anything to look at.
     async fn starts(&self, secret_key: &SecretKeys) -> Result<bool> {
         let again = settle_secret_keys(&self.db, Some(secret_key)).await?;
         let has_work = again.is_some();
@@ -110,6 +116,7 @@ impl Kept {
 #[tokio::test]
 async fn another_key_opens_what_the_one_before_has_sealed_and_then_takes_its_place() -> Result<()> {
     let mut kept = Kept::new("ab", 3).await?;
+    assert!(kept.starts(&keys("ab", &[])?).await?, "it is the first one");
     assert!(!kept.starts(&keys("ab", &[])?).await?, "nothing is new");
     let both = keys("cd", &["ab"])?;
     // Before anything is sealed again, and with something that is new.
@@ -129,13 +136,13 @@ async fn another_key_opens_what_the_one_before_has_sealed_and_then_takes_its_pla
     assert_eq!(kept.shown_by(Some(keys("cd", &[])?)).await?, 4);
     assert_eq!(kept.shown_by(Some(keys("ab", &[])?)).await?, 0);
     let found = kept.verified(&both).await?;
-    assert_eq!(found.under_an_old_key, UnderAnOldKey::Left(0));
+    assert_eq!(found.under_an_old_key, UnderAnOldKey::CanGo);
     let alone = kept.verified(&keys("cd", &[])?).await?;
     assert_eq!(alone.under_an_old_key, UnderAnOldKey::NotAsked);
 
-    // The next start has nothing to do, with the old key and without it. Nor does it write anything.
-    for next in [both, keys("cd", &[])?] {
-        assert!(!kept.starts(&next).await?);
+    // The next start looks once more as long as the old key is there, and writes nothing.
+    for (next, looks) in [(both, true), (keys("cd", &[])?, false)] {
+        assert_eq!(kept.starts(&next).await?, looks);
         assert_eq!(kept.rows().await?, after);
     }
     // And back again, as somebody does who regrets it.
@@ -170,7 +177,7 @@ async fn a_key_from_before_that_is_none_stops_the_start() -> Result<()> {
     for (wrong, words) in [
         (
             keys("cd", &["ee"])?,
-            "is not a key that this server has had",
+            "opens nothing here: either this server has never had that key, or it has sealed nothing",
         ),
         (keys("cd", &["ee", "ef"])?, "the 1. of 2"),
     ] {
@@ -180,6 +187,7 @@ async fn a_key_from_before_that_is_none_stops_the_start() -> Result<()> {
             words,
             "sealed in this database, 2 open",
             "that ZETTEL_SECRET_KEY had until now",
+            "If it is that key already, or if that one is lost, leave ZETTEL_SECRET_KEY_BEFORE out",
         ] {
             assert!(error.contains(words), "{error}");
         }
@@ -198,7 +206,7 @@ async fn a_key_from_before_that_is_none_stops_the_start() -> Result<()> {
 #[tokio::test]
 async fn no_key_from_before_is_wrong_where_nothing_is_closed() -> Result<()> {
     let kept = Kept::new("ab", 0).await?;
-    assert!(!kept.starts(&keys("ab", &["ee"])?).await?);
+    assert!(kept.starts(&keys("ab", &["ee"])?).await? && kept.is_settled().await?);
     assert_eq!(known(&kept).await?, 1, "nobody knows whose it was");
     kept.close().await
 }
@@ -214,6 +222,7 @@ async fn what_opens_with_no_key_is_left_as_it_is() -> Result<()> {
     for _ in 0..2 {
         assert!(kept.starts(&keys("cd", &[])?).await?);
         assert_eq!(kept.rows().await?, before);
+        assert!(!kept.is_settled().await?);
     }
     let both = keys("cd", &["ab"])?;
     assert!(kept.starts(&both).await?);
@@ -223,9 +232,9 @@ async fn what_opens_with_no_key_is_left_as_it_is() -> Result<()> {
     assert_eq!(kept.shown_by(Some(keys("cd", &[])?)).await?, 2);
     assert_eq!(kept.shown_by(Some(keys("ee", &[])?)).await?, 1);
     // The old key is over, and stops no later start although something does not open.
-    assert!(!kept.starts(&both).await?);
+    assert!(kept.starts(&both).await? && kept.is_settled().await?);
     let found = kept.verified(&both).await?;
-    assert_eq!(found.under_an_old_key, UnderAnOldKey::Left(0));
+    assert_eq!(found.under_an_old_key, UnderAnOldKey::CanGo);
     assert_eq!(found.sealed_addresses.damaged(), 1);
     kept.close().await
 }
@@ -244,6 +253,62 @@ async fn a_first_key_leaves_plain_addresses_as_they_are() -> Result<()> {
     kept.starts(&keys("cd", &["ab"])?).await?;
     assert_eq!(kept.stage.db.texts(plain, &[]).await?, before);
     assert_eq!(kept.shown_by(Some(keys("cd", &[])?)).await?, 3);
+    kept.close().await
+}
+
+/// From the first key to a second one, and then to a third with the first one still there from the time before. The second is
+/// the one that everything is sealed with, so nothing may be taken for done.
+#[tokio::test]
+async fn a_key_that_was_forgotten_beside_an_older_one_stops_the_start() -> Result<()> {
+    let kept = Kept::new("aa", 2).await?;
+    kept.starts(&keys("aa", &[])?).await?;
+    kept.starts(&keys("ab", &["aa"])?).await?;
+    let before = kept.rows().await?;
+    let forgotten = keys("cd", &["aa"])?;
+    let error = settle_secret_keys(&kept.db, Some(&forgotten)).await.err();
+    let error = error.context("it started")?.to_string();
+    for words in [
+        "lacks a key that this server has had",
+        "2 open with no key",
+        "Add the key that ZETTEL_SECRET_KEY had",
+    ] {
+        assert!(error.contains(words), "{error}");
+    }
+    assert_eq!(kept.rows().await?, before);
+    let found = kept.verified(&forgotten).await?;
+    assert_eq!(found.under_an_old_key, UnderAnOldKey::Unclear { closed: 2 });
+
+    // It is lost: one start without any says so, and what it has sealed stays, whatever is changed later.
+    kept.starts(&keys("cd", &[])?).await?;
+    kept.starts(&forgotten).await?;
+    assert_eq!(kept.rows().await?, before);
+    let found = kept.verified(&forgotten).await?;
+    assert_eq!(found.under_an_old_key, UnderAnOldKey::Unclear { closed: 2 });
+    // It is found again.
+    assert!(kept.starts(&keys("cd", &["aa", "ab"])?).await? && kept.is_settled().await?);
+    assert_eq!(kept.shown_by(Some(keys("cd", &[])?)).await?, 2);
+    kept.close().await
+}
+
+/// `zettel verify` with a wrong key does not know that everything is done.
+#[tokio::test]
+async fn a_wrong_old_key_can_not_be_said_to_have_done_its_work() -> Result<()> {
+    let kept = Kept::new("ab", 2).await?;
+    let found = kept.verified(&keys("cd", &["ee"])?).await?;
+    assert_eq!(found.under_an_old_key, UnderAnOldKey::Unclear { closed: 2 });
+    kept.close().await
+}
+
+/// The server before had lost its lock and did not know it yet: it has sealed one more address after the new one had looked.
+#[tokio::test]
+async fn what_an_old_server_seals_too_late_is_found_at_the_next_start() -> Result<()> {
+    let mut kept = Kept::new("ab", 1).await?;
+    let both = keys("cd", &["ab"])?;
+    kept.starts(&both).await?;
+    kept.make(&Some(keys("ab", &[])?), 1).await?;
+    assert_eq!(kept.shown_by(Some(keys("cd", &[])?)).await?, 1);
+    kept.starts(&both).await?;
+    assert_eq!(kept.shown_by(Some(keys("cd", &[])?)).await?, 2);
     kept.close().await
 }
 

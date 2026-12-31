@@ -105,6 +105,7 @@ export function textSource() {
       question: questionKey(asked),
       hits,
       readAs: [],
+      query: { ignored: [], excluded: [], not_found: [] },
       index: { index: "ready" as const },
       next: null,
       ...changes,

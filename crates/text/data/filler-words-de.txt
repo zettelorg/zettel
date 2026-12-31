@@ -8,6 +8,7 @@
 # "soll", "war", "hat", "man", "bin").
 # Added: the question words "wer", "wen", "wem", "wann" and "warum", of which that list only has the
 # others.
+# Added: "gibt", "muss", "sagt", "viel" and "über" with their forms, and "etwas" and "bitte", as people ask.
 aber
 alle
 allem
@@ -22,6 +23,7 @@ aus
 bei
 bis
 bist
+bitte
 da
 damit
 dann
@@ -59,6 +61,7 @@ einer
 eines
 er
 es
+etwas
 euch
 euer
 eure
@@ -67,6 +70,8 @@ euren
 eurer
 eures
 fur
+gibt
+gibts
 hab
 habe
 haben
@@ -103,10 +108,14 @@ meines
 mich
 mir
 mit
+muss
+mussen
 nach
 noch
 ob
 oder
+sagt
+sagte
 sein
 seine
 seinem
@@ -117,6 +126,7 @@ sich
 sie
 sind
 so
+uber
 um
 und
 uns
@@ -125,6 +135,9 @@ unsem
 unsen
 unser
 unses
+viel
+viele
+vielen
 vom
 von
 wann

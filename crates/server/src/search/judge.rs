@@ -2,7 +2,7 @@
 
 use zettel_db::search::Confirmed;
 use zettel_find::{
-    BodyMatch, Form, FoundBy, Score, Standing, Step, Term, Title, TitleMatch, best_name,
+    BodyMatch, Form, FoundBy, Judged, Standing, Step, Term, TermSet, Title, TitleMatch, best_name,
     match_title,
 };
 use zettel_text::{TitleWord, title_words};
@@ -18,6 +18,7 @@ fn with_words<T>(name: &str, ask: impl FnOnce(Title<'_>) -> T) -> T {
     ask(Title {
         words: &texts,
         joined: &joined,
+        accented: &words.accented(name),
     })
 }
 
@@ -28,28 +29,38 @@ fn names(page: &Confirmed) -> impl Iterator<Item = (FoundBy, &str)> {
     std::iter::once((FoundBy::Title, page.title())).chain(others)
 }
 
-/// The score of a page by its best name. `None` if it is no result of this step.
+/// What a step says of a page by its best name. `None` if it is no result of this step.
 pub(super) fn judge(
     step: &Step,
     page: &Confirmed,
-    body: Option<&BodyMatch>,
+    (body, above): (Option<&BodyMatch>, TermSet),
     standing: Standing,
-) -> Option<(Score, FoundBy)> {
+) -> Option<(Judged, FoundBy)> {
     best_name(names(page).filter_map(|(by, name)| {
-        let score = with_words(name, |title| step.judge(name, title, body, standing));
+        let score = with_words(name, |title| {
+            step.judge(name, title, (body, above), standing)
+        });
         Some((score?, by))
     }))
 }
 
-/// What a step asks for and the page has neither in a name nor in its text.
-pub(super) fn missing(step: &Step, page: &Confirmed, body: Option<&BodyMatch>) -> Vec<String> {
+/// What a step asks for and the page has neither in a name nor in its text, and no page above it in its title.
+pub(super) fn missing(
+    step: &Step,
+    page: &Confirmed,
+    (body, above): (Option<&BodyMatch>, TermSet),
+) -> Vec<String> {
     let titles: Vec<TitleMatch> = names(page)
         .map(|(_, name)| with_words(name, |title| match_title(&step.terms, title)))
         .collect();
     let in_body = body.map(|body| &body.per_term);
     let is_there = |at: usize| {
         let mut answers = titles.iter().map(|title| &title.per_term).chain(in_body);
-        answers.any(|shares| shares.get(at).is_some_and(|share| !share.is_none()))
+        above.has(at)
+            || answers.any(|proofs| {
+                let proof = proofs.get(at).copied().flatten();
+                proof.is_some_and(|proof| proof.evidence().is_there())
+            })
     };
     let terms = step.terms.terms.iter().enumerate();
     terms
@@ -59,7 +70,7 @@ pub(super) fn missing(step: &Step, page: &Confirmed, body: Option<&BodyMatch>) -
 }
 
 /// A term in words.
-fn as_text(term: &Term) -> String {
+pub(super) fn as_text(term: &Term) -> String {
     if let Some(typed) = &term.typed {
         return typed.text.clone();
     }
@@ -71,6 +82,7 @@ pub(super) fn words_of(form: &Form) -> Vec<&str> {
     match form {
         Form::Word(word) => vec![&word.text],
         Form::Stem(stem) => vec![stem],
+        Form::Akin(word) | Form::Initials(word) => vec![word],
         Form::Phrase(words) => words.iter().map(|it| it.pattern.text.as_str()).collect(),
         Form::All(words) => words.iter().map(|it| it.text.as_str()).collect(),
     }

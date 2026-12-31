@@ -162,13 +162,17 @@ async fn only_what_is_shown_or_changed_is_read() -> Result<()> {
             let name = new(&format!("Common {knows} {round}"))?.name;
             db.edit_tag(&owner, common, &TagEdit::Rename { name })
                 .await?;
-            costs("renaming", 4 * all).await?;
+            // Which pages they are is written down, and none is changed. The versions of the rows from before are still
+            // there, one more after each round.
+            costs("renaming", 12 * all).await?;
+            while db.read_again_step().await? {}
+            costs("reading all of them again", (3 + 2 * round) * all).await?;
         }
     }
     let mut left = counter.read().await?;
     db.delete_tag(&owner, common).await?;
     left = counter.read().await? - left;
-    assert!(left <= 10 * all, "deleting reads {left} rows");
+    assert!(left <= 11 * all, "deleting reads {left} rows");
     db.close().await;
     stage.close().await.context("closing")
 }

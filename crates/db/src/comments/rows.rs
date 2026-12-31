@@ -9,6 +9,7 @@ use zettel_api::{
     LinkedPage, NamedInComments, PageId, Person, Thread, ThreadAnchor, ThreadId, ThreadState,
     ThreadStatus, ThreadWithComments, Timestamp, UserId,
 };
+use zettel_doc::blocks::plain;
 use zettel_doc::markdown::{Names, render_remark};
 
 use crate::DbError;
@@ -86,6 +87,11 @@ struct Said {
 /// Reads what is stored as the body of a comment, if it is one.
 pub(super) fn read_body(json: &str) -> Option<CommentBody> {
     serde_json::from_str(json).ok()
+}
+
+/// What is stored of a comment as plain text, for search. Nothing of one that is damaged.
+pub(crate) fn plain_text(json: &str) -> Option<String> {
+    Some(plain(read_body(json)?.as_slice()))
 }
 
 /// What a stored comment says. One that is damaged fails nobody's request: the comment says of itself that it

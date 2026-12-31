@@ -8,6 +8,7 @@
 //! | which state of each page it has                     | [`Index::stored`]           |
 //! | what somebody may see of it                         | [`Index::view`]             |
 //! | searching for a text                                | [`ReadableView::search`]    |
+//! | the best pages for it, asking whoever knows them    | [`ranked`]                  |
 //! | pages by date                                       | [`ReadableView::by_date`]   |
 //!
 //! # Who may see what
@@ -19,6 +20,9 @@
 //! Nor does the time tell: whoever looks through words sees only those of their own lists, and a search
 //! gives up after so many entries of readable pages, never after so many seconds. What is left is one entry
 //! for each hidden page that has a whole word that was typed, a few nanoseconds.
+//!
+//! Not everybody who can read a page is told what people say about it. A page with comments is stored once with and once
+//! without them, and a view has one of the two (`Edition`). To the other one it is like any page that is hidden.
 //!
 //! An index can be behind the database. It says what may be a result; whether a page may be shown, the
 //! database has to say at that moment.
@@ -47,8 +51,10 @@ mod bounds;
 mod broken;
 mod cache;
 mod columns;
+mod content;
 mod dated;
 mod docs;
+mod edition;
 mod effort;
 mod files;
 mod forms;
@@ -64,6 +70,7 @@ mod page;
 mod pages_with;
 mod people;
 mod places;
+mod ranking;
 mod readable;
 mod runs;
 mod schema;
@@ -75,6 +82,7 @@ mod starts;
 mod title_words;
 mod tokens;
 mod top;
+mod tree;
 mod view;
 mod wanted;
 
@@ -84,12 +92,14 @@ mod testing;
 pub use bounds::Coverage;
 pub use broken::{Broken, Cause};
 pub use dated::{Dated, Order};
+pub use edition::EDITIONS;
 pub use index::{Index, Size, WRITER_MEMORY, Writer};
-pub use lists::ReadableLists;
-pub use matches::{Candidate, Matches, Respelling};
+pub use lists::{Comments, ReadableLists};
+pub use matches::{Candidate, Elsewhere, Matches, Respelling};
 pub use open::{Opened, RebuildReason};
 pub use page::{Moment, Page, Stored, Tag, Version};
 pub use people::People;
+pub use ranking::{Judges, Ranked, Which, ranked};
 pub use schema::INDEX_FORMAT;
 pub use search::Search;
 pub use view::ReadableView;
