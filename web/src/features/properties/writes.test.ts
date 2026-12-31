@@ -5,8 +5,10 @@ import type { PropertyOption, PropertyValue } from "@/api/types";
 import { runErasers } from "@/lib/erasers";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { fakeLocks } from "@/test/locks";
 
 import { type CellAt, cellOf, type Change } from "./change";
+import { draftOf, keep } from "./kept";
 import { type Sending, ValueWrites } from "./writes";
 
 const page = testId("PageId", 1);
@@ -217,6 +219,29 @@ describe("two tabs", () => {
     writes().writes.typing({ ...cell, page: other }, "two");
     const { writes: later } = await again();
     expect(later.view().unsaved).toHaveLength(2);
+  });
+
+  it("hear of each other, also of one that was opened later, and take over what it leaves", async () => {
+    const locks = fakeLocks();
+    const { writes: here } = writes();
+    await here.restore();
+    // The other tab holds a lock of its name, and writes under it.
+    const other_ = "0b1c2d3e-0000-4000-8000-000000000001";
+    void navigator.locks.request(
+      `zettel-values:${other_}`,
+      { ifAvailable: false },
+      () => new Promise(() => undefined),
+    );
+    const draft = draftOf("a", other_, cell);
+    keep(draft, { change: { ...cell, next: cell.base }, typed: "hal", unheard: [], wrong: null });
+    const [key] = Object.keys(window.localStorage).filter((name) => name.endsWith(draft));
+    window.dispatchEvent(new StorageEvent("storage", { key: key ?? null, newValue: "{}" }));
+    await Promise.resolve();
+    expect(here.view().unsaved).toEqual([]);
+    locks.die();
+    await vi.waitFor(() =>
+      expect(here.view().unsaved.map(({ change: { next } }) => next)).toEqual([words("hal")]),
+    );
   });
 
   it("each show what the other one had in the same cell, one after the other", async () => {

@@ -1,5 +1,6 @@
 import type { PropertyValue } from "@/api/types";
 import { onto, sameValue } from "@/api/values";
+import { locks } from "@/lib/page-lock";
 
 import type { CellDrafts } from "./cell-drafts";
 import { type CellAt, cellIn, type Change } from "./change";
@@ -26,6 +27,8 @@ export class LeftBehind<Group> {
   readonly #cells: Cells<Group>;
   /** What waits for its cell, which has something newer. */
   readonly #later = new Map<string, readonly DraftOfCell[]>();
+  /** Tabs that are waited for. */
+  readonly #waited = new Set<string>();
 
   constructor(drafts: CellDrafts, cells: Cells<Group>) {
     this.#drafts = drafts;
@@ -35,8 +38,23 @@ export class LeftBehind<Group> {
   /** `here`: what this tab has itself. The fields that were open in it are gone with the screen before. */
   async restore(here: readonly (readonly [string, Held<Group>])[]): Promise<void> {
     for (const [cell, held] of here) if (held.typed !== null) this.#close(cell, held, held.typed);
-    const tabs = [...this.#drafts.ofOthers()];
-    await Promise.all(tabs.map(([tab, drafts]) => this.#takeOver(tab, drafts)));
+    await this.#waitForOthers();
+  }
+
+  /** Hears of what another tab begins to write, also of one that was opened after this one. Gives how to end that. */
+  watch(): () => void {
+    // Without locks nobody can tell a tab that is gone from one in which somebody writes: that is asked at the start alone.
+    if (locks() === null) return () => undefined;
+    const hear = ({ key, newValue }: StorageEvent) => {
+      if (newValue !== null && key !== null && this.#drafts.isIn(key)) void this.#waitForOthers();
+    };
+    window.addEventListener("storage", hear);
+    return () => window.removeEventListener("storage", hear);
+  }
+
+  async #waitForOthers(): Promise<void> {
+    const tabs = [...this.#drafts.ofOthers().keys()].filter((tab) => !this.#waited.has(tab));
+    await Promise.all(tabs.map((tab) => this.#takeOver(tab)));
   }
 
   /** The cell is free for what else there is of it. */
@@ -60,12 +78,16 @@ export class LeftBehind<Group> {
     this.#cells.show(cell, { ...held, typed: null });
   }
 
-  async #takeOver(tab: string, drafts: readonly DraftOfCell[]): Promise<void> {
+  async #takeOver(tab: string): Promise<void> {
+    this.#waited.add(tab);
     const gone = await otherTab(tab);
     try {
       if (!this.#cells.isWanted()) return;
+      // What it had last, and not what it had when the waiting began.
+      const drafts = this.#drafts.ofOthers().get(tab) ?? [];
       await Promise.all(drafts.map((draft) => this.#bringBack(draft)));
     } finally {
+      this.#waited.delete(tab);
       gone.release();
     }
   }

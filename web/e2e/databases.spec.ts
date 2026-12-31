@@ -197,6 +197,7 @@ test("a row is moved and put in the trash from its menu, and is back with one pr
 }) => {
   await signIn(page, ana);
   await page.goto(pageAddress(known.made));
+  await expect.poll(() => rowNames(page)).toHaveLength(4);
   const [first = "", second = "", ...rest] = await rowNames(page);
   await cellOf(page, first, 0).hover();
   await cellOf(page, second, 0).hover();

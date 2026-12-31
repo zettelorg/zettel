@@ -170,9 +170,7 @@ export function ViewMenu() {
         <MenuItem
           icon={Download}
           render={
-            <a href={csvUrl(workspace, database.id, view.id)} download="">
-              {download}
-            </a>
+            <a href={csvUrl(workspace, database.id, view.id)} download="" aria-label={download} />
           }
         >
           {download}

@@ -61,6 +61,7 @@ export class ValueWrites<Group = never> {
   readonly #drafts: CellDrafts;
   readonly #left: LeftBehind<Group>;
   readonly #forgotten: () => void;
+  readonly #unwatch: () => void;
   #isOver = false;
   #view: WritesView = { pending: new Map(), unsaved: [] };
 
@@ -81,6 +82,7 @@ export class ValueWrites<Group = never> {
         this.#say();
       },
     });
+    this.#unwatch = this.#left.watch();
     this.#forgotten = onErase(() => this.#end());
   }
 
@@ -89,6 +91,7 @@ export class ValueWrites<Group = never> {
     if (!this.#isOver) holdWork(this.#work, null);
     this.#isOver = true;
     this.#cells.clear();
+    this.#unwatch();
   }
 
   close(): void {

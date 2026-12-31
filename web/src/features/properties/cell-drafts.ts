@@ -26,6 +26,11 @@ export class CellDrafts {
     return draftsByTab(this.#scope, tabName());
   }
 
+  /** Whether something that the browser keeps under this name is of this screen. */
+  isIn(name: string): boolean {
+    return name.includes(`form-draft:value:${this.#scope}:`);
+  }
+
   keep({ change: held, standing, typed, unheard }: Held<unknown>): void {
     const change = this.#kept(held);
     keep(this.#name(held), {
