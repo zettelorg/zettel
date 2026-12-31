@@ -9,13 +9,12 @@ import type {
   PageId,
   PropertyId,
   Row,
-  RowsGroup,
   SaidValue,
   SearchRows,
 } from "@/api/types";
 import { type CellAt, type Change, type ColumnId, TITLE, ValueWrites } from "@/features/properties";
 
-import { byPage, inParts, newId, notMade, textOf, withValues } from "./desk-parts";
+import { byPage, inParts, type MoveTo, newId, notMade, textOf, withValues } from "./desk-parts";
 import { History, type Step, type Undone } from "./history";
 import type { Requests } from "./requests";
 import { RowNames } from "./row-names";
@@ -387,16 +386,4 @@ export interface Added {
   id: PageId;
   /** Its page, once there is one. `null`: it could not be made, which is said. */
   made: Promise<PageId | null>;
-}
-
-/** Where a row was dragged. */
-export interface MoveTo {
-  /** The list in which it is from now on. */
-  set: GroupKey;
-  /** The group that it goes into, or `null` where it stays in the list that it is in. */
-  to: OfGroup | null;
-  from: RowsGroup | null;
-  spot: Spot;
-  /** Whether the order of the list is the one that people give it by hand. */
-  isOrdered: boolean;
 }
