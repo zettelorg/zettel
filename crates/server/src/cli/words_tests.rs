@@ -24,23 +24,43 @@ const FOUND: Verified = Verified {
     damaged_sealed_addresses: 0,
     plain_addresses: 0,
     damaged_plain_addresses: 0,
+    tokens: Sealed::None,
     under_an_old_key: UnderAnOldKey::NotAsked,
 };
 
 #[test]
 fn whoever_has_changed_the_secret_key_reads_when_the_old_one_can_go() {
-    let said = |left| {
-        let under_an_old_key = UnderAnOldKey::Left(left);
+    let said = |under_an_old_key| {
         summary(&Verified {
             under_an_old_key,
             ..FOUND
         })
     };
     assert!(!summary(&FOUND).contains("BEFORE"));
-    let (some, none) = (said(1_200), said(0));
+    let some = said(UnderAnOldKey::Left(1_200));
+    let none = said(UnderAnOldKey::CanGo);
+    let unclear = said(UnderAnOldKey::Unclear { closed: 2 });
+    assert!(
+        unclear.contains("2 of all that is sealed open with no key") && !unclear.contains("can go")
+    );
     assert!(some.contains("ZETTEL_SECRET_KEY_BEFORE: 1,200. The server seals them again"));
     assert!(!some.contains("can go"), "{some}");
     assert!(none.contains("ZETTEL_SECRET_KEY_BEFORE: nothing. That variable can go."));
+}
+
+#[test]
+fn tokens_that_do_not_open_are_counted_and_are_no_damage() {
+    let tokens = Sealed::Looked {
+        stored: 3,
+        damaged: 1,
+    };
+    let found = Verified { tokens, ..FOUND };
+    let said = summary(&found);
+    assert!(
+        said.contains("asked about people: 3. Do not open: 1."),
+        "{said}"
+    );
+    assert!(found.is_whole(), "their next sign-in brings another one");
 }
 
 #[test]
