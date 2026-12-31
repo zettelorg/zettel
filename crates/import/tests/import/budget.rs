@@ -368,7 +368,8 @@ fn an_endless_supply_of_links_and_warnings() -> Result<()> {
             let (_, page) = *imported(&outcomes).first().context("no note")?;
             let links = &page.unresolved_links;
             anyhow::ensure!(links.items.len() == 1000 && links.total() == 15_000);
-            anyhow::ensure!(page.warnings.len() <= 201);
+            // Two kinds that have details.
+            anyhow::ensure!(page.warnings.len() <= 202);
             Ok(())
         },
     )

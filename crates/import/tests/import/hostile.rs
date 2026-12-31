@@ -110,7 +110,39 @@ fn warnings_are_bounded() -> Result<()> {
     let html: String = (0..5000).map(|n| format!("<x-{n}>t</x-{n}>")).collect();
     let note = convert_quickly(html)?;
     assert!(note.warnings.len() <= 201);
-    assert!(warnings(&note).contains(&Warning::Truncated));
+    Ok(())
+}
+
+/// How often there is a warning of the kind that `is_it` knows.
+fn count(note: &ConvertedNote, is_it: fn(&Warning) -> bool) -> usize {
+    let warnings = note.warnings.iter().filter(|it| is_it(&it.warning));
+    warnings.map(|it| it.count).sum()
+}
+
+#[test]
+fn every_warning_beyond_the_most_that_are_kept_is_counted() -> Result<()> {
+    // Of each kind more than are kept, and by turns.
+    let html: String = (0..250)
+        .map(|n| {
+            format!(
+                "<pre><a href=\"javascript:{n}\">x</a></pre><img src=\"no{n}.png\"><!--{n}--><x-{n}></x-{n}>\
+                 <p style=\"text-align:{n}\">a<a href=\"#here\">b</a></p>"
+            )
+        })
+        .collect();
+    let note = convert_quickly(html)?;
+    assert!(note.warnings.len() <= 210, "{}", note.warnings.len());
+    let kinds: [fn(&Warning) -> bool; 5] = [
+        |it| matches!(it, Warning::LinkRemoved { .. }),
+        |it| matches!(it, Warning::MissingImage { .. }),
+        |it| matches!(it, Warning::CommentRemoved { .. }),
+        |it| matches!(it, Warning::UnsupportedElement { .. }),
+        |it| *it == Warning::AnchorLost,
+    ];
+    for (nth, kind) in kinds.into_iter().enumerate() {
+        assert_eq!(count(&note, kind), 250, "{nth}");
+    }
+    assert!(!warnings(&note).contains(&Warning::Truncated));
     Ok(())
 }
 

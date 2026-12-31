@@ -25,8 +25,7 @@ pub struct ConvertedNote {
     pub document: Document,
     /// What differs from the original.
     pub warnings: Vec<CountedWarning>,
-    /// The content that is missing from the document. Unlike the warnings, which are cut short if
-    /// there are very many, this is complete.
+    /// The content that is missing from the document, added up by what it is.
     pub losses: Vec<ContentLoss>,
     /// Links that became plain text, because their target is not in the export or is skipped.
     /// Every link to a note that is still in the document leads to a note that is imported, or to one that

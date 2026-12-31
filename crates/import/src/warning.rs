@@ -2,11 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::mem::discriminant;
 
 use crate::archive::{EntryPath, PathProblem};
 use crate::tree::NoteId;
 
-/// Most distinct warnings kept for one note; hostile markup could produce any number.
+/// Most warnings of one note that are kept each with its detail, such as an address: hostile markup could produce any
+/// number. Beyond them there is one for each kind, which counts all further ones of it.
 const MAX_PER_NOTE: usize = 200;
 
 /// Most warnings of one kind of list in a whole report.
@@ -178,7 +180,7 @@ pub enum Warning {
     /// A link to a place inside a page: it leads to the page, or is plain text if it was the same
     /// page.
     AnchorLost,
-    /// There were more kinds of warnings than are worth listing.
+    /// The metadata of the note has more warnings than are worth listing.
     Truncated,
 }
 
@@ -251,6 +253,9 @@ pub struct NoteWarning {
 }
 
 /// A warning, and how many times it applies within one note.
+///
+/// A note can have more different ones than are worth keeping. The first of each kind then stands for all further ones
+/// of it, whatever their details are, so the numbers of a kind add up to how many there are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CountedWarning {
     /// The warning.
@@ -269,7 +274,9 @@ impl CountedWarning {
 #[derive(Debug, Default)]
 pub(crate) struct Warnings {
     counts: BTreeMap<Warning, usize>,
-    /// Counted apart, because the list of warnings can be cut short and this must not be.
+    /// What came when that was full: one for each kind.
+    further: Vec<CountedWarning>,
+    /// What the warnings say about lost content, added up: several kinds of them can be about one kind of loss.
     losses: BTreeMap<LossKind, usize>,
 }
 
@@ -279,11 +286,20 @@ impl Warnings {
             *self.losses.entry(kind).or_insert(0) += 1;
         }
         let is_full = self.counts.len() >= MAX_PER_NOTE && !self.counts.contains_key(&warning);
-        let warning = match is_full {
-            true => Warning::Truncated,
-            false => warning,
-        };
-        *self.counts.entry(warning).or_insert(0) += 1;
+        if is_full {
+            self.add_to_kind(warning);
+        } else {
+            *self.counts.entry(warning).or_insert(0) += 1;
+        }
+    }
+
+    fn add_to_kind(&mut self, warning: Warning) {
+        let kind = discriminant(&warning);
+        let mut known = self.further.iter_mut();
+        match known.find(|it| discriminant(&it.warning) == kind) {
+            Some(known) => known.count += 1,
+            None => self.further.push(CountedWarning::once(warning)),
+        }
     }
 
     /// The warnings, and what they say about lost content.
@@ -292,6 +308,7 @@ impl Warnings {
             .counts
             .into_iter()
             .map(|(warning, count)| CountedWarning { warning, count })
+            .chain(self.further)
             .collect();
         let losses = self
             .losses

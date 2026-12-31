@@ -132,6 +132,28 @@ fn what_will_be_lost_is_said_before() -> Result<()> {
     Ok(())
 }
 
+/// Only so many are kept with what they are about, and every one is counted.
+#[test]
+fn a_note_with_very_many_warnings_has_the_right_number_of_each() -> Result<()> {
+    let lines = (0..250).map(|line| {
+        format!("<a href=\"javascript:{line}\">line</a><!-- {line} --><a href=\"#l{line}\">x</a>\n")
+    });
+    let html = format!("<pre><code>{}</code></pre>", lines.collect::<String>());
+    let found = read(export(&[TriliumNote::text("a00000000000", "A", &html)])?)?;
+    let warnings = found.warnings(&found.items[0]).into_iter();
+    let warnings = warnings.map(|WarningCount { warning, count }| (warning, count));
+    use ImportWarning as W;
+    assert_eq!(
+        warnings.collect::<Vec<_>>(),
+        [
+            (W::CommentRemoved, 250),
+            (W::LinkRemoved, 250),
+            (W::AnchorLost, 250)
+        ]
+    );
+    Ok(())
+}
+
 #[test]
 fn an_export_as_markdown_is_told_from_one_that_has_some() -> Result<()> {
     let markdown = |id| TriliumNote::text(id, "A", "# A").as_markdown();

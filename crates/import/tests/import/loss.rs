@@ -284,7 +284,9 @@ fn what_is_missing_is_counted_apart_from_the_warnings() -> Result<()> {
     let note = convert(&format!(
         "{odd}<img src=\"no1.png\"><img src=\"no2.png\"><!--a--><p>b</p>"
     ))?;
-    assert!(warnings(&note).contains(&Warning::Truncated));
+    let odd = note.warnings.iter();
+    let odd = odd.filter(|it| matches!(it.warning, Warning::UnsupportedElement { .. }));
+    assert_eq!(odd.map(|it| it.count).sum::<usize>(), 300);
     assert_eq!(
         losses(&note),
         [(LossKind::Images, 2), (LossKind::HiddenText, 1)]
