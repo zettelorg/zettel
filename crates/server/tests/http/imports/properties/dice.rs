@@ -259,8 +259,31 @@ fn title(page: u32, from: u32) -> String {
     }
 }
 
-/// The garden with this number, whose people are all this one.
-pub(super) fn garden(dice: &mut Dice<'_>, (nth, importer): (u32, UserId)) -> Result<Vec<u8>> {
+/// What becomes of the properties of databases that the export does not have: they are of the workspace, and each has a name of its
+/// own.
+fn settled(pages: &[Page], strays: &[(Property, String)]) -> Vec<Page> {
+    let mut pages = pages.to_vec();
+    for page in &mut pages {
+        let properties = page.json["properties"].as_array_mut();
+        for property in properties.into_iter().flatten() {
+            let stray = strays
+                .iter()
+                .find(|(it, _)| it.json()["id"] == property["id"]);
+            if let (Some((_, name)), Value::Object(property)) = (stray, property) {
+                property.insert("name".to_owned(), json!(name));
+                property.insert("home".to_owned(), json!("workspace"));
+                property.shift_remove("database_id");
+            }
+        }
+    }
+    pages
+}
+
+/// The garden with this number, whose people are all this one. With what it is to be in another workspace.
+pub(super) fn garden(
+    dice: &mut Dice<'_>,
+    (nth, importer): (u32, UserId),
+) -> Result<(Vec<u8>, Vec<u8>)> {
     let from = nth * 1_000;
     let [before, garden, house, after] = [1, 2, 3, 4].map(|page| from + page);
     // First, while there are throws.
@@ -281,9 +304,18 @@ pub(super) fn garden(dice: &mut Dice<'_>, (nth, importer): (u32, UserId)) -> Res
         pages: pages.concat(),
     };
     let tags = property(it.id(), "Tags", "tags");
-    let shared: Vec<Property> = (0..it.dice.below(4))
+    // Several properties of one name: of databases that the export does not have, and perhaps one of the workspace. Whatever
+    // kind each of them is, whatever options it has, and wherever it is found first.
+    let twin = format!("Twin {nth}");
+    let old: Vec<Property> = (0..it.dice.below(3))
+        .map(|gone| it.property(&twin).of(from + 900 + gone))
+        .collect();
+    let mut shared: Vec<Property> = (0..it.dice.below(4))
         .map(|number| it.property(&format!("Shared {nth} {number}")))
         .collect();
+    if it.dice.is() {
+        shared.push(it.property(&twin));
+    }
     let mut own = Vec::new();
     for database in [garden, house] {
         let mut columns = Vec::new();
@@ -300,7 +332,7 @@ pub(super) fn garden(dice: &mut Dice<'_>, (nth, importer): (u32, UserId)) -> Res
         own.push(columns);
     }
     let own_of_garden = own.first().cloned().unwrap_or_default();
-    let anywhere = [own_of_garden, shared.clone()].concat();
+    let anywhere = [old.clone(), own_of_garden, shared.clone()].concat();
     let mut pages = Vec::new();
     // It was a row once.
     let moved = page(before, None, &title(before, from));
@@ -322,11 +354,12 @@ pub(super) fn garden(dice: &mut Dice<'_>, (nth, importer): (u32, UserId)) -> Res
         pages.push(page(database, None, &title(database, from)).database(&columns, &views));
         for row in rows {
             let row = page(row, Some(database), &title(row, from));
-            pages.push(it.with_values(row, &columns, true));
+            let row = it.with_values(row, &columns, true);
+            pages.push(it.with_values(row, &old, false));
         }
     }
     let beside = page(after, None, &title(after, from));
-    let beside = it.with_values(beside, &shared, false);
+    let beside = it.with_values(beside, &[old.clone(), shared.clone()].concat(), false);
     // So the workspace has the tag that the filters name.
     pages.push(beside.tagged());
     if let Some(at) = many_at {
@@ -335,5 +368,23 @@ pub(super) fn garden(dice: &mut Dice<'_>, (nth, importer): (u32, UserId)) -> Res
         let many = (50..76).map(|number| page(from + number, None, &title(from + number, from)));
         pages.splice(at..at, many);
     }
-    zip(pages)
+    // Of what no page has a value of, and no database shows, an export knows nothing.
+    let is_named = |property: &Property| {
+        pages.iter().any(|page| {
+            let has = page.json["properties"].as_array().into_iter().flatten();
+            let columns = page.json["database"]["columns"].as_array();
+            let shows = columns.into_iter().flatten();
+            let is_it = |it: &Value| it["id"] == property.json()["id"];
+            has.filter(|it| !it["value"].is_null()).any(is_it) || shows.into_iter().any(is_it)
+        })
+    };
+    let before = shared.iter().filter(|it| it.json()["name"] == json!(twin));
+    let before = before.filter(|it| is_named(it)).count();
+    let strays = old.iter().filter(|it| is_named(it)).cloned().zip(before..);
+    let strays = strays.map(|(property, others)| match others {
+        0 => (property, twin.clone()),
+        others => (property, format!("{twin} ({})", others + 1)),
+    });
+    let settled = settled(&pages, &strays.collect::<Vec<_>>());
+    Ok((zip(pages)?, zip(settled)?))
 }

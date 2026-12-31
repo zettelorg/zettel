@@ -186,7 +186,8 @@ impl Writing<'_> {
                 for word in words {
                     found.extend(self.word(subject, word)?);
                 }
-                (!found.is_empty()).then_some(SaidValue::List(found))
+                // Without one of them it would ask for something else, and show rows that it hid.
+                (found.len() == words.len()).then_some(SaidValue::List(found))
             }
             other => other.clone(),
         };

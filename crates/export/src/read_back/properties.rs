@@ -6,9 +6,12 @@
 use std::fmt;
 
 use serde::Deserialize;
-use serde::de::{DeserializeOwned, DeserializeSeed, Deserializer, MapAccess, Visitor};
+use serde::de::{
+    DeserializeOwned, DeserializeSeed, Deserializer, IgnoredAny, IntoDeserializer as _, MapAccess,
+    Visitor,
+};
 use serde_json::value::RawValue;
-use zettel_api::{PageProperty, Property, PropertyId, View};
+use zettel_api::{PageProperty, Property, PropertyHome, PropertyId, View};
 
 use super::meter::{Cost, GROWN, Skipped};
 use super::{Each, Field, PagePieces};
@@ -148,26 +151,77 @@ impl<'de> Visitor<'de> for DatabaseOf<'_> {
     }
 }
 
-/// A column of a database, without what it holds.
-#[derive(Debug, Deserialize)]
-struct ColumnHead {
-    id: PropertyId,
-    home: String,
+/// A property that a page has a value of, or that a database shows, without what it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PropertyHead {
+    pub id: PropertyId,
+    pub name: String,
+    /// `None` if it is a word that this version does not know.
+    pub home: Option<PropertyHome>,
 }
 
-/// Reads which properties belong to a database: [`PageHead::database`](super::PageHead::database).
-pub(super) struct OwnColumns<'a>(pub(super) &'a Cost);
+/// As it is read. Whatever else is said of it is passed over.
+#[derive(Debug, Deserialize)]
+struct Said {
+    id: PropertyId,
+    #[serde(default)]
+    name: String,
+    home: String,
+    /// `None` for `null`, and for a column.
+    #[serde(default)]
+    value: Option<IgnoredAny>,
+}
 
-impl<'de> DeserializeSeed<'de> for OwnColumns<'_> {
-    type Value = Option<Vec<PropertyId>>;
+impl From<Said> for PropertyHead {
+    fn from(said: Said) -> Self {
+        let home = said.home.into_deserializer();
+        let home: Result<_, serde::de::value::Error> = PropertyHome::deserialize(home);
+        Self {
+            id: said.id,
+            name: said.name,
+            home: home.ok(),
+        }
+    }
+}
+
+fn takes_as_head(said: &Said) -> usize {
+    said.name.len() + said.home.len() + GROWN * size_of::<PropertyHead>().max(size_of::<Said>())
+}
+
+/// Reads which properties a page has a value of: [`PageHead::properties`](super::PageHead::properties).
+pub(super) struct ValueHeads<'a>(pub(super) &'a Cost);
+
+impl<'de> DeserializeSeed<'de> for ValueHeads<'_> {
+    type Value = Vec<PropertyHead>;
+
+    fn deserialize<D: Deserializer<'de>>(self, json: D) -> Result<Self::Value, D::Error> {
+        let mut found: Vec<Said> = Vec::new();
+        let those = Those {
+            to: &mut found,
+            cost: self.0,
+            takes: |said, _bytes| {
+                said.0.as_ref().map_or(0, takes_as_head) + GROWN * size_of::<Said>()
+            },
+        };
+        those.deserialize(json)?;
+        found.retain(|said| said.value.is_some());
+        Ok(found.into_iter().map(PropertyHead::from).collect())
+    }
+}
+
+/// Reads what a database shows: [`PageHead::database`](super::PageHead::database).
+pub(super) struct ColumnHeads<'a>(pub(super) &'a Cost);
+
+impl<'de> DeserializeSeed<'de> for ColumnHeads<'_> {
+    type Value = Option<Vec<PropertyHead>>;
 
     fn deserialize<D: Deserializer<'de>>(self, json: D) -> Result<Self::Value, D::Error> {
         json.deserialize_option(self)
     }
 }
 
-impl<'de> Visitor<'de> for OwnColumns<'_> {
-    type Value = Option<Vec<PropertyId>>;
+impl<'de> Visitor<'de> for ColumnHeads<'_> {
+    type Value = Option<Vec<PropertyHead>>;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("the columns of a database")
@@ -186,22 +240,19 @@ impl<'de> Visitor<'de> for OwnColumns<'_> {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-        let mut columns: Vec<ColumnHead> = Vec::new();
+        let mut columns: Vec<Said> = Vec::new();
         while let Some(field) = map.next_key()? {
             match field {
                 DatabaseField::Columns => map.next_value_seed(Each {
                     to: &mut columns,
                     cost: self.0,
-                    takes: |column: &ColumnHead, _bytes| {
-                        column.home.len() + GROWN * size_of::<ColumnHead>()
-                    },
+                    takes: |column: &Said, _bytes| takes_as_head(column),
                 })?,
                 DatabaseField::Views | DatabaseField::Other => {
                     map.next_value_seed(Skipped(self.0))?;
                 }
             }
         }
-        let own = columns.into_iter().filter(|it| it.home == "database");
-        Ok(Some(own.map(|column| column.id).collect()))
+        Ok(Some(columns.into_iter().map(PropertyHead::from).collect()))
     }
 }

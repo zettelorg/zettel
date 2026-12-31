@@ -26,6 +26,6 @@ pub(crate) use manage::{
     MOST as MOST_PROPERTIES, columns_are_told_apart, deleted_of, insert_property,
 };
 pub(crate) use named::option_called;
-pub(crate) use options::MOST as MOST_OPTIONS;
+pub use options::MOST as MOST_OPTIONS;
 pub(crate) use read::Values;
 pub(crate) use store::{FirstValue, insert_first};

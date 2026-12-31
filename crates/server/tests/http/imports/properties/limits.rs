@@ -71,9 +71,10 @@ async fn more_than_a_database_can_have_is_counted() -> Result<()> {
         told,
         [
             // 2 columns with the name of another or its id, and 5 beyond the hundredth; 3 views; 2 options in a cell, a second
-            // value, and one option without room.
-            (W::PropertiesLeftOut, 7 + 3 + 2 + 1 + 1),
-            (W::ViewPartsLeftOut, 2 + 1 + 2),
+            // value, one option without room, and the 5 that there was none for.
+            (W::PropertiesLeftOut, 7 + 3 + 2 + 1 + 1 + 5),
+            // Filters, sorts, and columns in their order.
+            (W::ViewPartsLeftOut, 3 + 2 + 200),
         ]
     );
     assert_eq!(

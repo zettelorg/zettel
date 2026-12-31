@@ -3,7 +3,8 @@
 //! **Nothing that the workspace has is changed.** A property of the workspace is found by its name, as it is compared
 //! everywhere, and an option by its name in its property. One that is there is used as it is. One that is not is made, and an
 //! option comes after those that are there. A property that is there with another kind is another property: what the export
-//! has of it stays out.
+//! has of it stays out, but for one that belonged to a database which the export does not have ([`Origin::Elsewhere`]): it
+//! gets a name of its own, such as "Status (2)", because it never was the property of that name.
 //!
 //! A property that comes with an import is told its id before. So whoever renames it while the import runs does not get
 //! another one, and a page finds the columns of its database whichever of the two was made first.
@@ -14,6 +15,7 @@
 //! Whatever is left out is told of its note, by the word of the report for it.
 
 mod databases;
+mod needs;
 mod options;
 mod shared;
 mod values;
@@ -29,8 +31,11 @@ use zettel_api::{
     ViewSetup, WarningCount,
 };
 
+pub use self::needs::Need;
+pub(super) use self::needs::{Expected, expected};
 use self::values::{Pending, put_values};
-pub(super) use self::waiting::{Waiting, put_waiting};
+pub(super) use self::waiting::{Waiting, put_waiting, weight};
+use super::ImportJob;
 use crate::write::WorkspaceTx;
 use crate::{DbError, KnownTo, WorkspaceSignal};
 
@@ -87,6 +92,19 @@ pub struct ImportedProperty {
     pub options: Vec<ImportedOption>,
     /// `None` but for a relation.
     pub relates_to: Option<PageId>,
+    pub origin: Origin,
+}
+
+/// Whose property it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Origin {
+    /// One of the workspace that the export is of.
+    Workspace,
+    /// One of a database that the export does not have, of which only values are left.
+    Elsewhere {
+        /// How many properties of the same export are to have its name before it.
+        others: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +190,20 @@ impl ImportedCell {
         }
     }
 
+    fn text_bytes(&self) -> usize {
+        match self {
+            Self::Text(text) => text.as_str().len(),
+            Self::Url(url) => url.as_str().len(),
+            Self::Number(_)
+            | Self::Ticked
+            | Self::Days(..)
+            | Self::Select(_)
+            | Self::MultiSelect(_)
+            | Self::Importer(_)
+            | Self::Pages(_) => 0,
+        }
+    }
+
     fn person(&self) -> Option<UserId> {
         match self {
             Self::Importer(person) => Some(*person),
@@ -226,9 +258,7 @@ impl ImportedProperties {
         for value in &self.values {
             rows += value.cell.pages().len() + value.cell.options().len();
             bytes += size_of_val(value.cell.pages()) + size_of_val(value.cell.options());
-            if let ImportedCell::Text(text) = &value.cell {
-                bytes += text.as_str().len();
-            }
+            bytes += value.cell.text_bytes();
         }
         for view in database.flat_map(|it| &it.views) {
             // Each part of it is a text or two.
@@ -329,6 +359,7 @@ fn pending(
 /// for something that is still to come, by the note.
 pub(super) async fn put_properties(
     tx: &mut WorkspaceTx,
+    job: &ImportJob,
     notes: &[(ItemOrdinal, PageId, &ImportedProperties)],
     told: &mut Told,
 ) -> Result<HashMap<ItemOrdinal, Vec<Waiting>>, DbError> {
@@ -353,7 +384,10 @@ pub(super) async fn put_properties(
     let mut waiting = databases::point_relations(tx, notes, &shared, told).await?;
     let pending = pending(notes, &shared, told);
     let workspace = tx.scope().workspace_id();
-    waiting.extend(put_values((tx.conn(), workspace), pending, told).await?);
+    let mut open = values::made_by(tx.conn(), job, &pending).await?;
+    values::may_edit(tx, &pending, &mut open).await?;
+    let stored = put_values((tx.conn(), workspace), (pending, &open), told).await?;
+    waiting.extend(stored.waiting);
     let is_new = |it: &Settled| matches!(it, Settled::There { is_new: true, .. });
     if shared.values().any(is_new) || told.has(ImportWarning::OptionAdded) {
         tx.signal(WorkspaceSignal::PropertiesChanged {

@@ -19,6 +19,7 @@ serde = { workspace = true }
 # `raw_value`: the untrusted metadata is walked as text, never as a tree of values.
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
+unicode-normalization = { workspace = true }
 zettel-api = { workspace = true }
 zettel-export = { workspace = true }
 zip = { workspace = true }
@@ -27,3 +28,4 @@ zip = { workspace = true }
 allocation-counter = { workspace = true }
 anyhow = { workspace = true }
 proptest = { workspace = true }
+uuid = { workspace = true }

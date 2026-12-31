@@ -5,6 +5,8 @@
 //! id, whichever comes first, and the database finds out which property of the workspace it is by its name (`zettel_db::imports`).
 //! Options and tags are called by their names.
 //!
+//! **What there can be no more of is cut before anything is made of it**, and counted: a short file can name many things often.
+//!
 //! **People stay out.** A name in a file does not say who that is here, and an id that somebody wrote into one could be that of
 //! anybody. Only whoever imports it may be named by the file, as with what was said about a page.
 
@@ -13,13 +15,14 @@ use std::collections::HashMap;
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 use zettel_api::{
-    Database, GroupKey, IdText, ImportWarning as W, NewPropertyKind, PageId, PageProperty,
-    Property, PropertyHome, PropertyId, PropertyKind, PropertyRef, PropertyValue, RowField,
-    RowGroup, RowTest, SaidValue, TagId, UserId, View, ViewSetup,
+    Database, GroupKey, IdText, ImportWarning as W, MAX_FILTERS, NewPropertyKind, OptionName,
+    PageId, PageProperty, Property, PropertyHome, PropertyId, PropertyKind, PropertyRef,
+    PropertyValue, RowField, RowGroup, RowTest, SaidValue, TagId, UserId, View, ViewSetup,
 };
 use zettel_db::imports::{
     ImportedCell, ImportedColumn, ImportedDatabase, ImportedGroup, ImportedOption,
-    ImportedProperties, ImportedProperty, ImportedValue, ImportedView, ValueOf,
+    ImportedProperties, ImportedProperty, ImportedValue, ImportedView, MOST_OPTIONS, Origin,
+    ValueOf,
 };
 use zettel_import::{DatabasePieces, Foreign, Pieces};
 
@@ -62,10 +65,19 @@ fn option(option: zettel_api::PropertyOption) -> ImportedOption {
     }
 }
 
-/// The columns of the database that is written, by their ids in the file: what each is called now, and what the file says of it.
-type Columns = HashMap<PropertyId, (PropertyId, Property)>;
+/// A column of the database that is written.
+struct Column {
+    /// What it is called now.
+    called: PropertyId,
+    kind: PropertyKind,
+    /// What its options are called, by their ids in the file.
+    options: HashMap<Uuid, OptionName>,
+}
 
-fn column<'c>(columns: &'c Columns, named: &PropertyRef) -> Option<&'c (PropertyId, Property)> {
+/// By their ids in the file.
+type Columns = HashMap<PropertyId, Column>;
+
+fn column<'c>(columns: &'c Columns, named: &PropertyRef) -> Option<&'c Column> {
     columns.get(&named.id()?)
 }
 
@@ -120,7 +132,17 @@ impl<R> Rewrite<'_, R> {
             kind,
             options: options.into_iter().flatten().map(option).collect(),
             relates_to: relates_to.and_then(|page| self.find_page(Foreign::new(page))),
+            origin: match self.export().stray(Foreign::new(said.id)) {
+                Some(others) => Origin::Elsewhere { others },
+                None => Origin::Workspace,
+            },
         })
+    }
+
+    /// Shortens a list to what there can be of it, before anything is made of the rest, and counts that.
+    fn cut<T>(&mut self, list: &mut Vec<T>, most: usize, word: W) {
+        self.tally.add(word, list.len().saturating_sub(most));
+        list.truncate(most);
     }
 
     fn value(&mut self, said: PageProperty) -> Option<ImportedValue> {
@@ -153,7 +175,7 @@ impl<R> Rewrite<'_, R> {
             None => {
                 let called = self.id_in_the_workspace(id);
                 let property = self.property(called, &property)?;
-                if home != PropertyHome::Workspace {
+                if matches!(property.origin, Origin::Elsewhere { .. }) {
                     self.tally.once(W::PropertyWithoutDatabase);
                 }
                 ValueOf::Shared(property)
@@ -233,13 +255,16 @@ impl<R> Rewrite<'_, R> {
     fn database(&mut self, page: PageId, database: Foreign<DatabasePieces>) -> ImportedDatabase {
         let DatabasePieces {
             columns: said,
-            views,
+            mut views,
             left_out,
         } = database.to_translate();
         self.tally.add(W::PropertiesLeftOut, left_out);
         let mut columns = Columns::new();
         let mut order = Vec::with_capacity(said.len());
-        for property in said {
+        for mut property in said {
+            if let Some(options) = &mut property.options {
+                self.cut(options, MOST_OPTIONS, W::PropertiesLeftOut);
+            }
             let (id, is_own) = match property.home {
                 PropertyHome::Database => (made_of(page.0, Foreign::new(property.id)), true),
                 // Whoever made the export may not have been told that it is one of the workspace.
@@ -256,12 +281,19 @@ impl<R> Rewrite<'_, R> {
             let is_lost = property.relates_to.is_some() && relates_to.is_none();
             self.tally.add(W::RelationsLeftOut, usize::from(is_lost));
             order.push(column);
-            columns.insert(property.id, (id, property));
+            let options = property.options.into_iter().flatten();
+            let column = Column {
+                called: id,
+                kind: property.kind,
+                options: options.map(|it| (it.id.0, it.name)).collect(),
+            };
+            columns.insert(property.id, column);
         }
-        let too_many = views.len().saturating_sub(Database::MAX_VIEWS);
-        self.tally.add(W::PropertiesLeftOut, too_many);
-        let views = views.into_iter().take(Database::MAX_VIEWS);
-        let views = views.map(|view| self.view(&columns, view)).collect();
+        self.cut(&mut views, Database::MAX_VIEWS, W::PropertiesLeftOut);
+        let views = views
+            .into_iter()
+            .map(|view| self.view(&columns, view))
+            .collect();
         ImportedDatabase {
             columns: order,
             views,
@@ -280,22 +312,36 @@ impl<R> Rewrite<'_, R> {
             group_by,
             date_property,
             fits,
-            filters,
-            filter_groups,
-            sorts,
-            column_order,
-            hidden,
-            widths,
-            folded,
+            mut filters,
+            mut filter_groups,
+            mut sorts,
+            mut column_order,
+            mut hidden,
+            mut widths,
+            mut folded,
             in_part,
         } = view;
+        let word = W::ViewPartsLeftOut;
+        self.cut(&mut filters, MAX_FILTERS, word);
+        let mut room = MAX_FILTERS - filters.len();
+        for group in &mut filter_groups {
+            self.cut(&mut group.filters, room, word);
+            room -= group.filters.len();
+        }
+        filter_groups.retain(|group| !group.filters.is_empty());
+        self.cut(&mut sorts, ViewSetup::MAX_SORTS, word);
+        self.cut(&mut column_order, ViewSetup::MAX_COLUMNS, word);
+        self.cut(&mut hidden, ViewSetup::MAX_COLUMNS, word);
+        // And the title.
+        self.cut(&mut widths, ViewSetup::MAX_COLUMNS + 1, word);
+        self.cut(&mut folded, ViewSetup::MAX_COLUMNS, word);
         let by = group_by.and_then(|id| columns.get(&id));
         let mut groups = Vec::with_capacity(folded.len());
         for key in folded {
-            groups.extend(self.group(by.map(|(_, property)| property), key));
+            groups.extend(self.group(by, key));
         }
         let mut called = |id: PropertyId| match columns.get(&id) {
-            Some((called, _)) => Some(*called),
+            Some(column) => Some(column.called),
             None => {
                 self.tally.once(W::ViewPartsLeftOut);
                 None
@@ -339,11 +385,11 @@ impl<R> Rewrite<'_, R> {
         }
     }
 
-    fn group(&mut self, by: Option<&Property>, key: GroupKey) -> Option<ImportedGroup> {
+    fn group(&mut self, by: Option<&Column>, key: GroupKey) -> Option<ImportedGroup> {
         let RowGroup::Thing(id) = key.group() else {
             return Some(ImportedGroup::Key(key));
         };
-        let found = by.and_then(|property| match property.kind {
+        let found = by.and_then(|column| match column.kind {
             PropertyKind::Person => {
                 let person = self
                     .beside
@@ -351,11 +397,7 @@ impl<R> Rewrite<'_, R> {
                     .filter(|_| self.is_importer(UserId(id)));
                 person.map(|person| ImportedGroup::Key(RowGroup::Thing(person.0).into()))
             }
-            PropertyKind::Select => {
-                let mut options = property.options.iter().flatten();
-                let option = options.find(|option| option.id.0 == id)?;
-                Some(ImportedGroup::Option(option.name.clone()))
-            }
+            PropertyKind::Select => Some(ImportedGroup::Option(column.options.get(&id)?.clone())),
             PropertyKind::Text
             | PropertyKind::Number
             | PropertyKind::Checkbox
@@ -375,9 +417,9 @@ impl<R> Rewrite<'_, R> {
     fn test(&mut self, columns: &Columns, test: &mut RowTest) -> bool {
         let stays = match (&mut test.property, test.field) {
             (Some(named), None) => match column(columns, named) {
-                Some((called, property)) => {
-                    *named = (*called).into();
-                    self.words(property, property.kind, &mut test.value)
+                Some(column) => {
+                    *named = column.called.into();
+                    self.words(column, &mut test.value)
                 }
                 None => false,
             },
@@ -391,23 +433,13 @@ impl<R> Rewrite<'_, R> {
         stays
     }
 
-    /// What a test compares with, by the names that it has here. `false` if none of it is here.
-    fn words(
-        &mut self,
-        property: &Property,
-        kind: PropertyKind,
-        value: &mut Option<SaidValue>,
-    ) -> bool {
-        match kind {
-            PropertyKind::Select | PropertyKind::MultiSelect => {
-                let options = property.options.iter().flatten();
-                let name = |word: &str| {
-                    let id = IdText::Id.read(word)?;
-                    let option = options.clone().find(|option| option.id.0 == id)?;
-                    Some(option.name.as_str().to_owned())
-                };
-                each_word(value, name)
-            }
+    /// What a test compares with, by the names that it has here. `false` if some of it is not here.
+    fn words(&mut self, column: &Column, value: &mut Option<SaidValue>) -> bool {
+        match column.kind {
+            PropertyKind::Select | PropertyKind::MultiSelect => each_word(value, |word| {
+                let option = column.options.get(&IdText::Id.read(word)?)?;
+                Some(option.as_str().to_owned())
+            }),
             PropertyKind::Tags => each_word(value, |word| {
                 let tag = Foreign::new(TagId(IdText::Id.read(word)?));
                 Some(self.export().tag(tag)?.as_str().to_owned())
@@ -458,8 +490,9 @@ fn column_property(column: &ImportedColumn) -> Option<&ImportedProperty> {
     }
 }
 
-/// Puts other words in the place of these. `false` if there were some and there is none any more: then the test asked for
-/// something, and would ask for something else.
+/// Puts other words in the place of these. `false` if there is none for one of them: without it the test would ask for something
+/// else, and show rows that it hid, or hide what it showed. Whatever is missing is asked for all the same, so that all of it is
+/// counted.
 fn each_word(
     value: &mut Option<SaidValue>,
     mut translate: impl FnMut(&str) -> Option<String>,
@@ -473,8 +506,9 @@ fn each_word(
             None => false,
         },
         Some(SaidValue::List(words)) if !words.is_empty() => {
+            let count = words.len();
             *words = words.iter().filter_map(|word| translate(word)).collect();
-            !words.is_empty()
+            words.len() == count
         }
         // Whether the rest goes with its comparison is asked when it is stored.
         Some(_) | None => true,
