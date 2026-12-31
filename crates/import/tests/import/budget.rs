@@ -395,6 +395,7 @@ fn long_attributes_on_repeated_elements() -> Result<()> {
         "href",
         "rowspan",
         "src",
+        "srcset",
         "start",
         "style",
         "type",

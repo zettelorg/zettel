@@ -15,6 +15,8 @@ pub(super) enum Kind {
     Table,
     Figure,
     Image,
+    /// An image with other files for it to choose from.
+    Picture,
     Embed,
     LineBreak,
     Formatting(Mark),
@@ -70,7 +72,7 @@ impl Kind {
                 kind,
                 Self::Formatting(_) | Self::Styled | Self::Link | Self::Image | Self::Input
             )
-            || matches!(kind, Self::Phrase | Self::Quotation)
+            || matches!(kind, Self::Phrase | Self::Quotation | Self::Picture)
     }
 
     /// Whether the element starts and ends a line.
@@ -123,7 +125,8 @@ fn inline_kind(tag: &str) -> Option<Kind> {
         "img" => Kind::Image,
         "input" => Kind::Input,
         "oembed" | "iframe" | "video" | "audio" | "embed" | "object" => Kind::Embed,
-        "label" | "abbr" | "time" | "data" | "bdi" | "bdo" | "wbr" | "picture" => Kind::Phrase,
+        "label" | "abbr" | "time" | "data" | "bdi" | "bdo" | "wbr" => Kind::Phrase,
+        "picture" => Kind::Picture,
         "q" => Kind::Quotation,
         _ => return None,
     })

@@ -126,6 +126,7 @@ impl<'a> Converter<'a> {
             | Kind::Link
             | Kind::Group
             | Kind::Phrase
+            | Kind::Picture
             | Kind::Quotation
             | Kind::UnknownBlock
             | Kind::UnknownPhrase => {}

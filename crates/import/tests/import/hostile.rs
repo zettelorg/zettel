@@ -1,7 +1,7 @@
 //! Markup built to exhaust the stack, memory or time.
 
 use anyhow::Result;
-use zettel_import::{ConvertedNote, Warning};
+use zettel_import::{Block, ConvertedNote, ImageSource, Warning};
 
 use crate::support::{convert, counted, warnings};
 
@@ -143,6 +143,27 @@ fn every_warning_beyond_the_most_that_are_kept_is_counted() -> Result<()> {
         assert_eq!(count(&note, kind), 250, "{nth}");
     }
     assert!(!warnings(&note).contains(&Warning::Truncated));
+    Ok(())
+}
+
+#[test]
+fn a_very_long_srcset_is_read_once() -> Result<()> {
+    let long = (0..5_000).map(|n| format!("https://a.example/{n}.png {n}w,"));
+    let note = convert_quickly(format!("<img srcset='{}'>", long.collect::<String>()))?;
+    let last = "https://a.example/4999.png";
+    assert!(note.document.blocks.iter().any(|block| matches!(block,
+        Block::Image(image) if matches!(&image.source, ImageSource::Remote(url) if url.as_str() == last))));
+    for (piece, times) in [
+        (",", 1_000_000),
+        ("a.png (", 200_000),
+        ("a, ", 300_000),
+        ("1w ", 300_000),
+    ] {
+        convert_quickly(format!("<img srcset='{}'>", piece.repeat(times)))?;
+    }
+    // Every image of a picture looks for the first source that says something.
+    let (sources, images) = ("<source>".repeat(20_000), "<img>".repeat(20_000));
+    convert_quickly(format!("<picture>{sources}{images}</picture>"))?;
     Ok(())
 }
 

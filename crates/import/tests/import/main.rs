@@ -8,6 +8,7 @@ mod hostile;
 mod html;
 mod links;
 mod loss;
+mod pictures;
 mod properties;
 mod special;
 mod support;

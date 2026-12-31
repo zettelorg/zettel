@@ -12,6 +12,7 @@ mod link;
 mod list;
 mod media;
 mod parse;
+mod srcset;
 mod strip;
 mod style;
 mod table;

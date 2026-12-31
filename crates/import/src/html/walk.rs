@@ -48,6 +48,7 @@ impl Converter<'_> {
             Kind::Preformatted => self.preformatted(id, style, flow),
             Kind::Rule => flow.block(Block::Divider),
             Kind::Image => self.image(id, style, flow),
+            Kind::Picture => self.picture(id, style, flow),
             Kind::LineBreak => flow.line_break(),
             Kind::Input => self.input(id, style, flow),
             Kind::Table => self.table(id, style, flow),
