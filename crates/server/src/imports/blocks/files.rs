@@ -74,7 +74,7 @@ impl Files {
         Some(id)
     }
 
-    pub(super) fn add(
+    pub(in crate::imports) fn add(
         &mut self,
         content: FileContent,
         name: &str,

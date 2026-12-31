@@ -12,15 +12,15 @@ use crate::{Db, DbError};
 const MOST: i64 = 300_000;
 
 /// The pages of the notes that earlier imports have made and that `$2` can open, from the newest one that has made each.
-/// Those are left out that this import has itself, and those with an id that every Trilium has: it says nothing about
-/// which note it is.
+/// Those are left out that this import has itself, and those with an id that every Trilium has or that is a path: it says
+/// nothing about which note it is.
 const EARLIER: &str = concat!(
     readable_cte!(),
     ", made AS (
        SELECT n.source_id, n.page_id, n.import_id FROM imports i
          JOIN import_items n ON n.workspace_id = i.workspace_id AND n.import_id = i.id
         WHERE i.workspace_id = $1 AND i.id <> $5 AND n.state IN ('imported', 'failed')
-          AND n.source_id !~ '^(root$|_)'
+          AND n.source_id !~ '^(root$|_|/)'
         ORDER BY n.import_id DESC LIMIT $6
      ) SELECT DISTINCT ON (made.source_id) made.source_id, made.page_id
          FROM made JOIN pages p ON p.workspace_id = $1 AND p.id = made.page_id AND p.trashed_at IS NULL

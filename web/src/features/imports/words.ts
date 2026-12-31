@@ -9,6 +9,9 @@ import type { ImportSkip, ImportWarning } from "@/api/types";
 const types: Partial<Record<string, string>> = {
   page: "Pages",
   space: "Spaces",
+  note: "Notes",
+  folder: "Folders",
+  files: "Files that no note shows",
   text: "Text notes",
   code: "Code notes",
   file: "Files",
@@ -119,7 +122,7 @@ export const warningWords = {
     group: "left_out",
     what: "Scripts and style sheets inside notes.",
   },
-  comment_removed: { group: "left_out", what: "Hidden comments in the markup of notes." },
+  comment_removed: { group: "left_out", what: "Comments in the notes that a reader does not see." },
   drawing_removed: {
     group: "left_out",
     what: "Drawings inside the text of a note. Their text is kept.",
@@ -156,6 +159,10 @@ export const warningWords = {
     group: "left_out",
     what: "Who made and changed the pages, who could open them, and their public links. The pages are yours now, and whoever can open the place that you choose can open them.",
   },
+  hidden_files: {
+    group: "left_out",
+    what: "Hidden files, such as the settings and the trash of Obsidian.",
+  },
   comments_left_out: {
     group: "left_out",
     what: "Comments that cannot be read, or that are more than a page can have or than there was memory for.",
@@ -184,6 +191,34 @@ export const warningWords = {
     group: "changed",
     what: "Comments that you wrote yourself, as the file says. They come in your name, without a name before them.",
   },
+  properties_as_table: {
+    group: "changed",
+    what: "Notes with properties at their top. They are a table at the top of the page. Titles, tags, aliases and dates are taken over.",
+  },
+  front_matter_as_code: {
+    group: "changed",
+    what: "Notes whose front matter cannot be read. It stands at the top of the page as it was written.",
+  },
+  callout_as_toggle: {
+    group: "changed",
+    what: "Callouts that were folded. They become toggles, with their icon and without their color.",
+  },
+  footnote_as_text: {
+    group: "changed",
+    what: "Footnotes. They stand where they were written, with their mark as text.",
+  },
+  html_as_text: {
+    group: "changed",
+    what: "HTML in the text of a note. It stays as it was written.",
+  },
+  picture_moved: {
+    group: "changed",
+    what: "Pictures in a heading or a table. They come after it.",
+  },
+  picture_as_link: {
+    group: "changed",
+    what: "Pictures between bold words or the like. They become links to the picture.",
+  },
   heading_level_lost: {
     group: "changed",
     what: "Headings below the third level. They become headings of the third level.",
@@ -210,7 +245,7 @@ export const warningWords = {
   },
   link_unresolved: {
     group: "changed",
-    what: "Links to notes that are not imported. Their text is kept.",
+    what: "Links to notes or files that are not there. Their text is kept.",
   },
   diagram_as_code: {
     group: "changed",
@@ -320,6 +355,10 @@ export const warningWords = {
   invalid_mime_type: {
     group: "export",
     what: "Files whose kind the export states in a way that cannot be right. It is worked out from the file instead.",
+  },
+  name_guessed: {
+    group: "export",
+    what: "Files whose name was written by an older system. It is read with the likeliest letters, and links to them may not be found.",
   },
   invalid_file_name: {
     group: "export",

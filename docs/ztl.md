@@ -171,7 +171,7 @@ there stays unless you say `--overwrite`. While it comes in it is a new file in 
 that nobody can guess, and `ztl` writes through no link that somebody put there. That file is gone again if the export fails or you
 end `ztl` with Ctrl-C, and a file that got the name meanwhile is not replaced. [export.md](export.md) says what is in it.
 
-**`ztl import` brings an export in**, of Trilium or of Zettel itself. It needs `ztl login --password`:
+**`ztl import` brings notes in**: a folder with notes in Markdown, such as a vault of Obsidian, a ZIP of one, or an export of Trilium or of Zettel itself. It needs `ztl login --password`:
 
 ```sh
 ztl import --workspace friends recipes.zip
@@ -179,7 +179,7 @@ ztl imports start <IMPORT> --workspace friends --parent.in space --parent.space-
 ztl imports get <IMPORT> --workspace friends
 ```
 
-The first sends the file, waits until the server has read it, and shows what would become of it: nothing is a page yet. The second makes the
+The first sends the file, or packs the folder and sends that, waits until the server has read it, and shows what would become of it: nothing is a page yet. The second makes the
 pages, and the third says how far it is. Name each tag that is to come along with a `--tags` of its own. Without any, say it with
 `--body <FILE>`: `{"parent": {"in": "space", "space_id": "<SPACE>"}, "tags": [], "unlinked_attachments": "append"}`. A file that the server cannot
 import ends the command with 1 and the reason. [import.md](import.md) says what comes along.

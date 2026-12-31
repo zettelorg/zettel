@@ -95,13 +95,58 @@ async fn a_file_that_is_no_export_fails_and_says_why() {
     // Nothing is sent for a file that is not there, and nothing is asked with a token: no program gets at imports.
     let before = server.lines().len();
     home.run("import nowhere.zip").await.failed(1);
-    home.run(&format!("import {}", home.path("").display()))
-        .await
-        .failed(2);
     let program = Home::with_token(&server);
     program.write("family.zip", FILE);
     let line = format!("import {}", program.path("family.zip").display());
     let said = program.run(&line).await.failed(3).to_owned();
     assert!(said.contains("ztl login --password"), "{said}");
     assert_eq!(server.lines().len(), before);
+}
+
+/// A folder is packed here. What is hidden in it stays, and so does what a link leads to.
+#[tokio::test]
+async fn a_folder_is_packed_and_sent() {
+    let server = Fake::start(|_, _| answer(201, &import(ready()))).await;
+    let home = home(&server);
+    let notes = home.path("Notes");
+    for (name, text) in [
+        ("Trip.md", "[[Soup]]"),
+        ("Kitchen/Soup.md", "Water."),
+        (".obsidian/workspace.json", "what I have open"),
+        (".trash/secret.md", "gone"),
+    ] {
+        let path = notes.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    std::os::unix::fs::symlink(home.path("family.zip"), notes.join("outside.md")).unwrap();
+    let temp = home.path("temp");
+    std::fs::create_dir_all(&temp).unwrap();
+    let line = format!("import {}", notes.display());
+    let home = home.set("TMPDIR", &temp.display().to_string());
+    let ran = home.run(&line).await;
+    assert!(
+        ran.err
+            .contains("Left out: 2 hidden files, links and the like."),
+        "{}",
+        ran.err
+    );
+    let sent = server.changes().remove(0);
+    assert!(
+        sent.line.ends_with("/imports?name=Notes.zip"),
+        "{}",
+        sent.line
+    );
+    for (name, is_there) in [
+        ("Trip.md", true),
+        ("Kitchen/Soup.md", true),
+        (".obsidian/app.json", true),
+        ("workspace.json", false),
+        ("secret.md", false),
+        ("outside.md", false),
+    ] {
+        assert_eq!(sent.body.contains(name), is_there, "{name}");
+    }
+    // Nothing of it stays on this machine.
+    assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0);
 }

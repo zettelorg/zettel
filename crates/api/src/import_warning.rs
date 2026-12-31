@@ -44,6 +44,14 @@ use crate::words::words;
 /// that comment, so it has no name before it. `comments_left_out`: a comment that could not be read, or one of more than a
 /// page can have, or than there is memory for. An export says `damaged_content` also of a page whose text is there, if its
 /// file is damaged after that.
+///
+/// And these about a folder of Markdown or a vault of Obsidian. `hidden_files`: files that are hidden there, such as the settings
+/// and the trash of Obsidian, stay out. `properties_as_table`: what stands at the top of a note is a table at the top of its page,
+/// and `front_matter_as_code`: it cannot be read, and stands there as it was written. `footnote_as_text`, `html_as_text`: these
+/// stay as they are written. `callout_as_toggle`: a callout that was folded. `picture_moved`: one in a heading or a table comes
+/// after that. `picture_as_link`: one inside of bold words or the like. `comment_removed`: a comment that Obsidian shows nobody.
+/// `anchor_lost`: a link to a heading leads to its page. `name_guessed`: the ZIP has the name of a file in the letters of an older
+/// system, and it can be another one.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
 )]
@@ -116,6 +124,15 @@ pub enum ImportWarning {
     CommentByAnother,
     CommentAsOwn,
     CommentsLeftOut,
+    HiddenFiles,
+    PropertiesAsTable,
+    FrontMatterAsCode,
+    FootnoteAsText,
+    HtmlAsText,
+    CalloutAsToggle,
+    PictureMoved,
+    PictureAsLink,
+    NameGuessed,
 }
 words!(ImportWarning {
     MalformedEntry = "malformed_entry",
@@ -185,4 +202,13 @@ words!(ImportWarning {
     CommentByAnother = "comment_by_another",
     CommentAsOwn = "comment_as_own",
     CommentsLeftOut = "comments_left_out",
+    HiddenFiles = "hidden_files",
+    PropertiesAsTable = "properties_as_table",
+    FrontMatterAsCode = "front_matter_as_code",
+    FootnoteAsText = "footnote_as_text",
+    HtmlAsText = "html_as_text",
+    CalloutAsToggle = "callout_as_toggle",
+    PictureMoved = "picture_moved",
+    PictureAsLink = "picture_as_link",
+    NameGuessed = "name_guessed",
 });

@@ -33,6 +33,7 @@ pub struct Archive<R> {
     entries: Names,
     oversized: BTreeMap<EntryPath, u64>,
     ignored: Vec<IgnoredEntry>,
+    guessed_names: usize,
     held_bytes: usize,
     unread_bytes: u64,
 }
@@ -101,6 +102,7 @@ impl<R: Read + Seek> Archive<R> {
         for entry in listing.files()? {
             directory.add(entry?)?;
         }
+        directory.take_other_names()?;
         directory.entries.sort()?;
         directory.check_repetitive()?;
         // Entries may share compressed bytes, so the sum is held against the real file size too.
@@ -118,6 +120,7 @@ impl<R: Read + Seek> Archive<R> {
             entries: directory.entries,
             oversized: directory.oversized,
             ignored: directory.ignored,
+            guessed_names: directory.guessed_names,
             held_bytes: directory.held_bytes,
             unread_bytes: limits.max_read_bytes,
         })
@@ -224,6 +227,16 @@ impl<R> Archive<R> {
         self.entries.get(path).map(|entry| entry.size)
     }
 
+    /// When a file was changed last, as the archive says it: in seconds since 1970.
+    pub(crate) fn modified(&self, path: &EntryPath) -> Option<i64> {
+        self.entries.get(path)?.modified()
+    }
+
+    /// A number that is another one for another content, nearly always.
+    pub(crate) fn sum(&self, path: &EntryPath) -> Option<i64> {
+        self.entries.get(path).map(Entry::sum)
+    }
+
     /// Whether two entries can have the same content: they are as long, and have the same checksum. That is no proof.
     #[must_use]
     pub fn may_be_same(&self, one: &EntryPath, other: &EntryPath) -> bool {
@@ -290,6 +303,11 @@ impl<R> Archive<R> {
         self.entries.0.iter().map(|(path, _)| path)
     }
 
+    /// How many files have names in the letters of an older system, which do not say of which one.
+    pub(crate) fn guessed_names(&self) -> usize {
+        self.guessed_names
+    }
+
     /// How much memory the directory takes, about.
     pub(crate) fn held_bytes(&self) -> usize {
         self.held_bytes
@@ -331,6 +349,25 @@ struct Directory {
     repetitive: u64,
     /// The first of them that would be refused in the export of another program.
     suspect: Option<ArchiveError>,
+    /// Files whose names are not written as they should be, with what these are most likely.
+    others: Vec<Other>,
+    /// How many of them have been taken for what they most likely are.
+    guessed_names: usize,
+}
+
+/// A file whose name a program for ZIPs has written in its own way. An export of Trilium or Zettel has none, so there it is
+/// something else. Whoever packs a folder of notes on an older system has some.
+struct Other {
+    path: EntryPath,
+    entry: Entry,
+    odd: Odd,
+}
+
+enum Odd {
+    /// It is in the letters of an older system.
+    NotUtf8 { stored: String },
+    /// It has backslashes between its folders.
+    Backslash { stored: String },
 }
 
 impl Directory {
@@ -344,6 +381,8 @@ impl Directory {
             total: 0,
             repetitive: 0,
             suspect: None,
+            others: Vec::new(),
+            guessed_names: 0,
         }
     }
 
@@ -355,7 +394,11 @@ impl Directory {
             return Err(ArchiveError::NamesTooLong { limit });
         }
         self.check_size(&lossy_name, &entry)?;
-        if let Some(reason) = reason_to_ignore(&entry) {
+        let reason = reason_to_ignore(&entry);
+        if self.is_other(&lossy_name, reason, &entry) {
+            return Ok(());
+        }
+        if let Some(reason) = reason {
             self.ignored.push(IgnoredEntry {
                 name: lossy_name,
                 reason,
@@ -389,6 +432,63 @@ impl Directory {
             return Ok(());
         }
         self.entries.0.push((path, Entry::from(&entry)));
+        Ok(())
+    }
+
+    /// Keeps a file with an odd name until it is known whose archive this is.
+    fn is_other(
+        &mut self,
+        stored: &str,
+        reason: Option<IgnoredReason>,
+        entry: &ZipFileEntry<'_>,
+    ) -> bool {
+        let is_not_utf8 = reason == Some(IgnoredReason::NameNotUtf8);
+        if !is_not_utf8 && (reason.is_some() || !stored.contains('\\')) {
+            return false;
+        }
+        let Ok(name) = entry.name() else {
+            return false;
+        };
+        let name = name.replace('\\', "/");
+        let is_plain = entry.is_dir() || name.ends_with('/') || entry.encrypted();
+        let fits = entry.size() <= self.most(&name);
+        let Some(path) = EntryPath::parse(&name).ok().filter(|_| !is_plain && fits) else {
+            return false;
+        };
+        let stored = stored.to_owned();
+        self.others.push(Other {
+            path,
+            entry: Entry::from(entry),
+            odd: match is_not_utf8 {
+                true => Odd::NotUtf8 { stored },
+                false => Odd::Backslash { stored },
+            },
+        });
+        true
+    }
+
+    /// Takes the files with odd names among the others, or refuses them as what they are in the export of a program.
+    fn take_other_names(&mut self) -> Result<(), ArchiveError> {
+        let has = |name: &str| self.entries.0.iter().any(|(path, _)| path.as_str() == name);
+        let is_of_program = has(META_FILE) || has(zettel_export::EntryPath::MANIFEST);
+        for Other { path, entry, odd } in std::mem::take(&mut self.others) {
+            match odd {
+                _ if !is_of_program => {
+                    self.guessed_names += usize::from(matches!(odd, Odd::NotUtf8 { .. }));
+                    self.entries.0.push((path, entry));
+                }
+                Odd::NotUtf8 { stored } => self.ignored.push(IgnoredEntry {
+                    name: stored,
+                    reason: IgnoredReason::NameNotUtf8,
+                }),
+                Odd::Backslash { stored } => {
+                    return Err(ArchiveError::UnsafePath {
+                        name: stored,
+                        problem: PathProblem::Backslash,
+                    });
+                }
+            }
+        }
         Ok(())
     }
 

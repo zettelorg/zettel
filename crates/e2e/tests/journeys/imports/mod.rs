@@ -5,6 +5,7 @@
 
 mod beside;
 mod breaks;
+mod folder;
 pub(crate) mod gate;
 mod killed;
 mod measure;

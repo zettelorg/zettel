@@ -25,6 +25,8 @@ pub struct NewItem {
     pub ordinal: ItemOrdinal,
     /// The note's id in the program that it comes from. Another import finds the page by it.
     pub source_id: String,
+    /// Another number for another text, for a note without an id: see `existing_cte!` in `start.rs`.
+    pub source_sum: Option<i64>,
     pub title: String,
     pub note_type: String,
     /// `None`: at the top. For a note that becomes a page it is the nearest one above that does as well.
@@ -77,6 +79,7 @@ pub struct ReadNote {
 struct Columns {
     ordinals: Vec<i32>,
     source_ids: Vec<String>,
+    source_sums: Vec<Option<i64>>,
     titles: Vec<String>,
     note_types: Vec<String>,
     parents: Vec<Option<i32>>,
@@ -101,6 +104,7 @@ impl Columns {
     fn add(&mut self, item: &NewItem) -> Result<(), DbError> {
         self.ordinals.push(number(item.ordinal)?);
         self.source_ids.push(item.source_id.clone());
+        self.source_sums.push(item.source_sum);
         self.titles.push(item.title.clone());
         self.note_types.push(item.note_type.clone());
         self.parents.push(item.parent.map(number).transpose()?);
@@ -163,14 +167,15 @@ impl Db {
                                 AND i.taken_by = $15 AND w.deleted_at IS NULL FOR SHARE OF i)
              INSERT INTO import_items (workspace_id, import_id, ordinal, source_id, title, note_type,
                                        parent_ordinal, state, page_id, skip_reason, clone_of, warnings, raw,
-                                       attachments)
+                                       attachments, source_sum)
              SELECT $1, $2, n.ordinal, n.source_id, n.title, n.note_type, n.parent, n.state, n.page_id,
-                    n.skip_reason, n.clone_of, n.warnings::jsonb, n.raw::jsonb, n.attachments::jsonb
+                    n.skip_reason, n.clone_of, n.warnings::jsonb, n.raw::jsonb, n.attachments::jsonb,
+                    n.source_sum
                FROM import, unnest($3::integer[], $4::text[], $5::text[], $6::text[], $7::integer[],
                                    $8::text[], $9::uuid[], $10::text[], $11::integer[], $12::text[],
-                                   $13::text[], $14::text[])
+                                   $13::text[], $14::text[], $16::bigint[])
                       AS n (ordinal, source_id, title, note_type, parent, state, page_id, skip_reason,
-                            clone_of, warnings, raw, attachments)",
+                            clone_of, warnings, raw, attachments, source_sum)",
         )
         .bind(job.workspace.0)
         .bind(job.import.0)
@@ -187,6 +192,7 @@ impl Db {
         .bind(columns.raws)
         .bind(columns.attachments)
         .bind(job.taken_by)
+        .bind(columns.source_sums)
         .execute(&self.pool)
         .await?;
         Ok(match stored.rows_affected() {

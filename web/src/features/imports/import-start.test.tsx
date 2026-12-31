@@ -32,7 +32,7 @@ describe("the start of an import", () => {
     await openImport();
     expect(await heading("Start with an export")).toBeInTheDocument();
     const how = screen.getByRole("heading", {
-      name: "First, in Trilium or in the other Zettel",
+      name: "First, make a ZIP file",
     }).parentElement;
     if (how === null) throw new Error("no steps");
     const steps = within(how)

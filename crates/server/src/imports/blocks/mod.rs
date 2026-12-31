@@ -20,6 +20,7 @@ use zettel_api::{
     Block, BlockColor, BlockContent, BlockId, CodeLanguage, FileId, HeadingLevel, Icon, ImageAlign,
     ImageWidth, ImportWarning, Indent, Inline, LongLines, PageId, PageTitle, TodoState,
 };
+use zettel_doc::markdown::picture_width;
 use zettel_import::{
     Attachment, Block as Source, CalloutTone, Document, FileRef, HeadingLevel as Level,
     ImageAlign as Side, ImageBlock, ImageSource, ImageWidth as Width, LinkTarget, NoteId,
@@ -30,9 +31,6 @@ use self::budget::Budget;
 pub(super) use self::budget::Weight;
 pub(super) use self::files::{FileContent, Files, WantedFile, change_files};
 use super::tally::Tally;
-
-/// How wide the text is in Trilium, in pixels.
-const TEXT_WIDTH: u32 = 720;
 
 /// Where the links between notes lead.
 pub(super) trait Neighbours {
@@ -385,11 +383,12 @@ fn side(align: Side) -> ImageAlign {
 
 /// The nearest width that a picture can have.
 fn percent(width: Width) -> ImageWidth {
-    let percent = match width {
-        Width::Percent(percent) => u32::from(percent),
-        Width::Pixels(pixels) => u32::from(pixels) * 100 / TEXT_WIDTH,
-    };
-    let (least, most) = (ImageWidth::MIN.get(), ImageWidth::MAX.get());
-    let percent = u8::try_from(percent).unwrap_or(most).clamp(least, most);
-    ImageWidth::try_from(percent).unwrap_or(ImageWidth::MAX)
+    match width {
+        Width::Pixels(pixels) => picture_width(pixels.into()),
+        Width::Percent(percent) => {
+            let (least, most) = (ImageWidth::MIN.get(), ImageWidth::MAX.get());
+            let percent = percent.clamp(least, most);
+            ImageWidth::try_from(percent).unwrap_or(ImageWidth::MAX)
+        }
+    }
 }

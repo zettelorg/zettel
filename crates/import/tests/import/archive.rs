@@ -162,14 +162,23 @@ fn duplicate_names_are_refused() -> Result<()> {
 
 #[test]
 fn symlinks_and_undecodable_names_are_left_out() -> Result<()> {
-    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-    writer.add_symlink("link", "/etc/passwd", SimpleFileOptions::default())?;
-    writer.start_file("abcd", SimpleFileOptions::default())?;
-    writer.start_file("kept", SimpleFileOptions::default())?;
-    let bytes = patch(&writer.finish()?.into_inner(), b"abcd", b"ab\xFF\xFE")?;
-    let archive = open(bytes, Limits::default())?;
+    let of = |first: &str| -> Result<Vec<u8>> {
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        writer.start_file(first, SimpleFileOptions::default())?;
+        writer.add_symlink("link", "/etc/passwd", SimpleFileOptions::default())?;
+        writer.start_file("abcd", SimpleFileOptions::default())?;
+        writer.start_file("kept", SimpleFileOptions::default())?;
+        patch(&writer.finish()?.into_inner(), b"abcd", b"ab\x81\x82")
+    };
+    // In a folder of notes it is what somebody has called a file on an older system.
+    let archive = open(of("a.md")?, Limits::default())?;
     let kept: Vec<_> = archive.paths().map(EntryPath::as_str).collect();
-    assert_eq!(kept, ["kept"]);
+    assert_eq!(kept, ["a.md", "abüé", "kept"]);
+    assert_eq!(archive.ignored().len(), 1);
+    // An export of Trilium has no such name.
+    let archive = open(of("!!!meta.json")?, Limits::default())?;
+    let kept: Vec<_> = archive.paths().map(EntryPath::as_str).collect();
+    assert_eq!(kept, ["!!!meta.json", "kept"]);
     let ignored: Vec<_> = archive
         .ignored()
         .iter()

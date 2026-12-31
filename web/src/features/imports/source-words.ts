@@ -38,4 +38,30 @@ export const sourceWords = {
       more: "A tag that this workspace has already is used as it is. A new one gets the color that it had.",
     },
   },
+  markdown: {
+    root: "Imported from Markdown",
+    note: "note",
+    notes: "notes",
+    tags: {
+      title: "Tags that come along",
+      one: "tag is",
+      many: "tags are",
+      find: "Find a tag",
+      what: "at the top of these notes. The ticked ones come along.",
+      more: "A tag that this workspace has already is used as it is.",
+    },
+  },
+  obsidian: {
+    root: "Imported from Obsidian",
+    note: "note",
+    notes: "notes",
+    tags: {
+      title: "Tags that come along",
+      one: "tag is",
+      many: "tags are",
+      find: "Find a tag",
+      what: "in the notes of this vault, at their top or in their text. The ticked ones come along.",
+      more: "A tag that this workspace has already is used as it is. One in the text also stays there. A tag inside of another, such as home/kitchen, is one tag with that name.",
+    },
+  },
 } as const satisfies Record<ImportSource, SourceWords>;

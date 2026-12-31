@@ -54,7 +54,13 @@ function endWords({ end, sent, size }: Ended): { tone: "neutral" | "warn"; text:
 
 function HowTo() {
   return (
-    <Part title="First, in Trilium or in the other Zettel">
+    <Part title="First, make a ZIP file">
+      <h4 className="text-base font-medium">From Obsidian, or any folder of Markdown</h4>
+      <Prose>
+        Zip the folder of your notes: the whole vault, with its pictures and other files. On most
+        systems you right-click the folder and choose <b className="font-medium">Compress</b> or a
+        similar word. Links between the notes lead to their pages here.
+      </Prose>
       <h4 className="text-base font-medium">From Trilium</h4>
       <ol className="flex max-w-[36rem] list-decimal flex-col gap-1.5 ps-5 text-base text-pretty marker:text-ink-faint">
         <li>
@@ -67,8 +73,8 @@ function HowTo() {
         <li>
           Under <b className="font-medium">This note &amp; subnotes</b>, choose{" "}
           <b className="font-medium">Text as HTML</b>. Older versions of Trilium open a dialog
-          instead: keep the note with all its descendants, and choose the format HTML. Markdown
-          loses more, and Zettel does not read it.
+          instead: keep the note with all its descendants, and choose the format HTML. Markdown from
+          Trilium loses more, and Zettel does not read it.
         </li>
         <li>Save the file. It ends in .zip. Leave it as it is: do not unpack it.</li>
       </ol>
@@ -168,9 +174,10 @@ export function Start({ earlier, ended }: StartProps) {
       <div className="flex flex-col gap-3">
         <StepHeading>Start with an export</StepHeading>
         <Prose>
-          Trilium can write all your notes into one file, and so can another workspace of Zettel.
-          This server sees by itself which of the two it is, tells you what it found, and makes a
-          page of every note it can, with its pictures, its files and its place in the tree.
+          Hand over one ZIP file: a vault of Obsidian, a folder of Markdown, an export of Trilium or
+          one of another workspace of Zettel. This server sees by itself what it is, tells you what
+          it found, and makes a page of every note it can, with its pictures, its files and its
+          place in the tree.
         </Prose>
         {end !== null && ended !== null && (
           <Callout

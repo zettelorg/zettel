@@ -49,9 +49,9 @@ describe("an export of another workspace", () => {
     );
     expect(screen.getByRole("heading", { name: "Tags that come along" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Import 12 pages with 1 tag" })).toBeEnabled();
-    // Only the line that says what the screen is for names both.
+    // Only the line that says what the screen is for names all.
     const about = within(screen.getByRole("main")).getAllByText(/Trilium/);
-    expect(about).toEqual([screen.getByText(/^Bring notes from Trilium/)]);
+    expect(about).toEqual([screen.getByText(/^Bring notes from Obsidian/)]);
   });
 
   it("says that nobody gets access by it, and in whose name the comments come", async () => {

@@ -3,4 +3,4 @@
 /**
  * The program that has made an export. The server finds it out by what is in the file.
  */
-export type ImportSource = "trilium" | "zettel";
+export type ImportSource = "trilium" | "zettel" | "markdown" | "obsidian";

@@ -25,6 +25,8 @@ fn root_title(source: ImportSource) -> PageTitle {
     PageTitle::nearest(match source {
         ImportSource::Trilium => "Imported from Trilium",
         ImportSource::Zettel => "Imported from Zettel",
+        ImportSource::Markdown => "Imported from Markdown",
+        ImportSource::Obsidian => "Imported from Obsidian",
     })
 }
 
@@ -36,6 +38,11 @@ fn root_title(source: ImportSource) -> PageTitle {
 /// import theirs would find each other's by those. So such an id only counts between two imports that have
 /// another note in common.
 ///
+/// A note in a folder of Markdown has no id at all: it is known by its path, which begins with a `/`. Two folders that have
+/// nothing to do with each other can both have a `README.md` and a note for each day. So paths only count between two imports of
+/// one folder, and that they are if at least half of the notes that both have say the same: `is_same`. A note of a folder that was
+/// moved or renamed since is another one.
+///
 /// The notes were stored a moment ago, so Postgres does not know yet how many there are. The `OFFSET 0` keeps it
 /// from comparing all of them with all others: each is looked up by its id.
 macro_rules! existing_cte {
@@ -43,16 +50,19 @@ macro_rules! existing_cte {
         concat!(
             readable_cte!(),
             ", known AS MATERIALIZED (
-       SELECT n.ordinal, n.source_id ~ '^(root$|_)' AS is_in_all, old.import_id, old.page_id, old.state,
+       SELECT n.ordinal, n.source_id ~ '^(root$|_|/)' AS is_in_all,
+              n.source_sum = old.source_sum AS is_same, old.import_id, old.page_id, old.state,
               n.is_hopeless, n.files_charge, n.unlinked_charge
          FROM import_items n
         CROSS JOIN LATERAL (
-          SELECT o.workspace_id, o.import_id, o.page_id, o.state FROM import_items o
+          SELECT o.workspace_id, o.import_id, o.page_id, o.state, o.source_sum FROM import_items o
            WHERE o.source_id = n.source_id AND o.state <> 'skipped' AND o.state <> 'clone' OFFSET 0) old
         WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.state = 'pending'
           AND old.workspace_id = $1 AND old.import_id <> $5
      ), alike AS (
-       SELECT DISTINCT import_id FROM known WHERE NOT is_in_all
+       SELECT import_id FROM known GROUP BY import_id
+       HAVING bool_or(NOT is_in_all)
+           OR count(is_same) > 0 AND 2 * count(*) FILTER (WHERE is_same) >= count(is_same)
      ), made AS (
        SELECT k.ordinal, k.import_id, p.id AS page_id, k.files_charge, k.unlinked_charge
          FROM known k JOIN pages p ON p.workspace_id = $1 AND p.id = k.page_id AND p.trashed_at IS NULL

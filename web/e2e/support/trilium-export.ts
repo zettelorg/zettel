@@ -52,6 +52,28 @@ export function zip(entries: readonly Entry[]): Buffer {
   return Buffer.concat([...files, listed, ...end]);
 }
 
+/** A vault of Obsidian that somebody has zipped: two notes, one of them in a folder, a picture and the settings. */
+export function vault(): Buffer {
+  const pixel =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const trip = [
+    "---",
+    "tags: [travel]",
+    "season: summer",
+    "---",
+    "![[map.png]]",
+    "",
+    "> [!tip] Pack light",
+    "> And bring %%nobody sees this%% [[Soup]].",
+  ];
+  return zip([
+    ["Notes/.obsidian/app.json", Buffer.from("{}")],
+    ["Notes/Trip.md", Buffer.from(trip.join("\n"))],
+    ["Notes/Kitchen/Soup.md", Buffer.from("Water and salt.")],
+    ["Notes/Pictures/map.png", Buffer.from(pixel, "base64")],
+  ]);
+}
+
 /** The page that Trilium's export wraps around the text of a note. */
 const page = (title: string, body: string) =>
   `<html><head><meta charset="utf-8"><title data-trilium-title>${title}</title></head>` +

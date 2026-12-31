@@ -158,6 +158,10 @@ pub enum ImportSource {
     Trilium,
     /// This server or another one.
     Zettel,
+    /// A folder with notes in Markdown, of any program.
+    Markdown,
+    /// One that is a vault of Obsidian.
+    Obsidian,
 }
 
 /// What an import would do. Every note of the export is counted once, as `importable` or as `skipped`. In an export of

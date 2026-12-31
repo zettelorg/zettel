@@ -5764,6 +5764,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "time",
  "tokio",
  "toml_edit",
  "unicode-width",
@@ -5773,6 +5774,7 @@ dependencies = [
  "zettel-ops",
  "zettel-test-support",
  "zettel-tls",
+ "zip",
 ]
 
 [[package]]
@@ -5951,13 +5953,18 @@ dependencies = [
  "anyhow",
  "crc32fast",
  "flate2",
+ "granit-parser",
  "html5ever",
  "percent-encoding",
  "proptest",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "thiserror",
+ "time",
+ "unicode-normalization",
  "zettel-api",
+ "zettel-doc",
  "zettel-export",
  "zip",
 ]

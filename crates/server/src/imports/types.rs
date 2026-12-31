@@ -35,6 +35,7 @@ pub(super) fn item(
     NewItem {
         ordinal: ItemOrdinal(0),
         source_id: word(source_id),
+        source_sum: None,
         title: title.to_owned(),
         note_type: word(note_type),
         parent,

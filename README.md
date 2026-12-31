@@ -85,7 +85,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
-- [docs/import.md](docs/import.md): bring notes in from Trilium, or pages from another workspace or server, and importing the same file again.
+- [docs/import.md](docs/import.md): bring notes in from Obsidian, a folder of Markdown or Trilium, or pages from another workspace or server, and importing the same file again.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
 - [docs/embeds.md](docs/embeds.md): previews of links and videos of other sites, and what they tell those sites.
 - [docs/capture.md](docs/capture.md): quick capture, a small screen that saves a thought to your private space.

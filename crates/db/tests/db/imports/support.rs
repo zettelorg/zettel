@@ -59,6 +59,7 @@ pub(super) fn note(ordinal: u32, id: &str, parent: Option<u32>) -> NewItem {
     NewItem {
         ordinal: ItemOrdinal(ordinal),
         source_id: id.to_owned(),
+        source_sum: None,
         title: format!("Title of {id}"),
         note_type: "text".to_owned(),
         parent: parent.map(ItemOrdinal),

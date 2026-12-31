@@ -1,0 +1,61 @@
+What the report says:
+4 note
+1 layout_lost
+1 comment_removed
+1 custom_task_state
+1 link_removed
+1 anchor_lost
+1 heading_level_lost
+1 remote_image_as_link
+1 link_unresolved
+1 properties_as_table
+1 front_matter_as_code
+1 picture_moved
+
+# "Imported from Markdown" the root made
+    # "The handbook" /README.md imported
+      image {"align":"start","alt":"Our logo","file_id":"<logo.png>","width":50}
+      paragraph {"text":[{"marks":[{"href":"https://example.org/ci","type":"link"}],"text":"Build","type":"text"},{"marks":[],"text":" ","type":"text"},{"marks":[{"href":"https://example.org/badge.svg","type":"link"}],"text":"Build","type":"text"}]}
+      numbered {"text":[{"marks":[{"href":"zettel:page/</setup/>","type":"link"}],"text":"Setup","type":"text"}]}
+      numbered {"text":[{"page_id":"</setup/first-day.md>","type":"page_link"}]}
+      numbered {"text":[{"marks":[{"href":"zettel:page/</setup/>","type":"link"}],"text":"Setup","type":"text"}]}
+      numbered {"text":[{"marks":[{"href":"zettel:file/<list.csv>","type":"link"}],"text":"A file","type":"text"}]}
+      numbered {"text":[{"marks":[],"text":"Gone (missing.md)","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"See ","type":"text"},{"marks":[{"href":"zettel:file/<list.csv>","type":"link"}],"text":"the list","type":"text"},{"marks":[],"text":", and [[nothing]] here. A #hashtag stays text.","type":"text"}]}
+      - file "list.csv" application/octet-stream 8 e5ebd4c02cefbe7955977c67ada242b7
+      - file "logo.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
+      - names </setup/>
+      - names </setup/first-day.md>
+      - warned [{"count": 1, "warning": "comment_removed"}, {"count": 1, "warning": "link_removed"}, {"count": 1, "warning": "anchor_lost"}, {"count": 1, "warning": "remote_image_as_link"}, {"count": 1, "warning": "link_unresolved"}]
+    # "Setting up" /setup/ imported
+      table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"weight","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"10","type":"text"}]}]},{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"draft","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"false","type":"text"}]}]}]}
+      heading {"level":"two","text":[{"marks":[],"text":"Before","type":"text"}]}
+      paragraph {"text":[{"marks":[],"text":"Back to the ","type":"text"},{"marks":[{"href":"zettel:page/</README.md>","type":"link"}],"text":"handbook","type":"text"},{"marks":[],"text":" and the ","type":"text"},{"marks":[{"href":"zettel:page/</README.md>","type":"link"}],"text":"top","type":"text"},{"marks":[],"text":".","type":"text"}]}
+      heading {"level":"three","text":[{"marks":[],"text":"Deep","type":"text"}]}
+      table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"a","type":"text"}]},{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"b","type":"text"}]}]},{"cells":[{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"1","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[]}]}]}
+      image {"align":"start","alt":"logo","file_id":"<logo.png>"}
+      - file "logo.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
+      - tag "how to"
+      - tag "setup"
+      - names </README.md>
+      - warned [{"count": 1, "warning": "layout_lost"}, {"count": 1, "warning": "heading_level_lost"}, {"count": 1, "warning": "properties_as_table"}, {"count": 1, "warning": "picture_moved"}]
+        # "2-second" /setup/2-second.md imported
+          code {"language":"toml","long_lines":"scroll","text":"title = \"Hugo\""}
+          paragraph {"text":[{"marks":[],"text":"Two.","type":"text"}]}
+          - warned [{"count": 1, "warning": "front_matter_as_code"}]
+        # "The first day" /setup/first-day.md imported
+          paragraph {"text":[{"marks":[],"text":"Intro.","type":"text"}]}
+          heading {"level":"one","text":[{"marks":[],"text":"The first day","type":"text"}]}
+          todo {"state":"open","text":[{"marks":[],"text":"coffee","type":"text"}]}
+          todo {"state":"open","text":[{"marks":[],"text":"keys","type":"text"}]}
+          callout {"color":"blue","icon":"ℹ️","text":[{"marks":[],"text":"GitHub writes them so.","type":"text"}]}
+          toggle {"text":[{"marks":[],"text":"More","type":"text"}]}
+            paragraph {"text":[{"marks":[],"text":"Hidden, with a ","type":"text"},{"marks":[{"href":"zettel:page/</README.md>","type":"link"}],"text":"link","type":"text"},{"marks":[],"text":".","type":"text"}]}
+          - names </README.md>
+          - warned [{"count": 1, "warning": "custom_task_state"}]
+
+When they were made and changed:
+The handbook: 2025-03-01 12:00, 2025-03-01 12:00
+Setting up: 2025-03-02 12:00, 2025-03-02 12:00
+2-second: 2025-03-04 12:00, 2025-03-04 12:00
+The first day: 2025-03-03 12:00, 2025-03-03 12:00

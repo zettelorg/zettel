@@ -1,4 +1,6 @@
-//! `ztl import`: an export of Trilium or of Zettel goes to the server, which says what it would make of it.
+//! `ztl import`: a file or a folder with notes goes to the server, which says what it would make of it.
+
+mod folder;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -9,6 +11,7 @@ use tokio::time::sleep;
 use zettel_api::{FileName, Import, ImportStatus};
 use zettel_ops::Catalog;
 
+use self::folder::Packed;
 use super::login::to_json;
 use crate::aftermath::Aftermath;
 use crate::arguments::WORKSPACE;
@@ -37,20 +40,22 @@ const PAUSES: [Duration; 4] = [
 
 pub(super) fn command() -> Command {
     Command::new("import")
-        .about("Sends an export of Trilium or of Zettel, and shows what would become of it")
+        .about("Sends a folder of notes or an export, and shows what would become of it")
         .long_about(
-            "Sends an export, waits until the server has read it, and shows what it would make of it: how \
+            "Sends a file or a folder, waits until the server has read it, and shows what it would make of it: how \
              many pages, which tags, and what is left out.\n\nNothing is a page before you say so with \
-             `ztl imports start`. The server finds out by itself which program has made the file: Trilium, with \
-             its notes as HTML, or Zettel, also another server, with `ztl export`. It needs `ztl login --password`.",
+             `ztl imports start`. The server finds out by itself what it is: a folder with notes in Markdown, also a \
+             vault of Obsidian, a ZIP of one, an export of Trilium with its notes as HTML, or one of Zettel, also of \
+             another server, which `ztl export` makes. Of a folder, hidden files stay here. It needs \
+             `ztl login --password`.",
         )
-        .after_help("ztl import family.zip\nztl imports start <IMPORT> --parent.in space --parent.space-id <SPACE> --tags cooking --unlinked-attachments append")
+        .after_help("ztl import ~/Notes\nztl import family.zip\nztl imports start <IMPORT> --parent.in space --parent.space-id <SPACE> --tags cooking --unlinked-attachments append")
         .arg(
             Arg::new(FILE)
                 .required(true)
                 .value_name("FILE")
                 .value_parser(value_parser!(PathBuf))
-                .help("The ZIP that was exported"),
+                .help("The ZIP that was exported, or a folder with notes"),
         )
         .arg(
             Arg::new(NAME)
@@ -66,6 +71,15 @@ fn name(file: &Path, given: Option<&String>) -> Result<FileName, Problem> {
         file.file_name()
             .map(|name| name.to_string_lossy().into_owned())
     };
+    let own = || {
+        own().map(|name| {
+            if file.is_dir() {
+                format!("{name}.zip")
+            } else {
+                name
+            }
+        })
+    };
     let name = given.cloned().or_else(own).unwrap_or_default();
     FileName::try_from(name)
         .map_err(|error| Problem::usage(format!("{error}: say another --{NAME}")))
@@ -78,10 +92,12 @@ pub(super) async fn run(
 ) -> Result<(), Problem> {
     let file = matches.get_one::<PathBuf>(FILE);
     let file = file.ok_or_else(|| Problem::usage("say the FILE that was exported"))?;
-    let name = name(file, matches.get_one(NAME))?;
+    // `.` has a name as well.
+    let whole = std::path::absolute(file).unwrap_or_else(|_nowhere| file.clone());
+    let name = name(&whole, matches.get_one(NAME))?;
     let about = tokio::fs::metadata(file).await;
     let about = about.map_err(Problem::here(format!("cannot read {}", file.display())))?;
-    if !about.is_file() {
+    if !about.is_file() && !about.is_dir() {
         return Err(Problem::usage(format!("{} is no file", file.display())));
     }
     let operation = catalog.find(ROUTE).ok_or(ClientError::NoRoute(ROUTE))?;
@@ -89,6 +105,16 @@ pub(super) async fn run(
     let credential = credentials::find(&target, Wanted::by(operation))?;
     let client = Client::new(target.server.clone(), credential.clone(), catalog)?;
     let workspace = workspace::id(&client, &target, credential.as_ref()).await?;
+    // It is there until the end of this command.
+    let packed = match about.is_dir() {
+        true => Some(Packed::of(file).await?),
+        false => None,
+    };
+    let (path, bytes) = packed
+        .as_ref()
+        .map_or((file.as_path(), about.len()), |packed| {
+            (packed.path(), packed.bytes())
+        });
     let places = [(WORKSPACE, workspace)];
     let mut url = target.server.at(&ApiPath::of(&operation.path, &places)?);
     url.query_pairs_mut().append_pair(NAME, name.as_str());
@@ -96,8 +122,8 @@ pub(super) async fn run(
         method: Method::POST,
         url,
         body: Payload::File {
-            path: file.clone(),
-            bytes: about.len(),
+            path: path.to_owned(),
+            bytes,
         },
         repeat: Repeat::of(operation),
     };

@@ -14,5 +14,6 @@ mod special;
 mod support;
 mod text;
 mod tree;
+mod vault;
 mod weight;
 mod zettel;
