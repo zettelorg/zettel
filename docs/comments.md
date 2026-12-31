@@ -36,7 +36,7 @@ one **in the text of a page** once it has stood there for a minute or so: take a
 
 What holds for a mention in the text:
 
-- **Each one tells once.** Moving it, undoing it, and restoring an older version of the page tell nobody again. If it is taken out of the text,
+- **Each one tells once.** Dragging it elsewhere, undoing and redoing, and restoring an older version of the page tell nobody again. If it is taken out of the text,
   it leaves the inbox too, and is there again when it comes back.
 - **A copy tells nobody by itself**: a page that you duplicate, an import, a version that you bring back. Text that you paste or a block that
   you duplicate is written anew, so a mention in it is a new one, and tells.

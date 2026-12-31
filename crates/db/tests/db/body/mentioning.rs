@@ -184,7 +184,7 @@ async fn a_mention_tells_its_person_once() -> Result<()> {
     settle(&server, page).await?;
     assert_eq!(inbox(&server, &admin).await?, first);
 
-    // All three lines go, and the mention comes back: by undoing, or by a cut and a paste.
+    // All three lines go, and the mention comes back, as when somebody undoes that.
     for _ in 0..3 {
         take(&server, page, &a.member).await?;
     }
