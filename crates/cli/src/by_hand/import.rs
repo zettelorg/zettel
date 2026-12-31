@@ -140,7 +140,10 @@ async fn read(
     ];
     let longest = PAUSES.last().copied().unwrap_or_default();
     let mut pauses = PAUSES.into_iter().chain(std::iter::repeat(longest));
-    remark("The server reads the file. Ctrl-C ends the waiting, and not the reading.");
+    let id = import.id.0;
+    remark(&format!(
+        "The server reads the file. Ctrl-C ends the waiting, and not the reading: `ztl imports get {id}` shows how far it is."
+    ));
     while matches!(
         import.status,
         ImportStatus::Uploading | ImportStatus::Analysing
