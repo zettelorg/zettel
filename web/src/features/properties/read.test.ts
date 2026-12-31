@@ -104,6 +104,10 @@ describe("a text for a property", () => {
     ["person", "ana lima", "Ana Lima"],
     ["tags", "garden", "Garden"],
     ["url", "example.org/a", "https://example.org/a"],
+    ["url", "intranet:8080/wiki", "https://intranet:8080/wiki"],
+    ["url", "example.com:8443", "https://example.com:8443"],
+    ["url", "tel:112", "tel:112"],
+    ["url", "mailto:1@example.org", "mailto:1@example.org"],
     ["number", "", ""],
   ])("as %s reads %j", (kind, text, value) => expect(said(kind, text)).toBe(value));
 
@@ -129,6 +133,7 @@ describe("a text for a property", () => {
     ["checkbox", "maybe"],
     ["person", "Nobody"],
     ["url", "javascript:alert(1)"],
+    ["url", "sms:0049301234567"],
     ["url", "two words"],
     ["relation", "Plan"],
   ])("does not take %j for a %s", (kind, text) => expect(read(kind, text).is).toBe("wrong"));

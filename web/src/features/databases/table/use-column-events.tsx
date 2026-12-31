@@ -7,11 +7,12 @@ import { errorMessage } from "@/api/errors";
 import { type ColumnId, TITLE } from "@/features/properties";
 import { AlertDialog } from "@/ui";
 
-import { type Column, inOrder, movedColumn, withHidden, withWidth } from "../columns";
+import { inOrder, movedColumn, withHidden, withWidth } from "../columns";
 import { useShown } from "../context";
 import { NameDialog } from "../dialogs";
 import { OptionsDialog } from "../setup/options-dialog";
 import type { ColumnEvents } from "./column-menu";
+import type { DrawnColumn } from "./use-lines";
 
 /** How much wider or narrower a column gets in one step of its menu. */
 const STEP = 40;
@@ -22,7 +23,7 @@ type Asked =
   | { is: "remove"; property: Property };
 
 /** What the menus of the columns do, and the dialogs that they open. */
-export function useColumnEvents(columns: readonly Column[], onBack: () => void) {
+export function useColumnEvents(columns: readonly DrawnColumn[], onBack: () => void) {
   const { database, view, setup, own, setOwn, onFilter } = useShown();
   const [asked, setAsked] = useState<Asked | null>(null);
   const close = () => setAsked(null);
@@ -44,7 +45,7 @@ export function useColumnEvents(columns: readonly Column[], onBack: () => void) 
     const shown = columns.flatMap((column) => (column.id === TITLE ? [] : [column.id]));
     return shown[shown.indexOf(id) + (by === 1 ? 2 : -1)] ?? null;
   };
-  const eventsOf = ({ id, property, width }: Column): ColumnEvents => ({
+  const eventsOf = ({ id, property, wide }: DrawnColumn): ColumnEvents => ({
     sort: (direction) =>
       setOwn({
         ...own,
@@ -58,7 +59,7 @@ export function useColumnEvents(columns: readonly Column[], onBack: () => void) 
       if (id === TITLE || (by === -1 && columns[1]?.id === id)) return;
       reorder(id, beside(id, by));
     },
-    width: (by) => resize(id, by === null ? null : width + by * STEP),
+    width: (by) => resize(id, by === null ? null : wide + by * STEP),
     hide: () => hide(id),
     remove: () => property !== null && setAsked({ is: "remove", property }),
   });

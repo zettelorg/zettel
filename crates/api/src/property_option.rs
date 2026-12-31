@@ -99,6 +99,18 @@ impl TryFrom<ChangeOption> for OptionEdit {
             expected_color,
         } = said;
         let place = ListPlace::read(position, after_option_id)?;
+        if name.is_none() && expected_name.is_some() {
+            return Err(WrongField {
+                field: "expected_name",
+                message: "`expected_name` is the one that a new `name` may replace: say that as well, or leave it out",
+            });
+        }
+        if color.is_none() && expected_color.is_some() {
+            return Err(WrongField {
+                field: "expected_color",
+                message: "`expected_color` is the one that a new `color` may replace: say that as well, or leave it out",
+            });
+        }
         if name.is_none() && color.is_none() && place.is_none() {
             return Err(WrongField {
                 field: "name",
@@ -192,5 +204,27 @@ mod tests {
         let both = read(json!({ "position": "first", "after_option_id": option }));
         assert_eq!(both.unwrap_err().field, "position");
         assert_eq!(read(json!({})).unwrap_err().field, "name");
+    }
+
+    /// Whoever guards one thing and changes another has said something else than they mean.
+    #[test]
+    fn what_may_be_replaced_goes_with_what_replaces_it() {
+        let read =
+            |body| OptionEdit::try_from(serde_json::from_value::<ChangeOption>(body).unwrap());
+        for (body, field) in [
+            (
+                json!({ "color": "rose", "expected_name": "Doing" }),
+                "expected_name",
+            ),
+            (
+                json!({ "name": "Doing", "expected_color": "rose" }),
+                "expected_color",
+            ),
+            (json!({ "expected_name": "Doing" }), "expected_name"),
+        ] {
+            assert_eq!(read(body).unwrap_err().field, field);
+        }
+        let both = json!({ "name": "Done", "expected_name": "Doing" });
+        assert!(read(both).unwrap().expected_name.is_some());
     }
 }

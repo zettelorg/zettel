@@ -16,7 +16,7 @@ import type {
   View,
 } from "@/api/types";
 import { readDay } from "@/api/days";
-import { sayValue, thingsIn, valueIn } from "@/api/values";
+import { isTicked, sameValue, sayValue, thingsIn, valueIn } from "@/api/values";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 import { listOf } from "@/test/lists";
@@ -70,6 +70,9 @@ function readSaid(property: Property, said: SaidValue): PropertyValue | null {
   return isNothing ? null : readers[property.kind](said, property);
 }
 
+/** A box without a value is one that is not ticked. */
+const isOff = (value: PropertyValue | null, said: SaidValue) => said === false && !isTicked(value);
+
 /** One change of a value as the server refuses it. */
 class Refused extends Error {}
 
@@ -121,6 +124,16 @@ export class DatabaseServer {
     this.is(id, { values: value === null ? others : [...others, named] });
   }
 
+  /** The same for a row that is there. The screens say of each value that they replace which one that is, and what goes without is a mistake. */
+  #replace(id: PageId, body: ChangeValues) {
+    const unsaid = Object.keys(body.values ?? {}).filter(
+      (name) => !(name in (body.expected ?? {})),
+    );
+    if (unsaid.length > 0)
+      throw new Error(`replaced, whatever anybody has put there: ${unsaid.join()}`);
+    return this.#change(id, body);
+  }
+
   /** What a request makes of the values of a row, with what there was. Nothing is stored if any of it is refused. */
   #change(id: PageId, { values = {}, add = {}, remove = {}, expected = {} }: ChangeValues) {
     const { columns } = this.database;
@@ -131,11 +144,13 @@ export class DatabaseServer {
       const property = columns.find((column) => column.id === name || column.name === name);
       if (property === undefined) throw new Refused("no such property");
       const before = valueIn(this.row(id).values, property.id);
-      const wanted = expected[name];
-      if (wanted !== undefined && JSON.stringify(sayValue(before)) !== JSON.stringify(wanted)) {
-        throw new Refused("changed");
-      }
       const next = readSaid(property, saidNow(before, values[name], add[name], remove[name]));
+      const wanted = expected[name];
+      const isExpected =
+        wanted === undefined ||
+        sameValue(before, readSaid(property, wanted)) ||
+        isOff(before, wanted);
+      if (!isExpected && !sameValue(before, next)) throw new Refused("changed");
       was.values[property.id] = sayValue(before);
       was.expected[property.id] = sayValue(next);
       now.push({ property_id: property.id, name: property.name, value: next });
@@ -213,7 +228,7 @@ export class DatabaseServer {
     },
     [`PATCH ${P}/properties`]: ({ path, body }) => {
       try {
-        const { now, was } = this.#change(path.page_id, body);
+        const { now, was } = this.#replace(path.page_id, body);
         this.#store(path.page_id, now);
         return { id: path.page_id, values: now, was };
       } catch (error) {
@@ -226,7 +241,7 @@ export class DatabaseServer {
       try {
         changes = body.rows.map(({ page_id, ...cells }) => ({
           page_id,
-          ...this.#change(page_id, cells),
+          ...this.#replace(page_id, cells),
         }));
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
@@ -247,7 +262,7 @@ export class DatabaseServer {
     },
     [`PATCH ${D}/rows/{row_page_id}`]: ({ path, body }) => {
       const id = path.row_page_id;
-      const { now, was } = this.#change(id, body);
+      const { now, was } = this.#replace(id, body);
       this.#store(id, now);
       if (body.after_page_id === undefined && body.position === undefined) {
         return { ...this.#pageOf(id), was };

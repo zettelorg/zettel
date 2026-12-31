@@ -1,20 +1,20 @@
 import { today } from "@/api/days";
 import { nodeOf } from "@/api/page-node";
-import { type OfGroup, type RowSpot, sayMove, sayNewRow } from "@/api/rows";
+import { type OfGroup, type RowSpot, sayMove, sayNewRow, valueAfter } from "@/api/rows";
 import { asPageTitle } from "@/api/single-line";
 import type {
   Database,
   GroupKey,
   NamedValue,
   PageId,
+  PropertyId,
   Row,
-  RowsGroup,
   SaidValue,
   SearchRows,
 } from "@/api/types";
 import { type CellAt, type Change, type ColumnId, TITLE, ValueWrites } from "@/features/properties";
 
-import { byPage, inParts, newId, notMade, textOf, withValues } from "./desk-parts";
+import { byPage, inParts, type MoveTo, newId, notMade, textOf, withValues } from "./desk-parts";
 import { History, type Step, type Undone } from "./history";
 import type { Requests } from "./requests";
 import { RowNames } from "./row-names";
@@ -51,8 +51,8 @@ export class Desk {
   readonly #making = new Set<PageId>();
   /** The pages of the rows that were made here, by what the rows were called before there was one. */
   readonly #pages = new Map<PageId, PageId>();
-  /** The last move of each row that is on its way. */
-  readonly #moving = new Map<PageId, object>();
+  /** The last move of each row that is on its way, with what the row has of the property after it. */
+  readonly #moving = new Map<PageId, { to?: PropertyId; now?: SaidValue }>();
   #moved: Promise<unknown> = Promise.resolve();
   /** What is on its way beside the values, or has a step for the undo still to come. */
   readonly #doing = new Set<Promise<unknown>>();
@@ -207,12 +207,14 @@ export class Desk {
     const row = sheet.view().rowOf(id);
     if (page === null || row === undefined) return;
     const goneFrom = from !== null && from.group !== to?.group.group ? from.group : null;
-    const mine = {};
+    const into = to === null ? null : { ...to, seen: this.#seenBy(id, to) };
+    const mine =
+      into === null || from === null ? {} : { to: into.property.id, now: valueAfter(into, from) };
     const at = this.history.now();
     this.#moving.set(id, mine);
     sheet.fix({ id, page, set, goneFrom, spot, row, isMoving: true });
     const place = spotOf(spot, typeof spot === "object" ? this.pageOf(spot.after) : null);
-    const send = () => this.#requests.move(page, sayMove(to, from, isOrdered ? place : null));
+    const send = () => this.#requests.move(page, sayMove(into, from, isOrdered ? place : null));
     const sent = this.#moved.then(send).then(({ was, values, title: name }) => {
       this.#landed(page, { title: name, values });
       if (was !== undefined)
@@ -222,12 +224,22 @@ export class Desk {
     try {
       await this.#do(sent);
       await sheet.rows.settled();
+    } catch (error) {
+      // It can be another row by now: the person sees what is there.
+      this.changed([page]);
+      throw error;
     } finally {
       if (this.#moving.get(id) === mine) {
         this.#moving.delete(id);
         sheet.release(id);
       }
     }
+  }
+
+  /** What a move replaces: what the person saw, or has made of it with a move that is still on its way. */
+  #seenBy(id: PageId, to: OfGroup): SaidValue {
+    const before = this.#moving.get(id);
+    return before?.to === to.property.id && before.now !== undefined ? before.now : to.seen;
   }
 
   /**
@@ -374,16 +386,4 @@ export interface Added {
   id: PageId;
   /** Its page, once there is one. `null`: it could not be made, which is said. */
   made: Promise<PageId | null>;
-}
-
-/** Where a row was dragged. */
-export interface MoveTo {
-  /** The list in which it is from now on. */
-  set: GroupKey;
-  /** The group that it goes into, or `null` where it stays in the list that it is in. */
-  to: OfGroup | null;
-  from: RowsGroup | null;
-  spot: Spot;
-  /** Whether the order of the list is the one that people give it by hand. */
-  isOrdered: boolean;
 }

@@ -552,7 +552,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.
 - **Bodies:** where the app has its own idea of what a request says, one function in `web/src/api/` writes the body: `sayPlace`,
-  `sayGrant` (`grant.ts`), `sayFilters` (`search.ts`).
+  `sayGrant` (`grant.ts`), `sayFilters` (`search.ts`). A value, an option or a property that takes the place of another one goes with the one that its
+  person saw (`expected`): `Seen` (`seen.ts`) makes a request without it one that `tsc` refuses.
 - **Places:** the tree thinks of a place as a parent and an order (`PagePlace`). Only `web/src/api/place.ts` makes a request
   of it, and it always says the parent, also beside another page: that one can be somewhere else before somebody says yes. The same file reads the
   place in an answer (`parentRefOf`) and says where a page will be (`placeIn`). There is one type for a page, `PageNode` as it comes over the wire: an answer about one

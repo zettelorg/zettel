@@ -1,4 +1,5 @@
 import { wasRefused } from "@/api/outcome";
+import { seen } from "@/api/seen";
 import type { ChangeRows, ChangeValues, NamedValue, PageId, PageWas, RowWas } from "@/api/types";
 
 import { inParts } from "./desk-parts";
@@ -71,7 +72,7 @@ export class Steps {
     return {
       what,
       run: async () => {
-        const { values, was: back } = await this.#requests.change(page, was);
+        const { values, was: back } = await this.#requests.change(page, seen(was));
         this.#hears.landed(page, { values });
         return ran(back === undefined ? null : this.values(page, back, what));
       },
@@ -84,7 +85,7 @@ export class Steps {
       what,
       run: async () => {
         try {
-          const { rows, was: back } = await this.#requests.changeMany(was);
+          const { rows, was: back } = await this.#requests.changeMany({ rows: was.rows.map(seen) });
           for (const { id, values } of rows) this.#hears.landed(id, { values });
           return ran(back === undefined ? null : this.rows(back, what));
         } catch (error) {
@@ -101,7 +102,7 @@ export class Steps {
     return {
       what,
       run: async () => {
-        const { values, was: back } = await this.#requests.move(page, was);
+        const { values, was: back } = await this.#requests.move(page, seen(was));
         this.#hears.landed(page, { values });
         this.#hears.placed(page);
         return ran(back === undefined ? null : this.place(page, back, what));

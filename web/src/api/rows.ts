@@ -1,3 +1,4 @@
+import type { Seen } from "./seen";
 import { holdsSeveral } from "./values";
 import type {
   GroupKey,
@@ -46,21 +47,41 @@ export const sayNewRow = (
 export interface OfGroup {
   property: Property;
   group: RowsGroup;
+  /** What the row had of the property when it was taken up, as the person saw it. */
+  seen: SaidValue;
 }
 
 /** The group of the rows that have no value. */
 const NONE: GroupKey = "none";
 
-/** What a row gets that goes from one group into another. Of several people, one goes and one comes, and the others stay. */
-function sayGroup({ property, group: to }: OfGroup, from: RowsGroup): MoveRow {
+/**
+ * What a row gets that goes from one group into another. Of several people, one goes and one comes, and the others stay.
+ * Any other value takes the place of the one that was seen, and of no other.
+ */
+function sayGroup({ property, group: to, seen }: OfGroup, from: RowsGroup): Seen<MoveRow> {
   if (to.group === from.group) return {};
-  if (!holdsSeveral[property.kind]) return { values: { [property.id]: to.value } };
+  const said = (value: SaidValue) => ({
+    values: { [property.id]: value },
+    expected: { [property.id]: seen },
+  });
+  if (!holdsSeveral[property.kind]) return said(to.value);
   // Without anybody means that nobody is left, not that one of them goes.
-  if (to.group === NONE) return { values: { [property.id]: "" } };
+  if (to.group === NONE) return said("");
   return {
     add: { [property.id]: to.value },
     ...(from.group !== NONE && { remove: { [property.id]: from.value } }),
   };
+}
+
+const listOf = (value: SaidValue): string[] =>
+  Array.isArray(value) ? value : value === "" ? [] : [String(value)];
+
+/** What a row has of the property once it has gone from one group into another. */
+export function valueAfter({ property, group: to, seen }: OfGroup, from: RowsGroup): SaidValue {
+  if (to.group === from.group) return seen;
+  if (!holdsSeveral[property.kind] || to.group === NONE) return to.value;
+  const [gone, come] = [listOf(from.value), listOf(to.value)];
+  return [...listOf(seen).filter((id) => !gone.includes(id) && !come.includes(id)), ...come];
 }
 
 /** A card that was dragged: into which group, and to which place there. `null` where the order is not made by hand. */
@@ -68,7 +89,7 @@ export const sayMove = (
   to: OfGroup | null,
   from: RowsGroup | null,
   spot: RowSpot | null,
-): MoveRow => ({
+): Seen<MoveRow> => ({
   ...(to !== null && from !== null && sayGroup(to, from)),
   ...(spot !== null && saySpot(spot)),
 });

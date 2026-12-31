@@ -1,74 +1,20 @@
-import { ChevronDown, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useState } from "react";
 
 import { readDay } from "@/api/days";
 import type { OwnSetup } from "@/api/rows";
 import type { Fits, Property, RowTest, SaidValue } from "@/api/types";
-import { thingsIn } from "@/api/values";
-import { kinds, numbers, readValue, useSource, ValueEditor, valueOf } from "@/features/properties";
-import { Button, Icon, IconButton, Menu, MenuItem, Select, TextField } from "@/ui";
+import { kinds, numbers, readValue } from "@/features/properties";
+import { Button, IconButton, Menu, MenuItem, Select, TextField } from "@/ui";
 
 import { useShown } from "../context";
-import { aboutIn, besideText, firstTest, testBy, wayOf, waysFor } from "./tests";
+import { Things } from "./things";
+import { aboutIn, firstTest, testBy, wayOf, waysFor } from "./tests";
 
-interface BesideProps {
+export interface BesideProps {
   test: RowTest;
   property: Property | null;
   onValue: (value: SaidValue) => void;
-}
-
-/** The things that a test names, chosen from the same list as in a cell. */
-function Things({ test, property, onValue }: BesideProps & { property: Property }) {
-  const [box, setBox] = useState<HTMLElement | null>(null);
-  const [isOpen, setOpen] = useState(false);
-  // However many a cell holds, a test can name several.
-  const several = {
-    ...property,
-    kind: property.kind === "select" ? "multi_select" : property.kind,
-  } as const;
-  const { items } = useSource(property, "", []);
-  const ids = (Array.isArray(test.value) ? test.value : [test.value]).map(String);
-  const value = valueOf(
-    several.kind,
-    items.filter(({ id }) => ids.includes(id)),
-    null,
-  );
-  const names = besideText(
-    test,
-    property,
-    (id) => items.find((item) => item.id === id)?.name ?? "…",
-  );
-  return (
-    <div ref={setBox} className="min-w-0">
-      <Button
-        aria-label={`Compare ${property.name} with: ${names || "Choose…"}`}
-        onClick={() => setOpen(true)}
-        className="w-full justify-between"
-        iconEnd={<Icon icon={ChevronDown} size="sm" />}
-      >
-        <span className="flex-1 truncate text-left">{names || "Choose…"}</span>
-      </Button>
-      {isOpen && (
-        <ValueEditor
-          property={several}
-          value={value}
-          start={null}
-          label={`What to compare ${property.name} with`}
-          seen={[]}
-          anchor={box}
-          mayMake={false}
-          onTyped={() => undefined}
-          onGone={() => undefined}
-          onWrong={() => undefined}
-          onSave={(next) => onValue(next === null ? [] : [...(thingsIn(next) ?? [])])}
-          onEnd={() => {
-            setOpen(false);
-            box?.querySelector("button")?.focus();
-          }}
-        />
-      )}
-    </div>
-  );
 }
 
 /** What stands behind the comparison, if it needs something. */

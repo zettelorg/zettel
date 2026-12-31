@@ -31,6 +31,8 @@ pub struct Matches<'s> {
     answers: Vec<Answers>,
     /// The best first.
     expected: Vec<Expected>,
+    /// Whether there were more than are kept.
+    is_cut: bool,
     given: usize,
 }
 
@@ -116,9 +118,11 @@ impl<'s> Matches<'s> {
         step: &Step,
     ) -> tantivy::Result<Self> {
         let mut top = Top::new(CANDIDATES * ROUNDS);
+        let mut count = 0_usize;
         let segments = search.view.segments.iter().zip(&search.within);
         for ((segment, within), answers) in segments.zip(&answers) {
             each_outlook(segment, answers, &step.terms, |doc, outlook| {
+                count += 1;
                 let score = estimate(&outlook, within.standing(segment, doc).worth());
                 // Most pages of a common word are out here, before anything else of them is read.
                 if top
@@ -142,6 +146,7 @@ impl<'s> Matches<'s> {
             step: step.clone(),
             answers,
             expected: top.sorted(),
+            is_cut: count > CANDIDATES * ROUNDS,
             given: 0,
         };
         matches.look_closer()?;
@@ -247,7 +252,8 @@ impl<'s> Matches<'s> {
         Ok(found)
     }
 
-    /// The required terms that no page has as they were typed, among those that the search is limited to.
+    /// The required terms that no page has as they were typed. All pages that this person can read count, also those
+    /// that the filters of the search leave out.
     #[must_use]
     pub fn unanswered(&self) -> TermSet {
         let mut unanswered = TermSet::NONE;
@@ -264,5 +270,11 @@ impl<'s> Matches<'s> {
     #[must_use]
     pub fn has_more(&self) -> bool {
         self.given < self.expected.len()
+    }
+
+    /// Whether more pages match than [`Self::next_candidates`] ever gives.
+    #[must_use]
+    pub fn is_cut(&self) -> bool {
+        self.is_cut
     }
 }

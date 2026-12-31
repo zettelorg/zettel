@@ -51,10 +51,11 @@ describe("a change of a cell, as a request says it", () => {
     );
   });
 
-  it("says of a checkbox only which it is", () => {
+  it("says of a checkbox that was never ticked that it was not", () => {
     const next = { kind: "checkbox", ticked: true } as const;
     expect(sayCells([{ property, kind: "checkbox", base: null, next }])).toEqual({
       values: { [property]: true },
+      expected: { [property]: false },
     });
   });
 

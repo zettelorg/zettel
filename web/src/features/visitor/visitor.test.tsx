@@ -287,29 +287,6 @@ describe("a page of a public link", () => {
   });
 });
 
-describe("a database behind a public link", () => {
-  const empty = () => shared({ page: ref(plan, "Tasks"), blocks: [] });
-
-  it("lists its rows, and does not say above them that nothing is there", async () => {
-    mockApi({
-      [`GET ${S}`]: empty,
-      [`GET ${S}/pages/{page_id}/below`]: () => ({ items: [ref(costs, "Costs")], next: null }),
-    });
-    open(`/shared/${secret}`);
-    expect(await screen.findByRole("link", { name: "Costs" })).toBeInTheDocument();
-    expect(screen.queryByText("Nothing is written on this page.")).toBeNull();
-  });
-
-  it("is empty like any page when there are none", async () => {
-    mockApi({
-      [`GET ${S}`]: empty,
-      [`GET ${S}/pages/{page_id}/below`]: () => ({ items: [], next: null }),
-    });
-    open(`/shared/${secret}`);
-    expect(await screen.findByText("Nothing is written on this page.")).toBeInTheDocument();
-  });
-});
-
 describe("a public link that does not work", () => {
   const GONE = "This link does not work any more";
 

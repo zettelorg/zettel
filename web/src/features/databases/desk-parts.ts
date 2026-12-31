@@ -1,8 +1,11 @@
 import { parseId } from "@/api/boundary";
 import { ApiError } from "@/api/errors";
-import type { NamedValue, PageId } from "@/api/types";
+import type { OfGroup } from "@/api/rows";
+import type { GroupKey, NamedValue, PageId, RowsGroup } from "@/api/types";
 import type { Change } from "@/features/properties";
 import { randomUuid } from "@/lib/random-uuid";
+
+import type { Spot } from "./rows/shown";
 
 /** A row cannot have values before there is a page. Whoever wrote them is told so. */
 export const notMade = () =>
@@ -52,3 +55,15 @@ export const inParts = <One>(all: readonly One[]): One[][] =>
   Array.from({ length: Math.ceil(all.length / TOGETHER) }, (_, at) =>
     all.slice(at * TOGETHER, (at + 1) * TOGETHER),
   );
+
+/** Where a row was dragged. */
+export interface MoveTo {
+  /** The list in which it is from now on. */
+  set: GroupKey;
+  /** The group that it goes into, or `null` where it stays in the list that it is in. */
+  to: OfGroup | null;
+  from: RowsGroup | null;
+  spot: Spot;
+  /** Whether the order of the list is the one that people give it by hand. */
+  isOrdered: boolean;
+}

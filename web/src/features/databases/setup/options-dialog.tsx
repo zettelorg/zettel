@@ -5,12 +5,11 @@ import { useState } from "react";
 import { errorMessage } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { limits } from "@/api/limits";
-import { request } from "@/api/request";
+import { request, type RequestInput } from "@/api/request";
 import { fitted, onOneLine } from "@/api/single-line";
 import type {
   AccessLevel,
   BlockColor,
-  ChangeOption,
   Database,
   OptionId,
   Property,
@@ -33,6 +32,8 @@ import {
 
 import { useShown } from "../context";
 
+type OptionChange = NonNullable<RequestInput<`PATCH ${typeof O}/{option_id}`>["body"]>;
+
 const O = "/api/workspaces/{workspace_id}/properties/{property_id}/options";
 
 const colourNames: Record<BlockColor, string> = {
@@ -52,13 +53,16 @@ function NameField({
 }: {
   name: string;
   label: string;
-  onSave: (name: string) => void;
+  /** With the name that it had when somebody began to write another one. */
+  onSave: (name: string, seen: string) => void;
 }) {
   const [typed, setTyped] = useState<string | null>(null);
+  const [seen, setSeen] = useState<string | null>(null);
   const save = () => {
     const wanted = onOneLine(typed ?? name).trim();
-    if (wanted !== "" && wanted !== name) onSave(wanted);
+    if (wanted !== "" && wanted !== name) onSave(wanted, seen ?? name);
     setTyped(null);
+    setSeen(null);
   };
   return (
     <input
@@ -66,7 +70,10 @@ function NameField({
       aria-label={label}
       dir="auto"
       value={typed ?? name}
-      onChange={(event) => setTyped(fitted(event.target.value, limits.property_name_chars).text)}
+      onChange={(event) => {
+        setTyped(fitted(event.target.value, limits.property_name_chars).text);
+        setSeen(seen ?? name);
+      }}
       onBlur={save}
       onKeyDown={(event) => {
         if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
@@ -111,9 +118,9 @@ export function OptionsDialog({ property, level, onClose }: OptionsDialogProps) 
       onFailed?.();
     });
   };
-  const send = (option_id: OptionId, body: ChangeOption) =>
+  const send = (option_id: OptionId, body: OptionChange) =>
     request(`PATCH ${O}/{option_id}`, { path: { ...path, option_id }, body });
-  const change = ({ id }: PropertyOption, body: ChangeOption) => run(() => send(id, body));
+  const change = ({ id }: PropertyOption, body: OptionChange) => run(() => send(id, body));
   const optionsIn = ({ columns }: Database) =>
     columns.find((column) => column.id === property.id)?.options ?? [];
   /** Whether it is there by then: the press before has done the same thing already. */
@@ -166,7 +173,10 @@ export function OptionsDialog({ property, level, onClose }: OptionsDialogProps) 
               }
             >
               {tagColors.map((color) => (
-                <MenuItem key={color} onClick={() => change(option, { color })}>
+                <MenuItem
+                  key={color}
+                  onClick={() => change(option, { color, expected_color: option.color })}
+                >
                   <span className="flex items-center gap-2">
                     <span
                       className={cx(
@@ -182,7 +192,7 @@ export function OptionsDialog({ property, level, onClose }: OptionsDialogProps) 
             <NameField
               name={option.name}
               label={`Name of the option ${option.name}`}
-              onSave={(name) => change(option, { name })}
+              onSave={(name, seen) => change(option, { name, expected_name: seen })}
             />
             <IconButton
               icon={ArrowUp}

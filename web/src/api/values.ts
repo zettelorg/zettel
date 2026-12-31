@@ -1,3 +1,4 @@
+import { seen, type Seen } from "./seen";
 import type {
   ChangeValues,
   NamedValue,
@@ -99,15 +100,15 @@ const saidOnly = (parts: Record<keyof Cells, Said>): Cells =>
  * A change of some values of one page. Of what holds several, it says what comes and what goes, so that two
  * people who change one cell at the same time both keep their change. Of anything else it says the whole value,
  * and which one it may replace: if somebody has written another one meanwhile, the server refuses it, and
- * neither is lost. A checkbox is only on or off, so there is nothing to lose.
+ * neither is lost.
  */
-export function sayCells(changes: readonly CellChange[]): Cells {
+export function sayCells(changes: readonly CellChange[]): Seen<Cells> {
   const parts: Record<keyof Cells, Said> = { values: {}, add: {}, remove: {}, expected: {} };
   for (const change of changes) {
     if (holdsSeveral[change.kind]) saySeveral(parts, change);
     else sayOne(parts, change);
   }
-  return saidOnly(parts);
+  return seen(saidOnly(parts));
 }
 
 const idsIn = (value: PropertyValue | null): readonly string[] =>
@@ -124,12 +125,11 @@ function sayOne(
   parts: Record<keyof Cells, Said>,
   { property, kind, base, next }: CellChange,
 ): void {
-  if (kind === "checkbox") {
-    parts.values[property] = isTicked(next);
-    return;
-  }
-  parts.values[property] = sayValue(next);
-  parts.expected[property] = sayValue(base);
+  // A box without a value is one that is not ticked.
+  const say = (value: PropertyValue | null) =>
+    kind === "checkbox" ? isTicked(value) : sayValue(value);
+  parts.values[property] = say(next);
+  parts.expected[property] = say(base);
 }
 
 const idOf = (thing: { id: string } | { user_id: string }): string =>
@@ -195,7 +195,7 @@ function severalOf(
 }
 
 /** The same for one row among several. */
-export const sayRow = (page_id: RowValues["page_id"], cells: Cells): RowValues => ({
+export const sayRow = (page_id: RowValues["page_id"], cells: Seen<Cells>): Seen<RowValues> => ({
   page_id,
   ...cells,
 });

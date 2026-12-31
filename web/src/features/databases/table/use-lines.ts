@@ -6,12 +6,14 @@ import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 
 import { type Column, shownColumns, withFolded } from "../columns";
 import { useShown } from "../context";
+import { peopleIn } from "../rows/people";
 import { type Line, linesOf } from "./lines";
 
-const nobody: readonly Person[] = [];
+/** A column on this screen. `wide` is how wide the view has it, for whoever changes that. */
+export type DrawnColumn = Column & { wide: number };
 
 export interface TableLines {
-  columns: readonly Column[];
+  columns: readonly DrawnColumn[];
   lines: readonly Line[];
   folded: readonly GroupKey[];
   fold: (set: GroupKey) => void;
@@ -32,8 +34,9 @@ export function useLines(): TableLines {
     () =>
       shownColumns(database, view).map((column) => {
         const width = column.id === pulled?.id ? pulled.width : column.width;
-        // The first column stays in sight, and has to leave the others some room.
-        return { ...column, width: isNarrow && column.id === TITLE ? Math.min(width, 180) : width };
+        // The first column stays in sight, and has to leave the others some room. That is of this screen, and not of the view.
+        const drawn = isNarrow && column.id === TITLE ? Math.min(width, 180) : width;
+        return { ...column, width: drawn, wide: width };
       }),
     [database, view, pulled, isNarrow],
   );
@@ -45,15 +48,7 @@ export function useLines(): TableLines {
     [rows.sets, folded, editable],
   );
   const linesNow = () => linesOf({ sets: sheet.view().sets, folded, mayAdd: editable });
-  const seen = useMemo(() => {
-    if (!database.columns.some(({ kind }) => kind === "person")) return nobody;
-    const ids = rows.sets.flatMap((set) => set.ids);
-    return ids.flatMap((id) =>
-      (rows.rowOf(id)?.values ?? []).flatMap(({ value }) =>
-        value?.kind === "person" ? value.people : [],
-      ),
-    );
-  }, [database.columns, rows]);
+  const seen = useMemo(() => peopleIn(database, rows), [database, rows]);
   const fold = (set: GroupKey) => {
     const isFolded = !folded.includes(set);
     if (!editable) setOwnFolds(withFolded(folded, set, isFolded));

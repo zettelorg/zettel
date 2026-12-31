@@ -382,8 +382,20 @@ pub struct ChangeProperty {
 impl ChangeProperty {
     /// # Errors
     ///
-    /// If it says nothing.
+    /// If it says nothing, or what may be replaced without what it is replaced with.
     pub fn check(&self) -> Result<(), WrongField> {
+        if self.name.is_none() && self.expected_name.is_some() {
+            return Err(WrongField {
+                field: "expected_name",
+                message: "`expected_name` is the one that a new `name` may replace: say that as well, or leave it out",
+            });
+        }
+        if self.relates_to.is_none() && self.expected_relates_to.is_some() {
+            return Err(WrongField {
+                field: "expected_relates_to",
+                message: "`expected_relates_to` is what a new `relates_to` may replace: say that as well, or leave it out",
+            });
+        }
         if self.name.is_none() && self.relates_to.is_none() {
             return Err(WrongField {
                 field: "name",
@@ -458,6 +470,24 @@ mod tests {
         serde_json::from_value::<NewProperty>(body)
             .unwrap()
             .try_into()
+    }
+
+    /// Whoever guards one thing and changes another has said something else than they mean.
+    #[test]
+    fn what_may_be_replaced_goes_with_what_replaces_it() {
+        let check = |body| {
+            let change: ChangeProperty = serde_json::from_value(body).unwrap();
+            change.check().map_err(|wrong| wrong.field)
+        };
+        let guarded = check(json!({ "relates_to": "", "expected_name": "Status" }));
+        assert_eq!(guarded, Err("expected_name"));
+        let guarded = check(json!({ "name": "State", "expected_relates_to": "" }));
+        assert_eq!(guarded, Err("expected_relates_to"));
+        assert_eq!(
+            check(json!({ "name": "State", "expected_name": "Status" })),
+            Ok(())
+        );
+        assert_eq!(check(json!({})), Err("name"));
     }
 
     #[test]
