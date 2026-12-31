@@ -43,6 +43,7 @@ export const limits = {
   public_links_per_page: 20,
   public_link_name_chars: 100,
   several_pages: 100,
+  assistant_question_chars: 8_000,
   assistant_answer_chars: 200_000,
   assistant_part_chars: 200_000,
 } as const satisfies WireLimits;

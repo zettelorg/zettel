@@ -1,7 +1,7 @@
 import { Outlet, type LinkProps } from "@tanstack/react-router";
 
 import type { WorkspaceRole } from "@/api/types";
-import { useWorkspace } from "@/app/session";
+import { useMe, useWorkspace } from "@/app/session";
 
 import { leastRole, type PageName } from "./access";
 import { preloadPage } from "./pages";
@@ -44,6 +44,7 @@ const others = [
 /** What every settings page of a workspace sits in: the pages the person's role may open. */
 export function SettingsLayout() {
   const { name, slug, role } = useWorkspace();
+  const { ai } = useMe();
   const items = pages
     .filter(({ page }) => atLeast(role, leastRole[page]))
     .map(({ page, label, to }) => ({
@@ -53,6 +54,8 @@ export function SettingsLayout() {
     }));
   const elsewhere = others
     .filter(({ least }) => atLeast(role, least))
+    // Where the server has no AI, nothing leads to it.
+    .filter(({ to }) => ai === "on" || to !== "/w/$slug/settings/assistant")
     .map(({ label, to }) => ({ label, link: { to, params: { slug } } }));
   return (
     <SettingsFrame area={`${name} settings`} items={[...items, ...elsewhere]}>

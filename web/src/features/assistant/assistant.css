@@ -1,0 +1,92 @@
+/* What only the panel of the assistant looks like. It is here and not in classes of its own, so that
+   nobody loads it before the assistant is opened: those are in the stylesheet of the first page. */
+@layer components {
+  /* A question stands to the end of the line, and its answer has all of it. */
+  .as-asked {
+    justify-self: end;
+    margin-inline-start: 1.5rem;
+  }
+
+  .as-answer {
+    display: grid;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .as-answer > * {
+    min-width: 0;
+  }
+
+  .as-answer blockquote {
+    padding-inline-start: 0.75rem;
+    border-inline-start: 2px solid var(--line-strong);
+    color: var(--ink-muted);
+  }
+
+  .as-answer p > code {
+    padding-inline: 0.25rem;
+    border-radius: var(--radius-xs);
+    background: var(--sunken);
+    font-family: var(--font-code);
+    font-size: 0.9em;
+  }
+
+  /* The number of a page, behind what is from it. */
+  .as-cite {
+    margin-inline: 1px;
+    padding-inline: 0.25rem;
+    border-radius: var(--radius-xs);
+    background: var(--sunken);
+    color: var(--ink-muted);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    vertical-align: 0.1em;
+  }
+
+  a.as-cite {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    text-decoration: none;
+  }
+
+  a.as-cite:hover {
+    text-decoration: underline;
+  }
+
+  .as-number {
+    flex-shrink: 0;
+    width: 1rem;
+    text-align: end;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* What stands in the panel above the field: words with a way out, each on its line. */
+  .as-says {
+    display: grid;
+    justify-items: start;
+    gap: 0.5rem;
+    padding: 1rem;
+    font-size: 0.875rem;
+  }
+
+  /* The same below an answer. */
+  .as-end {
+    display: grid;
+    justify-items: start;
+    gap: 0.5rem;
+    margin-block-start: 0.5rem;
+    color: var(--ink-muted);
+    font-size: 0.875rem;
+  }
+
+  .as-box {
+    padding: 1rem;
+  }
+
+  .as-talk[aria-current="true"] {
+    font-weight: 500;
+  }
+}

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { House, SlidersHorizontal, Trash2 } from "lucide-react";
 
 import type { WorkspaceSummary } from "@/api/types";
@@ -13,6 +14,8 @@ export interface WorkspaceSidebarProps {
   actionsPlace: Place;
   treePlace: Place;
   onNewWorkspace: () => void;
+  /** The row that opens the assistant, where there can be one. */
+  ask?: ReactNode;
 }
 
 /**
@@ -25,6 +28,7 @@ export function WorkspaceSidebar({
   actionsPlace,
   treePlace,
   onNewWorkspace,
+  ask,
 }: WorkspaceSidebarProps) {
   const { slug, role } = workspace;
   return (
@@ -35,6 +39,7 @@ export function WorkspaceSidebar({
           Home
         </NavRow>
         <div ref={actionsPlace} className="flex flex-col gap-px" />
+        {ask}
       </nav>
       <div ref={treePlace} className="flex min-h-4 flex-1 flex-col" />
       <nav aria-label="Trash and settings" className="flex flex-col gap-px">

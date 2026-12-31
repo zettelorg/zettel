@@ -75,6 +75,7 @@ export type { MovedPages } from "../generated/MovedPages";
 export type { NamedInComments } from "../generated/NamedInComments";
 export type { NewAccounts } from "../generated/NewAccounts";
 export type { NewAiConversation } from "../generated/NewAiConversation";
+export type { NewAiTurn } from "../generated/NewAiTurn";
 export type { NewApiToken } from "../generated/NewApiToken";
 export type { NewGuestInvite } from "../generated/NewGuestInvite";
 export type { NewInvite } from "../generated/NewInvite";
