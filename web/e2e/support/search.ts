@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
-import { call, itemsIn, read, workspaceId } from "./app.ts";
+import type { SearchHit, SearchRequest, SearchResponse, TextPart } from "../../src/api/types.ts";
+import { at, call, itemsIn, type Plain, read, workspaceId } from "./app.ts";
 
 /** What the browser tests of search share: the switcher's parts, and answers that a test gives. */
 
@@ -31,18 +32,32 @@ export async function nodes(page: Page): Promise<Map<string, unknown>> {
   return new Map(all.map((node) => [read(node, "title"), node]));
 }
 
-export const plain = (text: string) => [{ text, emphasis: "plain" }];
-export const marked = (before: string, found: string, after: string) => [
+type Hit = Plain<SearchHit>;
+
+export const marked = (before: string, found: string, after: string): Plain<TextPart>[] => [
   { text: before, emphasis: "plain" },
   { text: found, emphasis: "matched" },
   { text: after, emphasis: "plain" },
 ];
 
-/** A hit as the server sends one, for a page that is there. */
-export const hit = (node: unknown, more: object = {}) => ({
-  page: node,
-  title: plain(read(node, "title")),
-  name: null,
+/** A hit as the server sends one, for a page at the top of a space that is there. */
+export const hit = (node: unknown, more: Partial<Hit> = {}): Hit => ({
+  id: read(node, "id"),
+  title: read(node, "title"),
+  kind: "page",
+  parent_page_id: null,
+  space_id: read(node, "space_id"),
+  in_space_id: read(node, "in_space_id"),
+  detached: false,
+  sort_key: read(node, "sort_key"),
+  other_names: [],
+  icon: null,
+  level: "full",
+  updated_at: read(node, "updated_at"),
+  edited_by: null,
+  is_public: false,
+  title_parts: [{ text: read(node, "title"), emphasis: "plain" }],
+  found_as: null,
   path: [{ step: "space", name: "General" }],
   snippet: null,
   reason: { why: "as_typed" },
@@ -51,6 +66,17 @@ export const hit = (node: unknown, more: object = {}) => ({
   url: "https://notes.example.org/",
   ...more,
 });
+
+/** An answer of the server with these pages, from an index that is ready. */
+export const found = (items: Hit[], next: string | null = null): Plain<SearchResponse> => ({
+  items,
+  read_as: [],
+  index: { index: "ready" },
+  next,
+});
+
+/** What a search was sent with under `key`, or `undefined`. */
+export const askedFor = (sent: unknown, key: keyof SearchRequest): unknown => at(sent, key);
 
 /** A door for answers: what a route holds at it goes on when the test opens it, and not after some time. */
 export function door() {
@@ -62,15 +88,13 @@ export function door() {
 }
 
 /** Answers every search of this page with `hits`, and keeps what was asked. */
-export async function answer(page: Page, hits: (asked: unknown) => unknown[]) {
+export async function answer(page: Page, hits: (asked: unknown) => Hit[]) {
   const asked: unknown[] = [];
   await page.unroute(SEARCH);
   await page.route(SEARCH, async (route) => {
     const sent: unknown = route.request().postDataJSON();
     asked.push(sent);
-    await route.fulfill({
-      json: { items: hits(sent), read_as: [], index: { index: "ready" }, next: null },
-    });
+    await route.fulfill({ json: found(hits(sent)) });
   });
   return asked;
 }
@@ -79,7 +103,7 @@ export async function answer(page: Page, hits: (asked: unknown) => unknown[]) {
  * Holds every search of this page back until the result is called, and answers them with `hits`
  * then: a server that takes as long as the test says, and no clock.
  */
-export async function holdAnswer(page: Page, hits: () => unknown[]): Promise<() => void> {
+export async function holdAnswer(page: Page, hits: () => Hit[]): Promise<() => void> {
   let release: () => void = () => undefined;
   const released = new Promise<void>((resolve) => {
     release = resolve;
@@ -87,9 +111,7 @@ export async function holdAnswer(page: Page, hits: () => unknown[]): Promise<() 
   await page.unroute(SEARCH);
   await page.route(SEARCH, async (route) => {
     await released;
-    await route.fulfill({
-      json: { items: hits(), read_as: [], index: { index: "ready" }, next: null },
-    });
+    await route.fulfill({ json: found(hits()) });
   });
   return release;
 }
