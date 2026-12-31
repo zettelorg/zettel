@@ -2,8 +2,10 @@
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
+use zettel_api::TextHelpId;
 use zettel_test_support::fixtures::AssistantWorld;
 
+use super::cases_bodies::on_page;
 use super::world::{Caller, World};
 use super::{Case, after_the_newest, in_workspace, no_body, no_params, no_query};
 
@@ -21,6 +23,13 @@ fn conversation(w: &World) -> Vec<(&'static str, String)> {
 fn turn(w: &World) -> Vec<(&'static str, String)> {
     let mut path = conversation(w);
     path.push(("turn_id", w.turn.clone()));
+    path
+}
+
+/// Help that nobody has asked for: it is in the memory of a server, and none was asked in the sweep.
+fn help(w: &World) -> Vec<(&'static str, String)> {
+    let mut path = on_page(w, w.pages.root);
+    path.push(("help_id", TextHelpId::generate().0.to_string()));
     path
 }
 
@@ -131,7 +140,7 @@ pub(super) fn cases() -> Vec<Case> {
                 ]
             },
             query: no_query,
-            body: |_| json!({ "assistant": "open" }),
+            body: |_| json!({ "assistant": "closed" }),
             caller: Caller::Owner,
             success: StatusCode::OK,
         },
@@ -191,6 +200,34 @@ pub(super) fn cases() -> Vec<Case> {
             body: no_body,
             caller: Caller::Member,
             success: StatusCode::NO_CONTENT,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/text-help",
+            path: |w| on_page(w, w.pages.root),
+            query: no_query,
+            body: |_| {
+                let text = json!([{ "type": "text", "text": "Teh plan", "marks": [] }]);
+                let block = json!({ "id": "a", "indent": 0, "content": { "type": "paragraph", "text": text } });
+                json!({ "task": "correct", "blocks": [block], "before": [] })
+            },
+            caller: Caller::Member,
+            success: StatusCode::ACCEPTED,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}",
+            path: help,
+            query: |_| "?seen=3".to_owned(),
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::NOT_FOUND,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}/stop",
+            path: help,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::NOT_FOUND,
         },
         Case {
             op: "DELETE /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}",
