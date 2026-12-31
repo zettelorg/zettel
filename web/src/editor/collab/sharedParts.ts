@@ -137,10 +137,9 @@ export function sharedParts(
   for (const one of wanted) {
     const { first } = one;
     for (let at = 0; at + TELLING <= one.text.length; at++) {
-      const places = before.get(one.text.slice(at, at + TELLING)) ?? [];
-      if (places.length === 0 || places.length > MOST_PLACES) continue;
-      const [found, other] = places.filter((place) => isSource(place, first));
-      if (!found || other) continue;
+      const places = before.get(one.text.slice(at, at + TELLING));
+      const found = onlyOne(places, (place) => isSource(place, first));
+      if (!found) continue;
       const len = sameFrom(found, one, at);
       const from = found.text.spansAt(found.at, len);
       for (const span of from) used.add(span);
@@ -149,6 +148,13 @@ export function sharedParts(
     }
   }
   return shared;
+}
+
+/** The one place that a text can be from. `null` if there is none, or a doubt. */
+function onlyOne(places: readonly Place[] = [], isSource: (place: Place) => boolean): Place | null {
+  if (places.length > MOST_PLACES) return null;
+  const [found, other] = places.filter(isSource);
+  return found && !other ? found : null;
 }
 
 /** How many letters are the same from there on. */

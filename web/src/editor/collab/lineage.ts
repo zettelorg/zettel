@@ -141,29 +141,32 @@ export class Lineage {
    */
   liveOf(letters: readonly Span[]): { places: SpanSet; isTwice: boolean } {
     const places = new SpanSet([]);
-    const first = new SpanSet([]);
-    const { doc } = this.body;
+    const roots = new SpanSet([]);
     let isTwice = false;
-    const known = letters.flatMap((one) => {
-      const len = Math.min(one.len, doc ? Y.getState(doc.store, one.client) - one.clock : 0);
-      return len > 0 ? [{ ...one, len }] : [];
-    });
-    for (const { root } of doc ? known.flatMap((one) => [...this.rootsOf(one)]) : []) {
-      const copies = [...stepsOf(root)].flatMap((key) => this.copies.get(key) ?? []);
-      for (const copy of new Set([{ span: root, root }, ...copies])) {
-        const part = common(copy.root, root);
-        if (!doc || !part) continue;
-        for (const { struct, part: live } of itemsIn(doc.store, ofRoot(copy, part))) {
-          if (!isAlive(struct)) continue;
-          const own = { ...live, client: copy.root.client };
-          own.clock += copy.root.clock - copy.span.clock;
-          isTwice ||= first.has(own);
-          first.add(own);
-          places.add(live);
-        }
+    const { doc } = this.body;
+    if (!doc) return { places, isTwice };
+    const known = letters.flatMap((one) => knownPart(doc, one));
+    for (const { root } of known.flatMap((one) => [...this.rootsOf(one)])) {
+      for (const { span, root: own } of this.livingOf(doc, root)) {
+        isTwice ||= roots.has(own);
+        roots.add(own);
+        places.add(span);
       }
     }
     return { places, isTwice };
+  }
+
+  /** What is on the page of a root, as itself and as each of its copies. */
+  private *livingOf(doc: Y.Doc, root: Span): Generator<Copied> {
+    const copies = [...stepsOf(root)].flatMap((key) => this.copies.get(key) ?? []);
+    for (const copy of new Set([{ span: root, root }, ...copies])) {
+      const part = common(copy.root, root);
+      if (!part) continue;
+      for (const { struct, part: span } of itemsIn(doc.store, ofRoot(copy, part))) {
+        const clock = span.clock + copy.root.clock - copy.span.clock;
+        if (isAlive(struct)) yield { span, root: { ...span, client: copy.root.client, clock } };
+      }
+    }
   }
 
   /** Where this letter is on the page: itself first, and then its copies. */
@@ -214,6 +217,12 @@ export class Lineage {
       this.add({ client: id.client, clock: id.clock, len: length }, { client, clock, len: length });
     }
   }
+}
+
+/** The part of some letters that a document has heard of, if there is one. */
+function knownPart(doc: Y.Doc, span: Span): Span[] {
+  const len = Math.min(span.len, Y.getState(doc.store, span.client) - span.clock);
+  return len > 0 ? [{ ...span, len }] : [];
 }
 
 /** What parts of the page were first typed as. */
