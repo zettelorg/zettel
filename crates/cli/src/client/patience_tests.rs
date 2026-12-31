@@ -273,7 +273,7 @@ async fn a_file_that_is_sent_again_has_all_the_time_that_it_takes() {
                 if is_first {
                     return Ok(Err(reply(429, Some("rate_limited"))));
                 }
-                tokio::time::sleep(600 * SECOND).await;
+                passes(600 * SECOND).await;
                 Ok(Ok(()))
             }
         };
