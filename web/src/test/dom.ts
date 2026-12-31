@@ -140,4 +140,6 @@ export function installDom(): void {
   // A field of text asks where its caret is whenever something is typed into it.
   define(Range.prototype, "getClientRects", () => [nowhere]);
   define(Range.prototype, "getBoundingClientRect", () => nowhere);
+  // A press on it asks what is under the pointer.
+  define(document, "elementFromPoint", () => null);
 }

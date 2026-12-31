@@ -387,7 +387,11 @@ impl Db {
         .bind(job.workspace.0)
         .bind(job.import.0);
         let counted: Counted = statement(counted.fetch_one(&self.pool)).await?;
-        let states = [ImportItemFilter::Pending, ImportItemFilter::Skipped];
+        let states = [
+            ImportItemFilter::Pending,
+            ImportItemFilter::Skipped,
+            ImportItemFilter::Clone,
+        ];
         let warnings = self.warning_totals(job, &states).await?;
         let Some(mut report) = self.listed_report(job).await? else {
             return Ok(Progress::Over);

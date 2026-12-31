@@ -331,6 +331,26 @@ fn a_page_is_read_or_there_is_nothing_of_it() -> Result<()> {
     Ok(())
 }
 
+/// The file of a page has one place in an export. The same page once more in a folder there is damage, and not a second one.
+#[test]
+fn a_page_is_there_once() -> Result<()> {
+    let mut pages = pages([(1, None, "a1"), (2, Some(1), "a1")]);
+    let again = name(1).replace("pages/", "pages/old/");
+    pages.push((again, page(1, None, "a1")));
+    let export = opened(&workspace(), &pages)?;
+    assert_eq!(
+        tree(&export),
+        [
+            ("Kitchen", None),
+            ("Page 1", Some("Kitchen")),
+            ("Page 2", Some("Page 1"))
+        ]
+    );
+    let missing: Vec<_> = export.missing().iter().map(|it| it.lack).collect();
+    assert_eq!(missing, [Lack::Damaged]);
+    Ok(())
+}
+
 /// A page whose file is larger than anything that is read is named, as one that is damaged is.
 #[test]
 fn a_page_over_the_limit_is_named() -> Result<()> {

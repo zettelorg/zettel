@@ -154,6 +154,19 @@ fn a_note_with_very_many_warnings_has_the_right_number_of_each() -> Result<()> {
     Ok(())
 }
 
+/// A note can have another prefix at each of its places, and a page is at one.
+#[test]
+fn the_prefix_of_a_further_place_is_told_of() -> Result<()> {
+    let note = TriliumNote::text("a00000000000", "A", "<p>a</p>");
+    let again = TriliumNote::clone_of("a00000000000", "A").prefix("see also");
+    let found = read(export(&[note, again])?)?;
+    let told = |at: usize| found.items[at].warnings.clone();
+    let warning = ImportWarning::PrefixLeftOut;
+    assert_eq!(told(0), []);
+    assert_eq!(told(1), [WarningCount { warning, count: 1 }]);
+    Ok(())
+}
+
 #[test]
 fn an_export_as_markdown_is_told_from_one_that_has_some() -> Result<()> {
     let markdown = |id| TriliumNote::text(id, "A", "# A").as_markdown();

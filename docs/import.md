@@ -81,7 +81,10 @@ each once: a web address, a page or a file. The invisible marks that highlighted
 An address that is not safe, such as one that begins with `javascript:`, is left out and reported.
 
 **PHP that stands between the tags of a note**, from `<?php` or `<?=` to `?>`, becomes a block of code. A browser hides it, and so does Trilium, so you
-may see it for the first time. Without a `?>` it goes to the end of the note.
+may see it for the first time. Without a `?>` it ends before the next tag of the note: words, links and pictures behind it are never taken for code. In
+code that is marked as such it stays a part of that.
+
+**Words that only look like a tag**, such as `if a <b and c`, stay as they were typed. A browser hides everything up to the next `>`.
 
 ### Images
 

@@ -507,9 +507,11 @@ impl Directory {
         let size = entry.size();
         let compressed = entry.compressed_size();
         let checked = self.check_expansion(name, size, compressed);
-        let is_counted = is_text(name) && size <= self.most(name);
-        if is_counted && size > compressed.saturating_mul(self.limits.max_expansion_ratio) {
-            self.repetitive = self.repetitive.saturating_add(size);
+        if is_text(name) && size > compressed.saturating_mul(self.limits.max_expansion_ratio) {
+            // One over the cap is left out, and is no part of the total either.
+            if size <= self.most(name) {
+                self.repetitive = self.repetitive.saturating_add(size);
+            }
             self.suspect = self.suspect.take().or(checked.err());
         } else {
             checked?;
