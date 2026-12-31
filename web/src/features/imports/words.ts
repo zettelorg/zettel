@@ -8,6 +8,7 @@ import type { ImportSkip, ImportWarning } from "@/api/types";
 /** What the types of notes in an export are called here, in the plural. */
 const types: Partial<Record<string, string>> = {
   page: "Pages",
+  database: "Databases",
   space: "Spaces",
   text: "Text notes",
   code: "Code notes",
@@ -160,6 +161,26 @@ export const warningWords = {
     group: "left_out",
     what: "Comments that cannot be read, or that are more than a page can have or than there was memory for.",
   },
+  people_in_values_left_out: {
+    group: "left_out",
+    what: "People in the properties of pages and in the filters of databases. The same person can have another account here, or none, so only you stay in them.",
+  },
+  relations_left_out: {
+    group: "left_out",
+    what: "Relations to pages that are not in the export, or that whoever made it could not open.",
+  },
+  property_taken: {
+    group: "left_out",
+    what: "Columns and values of properties whose name this workspace has already for a property of another kind. The rest of the page is there.",
+  },
+  properties_left_out: {
+    group: "left_out",
+    what: "Columns, values, views and options that cannot be read, or that are more than there can be.",
+  },
+  view_parts_left_out: {
+    group: "left_out",
+    what: "Filters, sorts and the like in the views of databases that name something that did not come along.",
+  },
   shared_file: {
     group: "left_out",
     what: "Attachments whose file belongs to another note of the export. They come without it.",
@@ -167,6 +188,14 @@ export const warningWords = {
   continued_on_subpages: {
     group: "changed",
     what: "Further pages for notes that are too long for one. The rest of such a note goes on in pages below it, and each says where.",
+  },
+  property_without_database: {
+    group: "changed",
+    what: "Values of properties whose database is not in the export. The properties belong to the whole workspace now.",
+  },
+  option_added: {
+    group: "changed",
+    what: "Options that properties of this workspace did not have. They come after those that are there.",
   },
   space_as_page: {
     group: "changed",

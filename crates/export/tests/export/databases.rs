@@ -9,7 +9,7 @@ use zettel_export::{DatabaseRecord, PageRecord};
 
 use crate::support::{Setting, Sheet, page_id, unpacked, user_id, written};
 
-fn uuid(number: u128) -> String {
+pub(crate) fn uuid(number: u128) -> String {
     uuid::Uuid::from_u128(number).to_string()
 }
 
@@ -33,7 +33,7 @@ fn option() -> Value {
 }
 
 /// One of every kind. The last one has no value: a column is there all the same.
-fn values() -> Vec<PageProperty> {
+pub(crate) fn values() -> Vec<PageProperty> {
     let related = json!({ "id": uuid(3), "title": "Dig the beds", "icon": null, "state": "live" });
     let mut all: Vec<Value> = [
         ("text", json!({ "text": "Rows of \"three\"" })),
@@ -69,7 +69,7 @@ fn values() -> Vec<PageProperty> {
     serde_json::from_value(Value::Array(all)).unwrap()
 }
 
-fn database() -> DatabaseRecord {
+pub(crate) fn database() -> DatabaseRecord {
     let status = json!({
         "id": uuid(25), "name": "Status", "kind": "select", "options": [option()],
         "home": "database", "database_id": uuid(1),

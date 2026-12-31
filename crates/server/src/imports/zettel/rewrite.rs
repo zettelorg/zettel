@@ -51,13 +51,18 @@ impl<'a, R> Rewrite<'a, R> {
         (self.files.wanted, self.tally)
     }
 
-    /// The new page in the place of one of the export, or of an earlier one.
-    fn page(&mut self, page: Foreign<PageId>) -> Option<PageId> {
+    /// The new page in the place of one of the export, or of an earlier one, for whoever says by another word that there is none.
+    pub(super) fn find_page(&self, page: Foreign<PageId>) -> Option<PageId> {
         let places = self.beside.places;
-        let found = match self.export.place(page) {
+        match self.export.place(page) {
             Some(place) => places.page(ordinal(place)),
             None => places.earlier(&page.as_text()),
-        };
+        }
+    }
+
+    /// The new page in the place of one of the export, or of an earlier one.
+    fn page(&mut self, page: Foreign<PageId>) -> Option<PageId> {
+        let found = self.find_page(page);
         if found.is_none() {
             self.tally.once(ImportWarning::LinkUnresolved);
         }
@@ -192,15 +197,15 @@ impl<'a, R> Rewrite<'a, R> {
         }
     }
 
-    fn address(&mut self, href: &LinkHref, place: Where) -> Option<LinkHref> {
+    pub(super) fn address(&mut self, href: &LinkHref, place: Where) -> Option<LinkHref> {
         match (href.target(), place) {
             (LinkTarget::Page(page), _) => self.page(Foreign::new(page)).map(LinkHref::page),
             (LinkTarget::File(file), Where::OnThePage) => {
                 let file = self.file(Foreign::new(file), ImportWarning::MissingAttachment);
                 file.map(LinkHref::file)
             }
-            // A file is there for as long as its page shows it, and a comment does not do that.
-            (LinkTarget::File(_), Where::InAComment) => {
+            // A file is there for as long as its page shows it, and neither a comment nor a value does that.
+            (LinkTarget::File(_), Where::BesideThePage) => {
                 self.tally.once(ImportWarning::LinkUnresolved);
                 None
             }
@@ -209,9 +214,10 @@ impl<'a, R> Rewrite<'a, R> {
     }
 }
 
-/// Where a line is.
+/// Where a line or an address is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Where {
     OnThePage,
-    InAComment,
+    /// In a comment, or in a value.
+    BesideThePage,
 }

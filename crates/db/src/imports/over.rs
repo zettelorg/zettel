@@ -121,7 +121,7 @@ async fn end(
               WHERE o.workspace_id = $1 AND o.id <> $2
                 AND o.status IN ('failed', 'cancelled')
                 AND EXISTS (SELECT 1 FROM import_items n
-                             WHERE n.workspace_id = $1 AND n.import_id = o.id AND n.links_ahead <> '{}')",
+                             WHERE n.workspace_id = $1 AND n.import_id = o.id AND (n.links_ahead <> '{}' OR n.values_ahead <> '[]'))",
         )
         .bind(workspace.0)
         .bind(import.0)

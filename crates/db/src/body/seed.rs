@@ -12,6 +12,7 @@ use super::open::FIRST;
 use super::projection::PROJECTOR_VERSION;
 use super::{NewBody, PageContent, Writer};
 use crate::codec::decode;
+use crate::inbox::{Begins, store_first_mentions};
 use crate::tree::LivePage;
 use crate::write::WorkspaceTx;
 use crate::{DbError, Refusal};
@@ -75,14 +76,15 @@ pub async fn seed_body(
 ) -> Result<(), DbError> {
     page.belongs_to(tx)?;
     let first = FirstBody::new(new.snapshot.clone(), &new.content)?;
-    seed_bodies(tx, writer, &[(page.page_id(), &first)]).await
+    seed_bodies(tx, writer, Begins::Brought, &[(page.page_id(), &first)]).await
 }
 
 /// The same for many pages that were made in this transaction. All of them have to be there already, or links
-/// between them would be left out.
+/// between them would be left out. `text` says whether whoever is mentioned there is told of it.
 pub(crate) async fn seed_bodies(
     tx: &mut WorkspaceTx,
     writer: &Writer,
+    text: Begins,
     bodies: &[(PageId, &FirstBody)],
 ) -> Result<(), DbError> {
     if bodies.is_empty() {
@@ -101,7 +103,11 @@ pub(crate) async fn seed_bodies(
         store_first_content(tx, writer, now).await?;
         rest = later;
     }
-    store_first_links(tx, bodies).await
+    store_first_links(tx, bodies).await?;
+    let mentions = bodies
+        .iter()
+        .map(|(page, body)| (*page, &body.columns.mentions));
+    store_first_mentions(tx, text, mentions).await
 }
 
 async fn store_documents(

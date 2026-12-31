@@ -34,7 +34,7 @@ async fn settle_in(db: &Db, world: &World, fixture: &Fixture, n: u8) -> Result<S
     Ok(both)
 }
 
-/// Everybody who wrote a comment is mentioned in the text of its page, everywhere. Nothing writes that table yet.
+/// Everybody who wrote a comment is mentioned in the text of its page, everywhere.
 const MENTIONED: &str = "INSERT INTO page_mentions (workspace_id, page_id, mention_id, user_id)
      SELECT workspace_id, page_id, id::text, author_id FROM comments";
 

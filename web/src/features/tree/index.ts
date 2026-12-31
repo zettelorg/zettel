@@ -41,6 +41,7 @@ export {
   UNTITLED,
 } from "./names";
 export { copyPageLink } from "./copy-link";
+export { mentionHash, mentionIn } from "./mention-link";
 export { threadHash, threadIn } from "./thread-link";
 export { usePlace, usePlaceState, useSpaces, type Place, type PlaceState } from "./places";
 export { useNewPagePlaces, type NewPagePlace } from "./use-new-page";

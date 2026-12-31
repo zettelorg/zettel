@@ -429,7 +429,7 @@ pub(crate) async fn fold_names<'a>(
 }
 
 /// Names as Postgres compares them.
-async fn fold(conn: &mut PgConnection, names: &[&str]) -> Result<Vec<String>, DbError> {
+pub(crate) async fn fold(conn: &mut PgConnection, names: &[&str]) -> Result<Vec<String>, DbError> {
     let folded = "SELECT folded(said.name) FROM unnest($1::text[]) WITH ORDINALITY AS said (name, nth) ORDER BY said.nth";
     Ok(sqlx::query_scalar(folded)
         .bind(names)

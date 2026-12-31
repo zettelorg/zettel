@@ -34,7 +34,7 @@ pub use names::{
 pub use page::{Below, PageDoc, Target};
 pub use paths::EntryPath;
 pub use plan::{FilePath, Leaf, Place, Plan};
-pub use read_back::{Metered, PageHead, PageNotRead, PagePieces, PageRoom};
+pub use read_back::{DatabasePieces, Metered, PageHead, PageNotRead, PagePieces, PageRoom};
 pub use sidecar::{
     Counts, DatabaseRecord, Exported, FileRecord, Format, LeftFile, LeftOut, Manifest, NotRead,
     PageContent, PageRecord, SpaceRecord, ThreadRecord, UnknownVersion, Version, Why,

@@ -116,6 +116,7 @@ impl Wishes {
 pub(super) struct Session<R> {
     pub(super) export: Source<R>,
     pub(super) places: Places,
+    pub(super) import: ImportId,
     pub(super) max_file_bytes: u64,
     pub(super) importer: Option<UserId>,
     /// How much memory there is for the work on it.
@@ -131,6 +132,7 @@ impl<R> Session<R> {
     pub(super) fn split(&mut self, (room, is_all): (usize, bool)) -> (&mut Source<R>, Beside<'_>) {
         let beside = Beside {
             places: &self.places,
+            import: self.import,
             max_file_bytes: self.max_file_bytes,
             importer: self.importer,
             room,

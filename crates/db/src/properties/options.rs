@@ -19,7 +19,7 @@ use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
 
 /// How many options a property has at most.
-const MOST: usize = 500;
+pub(crate) const MOST: usize = 500;
 
 impl Refusal {
     const NO_OPTIONS: Self = Self::new(

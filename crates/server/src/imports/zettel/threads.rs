@@ -33,7 +33,7 @@ impl<R> Rewrite<'_, R> {
     }
 
     /// Whether the file says of whoever imports it that they are this person. They may say so of themselves.
-    fn is_importer(&self, person: UserId) -> bool {
+    pub(super) fn is_importer(&self, person: UserId) -> bool {
         let person = Foreign::new(person);
         let importer = self.beside.importer;
         importer.is_some_and(|importer| person.says(&importer))
@@ -80,7 +80,7 @@ impl<R> Rewrite<'_, R> {
                 continue;
             };
             let mut line = Vec::from(text);
-            self.line(&mut line, Where::InAComment);
+            self.line(&mut line, Where::BesideThePage);
             let author = self.author(comment.by);
             let bodies = bodies(author.as_deref(), line);
             if bodies.is_empty() {

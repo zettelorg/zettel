@@ -2,7 +2,7 @@
 
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_collab::{BodyId, ClientRow, Row};
+use zettel_collab::{BodyId, Brings, ClientRow, Row};
 
 use super::Writer;
 use super::column::{generation_column, seq_column};
@@ -20,6 +20,7 @@ pub(super) struct RowColumns<'a> {
     authors: Vec<Option<Uuid>>,
     vias: Vec<Option<&'static str>>,
     tokens: Vec<Option<Uuid>>,
+    are_new: Vec<bool>,
 }
 
 impl<'a> RowColumns<'a> {
@@ -32,6 +33,10 @@ impl<'a> RowColumns<'a> {
         self.authors.push(row.author.map(|author| author.0));
         self.vias.push(row.through.map(|it| it.via.as_str()));
         self.tokens.push(row.through.map(|it| it.token.0));
+        self.are_new.push(match row.brings {
+            Brings::New => true,
+            Brings::Back => false,
+        });
         Ok(())
     }
 
@@ -47,12 +52,13 @@ impl<'a> RowColumns<'a> {
         sqlx::query(
             // A token can be gone by now, and its name with it.
             "INSERT INTO page_doc_update (workspace_id, page_id, generation, seq, data, author_id, writer, via,
-                                          token_name)
+                                          token_name, is_new)
              SELECT u.workspace_id, u.page_id, u.generation, u.seq, u.data, u.author_id, $7, u.via,
-                    (SELECT t.name FROM api_tokens t WHERE t.workspace_id = u.workspace_id AND t.id = u.token_id)
+                    (SELECT t.name FROM api_tokens t WHERE t.workspace_id = u.workspace_id AND t.id = u.token_id),
+                    u.is_new
                FROM unnest($1::uuid[], $2::uuid[], $3::int[], $4::bigint[], $5::bytea[], $6::uuid[], $8::text[],
-                           $9::uuid[])
-                      AS u (workspace_id, page_id, generation, seq, data, author_id, via, token_id)",
+                           $9::uuid[], $10::bool[])
+                      AS u (workspace_id, page_id, generation, seq, data, author_id, via, token_id, is_new)",
         )
         .bind(self.workspaces)
         .bind(self.pages)
@@ -63,6 +69,7 @@ impl<'a> RowColumns<'a> {
         .bind(writer.epoch().0)
         .bind(self.vias)
         .bind(self.tokens)
+        .bind(self.are_new)
         .execute(conn)
         .await?;
         Ok(())
