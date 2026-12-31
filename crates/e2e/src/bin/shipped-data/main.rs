@@ -5,6 +5,7 @@
 //! paste a link, switch the assistant on and come in through a sign-in provider. So the rows are those that a server
 //! of this version writes. What the test reads back by name is in `zettel_e2e::shipped`.
 
+mod moved;
 mod people;
 mod rest;
 mod text;
@@ -39,6 +40,13 @@ async fn fill(db: TestDb) -> Result<TestDb> {
     people::come(&stage, &mut provider).await?;
     text::write(&stage).await?;
     things::add(&stage, &site).await?;
+    moved::talk_and_move(&stage).await?;
+    stop(&mut stage).await?;
+
+    // The operator has forgotten the key for a while.
+    let without_key = settings.clone().unset("ZETTEL_SECRET_KEY");
+    stage.server = without_key.start().await?;
+    moved::publish_without_a_key(&stage).await?;
     stop(&mut stage).await?;
 
     // Something writes over what is stored of a page while the server is off, and its people get it back.
