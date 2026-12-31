@@ -1,4 +1,4 @@
-//! What a model can look up: it searches pages, reads one, and gets the tags.
+//! What a model can look up: it searches pages, reads one, asks a database, and gets the tags.
 //!
 //! A model calls a page by the number that the server gave it, never by its id, so it can only read what it was
 //! shown before. Whatever is said of a page is noted as given to the turn first (`RunningTurn::give`): what
@@ -10,13 +10,15 @@ use std::fmt::Write as _;
 use serde_json::{Value, json};
 use zettel_ai::chat::{Call, CallResult, Tool, Went};
 use zettel_api::{
-    IndexState, LiveOrTrashed, MarkdownBody, PageId, PathStep, SearchHit, SearchReason,
+    IndexState, LiveOrTrashed, MarkdownBody, PageId, PageKind, PathStep, SearchHit, SearchReason,
     SearchResponse, SearchText, TagList, Timestamp, WorkspaceId,
 };
 use zettel_db::Db;
 use zettel_db::assistant::{Lookup, RunningTurn};
 
+use super::ask::{ASK, tool as asks_a_database};
 use super::inside::{ForPerson, NotRead, Piece, Read, ReadPage};
+use super::rows::Beside;
 
 const SEARCH: &str = "search_pages";
 const READ: &str = "read_page";
@@ -26,7 +28,7 @@ const TAGS: &str = "list_tags";
 const FOUND: usize = 10;
 
 /// The most that a mark such as ` [[s3]]` has, in bytes.
-const MARK: usize = 20;
+pub(super) const MARK: usize = 20;
 /// What is kept free for what is said at the end of a result.
 const NOTE: usize = 400;
 
@@ -59,7 +61,8 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: READ,
-            about: "Reads the text of a page as Markdown, by the number in its mark: 3 for [[s3]]. A long page has \
+            about: "Reads a page, by the number in its mark: 3 for [[s3]]. It gives its properties and its text as Markdown, and \
+                    of a database the columns. A long page has \
                     several parts, and says so. Where one is cut it says how to read on.",
             input: object(
                 json!({
@@ -73,6 +76,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 json!(["page"]),
             ),
         },
+        asks_a_database(),
         Tool {
             name: TAGS,
             about: "Lists the names of all tags.",
@@ -82,11 +86,19 @@ pub(super) fn tools() -> Vec<Tool> {
 }
 
 /// Why nothing came of a call, in words for the model.
-struct Nothing(String);
+pub(super) struct Nothing(pub(super) String);
 
 impl Nothing {
-    fn says(words: &str) -> Self {
+    pub(super) fn says(words: &str) -> Self {
         Self(words.to_owned())
+    }
+
+    pub(super) fn no_room() -> Self {
+        Self::says("There is no room for a page any more. Answer with what you have.")
+    }
+
+    pub(super) fn enough() -> Self {
+        Self::says("These are enough pages for one question.")
     }
 }
 
@@ -102,25 +114,25 @@ impl From<NotRead> for Nothing {
 
 /// What is put down for the model, up to as much as there is room for. A page is noted as given only when what is said of it
 /// is down here: nothing is the source of an answer that the model was never shown.
-struct Sheet {
-    text: String,
+pub(super) struct Sheet {
+    pub(super) text: String,
     most: usize,
 }
 
 impl Sheet {
-    fn new(most: usize) -> Self {
+    pub(super) fn new(most: usize) -> Self {
         Self {
             text: String::new(),
             most: most.saturating_sub(NOTE),
         }
     }
 
-    fn left(&self) -> usize {
+    pub(super) fn left(&self) -> usize {
         self.most.saturating_sub(self.text.len())
     }
 
     /// A word at the end about what is not here. There is always room for one.
-    fn note(&mut self, words: &str) {
+    pub(super) fn note(&mut self, words: &str) {
         self.text += "\n(";
         self.text += words;
         self.text += ")\n";
@@ -176,6 +188,7 @@ impl Looking<'_> {
         let found = match call.name.as_str() {
             SEARCH => self.search(&call.input).await,
             READ => self.read(&call.input).await,
+            ASK => self.ask(&call.input).await,
             TAGS => self.tags().await,
             _ => Err(Nothing::says("There is no such tool.")),
         };
@@ -269,35 +282,55 @@ impl Looking<'_> {
         if read.answer().state == LiveOrTrashed::Trashed {
             return Err(NotRead::NotThere.into());
         }
-        let there = self.db.pages_for_ai_turn(self.turn, &read.linked()).await;
-        let there = there.map_err(|error| {
-            tracing::warn!(%error, "nobody can say which pages the assistant may be told of");
-            Nothing::from(NotRead::Failed)
-        })?;
+        // The first part says what the page is beside its text.
+        let beside = if part == 1 && from.is_none_or(|from| from == 0) {
+            Some(self.beside(read.page().id()).await?)
+        } else {
+            None
+        };
+        let above = read.above().map(|(page, _)| page.id());
+        let mut named = read.linked();
+        named.extend(above);
+        named.extend(beside.iter().flat_map(Beside::linked));
+        let there = self.there(&named).await?;
         let about = about_body(read.answer(), part);
         let mut sheet = Sheet::new(self.most);
         if about.len() + MARK > sheet.left() {
-            return Err(Nothing::says(
-                "There is no room for a page any more. Answer with what you have.",
-            ));
+            return Err(Nothing::no_room());
         }
         let number = self.give(read.page());
-        let number =
-            number.ok_or_else(|| Nothing::says("These are enough pages for one question."))?;
+        let number = number.ok_or_else(Nothing::enough)?;
         let _always_fits = write!(sheet.text, "[[s{number}]] {about}");
+        if let Some(beside) = &beside {
+            self.say_beside(&read, beside, &there, &mut sheet);
+        }
+        sheet.text.push('\n');
+        let is_database = beside.as_ref().is_some_and(Beside::is_database);
         let cut = self.with_marks(&read, from.unwrap_or(0), &there, &mut sheet);
         if let Some(at) = cut {
             sheet.note(&format!(
                 "Cut here: there is no room for more at once. Read on with page {number}, part {part}, from {at}."
             ));
-        } else if part >= u32::from(read.answer().parts.get()) {
+        } else if part >= u32::from(read.answer().parts.get()) && !is_database {
             self.below(&read, &mut sheet);
         }
         Ok(sheet.text)
     }
 
+    /// Those of these pages that the model may be told of by another one.
+    pub(super) async fn there(
+        &self,
+        named: &BTreeSet<PageId>,
+    ) -> Result<BTreeSet<PageId>, Nothing> {
+        let there = self.db.pages_for_ai_turn(self.turn, named).await;
+        there.map_err(|error| {
+            tracing::warn!(%error, "nobody can say which pages the assistant may be told of");
+            Nothing::from(NotRead::Failed)
+        })
+    }
+
     /// A page that the model was shown.
-    fn known(&self, number: u32) -> Option<PageId> {
+    pub(super) fn known(&self, number: u32) -> Option<PageId> {
         let mut before = self.from_before.iter();
         self.turn.cited(number).or_else(|| {
             before
@@ -362,13 +395,13 @@ impl Looking<'_> {
     }
 
     /// The only way from something that was read to a source of the answer.
-    fn give(&mut self, page: ReadPage) -> Option<u32> {
+    pub(super) fn give(&mut self, page: ReadPage) -> Option<u32> {
         self.shown.insert(page.id());
         self.turn.give(page.id())
     }
 
     /// The same for a page that another one names.
-    fn give_aside(&mut self, page: ReadPage) -> Option<u32> {
+    pub(super) fn give_aside(&mut self, page: ReadPage) -> Option<u32> {
         self.shown.insert(page.id());
         self.turn.give_aside(page.id())
     }
@@ -391,7 +424,7 @@ impl Looking<'_> {
 }
 
 /// What a page is called for a model.
-fn titled(title: &str) -> &str {
+pub(super) fn titled(title: &str) -> &str {
     Some(title)
         .filter(|title| !title.is_empty())
         .unwrap_or("(without a title)")
@@ -417,6 +450,12 @@ fn about(title: &str, path: &[PathStep], edited: Timestamp) -> String {
 /// made into words here and nowhere else.
 fn about_hit(hit: &SearchHit) -> String {
     let mut lines = about(hit.title.as_str(), &hit.path, hit.updated_at);
+    match hit.kind {
+        PageKind::Database => {
+            let _always_fits = writeln!(lines, "A database: read it for its columns.");
+        }
+        PageKind::Page => {}
+    }
     if let SearchReason::Without { words } = &hit.reason {
         let _always_fits = writeln!(lines, "Not on this page: {}", words.join(", "));
     }
@@ -437,13 +476,10 @@ fn about_body(body: &MarkdownBody, part: u32) -> String {
         let tags: Vec<_> = body.tags.iter().map(|tag| tag.as_str()).collect();
         let _always_fits = writeln!(lines, "Tags: {}", tags.join(", "));
     }
-    // The values of its properties belong here, as soon as the route says them. Until then the model is told that a page
-    // can have some that it does not see (`ABOUT` in `talk.rs`): change both together.
     let parts = u32::from(body.parts.get());
     if parts > 1 {
         let _always_fits = writeln!(lines, "This is part {part} of {parts}.");
     }
-    lines.push('\n');
     lines
 }
 
@@ -464,7 +500,7 @@ fn said<'a>(input: &'a Value, name: &str) -> Option<&'a str> {
 }
 
 /// A number, however a model writes it: `3`, `"3"`, `"s3"` or `"[[s3]]"`.
-fn number(value: &Value) -> Option<u32> {
+pub(super) fn number(value: &Value) -> Option<u32> {
     if let Some(number) = value.as_u64() {
         return u32::try_from(number).ok();
     }

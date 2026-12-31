@@ -9,6 +9,7 @@
 //! the server reach what they cannot.
 
 mod answer;
+mod ask;
 mod call;
 mod checks;
 mod connections;
@@ -17,10 +18,12 @@ mod help;
 mod inside;
 mod live;
 mod look;
+mod rows;
 mod run;
 mod talk;
 mod texts;
 mod turns;
+mod values;
 mod vault;
 mod way;
 mod wording;

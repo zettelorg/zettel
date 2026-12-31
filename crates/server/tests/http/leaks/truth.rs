@@ -412,6 +412,8 @@ impl Truth {
             return known;
         }
         known.ids.insert(caller.user);
+        // In the place of everybody in a value: it is nobody's.
+        known.ids.extend(caller.is_assistant.then(Uuid::nil));
         let sessions = self.sessions.iter().filter(|it| it.1 == caller.user);
         known.ids.extend(sessions.map(|it| it.0));
         // With the space that they chose for a token, whatever they may do there now.

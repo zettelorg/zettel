@@ -2,7 +2,7 @@
 //!
 //! It speaks the Messages API of Anthropic and chat completions, asks for its key like a real one, and writes down
 //! what it gets. Offered tools that find and read pages, it searches for what it was asked, reads the first page that
-//! was found and answers with its beginning, unless a [script](MockModels::script) says something else. Told to [misbehave](MockModels::misbehave), it does so with every answer from then on.
+//! was found, asks it for its rows if it is a database, and answers with the beginning of what it got, unless a [script](MockModels::script) says something else. Told to [misbehave](MockModels::misbehave), it does so with every answer from then on.
 
 mod answers;
 mod reads;
