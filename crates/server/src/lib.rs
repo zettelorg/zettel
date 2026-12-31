@@ -65,6 +65,7 @@ pub use memory::Memory;
 pub use meta::VERSION;
 pub use openapi::{document, openapi_json};
 pub use previews::{LinkPreviews, run_previews};
+pub use public::run_public_links;
 pub use redacted::Redacted;
 pub use router::router;
 pub use scim::follow_the_list;

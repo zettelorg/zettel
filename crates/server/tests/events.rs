@@ -303,7 +303,7 @@ async fn a_public_link_is_told_to_whoever_can_open_what_it_shows_and_to_nobody_e
     let link = format!("{links}/{made}");
     for (method, at, body, heard) in [
         (Method::POST, &links, forever("page"), &shown[..1]),
-        (Method::PUT, &link, forever("page"), &shown[..]),
+        (Method::PATCH, &link, json!({ "shows": "page" }), &shown[..]),
         (Method::DELETE, &links, Value::Null, &shown[..1]),
     ] {
         rig.send_in(&a.owner, method, at, body).await?;

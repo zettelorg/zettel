@@ -101,6 +101,7 @@ mod place;
 mod previews;
 mod property;
 mod public;
+mod public_change;
 mod rows;
 mod said_person;
 mod saying;
@@ -264,6 +265,10 @@ pub use public::{
     PublicLinksSwitch, PublicMark, PublicPage, PublicPageList, PublicPageRef, PublicReach,
     PublicTableCell, PublicTableRow, SetPublicLinks, ShownAddress, WorkspacePublicLink,
     WorkspacePublicLinks,
+};
+pub use public_change::{
+    ChangePublicLink, ChangedPublicLink, PublicLinkEdit, PublicLinkEnd, PublicLinkField,
+    PublicLinkNameInput,
 };
 pub use rows::{
     ChangedRows, ChangedValue, CountRequest, DayRef, DaysTest, Direction, FilterPart, GroupCount,
@@ -437,6 +442,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     personal::export(&config)?;
     previews::export(&config)?;
     public::export(&config)?;
+    public_change::export(&config)?;
     sso::export(&config)?;
     sso_rules::export(&config)?;
     app_sign_in::export(&config)?;

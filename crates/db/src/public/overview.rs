@@ -154,7 +154,8 @@ impl Db {
             return Err(Refusal::LEVEL_TOO_LOW.into());
         }
         let workspace = page.scope().workspace_id();
-        self.end_dead_links_of(workspace).await;
+        // Nobody is asked for them to go: that is work for the background.
+        let dead = self.dead_links_in(workspace).await?;
         let own = sqlx::query_as::<_, LinkRow>(concat!(
             "SELECT ",
             link_columns!(),
@@ -162,10 +163,11 @@ impl Db {
             link_people!(),
             "WHERE l.workspace_id = $1 AND l.page_id = $2 AND ",
             not_over!("l"),
-            " ORDER BY l.id DESC"
+            " AND l.id <> ALL($3) ORDER BY l.id DESC"
         ))
         .bind(workspace.0)
-        .bind(page.page_id().0);
+        .bind(page.page_id().0)
+        .bind(dead);
         let sql = concat!(
             readable_cte!(),
             ", ",
@@ -202,7 +204,7 @@ impl Db {
         wanted: PartOf<WorkspacePublicLinks>,
     ) -> Result<WorkspacePublicLinks, DbError> {
         scope.require(WorkspaceRole::Admin)?;
-        self.end_dead_links_of(scope.workspace_id()).await;
+        let dead = self.dead_links_in(scope.workspace_id()).await?;
         let sql = concat!(
             readable_cte!(),
             "SELECT ",
@@ -217,11 +219,12 @@ impl Db {
             link_people!(),
             "WHERE l.workspace_id = $1 AND l.id < $5 AND ",
             not_over!("l"),
-            " ORDER BY l.id DESC LIMIT $6"
+            " AND l.id <> ALL($7) ORDER BY l.id DESC LIMIT $6"
         );
         let rows = as_reader::<ListedRow>(sql, scope)
             .bind(part::before(wanted.after.map(|link| link.0)))
-            .bind(part::limit(wanted.limit));
+            .bind(part::limit(wanted.limit))
+            .bind(dead);
         let (allowed, rows) =
             tokio::try_join!(self.public_links_allowed(scope.workspace_id()), async {
                 Ok(rows.fetch_all(&self.pool).await?)

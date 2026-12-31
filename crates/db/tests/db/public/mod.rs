@@ -14,8 +14,8 @@ mod told;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, PageId, PublicLink, PublicLinkId, PublicLinkSecret, PublicLinkSettings,
-    PublicReach,
+    ApiErrorCode, PageId, PublicLink, PublicLinkEdit, PublicLinkId, PublicLinkSecret,
+    PublicLinkSettings, PublicReach,
 };
 use zettel_db::public::{
     ClosedAddress, KeptAddress, LinkPlace, LinksOfPage, NewAddress, StoredAddress, Visitor,
@@ -66,6 +66,11 @@ pub(super) fn opened(stored: &StoredAddress) -> Result<PublicLinkSecret, ClosedA
         KeptAddress::Plain(secret) => Ok(secret.clone()),
         KeptAddress::ShownOnce => Err(ClosedAddress::NotKept),
     }
+}
+
+/// The change that makes a link so, whatever is there.
+pub(super) fn to(settings: &PublicLinkSettings) -> PublicLinkEdit {
+    settings.clone().into()
 }
 
 /// The same with nothing kept, as a version made it that kept none.

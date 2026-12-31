@@ -10,6 +10,7 @@ use zettel_api::{Made, UserId, WorkspaceId};
 use super::lasting::{Ready, Unstored};
 use super::places::{Entrance, Lane, Place};
 use crate::once::{By, Naming};
+use crate::public::Ended;
 use crate::queue::Turn;
 use crate::signal::{AskedBy, Author};
 use crate::{Committed, Db, DbError};
@@ -45,6 +46,8 @@ pub(super) struct Open {
     pub(super) began: Instant,
     /// What else is announced after the commit: see `WriteTx::signal_in`.
     pub(super) also: Vec<Committed>,
+    /// Public links that end with this, for a second look after the commit: see `public/due.rs`.
+    pub(super) links: Ended,
 }
 
 impl Open {
@@ -79,6 +82,7 @@ impl Open {
             made: None,
             began,
             also: Vec::new(),
+            links: Ended::new(),
         })
     }
 
@@ -115,6 +119,7 @@ impl Open {
             db,
             turn,
             also,
+            links,
             asked_by,
         } = last;
         let (cause, unsettled) = match ready.commit(COMMIT_LIMIT).await {
@@ -122,6 +127,7 @@ impl Open {
                 db.hub.announce(committed, asked_by);
                 also.into_iter()
                     .for_each(|more| db.hub.announce(more, asked_by));
+                db.link_ends.look_again(links);
                 let _ = tell.send(Ok(()));
                 return;
             }
@@ -139,6 +145,7 @@ impl Open {
         // The first one may have come before the commit landed, and whoever loaded the old state
         // then would never learn of a revocation.
         db.hub.announce(Committed::Resync, AskedBy::Nobody);
+        db.link_ends.look_again(links);
     }
 
     /// Fails if a statement has failed: see [`Ready::make`]. A caller that went on after an error would otherwise
@@ -155,6 +162,7 @@ impl Open {
             made,
             began,
             also,
+            links,
             asked_by,
         } = self;
         if began.elapsed() > LIMIT_BEFORE_COMMIT {
@@ -183,6 +191,7 @@ impl Open {
             db,
             turn,
             also,
+            links,
             asked_by,
         })
     }
@@ -194,6 +203,7 @@ struct Last {
     db: Db,
     turn: Option<Turn>,
     also: Vec<Committed>,
+    links: Ended,
     asked_by: AskedBy,
 }
 

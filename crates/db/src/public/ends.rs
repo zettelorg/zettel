@@ -6,12 +6,13 @@
 //!
 //! - at the end of every transaction of a workspace that has something to announce by which somebody may be able to do
 //!   less ([`may_end_links`]). Whoever writes has to announce that anyway, or open pages would stay open;
-//! - when a visitor shows the secret of a link that is not good, and when the people of a workspace look at their links
-//!   ([`Db::end_dead_links_of`]);
+//! - when a visitor shows the secret of a link that is not good, and before somebody changes a link
+//!   ([`Db::end_dead_links_of`]). A list only leaves such links out ([`Db::dead_links_in`]);
+//! - at the moment at which the time of a link is over (`due.rs`);
 //! - once an hour, for all.
 //!
 //! An account is disabled, and gets a new password, outside of any workspace. That ends its links by itself
-//! ([`end_links_of`]).
+//! ([`end_links_of`]), and each workspace is looked at once more with its lock (`due.rs`).
 //!
 //! **One kind of link rests and does not end:** that of somebody whom the sign-in provider has let go
 //! (`users.disabled_by_provider`). It opens nothing, because it is not good, and it is good again when they are back.
@@ -24,13 +25,13 @@
 //! can have several links, each with a keeper of its own: the rule is asked of each link, and one of them ends
 //! without the others.
 
-use std::collections::BTreeMap;
 use std::time::Duration;
 
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{AccessLevel, PageId, PublicReach, UserId, WorkspaceId};
 
+use super::due::Ended;
 use super::marks::marks_changed;
 use super::shown::good_links_cte;
 use crate::access::{as_person, has_level};
@@ -75,7 +76,7 @@ struct Dead {
 
 /// What became of links that were taken away.
 #[derive(Debug, Default)]
-pub(crate) struct Ended {
+pub(crate) struct TakenAway {
     /// A line for the log of the workspace, for each.
     pub(crate) log: Vec<WorkspaceAudit<'static>>,
     /// What the readers of the pages that they showed are told. The caller announces it with its commit.
@@ -130,10 +131,10 @@ async fn dead_links(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<V
 pub(crate) async fn end_dead_links(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
-) -> Result<Ended, DbError> {
+) -> Result<TakenAway, DbError> {
     let dead = dead_links(conn, workspace).await?;
     if dead.is_empty() {
-        return Ok(Ended::default());
+        return Ok(TakenAway::default());
     }
     let ids: Vec<Uuid> = dead.iter().map(|dead| dead.link).collect();
     sqlx::query("DELETE FROM public_links WHERE workspace_id = $1 AND id = ANY($2)")
@@ -148,7 +149,7 @@ pub(crate) async fn end_dead_links(
     });
     // A link that was over already showed nothing any more. It is told like the others, because nobody was told
     // when its date came.
-    Ok(Ended {
+    Ok(TakenAway {
         log: log.collect(),
         signals: marks_changed(conn, workspace, &shown).await?,
     })
@@ -176,7 +177,8 @@ pub(super) async fn log_ends(
 /// can make another link in its name.
 ///
 /// Which pages a link showed is read without that lock too. That decides nothing: a page that is put below at this
-/// moment is announced by whoever puts it there. And whether another link of the page goes on showing it is not
+/// moment is announced as public by whoever puts it there, and as public no more by the second look, which waits for them
+/// (`due.rs`). And whether another link of the page goes on showing it is not
 /// asked at all: somebody may be making, changing or ending that one at this moment, so every link that ends
 /// here is told.
 pub(crate) async fn end_links_of(
@@ -191,42 +193,62 @@ pub(crate) async fn end_links_of(
     .bind(user.0)
     .fetch_all(tx.conn())
     .await?;
-    let mut shown: BTreeMap<WorkspaceId, Vec<(PageId, PublicReach)>> = BTreeMap::new();
+    let mut shown = Ended::new();
     for (workspace, page, shows) in ended {
         let (workspace, page) = (WorkspaceId(workspace), PageId(page));
         let entry = WorkspaceAudit::PublicLinkEnded { page, why };
         record_apart(tx.conn(), workspace, &entry, actor).await?;
         let shown = shown.entry(workspace).or_default();
-        shown.push((page, decode(shows.as_str())?));
+        shown.insert((page, decode(shows.as_str())?));
     }
-    for (workspace, shown) in shown {
-        for signal in marks_changed(tx.conn(), workspace, &shown).await? {
-            tx.signal_in(workspace, signal);
+    for (workspace, shown) in &shown {
+        let links: Vec<_> = shown.iter().copied().collect();
+        for signal in marks_changed(tx.conn(), *workspace, &links).await? {
+            tx.signal_in(*workspace, signal);
         }
     }
+    tx.look_again_at_links(shown);
     Ok(())
 }
 
 impl Db {
     /// Takes away the links of a workspace that are not good, if there are any. It looks without the lock first, so
     /// that nobody waits for one if there is nothing to do.
-    async fn end_dead_links_now(&self, workspace: WorkspaceId) -> Result<u64, DbError> {
-        let mut conn = self.pool.acquire().await?;
-        let is_well = dead_links(&mut conn, workspace).await?.is_empty();
-        drop(conn);
-        if is_well {
+    pub(super) async fn end_dead_links_now(&self, workspace: WorkspaceId) -> Result<u64, DbError> {
+        if self.dead_links_in(workspace).await?.is_empty() {
             return Ok(0);
         }
+        self.take_dead_links(workspace, &[]).await
+    }
+
+    /// The links of a workspace that are not good, for a list that leaves them out. It takes none away: whoever only reads
+    /// changes nothing.
+    pub(super) async fn dead_links_in(&self, workspace: WorkspaceId) -> Result<Vec<Uuid>, DbError> {
+        let mut conn = self.pool.acquire().await?;
+        let dead = dead_links(&mut conn, workspace).await?;
+        Ok(dead.into_iter().map(|dead| dead.link).collect())
+    }
+
+    /// Takes away the links that are not good, with the lock of the workspace, and tells the readers of all that these
+    /// showed, and of what the links `gone` show now, which others have taken away before.
+    pub(super) async fn take_dead_links(
+        &self,
+        workspace: WorkspaceId,
+        gone: &[(PageId, PublicReach)],
+    ) -> Result<u64, DbError> {
         let mut tx = match self.write_as_invitee(workspace, Unnamed::Machine).await {
             // It was deleted meanwhile, and its links with it.
             Err(DbError::Refused(Refusal::NO_WORKSPACE)) => return Ok(0),
             tx => tx?,
         };
-        let Ended { log, signals } = end_dead_links(tx.conn(), workspace).await?;
+        let TakenAway { log, signals } = end_dead_links(tx.conn(), workspace).await?;
         for entry in &log {
             record_apart(tx.conn(), workspace, entry, None).await?;
         }
-        signals.into_iter().for_each(|signal| tx.signal(signal));
+        let gone = marks_changed(tx.conn(), workspace, gone).await?;
+        for signal in signals.into_iter().chain(gone) {
+            tx.signal(signal);
+        }
         tx.commit().await?;
         Ok(log.len().try_into().unwrap_or(u64::MAX))
     }

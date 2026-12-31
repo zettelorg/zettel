@@ -4,8 +4,8 @@
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, CreatedPublicLink, MarkdownBody, MarkdownWrite, Page, PageId, PagePublicLinks,
-    PublicContent, PublicInline, PublicLink, PublicLinkAddress, PublicLinkSecret,
+    ApiErrorCode, ChangedPublicLink, CreatedPublicLink, MarkdownBody, MarkdownWrite, Page, PageId,
+    PagePublicLinks, PublicContent, PublicInline, PublicLink, PublicLinkAddress, PublicLinkSecret,
     PublicLinkSettings, PublicPage, PublicPageList, PublicReach, SecretUrl, ShownAddress,
     StoredFile, WriteMarkdown, WrittenMarkdown,
 };
@@ -161,6 +161,41 @@ async fn a_link_outlives_the_server_and_rests_while_links_are_turned_off() -> Re
     ensure!(link.opened >= 1, "nobody counted: {link:?}");
     server.stop().await?;
     db.close().await
+}
+
+/// In three seconds, as a request says it.
+const SOON: &str = r#"SELECT to_char((now() + interval '3 seconds') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')"#;
+
+/// The time of a link comes while nobody does anything. It is gone then, with its line in the log, whether the server has run
+/// since it got that end or was started again before.
+#[tokio::test]
+async fn a_link_goes_at_the_moment_at_which_its_time_is_over() -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let owner = stage.member(&stage.world.a.owner)?;
+    let page = stage.pages.root;
+    for again in [false, true] {
+        let made = make(&owner, page, PublicReach::Page).await?;
+        let soon = stage.db.texts(SOON, &[]).await?.pop().flatten();
+        let end = serde_json::json!({ "ends_at": soon.context("no time")? });
+        let change = owner.call("change_public_link", &[&page, &made.link.id]);
+        let changed: ChangedPublicLink = change.body(&end).get().await?;
+        ensure!(changed.link.settings.ends_at.is_some(), "{changed:?}");
+        if again {
+            let settings = stage.server.settings().clone();
+            stage.server.stop().await?;
+            stage.server = settings.start().await?;
+        }
+        let row = "SELECT id::text FROM public_links WHERE id = $1::uuid";
+        let id = made.link.id.0.to_string();
+        until("the link is gone", async || {
+            Ok(stage.db.texts(row, &[&id]).await?.is_empty())
+        })
+        .await?;
+    }
+    let ended =
+        "SELECT id::text FROM audit_log WHERE action = 'public_link_ended' AND detail = 'expired'";
+    ensure!(stage.db.texts(ended, &[]).await?.len() == 2);
+    stage.end().await
 }
 
 /// Made up, and used by nothing else.

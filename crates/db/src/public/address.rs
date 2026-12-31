@@ -272,7 +272,7 @@ pub(super) async fn insert(
     Ok(())
 }
 
-/// Gives a link of `page` another address, and puts it into the hands of the caller. What was kept of the old
+/// Gives a link of `page` another address. What was kept of the old
 /// one goes with its hash: the two are never of different secrets.
 pub(super) async fn replace(
     tx: &mut WorkspaceTx,
@@ -282,7 +282,7 @@ pub(super) async fn replace(
     let link = address.link_in(tx)?;
     let (sealed, plain) = address.kept.to_store();
     sqlx::query(
-        "UPDATE public_links SET secret_sha256 = $4, address_sealed = $5, address_plain = $6, kept_by = $7
+        "UPDATE public_links SET secret_sha256 = $4, address_sealed = $5, address_plain = $6
           WHERE workspace_id = $1 AND page_id = $2 AND id = $3",
     )
     .bind(tx.scope().workspace_id().0)
@@ -291,7 +291,6 @@ pub(super) async fn replace(
     .bind(address.hash.as_bytes().to_vec())
     .bind(sealed)
     .bind(plain)
-    .bind(tx.scope().user_id().0)
     .execute(tx.conn())
     .await?;
     Ok(())
