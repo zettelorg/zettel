@@ -886,11 +886,11 @@ sealed, and asks no provider about anybody.
 
 **To change it,** put the old key into [`ZETTEL_SECRET_KEY_BEFORE`](#zettel_secret_key_before) at the same time: nobody notices anything then, and nothing has to be entered again.
 
-With another one and nothing said about the old one, or without any, the server starts, and everything else works. Each connection with a key then says that its key has to be entered again.
+With another one and nothing said about the old one, or without any, the server starts, says in its log how much opens with no key, and everything else works. Each connection with a key then says that its key has to be entered again.
 Every public link goes on opening its page, because a visitor is found by a checksum of the address, which needs no key. Only an address that was sealed with
 the other key cannot be copied any more: the share dialog says so when somebody tries it, and offers a new address, which ends the old one.
-What the server asked the sign-in provider with does not open either: it is given up, and each person's next sign-in brings another one.
-[`zettel verify`](#zettel-verify) reads this variable too, and names each connection and each public link whose key or address does not open with it.
+What the server asked the sign-in provider with does not open either: it is set aside, and used again once its key is there. Each person's next sign-in brings another one.
+[`zettel verify`](#zettel-verify) reads this variable too, and names each connection and each public link whose key or address does not open with it, and counts what the sign-in provider is asked with.
 
 **A key that is set later seals no address that is there already.** Such an address can still be copied, and stays readable in the database and in each new backup.
 To have it sealed, open the page, then **Share**, and pick **New address…** in the menu of the link: the new address is sealed, and the old one stops working, so give
@@ -963,11 +963,20 @@ ZETTEL_SECRET_KEY_BEFORE=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84
 Error: ZETTEL_SECRET_KEY_BEFORE has the same key as ZETTEL_SECRET_KEY. It is for the one that was there before, and the new one belongs into ZETTEL_SECRET_KEY
 ```
 
-A key that this server has never had stops the start as well, if there is something that opens with no key. Nothing is changed then:
+If something opens with no key, a key that opens nothing stops the start as well, because it can be a typing error. Nothing is changed then:
 
 ```text
-Error: ZETTEL_SECRET_KEY_BEFORE is not a key that this server has had: it opens nothing here. Of what is sealed in this database, 3 open with no key that is set. …
+Error: ZETTEL_SECRET_KEY_BEFORE opens nothing here: either this server has never had that key, or it has sealed nothing with it. Of what is sealed in this database, 3 open with no key that is set. …
 ```
+
+So does a key that is missing there. Somebody who changes the key a second time, and leaves the first one in this variable instead of the second, reads:
+
+```text
+Error: ZETTEL_SECRET_KEY_BEFORE lacks a key that this server has had. Of what is sealed in this database, 3 open with no key that is set. …
+```
+
+**If the old key is lost,** leave this variable out. The server starts without it, and what that key has sealed stays as it is, in case you find the key: put it here then. After one such
+start a later change of the key works as above, and the log does not say that this variable can go while something could still need the lost key.
 
 ### `ZETTEL_SECRET_KEY_BEFORE_FILE`
 
