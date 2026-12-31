@@ -11,7 +11,9 @@ use zettel_doc::blocks::SearchText;
 use super::column::{generation_column, point, seq_column};
 use super::json::{ContentColumns, read_blocks};
 use super::open::{FIRST, unwritten};
+use super::within::Within;
 use super::{BodyRef, Writer};
+use crate::codec::decode;
 use crate::comments::store_standing;
 use crate::steps::in_time;
 use crate::write::ApartTx;
@@ -319,10 +321,17 @@ impl Db {
     /// The content of a page, if the projection is of the last entry that is stored and by this version.
     /// Otherwise the body itself has to be read. A page that was never opened is empty.
     ///
+    /// `most` is how many bytes of JSON the caller has memory for: of a longer content they learn how long it is, and
+    /// nothing of it leaves the database.
+    ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn projected_body(&self, body: &BodyRef) -> Result<Option<ProjectedBody>, DbError> {
+    pub async fn projected_body(
+        &self,
+        body: &BodyRef,
+        most: usize,
+    ) -> Result<Option<Within<ProjectedBody>>, DbError> {
         let row: Option<ProjectedRow> = sqlx::query_as(
             "SELECT CASE WHEN d.page_id IS NOT NULL THEN TRUE ELSE
                       EXISTS (SELECT 1 FROM page_projection
@@ -330,7 +339,8 @@ impl Db {
                       OR EXISTS (SELECT 1 FROM page_revision
                                   WHERE workspace_id = g.workspace_id AND page_id = g.id)
                     END AS is_opened, p.generation, p.seq, p.writer,
-                    p.blocks::text AS blocks
+                    octet_length(written.json)::bigint AS bytes,
+                    CASE WHEN octet_length(written.json) <= $4 THEN written.json END AS blocks
                FROM pages g
                LEFT JOIN page_doc d ON d.workspace_id = g.workspace_id AND d.page_id = g.id
                LEFT JOIN page_projection p
@@ -340,11 +350,14 @@ impl Db {
                          SELECT max(u.seq) FROM page_doc_update u
                           WHERE u.workspace_id = d.workspace_id AND u.page_id = d.page_id
                             AND u.generation = d.generation))
+               -- `OFFSET 0`: it is written out once, and not at each place that names it.
+               LEFT JOIN LATERAL (SELECT p.blocks::text AS json OFFSET 0) written ON TRUE
               WHERE g.workspace_id = $1 AND g.id = $2",
         )
         .bind(body.workspace.0)
         .bind(body.page.0)
         .bind(PROJECTOR_VERSION)
+        .bind(i64::try_from(most).unwrap_or(i64::MAX))
         .fetch_optional(&self.pool)
         .await?;
         match row {
@@ -382,23 +395,28 @@ struct ProjectedRow {
     generation: Option<i32>,
     seq: Option<i64>,
     writer: Option<Uuid>,
+    bytes: Option<i64>,
+    /// `None` also if they are longer than was asked for.
     blocks: Option<String>,
 }
 
 impl ProjectedRow {
-    fn found(self, body: &BodyRef) -> Result<Option<ProjectedBody>, DbError> {
+    fn found(self, body: &BodyRef) -> Result<Option<Within<ProjectedBody>>, DbError> {
         if !self.is_opened {
-            return Ok(Some(ProjectedBody {
+            return Ok(Some(Within::Whole(ProjectedBody {
                 at: Position::new(FIRST, unwritten(body.page)).into(),
                 json: "[]".to_owned(),
-            }));
+            })));
         }
-        let (Some(generation), Some(seq), Some(writer), Some(json)) =
-            (self.generation, self.seq, self.writer, self.blocks)
+        let (Some(generation), Some(seq), Some(writer), Some(bytes)) =
+            (self.generation, self.seq, self.writer, self.bytes)
         else {
             return Ok(None);
         };
+        let Some(json) = self.blocks else {
+            return Ok(Some(Within::Longer(decode(bytes)?)));
+        };
         let at = point(generation, seq, writer)?;
-        Ok(Some(ProjectedBody { at, json }))
+        Ok(Some(Within::Whole(ProjectedBody { at, json })))
     }
 }

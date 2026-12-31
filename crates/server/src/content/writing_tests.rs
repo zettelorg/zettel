@@ -1,11 +1,14 @@
 use std::sync::Mutex;
 
 use anyhow::Result;
+use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 use zettel_api::{BlockContent, ThreadId};
 use zettel_collab::Position;
+use zettel_db::body::Opened;
 use zettel_doc::markdown::parse;
 use zettel_test_support::fixtures::paragraph;
-use zettel_test_support::{TestDb, until_equal};
+use zettel_test_support::{TestDb, until, until_equal};
 
 use super::*;
 use crate::content::testing::Stage;
@@ -28,8 +31,9 @@ struct OneLine;
 /// These blocks.
 struct Becomes(Vec<Block>);
 
-/// One line, but each time somebody has typed before it is there.
-struct TooSlow<'a>(&'a Writing<'a>);
+/// One line, but each time somebody types before it is there: whoever hears which version this is made of says when they
+/// have.
+struct TooSlow(mpsc::Sender<(BodyPoint, oneshot::Sender<()>)>);
 
 impl Change for Becomes {
     type Note = ();
@@ -50,7 +54,7 @@ impl Change for Becomes {
     }
 }
 
-impl Change for TooSlow<'_> {
+impl Change for TooSlow {
     type Note = ();
 
     fn takes(&self) -> usize {
@@ -63,7 +67,9 @@ impl Change for TooSlow<'_> {
         known: &KnownThreads,
         claim: &Claim,
     ) -> Result<(Wanted, ()), AppError> {
-        self.0.append(vec![paragraph("typed")]).await?;
+        let (typed, somebody_has) = oneshot::channel();
+        self.0.send((there.at, typed)).await.unwrap();
+        somebody_has.await.unwrap();
         OneLine.make(there, known, claim).await
     }
 }
@@ -133,19 +139,56 @@ async fn causes(stage: &Stage) -> Result<Vec<Option<String>>> {
     stage.test_db.texts(causes, &[&page]).await
 }
 
-/// Whoever restores a large page while others type gets nowhere, and must not lose the right to write anything.
+async fn stored_at(page: &Writing<'_>) -> Result<BodyPoint> {
+    let body = page.state.db().read_body(&page.page.body()).await?;
+    match body {
+        Opened::Body(read) => Ok(Position::new(read.body.generation, read.last).into()),
+        Opened::Damaged(_) | Opened::Gone => anyhow::bail!("nothing is stored"),
+    }
+}
+
+/// Somebody restores a large page while others type without a pause. They are faster at first, and wait then: the change
+/// is made, what they typed meanwhile comes after it, and the tries that came to nothing cost nothing.
 #[tokio::test]
-async fn a_change_that_others_were_faster_than_costs_nothing() -> Result<()> {
+async fn whoever_types_waits_for_a_change_that_they_were_faster_than() -> Result<()> {
     let stage = Stage::new().await?;
     let page = Writing::begin(&stage.state, &stage.scope, stage.pages.root).await?;
     page.append(two_mib()).await?;
     // Enough for one try, and not for two.
     page.room.spend(251 * MIB).unwrap();
-    let replaced = page.replace(Expected::Any, &TooSlow(&page)).await;
-    assert!(matches!(replaced, Err(AppError::PageBusy)), "{replaced:?}");
-    assert_eq!(causes(&stage).await?, []);
-    page.replace(Expected::Any, &OneLine).await?;
+    let (made_of, mut each) = mpsc::channel(1);
+    let mut typing: JoinSet<Result<BodyPoint, AppError>> = JoinSet::new();
+    let replace = async {
+        let slow = TooSlow(made_of);
+        page.replace(Expected::Any, &slow).await
+    };
+    let types = async {
+        while let Some((before, typed)) = each.recv().await {
+            let (state, scope, id) = (stage.state.clone(), stage.scope.clone(), page.id());
+            typing.spawn(async move {
+                let page = Writing::begin(&state, &scope, id).await?;
+                page.append(vec![paragraph("typed")]).await
+            });
+            // It is on the page, or comes before whatever is sent to the room after this.
+            until("somebody has typed", async || {
+                Ok(stored_at(&page).await? != before || page.room.waiting() > 0)
+            })
+            .await?;
+            typed.send(()).unwrap();
+        }
+        anyhow::Ok(())
+    };
+    let (replaced, typed) = tokio::join!(replace, types);
+    typed?;
+    assert!(replaced?.kept.is_some());
     assert_eq!(causes(&stage).await?, [Some("before_replace".to_owned())]);
+    let typing = typing.join_all().await;
+    assert_eq!(typing.len(), IN_PASSING + 1);
+    typing.into_iter().collect::<Result<Vec<_>, _>>()?;
+    let (now, claim) = stored::read(&stage.state, &page.page).await?;
+    drop(claim);
+    let said: Vec<_> = now.blocks.iter().map(|it| it.content.clone()).collect();
+    assert_eq!(said, ["short", "typed"].map(|line| paragraph(line).content));
 
     drop(page);
     stage.close().await
@@ -222,12 +265,59 @@ async fn a_change_that_the_room_refuses_leaves_no_version() -> Result<()> {
 
     let cause = VersionCause::Auto;
     let auto = NewRevision { at, cause, content };
-    page.store.capture_revision(body, auto.clone()).await?;
+    let turn = replacing(&stage.state, body).await?;
+    page.store.capture_revision(&turn, auto.clone()).await?;
+    drop(turn);
     refused().await;
-    let there = page.store.capture_revision(body, auto).await?;
+    let turn = replacing(&stage.state, body).await?;
+    let there = page.store.capture_revision(&turn, auto).await?;
+    drop(turn);
     assert_eq!(there.and_then(|kept| kept.was), Some(cause));
 
     drop(page);
+    stage.close().await
+}
+
+/// Somebody replaces the text, others type and are faster, and the version before it is taken back. Whoever wrote before that
+/// is named by the version that is kept when the page settles, although it was to be kept while the other one was there.
+#[tokio::test]
+async fn a_version_that_is_taken_back_takes_no_author_along() -> Result<()> {
+    let stage = Stage::new().await?;
+    let id = stage.pages.root;
+    let page = Writing::begin(&stage.state, &stage.scope, id).await?;
+    let body = page.page.body();
+    let turn = replacing(&stage.state, body).await?;
+    let other = stage.scope_of(&stage.world.a.admin).await?;
+    let theirs = Writing::begin(&stage.state, &other, id).await?;
+    let one: Position = page.append(vec![paragraph("one")]).await?.into();
+    theirs.append(vec![paragraph("two")]).await?;
+    let before = NewRevision {
+        at: one,
+        cause: VersionCause::BeforeReplace,
+        content: PageContent::new(vec![paragraph("one")]),
+    };
+    let kept = page.store.capture_revision(&turn, before).await?;
+    let ids = id.0.to_string();
+    // The page settles, and would keep a version now.
+    let settled = "SELECT count(*)::text FROM page_projection WHERE page_id = $1::uuid";
+    let once = vec![Some("1".to_owned())];
+    until_equal("the page is settled", &once, async || {
+        stage.test_db.texts(settled, &[&ids]).await
+    })
+    .await?;
+    page.take_back(&turn, kept.unwrap()).await;
+    drop(turn);
+    // One more is kept when everybody has left.
+    drop((page, theirs));
+    let named = "SELECT DISTINCT person::text FROM page_revision, unnest(contributors) person
+                  WHERE page_id = $1::uuid ORDER BY 1";
+    let mut both = [&stage.world.a.member, &stage.world.a.admin].map(|who| who.id.0.to_string());
+    both.sort();
+    until_equal("both are named", &both.map(Some).to_vec(), async || {
+        stage.test_db.texts(named, &[&ids]).await
+    })
+    .await?;
+    assert_eq!(causes(&stage).await?, []);
     stage.close().await
 }
 

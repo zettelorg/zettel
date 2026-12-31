@@ -202,7 +202,7 @@ mod tests {
     use zettel_test_support::{TestDb, open_page};
 
     use super::*;
-    use crate::body::{Opened, PageContent, start};
+    use crate::body::{Opened, PageContent, Within, start};
     use crate::write::tests::scope;
 
     /// Whoever makes a page with all of its text goes past the room, which would say so.
@@ -260,7 +260,11 @@ mod tests {
         };
         assert_eq!(open_page::lines(&read.content)?, ["Imported"]);
         assert_eq!(read.last.writer, writer.epoch());
-        let projected = db.projected_body(&body).await?.context("projected")?;
+        let projected = db
+            .projected_body(&body, usize::MAX)
+            .await?
+            .and_then(Within::whole)
+            .context("projected")?;
         assert_eq!(projected.blocks().await?, new.content.blocks());
         assert!(db.bodies_behind(None, 10).await?.is_empty());
         let links = "SELECT target_page_id::text FROM page_link";

@@ -50,6 +50,7 @@ mod snapshot;
 mod start_over;
 mod thinning;
 mod told;
+mod within;
 mod writer;
 
 pub use behind::{Behind, Needs};
@@ -71,6 +72,7 @@ pub use seed::{FirstBody, seed_body};
 pub use snapshot::NewSnapshot;
 pub use start_over::{NewBody, Recovery, Restart};
 pub(crate) use told::Told;
+pub use within::Within;
 pub use writer::{Fenced, Started, Writer, migrate, start};
 
 use zettel_api::{PageId, WorkspaceId};

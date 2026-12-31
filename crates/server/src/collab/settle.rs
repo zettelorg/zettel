@@ -273,7 +273,7 @@ async fn store_content(
         cause: VersionCause::Auto,
         content,
     };
-    rooms.store.capture_revision(body, revision).await.map(drop)
+    rooms.keep_version(body, revision).await
 }
 
 async fn store_snapshot(

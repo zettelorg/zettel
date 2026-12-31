@@ -438,6 +438,14 @@ impl Seat {
         }
     }
 
+    /// The same, or `None` if the room goes on.
+    pub(super) fn has_ended(&self) -> Option<CloseReason> {
+        match *self.handle.stage.borrow() {
+            Stage::Over(why) => Some(why),
+            Stage::Opening | Stage::Open(_) => None,
+        }
+    }
+
     /// From now on, `peer` leaves the room with this seat.
     pub(super) async fn leave_as(&mut self, peer: PeerId) -> Result<(), CloseReason> {
         let place = self.handle.inbox.clone().reserve_owned().await;
@@ -450,6 +458,12 @@ impl Seat {
     pub(super) async fn send(&self, letter: ToRoom) -> Result<(), CloseReason> {
         let sent = self.handle.inbox.send(letter).await;
         sent.map_err(|_gone| self.end())
+    }
+
+    /// How many letters the room has not taken yet.
+    #[cfg(test)]
+    pub(super) fn waiting(&self) -> usize {
+        self.handle.inbox.max_capacity() - self.handle.inbox.capacity()
     }
 }
 

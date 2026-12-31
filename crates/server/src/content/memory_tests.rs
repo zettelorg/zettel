@@ -1,16 +1,19 @@
 use anyhow::Result;
 use futures_util::FutureExt as _;
-use zettel_api::{BlockContent, ExportFormat, Inline, Mark};
-use zettel_collab::{StoredBody, fresh_document};
+use zettel_api::{AccessLevel, BlockContent, ExportFormat, Inline, Mark};
+use zettel_collab::{Position, StoredBody, fresh_document};
 use zettel_doc::blocks::{Copies, bring_back, compare, copy_of, links, read, seed, seed_again};
 use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, weigh_document};
 use zettel_doc::markdown::{Names, Rewrite, render, rewrite, weigh_markdown};
 use zettel_doc::schema::engine_config;
+use zettel_test_support::until_equal;
 
 use super::*;
 use crate::Config;
 use crate::collab::load;
+use crate::content::stored;
 use crate::content::testing::Stage;
+use crate::content::writing::Writing;
 use crate::exports::testing::exported;
 
 fn paragraph(text: Vec<Inline>) -> Block {
@@ -202,6 +205,51 @@ async fn one_account_with_large_pages_keeps_nobody_waiting() -> Result<()> {
     drop(on_the_processor);
     claim(state, ana, large).now_or_never().unwrap()?;
     drop(of_ben);
+    stage.close().await
+}
+
+/// Whoever waits for their share has nothing of the page meanwhile, however many wait: they get what is stored when it is
+/// their turn, and not what was stored when they came.
+#[tokio::test]
+async fn a_page_is_read_when_there_is_memory_for_it_and_not_before() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (state, ana) = (&stage.state, whose(&stage.scope));
+    let page = Writing::begin(state, &stage.scope, stage.pages.root).await?;
+    let long = paragraph(vec![text(&"many words ".repeat(MIB / 88), vec![])]);
+    let written: Position = page.append(vec![long; 16]).await?.into();
+    let id = stage.pages.root.0.to_string();
+    let last = vec![Some(written.seq.get().to_string())];
+    let settled = "SELECT snapshot_seq::text FROM page_doc WHERE page_id = $1::uuid";
+    until_equal("the page is settled", &last, async || {
+        stage.test_db.texts(settled, &[&id]).await
+    })
+    .await?;
+
+    let first = claim(
+        state,
+        ana,
+        state.collab().room_for_content().unwrap().all / 4,
+    )
+    .await?;
+    let line = state.content_turns().large.line(ana.1);
+    let access = state
+        .db()
+        .page_access(&stage.scope, stage.pages.root, AccessLevel::View);
+    let access = access.await?;
+    let meanwhile = async {
+        // The claim that is there has a place in the line, and whoever waits has another.
+        until_equal("somebody waits", &2, async || Ok(line.others())).await?;
+        let short = serde_json::to_string(&[paragraph(vec![text("short", vec![])])])?;
+        let instead = "UPDATE page_projection SET blocks = $2::jsonb WHERE page_id = $1::uuid";
+        stage.test_db.run(instead, &[&id, &short]).await?;
+        drop(first);
+        anyhow::Ok(())
+    };
+    let (read, changed) = tokio::join!(stored::read(state, &access), meanwhile);
+    changed?;
+    let (content, _claim) = read?;
+    assert_eq!(content.blocks.len(), 1);
+    drop(page);
     stage.close().await
 }
 

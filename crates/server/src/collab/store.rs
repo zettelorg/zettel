@@ -18,6 +18,8 @@ use zettel_db::comments::MarkLeft;
 use zettel_db::{Db, DbError, Scope};
 use zettel_doc::engine::ClientId;
 
+use super::VersionTurn;
+
 /// The answer of a store.
 pub type Stored<'a, T, E = DbError> = BoxFuture<'a, Result<T, E>>;
 
@@ -55,8 +57,12 @@ pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
 
     fn store_projection(&self, body: BodyRef, projection: Projection) -> Stored<'_, bool>;
     fn store_snapshot(&self, body: BodyRef, new: NewSnapshot) -> Stored<'_, bool>;
-    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, Option<Kept>>;
-    fn forget_revision(&self, body: BodyRef, kept: Kept) -> Stored<'_, ()>;
+    fn capture_revision<'a>(
+        &'a self,
+        turn: &'a VersionTurn,
+        revision: NewRevision,
+    ) -> Stored<'a, Option<Kept>>;
+    fn forget_revision<'a>(&'a self, turn: &'a VersionTurn, kept: Kept) -> Stored<'a, ()>;
     fn mark_damaged(&self, body: BodyRef, damaged: DamagedBody) -> Stored<'_, bool>;
     fn start_over(
         &self,
@@ -67,7 +73,7 @@ pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
     fn recover_body<'a>(
         &'a self,
         scope: &'a Scope,
-        page: PageId,
+        turn: &'a VersionTurn,
         recovery: Recovery,
         new: NewBody,
     ) -> Stored<'a, Option<Position>>;
@@ -165,15 +171,23 @@ impl BodyStore for WriterDb {
         Box::pin(async move { self.db.store_snapshot(&self.writer, &body, &new).await })
     }
 
-    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, Option<Kept>> {
+    fn capture_revision<'a>(
+        &'a self,
+        turn: &'a VersionTurn,
+        revision: NewRevision,
+    ) -> Stored<'a, Option<Kept>> {
         Box::pin(async move {
+            let body = turn.body();
             let captured = self.db.capture_revision(&self.writer, &body, &revision);
             captured.await
         })
     }
 
-    fn forget_revision(&self, body: BodyRef, kept: Kept) -> Stored<'_, ()> {
-        Box::pin(async move { self.db.forget_revision(&self.writer, &body, kept).await })
+    fn forget_revision<'a>(&'a self, turn: &'a VersionTurn, kept: Kept) -> Stored<'a, ()> {
+        Box::pin(async move {
+            let body = turn.body();
+            self.db.forget_revision(&self.writer, &body, kept).await
+        })
     }
 
     fn mark_damaged(&self, body: BodyRef, damaged: DamagedBody) -> Stored<'_, bool> {
@@ -192,11 +206,12 @@ impl BodyStore for WriterDb {
     fn recover_body<'a>(
         &'a self,
         scope: &'a Scope,
-        page: PageId,
+        turn: &'a VersionTurn,
         recovery: Recovery,
         new: NewBody,
     ) -> Stored<'a, Option<Position>> {
         Box::pin(async move {
+            let page = turn.body().page_id();
             let recovered = self
                 .db
                 .recover_body(&self.writer, scope, page, &recovery, &new);

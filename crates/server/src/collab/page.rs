@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use zettel_api::{BodyPoint, QuotedWords, UserId};
 use zettel_collab::{CloseReason, EditRefused, Plan, QuoteRefused};
 use zettel_db::body::BodyRef;
@@ -12,7 +12,7 @@ use zettel_doc::markdown::Names;
 
 use super::memory::{FOR_SAVES, Payer, Purpose};
 use super::registry::Seat;
-use super::room::ToRoom;
+use super::room::{Alone, ToRoom};
 use super::{Collab, Rooms, USUALLY, now};
 
 /// The room of a page, which stays open while somebody has this. So nothing has to be loaded any more between
@@ -135,6 +135,40 @@ impl OpenPage {
     /// See [`EditRefused`]. The page is then as if nobody had asked, unless the plan was made and the room
     /// ended after that.
     pub(crate) async fn edit(&self, plan: Plan) -> Result<BodyPoint, EditRefused> {
+        self.change(plan, None).await
+    }
+
+    /// Has the page for the author alone, for a moment: what is typed on it waits, and comes after the change that
+    /// they make [with it](Self::edit_alone). When this is answered, everything that was typed before is stored.
+    ///
+    /// # Errors
+    ///
+    /// As for [`edit`](Self::edit).
+    pub(crate) async fn alone(&self) -> Result<AlonePage, EditRefused> {
+        let (letters, alone) = Alone::new();
+        let begins = self.seat.send(ToRoom::Alone(alone)).await;
+        begins.map_err(EditRefused::Ended)?;
+        let alone = AlonePage { letters };
+        let nothing = Plan::append(Vec::new(), |_planned| {});
+        self.change(nothing, Some(&alone)).await?;
+        Ok(alone)
+    }
+
+    /// The same as [`edit`](Self::edit) for whoever has the page alone. [`EditRefused::Changed`] if they have had it for too
+    /// long, and others go on.
+    pub(crate) async fn edit_alone(
+        &self,
+        plan: Plan,
+        alone: &AlonePage,
+    ) -> Result<BodyPoint, EditRefused> {
+        self.change(plan, Some(alone)).await
+    }
+
+    async fn change(
+        &self,
+        plan: Plan,
+        alone: Option<&AlonePage>,
+    ) -> Result<BodyPoint, EditRefused> {
         let rooms = self.seat.rooms();
         let payer = Payer {
             workspace: self.seat.workspace(),
@@ -154,8 +188,31 @@ impl OpenPage {
             loads: vec![on_its_way, in_page],
             reply,
         };
-        self.seat.send(edit).await.map_err(EditRefused::Ended)?;
+        match alone {
+            None => self.seat.send(edit).await.map_err(EditRefused::Ended)?,
+            Some(AlonePage { letters }) => {
+                let sent = letters.send(edit).await;
+                sent.map_err(|_over| {
+                    let ended = self.seat.has_ended();
+                    ended.map_or(EditRefused::Changed, EditRefused::Ended)
+                })?;
+            }
+        }
         let answer = answer.await;
         answer.unwrap_or_else(|_gone| Err(EditRefused::Ended(self.seat.end())))
     }
+}
+
+#[cfg(test)]
+impl OpenPage {
+    /// How much of what people do on the page waits for the room.
+    pub(crate) fn waiting(&self) -> usize {
+        self.seat.waiting()
+    }
+}
+
+/// See [`OpenPage::alone`]. Everybody goes on when this is dropped.
+#[derive(Debug)]
+pub(crate) struct AlonePage {
+    letters: mpsc::Sender<ToRoom>,
 }

@@ -106,6 +106,10 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `http/frames.rs`. What becomes of one note of each kind is in
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
   the processor longer than a moment.
+  `content/share.rs` alone reads the stored text of a page or a version for a request, and has its share of the memory before it asks
+  (`text_exits_tests.rs` has the list of files that ask). Versions of one page are kept one after the other: the store takes a
+  `VersionTurn` (`collab/versions.rs`) and nothing else, because one that is taken back must have none that rests on it. A change of a
+  whole page that has lost against somebody who types gets the room for itself for a moment (`OpenPage::alone`), and what they type waits.
   `sandbox/` has the empty page in which a block shows HTML that somebody wrote. Its headers are what keeps such a
   source from running and from the session, the page and the network, so read its comment before you change one of them.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of

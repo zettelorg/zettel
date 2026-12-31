@@ -258,6 +258,40 @@ async fn a_change_by_the_server_answers_when_it_is_stored() -> Result<()> {
     Ok(())
 }
 
+/// A change of the whole page takes a while, and somebody types all the time. What they type waits, and nothing of it is
+/// lost, whether the change is made or takes too long.
+#[tokio::test]
+async fn what_is_typed_while_somebody_has_the_page_alone_comes_after_their_change() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    let mut ana = rig.open(0, 1).await?;
+    let author = UserId::generate();
+    let page = rig.collab.open(rig.bodies[0], author).await.unwrap();
+    ana.write("one").await?;
+    let alone = page.alone().await.unwrap();
+    assert_eq!(stored(&rig, 0), 1, "what came before is not stored");
+    let read = point_of(&rig, 0).into();
+    ana.write("two").await?;
+    ana.listen(ms(500)).await?;
+    assert_eq!((stored(&rig, 0), ana.browser.unsettled()), (1, 1));
+    let change = insert("all of it").only_on(read);
+    page.edit_alone(change, &alone).await.unwrap();
+    drop(alone);
+    ana.saved().await?;
+    let mut lines = ana.lines();
+    lines.sort();
+    assert_eq!(lines, ["all of it", "one", "two"]);
+
+    // This one takes too long. The others go on, and it has to begin again.
+    let alone = page.alone().await.unwrap();
+    ana.write("three").await?;
+    ana.listen(Duration::from_secs(6)).await?;
+    assert_eq!((stored(&rig, 0), ana.browser.unsettled()), (4, 0));
+    let late = page.edit_alone(insert("late"), &alone).await;
+    assert_eq!(late, Err(EditRefused::Changed));
+    assert_eq!(ana.lines().len(), 4);
+    Ok(())
+}
+
 /// A row that is there already, under the number that comes next.
 #[tokio::test]
 async fn when_the_log_is_not_what_the_room_thinks_nothing_is_lost() -> Result<()> {

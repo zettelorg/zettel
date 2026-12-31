@@ -8,7 +8,7 @@ use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
 use zettel_api::{AccessListId, Block, BlockContent, Inline, Mark, PageId, ThreadId};
 use zettel_collab::{LogSeq, Plan, Position};
-use zettel_db::body::{PROJECTOR_VERSION, PageContent, Projection};
+use zettel_db::body::{PROJECTOR_VERSION, PageContent, Projection, Within};
 use zettel_db::{Committed, DbError, PageSet, WorkspaceSignal};
 use zettel_doc::blocks::{COMMENT_RANGE, comment_mark};
 use zettel_doc::engine::{DocEngine as _, Edit, Element, Node, TextRange, TextRun};
@@ -395,7 +395,11 @@ async fn a_link_to_a_page_that_is_being_deleted_is_left_for_later() -> Result<()
     assert!(why.contains("could not obtain lock"), "{why}");
     let body = server.body(page).await?;
     assert_eq!(
-        server.db().projected_body(&body).await?,
+        server
+            .db()
+            .projected_body(&body, usize::MAX)
+            .await?
+            .and_then(Within::whole),
         None,
         "nothing is stored"
     );
@@ -447,7 +451,12 @@ async fn a_plain_read_gets_the_newest_content_or_none() -> Result<()> {
     let pages = &server.pages;
     let read = async |page| {
         let body = server.body(page).await?;
-        let Some(projected) = server.db().projected_body(&body).await? else {
+        let Some(projected) = server
+            .db()
+            .projected_body(&body, usize::MAX)
+            .await?
+            .and_then(Within::whole)
+        else {
             return anyhow::Ok(None);
         };
         Ok(Some((projected.at, projected.blocks().await?)))
@@ -455,6 +464,18 @@ async fn a_plain_read_gets_the_newest_content_or_none() -> Result<()> {
     let (at, blocks) = read(pages.extended).await?.context("it is projected")?;
     assert_eq!(blocks, server.bodies.written);
     assert_eq!(at, server.bodies.written_at);
+    // Whoever has memory for less learns how much it is, and gets none of it.
+    let body = server.body(pages.extended).await?;
+    let whole = server
+        .db()
+        .projected_body(&body, usize::MAX)
+        .await?
+        .and_then(Within::whole);
+    let whole = whole.context("it is projected")?;
+    let bytes = whole.json().len();
+    let within = async |most| server.db().projected_body(&body, most).await;
+    assert_eq!(within(bytes).await?, Some(Within::Whole(whole)));
+    assert_eq!(within(bytes - 1).await?, Some(Within::Longer(bytes)));
 
     // Never opened, and then opened and not edited.
     let (at, blocks) = read(pages.restricted).await?.context("it is empty")?;
