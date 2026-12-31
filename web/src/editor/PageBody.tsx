@@ -215,9 +215,8 @@ function Text({ body, typing, around, mention, writes }: TextProps) {
   // window's own coordinates.
   return (
     <>
-      <VisuallyHidden>
-        <span role="status">{said}</span>
-      </VisuallyHidden>
+      {/* There before it says something, or nobody would hear it. */}
+      {mention !== null && <VisuallyHidden role="status">{said}</VisuallyHidden>}
       <div ref={place} className="mt-6" />
     </>
   );
