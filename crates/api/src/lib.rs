@@ -117,6 +117,7 @@ mod sso;
 mod sso_rules;
 mod tags;
 mod text;
+mod text_help;
 mod time;
 mod token;
 mod trash;
@@ -203,7 +204,8 @@ pub use ids::{
     AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AppSignInId,
     AuditEntryId, CommentId, ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId,
     NotificationId, OptionId, PageId, PropertyId, PublicLinkId, SessionId, SpaceId, SsoRuleId,
-    TagId, ThreadId, TokenActivityId, UserId, VersionId, ViewId, ViewVersion, WorkspaceId,
+    TagId, TextHelpId, ThreadId, TokenActivityId, UserId, VersionId, ViewId, ViewVersion,
+    WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -324,6 +326,10 @@ pub use text::{
     PasswordInput, Position, ProviderKey, ProviderName, ReturnPath, SINGLE_LINE,
     SINGLE_LINE_PATTERN, SpaceName, TakeoverReason, TextError, TokenName, WorkspaceName,
     WorkspaceSlug,
+};
+pub use text_help::{
+    HelpAsked, HelpLanguage, HelpWish, NewTextHelp, TextChange, TextHelpNow, TextHelpState,
+    TextTask,
 };
 pub use time::{Day, Timestamp};
 pub use token::{
@@ -468,5 +474,6 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     search::export(&config)?;
     ai::export(&config)?;
     conversation::export(&config)?;
+    text_help::export(&config)?;
     event::export(&config)
 }

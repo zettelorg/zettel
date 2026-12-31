@@ -215,6 +215,9 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/invites": secret,
   "POST /api/workspaces/{workspace_id}/invites/{invite_id}/link": link,
   "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": nothing,
+  // Nobody knows which one it was, and what it says is gone with that. Asking again is another one.
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/text-help": never,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}/stop": nothing,
   "POST /api/workspaces/{workspace_id}/pages": ({ ask, input, made }) =>
     page(ask, input.path.workspace_id, idOf.page(made)),
   // Several pages are moved, brought back and tagged at once by programs alone.
