@@ -164,8 +164,8 @@ pub use blocks::{
     NumberError, TableCell, TableRow, TextExchange, TextKind, TodoState,
 };
 pub use body::{
-    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, PartNumber,
-    RecoverBody, RecoveredBody, Subpage, Subpages,
+    LastGoodBody, MarkdownBody, MarkdownExtent, MarkdownVersion, PageBody, PageList, PageVersion,
+    PartNumber, RecoverBody, RecoveredBody, Subpage, Subpages,
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use comments::{

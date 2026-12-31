@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use zettel_api::{ApiErrorCode, MarkdownBody, PageId, TokenScope};
 
 use super::support::{Stage, append, exchange, refused, replace};
+use crate::mcp::Told;
 use crate::support::Answer;
 
 async fn under(stage: &Stage, page: PageId, query: &str) -> Result<Answer> {
@@ -30,9 +31,28 @@ async fn a_heading_comes_with_what_stands_under_it_and_nothing_else() -> Result<
     assert_eq!(read.headings, Vec::<String>::new());
     assert_eq!((&read.title, &read.path), (&whole.title, &whole.path));
     let version = String::from(whole.version);
-    let with_part = format!("heading=%23%20House&part=1&expected={version}");
+    let own = String::from(read.version);
+    let with_part = format!("heading=%23%20House&part=1&expected={own}");
     let again: MarkdownBody = under(&stage, page, &with_part).await?.json()?;
     assert_eq!(again, read);
+    // It is told from that of the page, so neither goes on from the other.
+    assert_ne!(own, version);
+    for (query, field, words) in [
+        (
+            format!("part=1&expected={own}"),
+            "heading",
+            "send the same `heading`",
+        ),
+        (
+            format!("heading=House&expected={version}"),
+            "expected",
+            "this version is of the page",
+        ),
+    ] {
+        let answer = under(&stage, page, &query).await?;
+        refused(&answer, ApiErrorCode::BadRequest, words)?;
+        assert_eq!(answer.error()?.field.as_deref(), Some(field), "{query}");
+    }
 
     // It is a piece of the page and no more: that much can be changed with it.
     let all = stage.write(page, replace("x", json!(read.version))).await?;
@@ -102,20 +122,24 @@ async fn a_page_in_parts_says_its_headings_and_an_ai_client_reads_the_right_one(
     let text = year["markdown"].as_str().context("no text")?;
     ensure!(text.starts_with("## 1955\n\n1955, 0: wörd"), "{text}");
     ensure!(text.contains("1955, 299:") && !text.contains("1954"));
-    assert_eq!(
-        (&year["parts"], &year["version"]),
-        (&json!(1), &first["version"])
-    );
+    assert_eq!(year["parts"], json!(1));
     assert!(year.get("headings").is_none(), "it is all there");
 
     // What is too long by itself has parts of its own, and the headings in it.
     let mut all = read(json!({ "heading": "House history" })).await?;
     let parts = all["parts"].as_u64().context("no number")?;
     assert_eq!(all["headings"], json!(headings[..4]));
+    // Its second part is not that of the page, and whoever forgets the heading hears it.
+    let forgot = json!({ "page_id": page, "part": 2, "expected": all["version"] });
+    let told = assistant.call("read_page", forgot).await?;
+    let says_how = matches!(&told, Told::Refused(error) if error.to_string().contains("send the same `heading`"));
+    ensure!(says_how, "{told:?}");
     let mut text = String::new();
     for part in 1..=parts {
         let next = json!({ "heading": "House history", "part": part, "expected": all["version"] });
         all = read(next).await?;
+        // With the first part alone.
+        assert_eq!(all.get("headings").is_some(), part == 1, "{part}");
         text += all["markdown"].as_str().context("no text")?;
     }
     let whole = stage.markdown(page).await?.markdown;

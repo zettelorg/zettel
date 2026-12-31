@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use zettel_api::ApiErrorCode;
+use zettel_api::{ApiErrorCode, HeadingWords, MarkdownExtent};
 use zettel_collab::{CloseReason, EditRefused, QuoteRefused};
 use zettel_db::{DbError, Refusal};
 use zettel_doc::blocks::{COMMENT_RANGE, WriteError};
@@ -31,6 +31,29 @@ pub(super) const CHANGED_BETWEEN_PARTS: Refusal = Refusal::new(
     "the page is not the version of the part that was read before any more, so this part does not go on from there: begin \
      again with part 1, or leave `expected` out if it matters little what is missing or twice between the two",
 );
+
+/// Whether somebody goes on from `before` with what stands under this heading, or with the page for `None`. Each has parts
+/// of its own, by the same numbers, so whoever forgets the heading would get another text and take it for the rest.
+pub(super) fn goes_on(
+    before: MarkdownExtent,
+    heading: Option<&HeadingWords>,
+) -> Result<(), AppError> {
+    let (field, message) = match (before, heading) {
+        (MarkdownExtent::Section, Some(_))
+        | (MarkdownExtent::Page | MarkdownExtent::PartOfPage, None) => return Ok(()),
+        (MarkdownExtent::Section, None) => (
+            "heading",
+            "this version is of what stands under a heading, whose parts are not those of the page: send the same \
+             `heading` with each `part`, or leave `expected` out to read the page",
+        ),
+        (MarkdownExtent::Page | MarkdownExtent::PartOfPage, Some(_)) => (
+            "expected",
+            "this version is of the page, and what stands under a heading has parts and a version of its own: leave \
+             `expected` out for its first part, and send the version that comes with that for the next",
+        ),
+    };
+    Err(AppError::bad_request(field, message))
+}
 
 pub(super) const TOO_LARGE: Refusal = Refusal::new(
     ApiErrorCode::PayloadTooLarge,

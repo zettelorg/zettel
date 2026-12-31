@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use serde::Deserialize;
 use zettel_api::{
-    AccessLevel, Block, HeadingWords, MarkdownBody, MarkdownVersion, PageId, PageVersion,
-    PartNumber, WorkspaceId, with_place,
+    AccessLevel, Block, HeadingWords, MarkdownBody, MarkdownExtent, MarkdownVersion, PageId,
+    PageVersion, PartNumber, WorkspaceId, with_place,
 };
 use zettel_db::{PageAccess, PageFacts, Scope, Way};
 use zettel_doc::markdown::{Losses, Names, Rendered, render};
@@ -14,7 +14,7 @@ use zettel_doc::words::{headings, under};
 use super::markdown::no_markdown;
 use super::memory::Claim;
 use super::names::NameBook;
-use super::refused::{CHANGED_BETWEEN_PARTS, HeadingFor, no_heading};
+use super::refused::{CHANGED_BETWEEN_PARTS, HeadingFor, goes_on, no_heading};
 use super::stored::{self, Content};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
@@ -38,10 +38,12 @@ pub(crate) struct Wanted {
 /// Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller can see. `loses`
 /// names what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut between blocks, of
 /// about 40,000 characters each. With `heading` the text is that heading and all that stands under it, in parts of its own if
-/// it is long. A `count` of 1000 `subpages` stands for that many or more: `get_page_tree` has all of
+/// it is long: send the `heading` again with each `part`. The first of several parts has the `headings` of the text. A `count`
+/// of 1000 `subpages` stands for that many or more: `get_page_tree` has all of
 /// them. The `version` of a part, or of a heading, does for `exchange`, not for `replace`. Send it as `expected` with the next
 /// part: `body_changed` says then that the page has changed since, and that the parts do not fit together. `bad_request`: the
-/// page has no such `heading`, or several, and the message lists those that it has. `page_damaged`: the
+/// page has no such `heading`, or several, and the message lists those that it has, or `expected` is of the page and you ask
+/// for a `heading`, or the other way round. `page_damaged`: the
 /// content cannot be read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.
 #[utoipa::path(
     get,
@@ -57,9 +59,9 @@ pub(crate) struct Wanted {
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
-        ("part" = Option<PartNumber>, Query, description = "Of a long text; 1 is the first"),
-        ("heading" = Option<HeadingWords>, Query, description = "For only what stands under this heading"),
-        ("expected" = Option<MarkdownVersion>, Query, description = "The `version` of the part before: refused if the page has changed"),
+        ("part" = Option<PartNumber>, Query, description = "Of a long text, from 1"),
+        ("heading" = Option<HeadingWords>, Query, description = "Only what is under it. Send it with each `part`"),
+        ("expected" = Option<MarkdownVersion>, Query, description = "`version` of the part before: refused if the page changed"),
     ),
     responses(
         (status = 200, description = "The page and its content", body = MarkdownBody),
@@ -120,9 +122,9 @@ struct Text {
     piece: Piece,
 }
 
-/// How much of a page a text is.
+/// Which text of a page was asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Extent {
+enum Asked {
     Page,
     UnderHeading,
 }
@@ -133,7 +135,7 @@ struct Piece {
     markdown: String,
     part: PartNumber,
     parts: PartNumber,
-    /// Of the whole text, if this is not all of it.
+    /// Of the whole text, if this is the first of several parts. Whoever reads the others has them.
     headings: Vec<String>,
 }
 
@@ -147,7 +149,7 @@ impl Piece {
         }
     }
 
-    /// `headings` are asked for only if there are other parts.
+    /// `headings` are asked for only if this is the first part and there are others.
     fn of(
         rendered: &Rendered,
         part: PartNumber,
@@ -161,20 +163,20 @@ impl Piece {
             markdown: (*markdown).to_owned(),
             part,
             parts,
-            headings: if parts == PartNumber::MIN {
-                Vec::new()
-            } else {
+            headings: if part == PartNumber::MIN && parts != PartNumber::MIN {
                 headings()
+            } else {
+                Vec::new()
             },
         })
     }
 
-    /// The version that whoever gets this has read. Only somebody who has all of the page may put another text in its
-    /// place.
-    fn version(&self, of: Extent, body: PageVersion, names: [u8; 8]) -> MarkdownVersion {
+    /// What whoever gets this has read. Only somebody who has all of the page may put another text in its place.
+    fn extent(&self, of: Asked) -> MarkdownExtent {
         match of {
-            Extent::Page if self.parts == PartNumber::MIN => MarkdownVersion::new(body, names),
-            Extent::Page | Extent::UnderHeading => MarkdownVersion::part(body, names),
+            Asked::Page if self.parts == PartNumber::MIN => MarkdownExtent::Page,
+            Asked::Page => MarkdownExtent::PartOfPage,
+            Asked::UnderHeading => MarkdownExtent::Section,
         }
     }
 }
@@ -201,6 +203,9 @@ async fn read_text(
         expected,
     }: Wanted,
 ) -> Result<Text, AppError> {
+    if let Some(before) = expected {
+        goes_on(before.extent(), heading.as_ref())?;
+    }
     let (Content { at, blocks }, claim) = stored::read(state, page).await?;
     let body = PageVersion::of(page.page_id(), at);
     let made = made_of(
@@ -214,13 +219,13 @@ async fn read_text(
             if expected.is_some_and(|before| !before.is_of_the_text_of(now)) {
                 return Err(CHANGED_BETWEEN_PARTS.into());
             }
-            let (extent, rendered, blocks) = match heading {
-                None => (Extent::Page, rendered, blocks),
+            let (asked, rendered, blocks) = match heading {
+                None => (Asked::Page, rendered, blocks),
                 Some(heading) => {
                     let found = under(blocks, known, heading.as_str());
                     let found = found.map_err(|why| no_heading(&why, HeadingFor::Reading))?;
                     let blocks = found.of(blocks);
-                    (Extent::UnderHeading, rendered.only(&found), blocks)
+                    (Asked::UnderHeading, rendered.only(&found), blocks)
                 }
             };
             let piece = match part {
@@ -228,7 +233,7 @@ async fn read_text(
                 Some(part) => Piece::of(&rendered, part, || headings(blocks, known))?,
             };
             Ok(Text {
-                version: piece.version(extent, body, names),
+                version: MarkdownVersion::given(piece.extent(asked), body, names),
                 lost: rendered.lost,
                 piece,
             })

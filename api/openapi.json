@@ -8557,7 +8557,7 @@
             "$ref": "#/components/schemas/Timestamp"
           },
           "headings": {
-            "description": "The headings in that text if it has several parts, at most 100, those of the highest levels: each can be asked for as\n`heading`. Left out if there are none.",
+            "description": "The headings in that text, with the first of several parts and with no other: at most 100, those of the highest\nlevels. Each can be asked for as `heading`. Left out if there are none.",
             "items": {
               "type": "string"
             },
@@ -8658,7 +8658,7 @@
           },
           "version": {
             "$ref": "#/components/schemas/MarkdownVersion",
-            "description": "Parts belong together if they have the same version: send it as `expected` with the next one. That of one part among\nseveral, or of what stands under a `heading`, does for `exchange` and not for `replace`."
+            "description": "Parts belong together if they have the same version: send it as `expected` with the next one. What stands under a\n`heading` has a version of its own, which goes only with a `heading`. That version, and the one of a part among\nseveral, does for `exchange` and not for `replace`."
           }
         },
         "required": [
@@ -8703,7 +8703,7 @@
         "type": "string"
       },
       "MarkdownVersion": {
-        "description": "Which Markdown of a page somebody has read: the version of the page, which titles of pages\nand names of people stood in it, and whether that was all of it. The names belong to the text too: written\nback after such a title has changed, the old one would be taken for words of the author.",
+        "description": "Which Markdown of a page somebody has read: the version of the page, which titles of pages\nand names of people stood in it, and how much of it that was. The names belong to the text too: written\nback after such a title has changed, the old one would be taken for words of the author.",
         "maxLength": 64,
         "minLength": 64,
         "pattern": "^[0-9a-f]{64}$",
@@ -30722,7 +30722,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/markdown": {
       "get": {
-        "description": "Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller can see. `loses`\nnames what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut between blocks, of\nabout 40,000 characters each. With `heading` the text is that heading and all that stands under it, in parts of its own if\nit is long. A `count` of 1000 `subpages` stands for that many or more: `get_page_tree` has all of\nthem. The `version` of a part, or of a heading, does for `exchange`, not for `replace`. Send it as `expected` with the next\npart: `body_changed` says then that the page has changed since, and that the parts do not fit together. `bad_request`: the\npage has no such `heading`, or several, and the message lists those that it has. `page_damaged`: the\ncontent cannot be read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.",
+        "description": "Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller can see. `loses`\nnames what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut between blocks, of\nabout 40,000 characters each. With `heading` the text is that heading and all that stands under it, in parts of its own if\nit is long: send the `heading` again with each `part`. The first of several parts has the `headings` of the text. A `count`\nof 1000 `subpages` stands for that many or more: `get_page_tree` has all of\nthem. The `version` of a part, or of a heading, does for `exchange`, not for `replace`. Send it as `expected` with the next\npart: `body_changed` says then that the page has changed since, and that the parts do not fit together. `bad_request`: the\npage has no such `heading`, or several, and the message lists those that it has, or `expected` is of the page and you ask\nfor a `heading`, or the other way round. `page_damaged`: the\ncontent cannot be read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.",
         "operationId": "read_page",
         "parameters": [
           {
@@ -30742,7 +30742,7 @@
             }
           },
           {
-            "description": "Of a long text; 1 is the first",
+            "description": "Of a long text, from 1",
             "in": "query",
             "name": "part",
             "required": false,
@@ -30751,7 +30751,7 @@
             }
           },
           {
-            "description": "For only what stands under this heading",
+            "description": "Only what is under it. Send it with each `part`",
             "in": "query",
             "name": "heading",
             "required": false,
@@ -30760,7 +30760,7 @@
             }
           },
           {
-            "description": "The `version` of the part before: refused if the page has changed",
+            "description": "`version` of the part before: refused if the page changed",
             "in": "query",
             "name": "expected",
             "required": false,

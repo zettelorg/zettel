@@ -2,7 +2,7 @@
 
 /**
  * Which Markdown of a page somebody has read: the version of the page, which titles of pages
- * and names of people stood in it, and whether that was all of it. The names belong to the text too: written
+ * and names of people stood in it, and how much of it that was. The names belong to the text too: written
  * back after such a title has changed, the old one would be taken for words of the author.
  */
 export type MarkdownVersion = { "__brand": "MarkdownVersion" } & string;

@@ -284,9 +284,15 @@ impl World {
     }
 }
 
-/// What comes with the text of a page that its reader is given.
+/// The heading of the page that every reader is asked about, as a query.
+pub(super) const EVERYTHING: &str = "heading=A%20page%20of%20everything";
+
+/// What comes with the text under the heading that the case for it asks for.
 async fn version_read(db: &TestDb, workspace: &Fixture, page: PageId) -> Result<MarkdownVersion> {
-    let text = uri(workspace, &format!("/pages/{}/markdown", page.0));
+    let text = uri(
+        workspace,
+        &format!("/pages/{}/markdown?{EVERYTHING}", page.0),
+    );
     let reader = &workspace.member;
     let read = send(&App::new(db), reader, Method::GET, &text, Value::Null).await?;
     Ok(read.json::<MarkdownBody>()?.version)
