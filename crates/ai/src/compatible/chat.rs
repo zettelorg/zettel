@@ -9,7 +9,9 @@ use super::{Compatible, message};
 use crate::chat::{CallResult, Calls, Chat, Heard, Native, Round, Said, Tool};
 use crate::endpoint::SILENCE;
 use crate::events::Lines;
+use crate::fewer;
 use crate::network::why;
+use crate::took::{Piece, lost};
 use crate::{Broken, Trouble};
 
 /// The largest answer, in bytes on the way: each word comes in an event of some hundred bytes.
@@ -36,8 +38,12 @@ impl Dialect {
         counts: true,
     };
 
-    /// What to try after this refusal. `None` if it is about something else.
-    fn after(self, refusal: &Broken) -> Option<Self> {
+    /// What to try after this refusal of an answer of so many tokens. `None` if it is about something else.
+    fn after(self, refusal: &Broken, asked: u32) -> Option<Self> {
+        // It knows the name of it well.
+        if fewer::than(asked, refusal).is_some() {
+            return None;
+        }
         if self.counts && does_not_know(refusal, COUNTS) {
             return Some(Self {
                 counts: false,
@@ -58,11 +64,10 @@ fn does_not_know(broken: &Broken, name: &str) -> bool {
 }
 
 impl Compatible {
-    /// `hear` gets each piece of the text as it comes.
     pub(crate) async fn chat(
         &self,
         chat: &Chat<'_>,
-        hear: &mut (dyn FnMut(&str) + Send),
+        hear: &mut (dyn FnMut(Piece<'_>) + Send),
     ) -> Result<Heard, Broken> {
         let mut dialect = Dialect::NEWEST;
         loop {
@@ -71,7 +76,7 @@ impl Compatible {
                 Err(refusal) => refusal,
                 heard => return heard,
             };
-            dialect = dialect.after(&refusal).ok_or(refusal)?;
+            dialect = dialect.after(&refusal, chat.most_tokens).ok_or(refusal)?;
         }
     }
 
@@ -79,7 +84,7 @@ impl Compatible {
         &self,
         dialect: Dialect,
         chat: &Chat<'_>,
-        hear: &mut (dyn FnMut(&str) + Send),
+        hear: &mut (dyn FnMut(Piece<'_>) + Send),
     ) -> Result<Heard, Broken> {
         let request = self.network.post("chat/completions");
         let request = request.header(header::ACCEPT, "text/event-stream");
@@ -87,8 +92,9 @@ impl Compatible {
         let (mut lines, mut reading) = (Lines::of_at_most(ANSWER), Reading::default());
         while !reading.is_over() {
             let piece = timeout(SILENCE, stream.chunk()).await;
-            let piece = piece.map_err(|_elapsed| Trouble::NotReached)?;
-            let Some(piece) = piece.map_err(|error| why(&error))? else {
+            let piece = piece.map_err(|_elapsed| Trouble::NotReached.into());
+            let piece = piece.and_then(|piece| piece.map_err(|error| why(&error).into()));
+            let Some(piece) = piece.inspect_err(|broken| lost(broken, hear))? else {
                 if let Some(data) = lines.end()? {
                     self.hear(&mut reading, &data, hear)?;
                 }
@@ -98,19 +104,21 @@ impl Compatible {
                 self.hear(&mut reading, &data, hear)?;
             }
         }
-        reading.heard()
+        reading.heard(chat.most_tokens)
     }
 
     fn hear(
         &self,
         reading: &mut Reading,
         data: &str,
-        hear: &mut (dyn FnMut(&str) + Send),
+        hear: &mut (dyn FnMut(Piece<'_>) + Send),
     ) -> Result<(), Broken> {
         match reading.take(data) {
             Ok(text) => {
+                hear(Piece::Begun(reading.used()));
+                hear(Piece::Quiet(reading.take_quiet()));
                 if !text.is_empty() {
-                    hear(&text);
+                    hear(Piece::Text(&text));
                 }
                 Ok(())
             }

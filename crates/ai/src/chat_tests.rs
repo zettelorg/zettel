@@ -2,6 +2,7 @@ use serde_json::json;
 use zettel_ai_mock::{KEY, MODEL, Misbehaviour, MockModels, Step};
 
 use super::*;
+use crate::took::{Meter, Piece};
 use crate::{Address, Endpoint, Protocol, ProviderKey, Trouble};
 
 const BOTH: [Protocol; 2] = [Protocol::Claude, Protocol::Compatible];
@@ -58,7 +59,12 @@ async fn a_model_looks_things_up_and_answers_in_both_protocols() {
     let tools = tools();
     for protocol in BOTH {
         let endpoint = endpoint(&provider, protocol);
-        let mut nothing = |text: &str| panic!("{text:?} is said before anything was looked up");
+        let mut nothing = |piece: Piece<'_>| {
+            assert!(
+                !matches!(piece, Piece::Text(_)),
+                "something is said before anything was looked up"
+            );
+        };
         let earlier = [Said::Question("Who?"), Said::Answer("Ana.")];
         let question = Said::Question("When is the rent due?");
         let asked = [earlier[0], earlier[1], question];
@@ -81,7 +87,11 @@ async fn a_model_looks_things_up_and_answers_in_both_protocols() {
         let read = result(&second.calls()[0], "[[s7]] Rent\n\nOn the third.");
         said.extend([Said::Round(&second.round), Said::Results(&read)]);
         let mut pieces = Vec::new();
-        let mut hear = |text: &str| pieces.push(text.to_owned());
+        let mut hear = |piece: Piece<'_>| {
+            if let Piece::Text(text) = piece {
+                pieces.push(text.to_owned());
+            }
+        };
         let last = endpoint.chat(&chat(&said, &tools), &mut hear).await;
         let last = last.unwrap();
         assert_eq!(last.end, End::Done);
@@ -196,4 +206,60 @@ fn nothing_of_what_was_said_is_shown_by_debug() {
     let shown = format!("{:?} {round:?}", result(&call, "a secret"));
     assert!(!shown.contains("secret"), "{shown}");
     assert_eq!(round.weight(), 40);
+}
+
+/// A model on which an answer as long as a question may have is too long. The check asks for less, and says that it works.
+#[tokio::test]
+async fn a_model_that_writes_less_answers_with_as_much_as_it_may() {
+    let provider = MockModels::start().await.unwrap();
+    for most in [8_192, 1_500] {
+        provider.misbehave(Misbehaviour::AtMost(most));
+        for protocol in BOTH {
+            let said = [Said::Question("When?")];
+            let chat = Chat {
+                most_tokens: 16_000,
+                ..chat(&said, &[])
+            };
+            let heard = endpoint(&provider, protocol).chat(&chat, &mut |_| {}).await;
+            let heard = heard.unwrap();
+            assert_eq!(
+                (heard.end, heard.most_tokens),
+                (End::Done, most),
+                "{protocol:?}"
+            );
+        }
+    }
+}
+
+/// It began to answer and broke, before anybody saw a word: what it had read is paid for.
+#[tokio::test]
+async fn what_a_call_took_is_known_also_when_nothing_was_shown() {
+    let provider = MockModels::start().await.unwrap();
+    for (how, has_begun) in [
+        (Misbehaviour::FailInside, true),
+        (Misbehaviour::BreakOff, true),
+        (Misbehaviour::Refuse(429), false),
+    ] {
+        provider.misbehave(how.clone());
+        for protocol in BOTH {
+            let meter = Meter::default();
+            let said = [Said::Question("When?")];
+            let mut hear = |piece: Piece<'_>| meter.hear(piece);
+            let endpoint = endpoint(&provider, protocol);
+            let broken = endpoint.chat(&chat(&said, &[]), &mut hear).await;
+            assert!(broken.is_err());
+            assert_eq!(meter.took(100).is_some(), has_begun, "{protocol:?} {how:?}");
+        }
+    }
+}
+
+#[test]
+fn thinking_weighs_as_much_as_what_is_shown() {
+    let of = |extra| Round {
+        text: "On the third.".to_owned(),
+        calls: Vec::new(),
+        native: Native::Compatible(extra),
+    };
+    let thought = compatible::Extra::thinking("x".repeat(3_000));
+    assert_eq!(of(thought).weight(), 3_013);
 }

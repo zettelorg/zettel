@@ -1,9 +1,10 @@
 //! A conversation over the Messages API.
 
 use anthropic::types::beta::messages::{
-    BetaCacheControl, BetaContentBlock, BetaContentBlockParam, BetaMessage, BetaMessageParam,
-    BetaStopReason, BetaTextBlockParam, BetaTool, BetaToolChoice, BetaToolInputSchema,
-    BetaToolResultBlockParam, BetaToolUseBlockParam, MessageCreateParams,
+    BetaCacheControl, BetaContentBlock, BetaContentBlockDelta, BetaContentBlockParam, BetaMessage,
+    BetaMessageParam, BetaMessageStreamEvent, BetaStopReason, BetaTextBlockParam, BetaTool,
+    BetaToolChoice, BetaToolInputSchema, BetaToolResultBlockParam, BetaToolUseBlockParam,
+    BetaUsage, MessageCreateParams,
 };
 use tokio::time::timeout;
 
@@ -11,34 +12,72 @@ use super::Claude;
 use crate::chat::{Call, CallResult, Calls, Chat, End, Heard, Native, Round, Said, Used, Went};
 use crate::chat::{Tool, count};
 use crate::endpoint::SILENCE;
+use crate::took::{BYTES_OF_A_TOKEN, Piece, lost};
 use crate::{Broken, Trouble};
 
 /// A message as it goes back, with its thinking.
 pub(crate) type Written = BetaMessageParam;
 
 impl Claude {
-    /// `hear` gets each piece of the text as it comes.
     pub(crate) async fn chat(
         &self,
         chat: &Chat<'_>,
-        hear: &mut (dyn FnMut(&str) + Send),
+        hear: &mut (dyn FnMut(Piece<'_>) + Send),
     ) -> Result<Heard, Broken> {
         let params = params(chat)?;
         let messages = self.client.beta().messages();
         let stream = messages.create_stream(&params).accumulate().await;
-        let mut stream = stream.map_err(|error| self.broken(&error))?;
+        let stream = stream.map_err(|error| self.broken(&error));
+        let mut stream = stream.inspect_err(|broken| {
+            // The SDK waits for the first event as well.
+            if super::lock(&self.lost).has_agreed {
+                lost(broken, hear);
+            }
+        })?;
         loop {
             let event = timeout(SILENCE, stream.try_next()).await;
-            let event = event.map_err(|_elapsed| Trouble::NotReached)?;
-            let Some(event) = event.map_err(|error| self.broken_off(&error))? else {
+            let event = event.map_err(|_elapsed| Trouble::NotReached.into());
+            let event = event.and_then(|event| event.map_err(|error| self.broken_off(&error)));
+            let Some(event) = event.inspect_err(|broken| lost(broken, hear))? else {
                 break;
             };
-            if let Some(text) = event.text_delta() {
-                hear(text);
-            }
+            told(&event, hear);
         }
         let message = stream.final_message().await;
-        heard(message.map_err(|error| self.broken_off(&error))?)
+        heard(
+            message.map_err(|error| self.broken_off(&error))?,
+            chat.most_tokens,
+        )
+    }
+}
+
+/// Says what came. Thinking comes as text, or only as an estimate of its tokens where the text is kept back.
+fn told(event: &BetaMessageStreamEvent, hear: &mut (dyn FnMut(Piece<'_>) + Send)) {
+    use {BetaContentBlockDelta as Delta, BetaMessageStreamEvent as Event};
+    if let Event::MessageStart(begun) = event {
+        hear(Piece::Begun(Some(used(&begun.message.usage))));
+    }
+    let Event::ContentBlockDelta(came) = event else {
+        return;
+    };
+    if let Delta::Text(more) = &came.delta {
+        hear(Piece::Text(&more.text));
+    } else if let Delta::Thinking(more) = &came.delta {
+        let tokens = usize::try_from(more.estimated_tokens.unwrap_or(0)).unwrap_or(0);
+        let estimated = tokens.saturating_mul(BYTES_OF_A_TOKEN);
+        hear(Piece::Quiet(more.thinking.len().max(estimated)));
+    } else if let Delta::InputJson(more) = &came.delta {
+        hear(Piece::Quiet(more.partial_json.len()));
+    }
+}
+
+fn used(usage: &BetaUsage) -> Used {
+    Used {
+        // What it keeps of this call for the next one, it has read anew.
+        input: count(usage.input_tokens)
+            .saturating_add(count(usage.cache_creation_input_tokens.unwrap_or(0))),
+        cached: count(usage.cache_read_input_tokens.unwrap_or(0)),
+        output: count(usage.output_tokens),
     }
 }
 
@@ -104,7 +143,7 @@ fn result(result: &CallResult) -> BetaContentBlockParam {
     }
 }
 
-fn heard(mut message: BetaMessage) -> Result<Heard, Broken> {
+fn heard(mut message: BetaMessage, most_tokens: u32) -> Result<Heard, Broken> {
     let end = match &message.stop_reason {
         Some(BetaStopReason::EndTurn | BetaStopReason::StopSequence) => End::Done,
         Some(BetaStopReason::ToolUse) => End::Calls,
@@ -113,14 +152,7 @@ fn heard(mut message: BetaMessage) -> Result<Heard, Broken> {
         // Of nothing that was asked for. A new one is no answer until somebody has thought about it.
         _ => return Err(Trouble::BadAnswer.into()),
     };
-    let usage = &message.usage;
-    let used = Used {
-        // What it keeps of this call for the next one, it has read anew.
-        input: count(usage.input_tokens)
-            .saturating_add(count(usage.cache_creation_input_tokens.unwrap_or(0))),
-        cached: count(usage.cache_read_input_tokens.unwrap_or(0)),
-        output: count(usage.output_tokens),
-    };
+    let used = used(&message.usage);
     let calls = message.tool_uses().map(|call| Call {
         id: call.id.clone(),
         name: call.name.clone(),
@@ -140,5 +172,6 @@ fn heard(mut message: BetaMessage) -> Result<Heard, Broken> {
             calls,
             native: Native::Claude(Box::new(message.into())),
         },
+        most_tokens,
     })
 }

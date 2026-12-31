@@ -44,13 +44,8 @@ pub(crate) async fn answer(
     if needs_key && sent != KEY {
         return refusal(StatusCode::UNAUTHORIZED, "there is no such key");
     }
-    if how == Some(Misbehaviour::OnlyMaxTokens) {
-        for newer in ["stream_options", "max_completion_tokens"] {
-            if !body[newer].is_null() {
-                let message = format!("Unsupported parameter: {newer}");
-                return refusal(StatusCode::BAD_REQUEST, &message);
-            }
-        }
+    if let Some(words) = how.as_ref().and_then(|how| cannot(how, body)) {
+        return refusal(StatusCode::BAD_REQUEST, &words);
     }
     let speaks = match route {
         "GET /v1/models" => return models(headers),
@@ -77,6 +72,25 @@ pub(crate) async fn answer(
     streamed(speaks, &step, how)
 }
 
+/// What it says about a request that asks for more than it can or knows.
+fn cannot(how: &Misbehaviour, body: &Value) -> Option<String> {
+    if *how == Misbehaviour::OnlyMaxTokens {
+        let newer = ["stream_options", "max_completion_tokens"];
+        let newer = newer.into_iter().find(|name| !body[*name].is_null())?;
+        return Some(format!("Unsupported parameter: {newer}"));
+    }
+    let Misbehaviour::AtMost(most) = how else {
+        return None;
+    };
+    let asked = [&body["max_tokens"], &body["max_completion_tokens"]];
+    let asked = asked.into_iter().find_map(Value::as_u64)?;
+    (asked > u64::from(*most)).then(|| {
+        format!(
+            "max_tokens is too large: {asked}. This model supports at most {most} completion tokens"
+        )
+    })
+}
+
 /// The answer of a provider that does not come as far as a model.
 async fn refused(how: &Misbehaviour, sent: &str) -> Option<Response> {
     match how {
@@ -95,7 +109,8 @@ async fn refused(how: &Misbehaviour, sent: &str) -> Option<Response> {
         | Misbehaviour::LongLine
         | Misbehaviour::FailInside
         | Misbehaviour::Pause
-        | Misbehaviour::OnlyMaxTokens => None,
+        | Misbehaviour::OnlyMaxTokens
+        | Misbehaviour::AtMost(_) => None,
     }
 }
 
@@ -154,9 +169,13 @@ fn streamed(speaks: Speaks, step: &Step, how: Option<Misbehaviour>) -> Response 
             Body::from("event: message_start\ndata: {\"choices\": <html>\n\n")
         }
         Some(Misbehaviour::BreakOff) => {
-            let broken = std::io::Error::other("it breaks off here");
-            let pieces = [Ok(Bytes::from(first)), Err(broken)];
-            Body::from_stream(stream::iter(pieces))
+            // What came before is sent once the next piece is not there at once.
+            let breaks = stream::once(async {
+                tokio::task::yield_now().await;
+                Err(std::io::Error::other("it breaks off here"))
+            });
+            let begun = stream::iter([Ok(Bytes::from(first))]);
+            Body::from_stream(begun.chain(breaks))
         }
         // It begins to answer, and stays quiet then.
         Some(Misbehaviour::Pause) => {

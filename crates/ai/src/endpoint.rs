@@ -8,6 +8,8 @@ use crate::answer::{Answer, MOST_TOKENS, Question, TOOL};
 use crate::chat::{Calls, Chat, Heard, Said};
 use crate::claude::Claude;
 use crate::compatible::Compatible;
+use crate::fewer;
+use crate::took::Piece;
 use crate::{Address, Broken, ProviderKey, Trouble};
 
 /// For one answer from beginning to end. A model on somebody's own machine may have to be loaded first.
@@ -106,7 +108,7 @@ impl Endpoint {
             calls: Calls::Allowed,
             most_tokens: MOST_TOKENS,
         };
-        let mut hear = |_: &str| {};
+        let mut hear = |_: Piece<'_>| {};
         let heard = in_time(WHOLE_ANSWER, self.say(&chat, &mut hear)).await?;
         Ok(Answer {
             text: heard.text().to_owned(),
@@ -114,8 +116,9 @@ impl Endpoint {
         })
     }
 
-    /// Asks a model once, with what was said before. `hear` gets each piece of the text as it comes: all of it
-    /// together is [`Heard::text`]. Dropping it ends the call.
+    /// Asks a model once, with what was said before. `hear` gets whatever comes, as it comes: all [`Piece::Text`]
+    /// together is [`Heard::text`]. Dropping it ends the call. A model that takes no answer as long as `most_tokens`
+    /// is asked for a shorter one.
     ///
     /// # Errors
     ///
@@ -123,7 +126,7 @@ impl Endpoint {
     pub async fn chat(
         &self,
         chat: &Chat<'_>,
-        hear: &mut (dyn FnMut(&str) + Send),
+        hear: &mut (dyn FnMut(Piece<'_>) + Send),
     ) -> Result<Heard, Broken> {
         in_time(WHOLE_CHAT, self.say(chat, hear)).await
     }
@@ -131,11 +134,20 @@ impl Endpoint {
     async fn say(
         &self,
         chat: &Chat<'_>,
-        hear: &mut (dyn FnMut(&str) + Send),
+        hear: &mut (dyn FnMut(Piece<'_>) + Send),
     ) -> Result<Heard, Broken> {
-        match &self.0 {
-            Spoken::Claude(claude) => claude.chat(chat, hear).await,
-            Spoken::Compatible(compatible) => compatible.chat(chat, hear).await,
+        let mut chat = *chat;
+        loop {
+            let said = match &self.0 {
+                Spoken::Claude(claude) => claude.chat(&chat, hear).await,
+                Spoken::Compatible(compatible) => compatible.chat(&chat, hear).await,
+            };
+            // Such a refusal comes before the first word. Each time it is less, so this comes to an end.
+            let fewer = said.as_ref().err();
+            match fewer.and_then(|refusal| fewer::than(chat.most_tokens, refusal)) {
+                Some(fewer) => chat.most_tokens = fewer,
+                None => return said,
+            }
         }
     }
 }

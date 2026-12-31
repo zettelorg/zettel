@@ -66,6 +66,8 @@ pub enum Misbehaviour {
     Pause,
     /// Knows only `max_tokens`, and no way to ask for the count of the tokens, as older programs do.
     OnlyMaxTokens,
+    /// Refuses an answer that may have more tokens than this.
+    AtMost(u32),
 }
 
 /// What a model does in one answer.

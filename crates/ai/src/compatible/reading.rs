@@ -20,6 +20,21 @@ pub(crate) struct Extra {
 }
 
 impl Extra {
+    /// How many bytes go back beside the text and the calls.
+    pub(crate) fn weight(&self) -> usize {
+        let signed = self.of_calls.iter().flatten();
+        let signed = signed.map(|signed| signed.to_string().len());
+        self.thought.as_ref().map_or(0, String::len) + signed.sum::<usize>()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn thinking(thought: String) -> Self {
+        Self {
+            thought: Some(thought),
+            of_calls: Vec::new(),
+        }
+    }
+
     pub(super) fn of_call(&self, place: usize) -> Option<&Value> {
         self.of_calls.get(place)?.as_ref()
     }
@@ -52,6 +67,9 @@ struct Delta {
     refusal: Option<String>,
     #[serde(default)]
     reasoning_content: Option<String>,
+    /// Its other name, whose text is only counted: nobody wants it back. A few send more than a text.
+    #[serde(default)]
+    reasoning: Option<Value>,
     #[serde(default)]
     tool_calls: Option<Vec<Piece>>,
 }
@@ -166,6 +184,8 @@ pub(super) struct Reading {
     thought: String,
     calls: Vec<Coming>,
     used: Option<Used>,
+    /// How many bytes came that are no text for anybody, since somebody asked.
+    quiet: usize,
     has_begun: bool,
     has_refused: bool,
     /// The provider has said that this is all.
@@ -176,6 +196,16 @@ pub(super) struct Reading {
 impl Reading {
     pub(super) fn is_over(&self) -> bool {
         self.is_over
+    }
+
+    /// What the provider has said so far that the call took.
+    pub(super) fn used(&self) -> Option<Used> {
+        self.used
+    }
+
+    /// How many bytes of thinking and of calls have come since this was asked the last time.
+    pub(super) fn take_quiet(&mut self) -> usize {
+        std::mem::take(&mut self.quiet)
     }
 
     /// The text that this event adds. Fails with what the provider sent in place of an answer, if that is
@@ -211,7 +241,13 @@ impl Reading {
     }
 
     fn add(&mut self, delta: Delta) -> Result<String, Option<Value>> {
-        self.thought += delta.reasoning_content.as_deref().unwrap_or_default();
+        let thought = delta.reasoning_content.as_deref().unwrap_or_default();
+        self.quiet += match &delta.reasoning {
+            // Some send the same under both names.
+            Some(Value::String(other)) => other.len().max(thought.len()),
+            Some(_) | None => thought.len(),
+        };
+        self.thought += thought;
         self.has_refused |= delta.refusal.is_some_and(|words| !words.is_empty());
         for piece in delta.tool_calls.into_iter().flatten() {
             let is_new = !self.calls.last().is_some_and(|last| last.goes_on(&piece));
@@ -222,16 +258,21 @@ impl Reading {
                 self.calls.push(Coming::default());
             }
             if let Some(call) = self.calls.last_mut() {
+                let before = call.arguments.len();
                 call.add(piece);
+                self.quiet += call.arguments.len().saturating_sub(before);
             }
         }
-        let new = self.thoughts.take(delta.content.unwrap_or_default());
+        let content = delta.content.unwrap_or_default();
+        let came = content.len();
+        let new = self.thoughts.take(content);
+        self.quiet += came.saturating_sub(new.len());
         self.text += &new;
         Ok(new)
     }
 
     /// Half an answer is none.
-    pub(super) fn heard(self) -> Result<Heard, Broken> {
+    pub(super) fn heard(self, most_tokens: u32) -> Result<Heard, Broken> {
         if !self.has_begun || !(self.finish.is_some() || self.is_over) {
             return Err(Trouble::BadAnswer.into());
         }
@@ -254,6 +295,7 @@ impl Reading {
                 calls,
                 native: Native::Compatible(Extra { thought, of_calls }),
             },
+            most_tokens,
         })
     }
 }

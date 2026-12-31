@@ -6,6 +6,7 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::took::Piece;
 
 const BASE: &str = "https://models.example.org/of/ours";
 const KEY: &str = "sk-made-up-0123456789";
@@ -308,7 +309,11 @@ fn cut(text: &str, sizes: &[usize], end: usize) -> Result<(String, crate::chat::
         most_tokens: 100,
     };
     let mut heard = String::new();
-    let mut hear = |piece: &str| heard.push_str(piece);
+    let mut hear = |piece: Piece<'_>| {
+        if let Piece::Text(text) = piece {
+            heard.push_str(text);
+        }
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build();

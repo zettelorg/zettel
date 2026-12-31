@@ -9,7 +9,7 @@ fn read_all(events: &[&str]) -> Result<Heard, Broken> {
         let taken = reading.take(event);
         taken.map_err(|_failure| Trouble::BadAnswer)?;
     }
-    reading.heard()
+    reading.heard(16_000)
 }
 
 /// As Ollama, vLLM, `OpenRouter` and Azure write them.
@@ -187,7 +187,7 @@ fn arrive<'a>(pieces: impl Iterator<Item = &'a [u8]>) -> Result<(String, Heard),
     if let Some(data) = lines.end()? {
         take(&mut reading, data)?;
     }
-    Ok((heard, reading.heard()?))
+    Ok((heard, reading.heard(16_000)?))
 }
 
 proptest! {

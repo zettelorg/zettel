@@ -42,9 +42,17 @@ pub(crate) struct Claude {
     lost: Lost,
 }
 
-type Lost = Arc<Mutex<Option<Trouble>>>;
+/// What became of the last request.
+#[derive(Debug, Default)]
+struct Last {
+    trouble: Option<Trouble>,
+    /// The provider said that it answers, whatever came after that.
+    has_agreed: bool,
+}
 
-fn lock(lost: &Lost) -> MutexGuard<'_, Option<Trouble>> {
+type Lost = Arc<Mutex<Last>>;
+
+fn lock(lost: &Lost) -> MutexGuard<'_, Last> {
     lost.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -67,18 +75,19 @@ impl HttpClient for Straight {
         let request = http::Request::from_parts(parts, reqwest::Body::from(bytes));
         let request = reqwest::Request::try_from(request);
         let request = request.map_err(|_error| TransportError::other("the request is none"))?;
-        *lock(&self.lost) = None;
+        *lock(&self.lost) = Last::default();
         let answer = self.network.execute(request).await.map_err(|error| {
-            *lock(&self.lost) = Some(error.why());
+            lock(&self.lost).trouble = Some(error.why());
             TransportError::connect(error)
         })?;
+        lock(&self.lost).has_agreed = answer.status().is_success();
         let lost = Arc::clone(&self.lost);
         // The SDK counts what it reads as a whole, and each event, but not all events together.
         let answer = http::Response::from(answer).map(|body| Limited::new(body, ANSWER));
         let answer = answer.map(|body| {
             body.map_err(move |error| {
                 if error.is::<LengthLimitError>() {
-                    *lock(&lost) = Some(Trouble::BadAnswer);
+                    lock(&lost).trouble = Some(Trouble::BadAnswer);
                 }
                 error
             })
@@ -202,7 +211,7 @@ impl Claude {
     }
 
     fn why_lost(&self) -> Broken {
-        let lost = *lock(&self.lost);
+        let lost = lock(&self.lost).trouble;
         lost.unwrap_or(Trouble::NotReached).into()
     }
 }

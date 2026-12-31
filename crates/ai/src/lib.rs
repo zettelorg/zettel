@@ -16,8 +16,10 @@ mod claude;
 mod compatible;
 mod endpoint;
 mod events;
+mod fewer;
 mod key;
 mod network;
+pub mod took;
 
 pub use address::{Address, BadAddress};
 pub use broken::{Broken, Trouble};

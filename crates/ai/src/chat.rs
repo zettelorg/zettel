@@ -139,12 +139,19 @@ impl fmt::Debug for Round {
 }
 
 impl Round {
-    /// How many bytes it has, about, for whoever counts what a request weighs.
+    /// How many bytes it has, about, for whoever counts what a request weighs. Its thinking is among them: it goes back
+    /// with everything else.
     #[must_use]
     pub fn weight(&self) -> usize {
         let calls = self.calls.iter();
         let calls = calls.map(|call| call.name.len() + call.input.to_string().len());
-        self.text.len() + calls.sum::<usize>()
+        let shown = self.text.len() + calls.sum::<usize>();
+        match &self.native {
+            Native::Claude(written) => {
+                serde_json::to_vec(written).map_or(shown, |all| all.len().max(shown))
+            }
+            Native::Compatible(extra) => shown + extra.weight(),
+        }
     }
 }
 
@@ -155,6 +162,8 @@ pub struct Heard {
     /// `None` if the provider does not say it.
     pub used: Option<Used>,
     pub round: Round,
+    /// How much it was allowed to write: less than was asked for, if the model takes no more.
+    pub most_tokens: u32,
 }
 
 impl Heard {
