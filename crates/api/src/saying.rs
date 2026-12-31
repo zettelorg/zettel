@@ -196,16 +196,17 @@ impl From<ThreadStart> for NewThread {
 /// page. It says `markdown` or `text`, one of them.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 pub struct AddComment {
+    /// Paragraphs with bold, italic, code, links and mentions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub markdown: Option<CommentMarkdown>,
-    /// The words of the page that it is about, copied from there. They have to be in one place alone.
+    /// Words of one paragraph, item or cell, copied from the page, and there only once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub quote: Option<QuotedWords>,
-    /// The thread that it answers in.
+    /// From `list_threads`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]

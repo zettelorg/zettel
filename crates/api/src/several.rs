@@ -72,7 +72,7 @@ fn some_pages<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<PageId>, D::Erro
 /// Pages to put in the trash together: all of them, or none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TrashPages {
-    /// 1 to 100. One that is below another one of them goes along with that, and comes back with it.
+    /// 1 to 100 ids or addresses of pages.
     #[serde(deserialize_with = "some_pages")]
     pub page_ids: Vec<PageId>,
 }
@@ -100,35 +100,35 @@ pub struct TrashedPages {
 /// `space_id`, or with `before_page_id` or `after_page_id`. They stand there in the order in which they are named.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct MovePages {
-    /// 1 to 100. One that is below another one of them goes along with that and stays in it.
+    /// 1 to 100 ids or addresses of pages.
     #[serde(deserialize_with = "some_pages")]
     pub page_ids: Vec<PageId>,
-    /// The page to put them in.
+    /// They go into this page: its id or address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub parent_page_id: Option<PageId>,
-    /// The space to put them in, at the top.
+    /// They go to the top of this space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub space_id: Option<SpaceId>,
-    /// The page to put them directly before, in whatever that one is in.
+    /// They go directly before this page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub before_page_id: Option<PageId>,
-    /// The page to put them directly after, in whatever that one is in.
+    /// They go directly after this page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub after_page_id: Option<PageId>,
-    /// Where in the page or the space. Left out, it is `last`.
+    /// `last` by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub position: Option<ListEnd>,
-    /// `ask` refuses another place where other people can see one of the pages. Left out, it is `accept`.
+    /// `ask` moves nothing if the readers would change.
     #[serde(default, deserialize_with = "left_out")]
     pub access_change: AccessChangeConsent,
 }
@@ -397,13 +397,13 @@ impl MovedPages {
 /// Tags to put on pages and to take off them, by name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TagPages {
-    /// 1 to 100.
+    /// 1 to 100 ids or addresses of pages.
     #[serde(deserialize_with = "some_pages")]
     pub page_ids: Vec<PageId>,
-    /// The names of tags that all of the pages have then. A tag that is not there yet is made.
+    /// Names of tags. A new name makes a tag.
     #[serde(default, deserialize_with = "some_tags")]
     pub add: Vec<TagName>,
-    /// The names of tags that none of the pages has then.
+    /// Names of tags to take off.
     #[serde(default, deserialize_with = "some_tags")]
     pub remove: Vec<TagName>,
 }

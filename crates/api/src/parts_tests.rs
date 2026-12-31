@@ -52,7 +52,7 @@ fn the_document_has_the_numbers_of_each_list() {
     // Of all lists the longest part has 5,000 items, and this one says its own number.
     let limit = json!({ "allOf": [named("ListLimit"), { "type": "integer", "maximum": 500 }] });
     assert_eq!(said(1), (json!("limit"), limit));
-    let limit = "How many items at most, 1 to 500; 300 if it is left out";
+    let limit = "1 to 500 items; 300 by default";
     assert_eq!(parameters[1]["description"], limit);
     assert_eq!(parameters[1]["required"], false);
 }

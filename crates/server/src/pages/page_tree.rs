@@ -68,18 +68,19 @@ impl Asked {
     }
 }
 
-/// Shows what is in the workspace, in a space or below some pages: a few levels of the tree, in the order that people see.
+/// Shows the tree of pages: of all spaces, of one, or below some pages.
 ///
-/// Without `page_ids` and `space_id` it has every space that the caller can open, with the pages in it. `subpages` says how
-/// many pages are directly below an item, and they are in the answer all together or not at all. So to read on, ask for
-/// every item that has `subpages` and none of them behind it: up to 100 pages in one request, as `page_ids`, and a space as
-/// `space_id`. Every page of `page_ids` is in the answer, in that order, with what is below it as far as there is room, the
-/// shortest lists first. One that is missing is in the trash, or the caller cannot open it.
-/// `limit` does not count what you name yourself. Only a list that is too long for any answer is cut: `next` says where it
-/// goes on, and is sent as `after`, without `page_ids` and `space_id` if you like: it says by itself which list that is.
-/// The rows of a database are counted as its `subpages`, and shown only if the database itself is in `page_ids`. Pages in
-/// something that the caller cannot open come last, as `detached`, but not with `page_ids`. What is in the trash is left out.
-/// `bad_request`: `after` is in a list that is not here any more, so ask from the beginning.
+/// It has a few levels, in the order that people see. Without `page_ids` and `space_id` it has every space that the
+/// caller can open, with the pages in it. `subpages` says how many pages are directly below an item, and they are in the
+/// answer all together or not at all. So to read on, ask for every item that has `subpages` and none of them behind it:
+/// up to 100 pages in one request, as `page_ids`, and a space as `space_id`. Every page of `page_ids` is in the answer,
+/// in that order, with what is below it as far as there is room, the shortest lists first. One that is missing is in the
+/// trash, or the caller cannot open it. `limit` does not count what you name yourself. Only a list that is too long for
+/// any answer is cut: `next` says where it goes on, and is sent as `after`, without `page_ids` and `space_id` if you
+/// like: it says by itself which list that is. The rows of a database are counted as its `subpages`, and shown only if
+/// the database itself is in `page_ids`. Pages in something that the caller cannot open come last, as `detached`, but not
+/// with `page_ids`. What is in the trash is left out. `bad_request`: `after` is in a list that is not here any more, so
+/// ask from the beginning.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/page-tree",
@@ -93,9 +94,9 @@ impl Asked {
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
-        ("page_ids" = Option<Vec<PageId>>, Query, style = Form, explode = false, description = "Only these pages and what is below them: 1 to 100 ids, with commas between them"),
-        ("space_id" = Option<SpaceId>, Query, description = "Only this space and what is in it. Not together with `page_ids`"),
-        ("depth" = Option<TreeDepth>, Query, description = "How many levels to show below the first one; 3 if it is left out"),
+        ("page_ids" = Option<Vec<PageId>>, Query, style = Form, explode = false, description = "1 to 100 pages, to show what is below them"),
+        ("space_id" = Option<SpaceId>, Query, description = "Only what is in this space"),
+        ("depth" = Option<TreeDepth>, Query, description = "1 to 5 levels below the first; 3 by default"),
         PartOf<PageTree>,
     ),
     responses(

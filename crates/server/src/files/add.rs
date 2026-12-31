@@ -28,7 +28,7 @@ pub(crate) struct Named {
     show: ShowFile,
 }
 
-/// Uploads a file to a page.
+/// Puts a file on a page.
 ///
 /// The body is the file itself, and `Content-Length` says how large it is. What kind of file it is, the
 /// server finds out by itself. The page shows it at its end with `show`, and otherwise not before a block names it:
@@ -48,6 +48,7 @@ pub(crate) struct Named {
         ("x-effect" = json!("add")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),

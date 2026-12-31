@@ -18,7 +18,7 @@ import type { UserId } from "./UserId";
  */
 export type SearchRequest = { 
 /**
- * The words to look for. Left out, whatever else is said makes the list.
+ * The words to look for.
  */
 text: SearchText, 
 /**
@@ -26,27 +26,27 @@ text: SearchText,
  */
 typing: Typing, 
 /**
- * Pages below one of these, at any depth. At most 20.
+ * Below one of these pages, at any depth.
  */
 below_page_ids: Array<PageId>, 
 /**
- * At most 20.
+ * In one of these spaces.
  */
 space_ids: Array<SpaceId>, 
 /**
- * Pages with one of these tags. At most 20.
+ * With one of these tags, from `list_tags`.
  */
 tag_ids: Array<TagId>, 
 /**
- * Tags by name, in any case. At most 20.
+ * With one of the tags of these names.
  */
 tags: Array<TagName>, 
 /**
- * Pages that one of these people has made. At most 20.
+ * Made by one of these people, from `list_members`.
  */
 created_by_ids: Array<UserId>, 
 /**
- * Edited last on this day or later, in UTC.
+ * Edited last on this day (UTC) or later.
  */
 edited_from?: Day, 
 /**
@@ -54,7 +54,7 @@ edited_from?: Day,
  */
 edited_to?: Day, 
 /**
- * Made on this day or later, in UTC.
+ * Made on this day or later.
  */
 created_from?: Day, 
 /**
@@ -62,18 +62,18 @@ created_from?: Day,
  */
 created_to?: Day, 
 /**
- * `true` looks for the words in titles and other names only.
+ * `true`: only in titles and other names.
  */
 title_only: boolean, 
 /**
- * Left out, it is `best`.
+ * `best` by default.
  */
 sort: SearchSort, 
 /**
- * The `next` of the part before this one. Left out, it is the first part.
+ * The `next` of the answer before.
  */
 after?: SearchCursor, 
 /**
- * How many pages at most, 1 to 20. Left out, it is 20.
+ * 1 to 20 pages; 20 by default.
  */
 limit?: SearchLimit, };

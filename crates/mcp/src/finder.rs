@@ -53,13 +53,9 @@ pub(crate) fn definitions(
             theirs().any(|tool| !is_listed(tool, shown) && runner_of(tool) == *runs)
         }
     };
-    let areas = areas(tools, caller).into_keys().collect::<Vec<_>>();
-    let areas = areas.join(", ");
     let words = words_of_any(tools);
     let finders: Vec<_> = ALL.into_iter().filter(is_of_use).collect();
-    let defined = finders
-        .into_iter()
-        .map(|finder| finder.definition(&areas, words));
+    let defined = finders.into_iter().map(|finder| finder.definition(words));
     defined.collect::<Vec<_>>().into_iter()
 }
 
@@ -82,7 +78,7 @@ impl Finder {
             Self::Find => json!({
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string", "description": "What you want to do, in a few English words, or names of tools" },
+                    "query": { "type": "string", "description": "What you want to do, in English: `who can see a page`. Or names of tools" },
                 },
                 "required": ["query"],
                 "additionalProperties": false,
@@ -90,8 +86,8 @@ impl Finder {
             Self::Run(_) => json!({
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "description": "The name of the tool" },
-                    "arguments": { "type": "object", "description": "Its arguments, as its `input_schema` says" },
+                    "name": { "type": "string", "description": "From `find_tools`" },
+                    "arguments": { "type": "object", "description": "As its `input_schema` says" },
                 },
                 "required": ["name", "arguments"],
                 "additionalProperties": false,
@@ -99,24 +95,21 @@ impl Finder {
         }
     }
 
-    /// `areas`: what there are tools about. `runs`: whose words the tools answer with that can be run.
-    fn definition(self, areas: &str, runs: Words) -> Definition {
+    /// `runs`: whose words the tools answer with that can be run.
+    fn definition(self, runs: Words) -> Definition {
         let (text, effect) = match self {
             Self::Find => (
-                format!(
-                    "Finds tools of Zettel by what they do, also the trash and who can see a page, or tells \
-                     everything about one by its name.\n\nThere are tools about: {areas}. The answer has up to \
-                     8 of them, each with all it does, its arguments with their fields, and how to call it. If \
-                     none fits, it has the names of all."
-                ),
+                "Finds all other tools of Zettel by what they do: for versions, files, access, people, groups, \
+                 notifications and more. Or tells everything about one by its name.\n\nUse it before you say that something \
+                 cannot be done.",
                 Effect::Read,
             ),
             Self::Run(Runs::OnlyReading) => (
-                "Runs a tool from `find_tools` that only reads. It refuses all others.".to_owned(),
+                "Runs a tool that `find_tools` has found, if it only reads.",
                 Effect::Read,
             ),
             Self::Run(Runs::Everything) => (
-                "Runs any tool from `find_tools`.".to_owned(),
+                "Runs a tool that `find_tools` has found: `{\"name\": \"duplicate_page\", \"arguments\": {\"page_id\": \"…\"}}`.",
                 Effect::Change,
             ),
         };

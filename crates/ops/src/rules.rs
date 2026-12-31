@@ -66,7 +66,7 @@ const SHARING: [&str; 6] = [
 ];
 
 /// The tools that every AI client has in front of it. More of them make it choose worse.
-pub(crate) const MAX_CORE: usize = 20;
+pub(crate) const MAX_CORE: usize = 15;
 
 /// The one route that no client of ours calls.
 pub(crate) const PROVIDERS_ROUTE: &str = "POST /api/auth/sso/{provider}/logout";

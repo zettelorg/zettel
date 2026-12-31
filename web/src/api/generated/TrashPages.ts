@@ -6,6 +6,6 @@ import type { PageId } from "./PageId";
  */
 export type TrashPages = { 
 /**
- * 1 to 100. One that is below another one of them goes along with that, and comes back with it.
+ * 1 to 100 ids or addresses of pages.
  */
 page_ids: Array<PageId>, };

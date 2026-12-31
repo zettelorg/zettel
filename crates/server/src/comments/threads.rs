@@ -25,12 +25,15 @@ pub(crate) struct Listed {
     state: Option<ThreadState>,
 }
 
-/// Lists the comment threads of a page, oldest first.
+/// Lists the comments on a page by their threads, oldest first.
 ///
-/// Each has its first comment and its newest. Everybody who can open the page reads them, also while it is in
-/// the trash. `named` has whoever wrote, resolved or is mentioned here and is in the workspace, and the pages
-/// that the comments link to, of those that the caller can open. A comment whose `said` is `unreadable` is
-/// damaged where it is stored.
+/// Each has its first and its newest comment: `get_thread` has all of them. To answer, send its `id` to `add_comment` as
+/// `thread_id`.
+///
+/// They are the open ones, or with `state` as `resolved` the others. `anchor` has the words that a thread is about.
+/// Everybody who can open the page reads them, also while it is in the trash. `named` has whoever wrote, resolved or is
+/// mentioned here and is in the workspace, and the pages that the comments link to, of those that the caller can open. A
+/// comment whose `said` is `unreadable` is damaged where it is stored.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads",
@@ -40,11 +43,12 @@ pub(crate) struct Listed {
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
-        ("state" = Option<ThreadState>, Query, description = "The threads in this state; `open` if left out"),
+        ("state" = Option<ThreadState>, Query, description = "`open` by default"),
         PartOf<ThreadList>,
     ),
     responses(
@@ -70,13 +74,13 @@ pub(crate) async fn list_threads(
 /// public link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,
 /// which is the most.
 ///
-/// With `start` and `end` the thread is about the words between them, which get its mark:
-/// nothing else of the page changes, and nobody has edited it by that. Each is a place in the text as an
-/// editor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark
-/// are stored together or not at all, and the answer comes when they are. `bad_request` about `start`: one
-/// of them is no place, there is no text between them that takes a comment, or it is more than 5,000
-/// UTF-16 units, as a browser counts characters, or in more than 100 pieces of text. `conflict`: the page does not have these places, or some of the words
-/// have 20 threads already. `page_busy` and `rate_limited`: try again later.
+/// With `start` and `end` the thread is about the words between them, which get its mark: nothing else of the page
+/// changes, and nobody has edited it by that. Each is a place in the text as an editor names the end of a selection (a
+/// relative position of Yjs, in hex digits). The thread and its mark are stored together or not at all, and the answer
+/// comes when they are. `bad_request` about `start`: one of them is no place, there is no text between them that takes a
+/// comment, or it is more than 5,000 UTF-16 units, as a browser counts characters, or in more than 100 pieces of text.
+/// `conflict`: the page does not have these places, or some of the words have 20 threads already. `page_busy` and
+/// `rate_limited`: try again later.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads",

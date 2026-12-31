@@ -15,7 +15,7 @@ export type WriteBody = { mode: BlocksMode, blocks: Array<Block>,
  */
 heading?: HeadingWords, 
 /**
- * The version that was read: nothing is written if the page has another one by now. Left out, it is written
+ * The `version` that you have read: nothing is written if the page has another one by now. Left out, it is written
  * whatever is there.
  */
 expected?: PageVersion, };

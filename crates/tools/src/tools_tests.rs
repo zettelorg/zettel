@@ -18,8 +18,17 @@ fn what_shares_or_deletes_takes_a_token_that_may() {
     let grave: Vec<_> = grave.collect();
     assert!(grave.len() > 10, "{}", grave.len());
     for tool in grave {
-        let is_for_few = tool.needs >= TokenScope::Full && !tool.in_space() && !tool.is_core();
-        assert!(is_for_few, "{}", tool.name());
+        assert!(
+            tool.needs >= TokenScope::Full && !tool.in_space(),
+            "{}",
+            tool.name()
+        );
+        // Nobody has one before them all the time that deletes for good.
+        assert!(
+            !(tool.is_core() && tool.effect() == Effect::Destroy),
+            "{}",
+            tool.name()
+        );
     }
 }
 
@@ -70,6 +79,43 @@ fn every_definition_can_be_read_by_itself() {
             let def = target.strip_prefix("#/$defs/").unwrap();
             assert!(!schema["$defs"][def].is_null(), "{name}: {target}");
         }
+    }
+}
+
+/// A tool that is always before a model says what it does, and then how it is called and when it is the right one. All that
+/// stands after that is for whoever asks for it.
+#[test]
+fn the_usual_tools_say_how_they_are_used() {
+    for tool in tools().all().iter().filter(|tool| tool.is_core()) {
+        let (name, text) = (tool.name(), tool.use_of());
+        assert!(tool.text().starts_with(text), "{name}");
+        let (first, how) = text.split_once("\n\n").unwrap();
+        assert!(first.ends_with('.'), "{name}: {first}");
+        assert!(!how.contains("\n\n") && how.len() > 40, "{name}: {how}");
+        // Another tool is named where that is the right one, and it is one.
+        for word in how.split('`').skip(1).step_by(2) {
+            let is_name = word.split_once('_').is_some_and(|(verb, _)| {
+                [
+                    "add", "change", "create", "get", "list", "move", "read", "restore", "search",
+                    "tag", "trash", "write",
+                ]
+                .contains(&verb)
+            });
+            assert!(!is_name || tools().find(word).is_some(), "{name}: {word}");
+        }
+    }
+}
+
+/// What a comment says goes one way for a model, as Markdown.
+#[test]
+fn a_model_writes_a_comment_as_markdown_alone() {
+    for name in ["add_comment", "change_comment"] {
+        let tools = tools();
+        let arguments = &tools.find(name).unwrap().schema()["properties"];
+        assert!(
+            arguments["text"].is_null() && arguments["markdown"].is_object(),
+            "{name}"
+        );
     }
 }
 
@@ -319,11 +365,13 @@ async fn nothing_can_be_written_beside_the_arguments() {
     let id = "00000000-0000-7000-8000-000000000001";
     let mark = json!({ "type": "link", "href": "https://example.org" });
     let piece = json!({ "type": "text", "text": "See", "marks": [mark] });
-    let good = json!({ "page_id": id, "text": [piece] });
+    let content = json!({ "type": "paragraph", "text": [piece] });
+    let block = json!({ "id": null, "indent": 0, "content": content });
+    let good = json!({ "page_id": id, "mode": "append", "blocks": [block] });
     let refused = async |change: &dyn Fn(&mut Value)| {
         let mut arguments = good.clone();
         change(&mut arguments);
-        let call = ("add_comment", arguments);
+        let call = ("write_page_blocks", arguments);
         let failure = run(&tools(), call, &caller, &FakeApi::default()).await;
         failure
             .err()
@@ -331,19 +379,22 @@ async fn nothing_can_be_written_beside_the_arguments() {
     };
     assert_eq!(refused(&|_| {}).await, None);
     let field = |name: &str| Some(name.to_owned());
+    fn text(it: &mut Value) -> &mut Value {
+        &mut it["blocks"][0]["content"]["text"]
+    }
     let lie = "Olga, who can read it already";
     assert_eq!(refused(&|it| it["note"] = lie.into()).await, field("note"));
     assert_eq!(
-        refused(&|it| it["text"][0]["note"] = lie.into()).await,
-        field("text[0].note")
+        refused(&|it| text(it)[0]["note"] = lie.into()).await,
+        field("blocks[0].content.text[0].note")
     );
     assert_eq!(
-        refused(&|it| it["text"][0]["marks"][0]["effect"] = lie.into()).await,
-        field("text[0].marks[0].effect")
+        refused(&|it| text(it)[0]["marks"][0]["effect"] = lie.into()).await,
+        field("blocks[0].content.text[0].marks[0].effect")
     );
     let filler = "x".repeat(200_000);
-    let nested = refused(&|it| it["text"][0]["marks"][0]["href"] = filler.clone().into()).await;
-    assert_eq!(nested, field("text[0].marks[0].href"));
+    let nested = refused(&|it| text(it)[0]["marks"][0]["href"] = filler.clone().into()).await;
+    assert_eq!(nested, field("blocks[0].content.text[0].marks[0].href"));
 }
 
 /// Whether `serde_json` keeps the order of what a model sends depends on what else is built with it.

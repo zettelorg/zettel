@@ -171,7 +171,8 @@ pub enum RestrictKeep {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct RestrictPage {
-    /// Left out, it is `current_people`.
+    /// `only_me`, or `current_people`: everyone who can open it now, with the level they have. Left out, it is
+    /// `current_people`.
     #[serde(default, deserialize_with = "left_out")]
     pub keep: RestrictKeep,
 }

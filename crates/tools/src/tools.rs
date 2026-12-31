@@ -21,6 +21,9 @@ use crate::tool_call::ToolCall;
 use crate::tree;
 use crate::{Caller, JsonObject};
 
+/// Between two paragraphs of a text.
+const PARAGRAPH: &str = "\n\n";
+
 /// A route that no tool can be made of.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{id} cannot be a tool: {fault}")]
@@ -38,6 +41,9 @@ pub struct Tools {
 /// One route, as a tool.
 #[derive(Debug)]
 pub struct Tool {
+    /// What it does, when to use it, and how.
+    use_of: String,
+    /// The same, and all else that there is to say.
     text: String,
     route: Operation,
     needs: TokenScope,
@@ -104,6 +110,7 @@ impl Tool {
             .flatten();
         let input = Input::of(route, by_address, catalog.schemas())?;
         let mut tool = Self {
+            use_of: String::new(),
             text: String::new(),
             route: route.clone(),
             needs,
@@ -111,7 +118,7 @@ impl Tool {
             shows_comments: comments::are_in(route, catalog.schemas()),
             input,
         };
-        tool.text = tool.described();
+        (tool.use_of, tool.text) = tool.described();
         Ok(tool)
     }
 
@@ -124,6 +131,13 @@ impl Tool {
     #[must_use]
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// What a model has to know before it calls it: what it does, when it is the right one, how it is called and what its
+    /// answer is good for. The beginning of [`Tool::text`], which also has every condition and every error.
+    #[must_use]
+    pub fn use_of(&self) -> &str {
+        &self.use_of
     }
 
     /// Its arguments, as a JSON Schema. The fields of every object are in the order of their names.
@@ -172,24 +186,33 @@ impl Tool {
         self.needs <= caller.scope && (caller.reach.is_none() || self.in_space())
     }
 
-    /// See [`Tool::text`].
-    fn described(&self) -> String {
+    /// See [`Tool::use_of`] and [`Tool::text`]. What is said here about a tool that answers in another way than its route
+    /// stands in the place of the first paragraph of the route, which is for programs then.
+    fn described(&self) -> (String, String) {
         let Operation {
             id,
             summary,
             details,
             ..
         } = &self.route;
-        let about_file = self.input.takes_a_file().then(file::about);
-        let about_hits = (id.as_str() == hits::SEARCH).then(|| hits::ABOUT.to_owned());
-        let about_page = (id.as_str() == page::READ).then(|| page::ABOUT.to_owned());
-        let about_tree = (id.as_str() == tree::TREE).then(|| tree::ABOUT.to_owned());
-        let ours = [about_file, about_hits, about_page, about_tree];
-        let ours = ours.iter().map(Option::as_ref);
-        let parts = [Some(summary), Some(details)].into_iter().chain(ours);
-        let parts = parts.flatten().filter(|part| !part.is_empty());
-        let parts: Vec<&str> = parts.map(String::as_str).collect();
-        parts.join("\n\n")
+        let ours = match id.as_str() {
+            _ if self.input.takes_a_file() => Some(file::ABOUT),
+            hits::SEARCH => Some(hits::ABOUT),
+            page::READ => Some(page::ABOUT),
+            tree::TREE => Some(tree::ABOUT),
+            _ => None,
+        };
+        let (first, rest) = match ours {
+            Some(ours) => (ours, details.as_str()),
+            None => details.split_once(PARAGRAPH).unwrap_or((details, "")),
+        };
+        let paragraphs = |parts: [&str; 2]| {
+            let parts = parts.into_iter().filter(|part| !part.is_empty());
+            parts.collect::<Vec<_>>().join(PARAGRAPH)
+        };
+        let use_of = paragraphs([summary, first]);
+        let text = paragraphs([&use_of, rest]);
+        (use_of, text)
     }
 
     pub(crate) fn call(&self, arguments: JsonObject, workspace: Uuid) -> Result<Call, Failure> {

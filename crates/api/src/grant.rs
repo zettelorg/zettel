@@ -67,12 +67,12 @@ impl From<GrantChange> for GivenLevel {
 /// `user_id`, `group_id`, `email`, `person` and `everyone`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct SetAccess {
-    /// A member of the workspace.
+    /// A member, from `list_members`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub user_id: Option<UserId>,
-    /// A group of the workspace.
+    /// A group, from `list_groups`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
@@ -82,8 +82,7 @@ pub struct SetAccess {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub email: Option<EmailAddress>,
-    /// A member, by their whole name, in capitals or not. If nobody or more than one is called that, nothing is changed
-    /// and the refusal lists who it can be.
+    /// A member, by their whole name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
@@ -93,8 +92,7 @@ pub struct SetAccess {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub everyone: Option<bool>,
-    /// What they may do then. `none` takes away what this page or space itself gives them. What they have through a
-    /// group or through everyone stays, and the answer says what that is.
+    /// Each level includes the ones before it. `none` takes away what they have here, not what a group or everyone has.
     pub level: GivenLevel,
 }
 

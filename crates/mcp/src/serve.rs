@@ -167,7 +167,7 @@ impl ServerHandler for Zettel {
         request: InitializeRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<InitializeResult, ErrorData> {
-        let text = instructions(&self.tools, Admitted::of(&context)?.caller);
+        let text = instructions(Admitted::of(&context)?.caller);
         let result = self.negotiate_initialize(&request)?;
         context.peer.set_peer_info(request);
         Ok(result.with_instructions(text))
@@ -177,7 +177,7 @@ impl ServerHandler for Zettel {
         &self,
         context: RequestContext<RoleServer>,
     ) -> Result<DiscoverResult, ErrorData> {
-        let text = instructions(&self.tools, Admitted::of(&context)?.caller);
+        let text = instructions(Admitted::of(&context)?.caller);
         let info = self.get_info().with_instructions(text);
         let mut result = DiscoverResult::from_server_info(VERSIONS.to_vec(), info);
         result.ttl_ms = FRESH_FOR_MS;

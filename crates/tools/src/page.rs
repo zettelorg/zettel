@@ -16,8 +16,7 @@ const PART: &str = "part";
 const PATH: &str = "path";
 
 /// Said beside what the route says about itself.
-pub(crate) const ABOUT: &str = "Here you get part 1 if you leave out `part`. If `parts` is more than 1, ask for the others. `get_page_tree` has the \
-     subpages after the first 50; a `count` of 1000 stands for that many or more.";
+pub(crate) const ABOUT: &str = "Read a page before you change its text. If `parts` is more than 1, ask for the others with `part`.";
 
 /// What stands for something that is left out, or that the caller cannot open.
 pub(crate) const MORE: &str = "…";

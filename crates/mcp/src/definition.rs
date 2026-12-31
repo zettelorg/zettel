@@ -1,13 +1,13 @@
 //! A tool as the protocol shows it, and which ones a client gets to see.
 
-use rmcp::model::{Tool as Definition, ToolAnnotations};
-use zettel_api::TokenScope;
+use rmcp::model::{MetaObject, Tool as Definition, ToolAnnotations};
 use zettel_ops::{Effect, Method, Operation};
-use zettel_tools::{Caller, Tool, Tools};
+use zettel_tools::{Caller, JsonObject, Tool, Tools};
 
 use crate::finder;
 use crate::options::{Options, Shown};
 use crate::short::in_short;
+use crate::whole::whole;
 
 /// What `tools/list` answers: always in the same order, and by token and address alone.
 pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<Definition> {
@@ -19,42 +19,67 @@ pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<De
     listed
 }
 
-/// What the tools are about that no list has, by the group of their routes: few conversations need them, and the
-/// longest list has no room for more (`the_lists_stay_small`). `find_tools` knows them, and the tools that run
-/// others run them.
-const ONLY_FOUND: [&str; 2] = ["databases", "properties"];
+/// What the tools are about that no list has, by the group of their routes: few conversations need them, and every
+/// other tool is easier to choose without them. `find_tools` knows them, and the tools that run others run them.
+const ONLY_FOUND: [&str; 7] = [
+    "audit",
+    "databases",
+    "invites",
+    "previews",
+    "properties",
+    "search",
+    "workspaces",
+];
+
+/// The same for single tools of an area that the lists have. Blocks are for a program that shows a page: a model reads and
+/// writes one as Markdown.
+const ONLY_FOUND_ALONE: [&str; 2] = ["get_page_blocks", "write_page_blocks"];
+
+fn is_only_found(tool: &Tool) -> bool {
+    ONLY_FOUND.contains(&tool.route().group.as_str()) || ONLY_FOUND_ALONE.contains(&tool.name())
+}
 
 /// Whether a list has a tool under its own name. What it does not have is found, and run by another tool
-/// (`finder::runner_of`): this is the one place that says which. The usual list has the few that are used most, and
-/// what a token of more than `write` was made for: whatever shares or deletes for good takes one.
+/// (`finder::runner_of`): this is the one place that says which. The usual list has the few that are used most, which their
+/// routes say of themselves (`x-mcp`).
 pub(crate) fn is_listed(tool: &Tool, shown: Shown) -> bool {
-    let is_in = match shown {
-        Shown::All => true,
-        Shown::Core => {
-            tool.is_core() || (tool.effect() != Effect::Read && tool.needs() > TokenScope::Write)
-        }
-    };
-    is_in && !ONLY_FOUND.contains(&tool.route().group.as_str())
+    match shown {
+        Shown::All => !is_only_found(tool),
+        Shown::Core => tool.is_core(),
+    }
 }
 
-/// Usual enough to be in every list, but few conversations need them, and what they take is long.
-const USUAL_IN_SHORT: [&str; 2] = ["change_page", "move_pages"];
+/// What nearly every conversation about notes needs. A client that loads the definition of a tool only when somebody has
+/// searched for it has these from the start, so the first call is the right one.
+const ALWAYS_THERE: [&str; 8] = [
+    "change_page",
+    "create_page",
+    "get_page_tree",
+    "move_pages",
+    "read_page",
+    "search_pages",
+    "trash_pages",
+    "write_page",
+];
 
-/// Whether a list has everything about a tool. Those are for searching, reading, writing and making pages.
-fn is_whole(tool: &Tool) -> bool {
-    tool.is_core() && !USUAL_IN_SHORT.contains(&tool.name())
-}
+/// How a tool says that to Claude Code (<https://code.claude.com/docs/en/mcp>). Other clients pass over it.
+const ALWAYS_LOAD: &str = "anthropic/alwaysLoad";
 
 /// A tool as it is in a list: whole, or in short.
 pub(crate) fn define(tool: &Tool) -> Definition {
-    let (text, schema) = if is_whole(tool) {
-        (tool.text().to_owned(), tool.schema().clone())
+    let (text, schema) = if tool.is_core() {
+        whole(tool)
     } else {
         in_short(tool)
     };
     let hints = hints(tool.effect(), is_repeatable(tool.route()), words_of(tool));
     let name = tool.name().to_owned();
-    Definition::new(name, text, schema).with_annotations(hints)
+    let mut definition = Definition::new(name, text, schema).with_annotations(hints);
+    if ALWAYS_THERE.contains(&tool.name()) {
+        let mark = JsonObject::from_iter([(ALWAYS_LOAD.to_owned(), true.into())]);
+        definition.meta = Some(MetaObject(mark));
+    }
+    definition
 }
 
 /// These replace what is there, or add something to it, by what they are told. What is added twice is there twice.
@@ -101,17 +126,16 @@ pub(crate) fn words_of_any(tools: &Tools) -> Words {
     }
 }
 
+/// What the protocol takes for true if nothing is said is not said: every definition is shorter by that. A tool that changes
+/// something can destroy, one that only reads cannot, and whether a second call changes nothing more is said if it is so.
 pub(crate) fn hints(effect: Effect, is_repeatable: bool, words: Words) -> ToolAnnotations {
-    let (reads, may_destroy) = match effect {
-        Effect::Read => (true, false),
-        Effect::Add => (false, false),
-        Effect::Change | Effect::Share | Effect::Destroy => (false, true),
-    };
     let hints = ToolAnnotations::new()
-        .read_only(reads)
-        .destructive(may_destroy)
+        .read_only(effect == Effect::Read)
         .open_world(words == Words::AlsoOfStrangers);
-    // Without the word it is not: every definition is shorter by that.
+    let hints = match effect {
+        Effect::Add => hints.destructive(false),
+        Effect::Read | Effect::Change | Effect::Share | Effect::Destroy => hints,
+    };
     if is_repeatable {
         return hints.idempotent(true);
     }

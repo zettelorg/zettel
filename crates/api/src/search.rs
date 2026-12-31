@@ -195,33 +195,33 @@ impl SearchCursor {
 /// are one list. One that names something the reader cannot see fits no page.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 pub struct SearchRequest {
-    /// The words to look for. Left out, whatever else is said makes the list.
+    /// The words to look for.
     #[serde(default, deserialize_with = "left_out")]
     pub text: SearchText,
     /// Left out, it is `complete`.
     #[serde(default, deserialize_with = "left_out")]
     pub typing: Typing,
-    /// Pages below one of these, at any depth. At most 20.
+    /// Below one of these pages, at any depth.
     #[serde(default, deserialize_with = "some_things")]
     #[schema(max_items = 20)]
     pub below_page_ids: Vec<PageId>,
-    /// At most 20.
+    /// In one of these spaces.
     #[serde(default, deserialize_with = "some_things")]
     #[schema(max_items = 20)]
     pub space_ids: Vec<SpaceId>,
-    /// Pages with one of these tags. At most 20.
+    /// With one of these tags, from `list_tags`.
     #[serde(default, deserialize_with = "some_things")]
     #[schema(max_items = 20)]
     pub tag_ids: Vec<TagId>,
-    /// Tags by name, in any case. At most 20.
+    /// With one of the tags of these names.
     #[serde(default, deserialize_with = "some_things")]
     #[schema(max_items = 20)]
     pub tags: Vec<TagName>,
-    /// Pages that one of these people has made. At most 20.
+    /// Made by one of these people, from `list_members`.
     #[serde(default, deserialize_with = "some_things")]
     #[schema(max_items = 20)]
     pub created_by_ids: Vec<UserId>,
-    /// Edited last on this day or later, in UTC.
+    /// Edited last on this day (UTC) or later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
@@ -231,7 +231,7 @@ pub struct SearchRequest {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub edited_to: Option<Day>,
-    /// Made on this day or later, in UTC.
+    /// Made on this day or later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
@@ -241,18 +241,18 @@ pub struct SearchRequest {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub created_to: Option<Day>,
-    /// `true` looks for the words in titles and other names only.
+    /// `true`: only in titles and other names.
     #[serde(default, deserialize_with = "left_out")]
     pub title_only: bool,
-    /// Left out, it is `best`.
+    /// `best` by default.
     #[serde(default, deserialize_with = "left_out")]
     pub sort: SearchSort,
-    /// The `next` of the part before this one. Left out, it is the first part.
+    /// The `next` of the answer before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub after: Option<SearchCursor>,
-    /// How many pages at most, 1 to 20. Left out, it is 20.
+    /// 1 to 20 pages; 20 by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]

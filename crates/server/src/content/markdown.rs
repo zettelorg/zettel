@@ -29,21 +29,21 @@ use crate::files::not_shown;
 use crate::http::AnswerBy;
 use crate::{ApiError, AppState, Lane};
 
-/// Writes Markdown at the end of a page or under a heading, in place of all that is there, or in place of single pieces.
+/// Adds text to a page, exchanges pieces of it, or replaces all of it.
 ///
-/// `append` adds `markdown`, `replace` makes it all there is, and `exchange` puts the `new` of each of the `pieces` where
-/// its `old` is: prefer that for a small change. It answers once the change is stored. Only blocks that differ are
-/// changed, and the rest keeps its colours and comments. People who have the page open see it at once, and what they
-/// type meanwhile stays. What was there is kept as the version `undo_version_id`: restore it to undo a `replace` or an
-/// `exchange`. An `append` is undone by exchanging the new text for `""`; if the page had the same text before, name some of
-/// the text around the new one with it.
-/// If one of the `files` does not come, nothing is written, and the error says what to do. `still_fetching`: one has not come yet.
-/// `body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is for a `replace` and does
-/// not stand for all of the text. `bad_request`
-/// also for a piece that is not there exactly once, and for a `heading` that the page has not, or more than once: the
-/// message quotes what the page has. `page_trashed`: the page is in the trash.
-/// `page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,
-/// or the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.
+/// A small change: `{"page_id": "…", "mode": "exchange", "pieces": [{"old": "at 9", "new": "at 10"}]}`. An `append` needs no
+/// reading before. To undo it, send `undo_version_id` to `restore_version`, or exchange what you added for `""`.
+/// `still_fetching`: send the same again.
+///
+/// `still_fetching`: one of the `files` is on its way. It answers once the change is stored. Only blocks that differ are
+/// changed, and the rest keeps its colours and comments. People who have the page open see it at once, and what they type
+/// meanwhile stays. If the page had the text of an `append` before, name some of the text around the new one to undo it.
+/// If one of the `files` does not come, nothing is written, and the error says what to do. `body_changed`: the page, or a
+/// title in it, is not as in `expected` any more, or `expected` is for a `replace` and does not stand for all of the
+/// text. `bad_request` also for a piece that is not there exactly once, and for a `heading` that the page has not, or
+/// more than once: the message quotes what the page has. `page_trashed`: the page is in the trash. `page_damaged`: its
+/// content has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would get too large.
+/// `page_busy` (429): nothing was changed, and the same can be sent again.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/markdown",

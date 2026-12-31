@@ -388,11 +388,12 @@
         "description": "A comment on a page: an answer in the thread `thread_id`, or a new thread, about the words `quote` or about the whole\npage. It says `markdown` or `text`, one of them.",
         "properties": {
           "markdown": {
-            "$ref": "#/components/schemas/CommentMarkdown"
+            "$ref": "#/components/schemas/CommentMarkdown",
+            "description": "Paragraphs with bold, italic, code, links and mentions."
           },
           "quote": {
             "$ref": "#/components/schemas/QuotedWords",
-            "description": "The words of the page that it is about, copied from there. They have to be in one place alone."
+            "description": "Words of one paragraph, item or cell, copied from the page, and there only once."
           },
           "text": {
             "$ref": "#/components/schemas/CommentBody",
@@ -400,7 +401,7 @@
           },
           "thread_id": {
             "$ref": "#/components/schemas/ThreadId",
-            "description": "The thread that it answers in."
+            "description": "From `list_threads`."
           }
         },
         "type": "object"
@@ -3611,10 +3612,10 @@
           },
           "expected_icon": {
             "$ref": "#/components/schemas/IconOrNone",
-            "description": "The icon that `icon` may replace, `\"\"` for none. If the page has another one by now: `value_changed`."
+            "description": "From a `was`: what `icon` may replace."
           },
           "expected_other_names": {
-            "description": "The other names that `other_names` may replace, all of them in their order. If the page has others by now:\n`value_changed`.",
+            "description": "From a `was`: what `other_names` may replace.",
             "items": {
               "$ref": "#/components/schemas/OtherName"
             },
@@ -3623,13 +3624,14 @@
           },
           "expected_titles": {
             "$ref": "#/components/schemas/KnownTitles",
-            "description": "The titles that `title` may replace. If the page has another one by now, nothing is changed, and the answer is\n`title_changed`."
+            "description": "From a `was`: what `title` may replace."
           },
           "icon": {
-            "$ref": "#/components/schemas/IconOrNone"
+            "$ref": "#/components/schemas/IconOrNone",
+            "description": "An emoji; `\"\"` for none."
           },
           "other_names": {
-            "description": "All the other names there are to be, at most 10. `[]` takes them away.",
+            "description": "All other names that search finds it by; `[]` for none.",
             "items": {
               "$ref": "#/components/schemas/OtherName"
             },
@@ -3637,7 +3639,8 @@
             "type": "array"
           },
           "title": {
-            "$ref": "#/components/schemas/PageTitle"
+            "$ref": "#/components/schemas/PageTitle",
+            "description": "On one line."
           }
         },
         "type": "object"
@@ -4216,7 +4219,7 @@
         "type": "array"
       },
       "CommentId": {
-        "description": "One comment of a thread. Later ones have greater ids.",
+        "description": "One comment of a thread, from `get_thread`. Later ones have greater ids.",
         "format": "id",
         "type": "string"
       },
@@ -5099,7 +5102,7 @@
         "properties": {
           "subpages": {
             "$ref": "#/components/schemas/SubpageCopy",
-            "description": "Left out, it is `none`."
+            "description": "`all` copies the pages below it too, but for those with a restricted access list. Left out, it is `none`."
           }
         },
         "type": "object"
@@ -5464,7 +5467,7 @@
           },
           "url": {
             "$ref": "#/components/schemas/WebLink",
-            "description": "The address of the file itself, not of a page that shows it."
+            "description": "The address of the file, not of a page that shows it."
           }
         },
         "required": [
@@ -5500,7 +5503,7 @@
         "type": "string"
       },
       "FileId": {
-        "description": "A file on a page.",
+        "description": "A file on a page, from `list_files`.",
         "format": "id",
         "type": "string"
       },
@@ -5802,7 +5805,7 @@
         ]
       },
       "GroupId": {
-        "description": "A group of members.",
+        "description": "A group of members, from `list_groups`.",
         "format": "id",
         "type": "string"
       },
@@ -8827,18 +8830,18 @@
         "properties": {
           "access_change": {
             "$ref": "#/components/schemas/AccessChangeConsent",
-            "description": "`ask` refuses another place where other people can see one of the pages. Left out, it is `accept`."
+            "description": "`ask` moves nothing if the readers would change."
           },
           "after_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "The page to put them directly after, in whatever that one is in."
+            "description": "They go directly after this page."
           },
           "before_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "The page to put them directly before, in whatever that one is in."
+            "description": "They go directly before this page."
           },
           "page_ids": {
-            "description": "1 to 100. One that is below another one of them goes along with that and stays in it.",
+            "description": "1 to 100 ids or addresses of pages.",
             "items": {
               "$ref": "#/components/schemas/PageId"
             },
@@ -8846,15 +8849,15 @@
           },
           "parent_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "The page to put them in."
+            "description": "They go into this page: its id or address."
           },
           "position": {
             "$ref": "#/components/schemas/ListEnd",
-            "description": "Where in the page or the space. Left out, it is `last`."
+            "description": "`last` by default."
           },
           "space_id": {
             "$ref": "#/components/schemas/SpaceId",
-            "description": "The space to put them in, at the top."
+            "description": "They go to the top of this space."
           }
         },
         "required": [
@@ -9298,48 +9301,50 @@
         "properties": {
           "after_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "The page to put it directly after, in whatever that one is in."
+            "description": "Goes directly after this page."
           },
           "before_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "The page to put it directly before, in whatever that one is in."
+            "description": "Goes directly before this page."
           },
           "files": {
-            "description": "Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,\nand those that it does not name go to its end.",
+            "description": "Up to 10. The text shows each by its place here, as `![a map](file:0)`, and the others at its end.",
             "items": {
               "$ref": "#/components/schemas/SentFile"
             },
             "type": "array"
           },
           "icon": {
-            "$ref": "#/components/schemas/Icon"
+            "$ref": "#/components/schemas/Icon",
+            "description": "An emoji."
           },
           "markdown": {
-            "description": "The text of the page, as Markdown. Left out, the page is empty. Do not repeat the title in it: a first heading that\nsays the same is left out.",
+            "description": "The text, without the title.",
             "maxLength": 1048576,
             "type": "string"
           },
           "parent_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "The page to put it in."
+            "description": "Goes into this page: its id or address."
           },
           "position": {
             "$ref": "#/components/schemas/ListEnd",
-            "description": "Where in the page or the space. Left out, it is `last`."
+            "description": "`last` by default."
           },
           "space_id": {
             "$ref": "#/components/schemas/SpaceId",
-            "description": "The space to put it in, at the top."
+            "description": "Goes to the top of this space."
           },
           "tags": {
-            "description": "The names of tags to put on it. A tag that is not there yet is made.",
+            "description": "Names of tags. A new name makes a tag.",
             "items": {
               "$ref": "#/components/schemas/TagName"
             },
             "type": "array"
           },
           "title": {
-            "$ref": "#/components/schemas/PageTitle"
+            "$ref": "#/components/schemas/PageTitle",
+            "description": "On one line."
           }
         },
         "required": [
@@ -9556,11 +9561,11 @@
         "properties": {
           "everyone": {
             "$ref": "#/components/schemas/AccessLevel",
-            "description": "What everyone in the workspace but guests may do in it. Left out, only you and whom you let in can open it."
+            "description": "What everyone in the workspace but guests may do in it; each level includes the ones before it. Left out, only you and\nwhom you let in can open it."
           },
           "icon": {
             "$ref": "#/components/schemas/Icon",
-            "description": "Left out, it has none."
+            "description": "An emoji. Left out, it has none."
           },
           "name": {
             "$ref": "#/components/schemas/SpaceName"
@@ -10760,7 +10765,7 @@
         "type": "object"
       },
       "PageId": {
-        "description": "A page.",
+        "description": "A page, from `search_pages` or `get_page_tree`.",
         "format": "id",
         "type": "string"
       },
@@ -14227,7 +14232,7 @@
         "properties": {
           "keep": {
             "$ref": "#/components/schemas/RestrictKeep",
-            "description": "Left out, it is `current_people`."
+            "description": "`only_me`, or `current_people`: everyone who can open it now, with the level they have. Left out, it is\n`current_people`."
           }
         },
         "type": "object"
@@ -15492,10 +15497,10 @@
         "properties": {
           "after": {
             "$ref": "#/components/schemas/SearchCursor",
-            "description": "The `next` of the part before this one. Left out, it is the first part."
+            "description": "The `next` of the answer before."
           },
           "below_page_ids": {
-            "description": "Pages below one of these, at any depth. At most 20.",
+            "description": "Below one of these pages, at any depth.",
             "items": {
               "$ref": "#/components/schemas/PageId"
             },
@@ -15503,7 +15508,7 @@
             "type": "array"
           },
           "created_by_ids": {
-            "description": "Pages that one of these people has made. At most 20.",
+            "description": "Made by one of these people, from `list_members`.",
             "items": {
               "$ref": "#/components/schemas/UserId"
             },
@@ -15512,7 +15517,7 @@
           },
           "created_from": {
             "$ref": "#/components/schemas/Day",
-            "description": "Made on this day or later, in UTC."
+            "description": "Made on this day or later."
           },
           "created_to": {
             "$ref": "#/components/schemas/Day",
@@ -15520,7 +15525,7 @@
           },
           "edited_from": {
             "$ref": "#/components/schemas/Day",
-            "description": "Edited last on this day or later, in UTC."
+            "description": "Edited last on this day (UTC) or later."
           },
           "edited_to": {
             "$ref": "#/components/schemas/Day",
@@ -15528,14 +15533,14 @@
           },
           "limit": {
             "$ref": "#/components/schemas/SearchLimit",
-            "description": "How many pages at most, 1 to 20. Left out, it is 20."
+            "description": "1 to 20 pages; 20 by default."
           },
           "sort": {
             "$ref": "#/components/schemas/SearchSort",
-            "description": "Left out, it is `best`."
+            "description": "`best` by default."
           },
           "space_ids": {
-            "description": "At most 20.",
+            "description": "In one of these spaces.",
             "items": {
               "$ref": "#/components/schemas/SpaceId"
             },
@@ -15543,7 +15548,7 @@
             "type": "array"
           },
           "tag_ids": {
-            "description": "Pages with one of these tags. At most 20.",
+            "description": "With one of these tags, from `list_tags`.",
             "items": {
               "$ref": "#/components/schemas/TagId"
             },
@@ -15551,7 +15556,7 @@
             "type": "array"
           },
           "tags": {
-            "description": "Tags by name, in any case. At most 20.",
+            "description": "With one of the tags of these names.",
             "items": {
               "$ref": "#/components/schemas/TagName"
             },
@@ -15560,10 +15565,10 @@
           },
           "text": {
             "$ref": "#/components/schemas/SearchText",
-            "description": "The words to look for. Left out, whatever else is said makes the list."
+            "description": "The words to look for."
           },
           "title_only": {
-            "description": "`true` looks for the words in titles and other names only.",
+            "description": "`true`: only in titles and other names.",
             "type": "boolean"
           },
           "typing": {
@@ -15740,15 +15745,15 @@
         "properties": {
           "content": {
             "$ref": "#/components/schemas/FileContent",
-            "description": "Up to 700 KiB of it, which count towards the size of the request."
+            "description": "Base64, up to 700 KiB, if it has no address."
           },
           "name": {
             "$ref": "#/components/schemas/FileName",
-            "description": "What it is called. Needed with `content`."
+            "description": "Needed with `content`."
           },
           "url": {
             "$ref": "#/components/schemas/WebLink",
-            "description": "The server fetches it from there."
+            "description": "Its address on the web."
           }
         },
         "type": "object"
@@ -15896,19 +15901,19 @@
           },
           "group_id": {
             "$ref": "#/components/schemas/GroupId",
-            "description": "A group of the workspace."
+            "description": "A group, from `list_groups`."
           },
           "level": {
             "$ref": "#/components/schemas/GivenLevel",
-            "description": "What they may do then. `none` takes away what this page or space itself gives them. What they have through a\ngroup or through everyone stays, and the answer says what that is."
+            "description": "Each level includes the ones before it. `none` takes away what they have here, not what a group or everyone has."
           },
           "person": {
             "$ref": "#/components/schemas/DisplayName",
-            "description": "A member, by their whole name, in capitals or not. If nobody or more than one is called that, nothing is changed\nand the refusal lists who it can be."
+            "description": "A member, by their whole name."
           },
           "user_id": {
             "$ref": "#/components/schemas/UserId",
-            "description": "A member of the workspace."
+            "description": "A member, from `list_members`."
           }
         },
         "required": [
@@ -16238,7 +16243,7 @@
         "type": "object"
       },
       "SpaceId": {
-        "description": "A space.",
+        "description": "A space, from `list_spaces` or `get_page_tree`.",
         "format": "id",
         "type": "string"
       },
@@ -17280,7 +17285,7 @@
         "type": "object"
       },
       "TagId": {
-        "description": "A tag.",
+        "description": "A tag, from `list_tags`.",
         "format": "id",
         "type": "string"
       },
@@ -17315,21 +17320,21 @@
         "description": "Tags to put on pages and to take off them, by name.",
         "properties": {
           "add": {
-            "description": "The names of tags that all of the pages have then. A tag that is not there yet is made.",
+            "description": "Names of tags. A new name makes a tag.",
             "items": {
               "$ref": "#/components/schemas/TagName"
             },
             "type": "array"
           },
           "page_ids": {
-            "description": "1 to 100.",
+            "description": "1 to 100 ids or addresses of pages.",
             "items": {
               "$ref": "#/components/schemas/PageId"
             },
             "type": "array"
           },
           "remove": {
-            "description": "The names of tags that none of the pages has then.",
+            "description": "Names of tags to take off.",
             "items": {
               "$ref": "#/components/schemas/TagName"
             },
@@ -17408,16 +17413,16 @@
         "description": "A piece of the Markdown of a page, and what to put in its place.",
         "properties": {
           "all": {
-            "description": "Changes every place that is written like `old`. Left out, it is `false`.",
+            "description": "`true` changes it wherever it is.",
             "type": "boolean"
           },
           "new": {
-            "description": "`\"\"` takes the piece away.",
+            "description": "`\"\"` takes it away.",
             "maxLength": 8388608,
             "type": "string"
           },
           "old": {
-            "description": "As the page writes it. It has to be there exactly once, if `all` is not said.",
+            "description": "Just as `read_page` shows it, and there only once.",
             "maxLength": 8388608,
             "type": "string"
           }
@@ -17690,7 +17695,7 @@
         ]
       },
       "ThreadId": {
-        "description": "A comment thread. The words that it is about carry it as a mark.",
+        "description": "A comment thread, from `list_threads`. The words that it is about carry it as a mark.",
         "format": "id",
         "type": "string"
       },
@@ -18131,7 +18136,7 @@
         "description": "Pages to put in the trash together: all of them, or none.",
         "properties": {
           "page_ids": {
-            "description": "1 to 100. One that is below another one of them goes along with that, and comes back with it.",
+            "description": "1 to 100 ids or addresses of pages.",
             "items": {
               "$ref": "#/components/schemas/PageId"
             },
@@ -18578,7 +18583,7 @@
         "type": "string"
       },
       "UserId": {
-        "description": "An account.",
+        "description": "An account: the `user_id` of a person in `list_members`.",
         "format": "id",
         "type": "string"
       },
@@ -18930,7 +18935,7 @@
         "type": "object"
       },
       "VersionId": {
-        "description": "An older version of a page.",
+        "description": "A version of a page: an `undo_version_id`, or one of `list_versions`.",
         "format": "id",
         "type": "string"
       },
@@ -19662,7 +19667,7 @@
           },
           "expected": {
             "$ref": "#/components/schemas/PageVersion",
-            "description": "The version that was read: nothing is written if the page has another one by now. Left out, it is written\nwhatever is there."
+            "description": "The `version` that you have read: nothing is written if the page has another one by now. Left out, it is written\nwhatever is there."
           },
           "heading": {
             "$ref": "#/components/schemas/HeadingWords",
@@ -19684,10 +19689,10 @@
         "properties": {
           "expected": {
             "$ref": "#/components/schemas/MarkdownVersion",
-            "description": "The version that was read: nothing is written if the page has another one by now. Left out, it is written\nwhatever is there."
+            "description": "The `version` that you have read: refused if it is another one by now."
           },
           "files": {
-            "description": "Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,\nand those that it does not name go to its end.",
+            "description": "Up to 10. The text shows each by its place here, as `![a map](file:0)`, and the others at its end.",
             "items": {
               "$ref": "#/components/schemas/SentFile"
             },
@@ -19695,18 +19700,19 @@
           },
           "heading": {
             "$ref": "#/components/schemas/HeadingWords",
-            "description": "What a heading of the page says. The text goes to the end of what stands under it. Left out, it goes to the end\nof the page."
+            "description": "For `append`: the words of a heading, to add it under that."
           },
           "markdown": {
+            "description": "The text to add, or all of the new text.",
             "maxLength": 8388608,
             "type": "string"
           },
           "mode": {
             "$ref": "#/components/schemas/WriteMode",
-            "description": "Needed with `markdown`. Only `pieces` alone say `exchange`, and `markdown` with a `heading` says `append`."
+            "description": "`exchange` takes `pieces`, the others `markdown`."
           },
           "pieces": {
-            "description": "1 to 50, and no two may overlap.",
+            "description": "For `exchange`: 1 to 50.",
             "items": {
               "$ref": "#/components/schemas/TextExchange"
             },
@@ -20158,7 +20164,7 @@
         "operationId": "list_instance_audit",
         "parameters": [
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -20167,7 +20173,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "description": "1 to 100 items; 100 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -22812,7 +22818,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -22821,7 +22827,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 200; 200 if it is left out",
+            "description": "1 to 200 items; 200 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -23011,7 +23017,6 @@
         ],
         "x-audience": "token",
         "x-in-space": true,
-        "x-mcp": "core",
         "x-token": "read"
       }
     },
@@ -23728,7 +23733,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -23737,7 +23742,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 20; 20 if it is left out",
+            "description": "1 to 20 items; 20 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -24032,7 +24037,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -24041,7 +24046,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "description": "1 to 100 items; 100 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -24393,8 +24398,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "The database does not have the column"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Database"
+                }
+              }
+            },
+            "description": "The database without the column"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -24484,8 +24496,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "The column is there"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Database"
+                }
+              }
+            },
+            "description": "The database, with its columns in their new order"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -26033,7 +26052,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -26042,7 +26061,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "description": "1 to 100 items; 100 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -26372,7 +26391,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -26381,7 +26400,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 500; 500 if it is left out",
+            "description": "1 to 500 items; 500 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -26955,7 +26974,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "The people in the workspace, by name.",
+        "summary": "Lists the people in this workspace by name, each with the `user_id` that others take.",
         "tags": [
           "members"
         ],
@@ -27139,7 +27158,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -27148,7 +27167,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 50; 50 if it is left out",
+            "description": "1 to 50 items; 50 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -27605,7 +27624,7 @@
     },
     "/api/workspaces/{workspace_id}/page-tree": {
       "get": {
-        "description": "Without `page_ids` and `space_id` it has every space that the caller can open, with the pages in it. `subpages` says how\nmany pages are directly below an item, and they are in the answer all together or not at all. So to read on, ask for\nevery item that has `subpages` and none of them behind it: up to 100 pages in one request, as `page_ids`, and a space as\n`space_id`. Every page of `page_ids` is in the answer, in that order, with what is below it as far as there is room, the\nshortest lists first. One that is missing is in the trash, or the caller cannot open it.\n`limit` does not count what you name yourself. Only a list that is too long for any answer is cut: `next` says where it\ngoes on, and is sent as `after`, without `page_ids` and `space_id` if you like: it says by itself which list that is.\nThe rows of a database are counted as its `subpages`, and shown only if the database itself is in `page_ids`. Pages in\nsomething that the caller cannot open come last, as `detached`, but not with `page_ids`. What is in the trash is left out.\n`bad_request`: `after` is in a list that is not here any more, so ask from the beginning.",
+        "description": "It has a few levels, in the order that people see. Without `page_ids` and `space_id` it has every space that the\ncaller can open, with the pages in it. `subpages` says how many pages are directly below an item, and they are in the\nanswer all together or not at all. So to read on, ask for every item that has `subpages` and none of them behind it:\nup to 100 pages in one request, as `page_ids`, and a space as `space_id`. Every page of `page_ids` is in the answer,\nin that order, with what is below it as far as there is room, the shortest lists first. One that is missing is in the\ntrash, or the caller cannot open it. `limit` does not count what you name yourself. Only a list that is too long for\nany answer is cut: `next` says where it goes on, and is sent as `after`, without `page_ids` and `space_id` if you\nlike: it says by itself which list that is. The rows of a database are counted as its `subpages`, and shown only if\nthe database itself is in `page_ids`. Pages in something that the caller cannot open come last, as `detached`, but not\nwith `page_ids`. What is in the trash is left out. `bad_request`: `after` is in a list that is not here any more, so\nask from the beginning.",
         "operationId": "get_page_tree",
         "parameters": [
           {
@@ -27617,7 +27636,7 @@
             }
           },
           {
-            "description": "Only these pages and what is below them: 1 to 100 ids, with commas between them",
+            "description": "1 to 100 pages, to show what is below them",
             "explode": false,
             "in": "query",
             "name": "page_ids",
@@ -27631,7 +27650,7 @@
             "style": "form"
           },
           {
-            "description": "Only this space and what is in it. Not together with `page_ids`",
+            "description": "Only what is in this space",
             "in": "query",
             "name": "space_id",
             "required": false,
@@ -27640,7 +27659,7 @@
             }
           },
           {
-            "description": "How many levels to show below the first one; 3 if it is left out",
+            "description": "1 to 5 levels below the first; 3 by default",
             "in": "query",
             "name": "depth",
             "required": false,
@@ -27649,7 +27668,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -27658,7 +27677,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 500; 300 if it is left out",
+            "description": "1 to 500 items; 300 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -27711,7 +27730,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Shows what is in the workspace, in a space or below some pages: a few levels of the tree, in the order that people see.",
+        "summary": "Shows the tree of pages: of all spaces, of one, or below some pages.",
         "tags": [
           "pages"
         ],
@@ -27796,7 +27815,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nThat takes `edit` on the page or the space it goes in. If two of them are sent, a page beside which it goes has to be\nin the other one. `tags` are names: `list_tags` says which there are. A name that differs from one of those only in case\nor accents is that one, and any other makes a new tag, but not for a guest and not for a token for one space: they are\ntold which name is unknown (`not_found`). The page, its text, its tags and its `files` are stored together, or nothing is, and\n`lost` names what of the text a page cannot hold. If one of the `files` does not come, there is no page, and the error says\nwhat to do. `still_fetching`: one has not come yet. Leave the title out of the `markdown`: the page shows it above its\ntext, and a first heading that says the same is left out. `page_trashed`: the parent is in the trash, or the page to\ngo before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else. `payload_too_large`: the request has over\n1 MiB, or the text is too much for one page.",
+        "description": "`{\"title\": \"Packing list\", \"parent_page_id\": \"…\", \"markdown\": \"- [ ] Tent\", \"tags\": [\"Travel\"]}`: say where in one\nway. The answer has its `id` and `url`. `still_fetching`: send the same again.\n\n`still_fetching`: one of the `files` is on its way. It takes `edit` on the page or the space it goes in. If two places\nare sent, the page beside which it goes has to be in the other one. A name in `tags` that differs from one of\n`list_tags` only in case or accents is that tag, and any other makes a new one, but not for a guest and not for a\ntoken for one space: they are told which name is unknown (`not_found`). `lost` names what of the text a page cannot\nhold. A first heading of the `markdown` that says the same as the title is left out. If one of the `files` does not\ncome, there is no page, and the error says what to do. `page_trashed`: the parent is in the trash, or the page to go\nbefore or after. `bad_request`: that page is none that the caller can see, or it is somewhere else.\n`payload_too_large`: the request has over 1 MiB, or the text is too much for one page.",
         "operationId": "create_page",
         "parameters": [
           {
@@ -27869,7 +27888,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Makes a page in a space or below another page.",
+        "summary": "Makes a page, with its text, tags and files.",
         "tags": [
           "pages"
         ],
@@ -27883,7 +27902,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/move": {
       "post": {
-        "description": "`parent_page_id` or `space_id` says what they go in, or `before_page_id` or `after_page_id` which page they go beside.\nIf one of the first two is sent with one of the last two, the page beside which they go has to be there still, or\nnothing is moved (`bad_request`). They stand there in the order of `page_ids`. A page that is named twice counts once, where it is\nnamed first. One that is below another one of them goes along with that and stays in it (`went_along`): to have it\nbeside the other one, move it by itself. It takes `edit` on each page and on where they go. A move that changes who can\nsee a page takes `full` on it as well, for a token the scope `full`, and the answer says then who has come and who has\ngone (`readers`: the first 25 of them, and how many others). With `access_change` as `ask` it moves nothing then, and answers `access_would_change`. `was` says\nwhere the pages were: to undo the move, call this again with each of its entries, as it is.\n\nAn error about some of the pages has the field `page_ids` and the code of the first one, and names all of these in\n`message`, each with its reason: `not_found` for those that are not there or that you cannot see, `page_trashed` for\nthose in the trash, `conflict` if they would go into one of them or below it, `would_be_public` if a public link\nwould show them, which only a person can agree to. One about the place has the field that says it, such as\n`parent_page_id`. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes\nalong.",
+        "description": "`{\"page_ids\": [\"…\"], \"parent_page_id\": \"…\"}`: say where in one way. If other people can read them there, `readers`\nsays who: tell the person. That takes the scope `full`. To undo it, send each entry of `was` back.\n\nIt takes `edit` on each page and on where they go, and `full` on a page whose readers change. `readers` has the first\n25 of them, and how many others. With `access_change` as `ask` nothing is moved then, and the answer is\n`access_would_change`. If two places are sent, the page beside which they go has to be in the other one still, or\nnothing is moved (`bad_request`). A page that is named twice counts once, where it is named first. One that is below\nanother one of them goes along with that and stays in it (`went_along`): to have it beside the other one, move it by\nitself.\n\nAn error about some of the pages has the field `page_ids` and the code of the first one, and names all of these in\n`message`, each with its reason: `not_found` for those that are not there or that you cannot see, `page_trashed` for\nthose in the trash, `conflict` if they would go into one of them or below it, `would_be_public` if a public link\nwould show them, which only a person can agree to. One about the place has the field that says it, such as\n`parent_page_id`. `too_many_pages`: more pages would go to another space, or get other readers, than one move takes\nalong.",
         "operationId": "move_pages",
         "parameters": [
           {
@@ -27965,7 +27984,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Moves pages, and everything below them, to another place: 1 to 100 of them, or none if one cannot go.",
+        "summary": "Moves up to 100 pages, with everything below them, to another place: all, or none.",
         "tags": [
           "pages"
         ],
@@ -27979,7 +27998,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/restore": {
       "post": {
-        "description": "Each goes back to where it was if nothing else is said. With `parent_page_id`, `space_id`, `before_page_id` or\n`after_page_id` they go to that place, in the order of `page_ids` and by the rules of `move_pages`,\n`access_would_change` included. A page that is named twice counts once. One that is below another one of them stays in\nthat: it comes back with it (`went_along`), or goes back into it if it was put in the trash by itself. It takes `edit`\non each page. If other people can see them there, the answer says who has come and who has gone\n(`readers`: the first 25 of them, and how many others). `was` says where they were, if they went to another place: to undo that,\nsend each entry to `move_pages`, as it is.\n\nAn error about some of the pages has the field `page_ids` and the code of the first one, and names all of these in\n`message`, each with its reason: `not_found` for those that are not there or that you cannot see, `conflict` for\nthose that are not in the trash, `parent_trashed` for those that were in a page which stays in the trash: name that\none too, or say another place. `would_be_public`: a public link would show them, and only a person can agree to\nthat. One about the place has the field that says it. `too_many_pages`: more pages would go to another space, or get\nother readers, than one move takes along.",
+        "description": "They go back to where they were, or to the one place that you say. `list_trashed_pages` has what is in the trash.\n\nThey stand there in the order of `page_ids`, by the rules of `move_pages`, `access_would_change` included. A page that\nis named twice counts once. One that is below another one of them stays in that: it comes back with it (`went_along`),\nor goes back into it if it was put in the trash by itself. It takes `edit` on each page. If other people can see them\nthere, the answer says who has come and who has gone (`readers`: the first 25 of them, and how many others). `was`\nsays where they were, if they went to another place: to undo that, send each entry to `move_pages`, as it is.\n\nAn error about some of the pages has the field `page_ids` and the code of the first one, and names all of these in\n`message`, each with its reason: `not_found` for those that are not there or that you cannot see, `conflict` for\nthose that are not in the trash, `parent_trashed` for those that were in a page which stays in the trash: name that\none too, or say another place. `would_be_public`: a public link would show them, and only a person can agree to\nthat. One about the place has the field that says it. `too_many_pages`: more pages would go to another space, or get\nother readers, than one move takes along.",
         "operationId": "restore_pages",
         "parameters": [
           {
@@ -28061,7 +28080,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Takes pages out of the trash, each with what went there together with it: 1 to 100 of them, or none if one cannot come.",
+        "summary": "Takes up to 100 pages out of the trash, with what went there with them: all, or none.",
         "tags": [
           "pages"
         ],
@@ -28069,12 +28088,13 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
     "/api/workspaces/{workspace_id}/pages/tags": {
       "post": {
-        "description": "`add` are the names of tags that all of the pages have afterwards, `remove` those that none of them has. A name that\ndiffers from that of a tag only in case or accents is that tag. Any other name in `add` makes a new tag, but not for a\nguest and not for a token for one space: they can use the tags that they see, and are told which name is unknown\n(`not_found`). A name in `remove` that is no tag changes nothing, and one that differs from\nseveral tags only in accents takes all of them off. A page that is named twice counts once, and what is\nbelow a page is not changed with it. It takes `edit` on each page. The answer has the tags of every page now, and `was`\nwhere they were others.\n\nAn error about a tag names that. One about some of the pages has the code of the first one, and names all of these\nin `message`, each with its reason: `not_found` for pages that are not there or that you cannot see, `page_trashed`\nfor those in the trash, `conflict` for those that would have more than 100 tags. `bad_request`: a tag is in both\nlists. `conflict` also if the workspace would have more than 5,000.",
+        "description": "`list_tags` says which there are. `was` in the answer has the tags before.\n\nCase and accents do not matter in a name. It takes `edit` on each page. A guest and a token for one space make no new\ntag: they can use the tags that they see, and are told which name is unknown (`not_found`). A name in `remove` that is\nno tag changes nothing, and one that differs from several tags only in accents takes all of them off. A page that is\nnamed twice counts once, and what is below a page is not changed with it.\n\nAn error about a tag names that. One about some of the pages has the code of the first one, and names all of these\nin `message`, each with its reason: `not_found` for pages that are not there or that you cannot see, `page_trashed`\nfor those in the trash, `conflict` for those that would have more than 100 tags. `bad_request`: a tag is in both\nlists. `conflict` also if the workspace would have more than 5,000.",
         "operationId": "tag_pages",
         "parameters": [
           {
@@ -28147,7 +28167,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Puts tags on pages and takes others off them, by name: on 1 to 100 pages, or on none if one cannot be changed.",
+        "summary": "Puts tags on up to 100 pages and takes others off, by name: on all, or on none.",
         "tags": [
           "tags"
         ],
@@ -28155,6 +28175,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -28293,11 +28314,10 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
-        "x-mcp": "core",
         "x-token": "read"
       },
       "patch": {
-        "description": "What is left out stays. An `icon` of `\"\"` and `other_names` of `[]` take away what is there. All of it is changed, or\nnothing is. `was` in the answer has what is another one now, as it was before: send it back to undo the change. It says\nwith `expected_titles`, `expected_icon` and `expected_other_names` what it may replace, so it replaces nothing that\nsomebody has written since. `title_changed`: the page has a title that is not among the `expected_titles`.\n`value_changed`: the same for its icon and its other names.\n`page_trashed`: the page is in the trash.",
+        "description": "What is left out stays. To undo it, send the `was` of the answer back with the `page_id`.\n\nAll of it is changed, or nothing is. `was` says with `expected_titles`, `expected_icon` and `expected_other_names`\nwhat it may replace, so it replaces nothing that somebody has written since. `title_changed`: the page has a title\nthat is not among the `expected_titles`. `value_changed`: the same for its icon and its other names. `page_trashed`:\nthe page is in the trash.",
         "operationId": "change_page",
         "parameters": [
           {
@@ -28378,7 +28398,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Changes the title, the icon or the other names of a page, or several of them.",
+        "summary": "Changes the title, the icon or the other names of a page.",
         "tags": [
           "pages"
         ],
@@ -28457,7 +28477,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "It counts for the pages below as well, but for those with a restricted list of their own.\nWho it is about is said with exactly one of `user_id`, `group_id`, `email`, `person` (the whole name of a member) and\n`everyone` as `true`, and `level` as `none` takes away what they have on the page itself: access through a group or\n`everyone` stays. The answer says what they can do now with all that they have (`level`), and who can do more or less\nthan before (`readers`: the first 25 of them, and how many others), or only that it is done, if the caller cannot open\nit any more. `inherited_access_is_wider`: they would keep\nmore than this through the page or the space above; restrict the page instead. `last_full_access`: nobody would have\nfull access. `conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.\n`not_found` also for a person or a group that is not in the workspace. `bad_request`: several people have the name,\nand are listed.",
+        "description": "`{\"page_id\": \"…\", \"person\": \"Bob Miller\", \"level\": \"edit\"}`: say who in one way. It counts for the pages below too.\n`readers` in the answer says who can do more or less than before: tell the person.\n\nA page below with a restricted list of its own is not shared with it. Access through a group or `everyone` stays with\n`none`. The answer says what they can do now with all that they have (`level`), and `readers` has the first 25 people and\nhow many others, or it says only that it is done, if the caller cannot open the page any more.\n`inherited_access_is_wider`: they would keep\nmore than this through the page or the space above; restrict the page instead. `last_full_access`: nobody would have\nfull access. `conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.\n`not_found` also for a person or a group that is not in the workspace. `bad_request`: several people have the name,\nand are listed.",
         "operationId": "set_page_access",
         "parameters": [
           {
@@ -28545,12 +28565,13 @@
         "x-audience": "full_member",
         "x-effect": "share",
         "x-level": "full",
+        "x-mcp": "core",
         "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": {
       "post": {
-        "description": "The answer says who can do more or less than before (`readers`: the first 25 of them, and how many others), or only that\nit is done, if the caller cannot open the page any more. `page_trashed`: the page is in the trash. `would_be_public`: a public link would show the page then.",
+        "description": "The answer says who can do more or less than before (`readers`: the first 25 of them, and how many others), or only\nthat it is done, if the caller cannot open the page any more. `page_trashed`: the page is in the trash.\n`would_be_public`: a public link would show the page then.",
         "operationId": "inherit_page_access",
         "parameters": [
           {
@@ -28820,7 +28841,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -28829,7 +28850,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "description": "1 to 100 items; 100 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -29150,7 +29171,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/comments": {
       "post": {
-        "description": "Say it in `markdown`: paragraphs with bold, italic, code and links, and `[@Name](zettel:user/<id>)` mentions\nsomebody, who is told if they can open the page. The answer does not say if they cannot: `get_page_access` says who\ncan. A mention and the title of a page hold no bold, italic or code, which is left out there. With `quote` it is about these words of the page, for example\n`{\"quote\": \"next Tuesday\", \"markdown\": \"The 14th?\"}`: copy them as `read_page` has them, from one paragraph, list item\nor cell, and enough of them that they are there only once. Code takes no comment. With `thread_id` it answers in that\nthread. With neither it is about the whole page. It takes the level `comment` on the page, and the text of the page stays as it is.\n`bad_request` about `quote`: these words are nowhere on the page or in several places, which the message shows, or they\nare too many. `conflict`: the thread is resolved and has to be opened again first, or the page, the thread or the words\nhave as many comments as they may have. `page_trashed`: the page is in the trash. `page_busy` and `rate_limited`: try\nagain later.",
+        "description": "`{\"page_id\": \"…\", \"quote\": \"next Tuesday\", \"markdown\": \"The 14th?\"}` is about these words. With `thread_id` it answers\nthere, with neither it is about the whole page.\n\nThe text of the page stays as it is. `[@Name](zettel:user/<id>)` in the `markdown` mentions somebody, who is told if\nthey can open the page. The answer does not say if they cannot: `get_page_access` says who can. A mention and the\ntitle of a page hold no bold, italic or code, which is left out there. Code takes no comment. It takes the level\n`comment` on the page. `bad_request` about `quote`: these words are nowhere on the page or in several places, which\nthe message shows, or they are too many. `conflict`: the thread is resolved and has to be opened again first, or the\npage, the thread or the words have as many comments as they may have. `page_trashed`: the page is in the trash.\n`page_busy` and `rate_limited`: try again later.",
         "operationId": "add_comment",
         "parameters": [
           {
@@ -29231,7 +29252,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Comments on a page, on some words of it, or in a thread that is there.",
+        "summary": "Comments on a page, on some words of it, or in a thread.",
         "tags": [
           "comments"
         ],
@@ -29239,6 +29260,7 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "comment",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -29671,7 +29693,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -29680,7 +29702,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 500; 500 if it is left out",
+            "description": "1 to 500 items; 500 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -29844,7 +29866,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Uploads a file to a page.",
+        "summary": "Puts a file on a page.",
         "tags": [
           "files"
         ],
@@ -29852,6 +29874,7 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -30486,7 +30509,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -30495,7 +30518,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "description": "1 to 100 items; 100 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -30651,7 +30674,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/markdown": {
       "get": {
-        "description": "Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller\ncan see. `loses` names what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut\nbetween blocks. The `version` of one of them does for `exchange`, not for `replace`. Send it as `expected` with the next\none: `body_changed` says then that the page has changed since, and that the parts do not fit together. `page_damaged`: the content cannot be\nread; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.",
+        "description": "Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller can see. `loses`\nnames what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut between blocks, of\nabout 40,000 characters each. A `count` of 1000 `subpages` stands for that many or more: `get_page_tree` has all of\nthem. The `version` of one of them does for `exchange`, not for `replace`. Send it as `expected` with the next one:\n`body_changed` says then that the page has changed since, and that the parts do not fit together. `page_damaged`: the\ncontent cannot be read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.",
         "operationId": "read_page",
         "parameters": [
           {
@@ -30671,7 +30694,7 @@
             }
           },
           {
-            "description": "One part of the text, of about 40,000 characters; 1 is the first",
+            "description": "Of a long text; 1 is the first",
             "in": "query",
             "name": "part",
             "required": false,
@@ -30680,7 +30703,7 @@
             }
           },
           {
-            "description": "The `version` that came with the part before. If the page has another one by now, nothing is read",
+            "description": "The `version` of the part before: refused if the page has changed",
             "in": "query",
             "name": "expected",
             "required": false,
@@ -30728,7 +30751,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Reads a page as Markdown, with its title, where it is, its tags and the first 50 pages below it.",
+        "summary": "Reads a page as Markdown, with its title, place, tags and the first 50 pages below it.",
         "tags": [
           "pages"
         ],
@@ -30739,7 +30762,7 @@
         "x-token": "read"
       },
       "put": {
-        "description": "`append` adds `markdown`, `replace` makes it all there is, and `exchange` puts the `new` of each of the `pieces` where\nits `old` is: prefer that for a small change. It answers once the change is stored. Only blocks that differ are\nchanged, and the rest keeps its colours and comments. People who have the page open see it at once, and what they\ntype meanwhile stays. What was there is kept as the version `undo_version_id`: restore it to undo a `replace` or an\n`exchange`. An `append` is undone by exchanging the new text for `\"\"`; if the page had the same text before, name some of\nthe text around the new one with it.\nIf one of the `files` does not come, nothing is written, and the error says what to do. `still_fetching`: one has not come yet.\n`body_changed`: the page, or a title in it, is not as in `expected` any more, or `expected` is for a `replace` and does\nnot stand for all of the text. `bad_request`\nalso for a piece that is not there exactly once, and for a `heading` that the page has not, or more than once: the\nmessage quotes what the page has. `page_trashed`: the page is in the trash.\n`page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,\nor the page would get too large. `page_busy` (429): nothing was changed, and the same can be sent again.",
+        "description": "A small change: `{\"page_id\": \"…\", \"mode\": \"exchange\", \"pieces\": [{\"old\": \"at 9\", \"new\": \"at 10\"}]}`. An `append` needs no\nreading before. To undo it, send `undo_version_id` to `restore_version`, or exchange what you added for `\"\"`.\n`still_fetching`: send the same again.\n\n`still_fetching`: one of the `files` is on its way. It answers once the change is stored. Only blocks that differ are\nchanged, and the rest keeps its colours and comments. People who have the page open see it at once, and what they type\nmeanwhile stays. If the page had the text of an `append` before, name some of the text around the new one to undo it.\nIf one of the `files` does not come, nothing is written, and the error says what to do. `body_changed`: the page, or a\ntitle in it, is not as in `expected` any more, or `expected` is for a `replace` and does not stand for all of the\ntext. `bad_request` also for a piece that is not there exactly once, and for a `heading` that the page has not, or\nmore than once: the message quotes what the page has. `page_trashed`: the page is in the trash. `page_damaged`: its\ncontent has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would get too large.\n`page_busy` (429): nothing was changed, and the same can be sent again.",
         "operationId": "write_page",
         "parameters": [
           {
@@ -30820,7 +30843,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Writes Markdown at the end of a page or under a heading, in place of all that is there, or in place of single pieces.",
+        "summary": "Adds text to a page, exchanges pieces of it, or replaces all of it.",
         "tags": [
           "pages"
         ],
@@ -30834,7 +30857,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
       "post": {
-        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nIf one of the first two is sent with one of the last two, the page beside which it goes has to be there still, or\nnothing is moved (`bad_request`). It takes `edit` on the page and on where it goes. A move that changes who can see the page takes `full` on it as well, for a token the scope\n`full`, and the answer says then who has come and who has gone (`readers`: the first 25 of them, and how many others). With `access_change` as `ask` it moves\nnothing then, and answers `access_would_change`. If a public link shows the page there, and did not before, that takes\n`full` as well and is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself.\n`page_trashed`: the page, its new parent or the page to go before or after is in the trash. `too_many_pages`: more pages would go to another space, or\nget other readers, than one move takes along. `was` in the answer is where the page was: send it back to undo the move.",
+        "description": "`parent_page_id` or `space_id` says what it goes in, or `before_page_id` or `after_page_id` which page it goes beside.\nIf one of the first two is sent with one of the last two, the page beside which it goes has to be there still, or\nnothing is moved (`bad_request`). It takes `edit` on the page and on where it goes. A move that changes who can see\nthe page takes `full` on it as well, for a token the scope `full`, and the answer says then who has come and who has\ngone (`readers`: the first 25 of them, and how many others). With `access_change` as `ask` it moves nothing then, and\nanswers `access_would_change`. If a public link shows the page there, and did not before, that takes `full` as well\nand is `would_be_public`: only a person can agree to it. `conflict`: the page would be below itself. `page_trashed`:\nthe page, its new parent or the page to go before or after is in the trash. `too_many_pages`: more pages would go to\nanother space, or get other readers, than one move takes along. `was` in the answer is where the page was: send it\nback to undo the move.",
         "operationId": "move_page",
         "parameters": [
           {
@@ -32089,7 +32112,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": {
       "delete": {
-        "description": "A page that does not have it stays as it is, also if there is no such tag at all. `page_trashed`: the page is in the trash.",
+        "description": "A page that does not have it stays as it is, also if there is no such tag at all. `page_trashed`: the page is in the\ntrash.",
         "operationId": "untag_page",
         "parameters": [
           {
@@ -32267,7 +32290,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/threads": {
       "get": {
-        "description": "Each has its first comment and its newest. Everybody who can open the page reads them, also while it is in\nthe trash. `named` has whoever wrote, resolved or is mentioned here and is in the workspace, and the pages\nthat the comments link to, of those that the caller can open. A comment whose `said` is `unreadable` is\ndamaged where it is stored.",
+        "description": "Each has its first and its newest comment: `get_thread` has all of them. To answer, send its `id` to `add_comment` as\n`thread_id`.\n\nThey are the open ones, or with `state` as `resolved` the others. `anchor` has the words that a thread is about.\nEverybody who can open the page reads them, also while it is in the trash. `named` has whoever wrote, resolved or is\nmentioned here and is in the workspace, and the pages that the comments link to, of those that the caller can open. A\ncomment whose `said` is `unreadable` is damaged where it is stored.",
         "operationId": "list_threads",
         "parameters": [
           {
@@ -32287,7 +32310,7 @@
             }
           },
           {
-            "description": "The threads in this state; `open` if left out",
+            "description": "`open` by default",
             "in": "query",
             "name": "state",
             "required": false,
@@ -32296,7 +32319,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -32305,7 +32328,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 25; 25 if it is left out",
+            "description": "1 to 25 items; 25 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -32358,17 +32381,18 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the comment threads of a page, oldest first.",
+        "summary": "Lists the comments on a page by their threads, oldest first.",
         "tags": [
           "comments"
         ],
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       },
       "post": {
-        "description": "It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a\npublic link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,\nwhich is the most.\n\nWith `start` and `end` the thread is about the words between them, which get its mark:\nnothing else of the page changes, and nobody has edited it by that. Each is a place in the text as an\neditor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark\nare stored together or not at all, and the answer comes when they are. `bad_request` about `start`: one\nof them is no place, there is no text between them that takes a comment, or it is more than 5,000\nUTF-16 units, as a browser counts characters, or in more than 100 pieces of text. `conflict`: the page does not have these places, or some of the words\nhave 20 threads already. `page_busy` and `rate_limited`: try again later.",
+        "description": "It takes the level `comment` on the page. Everybody who can open the page reads it, and a visitor of a\npublic link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,\nwhich is the most.\n\nWith `start` and `end` the thread is about the words between them, which get its mark: nothing else of the page\nchanges, and nobody has edited it by that. Each is a place in the text as an editor names the end of a selection (a\nrelative position of Yjs, in hex digits). The thread and its mark are stored together or not at all, and the answer\ncomes when they are. `bad_request` about `start`: one of them is no place, there is no text between them that takes a\ncomment, or it is more than 5,000 UTF-16 units, as a browser counts characters, or in more than 100 pieces of text.\n`conflict`: the page does not have these places, or some of the words have 20 threads already. `page_busy` and\n`rate_limited`: try again later.",
         "operationId": "create_thread",
         "parameters": [
           {
@@ -32570,7 +32594,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -32579,7 +32603,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 50; 50 if it is left out",
+            "description": "1 to 50 items; 50 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -33148,7 +33172,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -33157,7 +33181,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 50; 50 if it is left out",
+            "description": "1 to 50 items; 50 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -33570,7 +33594,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore": {
       "post": {
-        "description": "What is there now is kept as a version first, which is in `kept`: restore that one to undo this. People who have the\npage open see it at once, and what they type meanwhile stays. The title does not change. `page_damaged`: the\ncontent of the page has to be recovered first. `payload_too_large`: the page would get too large. `page_busy`\n(429): nothing was changed, and the same can be sent again.",
+        "description": "Undoes a `write_page` with the `undo_version_id` of its answer. The `kept` of this answer undoes this.\n\nThe title and the place stay as they are. People who have the page open see it at once, and what they type meanwhile\nstays. `page_damaged`: the content of the page has to be recovered first. `payload_too_large`: the page would get too\nlarge. `page_busy` (429): nothing was changed, and the same can be sent again.",
         "operationId": "restore_version",
         "parameters": [
           {
@@ -33657,6 +33681,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -34415,7 +34440,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -34424,7 +34449,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "description": "1 to 100 items; 100 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -34574,7 +34599,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -34583,7 +34608,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 200; 200 if it is left out",
+            "description": "1 to 200 items; 200 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -34643,13 +34668,12 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
-        "x-mcp": "core",
         "x-token": "read"
       }
     },
     "/api/workspaces/{workspace_id}/search": {
       "post": {
-        "description": "Every field may be left out, and a page has to fit all that are there. Without `text` it lists the pages that were\nedited last. Of the things in one list a page has to fit one: `{\"text\": \"invoice\", \"tags\": [\"Taxes\", \"2026\"],\n\"edited_from\": \"2026-12-01\"}` finds pages with either tag. Something that the caller cannot see fits no page, but a\nname in `tags` that is none is refused. A day is one in UTC, and either end may stand alone. A POST, so that no address\nsays what somebody looks for. To go on, send the same search with the `next` of the answer as its `after`.\n`bad_request`: there is no tag of that name, a list names more than 20 things, or `after` is from another search.\n`search_too_broad`: it matches too much to look through.",
+        "description": "It finds only pages that the caller can see. Every field may be left out, and a page has to fit all that are there.\nWithout `text` it lists the pages that were edited last. Of the things in one list a page has to fit one: `{\"text\":\n\"invoice\", \"tags\": [\"Taxes\", \"2026\"], \"edited_from\": \"2026-12-01\"}` finds pages with either tag. Something that the\ncaller cannot see fits no page, but a name in `tags` that is none is refused. A day is one in UTC, and either end may\nstand alone. A POST, so that no address says what somebody looks for. To go on, send the same search with the `next`\nof the answer as its `after`. `bad_request`: there is no tag of that name, a list names more than 20 things, or\n`after` is from another search. `search_too_broad`: it matches too much to look through.",
         "operationId": "search_pages",
         "parameters": [
           {
@@ -34725,7 +34749,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Searches the titles and the text of the pages that the caller can see, up to 20 at a time.",
+        "summary": "Finds pages by words, place, tag, person or date, up to 20 at a time.",
         "tags": [
           "pages"
         ],
@@ -34921,7 +34945,6 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
-        "x-mcp": "core",
         "x-token": "read"
       },
       "post": {
@@ -35898,7 +35921,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -35907,7 +35930,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "description": "1 to 100 items; 100 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -35984,7 +36007,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -35993,7 +36016,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "description": "1 to 100 items; 100 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -36335,7 +36358,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -36344,7 +36367,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 500; 500 if it is left out",
+            "description": "1 to 500 items; 500 by default",
             "in": "query",
             "name": "limit",
             "required": false,
@@ -36407,7 +36430,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "Nothing is deleted: `restore_pages` with the same `page_ids` brings all of it back. A page that is named twice counts\nonce. One that is below another one of them goes along with that, and comes back with it (`went_along`). It takes `edit`\non each page.\nAn error about some of the pages has the code of the first one, and names all of these in `message`, each with its\nreason: `not_found` for those that are not there or that you cannot see, `page_trashed` for those that are in the\ntrash already.",
+        "description": "`restore_pages` with the same ids brings them back.\n\nNothing is deleted. It takes `edit` on each page. A page that is named twice counts once. One that is below another\none of them goes along with that, and comes back with it (`went_along`). An error about some of the pages has the code\nof the first one, and names all of these in `message`, each with its reason: `not_found` for those that are not there\nor that you cannot see, `page_trashed` for those that are in the trash already.",
         "operationId": "trash_pages",
         "parameters": [
           {
@@ -36480,7 +36503,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Puts pages and everything below them in the trash: 1 to 100 of them, or none if one cannot go.",
+        "summary": "Puts up to 100 pages, with everything below them, in the trash: all, or none.",
         "tags": [
           "pages"
         ],
@@ -36506,7 +36529,7 @@
             }
           },
           {
-            "description": "The `next` of the part before; left out for the first part",
+            "description": "The `next` of the answer before",
             "in": "query",
             "name": "after",
             "required": false,
@@ -36515,7 +36538,7 @@
             }
           },
           {
-            "description": "How many items at most, 1 to 5000; 5000 if it is left out",
+            "description": "1 to 5000 items; 5000 by default",
             "in": "query",
             "name": "limit",
             "required": false,

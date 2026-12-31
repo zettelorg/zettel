@@ -456,13 +456,13 @@ pub enum MarkdownLoss {
 /// A piece of the Markdown of a page, and what to put in its place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TextExchange {
-    /// As the page writes it. It has to be there exactly once, if `all` is not said.
+    /// Just as `read_page` shows it, and there only once.
     #[schema(max_length = 8_388_608)]
     pub old: String,
-    /// `""` takes the piece away.
+    /// `""` takes it away.
     #[schema(max_length = 8_388_608)]
     pub new: String,
-    /// Changes every place that is written like `old`. Left out, it is `false`.
+    /// `true` changes it wherever it is.
     #[serde(default, deserialize_with = "left_out")]
     pub all: bool,
 }

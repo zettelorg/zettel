@@ -7,7 +7,7 @@
 //! **It decides about no permission.** Which tools a client sees, and in which words, is decided here. Whether
 //! a call is allowed is decided where it is for everybody else, by the route.
 //!
-//! - A list has the usual tools with all that can be said about them, and the others in short (`short.rs`), so
+//! - A list has the usual tools with all that it takes to use them (`whole.rs`), and the others in short (`short.rs`), so
 //!   that it does not grow with every route as long as its description.
 //! - What a list lacks is found and run by other tools (`finder.rs`), which take the same arguments as the tool itself.
 //! - An answer can have many megabytes. It is written into what the protocol puts around it while it is sent
@@ -23,6 +23,7 @@ mod serve;
 mod short;
 #[cfg(test)]
 mod testing;
+mod whole;
 
 pub use options::{BadOption, Options, Shown};
 pub use serve::service;

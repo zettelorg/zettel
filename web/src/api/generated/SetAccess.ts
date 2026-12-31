@@ -11,11 +11,11 @@ import type { UserId } from "./UserId";
  */
 export type SetAccess = { 
 /**
- * A member of the workspace.
+ * A member, from `list_members`.
  */
 user_id?: UserId, 
 /**
- * A group of the workspace.
+ * A group, from `list_groups`.
  */
 group_id?: GroupId, 
 /**
@@ -23,8 +23,7 @@ group_id?: GroupId,
  */
 email?: EmailAddress, 
 /**
- * A member, by their whole name, in capitals or not. If nobody or more than one is called that, nothing is changed
- * and the refusal lists who it can be.
+ * A member, by their whole name.
  */
 person?: DisplayName, 
 /**
@@ -32,7 +31,6 @@ person?: DisplayName,
  */
 everyone?: boolean, 
 /**
- * What they may do then. `none` takes away what this page or space itself gives them. What they have through a
- * group or through everyone stays, and the answer says what that is.
+ * Each level includes the ones before it. `none` takes away what they have here, not what a group or everyone has.
  */
 level: GivenLevel, };

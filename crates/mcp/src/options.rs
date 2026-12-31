@@ -11,12 +11,11 @@ pub struct Options {
 /// Which tools a client has in front of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Shown {
-    /// `core`: the usual ones, those that take a token of more than `write`, and three that find the others and run
-    /// them.
+    /// `core`: the usual ones, and three that find the others and run them.
     #[default]
     Core,
     /// `all`: every one under its own name, for clients that load the definition of a tool only when they need it.
-    /// The tools of a few areas are in no list (`definition::is_listed`): the two that run others are there for those.
+    /// A few tools are in no list (`definition::is_listed`): the two that run others are there for those.
     All,
 }
 

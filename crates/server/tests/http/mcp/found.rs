@@ -13,7 +13,7 @@ use super::{Assistant, Told, message};
 
 /// One that the usual list has only through `find_tools`, and that changes something. The tools that no list
 /// has at all are run by the same tool.
-const FOUND: &str = "restore_pages";
+const FOUND: &str = "duplicate_page";
 
 /// The names in the list that a client gets at the address of this assistant: the usual one, if it has no other.
 async fn usual_list(assistant: &Assistant) -> Result<BTreeSet<String>> {
@@ -26,6 +26,10 @@ async fn usual_list(assistant: &Assistant) -> Result<BTreeSet<String>> {
 
 fn through(arguments: &Value) -> Value {
     json!({ "name": FOUND, "arguments": arguments })
+}
+
+async fn count_of_pages(db: &TestDb) -> Result<usize> {
+    Ok(db.texts("SELECT id::text FROM pages", &[]).await?.len())
 }
 
 async fn trashed(db: &TestDb) -> Result<BTreeSet<String>> {
@@ -43,8 +47,8 @@ async fn a_tool_that_no_list_has_is_run_by_another() -> Result<()> {
         usual.contains("run_tool") && !usual.contains(FOUND),
         "{usual:?}"
     );
-    let before = trashed(&scene.db).await?;
-    let arguments = json!({ "page_ids": [scene.pages.trashed] });
+    let before = count_of_pages(&scene.db).await?;
+    let arguments = json!({ "page_id": scene.pages.child });
     let told = assistant.call("run_read_tool", through(&arguments)).await?;
     assert_eq!(told.code(), "bad_request", "{told:?}");
     let Told::Refused(refusal) = &told else {
@@ -55,16 +59,13 @@ async fn a_tool_that_no_list_has_is_run_by_another() -> Result<()> {
         message.starts_with("call `run_tool` with the same arguments"),
         "{message}"
     );
-    assert_eq!(trashed(&scene.db).await?, before);
+    assert_eq!(count_of_pages(&scene.db).await?, before);
 
     assistant
         .call("run_tool", through(&arguments))
         .await?
         .done()?;
-    // With whatever is below it.
-    let after = trashed(&scene.db).await?;
-    let back = scene.pages.trashed.0.to_string();
-    assert!(before.contains(&back) && !after.contains(&back) && after.is_subset(&before));
+    assert_eq!(count_of_pages(&scene.db).await?, before + 1);
     scene.db.close().await
 }
 

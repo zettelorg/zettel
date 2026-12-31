@@ -93,17 +93,17 @@ impl fmt::Debug for FileContent {
 /// A file that comes with a text. Say `url` or `content`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 pub struct SentFile {
-    /// The server fetches it from there.
+    /// Its address on the web.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub url: Option<WebLink>,
-    /// Up to 700 KiB of it, which count towards the size of the request.
+    /// Base64, up to 700 KiB, if it has no address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub content: Option<FileContent>,
-    /// What it is called. Needed with `content`.
+    /// Needed with `content`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]

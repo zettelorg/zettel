@@ -108,43 +108,44 @@ impl From<Page> for PageNode {
 /// `before_page_id` or `after_page_id`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NewPage {
+    /// On one line.
     pub title: PageTitle,
-    /// The page to put it in.
+    /// Goes into this page: its id or address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub parent_page_id: Option<PageId>,
-    /// The space to put it in, at the top.
+    /// Goes to the top of this space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub space_id: Option<SpaceId>,
-    /// The page to put it directly before, in whatever that one is in.
+    /// Goes directly before this page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub before_page_id: Option<PageId>,
-    /// The page to put it directly after, in whatever that one is in.
+    /// Goes directly after this page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub after_page_id: Option<PageId>,
-    /// Where in the page or the space. Left out, it is `last`.
+    /// `last` by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub position: Option<ListEnd>,
+    /// An emoji.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub icon: Option<Icon>,
-    /// The text of the page, as Markdown. Left out, the page is empty. Do not repeat the title in it: a first heading that
-    /// says the same is left out.
+    /// The text, without the title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, max_length = 1_048_576)]
     #[ts(optional)]
     pub markdown: Option<String>,
-    /// The names of tags to put on it. A tag that is not there yet is made.
+    /// Names of tags. A new name makes a tag.
     #[serde(
         default,
         deserialize_with = "some_tags_if_any",
@@ -153,8 +154,7 @@ pub struct NewPage {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub tags: Option<Vec<TagName>>,
-    /// Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,
-    /// and those that it does not name go to its end.
+    /// Up to 10. The text shows each by its place here, as `![a map](file:0)`, and the others at its end.
     #[serde(
         default,
         deserialize_with = "sent_files",
@@ -303,7 +303,7 @@ pub enum SubpageCopy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct DuplicatePage {
-    /// Left out, it is `none`.
+    /// `all` copies the pages below it too, but for those with a restricted access list. Left out, it is `none`.
     #[serde(default, deserialize_with = "left_out")]
     pub subpages: SubpageCopy,
 }

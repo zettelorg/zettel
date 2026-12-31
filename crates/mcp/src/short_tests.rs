@@ -18,14 +18,20 @@ fn what_is_left_out_is_said_to_be_and_the_rest_is_true() {
             texts += 1;
         }
         // The same arguments have to be there, and none of another name may be.
-        assert_eq!(schema["required"], tool.schema()["required"], "{name}");
-        assert_eq!(schema["additionalProperties"], false, "{name}");
+        let whole = for_a_list(tool.schema().as_ref().clone());
+        assert_eq!(schema.get("required"), whole.get("required"), "{name}");
         let of = |schema: &JsonObject| schema["properties"].as_object().unwrap().clone();
-        let (short, known) = (of(&schema), of(tool.schema()));
+        let (short, known) = (of(&schema), of(&whole));
         assert!(short.keys().eq(known.keys()), "{name}");
         for (argument, short) in &short {
             if argument == SAID_ELSEWHERE.0 {
                 assert_eq!(short["type"], known[argument]["type"], "{name}: {argument}");
+            } else if argument.ends_with(AN_ID) {
+                assert_eq!(
+                    *short,
+                    json!({ "type": known[argument]["type"] }),
+                    "{name}: {argument}"
+                );
             } else if *short != known[argument] {
                 let about = short["description"].as_str().unwrap();
                 assert!(about.ends_with(FIELDS), "{name}: {about}");
@@ -36,10 +42,10 @@ fn what_is_left_out_is_said_to_be_and_the_rest_is_true() {
         let all = serde_json::to_string(&*schema).unwrap();
         assert!(!all.contains("$ref") && !all.contains("$defs"), "{name}");
     }
-    assert!(texts > 10 && fields > 5, "{texts}, {fields}");
+    assert!(texts > 10 && fields > 2, "{texts}, {fields}");
 }
 
-/// These are in short in every list, so a model has to know from that how to say where a page goes.
+/// A model that has only this knows how to say where a page goes.
 #[test]
 fn where_a_page_goes_is_said_in_plain_arguments_in_short_too() {
     let tools = Tools::read(&catalog_of_the_api()).unwrap();

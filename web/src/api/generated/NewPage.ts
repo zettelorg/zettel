@@ -11,38 +11,44 @@ import type { TagName } from "./TagName";
  * A page to make. Where it goes is said as in [`MovePage`](crate::MovePage): with `parent_page_id` or `space_id`, or with
  * `before_page_id` or `after_page_id`.
  */
-export type NewPage = { title: PageTitle, 
+export type NewPage = { 
 /**
- * The page to put it in.
+ * On one line.
+ */
+title: PageTitle, 
+/**
+ * Goes into this page: its id or address.
  */
 parent_page_id?: PageId, 
 /**
- * The space to put it in, at the top.
+ * Goes to the top of this space.
  */
 space_id?: SpaceId, 
 /**
- * The page to put it directly before, in whatever that one is in.
+ * Goes directly before this page.
  */
 before_page_id?: PageId, 
 /**
- * The page to put it directly after, in whatever that one is in.
+ * Goes directly after this page.
  */
 after_page_id?: PageId, 
 /**
- * Where in the page or the space. Left out, it is `last`.
+ * `last` by default.
  */
-position?: ListEnd, icon?: Icon, 
+position?: ListEnd, 
 /**
- * The text of the page, as Markdown. Left out, the page is empty. Do not repeat the title in it: a first heading that
- * says the same is left out.
+ * An emoji.
+ */
+icon?: Icon, 
+/**
+ * The text, without the title.
  */
 markdown?: string, 
 /**
- * The names of tags to put on it. A tag that is not there yet is made.
+ * Names of tags. A new name makes a tag.
  */
 tags?: Array<TagName>, 
 /**
- * Files for the text, up to 10. It shows one as `![a map](file:0)` or `[the plan](file:1)`, by its place in this list,
- * and those that it does not name go to its end.
+ * Up to 10. The text shows each by its place here, as `![a map](file:0)`, and the others at its end.
  */
 files?: Array<SentFile>, };
