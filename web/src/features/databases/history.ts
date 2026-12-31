@@ -33,16 +33,24 @@ export type Undone =
   /** No answer came. It can be tried again. */
   | { is: "lost"; what: string };
 
+/** A step, and when the person did it. The answers do not come in that order. */
+interface Done {
+  at: number;
+  step: Step;
+}
+
 /**
- * What the person has done to a database, to be taken back in the order that it was done. Each step is the `was` of an
+ * What the person has done to a database, to be taken back in the order in which they did it. Each step is the `was` of an
  * answer: the server refuses it if somebody has made something else of it since, and then it is gone. A step whose
  * answer got lost stays, and so does what is left of one with several parts. What is still on its way is waited
  * for first: it is the last thing that the person did.
  */
 export class History {
   readonly #settled: () => Promise<void>;
-  #done: Step[] = [];
-  #undone: Step[] = [];
+  /** The latest is the last one. */
+  #done: readonly Done[] = [];
+  #undone: readonly Done[] = [];
+  #clock = 0;
   #last: Promise<unknown> = Promise.resolve();
   /** The step that was tried last and got no answer. */
   #lost: Step | null = null;
@@ -51,45 +59,68 @@ export class History {
     this.#settled = settled;
   }
 
+  /** This moment, for `add`: whoever does something takes it down before the server is asked. */
+  now(): number {
+    this.#clock += 1;
+    return this.#clock;
+  }
+
   /** Something new was done. What was taken back before cannot come again after it. */
-  add(step: Step): void {
+  add(step: Step, at = this.now()): void {
     this.#undone = [];
-    this.#done = [...this.#done, step].slice(-MOST);
+    this.#put({ at, step });
+  }
+
+  #put(one: Done): void {
+    this.#done = [...this.#done, one].sort((a, b) => a.at - b.at).slice(-MOST);
   }
 
   /** Takes back the last step, or this one, wherever it is by now. */
   undo(which: Step | null = null): Promise<Undone> {
-    return this.#next(
-      () => this.#done,
-      (step) => (this.#undone = [...this.#undone, step]),
-      which,
-    );
+    // Whatever is done from now on is not meant, although it can be there first.
+    const asked = this.now();
+    return this.#inTurn(async () => {
+      const one = this.#done.findLast(({ at, step }) =>
+        which === null ? at < asked : step === which,
+      );
+      if (one === undefined) return { is: "nothing" };
+      const { back, rest, undone } = await this.#run(one);
+      this.#done = this.#done.flatMap((other) => (other !== one ? [other] : rest));
+      const isLast = this.#done.every(({ at }) => at < asked);
+      if (isLast) this.#undone = [...this.#undone, ...back];
+      return undone;
+    });
   }
 
   redo(): Promise<Undone> {
-    return this.#next(
-      () => this.#undone,
-      (step) => (this.#done = [...this.#done, step]),
-    );
+    return this.#inTurn(async () => {
+      const one = this.#undone.at(-1);
+      if (one === undefined) return { is: "nothing" };
+      const { back, rest, undone } = await this.#run(one);
+      this.#undone = this.#undone.flatMap((other) => (other !== one ? [other] : rest));
+      for (const again of back) this.#put(again);
+      return undone;
+    });
+  }
+
+  async #run({ at, step }: Done) {
+    const wasLost = this.#lost === step;
+    const ended = await tried(step);
+    const { back, rest } = ended;
+    this.#lost = rest;
+    const of = (one: Step | null): Done[] => (one === null ? [] : [{ at, step: one }]);
+    return {
+      back: of(back),
+      rest: of(rest),
+      undone: undoneOf(step.what, ended, wasLost),
+    };
   }
 
   /** One after the other, because each step stands on what the one before it has left. */
-  #next(
-    from: () => Step[],
-    keep: (step: Step) => void,
-    which: Step | null = null,
-  ): Promise<Undone> {
-    const undone = this.#last.then(async (): Promise<Undone> => {
+  #inTurn(act: () => Promise<Undone>): Promise<Undone> {
+    const undone = this.#last.then(async () => {
       await this.#settled();
-      const steps = from();
-      const step = which === null ? steps.at(-1) : steps.find((one) => one === which);
-      if (step === undefined) return { is: "nothing" };
-      const wasLost = this.#lost === step;
-      const { back, rest, error } = await tried(step);
-      steps.splice(steps.indexOf(step), 1, ...(rest === null ? [] : [rest]));
-      if (back !== null) keep(back);
-      this.#lost = rest;
-      return undoneOf(step.what, { back, rest, error }, wasLost);
+      return act();
     });
     this.#last = undone;
     return undone;

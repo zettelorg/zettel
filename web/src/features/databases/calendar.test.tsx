@@ -111,6 +111,65 @@ describe("a calendar", () => {
       expect(api.calls(SEARCH).at(-1)?.body).toMatchObject({ from: "2026-12-27" }),
     );
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Row 1/ })).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Today" }));
+    await user.click(screen.getByRole("combobox", { name: "How many days to show" }));
+    await user.click(await screen.findByRole("option", { name: "Week" }));
+    expect(
+      await screen.findByRole("heading", { name: /^Dec 6\s–\s12, 2026$/ }),
+    ).toBeInTheDocument();
+    const grid = screen.getByRole("grid", { name: "Tasks" });
+    expect(grid.querySelectorAll("[data-day]")).toHaveLength(7);
+    await waitFor(() =>
+      expect(api.calls(SEARCH).at(-1)?.body).toMatchObject({
+        from: "2026-12-06",
+        to: "2026-12-12",
+      }),
+    );
+    expect(await bar("Row 1")).toBeInTheDocument();
+  });
+
+  it("goes along with a row that is carried out of the month, and puts it down there", async () => {
+    const { user, server } = await open();
+    const held = await bar("Row 2");
+    act(() => held.focus());
+    await user.keyboard(" {ArrowDown}{ArrowDown}{ArrowDown}");
+    expect(await screen.findByRole("heading", { name: "January 2027" })).toBeInTheDocument();
+    expect(document.activeElement).toBe(await bar("Row 2"));
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(valueIn(server.row(aRow(2).id).values, due.id)).toEqual(
+        on("2027-01-05", "2027-01-07"),
+      ),
+    );
+    await waitFor(async () => expect(await cell("2027-01-05")).toHaveFocus());
+    // Nothing is held any more: another one opens.
+    await user.click(await bar("Row 2"));
+    expect(await screen.findByRole("complementary", { name: "Row" })).toBeInTheDocument();
+  });
+
+  it("brings the calendar back with a row that is put back, wherever it was carried", async () => {
+    const { user, api } = await open();
+    const held = await bar("Row 1");
+    act(() => held.focus());
+    await user.keyboard(" {ArrowUp}{ArrowUp}{ArrowUp}");
+    expect(await screen.findByRole("heading", { name: "November 2026" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("heading", { name: "December 2026" })).toBeInTheDocument();
+    await waitFor(async () => expect(await cell("2026-12-09")).toHaveFocus());
+    expect(api.calls(VALUES)).toHaveLength(0);
+  });
+
+  it("always shows the one that is carried, also on a day that has no room left", async () => {
+    const full = [4, 5, 6, 7].map((n) => aRow(n, { [due.id]: on("2026-12-10", "2026-12-11") }));
+    const { user, api } = await openTasks([...rows(), ...full], { columns: [due], views: [view] });
+    act(() => screen.getByRole("gridcell", { current: "date" }).focus());
+    const held = await bar("Row 1");
+    act(() => held.focus());
+    await user.keyboard(" {ArrowRight}");
+    expect(document.activeElement).toBe(await bar("Row 1"));
+    expect(await bar("Row 1")).toHaveAccessibleName(/^Row 1, Dec 10$/);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(api.calls(VALUES)).toHaveLength(1));
   });
 
   it("says how many rows have no date, and lists them", async () => {

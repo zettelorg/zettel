@@ -71,7 +71,7 @@ function Week({
   onGo,
 }: WeekProps) {
   const { editable } = useShown();
-  const bars = barsOf(week, entries);
+  const bars = barsOf(week, entries, carrying.now?.id);
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const lanes = isOpen ? Math.max(LANES, ...bars.map(({ lane }) => lane + 1)) : LANES;
   const isWeek = span.scale === "week";

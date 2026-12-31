@@ -27,7 +27,10 @@ function steps(answer: (body: ChangeRows) => Error | null) {
     return error === null ? Promise.resolve({ rows: [], was: body }) : Promise.reject(error);
   });
   const requests = { ...requestsOf(workspace, one), changeMany };
-  return { changeMany, steps: new Steps(requests, { landed: vi.fn(), changed: vi.fn() }) };
+  return {
+    changeMany,
+    steps: new Steps(requests, { landed: vi.fn(), changed: vi.fn(), placed: vi.fn() }),
+  };
 }
 
 it("takes back what is left of many when somebody has changed one of them, and does that once more", async () => {

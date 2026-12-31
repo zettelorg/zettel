@@ -24,15 +24,22 @@ export interface Bar {
 const byStart = (a: Entry, b: Entry) =>
   daysBetween(b.first, a.first) || daysBetween(b.first, b.last) - daysBetween(a.first, a.last);
 
-/** Lays the entries of a week below each other, so that no two are on one day in one lane. The earlier and the longer ones come first. */
-export function barsOf(week: readonly Day[], entries: readonly Entry[]): Bar[] {
+/**
+ * Lays the entries of a week below each other, so that no two are on one day in one lane. The earlier and the longer ones come
+ * first, and before them the one that somebody carries: it is always to be seen.
+ */
+export function barsOf(
+  week: readonly Day[],
+  entries: readonly Entry[],
+  carried: PageId | null = null,
+): Bar[] {
   const [start, end] = [week[0], week.at(-1)];
   if (start === undefined || end === undefined) return [];
   /** By lane, the first day that is free in it. */
   const free: number[] = [];
   return entries
     .filter(({ first, last }) => first <= end && last >= start)
-    .sort(byStart)
+    .sort((a, b) => Number(b.id === carried) - Number(a.id === carried) || byStart(a, b))
     .map(({ id, first, last }) => {
       const from = Math.max(0, daysBetween(start, first));
       const to = Math.min(week.length - 1, daysBetween(start, last));

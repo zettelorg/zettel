@@ -4,7 +4,8 @@ import type { PropertyKind, PropertyValue } from "@/api/types";
 import { TagChip } from "@/features/tags";
 import { Avatar, cx, Icon } from "@/ui";
 
-import { daysText, numberText } from "./format";
+import { daysText } from "./format";
+import { numbers } from "./numbers";
 
 /** Whether a kind is written by itself, so that its value is one line of text. */
 export const isWritten = (kind: PropertyKind): boolean =>
@@ -91,7 +92,7 @@ export function ValueView({ value, isPlain = false }: ValueViewProps) {
     case "url":
       return <Url url={value.url} isPlain={isPlain} />;
     case "number":
-      return <span className="tabular-nums">{numberText(value.number)}</span>;
+      return <span className="tabular-nums">{numbers.show(value.number)}</span>;
     case "checkbox":
       return (
         <>

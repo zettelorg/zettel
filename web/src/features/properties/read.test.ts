@@ -4,7 +4,8 @@ import type { Property, PropertyKind } from "@/api/types";
 import { testId } from "@/test/ids";
 
 import { plainText } from "./format";
-import { readNumber, readOneDay, readTitle, readValue } from "./read";
+import { numbers } from "./numbers";
+import { readOneDay, readTitle, readValue } from "./read";
 
 const known = {
   people: [
@@ -56,7 +57,7 @@ describe("a number as people write it", () => {
     ["12a4", null],
     ["", null],
     ["-", null],
-  ])("reads %j", (text, number) => expect(readNumber(text)).toBe(number));
+  ])("reads %j", (text, number) => expect(numbers.read(text)).toBe(number));
 });
 
 describe("a date as people write it", () => {
@@ -67,6 +68,21 @@ describe("a date as people write it", () => {
     ["2026-02-30", null],
     ["soon", null],
   ])("reads %j", (text, day) => expect(readOneDay(text)).toBe(day));
+
+  it.each([
+    "2026-05-01 - 2026-05-03",
+    "2026-05-01 – 2026-05-03",
+    "2026-05-01—2026-05-03",
+    "2026-05-01 to 2026-05-03",
+    "2026-05-01 09:00 - 2026-05-03 17:30",
+    "2026-05-01T09:00:00Z/2026-05-03T17:30:00.5+02:00",
+    "1.5.2026 - 3.5.2026",
+  ])("reads both days of %j", (text) => expect(said("date", text)).toBe("2026-05-01/2026-05-03"));
+
+  it("loses nothing of what stands behind a day", () => {
+    expect(read("date", "2026-05-01 or later").is).toBe("wrong");
+    expect(readOneDay("2026-05-01 2:30 PM")).toBe("2026-05-01");
+  });
 
   it("reads several days, whichever of the two comes first", () => {
     expect(said("date", "2026-05-03/2026-05-01")).toBe("2026-05-01/2026-05-03");

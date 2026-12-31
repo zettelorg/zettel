@@ -3,6 +3,8 @@ import { limits } from "@/api/limits";
 import { fitted, onOneLine, PAGE_TITLE_MAX } from "@/api/single-line";
 import type { Day, Person, Property, PropertyOption, PropertyValue, Tag } from "@/api/types";
 
+import { numbers } from "./numbers";
+
 /** What somebody has typed or pasted, as a value of a property. */
 export type Read =
   | { is: "value"; value: PropertyValue | null }
@@ -23,64 +25,6 @@ const wrong = (why: string): Read => ({ is: "wrong", why });
 const none: Read = { is: "value", value: null };
 const plain = (name: string) => name.normalize("NFC").trim().toLowerCase();
 
-/** Which of the two signs parts the decimals here: "2,5" is two and a half in much of the world. */
-const decimalSign = new Intl.NumberFormat().format(1.5).charAt(1);
-
-/** What stands beside an amount of money, by its sign, its three letters or its short name. */
-const money = new Set([
-  ...Intl.supportedValuesOf("currency"),
-  "kr",
-  "kr.",
-  "zł",
-  "Kč",
-  "Ft",
-  "Fr.",
-]);
-const isMoney = (word: string) => /^\p{Sc}$/u.test(word) || money.has(word);
-
-/** `text` without the currency that it begins or ends with. */
-function withoutMoney(text: string): string {
-  const [, before = "", rest = ""] = /^([^\d\s.,+-]*)\s*(.*)$/u.exec(text) ?? [];
-  const amount = before !== "" && isMoney(before) ? rest : text;
-  const [, first = "", after = ""] = /^(.*\d[.,]?)\s*([^\d\s]+)$/u.exec(amount) ?? [];
-  return after !== "" && isMoney(after) ? first : amount;
-}
-
-/**
- * A number as people write them: with signs between the thousands, a comma or a point before the decimals, a
- * currency or a per cent sign beside it, and less than nothing with a minus of any kind or in brackets. If two signs could mean either, it
- * is read as the person's language has it. Whatever else has a digit in it is none: "Room 12".
- */
-export function readNumber(text: string): number | null {
-  const written = text.trim().replaceAll("\u2212", "-");
-  const [, inside] = /^\(([^()+-]+)\)$/.exec(written) ?? [];
-  if (inside !== undefined) {
-    const number = readNumber(inside);
-    return number === null ? null : 0 - number;
-  }
-  const [, sign = "", behind = ""] = /^([+-]?)\s*(.*)$/.exec(written) ?? [];
-  const amount = withoutMoney(behind.replace(/\s*%$/, "")).replace(
-    /(\d)[\s'’](?=\d{3}(?!\d))/gu,
-    "$1",
-  );
-  return plainNumber(`${sign}${amount}`);
-}
-
-function plainNumber(bare: string): number | null {
-  const last = Math.max(bare.lastIndexOf(","), bare.lastIndexOf("."));
-  const sign = bare.charAt(last);
-  const isGroup =
-    last >= 0 &&
-    /^[+-]?\d{1,3}(?:[.,]\d{3})+$/.test(bare) &&
-    (sign !== decimalSign || bare.split(sign).length > 2);
-  const whole = isGroup || last < 0 ? bare : bare.slice(0, last);
-  const parts = isGroup || last < 0 ? "" : `.${bare.slice(last + 1)}`;
-  const written = `${whole.replaceAll(/[.,]/g, "")}${parts}`;
-  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(written)) return null;
-  const number = Number(written);
-  return Number.isFinite(number) ? number : null;
-}
-
 /** Whether the day comes before the month where the person is, as in 24/12/2026. */
 const dayFirst = (() => {
   const parts = new Intl.DateTimeFormat().formatToParts(new Date(2026, 11, 24));
@@ -89,10 +33,14 @@ const dayFirst = (() => {
   );
 })();
 
+/** What can stand behind a day and is not a part of it: nothing, or a time with its zone. */
+const aTime =
+  /^(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:\s?[AP]M)?\s?(?:Z|UTC|[+-]\d{2}:?\d{2})?)?$/i;
+
 /** One day, as a spreadsheet or a person writes it. */
 export function readOneDay(text: string): Day | null {
   const iso = readDay(text.trim().slice(0, 10));
-  if (iso !== null && /^(?:[T ].*)?$/.test(text.trim().slice(10))) return iso;
+  if (iso !== null && aTime.test(text.trim().slice(10))) return iso;
   const [, one = "", other = "", year = ""] =
     /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(text.trim()) ?? [];
   if (year === "") return null;
@@ -192,7 +140,7 @@ export const readTitle = (text: string): Read => readText(onOneLine(text).trim()
 const readers: Record<Property["kind"], (text: string, property: Of, known: Known) => Read> = {
   text: (text) => readText(text.trim(), limits.cell_chars),
   number: (text) => {
-    const number = readNumber(text);
+    const number = numbers.read(text);
     return number === null
       ? wrong(`“${text}” is no number.`)
       : { is: "value", value: { kind: "number", number } };

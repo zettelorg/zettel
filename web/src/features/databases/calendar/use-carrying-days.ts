@@ -39,8 +39,9 @@ export function useCarryingDays(onMoved: (id: PageId, by: number) => void) {
   const end = useCallback(
     (carried: CarriedDays | null) => {
       setNow(null);
-      sheet.freeze(false);
+      // What the calendar knows of it now can be gone with other weeks as soon as it moves again.
       if (carried !== null && carried.by !== 0) onMoved(carried.id, carried.by);
+      sheet.freeze(false);
     },
     [sheet, onMoved],
   );
@@ -101,7 +102,8 @@ export function useCarryingDays(onMoved: (id: PageId, by: number) => void) {
       ),
     [],
   );
-  return { now, setNow, begin, end, attachEntry, attachDay };
+  const carry = (next: CarriedDays | null) => setNow(next);
+  return { now, setNow: carry, begin, end, attachEntry, attachDay };
 }
 
 export type CarryingDays = ReturnType<typeof useCarryingDays>;

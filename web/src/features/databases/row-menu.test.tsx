@@ -1,8 +1,11 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { apiFailure } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
+
 import { cellOf, names, openTasks } from "./testing/open";
-import { amount, aRow, points } from "./testing/things";
+import { amount, aRow, aView, done, inOption, points, status, todo } from "./testing/things";
 
 const W = "/api/workspaces/{workspace_id}";
 const rows = () => [1, 2, 3, 4].map((n) => aRow(n, { [points.id]: amount(n) }));
@@ -33,7 +36,59 @@ describe("moving a row", () => {
   });
 });
 
+describe("a row in a group", () => {
+  it("is where it was moved at once, each press one place", async () => {
+    const wait = deferred();
+    const MOVE = `PATCH ${W}/databases/{page_id}/rows/{row_page_id}` as const;
+    const grouped = [1, 2, 3, 4].map((n) =>
+      aRow(n, { [status.id]: inOption(n < 4 ? todo : done) }),
+    );
+    const app = await openTasks(
+      grouped,
+      { columns: [status], views: [aView(1, { group_by: status.id })] },
+      {
+        more: {
+          [MOVE]: async (call) => {
+            await wait.promise;
+            return app.server.handlers[MOVE]?.(call) ?? apiFailure("internal");
+          },
+        },
+      },
+    );
+    const { user, server } = app;
+    await user.click(await menuOf("Row 1"));
+    await user.click(await screen.findByRole("menuitem", { name: "Move down" }));
+    expect((await names()).slice(0, 3)).toEqual(["Row 2", "Row 1", "Row 3"]);
+    await user.click(await menuOf("Row 1"));
+    await user.click(await screen.findByRole("menuitem", { name: "Move down" }));
+    expect((await names()).slice(0, 3)).toEqual(["Row 2", "Row 3", "Row 1"]);
+    wait.resolve();
+    await waitFor(() =>
+      expect(server.titles({ view_id: aView(1).id, group: todo.id })).toEqual([
+        "Row 2",
+        "Row 3",
+        "Row 1",
+      ]),
+    );
+  });
+});
+
 describe("the trash", () => {
+  it("says nothing wrong of a row that was brought back in another way meanwhile", async () => {
+    const { user, server } = await open();
+    await user.click(await menuOf("Row 2"));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to trash" }));
+    const [undo] = await screen.findAllByRole("button", { name: "Undo" });
+    act(() => screen.getByRole("gridcell", { name: "Row 1" }).focus());
+    await user.keyboard("{Control>}z{/Control}");
+    await waitFor(() => expect(server.titles()).toHaveLength(4));
+    if (undo === undefined) throw new Error("no undo");
+    await user.click(undo);
+    const said = await screen.findAllByText("“Row 2” was brought back already");
+    expect(said.length).toBeGreaterThan(0);
+    expect(screen.queryByText(/still in the trash/)).toBeNull();
+  });
+
   it("takes all rows that are marked, and gives them back from the toast", async () => {
     const { user, server, api } = await open();
     act(() => screen.getByRole("gridcell", { name: "Row 2" }).focus());

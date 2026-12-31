@@ -95,7 +95,7 @@ export class Cells<Group> {
       this.put(besideOf(cell), { ...main, typed: null });
       this.#all.delete(cell);
     }
-    this.take(wanted, null, typed);
+    this.take(wanted, next.group, typed);
     const now = this.#all.get(cell);
     if (now !== undefined) this.put(cell, { ...now, unheard: [...now.unheard, ...next.unheard] });
     this.#remove(key);

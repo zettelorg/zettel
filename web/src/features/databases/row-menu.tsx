@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Ellipsis, PanelRightOpen, Trash2 } from "lucide-react";
 
 import { errorMessage } from "@/api/errors";
+import { LOOK_FIRST, UNKNOWN } from "@/api/outcome";
 import type { PageId } from "@/api/types";
 import { isApple } from "@/lib/platform";
 import { cx, IconButton, Menu, MenuItem, showToast } from "@/ui";
@@ -15,8 +16,24 @@ function trash(desk: Desk, ids: readonly PageId[], title: string): void {
   const failed = (now: string) => (error: unknown) =>
     void showToast({ title: `${what} ${now}`, description: errorMessage(error), tone: "danger" });
   const goBack = async (undo: () => Promise<Undone>) => {
-    const { is } = await undo();
-    if (is !== "done") failed(`${verb} still in the trash`)(null);
+    const undone = await undo();
+    switch (undone.is) {
+      case "done":
+        return;
+      case "nothing":
+        // It was taken back in another way since, and can have been done once more after that.
+        showToast({
+          title: `${what} ${ids.length === 1 ? "was" : "were"} brought back already`,
+          description: "What is not in the table is in the trash.",
+        });
+        return;
+      case "lost":
+        showToast({ title: UNKNOWN, description: LOOK_FIRST, tone: "danger" });
+        return;
+      case "partly":
+      case "failed":
+        failed(`${verb} still in the trash`)(undone.error);
+    }
   };
   desk.trash(ids).then(
     (undo) => {

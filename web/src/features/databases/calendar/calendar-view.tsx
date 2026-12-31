@@ -15,7 +15,7 @@ import { Agenda } from "./agenda";
 import { type Entry, shifted } from "./bars";
 import { daysIn, firstWeekday, nextSpan, type Span, spanNow } from "./span";
 import { Undated } from "./undated";
-import { useCarryingDays } from "./use-carrying-days";
+import { type CarryingDays, useCarryingDays } from "./use-carrying-days";
 import { Weeks } from "./weeks";
 
 const monthName = new Intl.DateTimeFormat(undefined, {
@@ -113,8 +113,8 @@ export function CalendarView() {
     },
     [desk, sheet, date],
   );
-  const carrying = useCarryingDays(onMoved);
-  const { now } = carrying;
+  const pointed = useCarryingDays(onMoved);
+  const { now } = pointed;
   const shown = entries.map((entry) => (entry.id === now?.id ? shifted(entry, now.by) : entry));
 
   const add = (day: Day) => {
@@ -130,6 +130,28 @@ export function CalendarView() {
     requestAnimationFrame(() =>
       grid.current?.querySelector<HTMLElement>(`[data-day="${day}"]`)?.focus(),
     );
+  };
+  /** With the keys an entry goes to any day, and the calendar goes along: what is carried has the keyboard, and is always drawn. */
+  const wentAlong = useRef(false);
+  const carrying: CarryingDays = {
+    ...pointed,
+    setNow: (next) => {
+      pointed.setNow(next);
+      const entry = entries.find(({ id }) => id === next?.id);
+      if (entry === undefined || next === null) return;
+      const day = addDays(entry.first, next.by);
+      if (days.includes(day)) return;
+      wentAlong.current = true;
+      setSpan({ ...span, day });
+    },
+    end: (carried) => {
+      const entry = entries.find(({ id }) => id === now?.id);
+      pointed.end(carried);
+      if (!wentAlong.current || entry === undefined) return;
+      wentAlong.current = false;
+      // Its row can have to be read first in these weeks. The day that it is on has the keyboard meanwhile.
+      go(addDays(entry.first, carried?.by ?? 0));
+    },
   };
   const now_ = today();
   const stop =

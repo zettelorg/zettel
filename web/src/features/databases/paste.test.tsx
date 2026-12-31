@@ -70,6 +70,16 @@ describe("a paste", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("makes a row of one name on the line for a new one", async () => {
+    const { user, server } = await openTasks(rows(2), few(points));
+    act(() => screen.getByRole("gridcell", { name: "2" }).focus());
+    await user.keyboard("{ArrowDown}");
+    const line = screen.getByRole("gridcell", { name: "New row: type its name" });
+    expect(line).toHaveFocus();
+    paste(line, "Buy milk");
+    await waitFor(() => expect(server.titles()).toEqual(["Row 1", "Row 2", "Buy milk"]));
+  });
+
   it("does nothing without a text, as with a picture in the clipboard", async () => {
     const { user, server, api } = await openTasks(rows(2), few(points));
     paste(await mark(user, "Row 1", 0), "");

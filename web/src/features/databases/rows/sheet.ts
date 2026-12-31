@@ -134,7 +134,11 @@ export class Sheet {
     if (before?.id === id && before.set === set) return;
     this.#held = id === null ? null : { id, set };
     let fixed = this.#fixed.filter(
-      (one) => one.id !== before?.id || one.page === null || one.goneFrom !== null,
+      (one) =>
+        one.id !== before?.id ||
+        one.page === null ||
+        one.goneFrom !== null ||
+        one.isMoving === true,
     );
     const row = id === null ? undefined : this.#view.rowOf(id);
     if (id !== null && row !== undefined && !fixed.some((one) => one.id === id)) {
@@ -165,9 +169,31 @@ export class Sheet {
   }
 
   release(id: PageId): void {
-    if (this.#held?.id === id) return;
+    if (this.#held?.id === id) {
+      this.#fixed = this.#fixed.map((one) => (one.id === id ? { ...one, isMoving: false } : one));
+      return;
+    }
     this.#fixed = this.#fixed.filter((one) => one.id !== id);
     this.#update();
+  }
+
+  /**
+   * Somebody has just taken back where a row was put. It goes to the place that the server has for it, and so does the row that
+   * they are in: it would stay beside its neighbours of before, and nothing would be seen of the undo.
+   */
+  async placeAnew(page: PageId): Promise<void> {
+    await this.rows.settled();
+    const held = this.#held;
+    const isFree = ({ id, page: of, isMoving }: Fixed) =>
+      id === of && isMoving !== true && (id === page || id === held?.id);
+    if (!this.#fixed.some(isFree)) return;
+    const wasHeld = this.#fixed.some((one) => isFree(one) && one.id === held?.id);
+    this.#fixed = this.#fixed.filter((one) => !isFree(one));
+    if (wasHeld) this.#held = null;
+    this.#update();
+    if (!wasHeld || held === null) return;
+    const set = this.#view.sets.find(({ ids }) => ids.includes(held.id));
+    if (set !== undefined) this.hold(held.id, set.key);
   }
 
   /** The server has other values of a page, or another title, as the answer to a change of this browser. */

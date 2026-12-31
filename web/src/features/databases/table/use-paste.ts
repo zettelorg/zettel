@@ -179,7 +179,7 @@ export function usePaste(around: Around) {
       columns: isRow ? columns.slice(left) : columns,
       marked: {
         lines: rowsIn(now.slice(0, last - from + (start.is === "group" ? 0 : 1))).length,
-        columns: right - left + 1,
+        columns: isRow ? right - left + 1 : 1,
       },
     });
     await put(start.set, laid);

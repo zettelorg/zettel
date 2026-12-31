@@ -69,7 +69,7 @@ describe("a board", () => {
   });
 
   it("takes a dragged card to its new column and place with one request, and back with one undo", async () => {
-    const { api, server } = await open();
+    const { user, api, server } = await open();
     const held = drag(await card("Row 1"));
     held?.over(await card("Row 3"), { part: 1 });
     held?.drop();
@@ -84,6 +84,12 @@ describe("a board", () => {
     );
     expect(await inColumn("Doing")).toEqual(["Row 3", "Row 1"]);
     expect(await inColumn("To do")).toEqual(["Row 2"]);
+    act(() => screen.getByRole("button", { name: /^Row 2/ }).focus());
+    await user.keyboard("{Control>}z{/Control}");
+    await waitFor(async () => expect(await inColumn("To do")).toEqual(["Row 1", "Row 2"]));
+    expect(await inColumn("Doing")).toEqual(["Row 3"]);
+    expect(api.calls(MOVE)).toHaveLength(2);
+    expect(valueIn(server.row(row(1)).values, status.id)).toEqual(inOption(todo));
   });
 
   it("puts a card back that the server does not let go, and says so", async () => {
@@ -138,17 +144,29 @@ describe("a board", () => {
   });
 
   it("takes one person off a card with several, and leaves the others", async () => {
-    const [ana, ben] = people;
-    if (ana === undefined || ben === undefined) throw new Error("two people");
+    const [ana, ben, cy] = people;
+    if (ana === undefined || ben === undefined || cy === undefined) throw new Error("three people");
     const both = aRow(1, { [who.id]: { kind: "person", people: [ana, ben] } });
     const byPerson = aView(1, { layout: "board", group_by: who.id });
-    const { api } = await openTasks([both, aRow(2)], { columns: [who], views: [byPerson] });
+    const ofCy = aRow(2, { [who.id]: { kind: "person", people: [cy] } });
+    const setup = { columns: [who], views: [byPerson] };
+    const { api, server } = await openTasks([both, ofCy], setup);
     const ofAna = await column("Ana");
     const held = drag(within(ofAna).getByRole("button", { name: /^Row 1/ }));
-    held?.over(await column("No Who"), { part: 1 });
-    held?.cancel();
+    held?.over(await column("Cy"), { part: 1 });
+    held?.drop();
+    await waitFor(() => expect(api.calls(MOVE)).toHaveLength(1));
+    expect(api.calls(MOVE)[0]).toMatchObject({
+      body: { add: { [who.id]: [cy.user_id] }, remove: { [who.id]: [ana.user_id] } },
+    });
+    await waitFor(() =>
+      expect(valueIn(server.row(row(1)).values, who.id)).toEqual({
+        kind: "person",
+        people: [ben, cy],
+      }),
+    );
     expect(await inColumn("Ben")).toEqual(["Row 1"]);
-    expect(api.calls(MOVE)).toHaveLength(0);
+    await waitFor(async () => expect(await inColumn("Cy")).toHaveLength(2));
   });
 
   it("has nothing to carry for somebody who only reads", async () => {
