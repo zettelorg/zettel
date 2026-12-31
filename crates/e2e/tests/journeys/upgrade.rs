@@ -3,6 +3,7 @@
 //! `scripts/dev/ship-migrations.sh` writes `crates/e2e/shipped/` once a release is out: the checksums of
 //! its migrations, which never change again, and the data of a small server with their schema.
 
+mod since_0_3;
 mod there;
 mod tokens;
 
@@ -27,17 +28,21 @@ enum Shipped {
     Tree,
     /// Releases 0.1.0 and 0.1.1: everything that a server of them writes, as `zettel_e2e::shipped` names it.
     V0_1,
+    /// Release 0.3.0: threads and an inbox that people are told in, an address of a public link that is kept, a
+    /// conversation with the assistant, and people who come by the list of a sign-in provider.
+    V0_3,
 }
 
 impl Shipped {
     /// Every file. The one of the last migration that has shipped is among them: the first test says so.
-    const ALL: [Self; 2] = [Self::Tree, Self::V0_1];
+    const ALL: [Self; 3] = [Self::Tree, Self::V0_1, Self::V0_3];
 
     /// The last migration that its server had.
     const fn last(self) -> i64 {
         match self {
             Self::Tree => 20_261_226_000_400,
             Self::V0_1 => 20_261_228_008_000,
+            Self::V0_3 => 20_261_231_121_000,
         }
     }
 
@@ -45,6 +50,7 @@ impl Shipped {
         match self {
             Self::Tree => include_str!("../../shipped/20261226000400.sql"),
             Self::V0_1 => include_str!("../../shipped/20261228008000.sql"),
+            Self::V0_3 => include_str!("../../shipped/20261231121000.sql"),
         }
     }
 
@@ -82,6 +88,46 @@ const NEVER_WRITTEN: &[(Shipped, &str, &str)] = &[
         Shipped::V0_1,
         "page_mentions",
         "the table is there since 0.1.0, and up to 0.1.1 nothing reads the mentions out of the text of a page",
+    ),
+    (
+        Shipped::V0_3,
+        "ai_turns",
+        "no route of 0.3.0 asks the assistant anything, so a conversation has no turns",
+    ),
+    (
+        Shipped::V0_3,
+        "ai_lookups",
+        "no route of 0.3.0 asks the assistant anything, so it looks nothing up",
+    ),
+    (
+        Shipped::V0_3,
+        "ai_sources",
+        "no route of 0.3.0 asks the assistant anything, so no answer has a source",
+    ),
+    (
+        Shipped::V0_3,
+        "ai_usage",
+        "no route of 0.3.0 asks the assistant anything, so nothing is used",
+    ),
+    (
+        Shipped::V0_3,
+        "databases",
+        "the routes for databases are not built in 0.3.0",
+    ),
+    (
+        Shipped::V0_3,
+        "database_columns",
+        "the routes for databases are not built in 0.3.0",
+    ),
+    (
+        Shipped::V0_3,
+        "database_views",
+        "the routes for databases are not built in 0.3.0",
+    ),
+    (
+        Shipped::V0_3,
+        "page_mentions",
+        "up to 0.3.0 nothing reads the mentions out of the text of a page",
     ),
 ];
 

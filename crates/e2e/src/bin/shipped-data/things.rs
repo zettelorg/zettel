@@ -4,11 +4,12 @@
 use anyhow::{Context as _, Result, bail, ensure};
 use zettel_api::{
     AddComment, AddedComment, AiAgreementInput, AiChoice, AiConnection, AiConnectionInput,
-    AiKeyChange, AiProvider, AiReach, AiSettingsInput, AiStanding, BlockColor, ChangeKey,
-    CreatedPublicLink, FetchLinkPreview, Import, ImportId, ImportStatus, LinkPreview,
-    LinkPreviewList, LinkPreviewState, MarkdownWrite, NewPage, NewPlace, NewTag, Page, PageDraft,
-    PageId, PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach,
-    StartImport, StoredFile, Tag, TagsOfPage, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
+    AiConversation, AiKeyChange, AiProvider, AiReach, AiSettingsInput, AiStanding, BlockColor,
+    ChangeKey, CreatedPublicLink, FetchLinkPreview, Import, ImportId, ImportStatus, LinkPreview,
+    LinkPreviewList, LinkPreviewState, MarkdownWrite, NewAiConversation, NewPage, NewPlace, NewTag,
+    Page, PageDraft, PageId, PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage,
+    PublicReach, StartImport, StoredFile, Tag, TagsOfPage, UnlinkedChoice, WriteMarkdown,
+    WrittenMarkdown,
 };
 use zettel_e2e::{Member, Person, Site, Stage, shipped, typed, until};
 use zettel_test_support::fixtures::words;
@@ -187,7 +188,7 @@ async fn paste_a_link(member: &Member, page: PageId, site: &Site) -> Result<()> 
 }
 
 /// The admin of the server enters a provider with a key, for the first workspace alone. Its owner chooses it, and
-/// the member agrees that their text goes there. Nobody asks the provider anything.
+/// the member agrees that their text goes there, and begins a conversation. Nobody asks the provider anything.
 async fn switch_the_assistant_on(stage: &Stage, owner: &Member, member: &Member) -> Result<()> {
     let root = Person::signed_in(stage.server.url(), &stage.world.instance_admin)?;
     let connection = AiConnectionInput {
@@ -221,7 +222,13 @@ async fn switch_the_assistant_on(stage: &Stage, owner: &Member, member: &Member)
         origin: destination.origin,
     };
     let agree = member.call("confirm_assistant", &[]).body(&shown);
-    Ok(agree.done().await?)
+    agree.done().await?;
+    let new = NewAiConversation {
+        title: typed(shipped::CONVERSATION)?,
+    };
+    let begin = member.call("create_assistant_conversation", &[]).body(&new);
+    begin.get::<AiConversation>().await?;
+    Ok(())
 }
 
 /// The owner makes a page, and names the change as a browser does. A program adds to it.
