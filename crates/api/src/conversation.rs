@@ -15,8 +15,8 @@ use crate::signs::{Left, left};
 use crate::text::wire_text;
 use crate::words::words;
 use crate::{
-    AiConversationId, AiModelName, AiTurnId, CellKind, CellSpan, CodeLanguage, HeadingLevel, Icon,
-    Indent, PageId, PageTitle, SearchText, Timestamp, TodoState,
+    AiConversationId, AiModelName, AiTurnId, CellKind, CellSpan, CodeLanguage, Day, HeadingLevel,
+    Icon, Indent, PageId, PageTitle, SearchText, Timestamp, TodoState,
 };
 
 wire_name! {
@@ -116,6 +116,12 @@ pub struct NewAiTurn {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub instead_of: Option<AiTurnId>,
+    /// Which day it is for whoever asks: what "today" and "this month" mean. Left out, it is the day in UTC. No other than the
+    /// day before that one or after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub today: Option<Day>,
 }
 
 small_number! {

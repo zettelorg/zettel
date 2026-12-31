@@ -213,6 +213,91 @@ async fn a_provider_that_hangs_fails_or_lies_is_not_the_end_of_it() -> Result<()
     desk.end().await
 }
 
+/// Somebody has their invoices in a database, and asks which of them are not paid. Then one is paid, and they ask again.
+#[tokio::test]
+async fn which_invoices_are_unpaid_has_the_answer_that_is_true_at_that_moment() -> Result<()> {
+    let desk = Desk::new().await?;
+    let member = desk.member()?;
+    let new = json!({
+        "title": "Invoices", "parent_page_id": desk.stage.pages.root,
+        "columns": [
+            { "name": "Status", "kind": "select", "options": ["Open", "Paid"] },
+            { "name": "Amount", "kind": "number" },
+        ],
+    });
+    let made = member.call("create_database", &[]).body(&new);
+    let invoices: PageId = serde_json::from_value(made.get::<Value>().await?["id"].clone())?;
+    let mut rows = Vec::new();
+    for (title, status, amount) in [
+        ("Power", "Paid", 80),
+        ("Water", "Open", 45),
+        ("Roof", "Open", 900),
+    ] {
+        let row = json!({ "title": title, "values": { "Status": status, "Amount": amount } });
+        let row = member.call("create_row", &[&invoices]).body(&row);
+        rows.push(serde_json::from_value::<PageId>(
+            row.get::<Value>().await?["id"].clone(),
+        )?);
+    }
+    until("the database is found", async || {
+        let asked = json!({ "text": "Invoices" });
+        let found: Value = member.call("search_pages", &[]).body(&asked).get().await?;
+        Ok(found["items"][0]["id"] == json!(invoices))
+    })
+    .await?;
+
+    let call = |name: &str, input| Step::Call {
+        name: name.to_owned(),
+        input,
+    };
+    let ask = async || {
+        let filters = json!([{ "column": "Status", "is": "is_not", "values": ["Paid"] }]);
+        desk.provider.script([
+            call("search_pages", json!({ "words": "Invoices" })),
+            call("read_page", json!({ "page": 1 })),
+            call(
+                "ask_database",
+                json!({ "database": 1, "filters": filters, "sum_of": "Amount" }),
+            ),
+            Step::Say("These [[s1]].".to_owned()),
+        ]);
+        let turn = desk
+            .ask(json!({ "question": "Which invoices are unpaid?" }))
+            .await?;
+        let turn = desk.ended(&turn).await?;
+        ensure!(turn.turn.state == AiTurnState::Done, "{turn:?}");
+        let last = desk.provider.got().pop().context("nobody was asked")?;
+        // What it was given last, and not what it was told in the question before.
+        let results = last.body.to_string();
+        let (_, answer) = results.rsplit_once("Rows that fit: ").context("no rows")?;
+        anyhow::Ok(answer.to_owned())
+    };
+    let answer = ask().await?;
+    ensure!(
+        answer.starts_with('2') && answer.contains("Sum of Amount: 945"),
+        "{answer}"
+    );
+    ensure!(
+        answer.contains("Water") && answer.contains("Roof") && !answer.contains("Power"),
+        "{answer}"
+    );
+    let paid = json!({ "values": { "Status": "Paid" } });
+    let change = member
+        .call("change_page_properties", &[&rows[1]])
+        .body(&paid);
+    change.get::<Value>().await?;
+    let answer = ask().await?;
+    ensure!(
+        answer.starts_with('1') && answer.contains("Sum of Amount: 900"),
+        "{answer}"
+    );
+    ensure!(
+        answer.contains("Roof") && !answer.contains("Water"),
+        "{answer}"
+    );
+    desk.end().await
+}
+
 #[tokio::test]
 async fn a_server_without_ai_sends_nothing_and_keeps_what_there_was() -> Result<()> {
     let mut desk = Desk::new().await?;

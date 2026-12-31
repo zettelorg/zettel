@@ -1,4 +1,5 @@
 download_file
+get_database
 get_page
 get_page_audience
 get_page_blocks
@@ -18,3 +19,4 @@ list_tags_on_page
 list_trashed_pages
 read_page
 search_pages
+search_rows

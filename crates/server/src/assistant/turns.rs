@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 use tokio::time::{sleep, timeout};
 use utoipa::IntoParams;
 use zettel_api::{
-    AiConversationId, AiRevision, AiTurnId, AiTurnNow, AiTurnStanding, AiTurnState, NewAiTurn,
+    AiConversationId, AiRevision, AiTurnId, AiTurnNow, AiTurnStanding, AiTurnState, Day, NewAiTurn,
     WorkspaceId,
 };
 use zettel_db::assistant::{AnswerText, AskedTurn, NotBegun, StoredTurn};
@@ -84,7 +84,9 @@ pub(crate) async fn start_assistant_turn(
     person: ForPerson,
     Body(new): Body<NewAiTurn>,
 ) -> Result<(StatusCode, Json<AiTurnNow>), AppError> {
-    let by = (on(&state)?, person);
+    let on = on(&state)?;
+    let today = day_of(new.today, OffsetDateTime::now_utc().date().into())?;
+    let by = (on, person, today);
     let work = begin(state.clone(), scope, conversation_id, new, by);
     // If whoever asks goes away now, a question that is stored is answered all the same, or stopped.
     let begun = state.sockets().clone().spawn(work).await;
@@ -97,11 +99,13 @@ async fn begin(
     scope: Scope,
     conversation: AiConversationId,
     new: NewAiTurn,
-    (on, person): (AiOn, ForPerson),
+    (on, person, today): (AiOn, ForPerson, Day),
 ) -> Result<AiTurnNow, AppError> {
     let NewAiTurn {
         question,
         instead_of,
+        // `day_of` has read it.
+        today: _,
     } = new;
     let asked = AskedTurn {
         conversation,
@@ -132,6 +136,7 @@ async fn begin(
         person,
         question,
         turn,
+        today,
     };
     // What waits for the last sockets when the server stops waits for this as well.
     let seat = state
@@ -140,6 +145,22 @@ async fn begin(
         .enter(&scope, (begun.id, conversation), begun);
     state.sockets().spawn(answer(asked, seat));
     Ok(now)
+}
+
+/// The day of whoever asks, if they say it. Nowhere is it another one than in UTC, the day before it or the day after.
+fn day_of(said: Option<Day>, here: Day) -> Result<Day, AppError> {
+    let Some(day) = said else {
+        return Ok(here);
+    };
+    let days = [here.plus(-1), Some(here), here.plus(1)];
+    if days.contains(&Some(day)) {
+        Ok(day)
+    } else {
+        Err(AppError::bad_request(
+            "today",
+            "it is this day nowhere now: say the day of your own clock, or leave it out",
+        ))
+    }
 }
 
 pub(super) fn refused(why: NotBegun) -> AppError {

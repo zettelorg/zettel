@@ -143,12 +143,17 @@ impl Resolver<'_> {
     }
 
     fn people(&self, words: &[String], how: Reading) -> Result<Found, DbError> {
-        let mut things = Things::default();
+        let (mut things, mut hides) = (Things::default(), false);
         for word in words {
             let id = IdText::Id.read(word);
             let id = id.or_else(|| self.things.people.get(word).copied());
             match (id, how) {
                 _ if is_me(word) => things.me = true,
+                // Whoever is told of nobody cannot ask about somebody either, or say an id to see whether it fits.
+                (Some(_), Reading::Said(field)) if !self.scope.names_people() => {
+                    return Err(Refusal::NO_PEOPLE_BY_NAME.in_field(field).into());
+                }
+                (Some(_), Reading::Stored) if !self.scope.names_people() => hides = true,
                 (Some(id), _) => {
                     things.ids.insert(id);
                 }
@@ -156,7 +161,11 @@ impl Resolver<'_> {
                 (None, Reading::Said(field)) => return Err(unknown(word, field)),
             }
         }
-        Ok(Found::all(things))
+        Ok(Found {
+            things,
+            hides,
+            are_gone: false,
+        })
     }
 
     fn tags(&self, words: &[String], how: Reading) -> Result<Found, DbError> {
@@ -229,16 +238,6 @@ pub(super) struct Found {
     pub(super) hides: bool,
     /// Whether none of them is there any more, so that the test asks for nothing.
     pub(super) are_gone: bool,
-}
-
-impl Found {
-    fn all(things: Things) -> Self {
-        Self {
-            things,
-            hides: false,
-            are_gone: false,
-        }
-    }
 }
 
 fn options(property: &Property, words: &[String], how: Reading) -> Result<Found, DbError> {

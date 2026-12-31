@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { AiStanding, AiTurnState } from "@/api/types";
+import { dayHere } from "@/lib/day";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 import { aWorkspace } from "@/test/people";
@@ -51,7 +52,7 @@ describe("a question", () => {
     const question = await panel.findByRole("textbox", field);
     await user.type(question, "One{Shift>}{Enter}{/Shift}two{Enter}");
     await panel.findByText(/On the third\./);
-    expect(api.calls(ASK)[0]?.body).toEqual({ question: "One\ntwo" });
+    expect(api.calls(ASK)[0]?.body).toEqual({ question: "One\ntwo", today: dayHere() });
     server.states = [answered(2, { answer: [paragraph("Two months.")] })];
     await user.type(question, "And the deposit?");
     await user.click(panel.getByRole("button", { name: "Ask" }));
@@ -123,7 +124,7 @@ describe("a question without a whole answer", () => {
     server.states = [answered(2)];
     await user.click(panel.getByRole("button", { name: "Try again" }));
     expect(await panel.findByText(/On the third\./)).toBeInTheDocument();
-    const again = { question: "Rent?", instead_of: testId("AiTurnId", 1) };
+    const again = { question: "Rent?", today: dayHere(), instead_of: testId("AiTurnId", 1) };
     expect(api.calls(ASK).at(-1)?.body).toEqual(again);
     // The one before is not shown twice.
     expect(panel.queryByText(words)).not.toBeInTheDocument();

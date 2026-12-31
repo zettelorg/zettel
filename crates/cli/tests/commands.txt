@@ -32,7 +32,7 @@ assistant set-settings (--choice.… | --no-choice) [--choice.connection-id <CON
 assistant set-space <SPACE> --assistant <open|closed>
 assistant settings
 assistant start-text-help <PAGE> [--before <JSON>...] [--blocks <JSON>...] [--instruction <INSTRUCTION>] [--language <LANGUAGE>] --task <improve|shorten|lengthen|correct|simplify|translate|summarise|continue|own>
-assistant start-turn <CONVERSATION> [--instead-of <ID>] --question <QUESTION>
+assistant start-turn <CONVERSATION> [--instead-of <ID>] --question <QUESTION> [--today <TODAY>]
 assistant text-help <PAGE> <HELP> [--seen <SEEN>]
 assistant turn <CONVERSATION> <TURN> [--seen <SEEN>]
 audit list [--after <ID>] [--limit <LIMIT>]

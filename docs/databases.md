@@ -154,6 +154,11 @@ ztl properties change-page <PAGE> --values '{ "Status": "Done" }'
 curl -H "Authorization: Bearer $TOKEN" "$ZETTEL/api/databases/$DATABASE/csv" > tasks.csv
 ```
 
+## The assistant
+
+The [assistant](assistant.md) of the server reads properties and asks databases as whoever asks it something. For it, and for nobody else, a person in a value is
+`you` or `@Someone`, with an id that no account has. It can filter by `me`, and gets no groups by people.
+
 ## For whoever builds a screen
 
 - **What to read:** `get_database` has the columns with their kinds and options, and the views. `search_rows` with a `view_id` has the

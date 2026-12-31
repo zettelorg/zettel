@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+import { parseText } from "@/api/boundary";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import { talkKeys } from "@/api/talk-keys";
 import type { AiConversationId, AiTurnId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { dayHere } from "@/lib/day";
 
 import { TALK, TALKS, TURN } from "./queries";
 import type { Running } from "./running";
@@ -49,7 +51,13 @@ export function useAsk({ onTalk, onRunning }: Heard) {
       const conversation = talk ?? (await begin(question));
       if (talk === null) onTalk(conversation);
       const path = { workspace_id: id, conversation_id: conversation };
-      const body = { question, ...(instead_of !== undefined && { instead_of }) };
+      // The server knows only which day it is in UTC.
+      const today = parseText("Day", dayHere());
+      const body = {
+        question,
+        ...(today !== null && { today }),
+        ...(instead_of !== undefined && { instead_of }),
+      };
       try {
         const now = await request(`POST ${TALK}/turns`, { path, body });
         client.setQueryData(talkKeys.turn(id, conversation, now.turn.id), now);
