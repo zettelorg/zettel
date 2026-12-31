@@ -1,6 +1,7 @@
 //! Every route of the document that only reads, with every id there is, by everybody.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::http;
@@ -13,14 +14,13 @@ use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
 use zettel_server::{Cpu, Search};
 use zettel_test_support::TestDb;
 
-use super::archives;
 use super::complete::complete;
 use super::facts;
 use super::inbox;
-use super::known::{Known, has_secret, ids_in, marks};
+use super::known::{Known, has_secret, marks, names_only_text, whole_texts, without_long_words};
 use super::links;
 use super::page_tree;
-use super::people::{Caller, Stage};
+use super::people::{Caller, Readers, Stage};
 use super::rows;
 use super::said::{self, Thread};
 use super::truth::{File, Truth};
@@ -50,59 +50,6 @@ struct Question {
     named_in: &'static str,
     uri: String,
     body: Value,
-}
-
-/// A version of Markdown is as long as a secret, and so is the place where a search goes on. Neither is one.
-fn without_long_words(text: &str) -> String {
-    let mut text = text.to_owned();
-    for name in ["\"version\":\"", "\"next\":\""] {
-        if let Some(at) = text.find(name) {
-            let start = at + name.len();
-            let end = text[start..].find('"').map_or(start, |end| start + end);
-            text.replace_range(start..end, "");
-        }
-    }
-    text
-}
-
-/// Fails if an answer names something that is not in `known`.
-pub(super) fn names_only(known: &Known, answer: &Answer) -> Result<()> {
-    names_only_text(known, &whole_texts(answer)?)
-}
-
-/// An answer in which each text that a search has cut where something is marked is in one piece.
-fn whole_texts(answer: &Answer) -> Result<String> {
-    fn whole(value: Value) -> Value {
-        match value {
-            Value::Array(parts) if parts.iter().any(|part| part["emphasis"].is_string()) => {
-                let texts = parts.iter().filter_map(|part| part["text"].as_str());
-                texts.collect::<String>().into()
-            }
-            Value::Array(items) => items.into_iter().map(whole).collect(),
-            Value::Object(fields) => {
-                let fields = fields.into_iter().map(|(name, value)| (name, whole(value)));
-                Value::Object(fields.collect())
-            }
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => value,
-        }
-    }
-    Ok(match serde_json::from_slice(&answer.body) {
-        Ok(json) => whole(json).to_string(),
-        Err(_) => match archives::text(&answer.body)? {
-            Some(export) => export,
-            // The bytes of a file, or nothing.
-            None => std::str::from_utf8(&answer.body)?.to_owned(),
-        },
-    })
-}
-
-pub(super) fn names_only_text(known: &Known, text: &str) -> Result<()> {
-    let (marks, ids) = (marks(text), ids_in(text));
-    let titles: Vec<_> = marks.difference(&known.marks).collect();
-    ensure!(titles.is_empty(), "it has the titles {titles:?}: {text}");
-    let ids: Vec<_> = ids.difference(&known.ids).collect();
-    ensure!(ids.is_empty(), "it has the ids {ids:?}: {text}");
-    Ok(())
 }
 
 /// How much one server is asked before another takes its place. It counts what a program asks for, and lets it
@@ -144,17 +91,18 @@ impl Reading<'_> {
         let calls_a_tag = answer
             .error()
             .is_ok_and(|it| it.field.as_deref() == Some("tags"));
-        let known = if refused && !calls_a_tag {
-            Known::default()
-        } else {
-            // A search repeats the words that it was asked for.
-            self.known.clone().and(Known {
-                marks: marks(&body.to_string()),
-                ..Known::default()
-            })
+        // A search repeats the words that it was asked for.
+        let repeated = Known {
+            marks: marks(&body.to_string()),
+            ..Known::default()
         };
-        names_only(&known, &answer)?;
+        let known: &[&Known] = if refused && !calls_a_tag {
+            &[]
+        } else {
+            &[&self.known, &repeated]
+        };
         let text = whole_texts(&answer)?;
+        let named = names_only_text(known, &text)?;
         if self.caller.is_assistant {
             self.truth.names_nobody(&text)?;
         }
@@ -165,7 +113,7 @@ impl Reading<'_> {
         self.tally.answers += 1;
         self.tally.refusals += usize::from(refused);
         let route = self.tally.shown.entry(operation.path.as_str().to_owned());
-        *route.or_default() += marks(&text).len();
+        *route.or_default() += named.len();
         Ok(answer)
     }
 
@@ -456,28 +404,31 @@ impl Tally {
 /// How many callers read at the same time, each on a thread of its own.
 const AT_ONCE: usize = 8;
 
-/// Runs each of these on a thread of its own and waits for them all. Most of the time goes into working out what
-/// an answer may say, so readers that take turns on one thread wait for each other. The test that calls this has
-/// a runtime with several threads: it is that one which goes on with what the readers wait for.
+/// Runs these on [`AT_ONCE`] threads, each of which takes the next one when it is done with one, and waits for them all.
+/// Most of the time goes into working out what an answer may say, so readers that take turns on one thread wait for each
+/// other. The test that calls this has a runtime with several threads: it is that one which goes on with what the
+/// readers wait for.
 fn side_by_side<T: Send>(readings: Vec<impl Future<Output = T> + Send>) -> Vec<T> {
     let runtime = &Handle::current();
+    let next = &Mutex::new(readings.into_iter());
+    let take = || next.lock().unwrap_or_else(PoisonError::into_inner).next();
+    let read = || std::iter::from_fn(take).map(|reading| runtime.block_on(reading));
     tokio::task::block_in_place(|| {
         std::thread::scope(|threads| {
-            let running: Vec<_> = readings
-                .into_iter()
-                .map(|reading| threads.spawn(move || runtime.block_on(reading)))
+            let running: Vec<_> = (0..AT_ONCE)
+                .map(|_| threads.spawn(move || read().collect::<Vec<_>>()))
                 .collect();
             let ended = running.into_iter().map(|reader| reader.join());
             ended
-                .map(|read| read.unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+                .flat_map(|read| read.unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
                 .collect()
         })
     })
 }
 
-/// Reads every route as everybody and fails with everything that is wrong. `workspace` is in every path.
+/// Reads every route as each of these and fails with everything that is wrong. `workspace` is in every path.
 pub(super) async fn everything(
-    stage: &Stage,
+    (stage, readers): (&Stage, Readers),
     workspace: Uuid,
     truth: &Truth,
     tally: &mut Tally,
@@ -485,18 +436,14 @@ pub(super) async fn everything(
     let mut problems = Vec::new();
     let search = Search::in_memory(Db::from_pool(stage.db.pool().clone()), Cpu::default());
     let threads = said::threads(&stage.db).await?;
-    let readers: Vec<_> = stage.callers.iter().chain(&stage.assistants).collect();
-    for some in readers.chunks(AT_ONCE) {
-        let mut readings = Vec::new();
-        for caller in some {
-            let truth = (truth, threads.as_slice());
-            readings.push(read_as((stage, &search), workspace, truth, caller));
-        }
-        for read in side_by_side(readings) {
-            let (counted, found) = read?;
-            tally.add(counted);
-            problems.extend(found);
-        }
+    let readings = stage.readers(readers).map(|caller| {
+        let truth = (truth, threads.as_slice());
+        read_as((stage, &search), workspace, truth, caller)
+    });
+    for read in side_by_side(readings.collect()) {
+        let (counted, found) = read?;
+        tally.add(counted);
+        problems.extend(found);
     }
     ensure!(
         problems.is_empty(),

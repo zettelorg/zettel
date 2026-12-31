@@ -4,9 +4,8 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::known::{ids_in, marks};
+use super::known::{ids_in, marks, names_only_text};
 use super::people::{Caller, Stage};
-use super::reads::names_only_text;
 use super::truth::Truth;
 use crate::mcp::{Assistant, Told};
 use crate::support::App;
@@ -60,8 +59,8 @@ impl Asking<'_> {
             ensure!(is_silent, "{tool} says {text}");
         }
         let known = self.truth.known(self.caller);
-        names_only_text(&known, &text).with_context(|| tool.to_owned())?;
-        Ok(marks(&text).len())
+        let named = names_only_text(&[&known], &text).with_context(|| tool.to_owned())?;
+        Ok(named.len())
     }
 }
 

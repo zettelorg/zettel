@@ -7,7 +7,7 @@ use uuid::Uuid;
 use zettel_db::Db;
 use zettel_test_support::fixtures::{ImportWorld, PageWorld, Tree};
 
-use super::people::Stage;
+use super::people::{Readers, Stage};
 use super::reads::{Tally, everything};
 use super::truth::Truth;
 
@@ -34,8 +34,11 @@ async fn owner_asks(stage: &Stage, method: Method, rest: &str) -> Result<()> {
     Ok(())
 }
 
-/// Removes most of it, and has everybody read every route about all that is left.
-async fn nobody_is_told_of_the_rest(stage: &Stage, workspaces: &[Uuid]) -> Result<Truth> {
+/// Removes most of it, and has these read every route about all that is left.
+async fn nobody_is_told_of_the_rest(
+    (stage, readers): (&Stage, Readers),
+    workspaces: &[Uuid],
+) -> Result<Truth> {
     let db = Db::from_pool(stage.db.pool().clone());
     let tree = Tree::new(&stage.db, &stage.world.a);
     tree.stop_removing().await?;
@@ -45,13 +48,22 @@ async fn nobody_is_told_of_the_rest(stage: &Stage, workspaces: &[Uuid]) -> Resul
     );
     let truth = Truth::read(&stage.db).await?;
     for workspace in workspaces {
-        everything(stage, *workspace, &truth, &mut Tally::default()).await?;
+        everything((stage, readers), *workspace, &truth, &mut Tally::default()).await?;
     }
     Ok(truth)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nobody_learns_what_is_left_of_a_deleted_workspace() -> Result<()> {
+    of_a_deleted_workspace(Readers::People).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_program_learns_what_is_left_of_a_deleted_workspace() -> Result<()> {
+    of_a_deleted_workspace(Readers::Programs).await
+}
+
+async fn of_a_deleted_workspace(readers: Readers) -> Result<()> {
     let (stage, _) = stage(300).await?;
     let (a, b) = (stage.world.a.id.0, stage.world.b.id.0);
     owner_asks(&stage, Method::DELETE, "?confirm=a").await?;
@@ -61,7 +73,7 @@ async fn nobody_learns_what_is_left_of_a_deleted_workspace() -> Result<()> {
         stage.db.run(line, &[]).await? == 1,
         "it was not written down"
     );
-    let truth = nobody_is_told_of_the_rest(&stage, &[a, b]).await?;
+    let truth = nobody_is_told_of_the_rest((&stage, readers), &[a, b]).await?;
     let left = truth.pages.iter().filter(|page| page.workspace == a);
     ensure!(left.count() > 0, "nothing was left to find");
     for caller in &stage.callers {
@@ -75,12 +87,21 @@ async fn nobody_learns_what_is_left_of_a_deleted_workspace() -> Result<()> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nobody_learns_what_is_left_of_deleted_pages() -> Result<()> {
+    of_deleted_pages(Readers::People).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_program_learns_what_is_left_of_deleted_pages() -> Result<()> {
+    of_deleted_pages(Readers::Programs).await
+}
+
+async fn of_deleted_pages(readers: Readers) -> Result<()> {
     let (stage, world) = stage(1_100).await?;
     let a = stage.world.a.id.0;
     let page = format!("/pages/{}", world.root.0);
     owner_asks(&stage, Method::POST, &format!("{page}/trash")).await?;
     owner_asks(&stage, Method::DELETE, &page).await?;
-    let truth = nobody_is_told_of_the_rest(&stage, &[a]).await?;
+    let truth = nobody_is_told_of_the_rest((&stage, readers), &[a]).await?;
     let root = truth.page(world.root.0);
     ensure!(root.is_some(), "nothing was left to find");
     let list = "SELECT count(*)::text FROM pages p JOIN access_lists l ON l.id = p.access_list_id

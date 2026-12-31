@@ -121,6 +121,28 @@ impl Caller {
     }
 }
 
+/// Whom a test has read everything. That takes a while, so some tests are two: one has [`Readers::People`] and the other
+/// [`Readers::Programs`], and between them they have everybody.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Readers {
+    Everybody,
+    /// Whoever is at a browser.
+    People,
+    /// Whoever has a token, and the assistant of the server.
+    Programs,
+}
+
+impl Readers {
+    fn have(self, caller: &Caller) -> bool {
+        let is_a_program = caller.token().is_some() || caller.is_assistant;
+        match self {
+            Self::Everybody => true,
+            Self::People => !is_a_program,
+            Self::Programs => is_a_program,
+        }
+    }
+}
+
 /// Two workspaces, everybody who asks about them, and the groups of the first.
 pub(super) struct Stage {
     pub(super) db: TestDb,
@@ -133,6 +155,11 @@ pub(super) struct Stage {
 }
 
 impl Stage {
+    pub(super) fn readers(&self, readers: Readers) -> impl Iterator<Item = &Caller> {
+        let everybody = self.callers.iter().chain(&self.assistants);
+        everybody.filter(move |caller| readers.have(caller))
+    }
+
     /// From now on the text of pages can be changed. Not before the pages are marked, which goes past the
     /// server.
     pub(super) async fn open_rooms(&mut self) -> Result<()> {
