@@ -116,7 +116,8 @@ class World {
     this.model = moved(before, row, by);
     if (JSON.stringify(this.model.lists) !== JSON.stringify(before.lists)) {
       const list = before.lists.findIndex((one) => one.includes(row));
-      const above = before.lists[list]?.[(before.lists[list]?.indexOf(row) ?? 0) - 1];
+      const all = before.lists[list] ?? [];
+      const above = all[all.indexOf(row) - 1];
       // Back behind the row that was above it, wherever that is by now.
       this.#asked += 1;
       this.done.push({

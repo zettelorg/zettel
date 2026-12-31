@@ -20,7 +20,7 @@ function some(next: () => number): number {
 }
 
 describe.each(languages)("the numbers of %s", (language) => {
-  const { show, write, read } = numbersOf(language);
+  const { write, read } = numbersOf(language);
 
   it("are read back exactly as they were written", () => {
     const next = random(1);
@@ -29,14 +29,6 @@ describe.each(languages)("the numbers of %s", (language) => {
     for (let n = 0; n < 3000; n += 1) {
       const number = some(next);
       expect(read(write(number)), write(number)).toBe(number === 0 ? 0 : number);
-    }
-  });
-
-  it.skipIf(ownDigits.has(language))("are read as they are shown", () => {
-    const next = random(2);
-    for (let n = 0; n < 3000; n += 1) {
-      const number = Number((some(next) % 1e9).toFixed(5));
-      expect(read(show(number)), show(number)).toBeCloseTo(number, 9);
     }
   });
 
@@ -52,3 +44,15 @@ describe.each(languages)("the numbers of %s", (language) => {
       expect(read(text), text).toBeNull();
   });
 });
+
+it.each(languages.filter((one) => !ownDigits.has(one)))(
+  "the numbers of %s are read as they are shown",
+  (language) => {
+    const { show, read } = numbersOf(language);
+    const next = random(2);
+    for (let n = 0; n < 3000; n += 1) {
+      const number = Number((some(next) % 1e9).toFixed(5));
+      expect(read(show(number)), show(number)).toBeCloseTo(number, 9);
+    }
+  },
+);
