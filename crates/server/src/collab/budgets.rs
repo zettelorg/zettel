@@ -111,11 +111,16 @@ struct OverTime {
 ///
 /// 1. A seat in a room, of which there are enough.
 /// 2. Memory, see [`Pools`](super::memory::Pools).
-/// 3. A turn to read from the database: `openings`, `catch_ups` or `settling`. The first two are given back as
+/// 3. The turn to keep versions of a page ([`VersionTurn`](super::VersionTurn)), and then the page for oneself
+///    ([`OpenPage::alone`](super::OpenPage::alone)). Whoever has one of these has all the memory that they need: the page is
+///    given only for it, and if it turns out to be too little, they let go of all, and begin again with more. A job has what
+///    comes next in hand when it needs the turn, so it does not wait for it: it takes it if it is free, or is done again.
+///    What it asks the room meanwhile is answered also while somebody has the page for themselves.
+/// 4. A turn to read from the database: `openings`, `catch_ups` or `settling`. The first two are given back as
 ///    soon as that was read, and not when a client has taken it. A job keeps its turn until it has stored what it
 ///    made.
-/// 4. The processor, see [`Cpu`](crate::Cpu).
-/// 5. The turn to make a large document in a room: `documents_of_page`. It goes to the room with the request, and
+/// 5. The processor, see [`Cpu`](crate::Cpu).
+/// 6. The turn to make a large document in a room: `documents_of_page`. It goes to the room with the request, and
 ///    ends there.
 #[derive(Debug)]
 pub(super) struct Budgets {
