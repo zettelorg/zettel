@@ -524,7 +524,7 @@ async fn a_link_of_an_older_server_gets_an_address_that_is_kept() -> Result<()> 
     make.get::<CreatedPublicLink>().await?;
     // Both are sealed with the key of the server, and `zettel verify` opens them.
     let verified = server.settings().run(&["verify"]).await?;
-    let open = "Addresses of public links that are kept: 2. All of them open.";
+    let open = "Addresses of public links, sealed: 2. All of them open.";
     ensure!(
         verified.code == 0 && verified.out.contains(open),
         "{verified:?}"

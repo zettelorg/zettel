@@ -30,7 +30,7 @@ import {
   path,
   png,
   publicPart,
-  shownOnce,
+  shownAddress,
   title,
   upload,
   visitor,
@@ -89,33 +89,35 @@ test("1. Ana makes a public link, and its address is shown to her once", async (
   await expect(part).toContainText(
     "Anybody with the link can read this page. Pages below it that are restricted are not shown. This page has no link of its own.",
   );
-  // This server has no secret key, so it keeps no address: as before, one is shown once.
+  // This server has no secret key, as after an installation, and keeps the address all the same.
   await makeLink(page, part, "Press");
-  const once = shownOnce(page);
-  const field = once.getByRole("textbox", { name: "Public link" });
+  const shown = shownAddress(page);
+  const field = shown.getByRole("textbox", { name: "Address" });
   await expect(field).toHaveValue(/^http:\/\/localhost:8080\/shared\/[^/]+$/);
   known.address = pathOf(await field.inputValue());
   const secret = known.address.split("/").at(-1) ?? "";
   expect(secret.length).toBeGreaterThan(30);
-  await expect(once).toContainText("This address is shown only this once.");
-  await expect(once).toContainText("Works until somebody ends it.");
+  await expect(shown).toContainText("You can copy it again from the list of links");
+  await expect(shown).toContainText("Works until somebody ends it.");
   // The address is in the field, and in nothing that outlives the dialog.
   expect(page.url()).not.toContain(secret);
   expect(await page.title()).not.toContain(secret);
   expect(await page.evaluate(kept)).not.toContain(secret);
   await expectAccessible(page);
-  await once.getByRole("button", { name: "I have copied it" }).click();
-  await expect(once).toBeHidden();
+  await shown.getByRole("button", { name: "Done" }).click();
+  await expect(shown).toBeHidden();
 
   // The server said so: the link is in the list, with everything about it but its address.
   const press = linkRow(part, "Press");
   await expect(press).toContainText("Shows this page and the pages below it.");
   await expect(press).toContainText("Kept by you.");
   await expect(press).toContainText("Never opened.");
-  // Why it cannot be copied is said in its row, with the way to another address.
-  await expect(press).toContainText("this server has not kept it. So it cannot be copied here.");
-  await expect(press.getByRole("button", { name: /^Copy address/ })).toHaveCount(0);
-  await expect(press.getByRole("button", { name: "New address…" })).toBeVisible();
+  // It is copied again from there, and is the same one.
+  await press.getByRole("button", { name: /^Copy address/ }).click();
+  await expect(field).toHaveValue(/^http:/);
+  expect(pathOf(await field.inputValue())).toBe(known.address);
+  await shown.getByRole("button", { name: "Done" }).click();
+  await expect(shown).toBeHidden();
   expect(await page.content()).not.toContain(secret);
   await expectAccessible(page);
   await page.keyboard.press("Escape");

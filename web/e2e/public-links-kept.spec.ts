@@ -22,7 +22,7 @@ import {
   write,
 } from "./public-links-page.ts";
 
-// The server of this file has a secret key (public-links-kept.env), so it keeps every address.
+// The server of this file has a secret key (public-links-kept.env), so it seals every address that it keeps.
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 

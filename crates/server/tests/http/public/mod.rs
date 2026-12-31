@@ -79,8 +79,8 @@ pub(crate) fn secret_in(address: &str) -> Result<&str> {
     Ok(secret)
 }
 
-/// Gives a link that a fixture has made a new address, as its keeper asks for one. The fixtures cannot seal
-/// an address, so nothing is kept of theirs: of this one the server keeps what it needs to show it again.
+/// Gives a link that a fixture has made a new address, as its keeper asks for one. Nothing is kept
+/// of those of the fixtures: of this one the server keeps what it needs to show it again.
 /// Returns the secret in it.
 pub(crate) async fn keep_address(
     app: &App,

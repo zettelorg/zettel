@@ -6,7 +6,7 @@ use zettel_api::{
     AccessLevel, ApiErrorCode, Made, PageId, PublicLink, PublicLinkId, PublicLinkSettings,
 };
 
-use super::address::{self, AddressKeeping, NO_LINK, NewAddress};
+use super::address::{self, NO_LINK, NewAddress};
 use super::ends::{end_dead_links, log_ends};
 use super::not_over;
 use super::overview::{LinkRow, link_columns, link_people};
@@ -36,7 +36,6 @@ const TOO_MANY: Refusal = Refusal::new(
 pub(super) async fn good_links(
     tx: &mut WorkspaceTx,
     page: PageId,
-    addresses: AddressKeeping,
 ) -> Result<Vec<PublicLink>, DbError> {
     let workspace = tx.scope().workspace_id();
     let ended = end_dead_links(tx.conn(), workspace).await?;
@@ -47,14 +46,10 @@ pub(super) async fn good_links(
         .signals
         .into_iter()
         .for_each(|signal| tx.signal(signal));
-    links_of(tx, page, addresses).await
+    links_of(tx, page).await
 }
 
-async fn links_of(
-    tx: &mut WorkspaceTx,
-    page: PageId,
-    addresses: AddressKeeping,
-) -> Result<Vec<PublicLink>, DbError> {
+async fn links_of(tx: &mut WorkspaceTx, page: PageId) -> Result<Vec<PublicLink>, DbError> {
     let rows: Vec<LinkRow> = sqlx::query_as(concat!(
         "SELECT ",
         link_columns!(),
@@ -68,7 +63,7 @@ async fn links_of(
     .bind(page.0)
     .fetch_all(tx.conn())
     .await?;
-    let links = rows.into_iter().map(|row| row.read(addresses));
+    let links = rows.into_iter().map(LinkRow::read);
     links.collect()
 }
 
@@ -143,7 +138,7 @@ impl Db {
     ) -> Result<PublicLink, DbError> {
         let mut tx = managing(self, scope, page).await?;
         require_on(&mut tx).await?;
-        let before = good_links(&mut tx, page, self.addresses).await?;
+        let before = good_links(&mut tx, page).await?;
         // Nobody makes another one meanwhile: all of them wait for the lock of the workspace.
         if before.len() >= PublicLinkSettings::MAX_PER_PAGE {
             return Err(TOO_MANY.into());
@@ -152,7 +147,7 @@ impl Db {
         address::insert(&mut tx, page, settings, address).await?;
         tx.audit(&WorkspaceAudit::PublicLinkCreated { page, settings })
             .await?;
-        let now = links_of(&mut tx, page, self.addresses).await?;
+        let now = links_of(&mut tx, page).await?;
         // Always, also beside a link that shows the same: that one may be ending at this moment (`marks.rs`).
         tx.tell_marks(&[(page, settings.shows)]).await?;
         tx.tell_made(Made::PublicLink { public_link_id: id });
@@ -185,7 +180,7 @@ impl Db {
         settings: &PublicLinkSettings,
     ) -> Result<PublicLink, DbError> {
         let mut tx = managing(self, scope, page).await?;
-        let before = good_links(&mut tx, page, self.addresses).await?;
+        let before = good_links(&mut tx, page).await?;
         let was = one_of(&before, link)?;
         if (&was.settings, was.kept_by.user_id) == (settings, scope.user_id()) {
             let same = was.clone();
@@ -202,7 +197,7 @@ impl Db {
         if showed != shows {
             tx.tell_marks(&[(page, showed.max(shows))]).await?;
         }
-        let now = links_of(&mut tx, page, self.addresses).await?;
+        let now = links_of(&mut tx, page).await?;
         let changed = one_of(&now, link)?.clone();
         tx.commit().await?;
         Ok(changed)
@@ -229,7 +224,7 @@ impl Db {
         (page, link): (PageId, PublicLinkId),
     ) -> Result<PublicLink, DbError> {
         let mut tx = managing(self, scope, page).await?;
-        let before = good_links(&mut tx, page, self.addresses).await?;
+        let before = good_links(&mut tx, page).await?;
         let was = one_of(&before, link)?;
         if was.kept_by.user_id == scope.user_id() {
             let same = was.clone();
@@ -249,7 +244,7 @@ impl Db {
         let settings = &was.settings;
         tx.audit(&WorkspaceAudit::PublicLinkChanged { page, settings })
             .await?;
-        let now = links_of(&mut tx, page, self.addresses).await?;
+        let now = links_of(&mut tx, page).await?;
         let kept = one_of(&now, link)?.clone();
         tx.commit().await?;
         Ok(kept)
@@ -279,11 +274,11 @@ impl Db {
     ) -> Result<PublicLink, DbError> {
         let mut tx = managing(self, scope, page).await?;
         let link = address.link();
-        one_of(&good_links(&mut tx, page, self.addresses).await?, link)?;
+        one_of(&good_links(&mut tx, page).await?, link)?;
         address::replace(&mut tx, page, address).await?;
         tx.audit(&WorkspaceAudit::PublicLinkRenewed { page, link })
             .await?;
-        let renewed = one_of(&links_of(&mut tx, page, self.addresses).await?, link)?.clone();
+        let renewed = one_of(&links_of(&mut tx, page).await?, link)?.clone();
         tx.commit().await?;
         Ok(renewed)
     }

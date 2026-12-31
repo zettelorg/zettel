@@ -87,7 +87,7 @@ use zettel_api::PublicLinksSwitch;
 use crate::body::Told;
 use crate::last_used::LastUsed;
 use crate::previews::StoredPreviews;
-use crate::public::{AddressKeeping, Opened};
+use crate::public::Opened;
 use crate::queue::Queue;
 use crate::removal::Removals;
 use crate::signal::Hub;
@@ -127,8 +127,6 @@ pub struct Db {
     public_links: PublicLinksSwitch,
     /// Where browsers find this server, such as `https://notes.example.org`.
     origin: Arc<str>,
-    /// Whether this server can show the address of a public link again.
-    addresses: AddressKeeping,
     /// Whether anybody is shown what was found behind a link.
     stored_previews: StoredPreviews,
     told: Told,
@@ -168,8 +166,6 @@ impl Db {
             public_links: PublicLinksSwitch::On,
             // The addresses of pages are paths for a handle that nobody has told of its server.
             origin: Arc::default(),
-            // Nothing is shown again by a handle that nobody has told of a secret key.
-            addresses: AddressKeeping::ShownOnce,
             stored_previews: StoredPreviews::Shown,
             told: Told::default(),
             new_workspaces: NewWorkspaceRules::default(),
