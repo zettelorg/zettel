@@ -36,6 +36,8 @@ main_is_newer() {
 }
 
 crane push "$image_layout" "${image}@${ZETTEL_IMAGE_DIGEST}"
+# A registry can take a moment to know what it has just taken. If it never does, the next line says so.
+retry crane digest "${image}@${ZETTEL_IMAGE_DIGEST}" || true
 crane tag "${image}@${ZETTEL_IMAGE_DIGEST}" "$version"
 echo "published ${image}:${version}@${ZETTEL_IMAGE_DIGEST}"
 
