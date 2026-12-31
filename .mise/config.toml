@@ -387,6 +387,11 @@ outputs = [
 ]
 run = "bash scripts/find/build.sh"
 
+[tasks."fetch:model"]
+description = "Get the model behind search by meaning (230 MB) into models/, for crates/embed and its tests"
+# It asks nobody if the files are there. crates/embed/src/files.rs says which they are.
+run = "bash scripts/meaning/fetch-model.sh"
+
 [tasks."build:ui"]
 description = "Build the web UI into web/dist (CI gate)"
 depends = ["web:install", "build:find"]

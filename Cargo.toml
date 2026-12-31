@@ -69,6 +69,7 @@ zettel-api = { path = "crates/api" }
 zettel-collab = { path = "crates/collab" }
 zettel-doc = { path = "crates/doc" }
 zettel-db = { path = "crates/db" }
+zettel-embed = { path = "crates/embed" }
 zettel-export = { path = "crates/export" }
 zettel-fetch = { path = "crates/fetch" }
 zettel-fetch-mock = { path = "crates/fetch-mock" }
@@ -76,6 +77,7 @@ zettel-find = { path = "crates/find" }
 zettel-import = { path = "crates/import" }
 zettel-index = { path = "crates/index" }
 zettel-mcp = { path = "crates/mcp" }
+zettel-meaning = { path = "crates/meaning" }
 zettel-oidc = { path = "crates/oidc" }
 zettel-oidc-mock = { path = "crates/oidc-mock" }
 zettel-ops = { path = "crates/ops" }
@@ -170,6 +172,12 @@ crc32fast = "1.5.0"
 # The dictionaries of tantivy. It has to be the version that tantivy has.
 tantivy-fst = "=0.5.0"
 tantivy = { version = "=0.27.0", default-features = false, features = ["lz4-compression", "mmap"] }
+
+# --- the model behind search by meaning (crates/embed) ---
+# Runs an ONNX file, in Rust alone. Exact on purpose: a release can change the numbers of a text a little, and those
+# that are stored are not made again. The tests of crates/embed compare each with the official ones. Without the
+# operators that need a random number or a Fourier transform.
+rten = { version = "=0.28.0", default-features = false, features = ["onnx_format"] }
 
 # --- document engine (Yjs) ---
 # Exact on purpose: a release can change how stored pages load or merge, and `zettel_doc::engine`
@@ -283,10 +291,17 @@ unicode-width = "0.2.3"
 [profile.dev.package."*"]
 opt-level = 1
 
-# The tests search thousands of times in an index, which takes ten times as long without this.
+# The tests search thousands of times in an index and run a model, which takes ten times as long without this.
 [profile.dev.package]
 levenshtein_automata = { opt-level = 2 }
 ownedbytes = { opt-level = 2 }
+rten = { opt-level = 2 }
+rten-base = { opt-level = 2 }
+rten-gemm = { opt-level = 2 }
+rten-simd = { opt-level = 2 }
+rten-tensor = { opt-level = 2 }
+rten-vecmath = { opt-level = 2 }
+sha2 = { opt-level = 2 }
 tantivy = { opt-level = 2 }
 tantivy-bitpacker = { opt-level = 2 }
 tantivy-columnar = { opt-level = 2 }
@@ -305,6 +320,16 @@ codegen-units = 1
 strip = "debuginfo"
 # Release builds wrap silently by default; a wrong number is worse than a failed request.
 overflow-checks = true
+
+# The model behind search by meaning takes four times as long with those checks in its inner loops. Its numbers are
+# compared with the official ones, and it computes nothing else.
+[profile.release.package]
+rten = { overflow-checks = false }
+rten-base = { overflow-checks = false }
+rten-gemm = { overflow-checks = false }
+rten-simd = { overflow-checks = false }
+rten-tensor = { overflow-checks = false }
+rten-vecmath = { overflow-checks = false }
 
 # The wasm file of crates/find-wasm (scripts/find/build.sh). People download it, so size comes first.
 [profile.browser]

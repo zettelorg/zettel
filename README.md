@@ -124,3 +124,6 @@ mise run ci                  # everything that has to pass before a change goes 
 ## License
 
 [MIT](LICENSE).
+
+The model behind search by meaning is [bekko-embedding-v1-a25m](https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m) by Yuichi Tateno, under the MIT
+License as well. It is not in this repository: `mise run fetch:model` gets it.

@@ -28,7 +28,7 @@ mise x -- cargo nextest run -p zettel-e2e -E 'test(pages::)'
 - **A browser test** is one thing that a person does, and what somebody else sees of it.
 
 Two rules hold on all levels. See each test fail without what it protects before you trust it. And wait for something to
-happen, never for some time to pass ([How a test waits](#how-a-test-waits)). There are no skipped tests, and no second
+happen, never for some time to pass ([How a test waits](#how-a-test-waits)). There are no skipped tests, [but for one kind](#the-model-behind-search-by-meaning), and no second
 try.
 
 ## How a test waits
@@ -167,6 +167,21 @@ fails for a line of the sources that it never comes by. It compares three things
 - **A later part** of a list with the first one. It must not be more work.
 - **The rows** of a statement that names the access lists that it asks about (`readable_cte!(among …)`) with those that it gives when it asks about all
   of them. They differ if a list is not named, and then somebody would miss a page that they can read. For this, ask for a page where that list counts.
+
+## The model behind search by meaning
+
+The tests of `crates/embed` read texts with the real model, and compare the numbers with those of the official implementation in Python. The model has 230 MB and is not in
+the repository:
+
+```sh
+mise run fetch:model
+```
+
+**Without it these tests test nothing**, and `mise run test:rust` says so in a line that begins with `SKIPPED`. That is the one exception to the rule that there are
+no skipped tests, for whoever works on something else. If `ZETTEL_MEANING_MODEL` names a folder, the model has to be there, and the tests fail if it is not. All
+other tests of that crate, and those of `crates/meaning`, need no file. Whoever only needs _a_ model for a test takes `MockModel` from `crates/embed-mock`.
+
+`scripts/dev/meaning-reference.py` writes those numbers again, for another revision of the model or with a text more. Its first lines say how to start it.
 
 ## A backup
 

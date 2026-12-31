@@ -25,8 +25,15 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   new `DOC_SCHEMA_VERSION`.
 - `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it.
   `crates/search-eval` measures whether it finds the right page: tests only.
+- `crates/meaning` (`zettel-meaning`): search by meaning without the model: a page in pieces, and the numbers that stand for what each says. Pure
+  as well. A change to how a page is cut is a new `CUT_VERSION`, which `tests/meaning/golden.rs` holds. A piece of a comment is never one of the text, and a
+  `PassageVector` and a `QueryVector` are only compared with each other.
+- `crates/embed` (`zettel-embed`): the model that makes those numbers. It is the only crate that uses `rten`, and has no network, no SQL and no async. `files.rs` alone says which
+  files the model is, by their checksums, and `mise run fetch:model` gets them into `models/`. What it gives is compared with the official implementation (`tests/reference.jsonl`, written by
+  `scripts/dev/meaning-reference.py`). A change to how the files are read that changes the numbers is a new `READING` (`model.rs`). `crates/embed-mock` is a model without
+  files, behind the same trait `Embed`, for the tests of others, and never a dependency of an app crate but for those.
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
-  is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
+  is saved together. `crates/{text,find,doc,collab,meaning}` are pure: no I/O, no async and no clock of their own.
 - `crates/import` (`zettel-import`): reads the exports of Trilium and of Zettel itself, which are untrusted, and says what is in them.
   `Program::of` tells whose an archive is, `Archive` and `Limits` are the same for all, and each program has a reader of its own. That of Trilium
   knows no blocks. That of Zettel (`zettel/`) reads the sidecar types of `zettel-export`, a page in pieces (`read_back.rs` there), each as a `Metered`: whoever wants one says how much memory it may take, and there is no other way to its bytes
@@ -213,6 +220,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `gen:icons`                                                             | every file of the icon, from its one drawing    |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image     |
 | `build:find`                                                            | title search as WebAssembly, for `web/`         |
+| `fetch:model`                                                           | the model behind search by meaning, 230 MB      |
 | `build:desktop`                                                         | the desktop packages, one installed and started |
 | `pr:title`                                                              | PR title check                                  |
 | `ci`, `ci:parity`                                                       | the full gate / CI-list parity                  |

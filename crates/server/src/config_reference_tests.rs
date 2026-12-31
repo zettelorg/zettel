@@ -47,10 +47,11 @@ const COMPLETE: [(&str, &str); 5] = [
 const ANOTHER_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
 /// Crates that are no part of the server. A new crate counts as one until it is listed here.
-const NOT_IN_THE_SERVER: [&str; 9] = [
+const NOT_IN_THE_SERVER: [&str; 10] = [
     "ai-mock",
     "cli",
     "e2e",
+    "embed-mock",
     "fetch-mock",
     "find-wasm",
     "oidc-mock",

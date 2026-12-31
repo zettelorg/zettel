@@ -3,6 +3,8 @@
 target
 **/node_modules
 web/dist
+# `mise run fetch:model` puts 230 MB there.
+models
 # The image compiles its own.
 web/src/lib/title-index/wasm
 web/coverage
