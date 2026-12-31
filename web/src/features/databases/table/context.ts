@@ -30,6 +30,10 @@ export interface TableContext {
   onDone: (cell: Cell, onward: Onward) => void;
   onNew: (set: GroupKey, title: string, onward: Onward) => void;
   onFold: (set: GroupKey) => void;
+  /** Moves the row that the person is in by one place. `null` where the order is not made by hand. */
+  onShift: ((by: 1 | -1) => void) | null;
+  /** Gives the keyboard back to the cell that it was in. */
+  onBack: () => void;
 }
 
 export const Table = createContext<TableContext | null>(null);

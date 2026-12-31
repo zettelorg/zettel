@@ -5,7 +5,8 @@ import { testId } from "@/test/ids";
 import { fromTable, layOut, toTable } from "./clip";
 import { type Cursor, type Grid, HEADER, kept, moved, only, rangeOf } from "./cursor";
 import { gridAction, type Pressed } from "./keys";
-import { linesOf } from "./lines";
+import { linesOf, type Line } from "./lines";
+import { pushedBy } from "./use-anchor";
 
 const press = (key: string, held: Partial<Pressed> = {}) =>
   gridAction({ key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...held });
@@ -172,5 +173,28 @@ describe("a table on the clipboard", () => {
       ["y", b],
     ]);
     expect(laid.more).toEqual([]);
+  });
+});
+
+describe("what is in view while others change the table", () => {
+  const line = (n: number): Line => ({ is: "row", key: `${n}`, set: "", id: testId("PageId", n) });
+  const lines = (...numbers: number[]) => numbers.map(line);
+  const all = lines(1, 2, 3, 4, 5, 6);
+  const inView = { first: 2, count: 3 };
+
+  it("goes along by as much as what came or went above it", () => {
+    expect(pushedBy(all, lines(8, 9, 1, 2, 3, 4, 5, 6), null, inView)).toBe(2);
+    expect(pushedBy(all, lines(2, 3, 4, 5, 6), null, inView)).toBe(-1);
+    expect(pushedBy(all, lines(1, 2, 3, 4, 5, 9, 6), null, inView)).toBe(0);
+  });
+
+  it("goes by the row that somebody is in, if that is in view", () => {
+    const now = lines(1, 2, 3, 9, 4, 5, 6);
+    expect(pushedBy(all, now, "5", inView)).toBe(1);
+    expect(pushedBy(all, now, "6", inView)).toBe(0);
+  });
+
+  it("stays where it is when the first row in view has gone itself", () => {
+    expect(pushedBy(all, lines(1, 2, 4, 5, 6), null, inView)).toBe(0);
   });
 });

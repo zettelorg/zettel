@@ -1,6 +1,7 @@
-import { PanelRightOpen } from "lucide-react";
+import { ArrowDown, ArrowUp, Ellipsis, PanelRightOpen, Trash2 } from "lucide-react";
 import { useRef, useState, type PointerEvent } from "react";
 
+import { errorMessage } from "@/api/errors";
 import { asPageTitle } from "@/api/single-line";
 import type { GroupKey, PageId, PropertyValue } from "@/api/types";
 import {
@@ -14,7 +15,7 @@ import {
   valueText,
 } from "@/features/properties";
 import { PageGlyph } from "@/features/tree";
-import { cx, IconButton } from "@/ui";
+import { cx, IconButton, Menu, MenuItem, showToast } from "@/ui";
 
 import type { Column } from "../columns";
 import { useTable } from "./context";
@@ -89,30 +90,84 @@ function CellEditor({ id, set, column, editing }: CellProps) {
   );
 }
 
+/** What can be done with a row as a whole. */
+function RowMenu({ id, title }: { id: PageId; title: string }) {
+  const { desk, editable, onOpen, onShift, onBack } = useTable();
+  return (
+    <Menu
+      onOpenChange={(open) => {
+        // The button is none of the places that the arrows go to.
+        if (!open) requestAnimationFrame(onBack);
+      }}
+      trigger={
+        <IconButton
+          icon={Ellipsis}
+          size="sm"
+          tabIndex={-1}
+          data-row-menu
+          label={`Actions for ${title}`}
+          onPointerUp={(event) => event.stopPropagation()}
+          className="db-offer bg-canvas pointer-coarse:hidden"
+        />
+      }
+    >
+      <MenuItem icon={PanelRightOpen} shortcut="Ctrl ↵" onClick={() => onOpen(id)}>
+        Open
+      </MenuItem>
+      {editable && onShift !== null && (
+        <>
+          <MenuItem icon={ArrowUp} shortcut="Alt ↑" onClick={() => onShift(-1)}>
+            Move up
+          </MenuItem>
+          <MenuItem icon={ArrowDown} shortcut="Alt ↓" onClick={() => onShift(1)}>
+            Move down
+          </MenuItem>
+        </>
+      )}
+      {editable && (
+        <MenuItem
+          icon={Trash2}
+          tone="danger"
+          onClick={() => {
+            desk.trash(id).then(
+              () => showToast({ title: `“${title}” is in the trash`, tone: "success" }),
+              (error: unknown) =>
+                showToast({
+                  title: `“${title}” was not moved to the trash`,
+                  description: errorMessage(error),
+                  tone: "danger",
+                }),
+            );
+          }}
+        >
+          Move to trash
+        </MenuItem>
+      )}
+    </Menu>
+  );
+}
+
 function Title({ id }: { id: PageId }) {
   const { view, onOpen } = useTable();
-  const title = valueText(view.valueOf(id, TITLE));
+  const title = valueText(view.valueOf(id, TITLE)) || "Untitled";
+  const isNameless = view.valueOf(id, TITLE) === null;
   return (
     <>
       <PageGlyph icon={view.rowOf(id)?.icon ?? null} />
       <bdi
-        className={cx(
-          "min-w-0 flex-1 truncate pl-1.5 font-medium",
-          title === "" && "text-ink-faint",
-        )}
+        className={cx("min-w-0 flex-1 truncate pl-1.5 font-medium", isNameless && "text-ink-faint")}
       >
-        {title || "Untitled"}
+        {title}
       </bdi>
+      <RowMenu id={id} title={title} />
       <IconButton
         icon={PanelRightOpen}
         size="sm"
         tabIndex={-1}
-        label={`Open ${title || "Untitled"}`}
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          onOpen(id);
-        }}
+        label={`Open ${title}`}
+        // A press on the button is none on the cell.
+        onPointerUp={(event) => event.stopPropagation()}
+        onClick={() => onOpen(id)}
         className="db-offer bg-canvas pointer-coarse:hidden"
       />
     </>
@@ -139,7 +194,9 @@ export function CellBox(props: CellProps) {
   const { property, width } = column;
   const value = view.valueOf(id, column.id);
   const press = (event: PointerEvent) => {
-    if (event.button !== 0) return;
+    // What opens from the cell is drawn elsewhere, and a press there comes by here as well.
+    const isHere = event.target instanceof Node && event.currentTarget.contains(event.target);
+    if (event.button !== 0 || !isHere) return;
     onCell(cell, { extends: event.shiftKey });
   };
   return (

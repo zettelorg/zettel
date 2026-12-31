@@ -97,6 +97,33 @@ test("a row is not moved under the hands of who is in it", async ({ page, browse
   await bobs.context().close();
 });
 
+test("what others add above does not push away what somebody looks at", async ({ page }) => {
+  await signIn(page, ana);
+  const rows = Array.from({ length: 60 }, (_, n) => ({
+    title: `Book ${String(n + 1).padStart(2, "0")}`,
+  }));
+  const space_id = await teamSpace(page, "General");
+  const books = await makeDatabase(page, { title: "Books", space_id }, rows);
+  await page.goto(pageAddress(books));
+  await table(page).getByRole("gridcell").first().focus();
+  await page.keyboard.press("Control+ArrowDown");
+  for (let up = 0; up < 20; up += 1) await page.keyboard.press("ArrowUp");
+  const cell = cellOf(page, "Book 41", 0);
+  await expect(cell).toBeFocused();
+  const before = await cell.boundingBox();
+  const path = { workspace_id: await workspaceId(page, "family"), page_id: books };
+  for (const title of ["Newest", "Newer"]) {
+    const made = await call(page, "POST /api/workspaces/{workspace_id}/databases/{page_id}/rows", {
+      path,
+      body: { title, position: "first" },
+    });
+    expect(made.status).toBe(201);
+  }
+  await expect(table(page)).toHaveAttribute("aria-rowcount", "64");
+  await expect(cell).toBeFocused();
+  expect((await cell.boundingBox())?.y).toBe(before?.y);
+});
+
 test("a guest who can only read sees the rows, and can change nothing", async ({
   page,
   browser,

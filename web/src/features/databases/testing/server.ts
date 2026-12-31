@@ -75,6 +75,7 @@ class Refused extends Error {}
 export class DatabaseServer {
   database: Database;
   readonly rows = new Map<PageId, StoredRow>();
+  readonly #trashed = new Map<PageId, StoredRow>();
   #made = 500;
   /** How long the searches take: until this settles. */
   hold: Promise<void> = Promise.resolve();
@@ -252,8 +253,16 @@ export class DatabaseServer {
       }
       return { view: this.#changeView(path.view_id, body) };
     },
+    [`POST ${P}/restore`]: ({ path }) => {
+      const stored = this.#trashed.get(path.page_id);
+      if (stored === undefined) return apiFailure("not_found");
+      this.rows.set(path.page_id, stored);
+      return aPage(stored.row);
+    },
     [`POST ${P}/trash`]: ({ path }) => {
       const page = aPage(this.row(path.page_id));
+      const stored = this.rows.get(path.page_id);
+      if (stored !== undefined) this.#trashed.set(path.page_id, stored);
       this.rows.delete(path.page_id);
       const at = testTime("2026-12-22T10:00:00Z");
       return { ...page, state: { state: "trashed", at, by: null } };

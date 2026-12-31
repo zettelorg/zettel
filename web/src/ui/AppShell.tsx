@@ -160,9 +160,9 @@ export function AppShell({
           // The landmark of the sidebar, which holds the handle that resizes it too.
           paneLabel={sidebarLabel}
           pane={<div className={sidebarSurface}>{sidebar}</div>}
-          // The main area keeps 360px, and the panel its own width beside it.
           // The token that every width of the panel comes from.
-          {...(panelWidth === "wide" && { style: WIDE_PANEL })}
+          style={panelWidth === "wide" ? WIDE_PANEL : undefined}
+          // The main area keeps 360px, and the panel its own width beside it.
           className={cx(
             "h-full bg-canvas text-ink [--split-min-content:360px]",
             panel != null && "wide:[--split-min-content:calc(360px+var(--panel-w))]",

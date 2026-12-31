@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, type KeyboardEvent } from "react";
 import type { PropertyValue } from "@/api/types";
 import { isTicked } from "@/api/values";
 import { TITLE } from "@/features/properties";
+import { atLeastLevel } from "@/features/sharing";
 
 import { useShown } from "../context";
 import type { TableContext } from "./context";
@@ -25,7 +26,11 @@ interface Around {
 const isOnCell = (target: EventTarget) =>
   target instanceof HTMLElement && target.closest("[data-active]") === target;
 
-type Bare = "clear" | "open" | "undo" | "redo";
+/** The menu of a row hangs from a button in its first cell. */
+const openMenu = (cell: Element | null) =>
+  cell?.closest('[role="row"]')?.querySelector<HTMLElement>("[data-row-menu]")?.click();
+
+type Bare = "clear" | "open" | "menu" | "undo" | "redo";
 
 /** What the keys, the pointer and the clipboard do in a table. */
 export function useTableActions({ table, grid, paste, active }: Around) {
@@ -39,18 +44,25 @@ export function useTableActions({ table, grid, paste, active }: Around) {
     const next: PropertyValue = { kind: "checkbox", ticked: !isTicked(base) };
     void desk.writes.write({ page: line.id, column, kind: "checkbox", base, next });
   };
+  /** Whether somebody may write in a line. A row can be closed to them although they may change its database. */
+  const mayWrite = (line: Line | undefined): boolean => {
+    if (!editable || line === undefined) return false;
+    if (line.is === "row") return atLeastLevel(rows.rowOf(line.id)?.level ?? "view", "edit");
+    return line.is === "new";
+  };
   /** Opens the editor of a cell, or does what a press on it does where there is none. */
   const open = (cell: Cell, start: string | null) => {
     const line = lines.find(({ key }) => key === cell.line);
     if (line?.is === "group") fold(line.set);
-    if (!editable || (line?.is !== "row" && line?.is !== "new")) return;
+    if (line === undefined || !mayWrite(line)) return;
     const column = columns.find(({ id }) => id === cell.column);
     if (line.is === "row" && column?.property?.kind === "checkbox") tick(line, column.id);
     else grid.edit(cell, start);
   };
+  const isByHand = (own.sorts ?? view.sorts).length === 0;
   /** Moves the row by one place, where the order is the one that people give by hand. */
   const shiftRow = (by: 1 | -1) => {
-    if (!editable || active?.is !== "row" || (own.sorts ?? view.sorts).length > 0) return;
+    if (!editable || active?.is !== "row" || !isByHand) return;
     const ids = rows.sets.find(({ key }) => key === active.set)?.ids ?? [];
     const at = ids.indexOf(active.id);
     const after = ids[by === 1 ? at + 1 : at - 2];
@@ -76,6 +88,7 @@ export function useTableActions({ table, grid, paste, active }: Around) {
   const plain: Record<Bare, () => unknown> = {
     clear: () => editable && paste.clear(),
     open: () => active?.is === "row" && shown.onOpen(active.id),
+    menu: () => openMenu(document.activeElement),
     undo: shown.undo,
     redo: shown.redo,
   };
@@ -99,6 +112,7 @@ export function useTableActions({ table, grid, paste, active }: Around) {
         return true;
       case "clear":
       case "open":
+      case "menu":
       case "undo":
       case "redo":
         plain[action.do]();
@@ -169,5 +183,5 @@ export function useTableActions({ table, grid, paste, active }: Around) {
       if (cursor?.at.line !== HEADER) onKeyDown(event);
     },
   };
-  return { events, onCell, onReach, onNew };
+  return { events, onCell, onReach, onNew, onShift: isByHand ? shiftRow : null };
 }

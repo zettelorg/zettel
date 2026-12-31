@@ -93,6 +93,8 @@ export function TableView() {
     onDone: grid.done,
     onNew: actions.onNew,
     onFold: table.fold,
+    onShift: actions.onShift,
+    onBack: grid.focus,
   };
   const width = columns.reduce((sum, column) => sum + column.width, editable ? BEHIND : 0);
   return (

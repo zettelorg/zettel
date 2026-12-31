@@ -146,6 +146,21 @@ describe("the keyboard in a table", () => {
   });
 });
 
+describe("the menu of a row", () => {
+  it("opens with a key, and puts the row in the trash, from where undo brings it back", async () => {
+    const { user, server } = await openTasks(three(), few(points));
+    act(() => screen.getByRole("gridcell", { name: /^Row 1/ }).focus());
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.click(await screen.findByRole("menuitem", { name: "Move to trash" }));
+    await waitFor(() => expect(server.titles()).toEqual(["Row 2", "Row 3"]));
+    await waitFor(async () => expect(await names()).toEqual(["Row 2", "Row 3"]));
+    // The keyboard is in the row that has taken its place.
+    await waitFor(() => expect(document.activeElement).toHaveTextContent("Row 2"));
+    await user.keyboard("{Control>}z{/Control}");
+    await waitFor(async () => expect(await names()).toEqual(["Row 1", "Row 2", "Row 3"]));
+  });
+});
+
 describe("cells from a spreadsheet", () => {
   const paste = (at: HTMLElement, text: string) => {
     act(() => at.focus());

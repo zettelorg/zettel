@@ -16,6 +16,8 @@ export type GridAction =
   | { do: "press" }
   | { do: "clear" }
   | { do: "open" }
+  /** Opens the menu of the row. */
+  | { do: "menu" }
   | { do: "shift_row"; by: 1 | -1 }
   | { do: "undo" }
   | { do: "redo" }
@@ -71,7 +73,7 @@ function command({ key, shiftKey }: Pressed): GridAction | null {
   }
 }
 
-const plain: Partial<Record<string, (shift: boolean) => GridAction>> = {
+const plain: Partial<Record<string, (shift: boolean) => GridAction | null>> = {
   Home: (shift) => ({ do: "jump", to: "row_start", extends: shift }),
   End: (shift) => ({ do: "jump", to: "row_end", extends: shift }),
   PageUp: (shift) => ({ do: "page", by: -1, extends: shift }),
@@ -83,6 +85,8 @@ const plain: Partial<Record<string, (shift: boolean) => GridAction>> = {
   Delete: () => ({ do: "clear" }),
   Backspace: () => ({ do: "clear" }),
   Escape: () => ({ do: "let_go" }),
+  ContextMenu: () => ({ do: "menu" }),
+  F10: (shift) => (shift ? { do: "menu" } : null),
 };
 
 /** The action of a key, or `null` for one that the browser keeps, such as the one that copies. */

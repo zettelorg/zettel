@@ -159,7 +159,20 @@ export function InView({ database, node, view, desk, editable, onOpen, onView }:
         </Callout>
       )}
       <Unsaved desk={desk} />
-      <TabPanel value={view.id} tabIndex={-1} className="outline-none">
+      <TabPanel
+        value={view.id}
+        tabIndex={-1}
+        className="outline-none"
+        onKeyDown={(event) => {
+          // The table hears its own keys. A field has an undo of its own.
+          const isField =
+            event.target instanceof HTMLElement && event.target.matches("input, textarea");
+          const isUndo = event.key.toLowerCase() === "z" && (event.ctrlKey || event.metaKey);
+          if (!isUndo || isField || event.defaultPrevented) return;
+          event.preventDefault();
+          (event.shiftKey ? shown.redo : shown.undo)();
+        }}
+      >
         {rows.state.is === "ready" || rows.sets.length > 0 ? (
           <Suspense fallback={<Waiting />}>
             <Body layout={view.layout} />

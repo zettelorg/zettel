@@ -20,6 +20,24 @@ function anchorOf(
   return top === undefined ? null : { key: top.key, at: first };
 }
 
+/** What is in view: the first line, and how many there are. */
+export interface InView {
+  first: number;
+  count: number;
+}
+
+/** By how many lines the one that has to stay was pushed down, or pulled up. */
+export function pushedBy(
+  was: readonly Line[],
+  now: readonly Line[],
+  active: string | null,
+  { first, count }: InView,
+): number {
+  const anchor = anchorOf(was, active, first, count);
+  const at = anchor === null ? -1 : now.findIndex(({ key }) => key === anchor.key);
+  return anchor === null || at < 0 ? 0 : at - anchor.at;
+}
+
 /**
  * Keeps the rows under the eye and under the hand where they are when others come, go or move above them: the list is
  * scrolled by just as much as they were pushed. At the very top nothing is above, and new rows are to be seen there, unless
@@ -38,11 +56,11 @@ export function useAnchor(
     if (was === lines || scroller === null) return;
     const isInUse = scroller.matches(":hover, :focus-within");
     if (scroller.scrollTop === 0 && !isInUse) return;
-    const first = Math.floor(scroller.scrollTop / height);
-    const anchor = anchorOf(was, active, first, Math.ceil(scroller.clientHeight / height));
-    if (anchor === null) return;
-    const now = lines.findIndex(({ key }) => key === anchor.key);
-    if (now < 0 || now === anchor.at) return;
-    scroller.scrollTo({ top: scroller.scrollTop + (now - anchor.at) * height });
+    const inView = {
+      first: Math.floor(scroller.scrollTop / height),
+      count: Math.ceil(scroller.clientHeight / height),
+    };
+    const by = pushedBy(was, lines, active, inView);
+    if (by !== 0) scroller.scrollTo({ top: scroller.scrollTop + by * height });
   }, [lines, active, height, scroller]);
 }
