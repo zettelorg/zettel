@@ -67,6 +67,12 @@ test-group = "e2e"
 filter = "rdeps(zettel-test-support) - package(zettel-test-support) - package(zettel-cli)"
 test-group = "postgres"
 
+# Each of these keeps four processors busy: they read everything there is as everybody, on several threads. Counted as one
+# they would all run at once, and wait for each other.
+[[profile.default.overrides]]
+filter = "package(zettel-server) and binary(http) and test(/^(leaks|mcp::carry)::/)"
+threads-required = 4
+
 # These read 16,000 pages into a database and then into an index, which takes most of a minute beside others.
 [[profile.default.overrides]]
 filter = "package(zettel-server) and binary(search)"
