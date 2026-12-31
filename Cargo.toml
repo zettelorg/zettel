@@ -349,3 +349,8 @@ rten-vecmath = { overflow-checks = false }
 inherits = "release"
 opt-level = "s"
 lto = "fat"
+
+# What others have written, which is stemming and the tables of Unicode, is compiled as they publish it: without those checks,
+# which are 1 kB of the file. Our own code keeps them.
+[profile.browser.package."*"]
+overflow-checks = false
