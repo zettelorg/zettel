@@ -26,7 +26,7 @@ describe("a title that the server never got", () => {
     expect(await screen.findByText(/We don't know if this title was saved/)).toBeInTheDocument();
     await router.navigate({ to: "/w/$slug", params: { slug: "family" } });
     expect(
-      (await screen.findAllByText(/is there again when you open the page/)).length,
+      (await screen.findAllByText(/is there again at the address of the page/)).length,
     ).toBeGreaterThan(0);
     expect(keptDraft(KEPT)).toMatchObject({ title: "Plan B" });
 

@@ -59,7 +59,7 @@ export function PageHeader({ node, editable }: PageHeaderProps) {
               {shownName(node.title)}
             </span>
           </PageHeading>
-          <UnsavedTitle key={node.id} node={node} />
+          <UnsavedTitle key={node.id} page={node.id} title={node.title} />
         </>
       )}
       <Below node={node} />
