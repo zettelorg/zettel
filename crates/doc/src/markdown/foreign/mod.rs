@@ -105,6 +105,8 @@ pub enum Changed {
     PictureMoved,
     /// What only its author was to see.
     CommentRemoved,
+    /// Signs of a comment that nobody can say the end of. They stay, with what is behind them.
+    CommentUnclear,
     /// A task that is neither open nor done. It is open.
     TaskState,
     /// It is a note.
@@ -175,9 +177,10 @@ pub fn read_foreign(
     let markdown = match dialect {
         Dialect::Markdown => markdown.into(),
         Dialect::Obsidian => {
-            let (markdown, comments) = comments::without(markdown);
-            count(&mut changed, Changed::CommentRemoved, comments);
-            markdown
+            let shown = comments::without(markdown);
+            count(&mut changed, Changed::CommentRemoved, shown.comments);
+            count(&mut changed, Changed::CommentUnclear, shown.unclear);
+            shown.text
         }
     };
     let parser = Parser::new_ext(&markdown, dialect.options());
@@ -204,6 +207,54 @@ pub fn read_foreign(
     })
 }
 
+/// How many pictures and pieces of text between them one line can have.
+const MOST_IN_LINE: usize = 100;
+
+/// What has blocks of its own on a page, in one line. `None` if it is something that no line can have.
+fn in_line(blocks: Vec<Block>) -> Option<Vec<Inline>> {
+    let to_file = |file: Option<FileId>, name: String| {
+        let href = zettel_api::LinkHref::file(file?);
+        Some(Inline::Text {
+            text: name,
+            marks: vec![zettel_api::Mark::Link { href }],
+        })
+    };
+    let mut line = crate::blocks::Line::default();
+    for (nth, block) in blocks.into_iter().enumerate() {
+        if nth > 0 {
+            line.push_text(" ", &[]);
+        }
+        match block.content {
+            BlockContent::Paragraph { text } => text.into_iter().for_each(|it| line.push(it)),
+            BlockContent::PageLink { page_id } => line.push(Inline::PageLink { page_id }),
+            BlockContent::File { file_id, name } => line.push(to_file(file_id, name)?),
+            BlockContent::Image { file_id, alt, .. } => {
+                let name = if alt.is_empty() {
+                    "Picture".to_owned()
+                } else {
+                    alt
+                };
+                line.push(to_file(file_id, name)?);
+            }
+            BlockContent::Heading { .. }
+            | BlockContent::Bulleted { .. }
+            | BlockContent::Numbered { .. }
+            | BlockContent::Todo { .. }
+            | BlockContent::Toggle { .. }
+            | BlockContent::Quote { .. }
+            | BlockContent::Callout { .. }
+            | BlockContent::Code { .. }
+            | BlockContent::Html { .. }
+            | BlockContent::Divider
+            | BlockContent::LinkPreview { .. }
+            | BlockContent::Embed { .. }
+            | BlockContent::Table { .. }
+            | BlockContent::Unsupported { .. } => return None,
+        }
+    }
+    Some(line.finish())
+}
+
 /// Reads one line, such as the value of a property: its links are links, and everything else is as it is written.
 pub fn read_foreign_line(
     line: &str,
@@ -217,15 +268,10 @@ pub fn read_foreign_line(
     if is_name
         && let Ok(Foreign {
             blocks, changed, ..
-        }) = read_foreign(line, dialect, around, 1)
-        && let Ok([block]) = <[Block; 1]>::try_from(blocks)
+        }) = read_foreign(line, dialect, around, MOST_IN_LINE)
+        && let Some(text) = in_line(blocks)
     {
-        if let BlockContent::PageLink { page_id } = block.content {
-            return (vec![Inline::PageLink { page_id }], changed);
-        }
-        if let BlockContent::Paragraph { text } = block.content {
-            return (text, changed);
-        }
+        return (text, changed);
     }
     let marks = zettel_api::LinkHref::parse(line).ok().filter(|_| is_web);
     let marks = marks.map(|href| zettel_api::Mark::Link { href });

@@ -67,6 +67,9 @@ pub enum ImportStage {
 pub struct ImportChoices {
     pub tags: Vec<ChosenTag>,
     pub unlinked_attachments: UnlinkedChoice,
+    /// The pages that were there already and that a public link shows, below which it may put something: a person has agreed.
+    #[serde(default)]
+    pub public: Vec<PageId>,
 }
 
 /// A label of the export, and the tag that it becomes. By its id, because the tag may get another name while

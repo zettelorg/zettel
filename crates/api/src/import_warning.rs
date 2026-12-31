@@ -50,6 +50,7 @@ use crate::words::words;
 /// and `front_matter_as_code`: it cannot be read, and stands there as it was written. `footnote_as_text`, `html_as_text`: these
 /// stay as they are written. `callout_as_toggle`: a callout that was folded. `picture_moved`: one in a heading or a table comes
 /// after that. `picture_as_link`: one inside of bold words or the like. `comment_removed`: a comment that Obsidian shows nobody.
+/// `comment_unclear`: two signs `%%` can be the beginning and the end of a comment or not, so they stay with all that is between them.
 /// `anchor_lost`: a link to a heading leads to its page. `name_guessed`: the ZIP has the name of a file in the letters of an older
 /// system, and it can be another one.
 ///
@@ -142,6 +143,7 @@ pub enum ImportWarning {
     PictureMoved,
     PictureAsLink,
     NameGuessed,
+    CommentUnclear,
     PeopleInValuesLeftOut,
     RelationsLeftOut,
     PropertyTaken,
@@ -227,6 +229,7 @@ words!(ImportWarning {
     PictureMoved = "picture_moved",
     PictureAsLink = "picture_as_link",
     NameGuessed = "name_guessed",
+    CommentUnclear = "comment_unclear",
     PeopleInValuesLeftOut = "people_in_values_left_out",
     RelationsLeftOut = "relations_left_out",
     PropertyTaken = "property_taken",

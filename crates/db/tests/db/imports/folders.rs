@@ -2,11 +2,11 @@
 
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{
-    ApiErrorCode, EarlierFolder, EarlierFolderChoice, ImportId, ImportStatus, PageId,
-    PublicConsent, PublicReach, StartImport, UnlinkedChoice,
+    AccessLevel, ApiErrorCode, EarlierFolder, EarlierFolderChoice, Grantee, ImportId, ImportStatus,
+    ItemOrdinal, PageId, PublicConsent, PublicReach, StartImport, UnlinkedChoice,
 };
 use zettel_db::imports::{NewItem, NewItemState, ReadNote};
-use zettel_test_support::fixtures::{Actor, PublicLinks};
+use zettel_test_support::fixtures::{Actor, PublicLinks, Tree};
 
 use super::support::{Stage, into, note, read_note, with_files};
 use crate::tenancy::code;
@@ -198,11 +198,12 @@ async fn a_template_makes_no_two_folders_one() -> Result<()> {
     home.push(says(5, "/Projects/Garden.md", Some(4), 1));
     // The one of two notes that they share is a good part of the smaller one: so there is a question, and what is said by
     // itself is that they are two.
-    for who in [member, other] {
-        let found = imported(&stage, who, (&home, None)).await?;
-        assert_eq!(found.0, 0);
-        assert_eq!(found.1.map(|(proposal, _)| proposal), Some(AsNew));
-    }
+    let found = imported(&stage, member, (&home, None)).await?;
+    assert_eq!(found.0, 0);
+    assert_eq!(found.1.map(|(proposal, _)| proposal), Some(AsNew));
+    // All of it once more is the same folder, however little that is.
+    let found = imported(&stage, other, (&home, None)).await?;
+    assert_eq!(found, (6, Some((GoOn, 6))));
     home.extend((6..9).map(|at| says(at, &format!("/Mine/{at}.md"), None, 1)));
     let import = ready(&stage, &stage.world.a.admin, &home).await?;
     let (_, earlier) = asked(&stage, &stage.world.a.admin, import).await?;
@@ -294,6 +295,104 @@ async fn nothing_goes_below_a_public_page_without_a_yes() -> Result<()> {
         .await?
         .publishing(PublicConsent::Accept);
     stage.db.start_import(&agreeing, import, &there).await?;
+    stage.end().await
+}
+
+fn person(who: &Actor) -> Grantee {
+    Grantee::User { user_id: who.id }
+}
+
+async fn page_called(stage: &Stage, title: &str) -> Result<PageId> {
+    let page = "SELECT id::text FROM pages WHERE title = $1";
+    let page = stage.test_db.texts(page, &[title]).await?;
+    let page = page.into_iter().flatten().next().context("no such page")?;
+    Ok(PageId(page.parse()?))
+}
+
+/// The page above it is one that they can only read, so it lands further up, and there anybody could read it.
+#[tokio::test]
+async fn the_question_is_about_where_a_note_lands() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (people, tree) = (&stage.world.a, Tree::new(&stage.test_db, &stage.world.a));
+    let mut files = notes(4, 0..0);
+    files.push(empty(4, "/Projects/"));
+    files.push(NewItem {
+        parent: Some(ItemOrdinal(4)),
+        ..empty(5, "/Projects/Sub/")
+    });
+    imported(&stage, &people.member, (&files, None)).await?;
+    let sub = page_called(&stage, "Title of /Projects/Sub/").await?;
+    let list = tree.restrict(sub).await?;
+    tree.grant(list, person(&people.member), AccessLevel::View)
+        .await?;
+    tree.grant(list, person(&people.owner), AccessLevel::Full)
+        .await?;
+    let links = PublicLinks::new(&stage.test_db, people);
+    let projects = page_called(&stage, "Title of /Projects/").await?;
+    files.push(says(6, "/Projects/Sub/Secret.md", Some(5), 1));
+
+    // Nothing is public when it starts, and then somebody publishes the page.
+    let early = ready(&stage, &people.member, &files).await?;
+    let there = into(stage.pages.team.top());
+    let started = stage.start(&people.member, early, &there).await??;
+    let ImportStatus::Running { root_page_id, .. } = started.status else {
+        bail!("{started:?}");
+    };
+    links
+        .publish(projects, &people.owner, PublicReach::PageAndBelow)
+        .await?;
+    let job = stage.job().await?;
+    stage
+        .make_pending(&job, root_page_id, &files, usize::MAX)
+        .await?;
+    let above = "SELECT f.title FROM pages p JOIN pages f ON f.id = p.parent_id WHERE p.title = 'Title of /Projects/Sub/Secret.md'";
+    assert_eq!(stage.texts(above).await?, ["Imported from Obsidian"]);
+    stage.end_run(&job).await?;
+
+    // Now it is asked before it starts. They have no full access, so they may not even agree.
+    files.push(says(7, "/Projects/Sub/Another.md", Some(5), 1));
+    let late = ready(&stage, &people.member, &files).await?;
+    let refused = stage.start(&people.member, late, &there).await?;
+    assert_eq!(code(refused), Some(ApiErrorCode::Forbidden));
+    stage.end().await
+}
+
+/// What only a note shows whose page stays as it is would be nowhere.
+#[tokio::test]
+async fn a_new_file_in_a_note_that_stays_comes_along() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = &stage.world.a.member;
+    let start = StartImport {
+        unlinked_attachments: UnlinkedChoice::Append,
+        ..into(stage.pages.team.top())
+    };
+    let folder = |shown: &[(&str, u64)], more: bool| {
+        let mut items = notes(if more { 5 } else { 4 }, 0..0);
+        if let NewItemState::Pending { attachments, .. } = &mut items[0].state {
+            *attachments = shown
+                .iter()
+                .map(|(id, size)| ((*id).to_owned(), *size))
+                .collect();
+        }
+        let mut read: Vec<_> = items.iter().map(read_note).collect();
+        read[0].shows = shown.iter().map(|(id, _)| (*id).to_owned()).collect();
+        if more {
+            // One that gets a page shows one of them, so it is there.
+            read[4].shows = vec!["/c.png".to_owned()];
+        }
+        (items, read)
+    };
+    let (items, read) = folder(&[("/a.png", 5)], false);
+    let first = ready_from(&stage, member, (&items, &read)).await?;
+    run(&stage, member, (first, &items), &start).await?;
+    let (mut items, read) = folder(&[("/a.png", 5), ("/b.png", 6), ("/c.png", 7)], true);
+    let second = ready_from(&stage, member, (&items, &read)).await?;
+    let (_, earlier) = asked(&stage, member, second).await?;
+    assert_eq!(earlier.context("nobody is asked")?.go_on.new_files, 1);
+    items.push(note(5, "/", None));
+    run(&stage, member, (second, &items), &start).await?;
+    let files = "SELECT array_to_string(unlinked, ' ') FROM import_items WHERE source_id = '/' AND state = 'imported'";
+    assert_eq!(stage.texts(files).await?, ["/b.png"]);
     stage.end().await
 }
 

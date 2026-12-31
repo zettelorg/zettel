@@ -13,6 +13,7 @@ use zettel_api::{
 use super::existing::{goes_on, mark_existing};
 use super::job::{ChosenTag, ImportChoices};
 use super::list::{import_on, import_room};
+use crate::codec::uuids;
 use crate::public::Publicity;
 use crate::tags::ensure_colored_tags;
 use crate::tree::insert_import_root;
@@ -176,6 +177,7 @@ impl Db {
         let choices = ImportChoices {
             tags: chosen_tags(&mut tx, &report, &start.tags).await?,
             unlinked_attachments: start.unlinked_attachments,
+            public: Vec::new(),
         };
         // Before what takes long: another one that runs refuses this one.
         sqlx::query(
@@ -191,7 +193,18 @@ impl Db {
         .execute(tx.conn())
         .await?;
         let goes_on = goes_on(&mut tx, import, (is_folder, start.earlier_folder)).await?;
-        mark_existing(&mut tx, import, (&goes_on, start.unlinked_attachments)).await?;
+        let public = mark_existing(&mut tx, import, (&goes_on, start.unlinked_attachments)).await?;
+        if !public.is_empty() {
+            sqlx::query(
+                "UPDATE imports SET choices = choices || jsonb_build_object('public', $3::uuid[])
+                  WHERE workspace_id = $1 AND id = $2",
+            )
+            .bind(scope.workspace_id().0)
+            .bind(import.0)
+            .bind(uuids(&public))
+            .execute(tx.conn())
+            .await?;
+        }
         check_room(&mut tx, import, start.unlinked_attachments).await?;
         tx.tell_made(Made::Page { page_id: root });
         let started = import_on(tx.conn(), scope, import).await?;

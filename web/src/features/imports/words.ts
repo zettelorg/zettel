@@ -70,6 +70,10 @@ export const warningWords = {
     what: "Scripts and style sheets inside notes.",
   },
   comment_removed: { group: "left_out", what: "Comments in the notes that a reader does not see." },
+  comment_unclear: {
+    group: "changed",
+    what: "Signs of a comment (%%) that nobody can say the end of. They stay, and so does the text between them: look whether everybody may read it.",
+  },
   drawing_removed: {
     group: "left_out",
     what: "Drawings inside the text of a note. Their text is kept.",

@@ -16,6 +16,7 @@ fn batches(notes: &[TriliumNote], room: usize) -> Result<Vec<usize>> {
     session.room = room;
     let choices = ImportChoices {
         tags: Vec::new(),
+        public: Vec::new(),
         unlinked_attachments: UnlinkedChoice::Leave,
     };
     let wishes = Wishes::new(PageId::generate(), &choices);
@@ -130,6 +131,7 @@ fn a_note_takes_no_more_memory_than_it_may() -> Result<()> {
         let mut session = session(export(&alike(1, |_| html.clone()))?)?;
         let choices = ImportChoices {
             tags: Vec::new(),
+            public: Vec::new(),
             unlinked_attachments: UnlinkedChoice::Leave,
         };
         let wishes = Wishes::new(PageId::generate(), &choices);
@@ -180,6 +182,7 @@ fn a_note_without_its_content_keeps_what_is_attached() -> Result<()> {
     let mut session: InMemory = session(export(&[note])?)?;
     let choices = ImportChoices {
         tags: Vec::new(),
+        public: Vec::new(),
         unlinked_attachments: UnlinkedChoice::Append,
     };
     let wishes = Wishes::new(PageId::generate(), &choices);

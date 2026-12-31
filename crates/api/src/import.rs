@@ -240,8 +240,8 @@ pub struct EarlierFolder {
     pub import_id: ImportId,
     /// When it was uploaded.
     pub at: Timestamp,
-    /// What happens if nobody says anything else. `go_on` if at least three notes and half of the smaller folder say the
-    /// same as then.
+    /// What happens if nobody says anything else. `go_on` if nothing in the folder has changed, or if at least three notes and half
+    /// of the smaller folder say the same as then.
     pub proposal: EarlierFolderChoice,
     pub go_on: ImportNeeds,
     pub as_new: ImportNeeds,

@@ -30,7 +30,7 @@ impl Glance {
 /// Looks through a text.
 #[must_use]
 pub fn glance(markdown: &str) -> Glance {
-    let (markdown, _) = comments::without(markdown);
+    let markdown = comments::without(markdown).text;
     let events = Parser::new_ext(&markdown, Dialect::Obsidian.options());
     let mut look = Look::default();
     for event in TextMergeStream::new(events) {

@@ -348,6 +348,64 @@ fn a_comment_ends_where_somebody_can_have_meant_it() {
         "paragraph: a\nparagraph: d",
         &[(C::CommentRemoved, 1)],
     );
+    // What closes a comment opens no other one.
+    is(
+        "Text %% a remark that\n\ngoes on\n%%\n# Plan\nImportant words.\n%% later %%",
+        "paragraph: Text\nheading One: Plan\nparagraph: Important words.",
+        &[(C::CommentRemoved, 2)],
+    );
+    is(
+        "%% todo\n\nImportant\n\nIt grew 100%% so\n\nand 50 %%",
+        "paragraph: %% todo\nparagraph: Important\nparagraph: It grew 100%% so\nparagraph: and 50 %%",
+        &[(C::CommentUnclear, 1)],
+    );
+    // One of three has no partner, and it can be any.
+    is(
+        "%% todo\n\nImportant\n\n%%\n\nb\n\n%%\n\na %%c%% d",
+        "paragraph: %% todo\nparagraph: Important\nparagraph: %%\nparagraph: b\nparagraph: %%\nparagraph: a  d",
+        &[(C::CommentRemoved, 1), (C::CommentUnclear, 3)],
+    );
+    // In quotes and lists, and over what begins in it.
+    is(
+        "> a\n>\n> %%\n> b\n>\n> c\n> %%\n>\n> d",
+        "quote: a\n  paragraph: d",
+        &[(C::CommentRemoved, 1)],
+    );
+    is(
+        "1. %%\n   a\n\n   b\n   %%\n2. c",
+        "numbered:\nnumbered: c",
+        &[(C::CommentRemoved, 1)],
+    );
+    is(
+        "Text\n%% note:\n- a\n- b\n%%\n\nc",
+        "paragraph: Text\nparagraph: c",
+        &[(C::CommentRemoved, 1)],
+    );
+    is(
+        "%%price $5%% and 6$",
+        "paragraph: and 6$",
+        &[(C::CommentRemoved, 1)],
+    );
+    is(
+        "%%\n```\na\n%%\n\nb %%c%% d",
+        "paragraph: b  d",
+        &[(C::CommentRemoved, 2)],
+    );
+}
+
+#[test]
+fn a_line_has_a_link_to_what_it_shows() {
+    let read = |line: &str| {
+        let (text, _) = read_foreign_line(line, Dialect::Obsidian, &mut Files::default());
+        picture(&[Block::new(BlockContent::Paragraph { text })])
+    };
+    assert_eq!(read("[[map.png]]"), "paragraph: [map.png|file 2]\n");
+    assert_eq!(read("![[map.png]]"), "paragraph: [map.png|file 2]\n");
+    assert_eq!(read("![[plan.pdf]]"), "paragraph: [plan.pdf|file 3]\n");
+    assert_eq!(
+        read("see ![[map.png]] and [[Trip]]"),
+        "paragraph: see [map.png|file 2] and <page 1>\n"
+    );
 }
 
 #[test]
@@ -365,6 +423,10 @@ fn an_address_without_brackets_is_a_link() {
     is(
         "> [!tip] At https://a.org\n> x",
         "callout 💡 Green: At [https://a.org|https://a.org]\n  paragraph: x",
+    );
+    is(
+        "(https://a.org/x… https://b.org—and （https://c.org）と",
+        "paragraph: ([https://a.org/x|https://a.org/x]… [https://b.org|https://b.org]—and （[https://c.org|https://c.org]）と",
     );
     is(
         "# https://a.org",
@@ -406,7 +468,37 @@ fn a_glance_says_what_a_text_names() {
     );
 }
 
+/// A piece of a note: what is written, and whether its word `w` is in a comment.
+const PIECES: [(&str, bool); 14] = [
+    ("w", false),
+    ("# w", false),
+    ("- w\n- x", false),
+    ("Grew 100%% w", false),
+    ("w fell 50 %%", false),
+    ("a %%w%% b", true),
+    ("%% w %%", true),
+    ("%%\nw\n\nx\n%%", true),
+    ("> %%\n> w\n>\n> x\n> %%", true),
+    ("a %% w\n\nx\n%%", true),
+    ("%% w", false),
+    ("a %% w", false),
+    ("`%% w`", false),
+    ("```\n%%\nw\n%%\n```", false),
+];
+
 proptest::proptest! {
+    /// Every word outside of a well-formed comment is on the page.
+    #[test]
+    fn no_visible_word_is_lost(pieces in proptest::collection::vec(proptest::sample::select(PIECES.to_vec()), 1..9)) {
+        let word = |at: usize| format!("word{}end", char::from(b'a' + u8::try_from(at).unwrap()));
+        let text: Vec<_> = pieces.iter().enumerate().map(|(at, (piece, _))| piece.replace('w', &word(at))).collect();
+        let text = text.join("\n\n");
+        let page = read(&text, Dialect::Obsidian).0;
+        for (at, (_, is_comment)) in pieces.iter().enumerate() {
+            proptest::prop_assert!(*is_comment || page.contains(&word(at)), "{} is lost: {text:?}", word(at));
+        }
+    }
+
     /// Whatever a text is, it gives blocks, and names nothing by an id that nobody has given.
     #[test]
     fn any_text_is_read(

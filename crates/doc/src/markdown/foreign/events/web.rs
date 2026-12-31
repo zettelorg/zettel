@@ -37,7 +37,9 @@ fn first(text: &str) -> Option<(Range<usize>, LinkHref)> {
 
 /// An address without what belongs to the sentence around it.
 fn end<'t>(before: &str, rest: &'t str) -> &'t str {
-    let is_end = |c: char| c.is_whitespace() || "<>\"`|".contains(c);
+    // No address has these as they are, and a sentence goes on with them without a space.
+    let is_sign = |c: char| matches!(c, '…' | '—' | '“'..='”' | '«' | '»' | '\u{3001}'..='\u{3003}' | '\u{3008}'..='\u{301b}' | '\u{ff01}'..='\u{ff0f}' | '\u{ff1a}'..='\u{ff1f}' | '\u{ff3b}'..='\u{ff3d}' | '\u{ff5b}'..='\u{ff65}');
+    let is_end = |c: char| c.is_whitespace() || "<>\"`|".contains(c) || is_sign(c);
     let mut address = rest.split(is_end).next().unwrap_or_default();
     if before.ends_with("==") {
         address = address.split("==").next().unwrap_or_default();

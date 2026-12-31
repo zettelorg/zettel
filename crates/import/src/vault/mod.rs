@@ -17,7 +17,7 @@ mod said;
 mod text;
 mod tree;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 use std::io::{ErrorKind, Read, Seek, Write};
 use std::sync::Arc;
@@ -258,7 +258,7 @@ impl<R: Read + Seek> Vault<R> {
             archive,
         };
         let mut said = Vec::with_capacity(plan.leaves.len());
-        let mut shown = [HashSet::new(), HashSet::new()];
+        let mut shown = [HashMap::new(), HashMap::new()];
         let mut is_vault = has_settings;
         for leaf in &plan.leaves {
             asked.go_on()?;
@@ -269,7 +269,9 @@ impl<R: Read + Seek> Vault<R> {
             {
                 is_vault |= found.names_notes;
                 for (shown, files) in shown.iter_mut().zip(found.files) {
-                    shown.extend(files);
+                    for file in files {
+                        shown.entry(file).or_insert(said.len());
+                    }
                 }
                 held.add(found.said.bytes())?;
                 of_note = found.said;
@@ -421,7 +423,7 @@ impl<R> Vault<R> {
         mut self,
         plan: Plan,
         said: Vec<Said>,
-        shown: &HashSet<usize>,
+        shown: &HashMap<usize, usize>,
         mut held: Held,
     ) -> Result<Self, ImportError> {
         let is_vault = self.dialect == Dialect::Obsidian;
@@ -481,15 +483,10 @@ impl<R> Vault<R> {
             let id = tree::id(entry.as_str().get(self.root..).unwrap_or_default());
             held.add(size_of::<VaultFile>() + id.len())?;
             self.files.push(VaultFile { entry, id });
-            let leaf = match owner {
-                Some(owner) => self.leaves.get_mut(*owner),
-                // Nothing would show it, and nobody would know of it.
-                None if !shown.contains(&file) => Some(&mut self.loose),
-                None => None,
-            };
-            if let Some(leaf) = leaf {
-                leaf.files.push(file);
-            }
+            // It belongs to its folder, or to the first note that shows it. What nobody shows nobody would know of.
+            let owner = owner.as_ref().or_else(|| shown.get(&file)).copied();
+            let leaf = owner.and_then(|owner| self.leaves.get_mut(owner));
+            leaf.unwrap_or(&mut self.loose).files.push(file);
         }
         self.held_bytes = held.bytes;
         Ok(self)
