@@ -4,14 +4,15 @@ use std::io::{Cursor, Read as _};
 use uuid::Uuid;
 use zettel_api::{
     AboutPage, AccessLevel, Block, BlockColor, DisplayName, EditedThrough, Editor, ExportFormat,
-    FileId, FileKind, FileName, OtherName, Page, PageId, PageKind, PageNode, PageState, PageTitle,
-    Person, PlaceNow, Placement, Position, Space, SpaceAssistant, SpaceId, SpaceKind, SpaceName,
-    StoredFile, Tag, TagId, TagName, Timestamp, UserId, WorkspaceId, WorkspaceName, with_place,
+    FileId, FileKind, FileName, OtherName, Page, PageId, PageKind, PageNode, PageProperty,
+    PageState, PageTitle, Person, PlaceNow, Placement, Position, Space, SpaceAssistant, SpaceId,
+    SpaceKind, SpaceName, StoredFile, Tag, TagId, TagName, Timestamp, UserId, WorkspaceId,
+    WorkspaceName, with_place,
 };
 use zettel_doc::markdown::Names;
 use zettel_export::{
-    Archive, Closing, Exported, Head, Leaf, PageContent, PageData, Plan, ThreadRecord, Threads,
-    WorkspaceRecord,
+    Archive, Closing, DatabaseRecord, Exported, Head, Leaf, PageContent, PageData, Plan,
+    ThreadRecord, Threads, WorkspaceRecord,
 };
 
 pub(crate) fn page_id(number: u128) -> PageId {
@@ -78,6 +79,8 @@ pub(crate) struct Sheet {
     pub(crate) gone: bool,
     /// Those of its files whose bytes are not there when their turn comes.
     pub(crate) lost: Vec<FileId>,
+    pub(crate) properties: Vec<PageProperty>,
+    pub(crate) database: Option<DatabaseRecord>,
     /// Its threads of comments, which are written one after the other.
     pub(crate) threads: Vec<ThreadRecord>,
     /// The people whom its comments mention, as the reader knows them.
@@ -98,6 +101,8 @@ impl Sheet {
             names: Names::default(),
             gone: false,
             lost: Vec::new(),
+            properties: Vec::new(),
+            database: None,
             threads: Vec::new(),
             mentioned: Vec::new(),
         }
@@ -142,6 +147,8 @@ impl Sheet {
             size_bytes: u32::try_from(bytes.len()).unwrap(),
         };
         PageData {
+            properties: self.properties.clone(),
+            database: self.database.clone(),
             page: Page::new(
                 node,
                 AboutPage {

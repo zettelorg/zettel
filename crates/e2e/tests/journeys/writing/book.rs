@@ -9,8 +9,10 @@ use zettel_api::{PageId, TagId, ThreadId};
 use super::assistant::{AiChange, New, Notes};
 use super::rules::{RuleChange, Rules};
 
+mod databases;
 mod shown;
 
+pub(super) use databases::DatabaseChange;
 pub(super) use shown::{line_of, with_a_file};
 
 /// The writer's own name for a page or a tag: a number that is never used again.
@@ -34,6 +36,10 @@ struct Written {
     version: Option<String>,
     /// The file that it was made with, which its first line links.
     file: Option<String>,
+    /// Whether what is right below it are its rows.
+    is_database: bool,
+    /// The number that it has in the column of a database, by the page of that: also of one that it is no row of any more.
+    efforts: BTreeMap<Key, u32>,
 }
 
 impl Written {
@@ -102,6 +108,7 @@ pub(super) enum Change {
     Delete(Key),
     Duplicate(Key),
     MakeGroup,
+    Database(DatabaseChange),
     Tag(TagChange),
     Assistant(AiChange),
     /// The rules of the server about groups of the sign-in provider.
@@ -145,23 +152,24 @@ const WORDS_THREADS: usize = 10;
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 53;
+    pub(super) const KINDS: u32 = 57;
     /// Those below this are stored with one `COMMIT`, and need nothing that is stored some time after an
     /// answer. An upload takes room with a `COMMIT` of its own first, and the text of a page is stored by its
     /// room, which does so again until it knows how that went. A thread about words is two: its rows, and
     /// then the mark, by the room. `Writer::lose_a_thread_on_words` loses the first, and that of its end.
-    pub(super) const OF_ONE_COMMIT: u32 = 45;
-    pub(super) const TEXT: u32 = 47;
-    pub(super) const COMMENT_WORDS: u32 = 50;
-    pub(super) const UNCOMMENT: u32 = 51;
-    const WITH_A_FILE: u32 = 52;
-    /// From here they are about tags, from there about the assistant, and from there to that one about rules.
+    pub(super) const OF_ONE_COMMIT: u32 = 49;
+    pub(super) const TEXT: u32 = 51;
+    pub(super) const COMMENT_WORDS: u32 = 54;
+    pub(super) const UNCOMMENT: u32 = 55;
+    const WITH_A_FILE: u32 = 56;
+    /// From here they are about tags, from there about the assistant, then about rules, and then about databases.
     const OF_TAGS: u32 = 24;
     const OF_THE_ASSISTANT: u32 = 33;
     const OF_RULES: u32 = 42;
+    const OF_DATABASES: u32 = 45;
 
     /// After those below this, nothing more is stored. From the text of a page something is made some time later.
-    pub(super) const OVER_WITH_THE_ANSWER: u32 = 47;
+    pub(super) const OVER_WITH_THE_ANSWER: u32 = 51;
 
     /// `assistant` is what they have made of the assistant before they write anything, and `rules` those that they set.
     pub(super) fn of(name: &str, assistant: Notes, rules: Rules) -> Self {
@@ -218,7 +226,11 @@ impl Book {
 
     /// A change of this kind, if there is something to do it with.
     pub(super) fn think_of(&self, kind: u32, dice: &mut impl Rng) -> Option<Change> {
-        if (Self::OF_RULES..Self::OF_ONE_COMMIT).contains(&kind) {
+        if (Self::OF_DATABASES..Self::OF_ONE_COMMIT).contains(&kind) {
+            let change = self.think_of_databases(kind - Self::OF_DATABASES, dice);
+            return change.map(Change::Database);
+        }
+        if (Self::OF_RULES..Self::OF_DATABASES).contains(&kind) {
             // Whoever has no say in the rules changes something else, so that every kind is possible for everybody.
             if !self.rules.may_be_set() {
                 return Some(Change::MakeGroup);
@@ -277,8 +289,8 @@ impl Book {
             20 | 21 => Change::Publish(one_of(&|key, it| is_live(key, it) && !it.is_public)?),
             22 => Change::TakeBack(one_of(&|key, it| is_live(key, it) && it.is_public)?),
             23 => Change::Comment(one_of(&is_live)?),
-            45 | 46 => Change::Upload(one_of(&is_live)?),
-            49 => Change::NameVersion(one_of(&|key, it| is_live(key, it) && it.has_a_version())?),
+            49 | 50 => Change::Upload(one_of(&is_live)?),
+            53 => Change::NameVersion(one_of(&|key, it| is_live(key, it) && it.has_a_version())?),
             Self::WITH_A_FILE => Change::WriteWithFile {
                 below: one_of(&is_live)?,
             },
@@ -439,11 +451,17 @@ impl Book {
             Change::Delete(page) => {
                 let gone = self.below(page);
                 next.pages.retain(|key, _| !gone.contains(key));
+                next.lose_columns_of(&gone);
                 next.files.retain(|(page, _)| !gone.contains(page));
                 next.comments.retain(|(page, ..)| !gone.contains(page));
             }
-            Change::Duplicate(page) => next.copy(page, self.pages[&page].above, " (copy)"),
+            Change::Duplicate(page) => {
+                let mut copies = BTreeMap::new();
+                next.copy(page, self.pages[&page].above, (" (copy)", &mut copies));
+                next.give_columns_to(&copies);
+            }
             Change::MakeGroup => next.groups.push(title),
+            Change::Database(change) => next.change_databases(change, title, made),
             Change::Tag(change) => next.change_tags(change, title, made),
             Change::Assistant(change) => {
                 let made = match made {
@@ -497,6 +515,8 @@ impl Book {
             tags: BTreeSet::new(),
             version: None,
             file,
+            is_database: false,
+            efforts: BTreeMap::new(),
         };
         // The number that was next before this change.
         self.pages.insert(self.next - 1, page);
@@ -538,7 +558,12 @@ impl Book {
 
     /// With its text and without its versions. Without what is in the trash, or below another page with an access list of its own, and
     /// without tags and the files that the text does not show.
-    fn copy(&mut self, page: Key, above: Option<Key>, suffix: &str) {
+    fn copy(
+        &mut self,
+        page: Key,
+        above: Option<Key>,
+        (suffix, copies): (&str, &mut BTreeMap<Key, Key>),
+    ) {
         let copy = Written {
             id: None,
             above,
@@ -559,8 +584,9 @@ impl Book {
             .map(|(key, _)| *key)
             .collect();
         self.pages.insert(key, copy);
+        copies.insert(page, key);
         for page in below {
-            self.copy(page, Some(key), "");
+            self.copy(page, Some(key), ("", copies));
         }
     }
 }

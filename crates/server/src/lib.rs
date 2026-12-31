@@ -45,7 +45,6 @@ mod spa;
 mod spaces;
 pub mod sso;
 mod state;
-mod stub;
 mod tags;
 mod tenancy;
 mod vault;

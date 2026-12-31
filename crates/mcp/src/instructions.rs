@@ -49,7 +49,7 @@ Answers
 - Give the person the `url` of a page that you name.
 - If `next` is not null, or `parts` is more than 1, there is more.
 - An error says what to change.
-- `find_tools` finds the rest: versions, files, access, groups, notifications";
+- `find_tools` finds the rest: databases, versions, files, access, groups, notifications";
 
 /// Behind that, for a token that knows of people: one for a space does not.
 const PEOPLE: &str = ", and people, who are in `list_members`";

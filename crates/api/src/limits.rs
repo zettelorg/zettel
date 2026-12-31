@@ -3,9 +3,9 @@
 use serde::Serialize;
 
 use crate::{
-    BlockId, CellText, CommentBody, CommentQuote, Database, FileName, ID_ALPHABET, Indent,
-    LinkHref, OtherName, PageEdit, PropertyName, PublicLinkName, PublicLinkSettings, RowFilter,
-    RowsChange, SearchRequest, SearchText, SeveralPages, TagName, ValueEdit, ViewSetup,
+    BlockId, CellText, ChangeRows, CommentBody, CommentQuote, Database, FileName, ID_ALPHABET,
+    Indent, LinkHref, OtherName, PageEdit, PropertyName, PublicLinkName, PublicLinkSettings,
+    SaidValue, SearchRequest, SearchText, SeveralPages, TagName, ViewSetup,
 };
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
@@ -77,7 +77,7 @@ pub struct WireLimits {
     /// Tests in the filter of a view, those in groups counted.
     pub filter_tests: usize,
     pub view_sorts: usize,
-    /// Values that are changed at once.
+    /// Rows that are changed at once.
     pub row_changes: usize,
     /// How many public links one page has at most.
     pub public_links_per_page: usize,
@@ -128,10 +128,10 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     database_columns: Database::MAX_COLUMNS,
     database_views: Database::MAX_VIEWS,
     cell_chars: CellText::MAX_CHARS,
-    cell_things: ValueEdit::MAX_IN_A_CELL,
-    filter_tests: RowFilter::MAX_TESTS,
+    cell_things: SaidValue::MAX_IN_A_CELL,
+    filter_tests: crate::MAX_FILTERS,
     view_sorts: ViewSetup::MAX_SORTS,
-    row_changes: RowsChange::MAX_CHANGES,
+    row_changes: ChangeRows::MAX_ROWS,
     public_links_per_page: PublicLinkSettings::MAX_PER_PAGE,
     public_link_name_chars: PublicLinkName::MAX_CHARS,
     several_pages: SeveralPages::MAX,

@@ -22,6 +22,7 @@ use super::{Container, LivePage, relabel};
 use crate::access::list_in;
 use crate::body::Writer;
 use crate::codec::decode;
+use crate::databases::copy_with_values;
 use crate::editor::{EditedBy, edit_columns, edit_values};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceSignal};
@@ -169,6 +170,7 @@ impl Db {
         if !plan.fill(&mut tx, writer, text).await? {
             return Ok(None);
         }
+        copy_with_values(&mut tx, &plan.pages()).await?;
         announce_new(&mut tx, plan.pages().into_values().map(|copy| (copy, list)));
         let skipped = u32::try_from(below.skipped_restricted);
         let skipped_restricted = skipped.map_err(|error| DbError::Internal(error.into()))?;

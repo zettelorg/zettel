@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use zettel_api::{
-    CommentAuthor, DisplayName, FileName, Page, Person, Space, StoredFile, Tag, TagId,
-    ThreadStatus, Timestamp, UserId,
+    CommentAuthor, DisplayName, FileName, Page, PageProperty, Person, Space, StoredFile, Tag,
+    TagId, ThreadStatus, Timestamp, UserId,
 };
 use zettel_doc::blocks::links;
 use zettel_doc::markdown::{Names, Places};
@@ -17,8 +17,8 @@ use crate::page::{Below, PageDoc};
 use crate::paths::EntryPath;
 use crate::plan::{FilePath, Place, Plan};
 use crate::sidecar::{
-    Counts, Exported, FileRecord, Format, LeftFile, LeftOut, Manifest, PageContent, PageRecord,
-    SpaceRecord, ThreadRecord, Version, Why, WorkspaceRecord,
+    Counts, DatabaseRecord, Exported, FileRecord, Format, LeftFile, LeftOut, Manifest, PageContent,
+    PageRecord, SpaceRecord, ThreadRecord, Version, Why, WorkspaceRecord,
 };
 use crate::zip::{Pack, Stamp, ZipError, ZipWriter};
 use crate::{html_page, markdown};
@@ -50,6 +50,9 @@ pub struct PageData {
     pub tags: Vec<TagId>,
     /// Its files whose bytes are there, as the API lists them.
     pub files: Vec<StoredFile>,
+    pub properties: Vec<PageProperty>,
+    /// If the page is one.
+    pub database: Option<DatabaseRecord>,
     pub content: PageContent,
     /// What the pages and people are called that the content names, for this reader.
     pub names: Names,
@@ -527,6 +530,8 @@ fn record(path: &EntryPath, data: &PageData, files: &[FilePlace]) -> PageRecord 
         updated_at: page.updated_at,
         edited_by: page.edited_by.clone(),
         files: files.iter().map(file).collect(),
+        properties: data.properties.clone(),
+        database: data.database.clone(),
         content: data.content.clone(),
         // They are written after it, one at a time.
         threads: Vec::new(),

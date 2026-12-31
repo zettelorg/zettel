@@ -246,10 +246,10 @@ impl Reading<'_> {
                     queries.extend(names.map(|name| format!("?name={name}")));
                 }
                 // Of a database, by the address of every database and of every other page.
-                (Place::Query, "view") => {
+                (Place::Query, "view_id") => {
                     let views = self.truth.databases.views.iter().map(|(_, view)| *view);
                     let views = views.chain([Uuid::now_v7()]);
-                    queries.extend(views.map(|view| format!("?view={view}")));
+                    queries.extend(views.map(|view| format!("?view_id={view}")));
                 }
                 (Place::Query, name) => bail!("teach this test what {name} is"),
             }
@@ -270,8 +270,7 @@ impl Reading<'_> {
         };
         Ok(match schema {
             "SearchRequest" => searched::questions(self.truth),
-            "RowsRequest" => rows::questions(self.truth, false),
-            "CountRequest" => rows::questions(self.truth, true),
+            "SearchRows" => rows::questions(self.truth),
             // Only for an admin of the server, who may know which workspaces there are, and not what is in them.
             "SsoRuleEdit" => ["a", "b", "nowhere"]
                 .map(|workspace| {

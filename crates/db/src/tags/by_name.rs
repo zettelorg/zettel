@@ -38,8 +38,8 @@ impl Refusal {
 /// A tag that somebody can name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NamedTag {
-    pub(super) id: TagId,
-    pub(super) name: TagName,
+    pub(crate) id: TagId,
+    pub(crate) name: TagName,
 }
 
 #[derive(FromRow)]
@@ -208,13 +208,13 @@ fn makes_tags(scope: &Scope) -> bool {
 
 /// The tags that somebody names in one change, as they are while the lock of the workspace is held.
 #[derive(Debug)]
-pub(super) struct NamesOfTags {
+pub(crate) struct NamesOfTags {
     known: KnownTags,
 }
 
 impl NamesOfTags {
     /// `before` is what [`Db::tags_to_name`] gave before the lock was taken.
-    pub(super) async fn new(tx: &mut WorkspaceTx, before: TagsBefore) -> Result<Self, DbError> {
+    pub(crate) async fn new(tx: &mut WorkspaceTx, before: TagsBefore) -> Result<Self, DbError> {
         let known = known_now(tx, before).await?;
         Ok(Self { known })
     }
@@ -226,7 +226,7 @@ impl NamesOfTags {
     ///
     /// [`Refusal::NO_TAG_TO_USE`] about the first name that a caller does not know who cannot make a tag. `conflict` if
     /// the workspace would have more than 5,000 tags. Otherwise fails if a query fails.
-    pub(super) async fn find_or_make(
+    pub(crate) async fn find_or_make(
         &mut self,
         tx: &mut WorkspaceTx,
         names: &[TagName],
@@ -252,9 +252,14 @@ impl NamesOfTags {
         Ok(tags)
     }
 
+    /// Whether there is a tag with this id that the caller can name.
+    pub(crate) fn has(&self, id: TagId) -> bool {
+        self.known.tags.iter().any(|tag| tag.id == id)
+    }
+
     /// The tags to take off a page, each once. If a name means several, no page has any of them afterwards. One that means
     /// none is on no page, so there is nothing to do about it.
-    pub(super) fn to_take(&self, names: &[TagName]) -> Vec<NamedTag> {
+    pub(crate) fn to_take(&self, names: &[TagName]) -> Vec<NamedTag> {
         let mut tags: Vec<NamedTag> = Vec::new();
         for tag in names.iter().flat_map(|name| self.known.meant_by(name)) {
             if !tags.contains(tag) {
@@ -290,18 +295,43 @@ impl Db {
         if names.is_empty() {
             return Ok(Vec::new());
         }
-        let known = KnownTags::new(seen_by(&self.pool, scope).await?);
-        let mut found = Vec::new();
-        for name in names {
-            let meant = known.meant_by(name);
-            if meant.is_empty() {
-                let (name, alike) = (name.clone(), known.with_part(name));
-                return Err(Refusal::NO_SUCH_TAG.about(Named::UnknownTag { name, alike }));
-            }
-            found.extend(meant.iter().map(|tag| tag.id));
-        }
-        Ok(found)
+        tags_to_find(&self.pool, scope, (names, "tags")).await
     }
+}
+
+/// The same for a request that has the names in this field. See [`Db::tags_called`].
+pub(crate) async fn tags_to_find(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    (names, field): (&[TagName], &'static str),
+) -> Result<Vec<TagId>, DbError> {
+    let known = KnownTags::new(seen_by(conn, scope).await?);
+    let mut found = Vec::new();
+    for name in names {
+        let meant = known.meant_by(name);
+        if meant.is_empty() {
+            let (name, alike) = (name.clone(), known.with_part(name));
+            let named = if field == "tags" {
+                Named::UnknownTag { name, alike }
+            } else {
+                Named::Tag { name, field }
+            };
+            return Err(Refusal::NO_SUCH_TAG.about(named));
+        }
+        found.extend(meant.iter().map(|tag| tag.id));
+    }
+    Ok(found)
+}
+
+/// Those of these tags that the caller may know of.
+pub(crate) async fn known_tags(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    ids: &[Uuid],
+) -> Result<HashSet<Uuid>, DbError> {
+    let sql = concat!(seen_tags!(), "SELECT id FROM seen WHERE id = ANY($5)");
+    let found: Vec<(Uuid,)> = as_reader(sql, scope).bind(ids).fetch_all(conn).await?;
+    Ok(found.into_iter().map(|(id,)| id).collect())
 }
 
 #[cfg(test)]

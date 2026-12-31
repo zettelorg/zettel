@@ -27,6 +27,7 @@ use super::by_assistant;
 use super::picture::PICTURE;
 use super::rules::{self, Rules};
 
+mod databases;
 mod words;
 
 /// What became of a change that was not answered.
@@ -385,6 +386,7 @@ impl Writer {
                 delete.done().await?;
             }
             Change::Tag(change) => return self.send_tag(change).await,
+            Change::Database(change) => return self.send_database(change).await,
             Change::Rules(change) => {
                 let root = self.root.as_ref().map(|(root, _)| root);
                 self.book.rules().send(change, root, &title).await?;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { DateRange } from "@/api/types";
+import type { DateRange } from "@/api/search";
 
 import { rangeLabel, readRange } from "./dates";
 

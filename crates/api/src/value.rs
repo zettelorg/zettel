@@ -1,20 +1,27 @@
-//! What a page has of a property: its value, and one change to it.
+//! What a page has of a property: its value as an answer says it, and as a request does.
 //!
-//! Of what a change adds and what it removes, either list may be left out.
+//! An answer has names beside every id, so that a program needs no second question. A request says a value in one plain
+//! word, as a person would: `"Doing"`, `3`, `true`, `"2026-05-01"`, `["Ana", "Ben"]`. Which kind of value that is, the kind of the property
+//! says. [`SaidValue`] is the one type for it, and what is said there is read by the database, which knows the property.
 
-use serde::de::Error as _;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use serde::de::value::{F64Deserializer, I64Deserializer, U64Deserializer};
+use serde::de::{Error, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
-use utoipa::ToSchema;
+use utoipa::openapi::RefOr;
+use utoipa::openapi::schema::{ObjectBuilder, Schema, Type};
+use utoipa::{PartialSchema, ToSchema};
 
 use crate::line::line_feeds;
-use crate::lists::up_to;
 use crate::newtypes::{composed, is_forbidden, is_invisible};
 use crate::parts::wire_list;
 use crate::text::wire_text;
 use crate::{
-    Day, Icon, LinkHref, OptionId, PageId, PageTitle, Person, Property, PropertyHome, PropertyId,
-    PropertyKind, PropertyName, PropertyOption, Tag, TagId, UserId,
+    Day, Icon, LinkHref, PageId, PageTitle, Person, Property, PropertyHome, PropertyId,
+    PropertyKind, PropertyName, PropertyOption, PropertyRef, Tag, WrongField,
 };
 
 wire_text! {
@@ -76,46 +83,6 @@ impl From<CellNumber> for f64 {
     }
 }
 
-/// What a checkbox says. One that was never touched has no value, and is shown `unticked`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum Tick {
-    Ticked,
-    Unticked,
-}
-
-/// One day, or all days from one to a later one. They have no time and no zone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema, TS)]
-#[serde(tag = "days", rename_all = "snake_case")]
-pub enum Days {
-    One {
-        day: Day,
-    },
-    /// `last` is after `first`, or it is refused.
-    Span {
-        first: Day,
-        last: Day,
-    },
-}
-
-/// Written out so that a span that ends before it begins is not read.
-impl<'de> Deserialize<'de> for Days {
-    fn deserialize<D: Deserializer<'de>>(json: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(tag = "days", rename_all = "snake_case")]
-        enum Read {
-            One { day: Day },
-            Span { first: Day, last: Day },
-        }
-
-        match Read::deserialize(json)? {
-            Read::One { day } => Ok(Self::One { day }),
-            Read::Span { first, last } if last > first => Ok(Self::Span { first, last }),
-            Read::Span { .. } => Err(D::Error::custom("last must be a day after first")),
-        }
-    }
-}
-
 /// Whether a page that a relation names is still there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
@@ -127,24 +94,16 @@ pub enum RelatedState {
 /// A page that a relation names, and that the reader can open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct RelatedPage {
-    pub page_id: PageId,
+    pub id: PageId,
     pub title: PageTitle,
     pub icon: Option<Icon>,
     pub state: RelatedState,
 }
 
-/// Whether a relation names pages that the reader cannot open. How many is nobody's business.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum OtherPages {
-    None,
-    Hidden,
-}
-
-/// What a page has of one property. The names of options, people and pages come with it, so that a program
-/// needs no second question.
+/// What a page has of one property. Its `kind` is that of the property. The names of options, people and pages come with
+/// it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "value", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PropertyValue {
     Text {
         text: CellText,
@@ -155,123 +114,390 @@ pub enum PropertyValue {
     Number {
         number: CellNumber,
     },
+    /// One that is not ticked has no value.
     Checkbox {
-        tick: Tick,
+        ticked: bool,
     },
-    Days {
-        days: Days,
+    /// One day, or all days from the first to the last. They have no time and no zone.
+    Date {
+        day: Day,
+        /// `null` for one day alone.
+        last_day: Option<Day>,
     },
-    Option {
+    Select {
         option: PropertyOption,
     },
     /// In the order of the property.
-    Options {
+    MultiSelect {
         options: Vec<PropertyOption>,
     },
     Tags {
         tags: Vec<Tag>,
     },
-    People {
+    Person {
         people: Vec<Person>,
     },
-    Pages {
+    Relation {
         pages: Vec<RelatedPage>,
-        others: OtherPages,
+        /// Whether it names pages as well that you cannot open. How many is not said.
+        has_hidden: bool,
     },
 }
 
-/// What a cell holds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "now", rename_all = "snake_case")]
-pub enum ValueNow {
-    Empty,
-    Value { value: PropertyValue },
+/// A value as a request says it. What it means goes by the kind of its property. Of a text, an address and a number: the
+/// thing itself. Of a checkbox: `true` or `false`. Of a date: `"2026-05-01"`, or `"2026-05-01/2026-05-03"` for all days from
+/// the first to the last. Of a select: the name of an option or its id. Of what holds several, a list or one alone:
+/// names or ids of options or tags, people as `me`, by their email address, their whole name or their id, and ids or addresses
+/// of pages. `""` says that there is no value.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema, TS)]
+#[serde(untagged)]
+pub enum SaidValue {
+    Ticked(bool),
+    Number(CellNumber),
+    #[schema(value_type = SaidWord)]
+    Text(#[schema(inline)] String),
+    #[schema(value_type = Vec<SaidWord>)]
+    List(#[schema(inline)] Vec<String>),
 }
 
-/// What a text or an address may replace: what the cell held when somebody looked. Whatever a cell can hold
-/// of the two can be said here as it was read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "seen", rename_all = "snake_case")]
-pub enum SeenValue {
-    /// The last change wins.
-    Anything,
-    /// The cell had no value.
-    Empty,
-    /// The cell of a text held this. That of an address never does.
-    Text { text: CellText },
-    /// The cell of an address held this. That of a text never does.
-    Url { url: LinkHref },
+/// How the document describes a text in a [`SaidValue`]: with the end that [`SaidValue::MAX_CHARS`] gives it.
+enum SaidWord {}
+
+impl PartialSchema for SaidWord {
+    fn schema() -> RefOr<Schema> {
+        let text = ObjectBuilder::new().schema_type(Type::String);
+        text.max_length(Some(SaidValue::MAX_CHARS)).into()
+    }
 }
 
-/// One change to what a page has of a property. Each of them can be sent twice and is the same as once.
-/// It has to fit the kind of the property.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "edit", rename_all = "snake_case")]
-pub enum ValueEdit {
-    /// If the cell holds something else than `expected` by now, and not this text either, nothing is changed
-    /// and the answer is `value_changed`.
-    SetText {
-        text: CellText,
-        expected: SeenValue,
+impl ToSchema for SaidWord {}
+
+/// No number in it is "not a number", which alone is not equal to itself.
+impl Eq for SaidValue {}
+
+impl SaidValue {
+    /// How many options, tags, people or pages a cell holds at most, and how many one list names.
+    pub const MAX_IN_A_CELL: usize = 100;
+
+    /// As long as the longest address.
+    const MAX_CHARS: usize = LinkHref::MAX_CHARS;
+
+    /// No value.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self::Text(String::new())
+    }
+
+    /// Whether it says that there is no value.
+    #[must_use]
+    pub fn is_none(&self) -> bool {
+        match self {
+            Self::Text(text) => text.trim().is_empty(),
+            Self::List(list) => list.is_empty(),
+            Self::Ticked(_) | Self::Number(_) => false,
+        }
+    }
+
+    /// All that it names, for a property that holds several.
+    #[must_use]
+    pub fn listed(&self) -> Option<&[String]> {
+        match self {
+            Self::Text(_) if self.is_none() => Some(&[]),
+            Self::Text(text) => Some(std::slice::from_ref(text)),
+            Self::List(list) => Some(list),
+            Self::Ticked(_) | Self::Number(_) => None,
+        }
+    }
+}
+
+impl From<PageId> for SaidValue {
+    fn from(page: PageId) -> Self {
+        Self::Text(page.0.to_string())
+    }
+}
+
+const WHAT_A_VALUE_IS: &str =
+    "a value is a text, a number, `true`, `false` or a list of texts, and `\"\"` for none";
+
+struct ReadValue;
+
+fn fits(text: &str) -> bool {
+    text.chars().nth(SaidValue::MAX_CHARS).is_none()
+}
+
+impl<'de> Visitor<'de> for ReadValue {
+    type Value = SaidValue;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(WHAT_A_VALUE_IS)
+    }
+
+    fn visit_bool<E: Error>(self, ticked: bool) -> Result<SaidValue, E> {
+        Ok(SaidValue::Ticked(ticked))
+    }
+
+    fn visit_i64<E: Error>(self, number: i64) -> Result<SaidValue, E> {
+        CellNumber::deserialize(I64Deserializer::new(number)).map(SaidValue::Number)
+    }
+
+    fn visit_u64<E: Error>(self, number: u64) -> Result<SaidValue, E> {
+        CellNumber::deserialize(U64Deserializer::new(number)).map(SaidValue::Number)
+    }
+
+    fn visit_f64<E: Error>(self, number: f64) -> Result<SaidValue, E> {
+        CellNumber::deserialize(F64Deserializer::new(number)).map(SaidValue::Number)
+    }
+
+    fn visit_str<E: Error>(self, text: &str) -> Result<SaidValue, E> {
+        if fits(text) {
+            Ok(SaidValue::Text(text.to_owned()))
+        } else {
+            Err(E::custom("a value has at most 2048 characters"))
+        }
+    }
+
+    /// Everywhere else `null` says the same as nothing, so it does not take anything away here either.
+    fn visit_unit<E: Error>(self) -> Result<SaidValue, E> {
+        Err(E::custom(
+            "`null` is no value: say `\"\"` to take the value away, or leave the property out",
+        ))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<SaidValue, A::Error> {
+        let mut list = Vec::new();
+        while let Some(item) = items.next_element::<String>()? {
+            if list.len() == SaidValue::MAX_IN_A_CELL || !fits(&item) {
+                return Err(A::Error::custom(
+                    "a value lists at most 100 things, each in at most 2048 characters",
+                ));
+            }
+            list.push(item);
+        }
+        Ok(SaidValue::List(list))
+    }
+}
+
+/// Written out for what it says about a value that is none.
+impl<'de> Deserialize<'de> for SaidValue {
+    fn deserialize<D: Deserializer<'de>>(json: D) -> Result<Self, D::Error> {
+        json.deserialize_any(ReadValue)
+    }
+}
+
+/// What a change does to one value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ValueChange {
+    /// This is the value from then on.
+    Set(SaidValue),
+    /// Of what holds several: these come to it, and those go. Two people who change the same cell both keep their change.
+    Adjust {
+        add: Vec<String>,
+        remove: Vec<String>,
     },
-    /// As for a text.
-    SetUrl {
-        url: LinkHref,
-        expected: SeenValue,
-    },
-    SetNumber {
-        number: CellNumber,
-    },
-    SetTick {
-        tick: Tick,
-    },
-    SetDays {
-        days: Days,
-    },
-    SetOption {
-        option_id: OptionId,
-    },
-    /// Only what was added and what was removed is said, so that two people who change the same cell both
-    /// keep their change. At most 100 of each, here and below.
-    ChangeOptions {
-        #[serde(default, deserialize_with = "some_of")]
-        add: Vec<OptionId>,
-        #[serde(default, deserialize_with = "some_of")]
-        remove: Vec<OptionId>,
-    },
-    ChangeTags {
-        #[serde(default, deserialize_with = "some_of")]
-        add: Vec<TagId>,
-        #[serde(default, deserialize_with = "some_of")]
-        remove: Vec<TagId>,
-    },
-    ChangePeople {
-        #[serde(default, deserialize_with = "some_of")]
-        add: Vec<UserId>,
-        #[serde(default, deserialize_with = "some_of")]
-        remove: Vec<UserId>,
-    },
-    ChangePages {
-        #[serde(default, deserialize_with = "some_of")]
-        add: Vec<PageId>,
-        #[serde(default, deserialize_with = "some_of")]
-        remove: Vec<PageId>,
-    },
-    /// Takes the value away. Pages of a relation that the caller cannot open stay.
-    Clear,
+}
+
+/// One change to what a page has of one property.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueEdit {
+    pub property: PropertyRef,
+    pub change: ValueChange,
+    /// What may be replaced. `None`: whatever is there.
+    pub expected: Option<SaidValue>,
 }
 
 impl ValueEdit {
-    /// How many options, tags, people or pages a cell holds at most, and how many one change names.
-    pub const MAX_IN_A_CELL: usize = 100;
+    /// In which field of a request it is said.
+    #[must_use]
+    pub fn field(&self) -> &'static str {
+        match &self.change {
+            ValueChange::Set(_) => "values",
+            ValueChange::Adjust { add, .. } if add.is_empty() => "remove",
+            ValueChange::Adjust { .. } => "add",
+        }
+    }
 }
 
-fn some_of<'de, D, T>(json: D) -> Result<Vec<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    up_to(json, ValueEdit::MAX_IN_A_CELL, "of them")
+/// Values by the names of their properties, or by their ids.
+pub(crate) type ValuesByName = BTreeMap<String, SaidValue>;
+
+/// The fields of a request that say something about the values of one page, as they came.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SaidValues {
+    pub values: Option<ValuesByName>,
+    pub add: Option<ValuesByName>,
+    pub remove: Option<ValuesByName>,
+    pub expected: Option<ValuesByName>,
+}
+
+/// How many values of one page a request changes at most.
+const MOST_VALUES: usize = 100;
+
+fn reference(name: &str, field: &'static str) -> Result<PropertyRef, WrongField> {
+    let reference = PropertyRef::try_from(name.to_owned()).ok();
+    reference.ok_or(WrongField {
+        field,
+        message: "name each property by its name or its id",
+    })
+}
+
+fn list(value: Option<&SaidValue>, field: &'static str) -> Result<Vec<String>, WrongField> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let list = value.listed().ok_or(WrongField {
+        field,
+        message: "only what holds several can be added to or taken from: say names or ids here",
+    })?;
+    Ok(list.to_vec())
+}
+
+impl SaidValues {
+    /// Every change that is said, one for each property. None, if nothing is said.
+    ///
+    /// # Errors
+    ///
+    /// If a property is said to have a value and to have it changed, if something is expected of one that is not
+    /// changed, and for more than 100 properties.
+    pub fn read(&self) -> Result<Vec<ValueEdit>, WrongField> {
+        let keys = |said: &Option<ValuesByName>| -> BTreeSet<String> {
+            said.iter()
+                .flatten()
+                .map(|(name, _)| name.clone())
+                .collect()
+        };
+        let set = keys(&self.values);
+        let adjusted: BTreeSet<String> = &keys(&self.add) | &keys(&self.remove);
+        if !set.is_disjoint(&adjusted) {
+            return Err(WrongField {
+                field: "values",
+                message: "say a property in `values`, which is all that it has then, or in `add` and `remove`, and not in both",
+            });
+        }
+        let named = &set | &adjusted;
+        if !keys(&self.expected).is_subset(&named) {
+            return Err(WrongField {
+                field: "expected",
+                message: "`expected` says what the changed values may replace: name the same properties there",
+            });
+        }
+        if named.len() > MOST_VALUES {
+            return Err(WrongField {
+                field: "values",
+                message: "change at most 100 properties of a page at once",
+            });
+        }
+        let edits = named.iter().map(|name| self.about(name));
+        edits.collect()
+    }
+
+    fn about(&self, name: &str) -> Result<ValueEdit, WrongField> {
+        let of =
+            |said: &'_ Option<ValuesByName>| said.as_ref().and_then(|said| said.get(name).cloned());
+        let change = match of(&self.values) {
+            Some(value) => ValueChange::Set(value),
+            None => ValueChange::Adjust {
+                add: list(of(&self.add).as_ref(), "add")?,
+                remove: list(of(&self.remove).as_ref(), "remove")?,
+            },
+        };
+        Ok(ValueEdit {
+            property: reference(name, "values")?,
+            change,
+            expected: of(&self.expected),
+        })
+    }
+}
+
+/// Declares the body of a request that changes values of a page: the four fields for that, and whatever else it says.
+macro_rules! values_body {
+    ($(#[$about:meta])* pub struct $name:ident { $($more:tt)* }) => {
+        $(#[$about])*
+        #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema, ts_rs::TS)]
+        pub struct $name {
+            $($more)*
+            /// By the name of each property, or its id: `{"Status": "Doing", "Due": "2026-05-01", "Who": ["me"]}`. `""` takes a value
+            /// away. What is left out stays.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[schema(nullable = false)]
+            #[ts(optional)]
+            pub values: Option<std::collections::BTreeMap<String, $crate::SaidValue>>,
+            /// What comes to the values of properties that hold several, and leaves the rest as it is.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[schema(nullable = false)]
+            #[ts(optional)]
+            pub add: Option<std::collections::BTreeMap<String, $crate::SaidValue>>,
+            /// What goes from them.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[schema(nullable = false)]
+            #[ts(optional)]
+            pub remove: Option<std::collections::BTreeMap<String, $crate::SaidValue>>,
+            /// From a `was`: what may be replaced, by the names in `values`. If a property has another value by now, nothing is
+            /// changed. Left out, the last change wins.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[schema(nullable = false)]
+            #[ts(optional)]
+            pub expected: Option<std::collections::BTreeMap<String, $crate::SaidValue>>,
+        }
+
+        impl $name {
+            /// What it says about values.
+            #[must_use]
+            pub fn said_values(&self) -> $crate::SaidValues {
+                $crate::SaidValues {
+                    values: self.values.clone(),
+                    add: self.add.clone(),
+                    remove: self.remove.clone(),
+                    expected: self.expected.clone(),
+                }
+            }
+        }
+    };
+}
+pub(crate) use values_body;
+
+values_body! {
+    /// Changes to the values of one page: all of them are made, or none.
+    pub struct ChangeValues {}
+}
+
+impl ChangeValues {
+    /// # Errors
+    ///
+    /// As for [`SaidValues::read`], and if nothing is to change.
+    pub fn read(&self) -> Result<Vec<ValueEdit>, WrongField> {
+        let edits = self.said_values().read()?;
+        if edits.is_empty() {
+            return Err(WrongField {
+                field: "values",
+                message: "say what to change, with `values`, `add` or `remove`",
+            });
+        }
+        Ok(edits)
+    }
+}
+
+/// What values were before a change, by the ids of their properties, in the words of a request. Beside them is what the
+/// change made of them, as what may be replaced. So sent back as it is, it undoes the change, and is refused if somebody
+/// has made something else of it since.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
+pub struct ValuesWere {
+    pub values: BTreeMap<String, SaidValue>,
+    pub expected: BTreeMap<String, SaidValue>,
+}
+
+impl ValuesWere {
+    /// Notes that `property` had one value and has another one now.
+    pub fn note(&mut self, property: PropertyId, was: SaidValue, now: SaidValue) {
+        let id = property.0.to_string();
+        self.values.insert(id.clone(), was);
+        self.expected.insert(id, now);
+    }
+
+    /// `None` if nothing was changed.
+    #[must_use]
+    pub fn if_any(self) -> Option<Self> {
+        (!self.values.is_empty()).then_some(self)
+    }
 }
 
 /// A property with what a page has of it. It has the fields of a [`Property`] itself, so that it is called by
@@ -281,8 +507,24 @@ pub struct PageProperty {
     pub id: PropertyId,
     pub name: PropertyName,
     pub kind: PropertyKind,
+    /// The options of a select, in their order. Left out for other kinds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub options: Option<Vec<PropertyOption>>,
+    /// Of a relation: the database whose rows it offers first. Left out if there is none that you can open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub relates_to: Option<PageId>,
     pub home: PropertyHome,
-    pub now: ValueNow,
+    /// The database that it belongs to, with the `home` `database`. Left out otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub database_id: Option<PageId>,
+    /// `null` if the page has none.
+    pub value: Option<PropertyValue>,
 }
 
 wire_list! {
@@ -293,175 +535,58 @@ wire_list! {
 impl PageProperty {
     /// The only way to one: a field that a property gets is missing here until it is passed on.
     #[must_use]
-    pub fn of(property: Property, now: ValueNow) -> Self {
+    pub fn of(property: Property, value: Option<PropertyValue>) -> Self {
         let Property {
             id,
             name,
             kind,
+            options,
+            relates_to,
             home,
+            database_id,
         } = property;
         Self {
             id,
             name,
             kind,
+            options,
+            relates_to,
             home,
-            now,
+            database_id,
+            value,
         }
     }
 }
 
-/// A value by the id of its property, where the properties are known already.
+/// A value with the name of its property.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NamedValue {
     pub property_id: PropertyId,
-    pub value: PropertyValue,
+    pub name: PropertyName,
+    /// `null` if there is none.
+    pub value: Option<PropertyValue>,
 }
 
-/// A change to the value of one property.
+/// The values of a page that a request was about, as they are now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct NamedEdit {
-    pub property_id: PropertyId,
-    pub edit: ValueEdit,
+pub struct ChangedValues {
+    /// Of the page.
+    pub id: PageId,
+    pub values: Vec<NamedValue>,
+    /// What they were. Send it as a request to undo the change. Left out if nothing was changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub was: Option<ValuesWere>,
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     PagePropertyList::export_all(config)?;
     NamedValue::export_all(config)?;
-    NamedEdit::export_all(config)?;
-    ValueEdit::export_all(config)?;
-    ValueNow::export_all(config)
+    ChangeValues::export_all(config)?;
+    ChangedValues::export_all(config)
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn a_number_comes_back_as_it_was_sent() {
-        // A sample of all bit patterns, spread by a multiplier that visits every one of them in the end.
-        let mut bits: u64 = 0x9E37_79B9_7F4A_7C15;
-        for _ in 0..20_000 {
-            bits = bits.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-            let Ok(number) = CellNumber::try_from(f64::from_bits(bits)) else {
-                continue;
-            };
-            let sent = serde_json::to_string(&number).unwrap();
-            let read: CellNumber = serde_json::from_str(&sent).unwrap();
-            assert_eq!(
-                f64::from(read).to_bits(),
-                f64::from(number).to_bits(),
-                "{sent}"
-            );
-        }
-    }
-
-    #[test]
-    fn what_json_cannot_say_is_no_number() {
-        for wrong in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            assert_eq!(CellNumber::try_from(wrong), Err(NotFinite));
-        }
-        assert!(serde_json::from_value::<CellNumber>(json!("1")).is_err());
-        let zero = CellNumber::try_from(-0.0).unwrap();
-        assert_eq!(serde_json::to_string(&zero).unwrap(), "0.0");
-    }
-
-    #[test]
-    fn a_text_has_lines_and_no_empty_one() {
-        assert!(CellText::try_from("one\n\ttwo".to_owned()).is_ok());
-        assert!(CellText::try_from(String::new()).is_err());
-        assert!(CellText::try_from("a\u{0}b".to_owned()).is_err());
-        assert!(CellText::try_from("a".repeat(2001)).is_err());
-    }
-
-    /// What was written on Windows, or pasted from there, ends its lines with two characters.
-    #[test]
-    fn a_line_ends_however_it_was_written() {
-        let text = CellText::try_from("one\r\ntwo\rthree\n".to_owned()).unwrap();
-        assert_eq!(text.as_str(), "one\ntwo\nthree");
-    }
-
-    /// A cell with a text shows something: "is not empty" would find one that looks empty otherwise.
-    #[test]
-    fn a_text_shows_something() {
-        for unseen in ["\u{200b}", "\u{200b}\n\u{feff}", "\u{2060}\t\u{ad}"] {
-            assert!(CellText::try_from(unseen.to_owned()).is_err(), "{unseen:?}");
-        }
-        // Beside something that is seen they are part of the text, as a joiner in an emoji is.
-        assert!(CellText::try_from("a\u{200d}b".to_owned()).is_ok());
-        // A mark by itself is seen.
-        assert!(CellText::try_from("\u{301}".to_owned()).is_ok());
-    }
-
-    #[test]
-    fn white_space_around_a_text_is_removed() {
-        let text = CellText::try_from(" \n one\n\ttwo \n".to_owned()).unwrap();
-        assert_eq!(text.as_str(), "one\n\ttwo");
-        assert!(CellText::try_from(" \n".to_owned()).is_err());
-    }
-
-    /// An address is kept as it was sent, and may be longer than a text.
-    #[test]
-    fn whatever_a_cell_holds_can_be_said_as_what_was_seen() {
-        let long = format!("https://example.org/{}", "a".repeat(2028));
-        // Not composed: a text would be another one.
-        let apart = "https://example.org/e\u{301}";
-        for address in [long.as_str(), apart] {
-            let held = PropertyValue::Url {
-                url: LinkHref::parse(address).unwrap(),
-            };
-            let held = serde_json::to_value(held).unwrap();
-            let seen = json!({ "seen": "url", "url": held["url"] });
-            let read: SeenValue = serde_json::from_value(seen).unwrap();
-            let SeenValue::Url { url } = read else {
-                panic!("not an address: {read:?}");
-            };
-            assert_eq!(url.as_str(), address);
-        }
-        let held = PropertyValue::Text {
-            text: CellText::try_from("a".repeat(2000)).unwrap(),
-        };
-        let held = serde_json::to_value(held).unwrap();
-        let seen = json!({ "seen": "text", "text": held["text"] });
-        assert!(serde_json::from_value::<SeenValue>(seen).is_ok());
-    }
-
-    #[test]
-    fn a_span_ends_after_it_begins() {
-        let span =
-            |first: &str, last: &str| json!({ "days": "span", "first": first, "last": last });
-        assert!(serde_json::from_value::<Days>(span("2026-05-01", "2026-05-02")).is_ok());
-        for (first, last) in [("2026-05-01", "2026-05-01"), ("2026-05-02", "2026-05-01")] {
-            assert!(serde_json::from_value::<Days>(span(first, last)).is_err());
-        }
-    }
-
-    #[test]
-    fn an_edit_is_written_as_it_is_read() {
-        let page = PageId::generate();
-        let edits = [
-            json!({ "edit": "set_text", "text": "Seeds", "expected": { "seen": "empty" } }),
-            json!({ "edit": "set_url", "url": "https://example.org/", "expected": { "seen": "url", "url": "https://example.org/old" } }),
-            json!({ "edit": "set_number", "number": 2.5 }),
-            json!({ "edit": "set_tick", "tick": "ticked" }),
-            json!({ "edit": "set_days", "days": { "days": "span", "first": "2026-05-01", "last": "2026-05-03" } }),
-            json!({ "edit": "change_pages", "add": [page], "remove": [] }),
-            json!({ "edit": "clear" }),
-        ];
-        for edit in edits {
-            let read: ValueEdit = serde_json::from_value(edit.clone()).unwrap();
-            assert_eq!(serde_json::to_value(read).unwrap(), edit);
-        }
-    }
-
-    #[test]
-    fn one_change_names_a_hundred_things_and_no_more() {
-        let many: Vec<_> = (0..=ValueEdit::MAX_IN_A_CELL)
-            .map(|_| PageId::generate())
-            .collect();
-        let edit = json!({ "edit": "change_pages", "add": many, "remove": [] });
-        let refused = serde_json::from_value::<ValueEdit>(edit).unwrap_err();
-        assert!(refused.to_string().contains("at most 100"), "{refused}");
-    }
-}
+#[path = "value_tests.rs"]
+mod tests;
