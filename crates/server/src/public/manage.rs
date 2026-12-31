@@ -13,7 +13,7 @@ use zettel_api::{
 use zettel_db::Scope;
 use zettel_db::public::{AskedAddress, LinkPlace, LinksOfPage, NewAddress};
 
-use super::address::address_of;
+use super::address::{address_of, closed_words};
 use crate::app_error::AppError;
 use crate::auth::{FullMemberSession, Scoped};
 use crate::error::Refusals;
@@ -317,14 +317,11 @@ pub(crate) async fn read_public_link_address(
         AskedAddress::Given(secret) => ShownAddress::Address {
             address: address_of(&state.config().public_url, &secret),
         },
-        AskedAddress::NotKept => ShownAddress::ShownOnce,
-        AskedAddress::DoesNotOpen => {
-            let (workspace, link) = (scope.workspace_id().0, link_id.0);
-            tracing::warn!(
-                %workspace, %link,
-                "the address of a public link does not open: ZETTEL_SECRET_KEY is another one than when it was \
-                 sealed, or is not set"
-            );
+        AskedAddress::Closed(why) => {
+            if let Some(why) = closed_words(why) {
+                let (workspace, link) = (scope.workspace_id().0, link_id.0);
+                tracing::warn!(%workspace, %link, "the address of a public link does not open: {why}");
+            }
             ShownAddress::ShownOnce
         }
     }))

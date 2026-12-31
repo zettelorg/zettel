@@ -185,9 +185,10 @@ another server. Set the secret key that the server had then, or enter the key of
 no file is lost by it. The nightly job deletes no old backup until one of the two is done. Without any `ZETTEL_SECRET_KEY` the command only counts the keys and says
 that it has not looked at them, and ends with 0.
 
-**If it names a public link:** its address was sealed with another `ZETTEL_SECRET_KEY` than the one that is set now, or what is stored of it is damaged. The link
-still opens its page for everybody who has the address. Only copying the address again is over. Set the secret key that the server had when the link was made, or
-open the page that it names, then **Share**, and give the link a new address there, which ends the old one. Only somebody with full access to that page can do
+**If it names a public link:** its address cannot be copied again, and the link still opens its page for everybody who has the address. The line says why. If the
+address does not open with the `ZETTEL_SECRET_KEY` that is set, it was sealed with another one, or it is damaged: set the secret key that the server had when the link
+was made. If it is not the one of the link, it is damaged, and no key helps. A new address helps in each case: open the page that the line names, then **Share**, and
+give the link a new address there, which ends the old one. Only somebody with full access to that page can do
 that, or end the link. The nightly job deletes no old backup until no such link is left. Without any `ZETTEL_SECRET_KEY` the command only counts the
 addresses that are sealed, as it does with the keys, and still looks at those that are stored as they are.
 
