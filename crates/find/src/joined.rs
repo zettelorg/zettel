@@ -2,11 +2,17 @@
 
 use zettel_text::{Pattern, WordEnd};
 
-use crate::constants::{JOINED, PREFIX};
+use crate::constants::{JOINED, START};
+use crate::evidence::{Evidence, Proof};
 use crate::quality::is_number;
 use crate::terms::Term;
 use crate::understand::offer_word;
 use crate::vocabulary::Vocabulary;
+
+/// The same written as one, or apart.
+pub(crate) fn joined_as_one() -> Proof {
+    Proof::new(Evidence::Whole, JOINED)
+}
 
 /// Lets each pair of neighbours also mean the word they make together, if there is one.
 pub(crate) fn add(terms: &mut [Term], words: &dyn Vocabulary) {
@@ -26,8 +32,8 @@ pub(crate) fn add(terms: &mut [Term], words: &dyn Vocabulary) {
         };
         let joined = Pattern { text, end };
         if words.count(&joined.text, joined.end) > 0 {
-            offer_word(first, &joined, JOINED, PREFIX);
-            offer_word(second, &joined, JOINED, PREFIX);
+            offer_word(first, &joined, joined_as_one(), START);
+            offer_word(second, &joined, joined_as_one(), START);
         }
     }
 }

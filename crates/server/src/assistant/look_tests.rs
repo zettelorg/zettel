@@ -80,3 +80,37 @@ fn the_words_of_a_link_begin_where_nobody_has_written_a_bracket() {
         assert_eq!(opening(text).map(|at| &text[at..]), words, "{text}");
     }
 }
+
+#[test]
+fn a_page_that_was_found_says_under_which_heading_and_what_it_lacks() {
+    let id = "00000000-0000-7000-8000-000000000001";
+    let hit = |reason: Value, heading: Value| -> SearchHit {
+        let hit = json!({
+            "id": id, "title": "Pea soup", "kind": "page",
+            "parent_page_id": null, "space_id": id, "in_space_id": id, "detached": false, "sort_key": "a0",
+            "other_names": [], "icon": null, "level": "edit", "updated_at": "2026-12-25T15:04:05Z",
+            "edited_by": null, "is_public": false, "title_parts": [], "found_as": null,
+            "path": [{ "step": "space", "name": "Family" }],
+            "snippet": {
+                "parts": [{ "text": "a hot  soup", "emphasis": "plain" }],
+                "start": "cut", "end": "whole", "heading": heading,
+            },
+            "reason": reason, "certainty": "guessed", "coverage": "whole",
+            "found_in": ["text"], "words": 120, "url": "https://notes.example.org/p/1",
+        });
+        serde_json::from_value(hit).unwrap()
+    };
+    let lacks = hit(
+        json!({ "why": "without", "words": ["cold"] }),
+        json!("Winter"),
+    );
+    assert_eq!(
+        about_hit(&lacks),
+        "Pea soup\nSpace: Family. Edited: 2026-12-25\nNot on this page: cold\nUnder the heading: Winter\n… a hot soup …\n\n"
+    );
+    let whole = hit(json!({ "why": "as_typed" }), Value::Null);
+    assert_eq!(
+        about_hit(&whole),
+        "Pea soup\nSpace: Family. Edited: 2026-12-25\n… a hot soup …\n\n"
+    );
+}

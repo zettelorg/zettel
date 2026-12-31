@@ -8,6 +8,7 @@ import { sayFilters, type SearchFilter } from "@/api/search";
 import type {
   IndexState,
   PageId,
+  QueryRead,
   ReadAs,
   SearchCursor,
   SearchHit,
@@ -70,6 +71,8 @@ export interface TextAnswer {
   question: string;
   hits: readonly SearchHit[];
   readAs: readonly ReadAs[];
+  /** What of the text was left out, or is on no page. */
+  query: QueryRead;
   index: IndexState;
   /** Where the next part begins, or `null` when this was all. */
   next: SearchCursor | null;
@@ -209,6 +212,7 @@ export class TextHits {
           question: questionKey(question),
           hits: found.items,
           readAs: found.read_as,
+          query: found.query,
           index: found.index,
           next: found.next,
         };

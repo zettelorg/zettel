@@ -118,14 +118,27 @@ fn is_note_of_a_reading(row: &str) -> bool {
     row.starts_with("audit_log ") && row.contains("\"action\": \"public_link_address_shown\"")
 }
 
+/// Whether two rows are of one page, and differ in nothing but the version that search compares.
+fn is_page_to_read_again(before: &str, after: &str) -> bool {
+    let page = |row: &str| -> Option<serde_json::Value> {
+        let mut page: serde_json::Value = serde_json::from_str(row.strip_prefix("pages ")?).ok()?;
+        page.as_object_mut()?.remove("search_version")?;
+        Some(page)
+    };
+    page(before).is_some_and(|before| Some(before) == page(after))
+}
+
 /// Fails if something changed between `before` and `after` that `effect` does not say.
 pub(super) fn check(effect: Option<Effect>, before: &Rows, after: &Rows) -> Result<()> {
     let gone: Vec<_> = before.all.difference(&after.all).collect();
     let new: Vec<_> = after.all.difference(&before.all).collect();
     let is_kept = match effect {
         Some(Effect::Read) => gone.is_empty() && new.iter().all(|row| is_note_of_a_reading(row)),
-        // A sum of what is there changes with it.
-        Some(Effect::Add) => gone.iter().all(|row| row.starts_with("workspace_storage ")),
+        // A sum of what is there changes with it, and search reads the page again that a comment is about.
+        Some(Effect::Add) => gone.iter().all(|row| {
+            row.starts_with("workspace_storage ")
+                || new.iter().any(|new| is_page_to_read_again(row, new))
+        }),
         Some(Effect::Change | Effect::Share | Effect::Destroy) | None => true,
     };
     ensure!(
@@ -222,6 +235,15 @@ fn a_route_that_does_more_than_read_or_add_is_found() {
         assert_eq!((fits(Effect::Read), fits(Effect::Add)), (reads, adds));
         assert!(fits(Effect::Change));
     }
+    // A page that search has to read again, and nothing else about it.
+    let page =
+        |title, version| format!(r#"pages {{"title": "{title}", "search_version": {version}}}"#);
+    let adds = |after: String| {
+        let before = state(&[&page("Plan", 1)]);
+        check(Some(Effect::Add), &before, &state(&[&after])).is_ok()
+    };
+    assert!(adds(page("Plan", 2)));
+    assert!(!adds(page("Budget", 2)));
     // What is written down about a reading, and nothing else of the log.
     let shown = r#"audit_log {"id": "1", "action": "public_link_address_shown", "detail": null}"#;
     let other = r#"audit_log {"id": "1", "action": "public_link_renewed", "detail": "public_link_address_shown"}"#;

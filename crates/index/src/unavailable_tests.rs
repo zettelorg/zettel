@@ -9,13 +9,13 @@ use zettel_find::{Typing, Vocabulary as _, WordEnd};
 use super::damage_tests::{change, open};
 use super::tests::{files, id, page, write};
 use super::*;
-use crate::{Asker, Filters, Order, People, ReadableLists, ReadableView};
+use crate::{Asker, Comments, Filters, Order, People, ReadableLists, ReadableView};
 
 const TOO_MANY_OPEN_FILES: i32 = 24;
 const DISK_CANNOT_READ: i32 = 5;
 
 fn view(index: &Index) -> Result<ReadableView, Broken> {
-    let lists = ReadableLists::new([zettel_api::AccessListId(id(1))]);
+    let lists = ReadableLists::new([zettel_api::AccessListId(id(1))], Comments::Told);
     index.view(&lists, People::default())
 }
 
@@ -143,7 +143,7 @@ fn a_file_that_was_removed_is_damage() {
     let found = search(&index);
     assert!(matches!(found, Err(Broken::Damaged(_))), "{found:?}");
     // It stays so, for whoever reads something else too.
-    let other = index.view(&ReadableLists::new([]), People::default());
+    let other = index.view(&ReadableLists::new([], Comments::Told), People::default());
     assert!(matches!(other, Err(Broken::Damaged(_))), "{other:?}");
 }
 

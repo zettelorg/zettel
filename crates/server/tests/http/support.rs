@@ -178,6 +178,11 @@ impl App {
         })
     }
 
+    /// What the server asks, which hears what it does itself.
+    pub(crate) fn database(&self) -> &Db {
+        &self.db
+    }
+
     /// What the server has, for one with rooms.
     pub(crate) fn state(&self) -> Result<&AppState> {
         let rooms = self.rooms.as_ref().context("it has no rooms")?;

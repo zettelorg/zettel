@@ -1,6 +1,6 @@
 use super::*;
-use crate::LastWord;
 use crate::testing::{self, block};
+use crate::{BlockKind, LastWord};
 
 fn query(input: &str) -> SearchQuery {
     testing::query(input, LastWord::InProgress)
@@ -127,11 +127,24 @@ fn highlights_titles() {
     assert_eq!(show("", "missing"), "");
 }
 
+/// A line ends where the phrase goes on. What stands under a heading is something else than the heading.
 #[test]
-fn phrases_do_not_match_across_blocks() {
-    let body = ["full", "text and", "full text"].map(block);
-    let snippet = build_snippet(&body, &query("\"full text\""), SnippetWidth::default());
-    assert_eq!(show(&snippet), "full\ntext and\n[full text]");
+fn a_phrase_goes_on_from_one_line_into_the_next_but_not_from_a_heading() {
+    let mut body = ["full", "text and", "full text"].map(block);
+    let shown = |body: &[Block<'_>]| {
+        let snippet = build_snippet(body, &query("\"full text\""), SnippetWidth::default());
+        (show(&snippet), snippet.heading)
+    };
+    assert_eq!(
+        shown(&body),
+        ("[full\ntext] and\n[full text]".to_owned(), None)
+    );
+    body[0].kind = BlockKind::Heading;
+    let under = Some("full".to_owned());
+    assert_eq!(
+        shown(&body),
+        ("full\ntext and\n[full text]".to_owned(), under)
+    );
 }
 
 #[test]

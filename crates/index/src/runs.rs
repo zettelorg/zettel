@@ -6,7 +6,6 @@ use zettel_find::constants::{SHORTEST_PART, VERBATIM_LEAST};
 use zettel_find::{Pattern, Share, WordEnd, Wording};
 
 use crate::docs::Docs;
-use crate::forms::Shares;
 use crate::places::Places;
 use crate::segment::{Part, Segment};
 use crate::view::ReadableView;
@@ -20,13 +19,37 @@ struct Run {
     first: usize,
 }
 
+/// The best run of a page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Verbatim {
+    pub(crate) share: Share,
+    /// Where its last word is.
+    pub(crate) at: u32,
+}
+
+impl Verbatim {
+    const NONE: Self = Self {
+        share: Share::NONE,
+        at: 0,
+    };
+
+    /// The better of two, the first of equal ones.
+    fn or(self, other: Self) -> Self {
+        if other.share > self.share {
+            other
+        } else {
+            self
+        }
+    }
+}
+
 /// The pages among `docs` that have a run of words that is worth something, in order, with the best of each.
 pub(crate) fn runs(
     view: &ReadableView,
     segment: &Segment,
     wording: &Wording,
     docs: &Docs,
-) -> tantivy::Result<Shares> {
+) -> tantivy::Result<Vec<(DocId, Verbatim)>> {
     let words = wording.words();
     let mut with = Vec::new();
     for Pattern { text, .. } in words {
@@ -47,7 +70,7 @@ pub(crate) fn runs(
         places.push(found);
     }
 
-    let mut found = Shares::new();
+    let mut found = Vec::new();
     let mut reader = Reader::default();
     let mut unfinished = Unfinished::default();
     for doc in with_enough(segment, &with, last.is_some()).iter() {
@@ -59,7 +82,7 @@ pub(crate) fn runs(
     if let Some(last) = last {
         unfinished.finish(segment, wording, last, &mut found)?;
     }
-    found.retain(|(_, share)| !share.is_none());
+    found.retain(|(_, best): &(DocId, Verbatim)| !best.share.is_none());
     Ok(found)
 }
 
@@ -104,9 +127,9 @@ impl Reader {
         wording: &Wording,
         with: &[Docs],
         places: &mut [Option<Places<'_>>],
-    ) -> tantivy::Result<Share> {
+    ) -> tantivy::Result<Verbatim> {
         let count = places.len();
-        let mut best = Share::NONE;
+        let mut best = Verbatim::NONE;
         self.runs.clear();
         self.before_last.clear();
         for (at, (places, has)) in places.iter_mut().zip(with).enumerate() {
@@ -120,7 +143,10 @@ impl Reader {
             let mut longest = 0;
             for run in &self.runs {
                 longest = longest.max(at + 1 - run.first);
-                best = best.max(wording.share(run.first..at + 1));
+                best = best.or(Verbatim {
+                    share: wording.share(run.first..at + 1),
+                    at: run.end.saturating_sub(left),
+                });
             }
             if longest + count - 1 - at < VERBATIM_LEAST {
                 // Whatever follows is too short.
@@ -173,7 +199,7 @@ impl Unfinished {
         segment: &Segment,
         wording: &Wording,
         last: &Pattern,
-        found: &mut Shares,
+        found: &mut [(DocId, Verbatim)],
     ) -> tantivy::Result<()> {
         let Some(docs) = &self.docs else {
             return Ok(());
@@ -181,18 +207,21 @@ impl Unfinished {
         let count = wording.words().len();
         segment.each_places(Part::Text, &last.text, WordEnd::Open, docs, |places| {
             places.each(docs, |doc, places| {
-                let mut best = Share::NONE;
+                let mut best = Verbatim::NONE;
                 for place in places {
                     let run = self
                         .runs
                         .binary_search_by_key(&(doc, *place), |(doc, run)| (*doc, run.end));
                     if let Some((_, run)) = run.ok().and_then(|at| self.runs.get(at)) {
-                        best = best.max(wording.share(run.first..count));
+                        best = best.or(Verbatim {
+                            share: wording.share(run.first..count),
+                            at: *place,
+                        });
                     }
                 }
                 let at = found.binary_search_by_key(&doc, |(doc, _)| *doc);
-                if let Some((_, share)) = at.ok().and_then(|at| found.get_mut(at)) {
-                    *share = share.max(best);
+                if let Some((_, known)) = at.ok().and_then(|at| found.get_mut(at)) {
+                    *known = known.or(best);
                 }
             })
         })

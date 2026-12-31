@@ -48,6 +48,10 @@ pub(super) async fn of_everything(
     round
         .ask((who, "the tree"), db.tree_page(scope, PartOf::default()))
         .await?;
+    // One part of what a search has found.
+    let found = filled.sheets((1..21).map(|n| n * 71))?;
+    let said = db.said_about(scope, &found);
+    round.ask((who, "what is said about results"), said).await?;
     let far = Some(filled.sheet(4000)?);
     round
         .ask(

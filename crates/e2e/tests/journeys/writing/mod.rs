@@ -7,4 +7,4 @@ mod picture;
 mod rules;
 mod writer;
 
-pub(crate) use writer::{Fate, Writer, everybody_writes};
+pub(crate) use writer::{Fate, WORDS, Writer, everybody_writes};

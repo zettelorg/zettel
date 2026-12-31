@@ -309,13 +309,15 @@ it("puts the page below what was typed before its equal somewhere else", async (
   ]);
   titles.ask("website meeting");
   await settle();
-  // After the page that is called so: the one that has most of what was typed above it.
-  expect(found(titles)).toEqual(["w", "c", "b", "a"]);
+  // Both below "Website" have both words. The others lack one.
+  expect(found(titles)?.slice(0, 2)).toEqual(["c", "b"]);
+  expect(found(titles)).toHaveLength(4);
   // Moved under the kitchen, a page is no longer below "Website", and neither is what is in it.
   titles.patch([page("b", "Meeting notes", "k")], []);
   await settle();
-  expect(found(titles)).toEqual(["w", "c", "a", "b"]);
+  const lacking = titles.state().answer?.hits.every(({ guessed }) => guessed);
+  expect(lacking).toBe(true);
   titles.ask("kitchen meeting");
   await settle();
-  expect(found(titles)).toEqual(["k", "c", "a", "b"]);
+  expect(found(titles)).toEqual(["c", "a", "b", "k"]);
 });

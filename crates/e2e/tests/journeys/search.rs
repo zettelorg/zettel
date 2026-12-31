@@ -3,14 +3,15 @@
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
 use zettel_api::{
-    AccessChanged, IndexProgress, IndexState, PageId, SearchIndexInfo, SearchRequest,
-    SearchResponse, TokenScope, Typing,
+    AccessChanged, IndexProgress, IndexState, Page, PageId, SearchIndexInfo, SearchRequest,
+    SearchResponse, Tag, TokenScope, Typing,
 };
 use zettel_e2e::{Assistant, Member, Speaks, Stage, Told, typed, until};
 use zettel_test_support::page_client::Address;
 use zettel_test_support::{Browser, PageClient};
 
 use crate::command_line::{json as answer_of, sign_in};
+use crate::writing::WORDS;
 
 fn at(stage: &Stage, page: PageId) -> Address {
     Address {
@@ -176,5 +177,61 @@ async fn a_cache_that_is_deleted_is_made_again() -> Result<()> {
     let rename = owner.call("change_page", &[&stage.pages.child]).body(&edit);
     rename.get::<serde_json::Value>().await?;
     until_found(&owner, "harbour", stage.pages.child).await?;
+    stage.end().await
+}
+
+/// Whoever has search read pages again waits here, once it has begun and before it is stored.
+const HOLD: [&str; 2] = [
+    "CREATE FUNCTION hold_search_again() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+       PERFORM wait_at_door(); RETURN OLD; END $$",
+    "CREATE TRIGGER hold_search_again BEFORE DELETE ON search_again FOR EACH ROW EXECUTE FUNCTION hold_search_again()",
+];
+
+/// Kills the server while it is about to have search read something again, and starts the next one.
+async fn kill_before_it_is_read_again(stage: &mut Stage) -> Result<()> {
+    stage.db.until_at_door(1).await?;
+    stage.server.kill().await?;
+    stage.db.open_door().await?;
+    stage.server = stage.server.settings().clone().start().await?;
+    Ok(())
+}
+
+/// A comment on words is there once its mark is stored, by a transaction that knows nothing of search. And a tag that has
+/// another name is on more pages than anybody waits for. Both are stored with what is still to be done: a server that
+/// is killed right after its answer leaves that to the next one, which has the same index.
+#[tokio::test]
+async fn what_search_has_to_read_again_outlives_the_server() -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let owner = stage.member(&stage.world.a.owner)?;
+    let new = json!({ "space_id": stage.pages.team.id, "title": "Ferry", "markdown": "It leaves at noon." });
+    let page: Page = owner.call("create_page", &[]).body(&new).get().await?;
+    let page = page.id;
+    let new = json!({ "name": "Warranty", "color": "blue" });
+    let tag: Tag = owner.call("create_tag", &[]).body(&new).get().await?;
+    owner
+        .call("tag_page", &[&page, &tag.id])
+        .get::<serde_json::Value>()
+        .await?;
+    until_found(&owner, "warranty", page).await?;
+    stage.db.shut_door().await?;
+    for sql in HOLD {
+        stage.db.run(sql, &[]).await?;
+    }
+
+    let all = json!({ "start": WORDS.0, "end": WORDS.1, "markdown": "Is the swordfish on board?" });
+    let thread = owner.call("create_thread", &[&page]).body(&all);
+    thread.get::<serde_json::Value>().await?;
+    kill_before_it_is_read_again(&mut stage).await?;
+    let owner = stage.member(&stage.world.a.owner)?;
+    until_found(&owner, "swordfish", page).await?;
+
+    stage.db.shut_door().await?;
+    let edit = json!({ "name": "Guarantee" });
+    let rename = owner.call("change_tag", &[&tag.id]).body(&edit);
+    rename.get::<serde_json::Value>().await?;
+    kill_before_it_is_read_again(&mut stage).await?;
+    let owner = stage.member(&stage.world.a.owner)?;
+    until_found(&owner, "guarantee", page).await?;
+    assert_eq!(finds(&owner, "warranty").await?, []);
     stage.end().await
 }

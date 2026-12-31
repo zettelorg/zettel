@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasher as _, RandomState};
 
-use zettel_text::{WordEnd, stem};
+use zettel_text::{WordEnd, inflected};
 
+use crate::quality::is_akin;
 use crate::spelling::Speller;
 use crate::vocabulary::Similar;
 
@@ -33,8 +34,8 @@ pub(super) struct Lexicon {
 struct Entry {
     start: u32,
     length: u16,
-    /// Of the stem of the word, or 0 without one. Another stem can have the same number.
-    stem: u32,
+    /// Of what the word has in common with its inflections, or 0 without such. Another word can have the same number.
+    form: u32,
     rows: Vec<Slot>,
 }
 
@@ -85,14 +86,14 @@ impl Lexicon {
         self.entries.push(Entry {
             start,
             length,
-            stem: stem(word).map_or(0, |stem| self.number_of(&stem)),
+            form: inflected(word).map_or(0, |form| self.number_of(&form)),
             rows: Vec::new(),
         });
         id
     }
 
-    fn number_of(&self, stem: &str) -> u32 {
-        let [_, _, _, _, bytes @ ..] = self.hasher.hash_one(stem).to_le_bytes();
+    fn number_of(&self, form: &str) -> u32 {
+        let [_, _, _, _, bytes @ ..] = self.hasher.hash_one(form).to_le_bytes();
         u32::from_le_bytes(bytes).max(1)
     }
 
@@ -178,9 +179,19 @@ impl Lexicon {
         let alike = self
             .ids()
             .zip(&self.entries)
-            .filter(|(_, entry)| entry.stem == number);
-        let forms = alike.filter(|(_, entry)| stem(self.text_of(entry)).as_deref() == Some(wanted));
+            .filter(|(_, entry)| entry.form == number);
+        let forms =
+            alike.filter(|(_, entry)| inflected(self.text_of(entry)).as_deref() == Some(wanted));
         self.count(forms.map(|(id, _)| id))
+    }
+
+    pub(super) fn count_akin(&self, wanted: &str) -> u32 {
+        // Of a word at most its end is taken off, or exchanged.
+        let shared = wanted
+            .get(..wanted.len().saturating_sub(1))
+            .unwrap_or(wanted);
+        let near = self.matching(shared, WordEnd::Open).iter().copied();
+        self.count(near.filter(|id| is_akin(self.word(*id), wanted)))
     }
 
     /// The words that `speller` finds errors in.

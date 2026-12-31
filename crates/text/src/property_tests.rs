@@ -4,13 +4,14 @@ use std::ops::ControlFlow;
 
 use proptest::prelude::*;
 
+use super::lexeme::Lexeme;
 use super::matcher::Matcher;
 use super::query::{Operand, Phrase, Step};
 use super::testing::block;
 use super::token::MAX_WORD_BYTES;
 use super::{
     Block, Emphasis, LastWord, PageToken, ParsedQuery, SearchQuery, Segment, SnippetWidth,
-    build_snippet, page_tokens, parse_query, title_words,
+    build_snippet, kin_tokens, page_tokens, parse_query, stem_tokens, title_words,
 };
 
 /// Few words, so that sequences of them come up by chance.
@@ -106,7 +107,7 @@ fn search(input: &str, last_word: LastWord) -> Option<SearchQuery> {
 fn matches(query: &SearchQuery, text: &str) -> bool {
     let mut is_found = vec![false; query.required.len() + query.excluded.len()];
     let phrases = query.required.iter().chain(&query.excluded);
-    Matcher::new(phrases).scan([(0, text)], |_, matches| {
+    Matcher::new(phrases).scan([(0, false, text)], |_, matches| {
         for found in matches {
             is_found[found.phrase] = true;
         }
@@ -123,6 +124,9 @@ fn is_indexed(query: &SearchQuery, page: &[PageToken]) -> bool {
         let mut here = page.iter().filter(|token| token.position == position);
         here.any(|token| {
             step.operands.iter().any(|operand| match operand {
+                // What has a stem is there under several names, by how surely it is a form of the word.
+                Operand::Whole(Lexeme::Stem(stem)) => stem_tokens(stem).contains(&token.lexeme),
+                Operand::Whole(Lexeme::Kin(kin)) => kin_tokens(kin).contains(&token.lexeme),
                 Operand::Whole(lexeme) => token.lexeme == lexeme.stored(),
                 Operand::Prefix(lexeme) => token.lexeme.starts_with(&lexeme.stored()),
             })
@@ -170,7 +174,7 @@ proptest! {
         let tokens = page_tokens(&title, [text.as_str()], [block(&text)]).collect::<Vec<_>>();
         prop_assert!(tokens.is_sorted_by_key(|token| token.position));
         for token in &tokens {
-            prop_assert!(!token.lexeme.trim_start_matches(['~', '+']).is_empty());
+            prop_assert!(!token.lexeme.trim_start_matches(['~', '+', '=', '^']).is_empty());
             prop_assert!(!token.lexeme.contains(['\'', '\\', ' ', '\0']), "{:?}", token.lexeme);
         }
         for last_word in [LastWord::InProgress, LastWord::Complete] {

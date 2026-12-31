@@ -36,7 +36,7 @@ fn word(token: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use zettel_text::stem_token;
+    use zettel_text::form_tokens;
 
     use super::*;
 
@@ -48,7 +48,7 @@ mod tests {
         assert_eq!(of("a"), ["a"]);
         let of_name = ["n", "na", "nam"].map(part_token);
         assert_eq!(of(&part_token("name")), of_name);
-        assert_eq!(of(&stem_token("run")), [""; 0]);
+        assert_eq!(of(&form_tokens("run")[1]), [""; 0]);
         for token in ["naming", "東京", "a"]
             .map(str::to_owned)
             .into_iter()
@@ -57,6 +57,6 @@ mod tests {
             assert!(starts(&token).all(is_stored), "{token}");
         }
         assert!(!is_stored("abcd") && !is_stored(&part_token("abcd")) && !is_stored(""));
-        assert!(!is_stored(&part_token("")) && !is_stored(&stem_token("a")));
+        assert!(!is_stored(&part_token("")) && !is_stored(&form_tokens("a")[1]));
     }
 }

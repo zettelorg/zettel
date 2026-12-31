@@ -179,6 +179,7 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "inbox/telling.rs: Machine",
         "previews/work.rs: Machine",
         "public/ends.rs: Machine",
+        "search/again.rs: Machine",
         // Which secret key a server has, at its start.
         "secret_keys.rs: Machine",
         "sso/app.rs: SigningIn",
@@ -319,6 +320,8 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // The server has looked at the rules for somebody. Each names what it has looked at.
         "sso/scim/due.rs: is_due_later",
         "sso/scim/due.rs: was_followed",
+        // Asks for a workspace that has something left. What is changed there has a transaction.
+        "search/again.rs: read_again_step",
         // Takes a row away. The second one finds none.
         "sso/attempts.rs: take_sso_attempt",
         "sso/links.rs: drop_connection",

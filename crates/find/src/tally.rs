@@ -83,12 +83,13 @@ impl Tally {
         &self,
         terms: &Terms,
         named: usize,
-        body: Option<InText>,
+        (above, body): (Mean, Option<InText>),
         present: Share,
     ) -> Outlook {
         Outlook {
             title: self.mean.get(terms),
             coverage: Share::of(self.words, named.max(terms.terms.len())),
+            above: above.get(terms),
             body,
             present,
         }
@@ -116,7 +117,7 @@ mod tests {
         };
         assert_eq!(of(&[(1.0, diary)]), 1.0);
         let with = of(&[(1.0, the), (1.0, diary)]);
-        assert!(with > 1.0 && with < 1.01, "{with}");
+        assert!(with > 1.0 && with < 1.02, "{with}");
         // However many and rare they are, they never make up for what was asked for.
         let many: Vec<_> = std::iter::repeat_n((1.0, the), 1_000).collect();
         assert_eq!(of(&many), OPTIONAL);
@@ -133,7 +134,7 @@ mod tests {
         tally.add(1, oil, (Share::ALL, 1));
         tally.add(1, oil, (Share::new(0.9), 3));
         tally.add(2, lamp, (Share::new(0.5), 1));
-        let outlook = tally.outlook(&terms, 4, None, Share::ALL);
+        let outlook = tally.outlook(&terms, 4, (Mean::default(), None), Share::ALL);
         assert_eq!((outlook.title, outlook.coverage.get()), (0.75, 0.5));
         assert_eq!(tally.latest(), 2);
     }

@@ -1,4 +1,4 @@
-import type { ReadAs } from "@/api/types";
+import type { QueryRead, ReadAs } from "@/api/types";
 import {
   RANGES_UNDERSTOOD,
   type ListState,
@@ -56,6 +56,8 @@ export interface Said {
   pending: readonly PickerKind[];
   unread: readonly Unread[];
   readAs: readonly ReadAs[];
+  /** What the server says of the words, or `null` while it has not answered. */
+  query: QueryRead | null;
 }
 
 /** Why a filter that is being typed offers nothing, or `null` when it offers something. */
@@ -117,6 +119,25 @@ const readAsWords = (read: readonly ReadAs[]) =>
     .map(({ typed, words }) => `“${typed}” as ${words.map((word) => `“${word}”`).join(" or ")}`)
     .join(", ");
 
+const quoted = (words: readonly string[]) => words.map((word) => `“${word}”`).join(", ");
+
+/**
+ * What the server left out of the text, or did not find. A word that it read as another one is in
+ * the line about that.
+ */
+function aboutWords({ query, readAs, note }: Said): string[] {
+  if (query === null) return [];
+  const read = new Set(readAs.map(({ typed }) => typed.toLowerCase()));
+  const lacking = query.not_found.filter((word) => !read.has(word.toLowerCase()));
+  const lines: string[] = [];
+  // That nothing was found says this as well.
+  if (lacking.length > 0 && note !== "nothing") lines.push(`No page has ${quoted(lacking)}.`);
+  if (query.excluded.length > 0) {
+    lines.push(`Pages with ${quoted(query.excluded)} are left out, for the dash before it.`);
+  }
+  return lines;
+}
+
 /** The lines under the list, top to bottom. Each is true of what is on screen. */
 export function linesOf(said: Said): string[] {
   const { note, textNote, picking, pending, unread, readAs } = said;
@@ -127,6 +148,7 @@ export function linesOf(said: Said): string[] {
   for (const kind of new Set(pending)) lines.push(`Loading the ${things[kind][1]}…`);
   if (textNote !== null) lines.push(aboutText(textNote));
   if (readAs.length > 0) lines.push(`Read ${readAsWords(readAs)}.`);
+  lines.push(...aboutWords(said));
   for (const one of unread) lines.push(notUnderstood(one));
   return lines.flatMap((line) => (line === null ? [] : [line]));
 }

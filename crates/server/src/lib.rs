@@ -71,6 +71,6 @@ pub use redacted::Redacted;
 pub use router::router;
 pub use scim::follow_the_list;
 pub use sealing::{SealAgain, run_sealing, settle_secret_keys};
-pub use search::Search;
+pub use search::{Search, read_pages_again};
 pub use state::AppState;
 pub use vault::{SecretKey, SecretKeys};

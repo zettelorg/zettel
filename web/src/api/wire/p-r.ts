@@ -1,4 +1,5 @@
 /** Wire types from P to R: a part of `../types.ts`, which alone imports it. */
+export type { QueryRead } from "../generated/QueryRead";
 export type { RecoveredBody } from "../generated/RecoveredBody";
 export type { PageVersion } from "../generated/PageVersion";
 export type { PageWas } from "../generated/PageWas";

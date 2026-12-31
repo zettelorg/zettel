@@ -27,8 +27,8 @@ fn a_word_also_means_its_other_forms() {
     assert_eq!(
         alternatives("restoring backu"),
         [
-            vec!["restoring", "~restor 90"],
-            vec!["backu", "backu* 85", "~backu 90"]
+            vec!["restoring", "~restor 85", "^restor 80", "^restoring 80"],
+            vec!["backu", "backu* 70", "~backu 85", "^backu 80"]
         ]
     );
 }
@@ -51,22 +51,22 @@ fn neighbours_are_joined_if_that_is_a_word() {
         [
             vec!["wi", "wifi 95"],
             vec!["fi", "wifi 95"],
-            vec!["router", "~router 90"]
+            vec!["router", "~router 85", "^router 80", "^rout 80"]
         ]
     );
     // The second word may go on.
     assert_eq!(
         alternatives("wi f"),
         [
-            vec!["wi", "wif 95", "wif* 81"],
-            vec!["f", "f* 85", "wif 95", "wif* 81"]
+            vec!["wi", "wif 95", "wif* 66"],
+            vec!["f", "f* 70", "wif 95", "wif* 66"]
         ]
     );
     assert_eq!(
         alternatives("rou te")[1],
-        ["te", "te* 85", "route 95", "route* 81"]
+        ["te", "te* 70", "route 95", "route* 66"]
     );
-    assert_eq!(alternatives("router restore ").concat().len(), 4);
+    assert_eq!(alternatives("router restore ").concat().len(), 7);
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn compounds_are_taken_apart_but_not_numbers() {
 #[test]
 fn a_number_that_exists_is_probably_meant() {
     assert_eq!(alternatives("2026")[0][..2], ["2026", "2026* 25"]);
-    assert_eq!(alternatives("202")[0][..2], ["202", "202* 85"]);
+    assert_eq!(alternatives("202")[0][..2], ["202", "202* 70"]);
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn exclusions_get_no_alternatives() {
     assert_eq!(terms.excluded[0], Form::Word(word("restoring")));
     assert_eq!(
         terms.excluded[1],
-        Alternative::phrase(&["wi", "fi"], Share::ALL).form
+        Alternative::phrase(&["wi", "fi"], Proof::FULL).form
     );
 }
 
@@ -214,7 +214,7 @@ proptest! {
         prop_assert_eq!(asked.len(), terms.terms.len());
         for (asked, term) in asked.iter().zip(&terms.terms) {
             let first = &term.alternatives[0];
-            prop_assert_eq!(first.credit, Share::ALL);
+            prop_assert_eq!(first.proof, Proof::FULL);
             match asked.single() {
                 Some(word) => {
                     let is_known = words().count(&word.text, WordEnd::Open) > 0;

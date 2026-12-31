@@ -10,6 +10,7 @@ import { listOf } from "./lists";
 import { aPart, aSpace, whereIs } from "./pages";
 import { signedIn } from "./people";
 import { renderApp } from "./render-app";
+import { nothingFound } from "./search";
 import { mockSockets, workspaceSockets } from "./socket-mock";
 
 /** The app opened in a workspace, against a server the test plays. For every screen below `/w/$slug`. */
@@ -65,7 +66,7 @@ export async function openApp({ pages, spaces = [engineering, mine], at, me, mor
     },
     [`PUT ${P}/{page_id}/visit`]: () => null,
     // The quick switcher asks for the text of pages too, whatever a test types into it.
-    [`POST ${W}/search`]: () => ({ items: [], read_as: [], index: { index: "ready" }, next: null }),
+    [`POST ${W}/search`]: () => nothingFound,
     ...more,
   });
   const app = renderApp(at ?? "/w/family");

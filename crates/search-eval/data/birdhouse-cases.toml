@@ -1,0 +1,1081 @@
+# Pages and queries for what no other set has: pieces of words, rare names that look like common words, headings, pages
+# about something against pages that only name it, long pages, places in the tree, other names, tags, months, word
+# forms. All of it is invented. The queries were judged before anybody asked them.
+# `want` is the answer. A `*` in it stands for anything. `also` may stand above it.
+
+[[page]]
+id = "career"
+space = "Kestrel"
+above = ["f-kestrel-people"]
+title = "Career talk with Owen"
+by = "Priya Nandan"
+day = "2026-04-02"
+tags = []
+other_names = []
+body = "A year from now he wants to lead the firmware group. We agreed on two trainings and a mentor."
+
+[[page]]
+id = "art-class"
+space = "Home"
+above = ["f-home-family"]
+title = "Art class for Nele"
+by = "Mara Lindqvist"
+day = "2026-09-15"
+tags = []
+other_names = []
+body = "Thursdays at four in the old school. Bring an apron and a box for wet paintings."
+
+[[page]]
+id = "season-start"
+space = "Library"
+above = ["f-library-hobbies"]
+title = "Start of the rowing season"
+by = "Owen Hartley"
+day = "2026-03-28"
+tags = []
+other_names = []
+body = "First outing on 6 April. Check the oars and the life jackets before that."
+
+[[page]]
+id = "ham-stew"
+space = "Home"
+above = ["f-home-recipes"]
+title = "Ham and pea stew"
+by = "Mara Lindqvist"
+day = "2026-01-18"
+tags = ["recipe"]
+other_names = []
+body = "Soak 400 g of dried peas over night. One onion, two carrots, a thick slice of smoked ham. Ninety minutes on low heat."
+
+[[page]]
+id = "hamburg-harbour"
+space = "Travel"
+above = []
+title = "A day in the harbour of Hamburg"
+by = "Owen Hartley"
+day = "2026-06-30"
+tags = ["travel"]
+other_names = []
+body = "Boat tour from the landing bridges, then the old warehouses. The tunnel under the river is free."
+
+[[page]]
+id = "cellar-noises"
+space = "Home"
+above = ["f-home-house"]
+title = "Strange noises in the cellar"
+by = "Mara Lindqvist"
+day = "2026-11-12"
+tags = ["house"]
+other_names = []
+body = "It is a rat behind the shelf. The caretaker puts up traps on Monday. Keep the food in tins until then."
+
+[[page]]
+id = "lost-pool"
+space = "Home"
+above = ["f-home-family"]
+title = "Lost in the swimming pool"
+by = "Yuki Arai"
+day = "2026-07-21"
+tags = []
+other_names = []
+body = "My grandmother's ring lies somewhere in the deep end. Zoe from the front desk calls if they find it."
+
+[[page]]
+id = "ice-machine"
+space = "Home"
+above = ["f-home-house"]
+title = "Ice cream machine"
+by = "Mara Lindqvist"
+day = "2025-07-02"
+tags = []
+other_names = []
+body = "The bowl has to be in the freezer for a whole day. Never fill it more than half."
+
+[[page]]
+id = "tea-yuki"
+space = "Home"
+above = ["f-home-house"]
+title = "Tea that Yuki likes"
+by = "Mara Lindqvist"
+day = "2025-11-30"
+tags = []
+other_names = []
+body = "Hojicha from the small shop, not the bags. Water at ninety degrees, half a minute."
+
+[[page]]
+id = "tram-marta"
+space = "Kestrel"
+above = ["f-kestrel-contacts"]
+title = "Tram company Leipzig"
+by = "Priya Nandan"
+day = "2026-08-19"
+tags = ["contacts"]
+other_names = []
+body = "Marta Kowalski runs the workshop. She answers mails within the hour and hates the telephone."
+
+[[page]]
+id = "piano-maria"
+space = "Home"
+above = ["f-home-family"]
+title = "Piano lessons"
+by = "Mara Lindqvist"
+day = "2026-02-03"
+tags = ["music"]
+other_names = []
+body = "Maria comes on Tuesdays at five. Pay her at the end of the month."
+
+[[page]]
+id = "maria-1"
+space = "Home"
+above = ["f-home-pets"]
+title = "Dog walking for the neighbours"
+by = "Owen Hartley"
+day = "2026-05-06"
+tags = ["pets"]
+other_names = []
+body = "Maria next door is away in May. The dog wants out at seven and at noon."
+
+[[page]]
+id = "maria-2"
+space = "Home"
+above = ["f-home-house"]
+title = "Window cleaner"
+by = "Tobias Kern"
+day = "2025-10-08"
+tags = ["house"]
+other_names = []
+body = "Ask Maria for the number, she has used the same one for years."
+
+[[page]]
+id = "maria-3"
+space = "Travel"
+above = []
+title = "Guest room in Vienna"
+by = "Yuki Arai"
+day = "2025-12-11"
+tags = ["travel"]
+other_names = []
+body = "Aunt Maria has a sofa for two. She needs to know a week ahead."
+
+[[page]]
+id = "maria-4"
+space = "Kestrel"
+above = ["f-kestrel-office"]
+title = "Front desk while Petra is away"
+by = "Owen Hartley"
+day = "2026-08-01"
+tags = ["office"]
+other_names = []
+body = "Maria from the agency takes over until the fifteenth."
+
+[[page]]
+id = "maria-5"
+space = "Home"
+above = ["f-home-family"]
+title = "School festival"
+by = "Mara Lindqvist"
+day = "2026-06-19"
+tags = ["family"]
+other_names = []
+body = "Maria and Tobias run the stall with the cakes. We need two folding tables."
+
+[[page]]
+id = "van-hire"
+space = "Home"
+above = ["f-home-house"]
+title = "Hiring a van for the wardrobe"
+by = "Tobias Kern"
+day = "2026-10-10"
+tags = ["house"]
+other_names = []
+body = "The Ford has room for two metres and a half. Bring it back with a full tank before eight."
+
+[[page]]
+id = "cello-mira"
+space = "Library"
+above = ["f-library-hobbies"]
+title = "Tuning before the concert"
+by = "Yuki Arai"
+day = "2026-05-22"
+tags = ["music"]
+other_names = []
+body = "Mira Vogel does it in her kitchen. Forty euros, and the strings are included."
+
+[[page]]
+id = "kitchen-care"
+space = "Home"
+above = ["f-home-house"]
+title = "Looking after the machines"
+by = "Mara Lindqvist"
+day = "2026-03-09"
+tags = ["house"]
+other_names = []
+body = "# Descaling\n\nOnce a month, with citric acid. Two spoons in a litre of water, let it work for twenty minutes, rinse twice.\n\n# Filters\n\nThe hood has two of them. They go into the dishwasher."
+
+[[page]]
+id = "descale-1"
+space = "Home"
+above = ["f-home-house"]
+title = "What we pay the cleaner for"
+by = "Tobias Kern"
+day = "2026-03-11"
+tags = ["house"]
+other_names = []
+body = "Floors, bathroom, windows. Not descaling, not the oven."
+
+[[page]]
+id = "descale-2"
+space = "Kestrel"
+above = ["f-kestrel-office"]
+title = "Duties of the week"
+by = "Owen Hartley"
+day = "2026-09-02"
+tags = ["office"]
+other_names = []
+body = "Emptying the bins, descaling, watering."
+
+[[page]]
+id = "new-town"
+space = "Home"
+above = ["f-home-family"]
+title = "Settling in after a move"
+by = "Mara Lindqvist"
+day = "2025-08-14"
+tags = ["family"]
+other_names = []
+body = "Things that took us longer than they should have.\n\n# Registering\n\nTake passports and the contract of the flat.\n\n# Parking permit\n\nTown hall, second floor. Costs 31 euros a year and needs the papers of the car."
+
+[[page]]
+id = "permit-1"
+space = "Home"
+above = ["f-home-house"]
+title = "Questions for the caretaker"
+by = "Tobias Kern"
+day = "2025-08-20"
+tags = ["house"]
+other_names = []
+body = "Does the cellar flood? Is parking in the yard allowed, or does one need a permit?"
+
+[[page]]
+id = "compost-heap"
+space = "Home"
+above = ["f-home-house"]
+title = "The bin behind the shed"
+by = "Owen Hartley"
+day = "2026-04-20"
+tags = ["garden"]
+other_names = []
+body = "Compost needs air, so turn it every month. Two parts dry leaves, one part kitchen waste. Good compost smells like a forest. If it smells of eggs, the compost is too wet: add cardboard. Ready after nine months."
+
+[[page]]
+id = "compost-aside"
+space = "Home"
+above = ["f-home-house"]
+title = "To buy for the balcony"
+by = "Mara Lindqvist"
+day = "2026-04-21"
+tags = []
+other_names = []
+body = "Two pots, twine, a bag of compost."
+
+[[page]]
+id = "insulin-cat"
+space = "Home"
+above = ["f-home-pets"]
+title = "What the vet said in May"
+by = "Yuki Arai"
+day = "2026-05-29"
+tags = ["pets"]
+other_names = []
+body = "He is diabetic. One unit of insulin after breakfast and one after dinner, always with food. Keep the insulin in the fridge door, never frozen. A new bottle of insulin every eight weeks. If he does not eat, give half the insulin and call."
+
+[[page]]
+id = "insulin-aside"
+space = "Home"
+above = ["f-home-house"]
+title = "Shopping on Saturday"
+by = "Yuki Arai"
+day = "2026-06-05"
+tags = []
+other_names = []
+body = "Insulin, batteries, milk."
+
+[[page]]
+id = "ferry-battery"
+space = "Travel"
+above = []
+title = "The car on the boat to Bornholm"
+by = "Tobias Kern"
+day = "2026-07-05"
+tags = ["travel"]
+other_names = []
+body = "Alarm off, or the battery is flat on arrival. The crew has a cable for jump starts."
+
+[[page]]
+id = "place-kitchen"
+space = "Home"
+above = ["f-home-house"]
+title = "New kitchen"
+by = "Mara Lindqvist"
+day = "2026-08-30"
+tags = ["project"]
+other_names = []
+body = ""
+
+[[page]]
+id = "kitchen-budget"
+space = "Home"
+above = ["f-home-house", "place-kitchen"]
+title = "Budget"
+by = "Mara Lindqvist"
+day = "2026-09-01"
+tags = []
+other_names = []
+body = "Cupboards 6,200. Worktop 1,400. Electrician 900. Ten percent for surprises."
+
+[[page]]
+id = "kitchen-dates"
+space = "Home"
+above = ["f-home-house", "place-kitchen"]
+title = "Dates"
+by = "Mara Lindqvist"
+day = "2026-09-03"
+tags = []
+other_names = []
+body = "Old one out on 12 October, fitters from the 19th, four days."
+
+[[page]]
+id = "place-garden"
+space = "Home"
+above = ["f-home-house"]
+title = "New garden shed"
+by = "Owen Hartley"
+day = "2026-02-10"
+tags = ["project"]
+other_names = []
+body = ""
+
+[[page]]
+id = "garden-budget"
+space = "Home"
+above = ["f-home-house", "place-garden"]
+title = "Budget"
+by = "Owen Hartley"
+day = "2026-02-12"
+tags = []
+other_names = []
+body = "Wood 780. Roofing felt 120. Screws and paint 95."
+
+[[page]]
+id = "garden-dates"
+space = "Home"
+above = ["f-home-house", "place-garden"]
+title = "Dates"
+by = "Owen Hartley"
+day = "2026-02-14"
+tags = []
+other_names = []
+body = "Foundation at Easter, walls in May."
+
+[[page]]
+id = "place-denmark"
+space = "Travel"
+above = []
+title = "House in Denmark"
+by = "Mara Lindqvist"
+day = "2026-05-01"
+tags = ["travel"]
+other_names = []
+body = ""
+
+[[page]]
+id = "denmark-arrival"
+space = "Travel"
+above = ["place-denmark"]
+title = "Arrival"
+by = "Mara Lindqvist"
+day = "2026-05-02"
+tags = []
+other_names = []
+body = "From four in the afternoon. The key is in the box by the door, code 4471."
+
+[[page]]
+id = "denmark-packing"
+space = "Travel"
+above = ["place-denmark"]
+title = "What to take"
+by = "Mara Lindqvist"
+day = "2026-05-03"
+tags = []
+other_names = []
+body = "Bed linen, wood for the stove, wellingtons, the big pot."
+
+[[page]]
+id = "kx300"
+space = "Kestrel"
+above = ["f-kestrel-projects"]
+title = "KX-300"
+by = "Tobias Kern"
+day = "2026-10-02"
+tags = ["project"]
+other_names = ["blue box"]
+body = "Mains powered, two radios, stainless steel. First ten in February."
+
+[[page]]
+id = "albers"
+space = "Home"
+above = ["f-home-health"]
+title = "Dr. Albers"
+by = "Mara Lindqvist"
+day = "2026-01-07"
+tags = ["health"]
+other_names = ["kids doctor", "Kinderarzt"]
+body = "Opens at eight, telephone 0711 5550188. No appointment needed before nine."
+
+[[page]]
+id = "headphones"
+space = "Home"
+above = ["f-home-money"]
+title = "Headphones"
+by = "Yuki Arai"
+day = "2026-02-25"
+tags = ["warranty"]
+other_names = []
+body = "Bought on 25 February 2026 for 249 euros. The left side crackles since June."
+
+[[page]]
+id = "toaster"
+space = "Home"
+above = ["f-home-money"]
+title = "Toaster"
+by = "Mara Lindqvist"
+day = "2025-12-27"
+tags = ["warranty"]
+other_names = []
+body = "Bought in December 2025 for 39 euros. Receipt is in the blue folder."
+
+[[page]]
+id = "lentil-loaf"
+space = "Home"
+above = ["f-home-recipes"]
+title = "Loaf for Sunday"
+by = "Mara Lindqvist"
+day = "2026-03-01"
+tags = ["recipe", "vegetarian"]
+other_names = []
+body = "Red lentils, oats, walnuts, one onion. Bake for fifty minutes at 180 degrees."
+
+[[page]]
+id = "stuffed-peppers"
+space = "Home"
+above = ["f-home-recipes"]
+title = "Stuffed peppers"
+by = "Mara Lindqvist"
+day = "2026-02-22"
+tags = ["recipe", "vegetarian"]
+other_names = []
+body = "Rice, feta, raisins, parsley. Forty minutes in the oven."
+
+[[page]]
+id = "eichholz-letter"
+space = "Home"
+above = ["f-home-house"]
+title = "Letter from Frau Eichholz"
+by = "Mara Lindqvist"
+day = "2026-03-17"
+tags = ["house"]
+other_names = []
+body = "The landlord allows pets if they are small. A dog needs her consent in writing."
+
+[[page]]
+id = "rechnungen"
+space = "Home"
+above = ["f-home-money"]
+title = "Rechnungen der Handwerker"
+by = "Mara Lindqvist"
+day = "2026-10-29"
+tags = ["money"]
+other_names = []
+body = "Elektriker 412 Euro, Maler 1.980 Euro. Alles bis Ende November bezahlen."
+
+[[page]]
+id = "buecher-oma"
+space = "Library"
+above = ["f-library-books"]
+title = "Bücher von Oma"
+by = "Mara Lindqvist"
+day = "2025-09-09"
+tags = ["book"]
+other_names = []
+body = "Drei Kisten im Keller. Die Kochbücher behalten wir, den Rest bekommt die Bücherei."
+
+[[page]]
+id = "haeuser"
+space = "Travel"
+above = []
+title = "Häuser an der Ostsee"
+by = "Mara Lindqvist"
+day = "2026-01-29"
+tags = ["travel"]
+other_names = []
+body = "Das rote mit Kamin ist im Juli frei, das blaue nur im September."
+
+[[page]]
+id = "chevaux"
+space = "Home"
+above = ["f-home-family"]
+title = "Les chevaux de la ferme"
+by = "Yuki Arai"
+day = "2025-06-10"
+tags = ["family"]
+other_names = []
+body = "Lio a monté deux fois. Les chevaux sont calmes, il faut des bottes."
+
+[[page]]
+id = "canciones"
+space = "Home"
+above = ["f-home-family"]
+title = "Canciones para la fiesta"
+by = "Priya Nandan"
+day = "2026-06-02"
+tags = ["party"]
+other_names = []
+body = "Tres canciones de Lio al piano y una de Nele. Después bailamos."
+
+[[page]]
+id = "resume-upload"
+space = "Homelab"
+above = ["f-homelab-snippets"]
+title = "Resume a broken upload"
+by = "Tobias Kern"
+day = "2026-05-13"
+tags = ["code"]
+other_names = []
+body = "rclone copy with --partial, it goes on where it stopped."
+
+[[page]]
+id = "resume-priya"
+space = "Kestrel"
+above = ["f-kestrel-people"]
+title = "Résumé"
+by = "Priya Nandan"
+day = "2025-05-20"
+tags = ["hr"]
+other_names = []
+body = "Two years at the institute, then the sensors. Update the part about the patent."
+
+[[query]]
+kind = "fragment"
+text = "car"
+want = ["carsharing", "ferry-battery", "new-town", "t-scotland"]
+also = []
+
+[[query]]
+kind = "fragment"
+text = "art"
+want = ["art-class"]
+also = []
+
+[[query]]
+kind = "fragment"
+text = "ham"
+want = ["ham-stew"]
+also = []
+
+[[query]]
+kind = "fragment"
+text = "rat"
+want = ["cellar-noises"]
+also = []
+
+[[query]]
+kind = "fragment"
+text = "ring"
+want = ["lost-pool"]
+also = []
+
+[[query]]
+kind = "fragment"
+text = "ice"
+want = ["ice-machine"]
+also = []
+
+[[query]]
+kind = "fragment"
+text = "tea"
+want = ["tea-yuki", "short-masala-chai"]
+also = []
+
+[[query]]
+kind = "rarename"
+text = "marta"
+want = ["tram-marta"]
+also = []
+
+[[query]]
+kind = "rarename"
+text = "marta leipzig"
+want = ["tram-marta"]
+also = []
+
+[[query]]
+kind = "rarename"
+text = "ford"
+want = ["van-hire"]
+also = []
+
+[[query]]
+kind = "rarename"
+text = "mira"
+want = ["cello-mira"]
+also = []
+
+[[query]]
+kind = "rarename"
+text = "mira cello"
+want = ["cello-mira", "hobby-cello"]
+also = []
+
+[[query]]
+kind = "rarename"
+text = "who is marta"
+want = ["tram-marta"]
+also = []
+
+[[query]]
+kind = "heading"
+text = "descaling"
+want = ["kitchen-care", "k-coffee"]
+also = []
+
+[[query]]
+kind = "heading"
+text = "parking permit"
+want = ["new-town"]
+also = []
+
+[[query]]
+kind = "heading"
+text = "registering after a move"
+want = ["new-town"]
+also = []
+
+[[query]]
+kind = "heading"
+text = "filters hood"
+want = ["kitchen-care"]
+also = []
+
+[[query]]
+kind = "heading"
+text = "handbook annual leave"
+want = ["handbook", "k-leave"]
+also = []
+
+[[query]]
+kind = "about"
+text = "compost"
+want = ["compost-heap"]
+also = ["b-garden"]
+
+[[query]]
+kind = "about"
+text = "insulin"
+want = ["insulin-cat"]
+also = []
+
+[[query]]
+kind = "about"
+text = "insulin fridge"
+want = ["insulin-cat"]
+also = []
+
+[[query]]
+kind = "about"
+text = "sourdough"
+want = ["rec-sourdough", "rec-starter", "dup-sourdough"]
+also = []
+
+[[query]]
+kind = "about"
+text = "vlan"
+want = ["router-replace", "wifi-guest", "compose-notes"]
+also = []
+
+[[query]]
+kind = "longpage"
+text = "ferry battery"
+want = ["ferry-battery"]
+also = []
+
+[[query]]
+kind = "longpage"
+text = "router vlans"
+want = ["router-replace", "wifi-guest"]
+also = []
+
+[[query]]
+kind = "longpage"
+text = "printer sheet"
+want = ["printer-jam"]
+also = []
+
+[[query]]
+kind = "longpage"
+text = "backup photos"
+want = ["short-where-are-the-photos", "backup-plan"]
+also = []
+
+[[query]]
+kind = "longpage"
+text = "heating boiler error"
+want = ["house-boiler", "c-brandner"]
+also = ["house-heating"]
+
+[[query]]
+kind = "place"
+text = "kitchen budget"
+want = ["kitchen-budget"]
+also = []
+
+[[query]]
+kind = "place"
+text = "garden budget"
+want = ["garden-budget"]
+also = []
+
+[[query]]
+kind = "place"
+text = "budget shed"
+want = ["garden-budget"]
+also = []
+
+[[query]]
+kind = "place"
+text = "kitchen dates"
+want = ["kitchen-dates"]
+also = []
+
+[[query]]
+kind = "place"
+text = "denmark arrival"
+want = ["denmark-arrival"]
+also = []
+
+[[query]]
+kind = "place"
+text = "denmark what to take"
+want = ["denmark-packing"]
+also = []
+
+[[query]]
+kind = "place"
+text = "japan flights"
+want = ["t-flight"]
+also = []
+
+[[query]]
+kind = "place"
+text = "falcon cost"
+want = ["p-falcon-cost"]
+also = []
+
+[[query]]
+kind = "place"
+text = "projects heron storage"
+want = ["p-heron-storage"]
+also = []
+
+[[query]]
+kind = "place"
+text = "owen call"
+want = ["call", "call2"]
+also = []
+
+[[query]]
+kind = "nickname"
+text = "blue box"
+want = ["kx300"]
+also = []
+
+[[query]]
+kind = "nickname"
+text = "kids doctor"
+want = ["albers"]
+also = []
+
+[[query]]
+kind = "nickname"
+text = "kinderarzt telefon"
+want = ["albers"]
+also = []
+
+[[query]]
+kind = "nickname"
+text = "blue box radios"
+want = ["kx300"]
+also = []
+
+[[query]]
+kind = "tagged"
+text = "#warranty"
+want = ["headphones", "toaster"]
+also = []
+
+[[query]]
+kind = "tagged"
+text = "warranty"
+want = ["headphones", "toaster"]
+also = ["house-washer"]
+
+[[query]]
+kind = "tagged"
+text = "warranty headphones"
+want = ["headphones"]
+also = []
+
+[[query]]
+kind = "tagged"
+text = "vegetarian"
+want = ["lentil-loaf", "stuffed-peppers"]
+also = []
+
+[[query]]
+kind = "tagged"
+text = "vegetarian peppers"
+want = ["stuffed-peppers"]
+also = []
+
+[[query]]
+kind = "tagged"
+text = "#network router"
+want = ["router-reset", "router-replace", "router-placement", "dup-router"]
+also = []
+
+[[query]]
+kind = "ask"
+text = "how do I clean the hood filters"
+want = ["kitchen-care"]
+also = []
+
+[[query]]
+kind = "ask"
+text = "what did the landlord say about pets"
+want = ["eichholz-letter"]
+also = []
+
+[[query]]
+kind = "ask"
+text = "where is the key for the house in denmark"
+want = ["denmark-arrival"]
+also = []
+
+[[query]]
+kind = "ask"
+text = "when does the kids doctor open"
+want = ["albers"]
+also = []
+
+[[query]]
+kind = "ask"
+text = "wie entlüfte ich die heizung"
+want = ["house-heating"]
+also = []
+
+[[query]]
+kind = "ask"
+text = "wann muss ich die rechnungen bezahlen"
+want = ["rechnungen"]
+also = []
+
+[[query]]
+kind = "ask"
+text = "was sagt der arzt zu allergien"
+want = ["health-allergy"]
+also = []
+
+[[query]]
+kind = "ask"
+text = "how long do i have to turn the compost"
+want = ["compost-heap"]
+also = []
+
+[[query]]
+kind = "ask"
+text = "who tunes the cello"
+want = ["cello-mira"]
+also = []
+
+[[query]]
+kind = "month"
+text = "team meeting june 2026"
+want = ["tm-2026-06-*"]
+also = []
+
+[[query]]
+kind = "month"
+text = "meeting april 2025"
+want = ["tm-2025-04-*"]
+also = []
+
+[[query]]
+kind = "month"
+text = "journal march 2025"
+want = ["j-*-2025-03-*"]
+also = []
+
+[[query]]
+kind = "month"
+text = "meeting oktober 2025"
+want = ["tm-2025-10-*"]
+also = []
+
+[[query]]
+kind = "month"
+text = "juni 2026 meeting"
+want = ["tm-2026-06-*"]
+also = []
+
+[[query]]
+kind = "wordform"
+text = "rechnung handwerker"
+want = ["rechnungen"]
+also = []
+
+[[query]]
+kind = "wordform"
+text = "buch oma"
+want = ["buecher-oma"]
+also = []
+
+[[query]]
+kind = "wordform"
+text = "haus ostsee"
+want = ["haeuser"]
+also = []
+
+[[query]]
+kind = "wordform"
+text = "cheval ferme"
+want = ["chevaux"]
+also = []
+
+[[query]]
+kind = "wordform"
+text = "canción fiesta"
+want = ["canciones"]
+also = []
+
+[[query]]
+kind = "wordform"
+text = "pilzsuppe kürbis"
+want = ["rec-pumpkin"]
+also = []
+
+[[query]]
+kind = "misspelled"
+text = "wifi-pasword"
+want = ["wifi-guest", "compose-notes"]
+also = []
+
+[[query]]
+kind = "misspelled"
+text = "haftplichtversicherung"
+want = ["house-insurance"]
+also = []
+
+[[query]]
+kind = "misspelled"
+text = "sicherungkasten"
+want = ["house-fuses"]
+also = []
+
+[[query]]
+kind = "misspelled"
+text = "washing mashine"
+want = ["house-washer"]
+also = []
+
+[[query]]
+kind = "misspelled"
+text = "onborading kestrel"
+want = ["k-onboarding", "dup-onboarding"]
+also = []
+
+[[query]]
+kind = "misspelled"
+text = "desacling"
+want = ["kitchen-care", "k-coffee", "descale-1", "descale-2"]
+also = []
+
+[[query]]
+kind = "particles"
+text = "京都で紅葉"
+want = ["j-travel"]
+also = []
+
+[[query]]
+kind = "particles"
+text = "味噌汁の作り方"
+want = ["rec-miso"]
+also = []
+
+[[query]]
+kind = "particles"
+text = "肉じゃがのレシピ"
+want = ["rec-nikujaga"]
+also = []
+
+[[query]]
+kind = "particles"
+text = "田辺さんの電話"
+want = ["c-tanabe"]
+also = []
+
+[[query]]
+kind = "particles"
+text = "回転寿司の歴史について"
+want = ["cl-kaiten"]
+also = []
+
+[[query]]
+kind = "accent"
+text = "résumé"
+want = ["resume-priya"]
+also = []
+
+[[query]]
+kind = "accent"
+text = "resume"
+want = ["resume-upload"]
+also = []
+
+[[query]]
+kind = "typing"
+text = "caree"
+want = ["career"]
+also = []
+
+[[query]]
+kind = "typing"
+text = "kitchen bud"
+want = ["kitchen-budget"]
+also = []
+
+[[query]]
+kind = "typing"
+text = "headph"
+want = ["headphones"]
+also = []
+
+[[query]]
+kind = "typing"
+text = "desca"
+want = ["kitchen-care", "k-coffee", "descale-1", "descale-2"]
+also = []
+
+[[query]]
+kind = "typing"
+text = "ostse"
+want = ["haeuser"]
+also = []

@@ -1,16 +1,19 @@
 //! A search, step by step. The browser and the server go through the same ones.
 
-use zettel_text::WordEnd;
+use zettel_text::{Pattern, WordEnd};
 
+use crate::accents::TypedWords;
 use crate::as_title::{AsTitle, Language};
-use crate::constants::ENOUGH;
+use crate::constants::{ENOUGH, SPLIT};
+use crate::evidence::{Evidence, Proof};
 use crate::inside;
-use crate::quality::Likeness;
-use crate::respell::{Respelled, doubted, respell};
-use crate::score::{BodyMatch, Score, Signals, Standing, score};
+use crate::quality::{Likeness, is_number};
+use crate::respell::{Respelled, respell};
+use crate::score::{Accents, BodyMatch, Score, Signals, Standing, Whole, score};
 use crate::stage::{Certainty, Stage};
-use crate::terms::{Form, Reading, Terms, Typing};
-use crate::title::{Title, match_title};
+use crate::terms::{Alternative, Form, Reading, Term, Terms, Typing};
+use crate::termset::TermSet;
+use crate::title::{Title, TitleMatch, match_title};
 use crate::understand::{understand, understand_in_parts};
 use crate::vocabulary::Vocabulary;
 use crate::wording::Wording;
@@ -25,8 +28,6 @@ pub struct Steps {
     terms: Option<Terms>,
     /// The number of alternatives that each term had before other spellings were added.
     spelled: Vec<usize>,
-    /// The pages found with every word as typed.
-    as_typed: usize,
     last: Option<Stage>,
 }
 
@@ -40,10 +41,16 @@ pub struct Step {
     /// The text word for word, if it is long enough to have a wording.
     pub wording: Option<Wording>,
     spelled: Vec<usize>,
-    /// The places of required terms that may be misspelled, although some page has them. If somebody made the
-    /// same mistake in a text, that page is no better than those with the right word. A title is written with
-    /// more care.
-    doubted: Vec<usize>,
+    /// What was typed, with its accents.
+    typed: TypedWords,
+}
+
+/// What a step says of a page that it finds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Judged {
+    pub score: Score,
+    /// How much of the query the page was found by.
+    pub whole: Whole,
 }
 
 /// A word that may have been meant instead of a typed one.
@@ -70,7 +77,6 @@ impl Steps {
             },
             terms,
             spelled: Vec::new(),
-            as_typed: 0,
             last: None,
         }
     }
@@ -81,40 +87,42 @@ impl Steps {
         self.terms.as_ref()
     }
 
-    /// The next step that is needed after `found` pages were found.
-    pub fn next(&mut self, found: usize, words: &dyn Vocabulary) -> Option<Step> {
+    /// The next step that is needed after so many pages were found that are sure.
+    pub fn next(&mut self, sure: usize, words: &dyn Vocabulary) -> Option<Step> {
         loop {
             let stage = match self.last {
                 None => Stage::FIRST,
                 Some(last) => last.next()?,
             };
             self.last = Some(stage);
-            if let Some(step) = self.step(stage, found, words) {
+            if let Some(step) = self.step(stage, sure, words) {
                 return Some(step);
             }
         }
     }
 
-    fn step(&mut self, stage: Stage, found: usize, words: &dyn Vocabulary) -> Option<Step> {
+    fn step(&mut self, stage: Stage, sure: usize, words: &dyn Vocabulary) -> Option<Step> {
         match stage {
             Stage::Title => self.as_title(stage, WordEnd::Whole),
             Stage::InTitle if self.language == Language::LeavesOut => {
                 self.as_title(stage, WordEnd::Open)
             }
             Stage::InTitle => None,
-            Stage::Typed => self.query(stage, words),
+            Stage::Typed => self.query(stage),
             Stage::InParts => {
-                self.needed(stage, found)?;
+                self.needed(stage, sure)?;
                 self.terms = Some(understand_in_parts(&self.text, self.typing, words)?);
-                self.query(stage, words)
+                self.query(stage)
             }
             Stage::Inside => {
-                self.needed(stage, found)?;
+                self.needed(stage, sure)?;
                 let is_changed = inside::add(self.terms.as_mut()?, words);
-                self.query(stage, words).filter(|_| is_changed)
+                self.query(stage).filter(|_| is_changed)
             }
             Stage::Respelled => {
-                self.as_typed = found;
+                if sure == 0 {
+                    self.read_loosely(words)?;
+                }
                 let terms = self.terms.take()?;
                 self.spelled = terms.terms.iter().map(|t| t.alternatives.len()).collect();
                 let (terms, is_changed) = match respell(terms, words) {
@@ -122,29 +130,31 @@ impl Steps {
                     Respelled::Changed(terms) => (terms, true),
                 };
                 self.terms = Some(terms);
-                self.query(stage, words)
-                    .filter(|_| is_changed || found < ENOUGH)
+                self.query(stage).filter(|_| is_changed || sure < ENOUGH)
             }
-            Stage::OneDropped => {
-                self.needed(stage, self.as_typed)?;
-                self.query(stage, words)
-            }
-            Stage::TwoDropped => {
-                self.needed(stage, found)?;
-                self.query(stage, words)
-            }
-            // Behind a page with every word, those with one of them would only be in the way.
-            Stage::Rarest if self.as_typed > 0 => None,
-            Stage::Rarest => {
-                self.needed(stage, found)?;
-                self.query(stage, words)
+            Stage::SomeMissing => {
+                self.needed(stage, sure)?;
+                self.query(stage)
             }
         }
     }
 
-    fn needed(&self, stage: Stage, found: usize) -> Option<()> {
+    /// Nothing has what was typed as it was meant to be read. A dash may be a part of a command and exclude nothing, and
+    /// words in quotes may be on a page, but not side by side.
+    fn read_loosely(&mut self, words: &dyn Vocabulary) -> Option<()> {
+        if self.terms.as_ref().is_some_and(excludes_an_option) {
+            self.text = without_dashes(&self.text);
+            self.terms = understand(&self.text, self.typing, words);
+        }
+        for term in &mut self.terms.as_mut()?.terms {
+            loosen(term);
+        }
+        Some(())
+    }
+
+    fn needed(&self, stage: Stage, sure: usize) -> Option<()> {
         let terms = self.terms.as_ref()?;
-        stage.is_needed(terms, found).then_some(())
+        stage.is_needed(terms, sure).then_some(())
     }
 
     fn as_title(&self, stage: Stage, end: WordEnd) -> Option<Step> {
@@ -155,11 +165,11 @@ impl Steps {
             title: Some(title),
             wording: None,
             spelled: Vec::new(),
-            doubted: Vec::new(),
+            typed: TypedWords::new(&self.text),
         })
     }
 
-    fn query(&self, stage: Stage, words: &dyn Vocabulary) -> Option<Step> {
+    fn query(&self, stage: Stage) -> Option<Step> {
         let mut terms = self.terms.clone()?;
         // Only this step guesses at words. Those before are for what was typed, and those after give up a
         // word already: with a guess at the others too, any page would do.
@@ -170,18 +180,13 @@ impl Steps {
             | Stage::Typed
             | Stage::InParts
             | Stage::Inside
-            | Stage::OneDropped
-            | Stage::TwoDropped
-            | Stage::Rarest => Likeness::Certain,
-        };
-        let doubted = match stage.certainty(&terms.reading) {
-            Certainty::Complete => doubted(&terms, words),
-            Certainty::Guessed => Vec::new(),
+            | Stage::SomeMissing => Likeness::Certain,
         };
         let text = match &terms.reading {
             Reading::AsTyped => &self.text,
             Reading::OtherLayout(text) => text,
         };
+        let typed = TypedWords::new(text);
         Some(Step {
             stage,
             wording: match (stage, self.language) {
@@ -192,77 +197,177 @@ impl Steps {
             terms,
             title: None,
             spelled: self.spelled.clone(),
-            doubted,
+            typed,
         })
     }
 }
 
+/// Whether a dash may stand before an option of a command, as in `git push -force` and `rm -rf`: behind several words that all
+/// are on pages, or behind one if it has two letters. Nobody who excludes something wants nothing to be left.
+fn excludes_an_option(terms: &Terms) -> bool {
+    let mut words = terms.required();
+    let is_known = |term: &Term| term.pages > 0;
+    let is_short = |form: &Form| match form {
+        Form::Word(word) => word.text.chars().nth(2).is_none(),
+        Form::Stem(_) | Form::Akin(_) | Form::Initials(_) | Form::Phrase(_) | Form::All(_) => false,
+    };
+    let is_command = terms.required().count() > 1 || terms.excluded.iter().all(is_short);
+    !terms.excluded.is_empty() && is_command && words.all(is_known)
+}
+
+/// A text in which no dash excludes anything.
+fn without_dashes(text: &str) -> String {
+    let words = text.split_whitespace();
+    let words = words.map(|word| word.strip_prefix('-').unwrap_or(word));
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// Lets words in sequence also be anywhere on a page. A number is made of digits in their order.
+fn loosen(term: &mut Term) {
+    let first = term.alternatives.first().map(|first| &first.form);
+    let Some(Form::Phrase(words)) = first else {
+        return;
+    };
+    let words: Vec<Pattern> = words.iter().map(|word| word.pattern.clone()).collect();
+    if words.iter().filter(|word| !is_number(&word.text)).count() > 1 {
+        term.offer(Alternative {
+            form: Form::All(words),
+            proof: Proof::new(Evidence::Respelled, SPLIT),
+        });
+    }
+}
+
+/// Which of the required terms a page has.
+struct Has {
+    /// Itself.
+    own: usize,
+    /// Only in the title of a page above.
+    above: usize,
+    /// Whether each of them is certainly what was typed.
+    is_sure: bool,
+    /// Whether there is anything but a word like it for each of them.
+    is_there: bool,
+}
+
+impl Has {
+    fn new(
+        terms: &Terms,
+        title: &TitleMatch,
+        (body, place): (Option<&BodyMatch>, TermSet),
+    ) -> Self {
+        let mut has = Self {
+            own: 0,
+            above: 0,
+            is_sure: true,
+            is_there: true,
+        };
+        for (at, term) in terms.terms.iter().enumerate() {
+            if !term.is_required() {
+                continue;
+            }
+            let in_title = title.per_term.get(at).copied().flatten();
+            let in_body = body.and_then(|body| body.per_term.get(at).copied().flatten());
+            let own = in_title.into_iter().chain(in_body).reduce(Proof::or);
+            let is_above = place.has(at);
+            has.own += usize::from(own.is_some());
+            has.above += usize::from(own.is_none() && is_above);
+            has.is_there &= is_above || own.is_none_or(|own| own.evidence().is_there());
+            has.is_sure &= is_above || own.is_some_and(|own| own.evidence().is_sure());
+        }
+        has
+    }
+}
+
 impl Step {
-    /// The number of required terms that a page needs at least. Once words may be missing, those that no
-    /// page has are not asked for: only they would be left out then.
+    /// The number of required terms that a page needs at least, itself or by what is above it. One of them it has to have
+    /// itself.
     #[must_use]
     pub fn least(&self) -> usize {
-        let required = self.terms.required();
-        let known = self.terms.required().filter(|term| term.pages > 0);
-        let least = match self.stage.missing() {
-            0 => required.count(),
-            missing => known.count().min(required.count().saturating_sub(missing)),
-        };
-        least.max(1)
+        match self.stage {
+            Stage::SomeMissing => 1,
+            Stage::Title
+            | Stage::InTitle
+            | Stage::Typed
+            | Stage::InParts
+            | Stage::Inside
+            | Stage::Respelled => self.terms.required().count().max(1),
+        }
     }
 
-    /// How sure it is that the pages of this step are what was asked for.
+    /// Whether a page can be sure by this step at all.
     #[must_use]
     pub const fn certainty(&self) -> Certainty {
-        self.stage.certainty(&self.terms.reading)
+        match (self.stage, &self.terms.reading) {
+            (Stage::Title | Stage::InTitle, _)
+            | (Stage::Typed | Stage::InParts | Stage::Inside, Reading::AsTyped) => {
+                Certainty::Complete
+            }
+            (Stage::Typed | Stage::InParts | Stage::Inside, Reading::OtherLayout(_))
+            | (Stage::Respelled | Stage::SomeMissing, _) => Certainty::Guessed,
+        }
     }
 
-    /// The score of a page by one of its names and its text. `None` if it is no result of this step.
-    /// `title` has the words of `name`. What the query excludes is not looked at.
+    /// What there is to say of a page by one of its names and its text. `None` if it is no result of this step.
+    /// `title` has the words of `name`, and `place` the terms that a page above has in its title. What the query
+    /// excludes is not looked at.
     #[must_use]
     pub fn judge(
         &self,
         name: &str,
         title: Title<'_>,
-        body: Option<&BodyMatch>,
+        (body, place): (Option<&BodyMatch>, TermSet),
         standing: Standing,
-    ) -> Option<Score> {
-        let words = title.words.len();
-        if self.title.as_ref().is_some_and(|t| !t.may_be(name, words)) {
+    ) -> Option<Judged> {
+        let words = title;
+        if self
+            .title
+            .as_ref()
+            .is_some_and(|t| !t.may_be(name, words.words.len()))
+        {
             return None;
         }
-        let title = match_title(&self.terms, title);
-        let has = |at: usize| {
-            let in_title = title.per_term.get(at);
-            let in_body = body.and_then(|body| body.per_term.get(at));
-            in_title
-                .into_iter()
-                .chain(in_body)
-                .any(|share| !share.is_none())
-        };
-        let terms = self.terms.terms.iter().enumerate();
-        let found = terms.filter(|(at, term)| term.is_required() && has(*at));
-        if found.count() < self.least() {
+        let title = match_title(&self.terms, words);
+        let has = Has::new(&self.terms, &title, (body, place));
+        if has.own == 0 || has.own + has.above < self.least() {
             return None;
         }
-        let is_named = |at: &usize| {
-            title
-                .per_term
-                .get(*at)
-                .is_some_and(|share| !share.is_none())
-        };
-        let certainty = if self.doubted.iter().all(is_named) {
-            self.certainty()
-        } else {
-            Certainty::Guessed
-        };
-        let signals = Signals {
+        let mut signals = Signals {
             title,
             body: body.cloned(),
+            place,
             standing,
-            whole: self.stage.whole(&self.terms),
+            whole: Whole::WordMissing,
+            accents: self.typed.compare(words),
         };
-        Some(score(&signals, &self.terms).with(certainty))
+        let (whole, certainty) = self.verdict(&has, &signals);
+        signals.whole = whole;
+        Some(Judged {
+            score: score(&signals, &self.terms).with(certainty),
+            whole,
+        })
+    }
+
+    fn verdict(&self, has: &Has, signals: &Signals) -> (Whole, Certainty) {
+        if self.stage == Stage::Title {
+            let whole = match signals.accents {
+                Accents::AsTyped => Whole::Title,
+                // Nearly what was typed: "Résumé" is no page called "Resume".
+                Accents::Otherwise => Whole::AsTyped,
+            };
+            return (whole, Certainty::Complete);
+        }
+        let firm = signals.firm();
+        if !has.is_there || has.own + has.above < self.terms.required().count() {
+            return (Whole::WordMissing, Certainty::Guessed);
+        }
+        let mut required = self.terms.terms.iter().enumerate();
+        if !required.all(|(at, term)| !term.is_required() || firm.has(at)) {
+            return (Whole::Scattered, Certainty::Guessed);
+        }
+        if !has.is_sure || matches!(self.terms.reading, Reading::OtherLayout(_)) {
+            return (Whole::Respelled, Certainty::Guessed);
+        }
+        (Whole::AsTyped, Certainty::Complete)
     }
 
     /// The words that may have been meant instead of what was typed.
@@ -275,7 +380,12 @@ impl Step {
                     typed: &term.typed.as_ref()?.text,
                     word: &word.text,
                 }),
-                Form::Word(_) | Form::Stem(_) | Form::Phrase(_) | Form::All(_) => None,
+                Form::Word(_)
+                | Form::Stem(_)
+                | Form::Akin(_)
+                | Form::Initials(_)
+                | Form::Phrase(_)
+                | Form::All(_) => None,
             })
         })
     }

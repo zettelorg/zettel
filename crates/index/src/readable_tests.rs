@@ -10,7 +10,7 @@ use zettel_find::{Errors, FirstLetter, Stage, Typing, Vocabulary, WordEnd};
 
 use super::*;
 use crate::testing::words_looked_at;
-use crate::{Asker, Broken, Coverage, Filters, Index, Opened, Order, Page, Version};
+use crate::{Asker, Broken, Comments, Coverage, Filters, Index, Opened, Order, Page, Version};
 
 fn id(number: u32) -> Uuid {
     Uuid::from_u128(number.into())
@@ -28,6 +28,7 @@ fn page<'a>(
         version: Version(id(number)),
         list: AccessListId(id(list)),
         space: SpaceId(id(1)),
+        parent: None,
         author: None,
         tags: &[],
         edited: time,
@@ -35,6 +36,7 @@ fn page<'a>(
         title,
         names: &[],
         body,
+        comments: &[],
     }
 }
 
@@ -46,7 +48,10 @@ fn text(text: &str) -> [zettel_text::Block<'_>; 1] {
 }
 
 fn lists(numbers: impl IntoIterator<Item = u32>) -> ReadableLists {
-    ReadableLists::new(numbers.into_iter().map(|number| AccessListId(id(number))))
+    ReadableLists::new(
+        numbers.into_iter().map(|number| AccessListId(id(number))),
+        Comments::Told,
+    )
 }
 
 fn asker() -> Asker {
@@ -328,6 +333,24 @@ fn a_search_gives_up_only_because_of_what_the_person_can_read() {
         }
     }
     assert!((9..45).contains(&given_up), "{given_up}");
+}
+
+/// What waits is stored once it is much, and nobody has to say so. A page with a comment is written twice.
+#[test]
+fn a_page_with_a_comment_waits_as_two() {
+    let is_stored = |comments: &[&str]| {
+        let index = Index::in_memory().unwrap().with_limits(TIGHT);
+        let mut writer = index.writer().unwrap();
+        let sixty = text("marigolds, and more marigolds, and marigolds beside them all");
+        let page = page(1, 1, "", &sixty);
+        writer.put(&Page { comments, ..page }).unwrap();
+        // Whatever still waits is lost.
+        writer.close().unwrap();
+        let view = index.view(&lists([1]), People::default()).unwrap();
+        view.count("marigolds", WordEnd::Whole) == 1
+    };
+    assert!(!is_stored(&[]));
+    assert!(is_stored(&["ah"]));
 }
 
 /// Whichever list comes first, and however the pages are spread over the files.

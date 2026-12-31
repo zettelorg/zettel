@@ -10,7 +10,10 @@ const W = "/api/workspaces/{workspace_id}";
 
 export const box = (page: Page) => page.getByRole("combobox", { name: "Find a page" });
 export const group = (page: Page, name: string) => page.getByRole("group", { name });
-export const inText = (page: Page) => group(page, "In page text").getByRole("option");
+/** The pages that were found, by this browser and by the server: one list. */
+export const pagesFound = (page: Page) => group(page, "Pages").getByRole("option");
+/** What the server found after everything else was on screen. */
+export const foundLate = (page: Page) => group(page, "More pages").getByRole("option");
 export const selected = (page: Page) => page.getByRole("option", { selected: true });
 /**
  * One of the lines under the list, by its words. A screen reader is told the same sentence in
@@ -63,6 +66,8 @@ export const hit = (node: unknown, more: Partial<Hit> = {}): Hit => ({
   reason: { why: "as_typed" },
   certainty: "complete",
   coverage: "whole",
+  found_in: ["title"],
+  words: 40,
   url: "https://notes.example.org/",
   ...more,
 });
@@ -71,6 +76,8 @@ export const hit = (node: unknown, more: Partial<Hit> = {}): Hit => ({
 export const found = (items: Hit[], next: string | null = null): Plain<SearchResponse> => ({
   items,
   read_as: [],
+  query: { ignored: [], excluded: [], not_found: [] },
+  complete: { counted: "all", pages: items.length },
   index: { index: "ready" },
   next,
 });

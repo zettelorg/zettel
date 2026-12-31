@@ -2,12 +2,13 @@ use std::collections::HashSet;
 
 use anyhow::{Result, anyhow};
 use serde_json::json;
-use zettel_api::{PageId, RestrictKeep, SearchCertainty, SearchRank};
+use zettel_api::{PageId, QueryRead, RestrictKeep, SearchCertainty, SearchCount, SearchRank};
+use zettel_find::Whole;
 
 use zettel_test_support::fixtures::Tree;
 
 use super::super::desk::{Job, Rebuild};
-use super::super::look::{Detail, How, Row};
+use super::super::look::{Detail, Row};
 use super::super::marks::Marks;
 use super::super::testing::{Stage, query};
 use super::*;
@@ -21,7 +22,7 @@ fn row(page: PageId, score: f64) -> Row {
         },
         name: Some("Not any more".to_owned()),
         detail: Detail::default(),
-        how: How::AsTyped,
+        whole: Whole::AsTyped,
         marks: Arc::new(Marks::none()),
     }
 }
@@ -66,6 +67,8 @@ async fn a_page_that_goes_before_it_is_shown_is_in_no_part_of_the_answer() -> Re
         let results = Results {
             rows: vec![row(first, 3.0), row(second, 2.0), row(third, 1.0)],
             has_more,
+            query: QueryRead::default(),
+            complete: SearchCount::All { pages: 3 },
             effort: 0,
             files: 1,
         };
@@ -73,10 +76,10 @@ async fn a_page_that_goes_before_it_is_shown_is_in_no_part_of_the_answer() -> Re
         anyhow::Ok(shown.map_err(|it| anyhow!("{it:?}"))?)
     };
     let next = |shown: Option<Shown>| {
-        let (hits, _, next) = shown?;
-        let ids: Vec<_> = hits.iter().map(|hit| hit.id).collect();
+        let Shown { items, next, .. } = shown?;
+        let ids: Vec<_> = items.iter().map(|hit| hit.id).collect();
         // Nobody is told of a name that the page has no more.
-        assert!(hits.iter().all(|hit| hit.found_as.is_none()));
+        assert!(items.iter().all(|hit| hit.found_as.is_none()));
         Some((ids, next.map(|next| next.read().unwrap().page_id)))
     };
     assert_eq!(

@@ -108,7 +108,7 @@ fn typed_words(term: &Term) -> Vec<&str> {
             .map(|word| word.pattern.text.as_str())
             .collect(),
         (None, Some(Form::All(words))) => words.iter().map(|word| word.text.as_str()).collect(),
-        (None, Some(Form::Stem(_)) | None) => Vec::new(),
+        (None, Some(Form::Stem(_) | Form::Akin(_) | Form::Initials(_)) | None) => Vec::new(),
     }
 }
 

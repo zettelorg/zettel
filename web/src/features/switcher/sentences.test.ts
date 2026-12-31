@@ -22,7 +22,41 @@ const quiet: Said = {
   pending: [],
   unread: [],
   readAs: [],
+  query: null,
 };
+
+describe("how the words were read", () => {
+  const query = { ignored: ["the"], excluded: [], not_found: [] };
+
+  it.each<[string, Partial<Said>, string[]]>([
+    ["a common word", { query }, []],
+    [
+      "words that no page has",
+      { query: { ...query, not_found: ["xylotrope", "alone files"] } },
+      ["No page has “xylotrope”, “alone files”."],
+    ],
+    [
+      "one that was read as another",
+      {
+        query: { ...query, not_found: ["anual"] },
+        readAs: [{ typed: "Anual", words: ["annual"] }],
+      },
+      ["Read “Anual” as “annual”."],
+    ],
+    [
+      "one, where nothing was found at all",
+      { note: "nothing", query: { ...query, not_found: ["ledger"] } },
+      ["Nothing found for “ledger”."],
+    ],
+    [
+      "a word behind a dash",
+      { query: { ...query, excluded: ["lentil"] } },
+      ["Pages with “lentil” are left out, for the dash before it."],
+    ],
+  ])("%s", (_, said, lines) => {
+    expect(linesOf({ ...quiet, ...said })).toEqual(lines);
+  });
+});
 
 describe("the lines under the list", () => {
   it.each<[string, Partial<Said>, string[]]>([
@@ -138,6 +172,6 @@ describe("the switcher, when the server cannot search", () => {
     answer("ledgers");
     texts.found([aHit(aNode(40))], { index: { index: "building" } });
     pass(ANNOUNCE_MS);
-    expect(model.view().announcement).toMatch(/^1 in page text\. The server is still reading/);
+    expect(model.view().announcement).toMatch(/^1 page\. The server is still reading/);
   });
 });

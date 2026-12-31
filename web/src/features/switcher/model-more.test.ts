@@ -56,7 +56,7 @@ describe("“More results”", () => {
     const before = drawn().slice(0, 3);
     model.enter("here");
     texts.part(hits(0x40, 2), moreFollow());
-    expect(drawn()).toEqual([...before, "text:40", "text:41", "text:xt"]);
+    expect(drawn()).toEqual([...before, "pages:40", "pages:41", "pages:xt"]);
     expect(sel()).toBe("40");
     model.enter("here");
     expect(opened).toEqual(["40"]);
