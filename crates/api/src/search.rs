@@ -327,6 +327,8 @@ pub enum SearchReason {
     Without {
         words: Vec<String>,
     },
+    /// It says something like what was typed, in whatever words.
+    ByMeaning,
 }
 
 /// Whether a page is sure to have all that was typed. What lacks a word comes after every page that has all of them.
@@ -481,6 +483,24 @@ pub enum IndexState {
     Building,
 }
 
+/// What is known of what the pages mean, for `similar`. It is about pages that the reader can open, and about no others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum MeaningState {
+    /// This server does not know it.
+    Off,
+    /// Not looked at: somebody is still typing, or this search is about exact words, titles or an order by date, or it is
+    /// a later part.
+    NotAsked,
+    Ready,
+    /// Some pages were not read yet: all of them after it was turned on, or one that was made a minute ago.
+    Building,
+    /// There are too many: only those that were edited last were looked at.
+    InPart,
+    /// It would have taken too long.
+    Busy,
+}
+
 /// The same for all pages of the workspace, for its admins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "index", rename_all = "snake_case")]
@@ -508,12 +528,19 @@ wire_list! {
         /// Only pages that the reader can see are counted.
         complete: SearchCount,
         index: IndexState,
+        /// Pages that say something like the text in other words, the nearest first, at most 5. They may have none of the
+        /// words, and are beside `items`: one that is a guess there can be here too. Left out if there are none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        similar: Vec<SearchHit>,
+        meaning: MeaningState,
     }
 }
 
 impl SearchResponse {
     /// The most spaces that are named beside the pages.
     pub const MAX_SPACES: usize = 5;
+    /// The most pages in `similar`.
+    pub const MAX_SIMILAR: usize = 5;
 }
 
 small_number! {

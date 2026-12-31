@@ -96,7 +96,7 @@ controllers:
           #
           # Whether a small model on this server reads the pages, so that search can find what somebody means: on or off
           # (default). Nothing leaves the server. No search uses it yet, and the image does not have the model: it needs a
-          # volume, and 480 MiB of memory at least.
+          # volume, and 640 MiB of memory at least.
           # ZETTEL_MEANING: "on"
           # ZETTEL_MEANING_MODEL: /opt/zettel/model
           #

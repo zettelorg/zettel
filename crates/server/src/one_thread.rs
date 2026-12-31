@@ -5,27 +5,58 @@
 //! only as long as it has a single thread, and in Rust not without `unsafe`. It can replace itself, though: the same
 //! program, with the same process id, the same files and the same arguments.
 
-use std::ffi::OsStr;
-
-/// For a server that is to use the model, unless somebody has said how many threads there should be. If it cannot be done,
-/// the server goes on as it is, with those threads.
 #[cfg(unix)]
-pub(crate) fn begin_again_with_one() {
+mod unix {
+    use std::ffi::OsStr;
     use std::os::unix::process::CommandExt as _;
+    use std::path::Path;
+    use std::process::Command;
 
-    let is_on = |value: &OsStr| matches!(value.to_str().map(str::trim), Some("on" | "true"));
-    let is_server = std::env::args_os().len() == 1;
-    let is_on = std::env::var_os("ZETTEL_MEANING").is_some_and(|value| is_on(&value));
-    if !is_server || !is_on || std::env::var_os("RTEN_NUM_THREADS").is_some() {
-        return;
+    use anyhow::Context as _;
+
+    const AGAIN: &str = "the server could not begin once more with RTEN_NUM_THREADS=1, which it needs while ZETTEL_MEANING \
+                         is on. Set that variable yourself, and it need not";
+
+    /// For a server that is to use the model, unless somebody has said how many threads there should be.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot be done. **The server must not go on then**: what Rust does before it replaces a program has made a
+    /// closed pipe deadly for this one, and the next line of the log could end it.
+    pub(crate) fn begin_again_with_one() -> anyhow::Result<()> {
+        let is_on = |value: &OsStr| matches!(value.to_str().map(str::trim), Some("on" | "true"));
+        let is_server = std::env::args_os().len() == 1;
+        let is_on = std::env::var_os("ZETTEL_MEANING").is_some_and(|value| is_on(&value));
+        if !is_server || !is_on || std::env::var_os("RTEN_NUM_THREADS").is_some() {
+            return Ok(());
+        }
+        replace_with(&std::env::current_exe().context(AGAIN)?)
     }
-    if let Ok(program) = std::env::current_exe() {
-        // It only returns if it has failed.
-        let _failed = std::process::Command::new(program)
-            .env("RTEN_NUM_THREADS", "1")
-            .exec();
+
+    /// It only returns if it has failed.
+    fn replace_with(program: &Path) -> anyhow::Result<()> {
+        let failed = Command::new(program).env("RTEN_NUM_THREADS", "1").exec();
+        Err(failed).context(AGAIN)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn whoever_cannot_begin_again_ends_and_says_what_to_do() {
+            let error = replace_with(Path::new("/no/such/program")).unwrap_err();
+            let error = format!("{error:#}");
+            assert!(error.contains("Set that variable yourself"), "{error}");
+            assert!(error.contains("No such file"), "{error}");
+        }
     }
 }
 
+#[cfg(unix)]
+pub(crate) use unix::begin_again_with_one;
+
 #[cfg(not(unix))]
-pub(crate) fn begin_again_with_one() {}
+pub(crate) fn begin_again_with_one() -> anyhow::Result<()> {
+    Ok(())
+}

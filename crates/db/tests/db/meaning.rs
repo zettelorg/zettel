@@ -1,11 +1,15 @@
 //! What pages mean: which ones a model has to read, what it gets, and what is stored of it.
 
+use std::collections::HashSet;
+
 use anyhow::{Context as _, Result};
 use zettel_api::PageId;
 use zettel_db::Walk;
 use zettel_db::meaning::{NewMeaning, PageToRead};
-use zettel_meaning::{CutPiece, MadeBy, PagePassages, Passage, PassageVector, Passages, cut_page};
-use zettel_test_support::fixtures::{Bodies, Comments, paragraph, words};
+use zettel_meaning::{
+    CutPiece, MadeBy, OfText, PagePassages, Passage, PassageVector, Passages, cut_page,
+};
+use zettel_test_support::fixtures::{Bodies, Comments, Tree, paragraph, words};
 
 use crate::tree::support::Stage;
 
@@ -46,7 +50,7 @@ impl Library {
     async fn unread(&self, model: &str) -> Result<Vec<PageId>> {
         let db = &self.stage.db;
         Ok(db
-            .pages_without_meaning(self.stage.world.a.id, made_by(model), 100)
+            .pages_without_meaning(self.stage.world.a.id, made_by(model), 1_000)
             .await?)
     }
 
@@ -54,6 +58,20 @@ impl Library {
         let db = &self.stage.db;
         let read = db.page_to_read(self.stage.world.a.id, page, made_by("one"));
         read.await?.context("no such page")
+    }
+
+    async fn texts(
+        &self,
+        pages: &[PageId],
+        model: &str,
+    ) -> Result<Vec<(PageId, Passages<OfText>)>> {
+        let (db, workspace) = (&self.stage.db, self.stage.world.a.id);
+        let found = db.text_meanings(workspace, pages, made_by(model), 1 << 20);
+        let read = found.await?.pages.into_iter().map(|(page, stored)| {
+            let read = stored.read(made_by(model))?;
+            Ok((page, read.context("of another model")?))
+        });
+        read.collect()
     }
 
     /// Reads a page and stores what came of it.
@@ -117,12 +135,9 @@ async fn a_model_reads_each_page_once_and_again_when_it_is_another() -> Result<(
     assert!(library.unread("another").await?.contains(&page));
     let read = library.to_read(page).await?;
     assert!(read.is_read && read.before.as_ref() == Some(&passages));
-    let found = db
-        .meanings(a.id, &[page, stage.pages.root], made_by("one"))
-        .await?;
-    assert_eq!(found.pages, [(page, passages.clone())]);
-    let other = db.meanings(a.id, &[page], made_by("another")).await?;
-    assert_eq!(other.pages, []);
+    let found = library.texts(&[page, stage.pages.root], "one").await?;
+    assert_eq!(found, [(page, passages.text.clone())]);
+    assert_eq!(library.texts(&[page], "another").await?, []);
 
     // A tag, or another place: the same pieces, and only the version is another one.
     let another = "UPDATE pages SET search_version = gen_random_uuid() WHERE id = $1::uuid";
@@ -145,7 +160,7 @@ async fn nothing_is_known_of_a_page_that_is_gone() -> Result<()> {
     let read = library.to_read(page).await?;
     db.trash_page(&stage.owner, page).await?;
     assert!(db.page_to_read(a, page, made_by("one")).await?.is_none());
-    assert_eq!(db.meanings(a, &[page], made_by("one")).await?.pages, []);
+    assert_eq!(library.texts(&[page], "one").await?, []);
     let new = NewMeaning {
         version: read.version,
         made_by: made_by("one"),
@@ -194,13 +209,80 @@ async fn what_is_stored_has_no_word_of_the_page_and_is_known_when_it_is_damaged(
                    WHERE page_id = $1::uuid";
     library.run(damage, page).await?;
     assert_eq!(look().await?, (2, vec![page]));
-    let found = db
-        .meanings(a, &[page, stage.pages.root], made_by("one"))
-        .await?;
-    assert_eq!((found.pages.len(), found.damaged), (1, vec![page]));
+    let pages = [page, stage.pages.root];
+    let found = db.text_meanings(a, &pages, made_by("one"), 1 << 20).await?;
+    let read = found
+        .pages
+        .iter()
+        .map(|(page, it)| (*page, it.read(made_by("one"))));
+    for (found, read) in read {
+        assert_eq!(read.is_err(), found == page);
+    }
+    let found = db.damaged_meanings(a, None).await?;
+    assert!(found.is_some_and(|(_, damaged)| damaged.len() <= 1));
     let read = library.to_read(page).await?;
     assert!(!read.is_read && read.before.is_none());
     db.forget_meanings(a, &[page]).await?;
     assert!(library.unread("one").await?.contains(&page));
+    library.stage.close().await
+}
+
+/// Whoever asks about many pages gets as much as there is room for, and asks on. Who is told nothing of what people say asks
+/// for nothing that has to do with it.
+#[tokio::test]
+async fn numbers_come_in_parts_of_so_many_bytes() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, p) = (&library.stage, &library.stage.pages);
+    let (db, a) = (&stage.db, stage.world.a.id);
+    for page in [p.root, p.child, p.extended] {
+        library.read(page).await?;
+    }
+    // One of them, the diary, was never read.
+    let pages = [p.root, p.diary, p.child, p.extended];
+    for (bytes, asked, count) in [(1, 2, 1), (407, 3, 2), (1 << 20, 4, 3)] {
+        let found = db.text_meanings(a, &pages, made_by("one"), bytes).await?;
+        assert_eq!((found.asked, found.pages.len()), (asked, count), "{bytes}");
+    }
+    let said = db.comment_meanings(a, &pages, made_by("one"), 1 << 20);
+    assert_eq!(said.await?.pages.len(), 3);
+    let (_, code) = crate::doors::sources()?
+        .into_iter()
+        .find(|(name, _)| name == "meaning/stored.rs")
+        .context("no such file")?;
+    let of_texts = code.split("pub async fn text_meanings").nth(1);
+    let of_texts = of_texts.and_then(|it| it.split("pub async fn").next());
+    assert!(
+        !of_texts
+            .context("no such function")?
+            .contains("of_comments")
+    );
+    library.stage.close().await
+}
+
+/// See `Halves` in `meaning/walk.rs`.
+#[tokio::test]
+async fn whatever_the_disk_has_lost_is_named_and_the_others_are_looked_at() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, page) = (&library.stage, library.stage.pages.child);
+    let (db, a) = (&stage.db, stage.world.a.id);
+    let tree = Tree::new(&stage.test_db, &stage.world.a);
+    tree.many(stage.pages.root, 100).await?;
+    for page in library.unread("one").await? {
+        library.read(page).await?;
+    }
+    library.read(page).await?;
+    assert_eq!(library.unread("one").await?, []);
+    stage.test_db.break_block("page_meaning", 0).await?;
+    let lost = library.unread("one").await?;
+    assert!(!lost.is_empty() && lost.len() < 60, "{}", lost.len());
+    let (mut after, mut damaged) = (None, Vec::new());
+    while let Some((last, some)) = db.damaged_meanings(a, after).await? {
+        after = Some(last);
+        damaged.extend(some);
+    }
+    let set = |pages: &[PageId]| pages.iter().copied().collect::<HashSet<_>>();
+    assert_eq!(set(&damaged), set(&lost));
+    let read = db.page_to_read(a, lost[0], made_by("one")).await?;
+    assert!(read.is_some_and(|read| read.before.is_none() && !read.is_read));
     library.stage.close().await
 }

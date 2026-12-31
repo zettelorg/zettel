@@ -4,6 +4,7 @@
 //!
 //! 1. What this person can read, and what they opened and marked, is read from the database.
 //! 2. The index says what fits, and the database which of that they may see (`look.rs`).
+//!    Beside that, a model reads what is typed, and pages that say the same are looked for (`similar.rs`).
 //! 3. What is shown is read once more for this person, in one statement: whoever has lost a page by now does not
 //!    get it. Then the texts are cut (`hits.rs`).
 //!
@@ -22,8 +23,8 @@ use std::time::{Duration, Instant};
 
 use time::OffsetDateTime;
 use zettel_api::{
-    ApiErrorCode, IndexState, PageId, QueryRead, SearchCount, SearchCursor, SearchPlace,
-    SearchRequest, SearchResponse,
+    ApiErrorCode, IndexState, MeaningState, PageId, QueryRead, SearchCount, SearchCursor,
+    SearchPlace, SearchRequest, SearchResponse,
 };
 use zettel_db::search::{FoundPage, Searcher};
 use zettel_db::{DbError, Scope};
@@ -34,6 +35,7 @@ use super::desk::{Desk, Open};
 use super::hits::{self, Page};
 use super::look::{Look, Results, Stop, days_since, look};
 use super::own::OwnChanges;
+use super::similar::{self, InView};
 use super::spaces;
 use super::wanted::{Called, Wanted};
 use crate::app_error::AppError;
@@ -100,6 +102,8 @@ async fn pages(
             query: QueryRead::default(),
             complete: SearchCount::All { pages: 0 },
             index: own.on(IndexState::Ready),
+            similar: Vec::new(),
+            meaning: MeaningState::NotAsked,
             next: None,
         }),
     }
@@ -146,6 +150,8 @@ async fn once(
         asker: asker(scope, &searcher, wanted.now),
     };
     let looked_in = Arc::clone(&index);
+    let in_view = InView::of(&index, &asked);
+    let nearby = similar::nearby(state, scope.workspace_id(), wanted, in_view);
     let results = search.shared.cpu.converse(
         Lane::Search,
         move |database| look(&looked_in, &asked, database),
@@ -157,7 +163,9 @@ async fn once(
             }
         },
     );
-    let results: Result<Results, Stop> = results.await?;
+    // Beside each other: whoever looks for words does not wait for the numbers longer than they take.
+    let (results, nearby) = tokio::join!(results, nearby);
+    let results: Result<Results, Stop> = results?;
     let results = match results {
         Ok(results) => results,
         Err(Stop::Index(broken)) => return failed(broken, &desk, &index),
@@ -170,7 +178,11 @@ async fn once(
         let (files, effort) = (results.files, results.effort);
         tracing::info!(?took, lists, files, words, effort, "a slow search");
     }
-    let answer = show(state, scope, wanted, results).await?;
+    let sure = results.sure.clone();
+    let (answer, similar) = tokio::try_join!(
+        show(state, scope, wanted, results),
+        similar::show(state, scope, wanted, (&nearby, &sure))
+    )?;
     let Some(shown) = answer else {
         return Ok(Err(Again::NothingLeft));
     };
@@ -181,6 +193,8 @@ async fn once(
         query: shown.query,
         complete: shown.complete,
         index: own.on(index_state),
+        similar,
+        meaning: nearby.state,
         next: shown.next,
     }))
 }
@@ -268,7 +282,7 @@ impl Shown {
 }
 
 /// What people say about those of the pages that were found by a comment.
-async fn said_about(
+pub(super) async fn said_about(
     state: &AppState,
     scope: &Scope,
     pages: &[PageId],

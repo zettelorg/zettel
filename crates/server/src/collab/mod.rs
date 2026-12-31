@@ -62,7 +62,7 @@ use zettel_db::body::BodyRef;
 use zettel_doc::engine::{self, MessageLimits, Stored as EngineStored};
 use zettel_doc::schema::engine_config;
 
-use crate::{AppState, Cpu, CpuPanic, Lane, Memory};
+use crate::{AppState, Cpu, CpuPanic, Lane, MeaningPlan, Memory};
 use budgets::Budgets;
 use course::{Helm, Phase};
 use memory::Pools;
@@ -96,6 +96,8 @@ pub struct Collab {
 #[derive(Debug)]
 struct Setup {
     memory: Memory,
+    /// What is taken of it for something else: see [`Pools::new`].
+    beside: usize,
     policy: Policy,
     pace: PagePace,
     /// How many there may be.
@@ -106,6 +108,7 @@ impl Setup {
     fn new(memory: Memory) -> Self {
         Self {
             memory,
+            beside: 0,
             policy: Policy::default(),
             pace: PagePace::default(),
             sockets: budgets::SOCKETS,
@@ -144,14 +147,30 @@ impl Collab {
         Self::with(store, cpu, Setup::new(memory))
     }
 
+    /// The same beside the model behind search by meaning.
+    #[must_use]
+    pub fn beside_meaning(
+        store: impl BodyStore,
+        cpu: Cpu,
+        memory: Memory,
+        plan: &MeaningPlan,
+    ) -> Self {
+        let setup = Setup {
+            beside: plan.memory(),
+            ..Setup::new(memory)
+        };
+        Self::with(store, cpu, setup)
+    }
+
     fn with(store: impl BodyStore, cpu: Cpu, setup: Setup) -> Self {
         let Setup {
             memory,
+            beside,
             policy,
             pace,
             sockets,
         } = setup;
-        let pools = Pools::new(memory);
+        let pools = Pools::new(memory, beside);
         let rooms = Arc::new(Rooms {
             store: Arc::new(store),
             cpu: cpu.clone(),

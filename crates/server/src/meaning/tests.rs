@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result};
 use zettel_api::{Block, BlockContent, HeadingLevel, Inline, PageId, RestrictKeep};
 use zettel_db::{ClientInfo, Db, Scope, SecretHash, SessionSecret};
 use zettel_embed_mock::MockModel;
-use zettel_test_support::fixtures::{Bodies, Comments, PageWorld, World, paragraph, words};
+use zettel_test_support::fixtures::{Bodies, Comments, PageWorld, Tree, World, paragraph, words};
 use zettel_test_support::{TestDb, until};
 
 use super::queue::{PATIENCE, Patience};
@@ -17,6 +17,7 @@ use crate::Cpu;
 /// So that a page is read as soon as it was changed.
 const IMPATIENT: Patience = Patience {
     quiet: Duration::ZERO,
+    again: Duration::from_millis(50),
     ..PATIENCE
 };
 
@@ -42,7 +43,7 @@ impl Stage {
     }
 
     fn meaning(&self) -> Meaning {
-        let room = MeaningRoom::for_tests(1 << 20);
+        let room = MeaningRoom::for_tests(16 << 20);
         Meaning::with(self.db.clone(), Cpu::default(), &room, (IMPATIENT, false))
     }
 
@@ -104,9 +105,11 @@ impl Stage {
 
     /// How many passages the text of a page has, and what people say about it.
     async fn counts(&self, meaning: &Meaning, page: PageId) -> Result<(usize, usize)> {
-        let found = meaning.passages(self.world.a.id, &[page]).await?;
-        let found = found[0].as_ref().context("nobody has read it")?;
-        Ok((found.text.0.len(), found.comments.0.len()))
+        let text = meaning.texts(self.world.a.id, &[page]).await?;
+        let comments = meaning.comments(self.world.a.id, &[page]).await?;
+        let text = text[0].as_ref().context("nobody has read it")?;
+        let comments = comments[0].as_ref().context("nobody has read it")?;
+        Ok((text.0.len(), comments.0.len()))
     }
 
     async fn end(self, meaning: Meaning) -> Result<()> {
@@ -174,8 +177,9 @@ async fn only_what_is_new_is_computed() -> Result<()> {
     assert_eq!(other.passages(), model_reads_all(&stage).await?);
     // What the first one has made is there for nobody.
     let made_by = zettel_embed::Embed::made_by(&*model);
-    let old = stage.db.meanings(workspace, &[page], made_by).await?;
-    assert_eq!(old.pages, []);
+    let pages = [page];
+    let old = stage.db.text_meanings(workspace, &pages, made_by, 1_000);
+    assert_eq!(old.await?.pages, []);
     stage.end(meaning).await
 }
 
@@ -195,14 +199,14 @@ async fn a_piece_that_is_too_long_for_the_model_is_read_in_parts() -> Result<()>
     let meaning = stage.started(&model).await?;
     let text = (0..60).map(|n| format!("word{n} ")).collect::<String>();
     stage.write(&meaning, page, &[paragraph(&text)]).await?;
-    let found = meaning.passages(stage.world.a.id, &[page]).await?;
+    let found = meaning.texts(stage.world.a.id, &[page]).await?;
     let found = found[0].as_ref().context("nobody has read it")?;
-    let first = found.text.0[0].hash;
-    assert!(found.text.0.len() >= 4 && found.text.0.iter().all(|it| it.hash == first));
+    let first = found.0[0].hash;
+    assert!(found.0.len() >= 4 && found.0.iter().all(|it| it.hash == first));
     for word in ["word0", "word33", "word59"] {
         let asked = meaning.query(word.to_owned()).await?;
         // This one test compares by itself: whether the word is in there is what it asks.
-        let near = found.text.0.iter().map(|it| asked.cosine(&it.vector));
+        let near = found.0.iter().map(|it| asked.cosine(&it.vector));
         assert!(near.fold(-1.0, f32::max) > 0.15, "{word} was left out");
     }
     let read = model.passages();
@@ -234,12 +238,14 @@ async fn a_page_that_is_deleted_or_moved_leaves_the_memory() -> Result<()> {
     let meaning = stage.started(&model).await?;
     let owner = stage.owner().await?;
     let pages = [p.child, p.restricted, p.extended];
-    let has = |page| meaning.shared.cache.has(workspace, page);
-    let found = meaning.passages(workspace, &pages).await?;
+    let shared = &meaning.shared;
+    let has = |page| shared.texts.has(workspace, page) || shared.comments.has(workspace, page);
+    let found = meaning.texts(workspace, &pages).await?;
+    meaning.comments(workspace, &pages).await?;
     assert!(found.iter().all(Option::is_some) && pages.into_iter().all(has));
     stage.db.trash_page(&owner, p.extended).await?;
     until("the deleted page is gone", async || Ok(!has(p.extended))).await?;
-    assert!(meaning.passages(workspace, &[p.extended]).await?[0].is_none());
+    assert!(meaning.texts(workspace, &[p.extended]).await?[0].is_none());
     stage
         .db
         .restrict_page(&owner, p.child, RestrictKeep::OnlyMe)
@@ -250,7 +256,7 @@ async fn a_page_that_is_deleted_or_moved_leaves_the_memory() -> Result<()> {
     .await?;
     assert!(has(p.restricted));
     // Whoever can still read it gets it again.
-    assert!(meaning.passages(workspace, &[p.child]).await?[0].is_some());
+    assert!(meaning.texts(workspace, &[p.child]).await?[0].is_some());
     stage.end(meaning).await
 }
 
@@ -282,14 +288,146 @@ async fn without_a_model_nothing_is_known_and_nothing_is_read() -> Result<()> {
     meaning.begin(ModelSource::Folder(nowhere.path().to_owned()));
     let asked = meaning.query("soup".to_owned()).await;
     assert!(matches!(asked, Err(NotUnderstood::NotReady)), "{asked:?}");
-    let found = meaning
-        .passages(stage.world.a.id, &[stage.pages.child])
-        .await?;
-    assert_eq!(found, [None]);
+    let found = meaning.texts(stage.world.a.id, &[stage.pages.child]).await;
+    assert!(matches!(found, Err(NotUnderstood::NotReady)), "{found:?}");
     meaning.stop().await;
     let stored = stage
         .test_db
         .texts("SELECT count(*)::text FROM page_meaning", &[]);
     assert_eq!(stored.await?, [Some("0".to_owned())]);
     stage.end(meaning).await
+}
+
+/// What is stored of all pages, byte for byte.
+async fn stored(stage: &Stage) -> Result<Vec<Option<String>>> {
+    let all = "SELECT page_id || encode(of_text, 'hex') || ' ' || encode(of_comments, 'hex')
+                 FROM page_meaning ORDER BY page_id";
+    stage.test_db.texts(all, &[]).await
+}
+
+/// People say "Done" more than once, and have several headings without a text. Every page here is made of few words, so that
+/// most of its pieces are there twice.
+#[tokio::test]
+async fn a_page_that_is_read_again_is_the_same() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.child;
+    let model = Arc::new(MockModel::new().reading_at_most(12));
+    let meaning = stage.started(&model).await?;
+    let comments = Comments::new(&stage.test_db, &stage.world.a);
+    for _ in 0..5 {
+        comments
+            .thread(page, &stage.world.a.owner, &words("Done"))
+            .await?;
+    }
+    let long = "one long line of words ".repeat(12);
+    let mut number = 7_u32;
+    let mut some = |of: u32| {
+        number = number.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (number >> 16) % of
+    };
+    for round in 0..12 {
+        let blocks: Vec<Block> = (0..some(9))
+            .map(|_| match some(5) {
+                0 => heading("Open"),
+                1 => heading(""),
+                2 => paragraph("Done"),
+                3 => paragraph(&long),
+                _ => heading("Done"),
+            })
+            .collect();
+        stage.write(&meaning, page, &blocks).await?;
+        let first = stored(&stage).await?;
+        let read = model.passages();
+        for _ in 0..3 {
+            stage.changed(&meaning, page).await?;
+            assert!(stored(&stage).await? == first, "round {round} grows");
+        }
+        assert_eq!(model.passages(), read, "round {round}");
+        assert_eq!(
+            stage.counts(&meaning, page).await?.1,
+            1,
+            "five times the same"
+        );
+    }
+    stage.end(meaning).await
+}
+
+/// Whatever is wrong with one page, the others are read, and it is tried again.
+#[tokio::test]
+async fn a_page_that_cannot_be_stored_keeps_nobody_waiting() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.child;
+    for sql in [
+        "CREATE TABLE kept_out (page_id UUID)",
+        "CREATE FUNCTION keep_out() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+           IF EXISTS (SELECT 1 FROM kept_out k WHERE k.page_id = NEW.page_id) THEN
+             RAISE 'as the test wants it' USING ERRCODE = 'P0001';
+           END IF; RETURN NEW; END $$",
+        "CREATE TRIGGER keep_out BEFORE INSERT ON page_meaning FOR EACH ROW EXECUTE FUNCTION keep_out()",
+    ] {
+        stage.test_db.run(sql, &[]).await?;
+    }
+    let keep_out = "INSERT INTO kept_out VALUES ($1::uuid)";
+    stage.test_db.run(keep_out, &[&page.0.to_string()]).await?;
+    let meaning = stage.meaning();
+    meaning.begin(ModelSource::Ready(Arc::new(MockModel::new())));
+    let left = "SELECT id::text FROM pages p WHERE trashed_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM page_meaning m WHERE m.page_id = p.id)";
+    until("all others are read", async || {
+        Ok(stage.test_db.texts(left, &[]).await? == [Some(page.0.to_string())])
+    })
+    .await?;
+    stage.test_db.run("DELETE FROM kept_out", &[]).await?;
+    stage.settle(&meaning).await?;
+    stage.end(meaning).await
+}
+
+/// The disk of the database has lost a block of the table, or of what is kept beside it. Postgres gives every statement up
+/// that comes by it.
+#[tokio::test]
+async fn what_the_disk_has_lost_is_in_the_way_of_nothing_else() -> Result<()> {
+    for is_beside in [false, true] {
+        let stage = Stage::new().await?;
+        let (workspace, page) = (stage.world.a.id, stage.pages.child);
+        let tree = Tree::new(&stage.test_db, &stage.world.a);
+        // So many that the table has several blocks, and one page of which something is kept beside it.
+        tree.many(stage.pages.root, 100).await?;
+        let meaning = stage.started(&Arc::new(MockModel::new())).await?;
+        let sections: Vec<Block> = (0..30).map(|n| heading(&format!("Part {n}"))).collect();
+        stage.write(&meaning, page, &sections).await?;
+        meaning.stop().await;
+        let table = "SELECT CASE WHEN $1 = 'true' THEN reltoastrelid ELSE oid END::regclass::text
+                       FROM pg_class WHERE relname = 'page_meaning'";
+        let table = stage
+            .test_db
+            .texts(table, &[&is_beside.to_string()])
+            .await?;
+        let table = table[0].clone().context("no table")?;
+        // The first one has room for new rows, so Postgres would want to write each of them there, and could not.
+        let block = if is_beside { 0 } else { 1 };
+        stage.test_db.break_block(&table, block).await?;
+        let new = tree.page(stage.pages.team.top(), "A new page").await?;
+        let meaning = stage.meaning();
+        meaning.begin(ModelSource::Ready(Arc::new(MockModel::new())));
+        until("the new page is read", async || {
+            Ok(stage.counts(&meaning, new).await.is_ok())
+        })
+        .await?;
+        // Whatever is lost is as good as never read, and all others are given to whoever searches.
+        let all = "SELECT id::text FROM pages WHERE workspace_id = $1::uuid AND trashed_at IS NULL";
+        let all = stage
+            .test_db
+            .texts(all, &[&workspace.0.to_string()])
+            .await?;
+        let all = all.into_iter().flatten().map(|id| Ok(PageId(id.parse()?)));
+        let all: Vec<PageId> = all.collect::<Result<_>>()?;
+        let mut known = Vec::new();
+        while let Some(left) = all.get(known.len()..).filter(|left| !left.is_empty()) {
+            known.extend(meaning.texts(workspace, left).await?);
+        }
+        let read = known.iter().flatten().count();
+        assert!(read >= 60 && read < all.len(), "{read} of {}", all.len());
+        stage.end(meaning).await?;
+    }
+    Ok(())
 }

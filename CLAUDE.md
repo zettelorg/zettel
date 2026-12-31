@@ -145,6 +145,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
   the processor longer than a moment. `meaning/` has a model read every page in the background: what waits is no table but a comparison of versions
   (`Db::pages_without_meaning`), and its memory is set aside before the open pages get theirs (`room.rs`). `zettel` is compiled with the feature `mock-model` for journeys, never for people.
+  `search/similar.rs` alone asks for pages that are near, for `similar` in the answer of a search. It never touches `items`, which `tests/http/search/similar.rs` compares
+  with a server without it, and only the model has a limit in time there: whether it was quick enough says nothing about a hidden page.
   `content/share.rs` alone reads the stored text of a page or a version for a request, and has its share of the memory before it asks
   (`text_exits_tests.rs` has the list of files that ask). Versions of one page are kept one after the other: the store takes a
   `VersionTurn` (`collab/versions.rs`) and nothing else, because one that is taken back must have none that rests on it. A change of a

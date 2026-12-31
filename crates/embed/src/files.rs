@@ -14,10 +14,12 @@ pub(crate) const REVISION: &str = "44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c";
 pub(crate) const NETWORK: ModelFile = ModelFile {
     path: "onnx/model.onnx",
     sha256: "d676a3d4f769e63de4bf6778068761eced1721f29b1b6909e94b3f9544e2edd3",
+    bytes: 199_300_251,
 };
 pub(crate) const WORDS: ModelFile = ModelFile {
     path: "tokenizer.json",
     sha256: "8bd47075711f75a143d1b78e01a41cc65c1c591b00d3cfeffc23db07adce1392",
+    bytes: 34_363_442,
 };
 
 /// A file, by its place in the repository, which is its place in the folder too.
@@ -25,9 +27,22 @@ pub(crate) const WORDS: ModelFile = ModelFile {
 pub(crate) struct ModelFile {
     pub(crate) path: &'static str,
     pub(crate) sha256: &'static str,
+    /// Its length, to know most of the wrong ones without reading them.
+    pub(crate) bytes: u64,
 }
 
 impl ModelFile {
+    /// Whether it is there and has the right length.
+    pub(crate) fn look(self, folder: &Path) -> Result<(), NotOpened> {
+        let file = std::fs::metadata(folder.join(self.path));
+        let file = file.map_err(|source| self.unreadable(source))?;
+        if file.is_file() && file.len() == self.bytes {
+            Ok(())
+        } else {
+            Err(NotOpened::Another { file: self.path })
+        }
+    }
+
     /// Opens it, and reads all of it once to see that it is the right one. The file stays the same one when another
     /// is put in its place later.
     pub(crate) fn open(self, folder: &Path) -> Result<File, NotOpened> {

@@ -4,6 +4,9 @@
 //! for the longest time goes. So it says nothing about who may read a page, and a search must not depend on what is in here,
 //! but for the time that it takes: whoever asks gets the rest from the database.
 //!
+//! Texts and comments have a cache each: whoever is not told what people say has nothing to do with the second, and is not even
+//! slower for it.
+//!
 //! **What is deleted or moved leaves at once**, when the commit is announced. Somebody can be reading the same page from the
 //! database at that moment, so a page is only kept if nothing has changed about it since they began.
 
@@ -11,7 +14,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use zettel_api::{PageId, WorkspaceId};
-use zettel_meaning::{OfText, PagePassages, Passage};
+use zettel_meaning::{Passage, Passages};
 
 /// What a page takes besides its passages.
 const PAGE: usize = 256;
@@ -25,14 +28,14 @@ type Key = (WorkspaceId, PageId);
 pub(super) struct Moment(u64);
 
 #[derive(Debug)]
-pub(super) struct Cache {
+pub(super) struct Cache<K> {
     most: usize,
-    kept: Mutex<Kept>,
+    kept: Mutex<Kept<K>>,
 }
 
-#[derive(Debug, Default)]
-struct Kept {
-    pages: HashMap<Key, Held>,
+#[derive(Debug)]
+struct Kept<K> {
+    pages: HashMap<Key, Held<K>>,
     bytes: usize,
     /// Goes up with each question.
     asked: u64,
@@ -42,17 +45,29 @@ struct Kept {
 }
 
 #[derive(Debug)]
-struct Held {
-    passages: Arc<PagePassages>,
+struct Held<K> {
+    passages: Arc<Passages<K>>,
     asked: u64,
 }
 
-fn weight(passages: &PagePassages) -> usize {
-    PAGE + passages.count() * size_of::<Passage<OfText>>()
+impl<K> Default for Kept<K> {
+    fn default() -> Self {
+        Self {
+            pages: HashMap::new(),
+            bytes: 0,
+            asked: 0,
+            changes: VecDeque::new(),
+            changed: 0,
+        }
+    }
 }
 
-impl Kept {
-    fn put(&mut self, key: Key, passages: Arc<PagePassages>) {
+fn weight<K>(passages: &Passages<K>) -> usize {
+    PAGE + passages.0.len() * size_of::<Passage<K>>()
+}
+
+impl<K> Kept<K> {
+    fn put(&mut self, key: Key, passages: Arc<Passages<K>>) {
         self.take(key);
         self.bytes += weight(&passages);
         let asked = self.asked;
@@ -108,7 +123,7 @@ impl Kept {
     }
 }
 
-impl Cache {
+impl<K> Cache<K> {
     pub(super) fn new(most: usize) -> Self {
         Self {
             most,
@@ -117,8 +132,13 @@ impl Cache {
     }
 
     /// Nothing that holds the lock can leave it half changed, so a panic does not spoil it.
-    fn kept(&self) -> MutexGuard<'_, Kept> {
+    fn kept(&self) -> MutexGuard<'_, Kept<K>> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How many passages there is room for, about.
+    pub(super) fn room(&self) -> usize {
+        self.most / size_of::<Passage<K>>()
     }
 
     /// Those of these pages that are here, in this order.
@@ -126,7 +146,7 @@ impl Cache {
         &self,
         workspace: WorkspaceId,
         pages: &[PageId],
-    ) -> Vec<Option<Arc<PagePassages>>> {
+    ) -> Vec<Option<Arc<Passages<K>>>> {
         let mut kept = self.kept();
         kept.asked += 1;
         let asked = kept.asked;
@@ -147,7 +167,7 @@ impl Cache {
     pub(super) fn keep(
         &self,
         workspace: WorkspaceId,
-        read: &HashMap<PageId, Arc<PagePassages>>,
+        read: &HashMap<PageId, Arc<Passages<K>>>,
         since: Moment,
     ) {
         let mut kept = self.kept();
@@ -165,7 +185,7 @@ impl Cache {
     }
 
     /// The page has other numbers now. They are kept if somebody has asked for this page before.
-    pub(super) fn renew(&self, workspace: WorkspaceId, page: PageId, passages: PagePassages) {
+    pub(super) fn renew(&self, workspace: WorkspaceId, page: PageId, passages: Passages<K>) {
         let key = (workspace, page);
         let mut kept = self.kept();
         kept.note_change(key);
@@ -209,7 +229,7 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
-    use zettel_meaning::{PassageVector, Passages, cut};
+    use zettel_meaning::{OfText, PassageVector, cut};
 
     use super::*;
 
@@ -220,25 +240,26 @@ mod tests {
         PageId(Uuid::from_u128(number))
     }
 
-    fn passages(count: usize) -> PagePassages {
+    fn passages(count: usize) -> Passages<OfText> {
         let passage = Passage {
             hash: cut("A page", []).next().unwrap().hash(),
             vector: PassageVector::of(&[1.0; 384]).unwrap(),
         };
-        PagePassages {
-            text: Passages(vec![passage; count]),
-            comments: Passages::default(),
-        }
+        Passages(vec![passage; count])
     }
 
-    fn read(pages: impl IntoIterator<Item = u128>) -> HashMap<PageId, Arc<PagePassages>> {
+    fn read(pages: impl IntoIterator<Item = u128>) -> HashMap<PageId, Arc<Passages<OfText>>> {
         let pages = pages.into_iter();
         pages
             .map(|number| (page(number), Arc::new(passages(1))))
             .collect()
     }
 
-    fn here(cache: &Cache, workspace: WorkspaceId, pages: std::ops::Range<u128>) -> Vec<u128> {
+    fn here(
+        cache: &Cache<OfText>,
+        workspace: WorkspaceId,
+        pages: std::ops::Range<u128>,
+    ) -> Vec<u128> {
         pages.filter(|it| cache.has(workspace, page(*it))).collect()
     }
 
@@ -256,7 +277,7 @@ mod tests {
         assert_eq!(here(&cache, A, 0..9), [1, 2, 3, 4]);
         cache.renew(A, page(2), passages(3));
         let found = cache.get(A, &[page(2), page(9)]);
-        assert_eq!(found[0].as_ref().map(|it| it.count()), Some(3));
+        assert_eq!(found[0].as_ref().map(|it| it.0.len()), Some(3));
         assert!(found[1].is_none());
 
         // Deleted: it is gone at once, and the bytes with it.

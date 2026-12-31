@@ -13,6 +13,7 @@ pub(super) fn model() -> Option<Model> {
         eprintln!("SKIPPED: there is no model. `mise run fetch:model` gets it.");
         return None;
     };
+    Model::look(Path::new(&folder)).unwrap();
     let begin = Instant::now();
     let model = Model::open(Path::new(&folder)).unwrap();
     eprintln!("opened in {:?}", begin.elapsed());

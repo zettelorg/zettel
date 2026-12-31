@@ -123,6 +123,8 @@ fn is_part_of_nothing(list: &Map<String, Value>) -> bool {
         "index" | "allowed" => true,
         // What was typed, as it was read, and how many pages have it.
         "query" => true,
+        // No server of the sweep has a model.
+        "meaning" => value == "off",
         "complete" => *value == json!({ "counted": "all", "pages": 0 }),
         // What the comments of an inbox name is of pages and people.
         "named" => (value.as_object()).is_some_and(|named| named.values().all(is_empty)),

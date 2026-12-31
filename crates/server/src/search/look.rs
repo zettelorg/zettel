@@ -77,6 +77,8 @@ pub(super) struct Results {
     pub(super) has_more: bool,
     pub(super) query: QueryRead,
     pub(super) complete: SearchCount,
+    /// Every page that was found and has all that was typed, also those of later parts.
+    pub(super) sure: HashSet<PageId>,
     /// How much work it was.
     pub(super) effort: u64,
     /// In how many files it was looked. Like the effort for the log and for nobody else.
@@ -126,6 +128,7 @@ pub(super) fn look(index: &Index, look: &Look, database: &mut Database) -> Resul
         mut has_more,
         query,
         complete,
+        sure,
     } = match look.wanted.order {
         By::Rank => by_rank(&view, &mut pages)?,
         By::Date(order) => by_date(&view, order, &mut pages)?,
@@ -138,6 +141,7 @@ pub(super) fn look(index: &Index, look: &Look, database: &mut Database) -> Resul
         has_more,
         query,
         complete,
+        sure,
         effort: view.effort(),
         files: view.files(),
     })
@@ -198,6 +202,7 @@ struct Rows {
     has_more: bool,
     query: QueryRead,
     complete: SearchCount,
+    sure: HashSet<PageId>,
 }
 
 // ── The best first ────────────────────────────────────────────────────────────────────────────────
@@ -299,9 +304,11 @@ impl Best<'_, '_> {
         let has_more = rows.len() > SHOWN;
         rows.truncate(SHOWN);
         let pages = u32::try_from(ranked.found.sure()).unwrap_or(u32::MAX);
+        let sure = ranked.found.sure_ones().collect();
         Rows {
             rows,
             has_more,
+            sure,
             query: QueryRead {
                 not_found: ranked
                     .unanswered
@@ -473,6 +480,8 @@ fn rows_by_date(pages: &Pages<'_>, order: Order, found: Vec<PageId>, marks: &Arc
     Rows {
         rows: dated.into_iter().take(SHOWN).map(row).collect(),
         has_more,
+        // Nobody looks for similar pages in an order by date.
+        sure: HashSet::new(),
         query: QueryRead::default(),
         complete: if is_all {
             SearchCount::All { pages: count }

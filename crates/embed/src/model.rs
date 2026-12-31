@@ -51,6 +51,18 @@ impl Model {
         text: 24 << 20,
     };
 
+    /// Whether a folder has the files of the model, by their names and lengths. It takes no time, so ask before memory is set
+    /// aside for it. Only [`Self::open`] knows whether they are whole.
+    ///
+    /// # Errors
+    ///
+    /// Fails for the first file that is missing or another one.
+    pub fn look(folder: &Path) -> Result<(), NotOpened> {
+        [WORDS, NETWORK]
+            .into_iter()
+            .try_for_each(|file| file.look(folder))
+    }
+
     /// Opens the model in a folder. Reads 230 MB from the disk, twice for the most part, and takes a third of a second
     /// if the system has them already.
     ///

@@ -1,7 +1,7 @@
 //! Every route of the document that only reads, with every id there is, by everybody.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::http;
@@ -10,8 +10,10 @@ use tokio::runtime::Handle;
 use uuid::Uuid;
 use zettel_api::ImportItemFilter;
 use zettel_db::Db;
+use zettel_embed_mock::MockModel;
 use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
-use zettel_server::{Cpu, Search};
+use zettel_server::{Cpu, Meaning, Search};
+use zettel_test_support::until;
 
 use super::complete::complete;
 use super::facts;
@@ -38,6 +40,8 @@ pub(super) struct Tally {
     pub(super) refusals: usize,
     /// The marks in what each route answered, counted.
     pub(super) shown: BTreeMap<String, usize>,
+    /// How many pages a search has found by what they mean.
+    pub(super) similar: usize,
     /// Those that are not written yet.
     pub(super) stubs: BTreeSet<String>,
 }
@@ -61,6 +65,7 @@ struct Reading<'a> {
     db: &'a Db,
     /// Made for this reading of the database. All callers search in it, each as they may.
     search: &'a Search,
+    meaning: &'a Meaning,
     app: App,
     /// How often this server was asked.
     asked: usize,
@@ -79,7 +84,7 @@ impl Reading<'_> {
     async fn ask(&mut self, operation: &Operation, question: &Question) -> Result<Answer> {
         let Question { uri, body, .. } = question;
         if self.asked == ONE_SERVER && self.caller.token().is_some() {
-            let app = App::with_search(self.db, self.search);
+            let app = App::with_search(self.db, self.search, self.meaning);
             (self.app, self.asked) = (app, 0);
         }
         self.asked += 1;
@@ -113,6 +118,7 @@ impl Reading<'_> {
         );
         self.tally.answers += 1;
         self.tally.refusals += usize::from(refused);
+        self.tally.similar += text.matches("by_meaning").count();
         let route = self.tally.shown.entry(operation.path.as_str().to_owned());
         *route.or_default() += named.len();
         Ok(answer)
@@ -385,6 +391,7 @@ impl Tally {
     fn add(&mut self, more: Self) {
         self.answers += more.answers;
         self.refusals += more.refusals;
+        self.similar += more.similar;
         for (route, count) in more.shown {
             *self.shown.entry(route).or_default() += count;
         }
@@ -440,16 +447,25 @@ pub(super) async fn everything_about(
     // With as many connections as a server has: those of the test are fewer than its readers.
     let db = zettel_db::connect_to_change(&stage.db.url()).await?;
     let search = Search::in_memory(db.clone(), Cpu::default());
+    // To it all secrets mean the same, so whoever searches for one is near to all of them.
+    let model = MockModel::new().same(&["SECRET", "ROOM", "TEXT"]);
+    let meaning = Meaning::for_tests(db.clone(), Cpu::default(), Arc::new(model));
+    // A runtime of several threads goes on with the reading meanwhile.
+    tokio::task::block_in_place(|| {
+        let settled = async || Ok(meaning.is_settled());
+        Handle::current().block_on(until("the model has read everything", settled))
+    })?;
     let threads = said::threads(&stage.db).await?;
     let readings = stage.readers(readers).map(|caller| {
         let truth = (truth, about, threads.as_slice());
-        read_as((stage, &db, &search), workspace, truth, caller)
+        read_as((stage, &db, &search, &meaning), workspace, truth, caller)
     });
     for read in side_by_side(readings.collect()) {
         let (counted, found) = read?;
         tally.add(counted);
         problems.extend(found);
     }
+    meaning.stop().await;
     db.close().await;
     ensure!(
         problems.is_empty(),
@@ -462,7 +478,7 @@ pub(super) async fn everything_about(
 
 /// What one caller reads, and what is wrong with it.
 async fn read_as(
-    (stage, db, search): (&Stage, &Db, &Search),
+    (stage, db, search, meaning): (&Stage, &Db, &Search, &Meaning),
     workspace: Uuid,
     (truth, about, threads): (&Truth, &Truth, &[Thread]),
     caller: &Caller,
@@ -471,7 +487,8 @@ async fn read_as(
     let mut reading = Reading {
         db,
         search,
-        app: App::with_search(db, search),
+        meaning,
+        app: App::with_search(db, search, meaning),
         asked: 0,
         truth,
         about,

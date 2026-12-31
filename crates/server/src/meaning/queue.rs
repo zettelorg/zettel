@@ -6,6 +6,8 @@
 //!   those that another model has read.
 //! - Workspaces take turns, page by page. So a large one keeps nobody waiting for long.
 //!
+//! A page that cannot be read is tried again later, and each time that it fails later still. Nobody waits for it.
+//!
 //! It has the ids of a thousand pages of a workspace at most. If more are edited at once, as by an import, the workspace is
 //! compared once they are quiet.
 
@@ -27,8 +29,15 @@ pub(super) struct Patience {
     pub(super) steady: Duration,
     /// Between two comparisons of a workspace, whatever was heard. Nothing should be found.
     pub(super) compared: Duration,
-    /// After something failed.
+    /// After something failed for the first time. Twice as long after each further time, up to `compared`.
     pub(super) again: Duration,
+}
+
+impl Patience {
+    pub(super) fn after(&self, times: u32) -> Duration {
+        let doubled = 2_u32.saturating_pow(times.saturating_sub(1));
+        self.again.saturating_mul(doubled).min(self.compared)
+    }
 }
 
 pub(super) const PATIENCE: Patience = Patience {
@@ -61,6 +70,17 @@ struct Waiting {
     /// The last edited first.
     found: VecDeque<PageId>,
     compare_at: Option<Instant>,
+    /// How often it could not be compared, since it could.
+    uncompared: u32,
+    failed: HashMap<PageId, Failed>,
+}
+
+/// A page that could not be read the last time.
+#[derive(Debug, Clone, Copy)]
+struct Failed {
+    times: u32,
+    /// `None` while it is tried again.
+    again: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -90,11 +110,20 @@ impl Waiting {
         Some(page)
     }
 
+    fn take_failed(&mut self, now: Instant) -> Option<PageId> {
+        let is_due = |failed: &Failed| failed.again.is_some_and(|at| at <= now);
+        let mut failed = self.failed.iter_mut();
+        let (page, failed) = failed.find(|(_, failed)| is_due(failed))?;
+        failed.again = None;
+        Some(*page)
+    }
+
     fn next(&mut self, patience: &Patience, now: Instant) -> Option<Next> {
-        if let Some(page) = self
+        let page = self
             .take_due(patience, now)
-            .or_else(|| self.found.pop_front())
-        {
+            .or_else(|| self.take_failed(now))
+            .or_else(|| self.found.pop_front());
+        if let Some(page) = page {
             return Some(Next::Read(page));
         }
         self.compare_at.take_if(|at| *at <= now)?;
@@ -103,7 +132,8 @@ impl Waiting {
 
     fn next_at(&self, patience: &Patience) -> Option<Instant> {
         let edited = self.edited.values().map(|edited| edited.due(patience));
-        edited.chain(self.compare_at).min()
+        let failed = self.failed.values().filter_map(|failed| failed.again);
+        edited.chain(failed).chain(self.compare_at).min()
     }
 }
 
@@ -131,7 +161,12 @@ impl Queue {
     /// Somebody has changed these pages just now.
     pub(super) fn edited(&mut self, workspace: WorkspaceId, pages: &[PageId], now: Instant) {
         let quiet = self.patience.quiet;
+        let is_new = !self.workspaces.contains_key(&workspace);
         let waiting = self.of(workspace);
+        if is_new {
+            // It was made a moment ago, and not everything in it need have been heard of.
+            waiting.compare(now + quiet);
+        }
         for page in pages {
             if let Some(edited) = waiting.edited.get_mut(page) {
                 edited.last = now;
@@ -152,6 +187,7 @@ impl Queue {
         if let Some(waiting) = self.workspaces.get_mut(&workspace) {
             waiting.edited.retain(|page, _| !pages.contains(page));
             waiting.found.retain(|page| !pages.contains(page));
+            waiting.failed.retain(|page, _| !pages.contains(page));
         }
     }
 
@@ -169,24 +205,55 @@ impl Queue {
         self.workspaces.values_mut().for_each(|it| it.compare(at));
     }
 
-    /// What a comparison has found, the last edited first. If it is [`MOST`], there can be more.
-    pub(super) fn found(&mut self, workspace: WorkspaceId, pages: Vec<PageId>, now: Instant) {
-        let compared = self.patience.compared;
-        let waiting = self.of(workspace);
-        waiting.compare(if pages.len() < MOST {
-            now + compared
-        } else {
-            now
-        });
-        // Somebody is writing there.
-        let quiet = pages.into_iter();
-        let quiet = quiet.filter(|page| !waiting.edited.contains_key(page));
-        waiting.found = quiet.collect();
+    /// How many pages a comparison is asked for: so many that those which cannot be read hide no others.
+    pub(super) fn wanted(&self, workspace: WorkspaceId) -> usize {
+        let failed = self.workspaces.get(&workspace).map(|it| it.failed.len());
+        MOST + failed.unwrap_or_default()
     }
 
-    /// It could not be read now.
+    /// What a comparison has found, the last edited first. If it is as many as were [`wanted`](Self::wanted), there can be
+    /// more.
+    pub(super) fn found(&mut self, workspace: WorkspaceId, pages: Vec<PageId>, now: Instant) {
+        let compared = self.patience.compared;
+        let is_more = pages.len() >= self.wanted(workspace);
+        let waiting = self.of(workspace);
+        waiting.uncompared = 0;
+        waiting.compare(if is_more { now } else { now + compared });
+        // Somebody is writing there, or it waits for another try.
+        let known =
+            |page: &PageId| waiting.edited.contains_key(page) || waiting.failed.contains_key(page);
+        waiting.found = pages.into_iter().filter(|page| !known(page)).collect();
+    }
+
+    /// The workspace could not be compared, and that is not because everything is away.
+    pub(super) fn not_compared(&mut self, workspace: WorkspaceId, now: Instant) {
+        let patience = self.patience;
+        let waiting = self.of(workspace);
+        waiting.uncompared += 1;
+        waiting.compare(now + patience.after(waiting.uncompared));
+    }
+
+    /// It could not be read now, because everything is away.
     pub(super) fn put_back(&mut self, workspace: WorkspaceId, page: PageId) {
         self.of(workspace).found.push_front(page);
+    }
+
+    /// It could not be read, and others can.
+    pub(super) fn failed(&mut self, workspace: WorkspaceId, page: PageId, now: Instant) {
+        let patience = self.patience;
+        let failed = &mut self.of(workspace).failed;
+        let failed = failed.entry(page).or_insert(Failed {
+            times: 0,
+            again: None,
+        });
+        failed.times += 1;
+        failed.again = Some(now + patience.after(failed.times));
+    }
+
+    pub(super) fn done(&mut self, workspace: WorkspaceId, page: PageId) {
+        if let Some(waiting) = self.workspaces.get_mut(&workspace) {
+            waiting.failed.remove(&page);
+        }
     }
 
     /// Takes the next step out of the queue.
@@ -207,14 +274,12 @@ impl Queue {
         Step::Wait(waiting.filter_map(|it| it.next_at(&self.patience)).min())
     }
 
-    #[cfg(test)]
     pub(super) fn is_settled(&self, now: Instant) -> bool {
         // While a workspace is compared, it has no time for the next comparison.
         let is_compared = |it: &Waiting| it.compare_at.is_some_and(|at| at > now);
         !self.workspaces.is_empty() && self.workspaces.values().all(is_compared) && self.len() == 0
     }
 
-    #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         let waiting = self.workspaces.values();
         waiting.map(|it| it.edited.len() + it.found.len()).sum()
@@ -243,6 +308,7 @@ mod tests {
         let mut queue = Queue::new(PATIENCE);
         let a = workspace(1);
         assert_eq!(queue.next(begin), Step::Wait(None));
+        queue.found(a, vec![], begin);
         queue.edited(a, &[page(1)], begin);
         queue.edited(a, &[page(2)], begin + 5 * A_SECOND);
         queue.edited(a, &[page(1)], begin + 30 * A_SECOND);
@@ -254,7 +320,8 @@ mod tests {
         let later = begin + 100 * A_SECOND;
         assert_eq!(queue.next(later), Step::Read(a, page(1)));
         assert_eq!(queue.next(later), Step::Read(a, page(3)));
-        assert_eq!(queue.next(later), Step::Wait(None));
+        let compared = begin + PATIENCE.compared;
+        assert_eq!(queue.next(later), Step::Wait(Some(compared)));
     }
 
     #[tokio::test(start_paused = true)]
@@ -314,6 +381,60 @@ mod tests {
             assert!(matches!(queue.next(quiet), Step::Read(..)));
         }
         assert_eq!(queue.next(quiet), Step::Compare(a));
+    }
+
+    /// A workspace that was made while the server runs has pages that nobody has heard of, as after an import.
+    #[tokio::test(start_paused = true)]
+    async fn a_new_workspace_is_compared_as_well() {
+        let now = Instant::now();
+        let mut queue = Queue::new(PATIENCE);
+        let new = workspace(7);
+        queue.edited(new, &[page(1)], now);
+        let quiet = now + PATIENCE.quiet;
+        assert_eq!(queue.next(quiet), Step::Read(new, page(1)));
+        assert_eq!(queue.next(quiet), Step::Compare(new));
+        queue.found(new, vec![], quiet);
+        // And from then on as any other.
+        assert_eq!(
+            queue.next(quiet),
+            Step::Wait(Some(quiet + PATIENCE.compared))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_that_fails_each_time_is_in_nobodys_way() {
+        let begin = Instant::now();
+        let mut queue = Queue::new(PATIENCE);
+        let a = workspace(1);
+        let all = vec![page(1), page(2), page(3), page(4)];
+        queue.found(a, all.clone(), begin);
+        assert_eq!(queue.next(begin), Step::Read(a, page(1)));
+        queue.failed(a, page(1), begin);
+        for number in 2..=4 {
+            assert_eq!(queue.next(begin), Step::Read(a, page(number)));
+        }
+        // It is found again, and does not come sooner for it. Nor does it hide what is behind it.
+        assert_eq!(queue.next(begin), Step::Compare(a));
+        assert_eq!(queue.wanted(a), MOST + 1);
+        queue.found(a, vec![page(1), page(5)], begin);
+        assert_eq!(queue.next(begin), Step::Read(a, page(5)));
+        // Later each time, up to an hour.
+        let mut now = begin;
+        for minutes in [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0] {
+            let due = now + Duration::from_secs_f64(minutes * 60.0);
+            let step = loop {
+                match queue.next(due) {
+                    Step::Compare(_) => queue.found(a, vec![page(1)], due),
+                    step @ (Step::Read(..) | Step::Wait(_)) => break step,
+                }
+            };
+            assert_eq!(step, Step::Read(a, page(1)), "{minutes}");
+            queue.failed(a, page(1), due);
+            assert!(!matches!(queue.next(due + A_SECOND), Step::Read(..)));
+            now = due;
+        }
+        queue.done(a, page(1));
+        assert!(matches!(queue.next(now), Step::Wait(_)));
     }
 
     #[tokio::test(start_paused = true)]

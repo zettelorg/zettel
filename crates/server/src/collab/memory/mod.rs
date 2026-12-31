@@ -11,6 +11,9 @@
 //!   them.
 //! - What is left is for everything else, such as connections.
 //!
+//! Where search by meaning is on, its model has memory of its own ([`MeaningRoom`](crate::MeaningRoom)), which the open
+//! pages do without.
+//!
 //! For pages, and for what is on its way, nobody gets more than what is left for everybody else: see `ledger.rs`. If
 //! something is missing for a page, those that nobody has open any more go first, and at once. After that, whoever has
 //! far more than the one who asks loses one: see `claim.rs`. Whose a page is that many have open, `room/footprint.rs`
@@ -47,10 +50,13 @@ pub(super) struct Pools {
 }
 
 impl Pools {
-    pub(super) fn new(memory: Memory) -> Self {
+    /// `beside` is what the model behind search by meaning takes. It comes off the part for open pages alone: those make way for
+    /// each other, and a page that is closed is only loaded again. The part for jobs says how large a page can be, and has to
+    /// be enough for whoever writes a search index, so nobody notices the model there.
+    pub(super) fn new(memory: Memory, beside: usize) -> Self {
         let all = memory.bytes() / 5 * 3;
         Self {
-            open: Ledger::with_reserve(all / 2),
+            open: Ledger::with_reserve((all / 2).saturating_sub(beside / 5 * 3)),
             moving: Ledger::new(all / 10),
             slow: SlowReaders::default(),
             looking: Looking::default(),
@@ -61,5 +67,25 @@ impl Pools {
     /// The memory that one document may take. A larger one could not be settled, so it cannot grow any more.
     pub(super) fn most_of_page(&self) -> usize {
         self.jobs.largest()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever turns search by meaning on finds pages that were too large before as they were, and none that is too large now.
+    #[test]
+    fn a_model_takes_its_memory_of_the_open_pages_alone() {
+        let mib = 1 << 20;
+        for all in [640, 1024, 4096] {
+            let memory = Memory::from_mib(all);
+            let (without, with) = (Pools::new(memory, 0), Pools::new(memory, all * mib / 4));
+            assert_eq!(with.most_of_page(), without.most_of_page());
+            assert_eq!(with.jobs.size(), without.jobs.size());
+            assert_eq!(with.moving.size(), without.moving.size());
+            assert!(with.open.size() * 2 >= without.open.size(), "{all}");
+            assert!(with.open.size() < without.open.size());
+        }
     }
 }

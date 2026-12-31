@@ -50,7 +50,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 json!({
                     "words": {
                         "type": "string",
-                        "description": "A few words that the page would have in it, not a whole question.",
+                        "description": "A few words that the page would have in it, or a short question.",
                     },
                     "tag": { "type": "string", "description": "Only pages with this tag, from list_tags." },
                     "edited_from": {
@@ -467,8 +467,14 @@ fn about_hit(hit: &SearchHit) -> String {
         }
         PageKind::Page => {}
     }
-    if let SearchReason::Without { words } = &hit.reason {
-        let _always_fits = writeln!(lines, "Not on this page: {}", words.join(", "));
+    match &hit.reason {
+        SearchReason::Without { words } => {
+            let _always_fits = writeln!(lines, "Not on this page: {}", words.join(", "));
+        }
+        SearchReason::ByMeaning => {
+            lines += "Found by meaning: read it before you rely on it.\n";
+        }
+        SearchReason::AsTyped | SearchReason::Respelled => {}
     }
     if let Some(heading) = hit.snippet.as_ref().and_then(|it| it.heading.as_deref()) {
         let _always_fits = writeln!(lines, "Under the heading: {heading}");

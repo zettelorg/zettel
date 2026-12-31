@@ -1113,8 +1113,12 @@ reads every page in the background, and what it makes of them is stored in the d
 
 **Nothing leaves the server.** This is no provider of language models, and [`ZETTEL_AI`](#zettel_ai) says nothing about it: it can be on where that is `off`.
 
-**It is not finished.** The server reads the pages and keeps what it finds out, and no search uses that yet. So it is off by default, and the container image does not have the
-model.
+What it finds is beside what the words find, and never among it: the pages that have the words are the same as without it, in the same order. The answer of a search has up to five such
+pages in `similar`, for programs, for AI clients and for the assistant. Only pages that the person can open are compared, and visitors with a public link find words alone.
+Nobody waits for it longer than half a second, and `meaning` says why there is nothing similar yet. It is not asked for a search with words in quotes, with a word to leave out, for titles
+only or by date: whoever searches like that wants exactly this.
+
+It is off by default, and the container image does not have the model.
 
 ### `ZETTEL_MEANING`
 
@@ -1123,7 +1127,7 @@ Whether the model reads the pages.
 - **Default:** `off`
 - **Values:** `on` or `off`, or `true` or `false`. With `off` nothing is read, and what the model has made of pages before is kept.
 - **Example:** `ZETTEL_MEANING=on`
-- **Depends on:** [`ZETTEL_MEANING_MODEL`](#zettel_meaning_model), and [`ZETTEL_MEMORY`](#zettel_memory) of 480 MiB at least
+- **Depends on:** [`ZETTEL_MEANING_MODEL`](#zettel_meaning_model), and [`ZETTEL_MEMORY`](#zettel_memory) of 640 MiB at least
 
 ```console
 ZETTEL_MEANING=never
@@ -1133,10 +1137,12 @@ Error: ZETTEL_MEANING="never" must be on or off, or true or false
 If the model cannot be used, the server starts all the same, and search finds words as ever. The log says why, for example:
 
 ```text
-ERROR zettel_server::meaning::room: ZETTEL_MEANING is on, and this server has too little memory for it. Search finds words only has_mib=256 needed_mib=480
+ERROR zettel_server::meaning::room: ZETTEL_MEANING is on, and this server has too little memory for it. Search finds words only has_mib=256 needed_mib=640
 ```
 
-It takes 144 MiB for the model, and a sixteenth of `ZETTEL_MEMORY` for what it knows of pages, 16 MiB at least. That is set aside at the start, so the pages that people have open get less.
+It takes 144 MiB for the model, and a sixteenth of `ZETTEL_MEMORY` for what it knows of pages, 16 MiB at least. That is set aside at the start, and the pages that people have open do without
+it: with 1 GiB they have 182 MiB in place of 307. If there is no room for all of them, those that nobody looks at are closed first, as ever. How large a page can be stays the same, and so
+does the memory for the search index, for imports and for exports.
 [limits.md](limits.md#search-by-meaning) says how long the first reading takes and how much room it needs in the database.
 
 ### `ZETTEL_MEANING_MODEL`

@@ -5,6 +5,7 @@ mod answers;
 mod freshness;
 mod index;
 mod places;
+mod similar;
 
 use std::time::Duration;
 

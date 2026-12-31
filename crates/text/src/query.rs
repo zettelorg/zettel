@@ -89,6 +89,15 @@ pub(super) enum Operand {
     Prefix(Lexeme),
 }
 
+/// Whether somebody wants some words exactly as they are typed, or not at all: there are quotes, or a dash that excludes.
+#[must_use]
+pub fn is_exact(input: &str) -> bool {
+    Clauses::new(input).any(|clause| match (clause.polarity, clause.spelling) {
+        (Polarity::Required, Spelling::AnyInflection) => false,
+        (Polarity::Excluded, _) | (Polarity::Required, Spelling::AsTyped) => true,
+    })
+}
+
 /// Parses any input. Words must all match, in any order and inflection; `"quoted words"` must
 /// match as written and in sequence; `-word` and `-"quoted words"` exclude pages containing exactly
 /// that. An unclosed quote extends to the end.

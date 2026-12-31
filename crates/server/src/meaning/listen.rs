@@ -25,7 +25,8 @@ pub(super) async fn listen(shared: &Shared, mut commits: Receiver<Arc<Committed>
 }
 
 fn begin_anew(shared: &Shared) {
-    shared.cache.clear();
+    shared.texts.clear();
+    shared.comments.clear();
     shared.queue().compare_all(now());
 }
 
@@ -35,7 +36,8 @@ fn hear(shared: &Shared, commit: &Committed) {
         Committed::Resync => begin_anew(shared),
         Committed::Workspace { id, signals } => {
             if signals.contains(&WorkspaceSignal::WorkspaceDeleted) {
-                shared.cache.forget(*id);
+                shared.texts.forget(*id);
+                shared.comments.forget(*id);
                 shared.queue().forget(*id);
                 return;
             }
@@ -46,7 +48,8 @@ fn hear(shared: &Shared, commit: &Committed) {
 
 fn hear_one(shared: &Shared, workspace: WorkspaceId, signal: &WorkspaceSignal) {
     if let WorkspaceSignal::Pages(PageSet::Disappeared { page_ids, .. }) = signal {
-        shared.cache.remove(workspace, page_ids);
+        shared.texts.remove(workspace, page_ids);
+        shared.comments.remove(workspace, page_ids);
         shared.queue().gone(workspace, page_ids);
         return;
     }
@@ -59,7 +62,8 @@ fn hear_one(shared: &Shared, workspace: WorkspaceId, signal: &WorkspaceSignal) {
     }) = signal
         && before != after
     {
-        shared.cache.remove(workspace, page_ids);
+        shared.texts.remove(workspace, page_ids);
+        shared.comments.remove(workspace, page_ids);
     }
     let pages = signal.in_search();
     if !pages.is_empty() {

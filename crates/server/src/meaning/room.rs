@@ -2,19 +2,25 @@
 //!
 //! It is set aside before the open pages get theirs (`collab/memory`), so nobody is promised the same twice. The model takes
 //! most of it, however few pages there are. The rest is for the numbers of pages that somebody searches among.
+//!
+//! The open pages alone do without it, and keep at least half of what they would have. How large a page can be, and what
+//! whoever writes the search index has, stays as it is.
 
 use std::path::PathBuf;
 
 use zettel_embed::Model;
 
+use super::opening::look_in;
 use crate::{ByMeaning, Config, Memory};
 
 const MIB: usize = 1 << 20;
-/// Room for 40,000 passages. With less, a search would ask the database for most of them each time.
+/// Room for 20,000 passages, and for those that are on their way from the database. With less, a search would ask for most
+/// of them each time.
 const LEAST_CACHE: usize = 16 * MIB;
-/// No more of the memory than one part in so many is for the cache, and for all of this.
+/// No more of the memory than one part in so many is for the cache, and for all of this. Of the memory, three parts in ten
+/// are for open pages, and what is taken of them is three fifths of this: see `Pools::new`.
 const CACHE_SHARE: usize = 16;
-const SHARE: usize = 3;
+const SHARE: usize = 4;
 
 /// The memory that search by meaning has set aside for the numbers of pages, beside that of the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,8 +39,7 @@ impl MeaningRoom {
     /// What the model needs, whatever else there is.
     const MODEL: usize = Model::MEMORY.open + Model::MEMORY.text;
 
-    /// Takes the room from what there is, and gives what is left for everything else.
-    fn of(memory: Memory) -> Result<(Self, Memory), TooLittle> {
+    fn of(memory: Memory) -> Result<Self, TooLittle> {
         let most = memory.bytes() / SHARE;
         let cache = most.saturating_sub(Self::MODEL);
         let cache = cache.min((memory.bytes() / CACHE_SHARE).max(LEAST_CACHE));
@@ -44,14 +49,13 @@ impl MeaningRoom {
                 needed: Memory::from_mib(needed.div_ceil(MIB)),
             });
         }
-        Ok((Self { cache }, memory.without(Self::MODEL + cache)))
+        Ok(Self { cache })
     }
 
     pub(super) fn cache(&self) -> usize {
         self.cache
     }
 
-    #[cfg(test)]
     pub(super) fn for_tests(cache: usize) -> Self {
         Self { cache }
     }
@@ -65,9 +69,9 @@ pub enum MeaningPlan {
 }
 
 impl MeaningPlan {
-    /// Sets the memory aside in `config`, and logs why there is none if somebody has asked for it.
+    /// Logs why there is none if somebody has asked for it. Then nothing is set aside.
     #[must_use]
-    pub fn of(config: &mut Config) -> Self {
+    pub fn of(config: &Config) -> Self {
         let folder = match (config.meaning, &config.meaning_model) {
             (ByMeaning::Off, _) => return Self::Off,
             (ByMeaning::On, Some(folder)) => folder.clone(),
@@ -78,11 +82,20 @@ impl MeaningPlan {
                 return Self::Off;
             }
         };
+        if let Err(error) = look_in(&folder) {
+            let (place, error) = (
+                folder.display(),
+                format!("{:#}", anyhow::Error::from(error)),
+            );
+            tracing::error!(
+                %place,
+                %error,
+                "ZETTEL_MEANING is on, and there is no such model where ZETTEL_MEANING_MODEL says. Search finds words only"
+            );
+            return Self::Off;
+        }
         match MeaningRoom::of(config.memory) {
-            Ok((room, left)) => {
-                config.memory = left;
-                Self::On { room, folder }
-            }
+            Ok(room) => Self::On { room, folder },
             Err(TooLittle { needed }) => {
                 tracing::error!(
                     has_mib = config.memory.bytes() / MIB,
@@ -93,6 +106,14 @@ impl MeaningPlan {
             }
         }
     }
+
+    /// What it sets aside, in bytes.
+    pub(crate) fn memory(&self) -> usize {
+        match self {
+            Self::Off => 0,
+            Self::On { room, .. } => MeaningRoom::MODEL + room.cache,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -100,50 +121,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_rest_of_the_server_keeps_two_thirds() {
-        for (mib, cache, left) in [
-            (480, 16, 320),
-            (512, 26, 341),
-            (1024, 64, 816),
-            (4096, 256, 3696),
-        ] {
-            let (room, rest) = MeaningRoom::of(Memory::from_mib(mib)).unwrap();
-            assert_eq!(
-                (room.cache() / MIB, rest.bytes() / MIB),
-                (cache, left),
-                "{mib}"
-            );
-            assert!(rest.bytes() >= Memory::from_mib(mib).bytes() / 3 * 2);
+    fn it_takes_a_quarter_of_the_memory_at_most() {
+        for (mib, cache) in [(640, 16), (704, 32), (1024, 64), (4096, 256)] {
+            let room = MeaningRoom::of(Memory::from_mib(mib)).unwrap();
+            assert_eq!(room.cache() / MIB, cache, "{mib}");
+            assert!(room.cache() + MeaningRoom::MODEL <= mib * MIB / 4);
         }
-        for mib in [256, 479] {
+        for mib in [256, 639] {
             let TooLittle { needed } = MeaningRoom::of(Memory::from_mib(mib)).unwrap_err();
-            assert_eq!(needed, Memory::from_mib(480));
+            assert_eq!(needed, Memory::from_mib(640));
         }
     }
 
+    /// Whoever has no model gets words, and keeps the memory.
     #[test]
-    fn whoever_asks_for_too_much_gets_words_and_keeps_the_memory() {
-        let config = |mib, folder: Option<&str>, meaning| Config {
+    fn a_folder_without_the_model_costs_nothing() {
+        let empty = tempfile::tempdir().unwrap();
+        let config = |mib, folder: Option<&std::path::Path>, meaning| Config {
             memory: Memory::from_mib(mib),
             meaning,
             meaning_model: folder.map(PathBuf::from),
             ..Config::for_tests()
         };
-        let on = ByMeaning::On;
-        for mut config in [
-            config(1024, Some("/model"), ByMeaning::Off),
-            config(1024, None, on),
-            config(256, Some("/model"), on),
+        let folder = Some(empty.path());
+        for config in [
+            config(1024, folder, ByMeaning::Off),
+            config(1024, None, ByMeaning::On),
+            config(1024, folder, ByMeaning::On),
         ] {
-            let before = config.memory;
-            assert_eq!(MeaningPlan::of(&mut config), MeaningPlan::Off);
-            assert_eq!(config.memory, before);
+            assert_eq!(MeaningPlan::of(&config).memory(), 0);
         }
-        let mut config = config(1024, Some("/model"), on);
-        assert!(matches!(
-            MeaningPlan::of(&mut config),
-            MeaningPlan::On { .. }
-        ));
-        assert_eq!(config.memory, Memory::from_mib(816));
+        let room = MeaningRoom::for_tests(16 * MIB);
+        let folder = PathBuf::new();
+        assert_eq!(MeaningPlan::On { room, folder }.memory(), 160 * MIB);
     }
 }

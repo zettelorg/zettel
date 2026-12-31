@@ -22,6 +22,7 @@
 //! It is never a dependency of the program.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use sha2::{Digest as _, Sha256};
 use zettel_embed::{Embed, NoVector, Read};
@@ -36,6 +37,9 @@ pub struct MockModel {
     most: Option<usize>,
     passages: AtomicUsize,
     queries: AtomicUsize,
+    /// Whether questions wait, and whoever does.
+    is_shut: Mutex<bool>,
+    opened: Condvar,
 }
 
 impl Default for MockModel {
@@ -60,6 +64,8 @@ impl MockModel {
             most: None,
             passages: AtomicUsize::new(0),
             queries: AtomicUsize::new(0),
+            is_shut: Mutex::new(false),
+            opened: Condvar::new(),
         }
     }
 
@@ -83,6 +89,20 @@ impl MockModel {
     pub fn reading_at_most(mut self, words: usize) -> Self {
         self.most = Some(words);
         self
+    }
+
+    fn is_shut(&self) -> MutexGuard<'_, bool> {
+        self.is_shut.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Questions wait from now on, until [`Self::open`]. Pages are read all the same, once the place is free.
+    pub fn shut(&self) {
+        *self.is_shut() = true;
+    }
+
+    pub fn open(&self) {
+        *self.is_shut() = false;
+        self.opened.notify_all();
     }
 
     /// How many pieces it was asked for: to see that one that says the same is not read again.
@@ -147,6 +167,8 @@ impl Embed for MockModel {
 
     fn query(&self, asked: &str) -> Result<QueryVector, NoVector> {
         self.queries.fetch_add(1, Ordering::SeqCst);
+        let open = self.opened.wait_while(self.is_shut(), |is_shut| *is_shut);
+        drop(open);
         Ok(QueryVector::of(&self.numbers(asked)?)?)
     }
 }

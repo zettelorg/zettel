@@ -405,7 +405,7 @@ Undoes a `write_page` with the `undo_version_id` of its answer. The `kept` of th
 === search_pages
 Finds pages by words, place, tag, person or date, up to 20 at a time.
 
-Use it whenever you have no id: `{"text": "invoice", "edited_from": "2026-12-01"}`. Pages `without` a word come last. Without `text` the last edited come first. `spaces` in the answer have that name: `get_page_tree` shows what is in one.
+Use it whenever you have no id: `{"text": "invoice", "edited_from": "2026-12-01"}`. Pages `without` a word come last. Without `text` the last edited come first. `similar` ones fit by meaning. `spaces` have that name: see `get_page_tree`.
 
 {"readOnlyHint":true,"openWorldHint":false}
 {"anthropic/alwaysLoad":true}

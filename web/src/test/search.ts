@@ -39,6 +39,7 @@ export const nothingFound: SearchResponse = {
   query: { ignored: [], excluded: [], not_found: [] },
   complete: { counted: "all", pages: 0 },
   index: { index: "ready" },
+  meaning: "off",
   next: null,
 };
 

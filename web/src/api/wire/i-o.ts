@@ -66,6 +66,7 @@ export type { MarkdownBody } from "../generated/MarkdownBody";
 export type { MarkdownLoss } from "../generated/MarkdownLoss";
 export type { MarkdownVersion } from "../generated/MarkdownVersion";
 export type { McpWrites } from "../generated/McpWrites";
+export type { MeaningState } from "../generated/MeaningState";
 export type { Me } from "../generated/Me";
 export type { Member } from "../generated/Member";
 export type { MemberAccount } from "../generated/MemberAccount";

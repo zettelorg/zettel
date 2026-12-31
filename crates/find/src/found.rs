@@ -73,11 +73,14 @@ impl<K: Copy + Ord> Found<K> {
     /// How many of them are sure. The others keep nobody from looking further.
     #[must_use]
     pub fn sure(&self) -> usize {
-        let sure = self
-            .hits
-            .iter()
-            .filter(|hit| hit.certainty == Certainty::Complete);
-        sure.count()
+        self.sure_ones().count()
+    }
+
+    /// Those that are sure, in no order.
+    pub fn sure_ones(&self) -> impl Iterator<Item = K> {
+        let sure = self.hits.iter();
+        let sure = sure.filter(|hit| hit.certainty == Certainty::Complete);
+        sure.map(|hit| hit.key)
     }
 
     #[must_use]

@@ -3,27 +3,30 @@
 //! Only pieces that say something new are computed, one at a time, each in a turn of its own on the processor
 //! ([`Lane::Meaning`]): so a question of somebody goes before the next piece.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant as Clock};
 
 use tokio::time::{Instant, sleep, sleep_until};
 use zettel_api::{PageId, WorkspaceId};
 use zettel_db::meaning::{NewMeaning, PageToRead};
-use zettel_db::{Db, DbError, Walk, in_time};
+use zettel_db::{Db, DbError, in_time};
 use zettel_embed::{Embed, NoVector, Read};
 use zettel_meaning::{
     CutPage, CutPiece, Kind, PagePassages, Passage, PassageVector, Passages, Said, cut_page,
 };
 
-use super::queue::{MOST, PATIENCE, Step};
+use super::queue::{PATIENCE, Step};
 use super::{Shared, now};
 use crate::{CpuPanic, Lane};
 
 /// How often everything that is stored is read, to find what is damaged.
 const LOOKED_THROUGH: Duration = Duration::from_hours(24);
-/// How many pages of it at once.
-const PART: u32 = 500;
+
+/// After so many pages in a row that failed the worker rests as well, and how long at most. A block of the table that is lost
+/// is twenty pages.
+const IN_A_ROW: u32 = 100;
+const LONGEST_REST: Duration = Duration::from_mins(10);
 
 /// Why nothing can be done at the moment.
 #[derive(Debug, thiserror::Error)]
@@ -37,11 +40,30 @@ enum Trouble {
     Cpu(#[from] CpuPanic),
 }
 
+impl Trouble {
+    /// Whether nothing else would go any better. Otherwise it is about one page, or one workspace.
+    fn is_everywhere(&self) -> bool {
+        match self {
+            Self::Database(DbError::Unavailable(_)) | Self::Model(_) => true,
+            Self::Database(
+                DbError::OutcomeUnknown(_)
+                | DbError::Constraint { .. }
+                | DbError::Refused(_)
+                | DbError::RefusedNamed { .. }
+                | DbError::Internal(_),
+            )
+            | Self::Cpu(_) => false,
+        }
+    }
+}
+
 struct Worker<'a> {
     shared: &'a Shared,
     model: &'a Arc<dyn Embed>,
     /// When each workspace was looked through for what is damaged.
     looked: HashMap<WorkspaceId, Instant>,
+    /// How many pages could not be read one after the other.
+    failures: u32,
 }
 
 /// Goes on until somebody stops it.
@@ -50,6 +72,7 @@ pub(super) async fn work(shared: &Shared, model: &Arc<dyn Embed>) {
         shared,
         model,
         looked: HashMap::new(),
+        failures: 0,
     };
     worker.find_workspaces().await;
     loop {
@@ -80,18 +103,37 @@ impl Worker<'_> {
         let step = self.shared.queue().next(now());
         match step {
             Step::Wait(until) => self.wait(until).await,
-            Step::Compare(workspace) => {
-                if let Err(trouble) = self.compare(workspace).await {
+            Step::Compare(workspace) => match self.compare(workspace).await {
+                Ok(()) => {}
+                Err(trouble) if trouble.is_everywhere() => {
                     self.shared.queue().compare(workspace, now());
                     rest_after(&trouble).await;
                 }
-            }
-            Step::Read(workspace, page) => {
-                if let Err(trouble) = self.read(workspace, page).await {
+                Err(trouble) => {
+                    tracing::warn!(error = ?trouble, workspace = %workspace.0, "search by meaning cannot compare a workspace, and tries again later");
+                    self.shared.queue().not_compared(workspace, now());
+                }
+            },
+            Step::Read(workspace, page) => match self.read(workspace, page).await {
+                Ok(()) => {
+                    self.failures = 0;
+                    self.shared.queue().done(workspace, page);
+                }
+                Err(trouble) if trouble.is_everywhere() => {
                     self.shared.queue().put_back(workspace, page);
                     rest_after(&trouble).await;
                 }
-            }
+                Err(trouble) => {
+                    tracing::warn!(error = ?trouble, page = %page.0, "search by meaning cannot read a page, and tries again later");
+                    self.shared.queue().failed(workspace, page, now());
+                    self.failures += 1;
+                    // Not one page is to blame, but nobody can say what is: a disk that has lost the block into which Postgres
+                    // wants to write every new row. To read all pages for nothing would keep a processor busy for good.
+                    if let Some(times) = self.failures.checked_sub(IN_A_ROW) {
+                        sleep(PATIENCE.after(times + 1).min(LONGEST_REST)).await;
+                    }
+                }
+            },
         }
     }
 
@@ -114,7 +156,7 @@ impl Worker<'_> {
             self.forget_damaged(workspace).await?;
             self.looked.insert(workspace, now());
         }
-        let limit = u32::try_from(MOST).unwrap_or(u32::MAX);
+        let limit = self.shared.queue().wanted(workspace);
         let unread = self
             .db()
             .pages_without_meaning(workspace, self.model.made_by(), limit);
@@ -125,15 +167,20 @@ impl Worker<'_> {
 
     /// What is stored and cannot be read is made anew, whether somebody searches there or not.
     async fn forget_damaged(&self, workspace: WorkspaceId) -> Result<(), Trouble> {
-        let mut walk = Walk::through(workspace);
-        while let Some(part) = in_time(self.db().inspect_meanings(&mut walk, PART)).await? {
-            if !part.damaged.is_empty() {
-                let count = part.damaged.len();
-                tracing::warn!(
-                    count,
-                    "what is stored of the meaning of some pages is damaged, and is made anew"
-                );
-                in_time(self.db().forget_meanings(workspace, &part.damaged)).await?;
+        let mut after = None;
+        while let Some((last, damaged)) =
+            in_time(self.db().damaged_meanings(workspace, after)).await?
+        {
+            after = Some(last);
+            for page in damaged {
+                tracing::warn!(page = %page.0, "what is stored of the meaning of a page is damaged, and is made anew");
+                // One at a time: Postgres may not even be able to take it away. Then nor can it store another one, and the page
+                // is tried again later.
+                let forgotten = in_time(self.db().forget_meanings(workspace, &[page])).await;
+                match forgotten.map_err(Trouble::from) {
+                    Err(trouble) if trouble.is_everywhere() => return Err(trouble),
+                    Ok(()) | Err(_) => {}
+                }
             }
         }
         Ok(())
@@ -165,7 +212,9 @@ impl Worker<'_> {
             passages: &passages,
         };
         if in_time(self.db().store_meaning(workspace, page, new)).await? {
-            self.shared.cache.renew(workspace, page, passages);
+            let PagePassages { text, comments } = passages;
+            self.shared.texts.renew(workspace, page, text);
+            self.shared.comments.renew(workspace, page, comments);
         }
         Ok(())
     }
@@ -180,14 +229,19 @@ impl Worker<'_> {
         Ok(self.shared.cpu.run(Lane::Meaning, cut).await?)
     }
 
-    /// What is known of a piece is taken over, and only the others are computed.
+    /// What is known of a piece is taken over, and only the others are computed. Two pieces that say the same, such as two
+    /// comments "Done", are one here: they have one hash, by which the parts of a long piece are found together.
     async fn read_pieces<K: Kind>(
         &self,
         pieces: Vec<CutPiece<K>>,
         before: Option<&Passages<K>>,
     ) -> Result<Passages<K>, Trouble> {
         let mut passages = Passages::default();
+        let mut read = HashSet::new();
         for CutPiece { hash, said } in pieces {
+            if !read.insert(hash) {
+                continue;
+            }
             let known = before.into_iter().flat_map(|before| before.vectors(hash));
             let mut vectors: Vec<PassageVector> = known.cloned().collect();
             if vectors.is_empty() {

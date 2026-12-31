@@ -69,6 +69,7 @@ async fn a_page_that_goes_before_it_is_shown_is_in_no_part_of_the_answer() -> Re
             has_more,
             query: QueryRead::default(),
             complete: SearchCount::All { pages: 3 },
+            sure: HashSet::new(),
             effort: 0,
             files: 1,
         };

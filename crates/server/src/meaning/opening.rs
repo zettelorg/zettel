@@ -44,10 +44,29 @@ pub(super) async fn open(cpu: &Cpu, source: ModelSource) -> Option<Arc<dyn Embed
     None
 }
 
+/// Whether the model is there, as far as that is known without reading it.
+pub(super) fn look_in(folder: &Path) -> Result<(), NotOpened> {
+    if is_mock(folder) {
+        Ok(())
+    } else {
+        Model::look(folder)
+    }
+}
+
+/// For the end-to-end tests, whose server is compiled with this feature. No other one is: see the test below.
+#[cfg(feature = "mock-model")]
+fn is_mock(folder: &Path) -> bool {
+    folder.join("mock-model").is_file()
+}
+
+#[cfg(not(feature = "mock-model"))]
+fn is_mock(_: &Path) -> bool {
+    false
+}
+
 fn open_in(folder: &Path) -> Result<Arc<dyn Embed>, NotOpened> {
-    // For the end-to-end tests, whose server is compiled with this feature. No other one is: see the test below.
     #[cfg(feature = "mock-model")]
-    if folder.join("mock-model").is_file() {
+    if is_mock(folder) {
         return Ok(Arc::new(zettel_embed_mock::MockModel::new()));
     }
     Ok(Arc::new(Model::open(folder)?))

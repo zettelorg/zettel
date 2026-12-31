@@ -13,10 +13,12 @@ mod look;
 mod marks;
 mod opening;
 mod own;
+mod passage;
 mod place;
 mod room;
 mod service;
 mod shared;
+mod similar;
 mod spaces;
 #[cfg(test)]
 mod stale_tests;

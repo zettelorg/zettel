@@ -23,6 +23,8 @@ export function reasonWords(reason: SearchReason): string | null {
       return null;
     case "respelled":
       return "Found with another spelling";
+    case "by_meaning":
+      return "Fits the meaning";
     case "without":
       return `Without ${reason.words.map((word) => `“${word}”`).join(", ")}`;
   }

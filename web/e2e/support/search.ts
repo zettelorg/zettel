@@ -79,6 +79,7 @@ export const found = (items: Hit[], next: string | null = null): Plain<SearchRes
   query: { ignored: [], excluded: [], not_found: [] },
   complete: { counted: "all", pages: items.length },
   index: { index: "ready" },
+  meaning: "off",
   next,
 });
 

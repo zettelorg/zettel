@@ -14,10 +14,13 @@ use crate::reply::Reply;
 /// The tool whose answer this is.
 pub(crate) const SEARCH: &str = "search_pages";
 
+/// Pages that say the same in other words.
+const SIMILAR: &str = "similar";
+
 /// Said beside what the route says about itself.
 pub(crate) const ABOUT: &str = "Use it whenever you have no id: `{\"text\": \"invoice\", \"edited_from\": \"2026-12-01\"}`. Pages `without` a \
-     word come last. Without `text` the last edited come first. `spaces` in the answer have that name: `get_page_tree` shows what \
-     is in one.";
+     word come last. Without `text` the last edited come first. `similar` ones fit by meaning. `spaces` have that name: see \
+     `get_page_tree`.";
 
 #[derive(Debug, Serialize)]
 struct ShortHit {
@@ -62,7 +65,9 @@ impl From<SearchHit> for ShortHit {
             },
             without: match hit.reason {
                 SearchReason::Without { words } => words,
-                SearchReason::AsTyped | SearchReason::Respelled => Vec::new(),
+                SearchReason::AsTyped | SearchReason::Respelled | SearchReason::ByMeaning => {
+                    Vec::new()
+                }
             },
             url: hit.url,
         }
@@ -84,19 +89,21 @@ fn piece(snippet: &SearchSnippet) -> String {
 
 /// The answer of a search with less about each page.
 pub(crate) fn shorten(mut answer: Reply) -> Reply {
-    let Some(hits) = answer.get(ITEMS) else {
-        return answer;
-    };
-    match serde_json::from_slice::<Vec<SearchHit>>(hits) {
-        Ok(hits) => {
-            let hits: Vec<Value> = hits
-                .into_iter()
-                .map(|hit| json!(ShortHit::from(hit)))
-                .collect();
-            answer.insert(ITEMS, hits);
+    for list in [ITEMS, SIMILAR] {
+        let Some(hits) = answer.get(list) else {
+            continue;
+        };
+        match serde_json::from_slice::<Vec<SearchHit>>(hits) {
+            Ok(hits) => {
+                let hits: Vec<Value> = hits
+                    .into_iter()
+                    .map(|hit| json!(ShortHit::from(hit)))
+                    .collect();
+                answer.insert(list, hits);
+            }
+            // It is the answer all the same.
+            Err(error) => tracing::error!(%error, "a search does not answer with its type"),
         }
-        // It is the answer all the same.
-        Err(error) => tracing::error!(%error, "a search does not answer with its type"),
     }
     answer
 }

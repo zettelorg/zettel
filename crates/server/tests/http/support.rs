@@ -26,7 +26,7 @@ use zettel_fetch::{Allowed, Fetcher, Rules, Schemes};
 use zettel_fetch_mock::Internet;
 use zettel_server::auth::{HashingRoom, PasswordHasher};
 use zettel_server::collab::WriterDb;
-use zettel_server::{AppState, Collab, Config, Cpu, Haste, Memory, Search, SecretKey};
+use zettel_server::{AppState, Collab, Config, Cpu, Haste, Meaning, Memory, Search, SecretKey};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
@@ -121,10 +121,11 @@ impl App {
         Self::with_config(db, config())
     }
 
-    /// One of several that have their search indexes and their connections in common.
-    pub(crate) fn with_search(db: &Db, search: &Search) -> Self {
+    /// One of several that have their search indexes, their connections and what they know of the meaning of pages in common.
+    pub(crate) fn with_search(db: &Db, search: &Search, meaning: &Meaning) -> Self {
         let state = AppState::new(db.clone(), config());
-        Self::with_state(state.with_search(search.clone()))
+        let state = state.with_search(search.clone());
+        Self::with_state(state.with_meaning(meaning.clone()))
     }
 
     pub(crate) fn with_config(db: &TestDb, config: Config) -> Self {

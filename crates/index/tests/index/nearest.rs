@@ -7,8 +7,8 @@ use std::sync::Arc;
 use proptest::prelude::*;
 use zettel_api::{PageId, SpaceId};
 use zettel_index::{
-    Broken, Comments, Coverage, Filters, LookIn, Near, NearPiece, Nearest, Nearness, Passages,
-    People, Tag,
+    Broken, Comments, Coverage, Filters, Kept, LookIn, Near, NearPiece, Nearest, Nearness,
+    Passages, People, Tag,
 };
 use zettel_meaning::{
     NUMBERS, OfComments, OfText, PagePassages, Passage, PassageVector, Passages as Of, PieceHash,
@@ -70,31 +70,48 @@ impl Read {
     }
 }
 
-/// Keeps the numbers of every page, whoever can read it, and knows for which it was asked.
-#[derive(Default)]
+/// Keeps the numbers of every page, whoever can read it, and knows for which it was asked. It has room for a few at a time.
 struct Keeper {
     pages: HashMap<PageId, Option<Arc<PagePassages>>>,
+    room: usize,
     asked: HashSet<PageId>,
+    asked_for_comments: usize,
 }
 
 impl Keeper {
-    fn of(pages: &[Read]) -> Self {
+    fn of(pages: &[Read], room: usize) -> Self {
         let pages = pages.iter();
         Self {
             pages: pages
                 .map(|page| (PageId(id(page.sheet.number)), page.passages()))
                 .collect(),
+            room,
             asked: HashSet::new(),
+            asked_for_comments: 0,
         }
+    }
+
+    fn first<K>(&self, pages: &[PageId], of: impl Fn(&PagePassages) -> Of<K>) -> Vec<Kept<K>> {
+        let pages = pages.iter().take(self.room);
+        let kept = pages.map(|page| self.pages[page].as_deref().map(|it| Arc::new(of(it))));
+        kept.collect()
     }
 }
 
 impl Passages for Keeper {
     type Stop = Broken;
 
-    fn read(&mut self, pages: &[PageId]) -> Result<Vec<Option<Arc<PagePassages>>>, Broken> {
+    fn of_texts(&mut self, pages: &[PageId]) -> Result<Vec<Kept<OfText>>, Broken> {
         self.asked.extend(pages);
-        Ok(pages.iter().map(|page| self.pages[page].clone()).collect())
+        Ok(self.first(pages, |page| page.text.clone()))
+    }
+
+    fn of_comments(&mut self, pages: &[PageId]) -> Result<Vec<Kept<OfComments>>, Broken> {
+        self.asked.extend(pages);
+        self.asked_for_comments += 1;
+        // Another number than of the texts.
+        self.room = 1 + self.room % 7;
+        Ok(self.first(pages, |page| page.comments.clone()))
     }
 }
 
@@ -241,8 +258,11 @@ fn find(
     let view = index
         .view_without(&lists, without, People::new([]))
         .unwrap();
-    let mut keeper = Keeper::of(pages);
+    let mut keeper = Keeper::of(pages, 1 + parts * 5);
     let nearest = view.nearest(query, &mut keeper, filters, wanted).unwrap();
+    if comments == Comments::Withheld {
+        assert_eq!(keeper.asked_for_comments, 0, "the time would tell of them");
+    }
     (nearest, view.effort(), keeper.asked)
 }
 
@@ -378,7 +398,11 @@ fn passages_are_compared_in_one_place() {
         found.map(|(name, _)| name.as_str()).collect()
     };
     assert_eq!(files(".cosine("), BTreeSet::from(["index/src/nearest.rs"]));
-    // Whoever asks says how near is near. Nobody does yet.
-    let asks = BTreeSet::from(["index/src/lib.rs", "index/src/nearest.rs"]);
+    // Whoever asks says how near is near, and whom it shows what is near.
+    let asks = BTreeSet::from([
+        "index/src/lib.rs",
+        "index/src/nearest.rs",
+        "server/src/search/similar.rs",
+    ]);
     assert_eq!(files("Nearness"), asks);
 }

@@ -98,7 +98,7 @@ pub use edition::EDITIONS;
 pub use index::{Index, Size, WRITER_MEMORY, Writer};
 pub use lists::{Comments, ReadableLists};
 pub use matches::{Candidate, Elsewhere, Matches, Respelling};
-pub use nearest::{Near, NearPiece, Nearest, Nearness, Passages};
+pub use nearest::{Kept, Near, NearPiece, Nearest, Nearness, Passages};
 pub use open::{Opened, RebuildReason};
 pub use page::{Moment, Page, Stored, Tag, Version};
 pub use people::People;

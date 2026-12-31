@@ -16,7 +16,7 @@ use std::cmp::Reverse;
 use std::sync::Arc;
 
 use zettel_api::PageId;
-use zettel_meaning::{OfComments, OfText, PagePassages, Passages as Of, PieceHash, QueryVector};
+use zettel_meaning::{OfComments, OfText, Passages as Of, PieceHash, QueryVector};
 
 use crate::bounds::Coverage;
 use crate::broken::{Broken, reading};
@@ -26,18 +26,26 @@ use crate::page::Moment;
 use crate::view::ReadableView;
 use crate::wanted::{Filters, LookIn, filtered};
 
-/// How many pages are asked for at once.
+/// How many pages are asked for at once, at most.
 const AT_ONCE: usize = 2_000;
 
 /// Whoever keeps the numbers of pages.
+///
+/// Both functions answer for the first of the pages that they are asked about, in this order: for as many as they have room
+/// for, and for one at least. `None` is one that no model has read yet. All of these pages can be read by whoever searches,
+/// and no other page is ever asked for.
 pub trait Passages {
     type Stop: From<Broken>;
 
-    /// Those of each of these pages, in this order. `None` for one that no model has read yet.
-    ///
-    /// All of these pages can be read by whoever searches, and no other page is ever asked for.
-    fn read(&mut self, pages: &[PageId]) -> Result<Vec<Option<Arc<PagePassages>>>, Self::Stop>;
+    fn of_texts(&mut self, pages: &[PageId]) -> Result<Vec<Kept<OfText>>, Self::Stop>;
+
+    /// What people say about them. This is never asked for somebody who is not told that: so not even the time that it takes
+    /// says that somebody has said something.
+    fn of_comments(&mut self, pages: &[PageId]) -> Result<Vec<Kept<OfComments>>, Self::Stop>;
 }
+
+/// The numbers of one page, if there are some.
+pub type Kept<K> = Option<Arc<Of<K>>>;
 
 /// What counts as near, and how much of it is wanted.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,9 +95,9 @@ impl ReadableView {
         let pages = self.newest(filters)?;
         let mut found = Found {
             query,
-            comments: self.comments,
             wanted,
             compared: 0,
+            looked_at: 0,
             near: Vec::new(),
             nearest: Nearest {
                 pages: Vec::new(),
@@ -97,16 +105,25 @@ impl ReadableView {
                 unread: 0,
             },
         };
-        for some in pages.chunks(AT_ONCE) {
-            reading(|| self.effort_of(some.len()))?;
-            let read = passages.read(some)?;
-            let before = found.compared;
-            let goes_on = some
-                .iter()
-                .zip(read)
-                .all(|(page, passages)| found.compare(*page, passages.as_deref()));
-            reading(|| self.effort_of(found.compared - before))?;
-            if !goes_on {
+        let mut left = pages.as_slice();
+        while !left.is_empty() {
+            let some = left.get(..AT_ONCE).unwrap_or(left);
+            let texts = passages.of_texts(some)?;
+            let some = some.get(..texts.len()).unwrap_or(some);
+            let comments = match self.comments {
+                Comments::Told => passages.of_comments(some)?,
+                Comments::Withheld => vec![None; some.len()],
+            };
+            let some = some.get(..comments.len()).unwrap_or(some);
+            left = left.get(some.len()..).unwrap_or_default();
+            let before = found.compared + found.looked_at;
+            let read = texts.iter().zip(&comments);
+            let goes_on = some.iter().zip(read).all(|(page, (text, comments))| {
+                found.compare(*page, text.as_deref(), comments.as_deref())
+            });
+            reading(|| self.effort_of(found.compared + found.looked_at - before))?;
+            if !goes_on || some.is_empty() {
+                found.nearest.coverage = Coverage::InPart;
                 break;
             }
         }
@@ -147,33 +164,34 @@ fn nearer(best: Near, next: Near) -> Near {
 
 struct Found<'a> {
     query: &'a QueryVector,
-    comments: Comments,
     wanted: Nearness,
     compared: usize,
+    /// Pages. How many are asked for at once depends on what there is room for, so that is not counted.
+    looked_at: usize,
     near: Vec<Near>,
     nearest: Nearest,
 }
 
 impl Found<'_> {
     /// `false` if there is no room for the page, nor for any after it.
-    fn compare(&mut self, page: PageId, passages: Option<&PagePassages>) -> bool {
-        let Some(passages) = passages else {
+    fn compare(
+        &mut self,
+        page: PageId,
+        text: Option<&Of<OfText>>,
+        comments: Option<&Of<OfComments>>,
+    ) -> bool {
+        self.looked_at += 1;
+        let Some(text) = text else {
             self.nearest.unread += 1;
             return true;
         };
-        let comments = match self.comments {
-            Comments::Told => Some(&passages.comments),
-            // They are not even counted.
-            Comments::Withheld => None,
-        };
         let said = comments.map_or(0, |comments| comments.0.len());
-        let count = self.compared + passages.text.0.len() + said;
+        let count = self.compared + text.0.len() + said;
         if count > self.wanted.passages {
-            self.nearest.coverage = Coverage::InPart;
             return false;
         }
         self.compared = count;
-        let text = self.best_of(page, &passages.text, NearPiece::Text);
+        let text = self.best_of(page, text, NearPiece::Text);
         let comment = comments.and_then(|it| self.best_of(page, it, NearPiece::Comment));
         let best = [text, comment].into_iter().flatten().reduce(nearer);
         self.near

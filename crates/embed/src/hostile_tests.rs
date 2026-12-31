@@ -114,6 +114,8 @@ fn another_file_is_refused_before_it_is_read() {
     assert!(matches!(another, NotOpened::Another { file } if file == WORDS.path));
     std::fs::create_dir(folder.path().join("onnx")).unwrap();
     std::fs::write(folder.path().join(NETWORK.path), "").unwrap();
+    let looked = Model::look(folder.path()).unwrap_err();
+    assert!(matches!(looked, NotOpened::Another { file } if file == WORDS.path));
     let another = NETWORK.open(folder.path()).unwrap_err();
     assert!(matches!(another, NotOpened::Another { file } if file == NETWORK.path));
 }

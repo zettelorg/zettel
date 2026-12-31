@@ -120,6 +120,21 @@ pub fn build_snippet(body: &[Block<'_>], query: &SearchQuery, width: SnippetWidt
     }
 }
 
+/// The beginning of a part of a page, with nothing in it highlighted.
+#[must_use]
+pub fn beginning(body: &[Block<'_>], width: SnippetWidth) -> Snippet {
+    let SnippetWidth(width) = width;
+    let excerpt = Excerpt::read(body);
+    let text = excerpt.text.as_str();
+    let window = widen(text, 0..0, width);
+    Snippet {
+        heading: None,
+        start: Edge::Complete,
+        end: excerpt.end.max(Edge::of(&text[window.end..])),
+        segments: segments(text, window, Vec::new()),
+    }
+}
+
 /// Cuts the bytes `shown` of `text` at the matches. Matches that overlap or touch become one
 /// highlight.
 fn segments(text: &str, shown: Range<usize>, mut found: Vec<Match>) -> Vec<Segment> {

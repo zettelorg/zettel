@@ -1,0 +1,303 @@
+//! Pages that say the same in other words, beside what is found by words.
+
+use std::sync::Arc;
+
+use anyhow::{Context as _, Result};
+use axum::http::Method;
+use serde_json::{Value, json};
+use zettel_api::{
+    Emphasis, FoundIn, MeaningState, PageId, SearchCertainty, SearchHit, SearchReason,
+    SearchResponse,
+};
+use zettel_db::Db;
+use zettel_embed_mock::MockModel;
+use zettel_server::{Cpu, Meaning, Search};
+use zettel_test_support::fixtures::{Actor, Comments, Tree, words};
+use zettel_test_support::until;
+
+use super::{Library, query, with};
+use crate::support::App;
+use crate::tenancy::{send, uri};
+
+/// A library whose server knows what pages mean.
+struct Understood {
+    library: Library,
+    model: Arc<MockModel>,
+    meaning: Meaning,
+    /// The same pages on a server that does not.
+    without: App,
+}
+
+fn model() -> MockModel {
+    MockModel::new()
+        .same(&["sick", "ill", "unwell"])
+        .same(&["car", "automobile"])
+}
+
+impl Understood {
+    async fn of(mut library: Library) -> Result<Self> {
+        let db = Db::from_pool(library.db.pool().clone());
+        let search = Search::in_memory(db.clone(), Cpu::default());
+        let model = Arc::new(model());
+        let meaning = Meaning::for_tests(db.clone(), Cpu::default(), Arc::clone(&model) as _);
+        let app = App::with_search(&db, &search, &meaning);
+        let without = std::mem::replace(&mut library.app, app);
+        Ok(Self {
+            library,
+            model,
+            meaning,
+            without,
+        })
+    }
+
+    /// The answer once every page was read.
+    async fn ask(&self, who: &Actor, search: &Value) -> Result<SearchResponse> {
+        self.settle().await?;
+        let is_there = |answer: &SearchResponse| {
+            answer.index == zettel_api::IndexState::Ready
+                && !matches!(answer.meaning, MeaningState::Building | MeaningState::Busy)
+        };
+        self.library.until(who, search, is_there).await
+    }
+
+    async fn settle(&self) -> Result<()> {
+        until("every page was read", async || {
+            Ok(self.meaning.is_settled())
+        })
+        .await
+    }
+
+    async fn close(self) -> Result<()> {
+        self.meaning.stop().await;
+        self.library.close().await
+    }
+}
+
+fn typed(text: &str) -> Value {
+    with(query(text), &json!({ "typing": "complete" }))
+}
+
+fn ids(hits: &[SearchHit]) -> Vec<PageId> {
+    hits.iter().map(|hit| hit.id).collect()
+}
+
+#[tokio::test]
+async fn a_page_is_found_by_what_it_means() -> Result<()> {
+    let library = Library::new().await?;
+    let team = library.pages.team.top();
+    let lines = ["Early", "The ill calls first.", "Late"];
+    let page = library.page(team, "Absence", &lines).await?;
+    let other = library.page(team, "Garden", &["Water it."]).await?;
+    let library = Understood::of(library).await?;
+    let member = library.library.member().clone();
+    let answer = library.ask(&member, &typed("sick calls")).await?;
+    assert_eq!(answer.meaning, MeaningState::Ready);
+    assert_eq!(ids(&answer.similar), [page]);
+    let hit = &answer.similar[0];
+    assert_eq!(hit.reason, SearchReason::ByMeaning);
+    assert_eq!(hit.certainty, SearchCertainty::Guessed);
+    assert_eq!(hit.found_in, [FoundIn::Text]);
+    let snippet = hit.snippet.as_ref().context("no snippet")?;
+    let [part] = snippet.parts.as_slice() else {
+        anyhow::bail!("{snippet:?}");
+    };
+    assert_eq!(
+        part.emphasis,
+        Emphasis::Plain,
+        "nothing was found by a word"
+    );
+    assert!(part.text.contains("ill calls"), "{part:?}");
+
+    // Whoever has every word is among the others, and only there.
+    let answer = library.ask(&member, &typed("water garden")).await?;
+    assert_eq!(
+        (ids(&answer.items), ids(&answer.similar)),
+        (vec![other], vec![])
+    );
+
+    // What somebody says about a page is near, and there is a piece of that.
+    let a = &library.library.world.a;
+    let comments = Comments::new(&library.library.db, a);
+    comments
+        .thread(other, &a.owner, &words("My automobile stands there"))
+        .await?;
+    let again = "UPDATE pages SET search_version = gen_random_uuid() WHERE id = $1::uuid";
+    library
+        .library
+        .db
+        .run(again, &[&other.0.to_string()])
+        .await?;
+    library.meaning.look_again(a.id);
+    let answer = library.ask(&member, &typed("a car stands there")).await?;
+    assert_eq!(ids(&answer.similar), [other]);
+    assert_eq!(answer.similar[0].found_in, [FoundIn::Comment]);
+    let snippet = answer.similar[0].snippet.as_ref().context("no snippet")?;
+    assert_eq!(snippet.parts[0].text, "My automobile stands there");
+    library.close().await
+}
+
+/// Whoever wants exactly these words gets them, and nobody waits for a model while they type.
+#[tokio::test]
+async fn not_every_search_is_about_what_is_meant() -> Result<()> {
+    let library = Library::new().await?;
+    let team = library.pages.team.top();
+    library
+        .page(team, "Absence", &["Whoever is ill calls."])
+        .await?;
+    let library = Understood::of(library).await?;
+    let member = library.library.member().clone();
+    library.settle().await?;
+    let asked = library.model.queries();
+    for search in [
+        query("sick calls"),
+        typed("\"sick\" calls"),
+        typed("sick calls -garden"),
+        typed(""),
+        with(typed("sick calls"), &json!({ "title_only": true })),
+        with(typed("sick calls"), &json!({ "sort": "edited_newest" })),
+    ] {
+        let answer = library.library.search(&member, &search).await?;
+        assert_eq!(answer.meaning, MeaningState::NotAsked, "{search}");
+        assert_eq!(answer.similar, [], "{search}");
+    }
+    assert_eq!(library.model.queries(), asked);
+    // On a server without it there is nothing to ask for.
+    let at = uri(&library.library.world.a, "/search");
+    let answer = send(
+        &library.without,
+        &member,
+        Method::POST,
+        &at,
+        typed("sick calls"),
+    )
+    .await?;
+    let answer: SearchResponse = answer.json()?;
+    assert_eq!(
+        (answer.meaning, answer.similar),
+        (MeaningState::Off, vec![])
+    );
+    library.close().await
+}
+
+/// The model takes longer than somebody waits. The words are there all the same.
+#[tokio::test]
+async fn a_model_that_is_busy_keeps_nobody_waiting() -> Result<()> {
+    let library = Library::new().await?;
+    let team = library.pages.team.top();
+    let page = library.page(team, "Garden", &["Water it."]).await?;
+    let library = Understood::of(library).await?;
+    let member = library.library.member().clone();
+    library.ask(&member, &typed("garden")).await?;
+    library.model.shut();
+    let answer = library.library.search(&member, &typed("garden")).await?;
+    assert_eq!(answer.meaning, MeaningState::Busy);
+    assert_eq!(
+        (ids(&answer.items), ids(&answer.similar)),
+        (vec![page], vec![])
+    );
+    library.model.open();
+    library.close().await
+}
+
+/// `answer` without what this is about.
+fn by_words(answer: &SearchResponse) -> Result<Value> {
+    let mut answer = serde_json::to_value(answer)?;
+    let fields = answer.as_object_mut().context("no object")?;
+    fields.remove("similar");
+    fields.remove("meaning").context("it is always there")?;
+    Ok(answer)
+}
+
+/// A server that knows what pages mean finds the same by words as one that does not: the same pages in the same order, with the
+/// same said about each.
+#[tokio::test]
+async fn what_is_found_by_words_is_the_same_with_it_and_without() -> Result<()> {
+    let library = Library::new().await?;
+    let team = library.pages.team.top();
+    let texts = [
+        ("Absence", "The ill calls."),
+        ("Garden", "Water it, unwell car."),
+        ("Automobile", "Water, new wheel."),
+        ("Calls", "Before nine, sick."),
+        ("Wheel of the year", "Garden winter."),
+    ];
+    for (title, text) in texts.iter().chain(&texts) {
+        library.page(team, title, &[text]).await?;
+    }
+    let library = Understood::of(library).await?;
+    let member = library.library.member().clone();
+    library.ask(&member, &typed("garden")).await?;
+    let at = uri(&library.library.world.a, "/search");
+    let mut similar = 0;
+    let words = [
+        "sick",
+        "ill calls",
+        "car",
+        "automobile wheel",
+        "garden water",
+        "wether",
+        "nine",
+        "calls before nine is",
+        "",
+    ];
+    for text in words {
+        for more in [
+            json!({}),
+            json!({ "limit": 3 }),
+            json!({ "sort": "edited_oldest" }),
+        ] {
+            let search = with(typed(text), &more);
+            let with_it = library.ask(&member, &search).await?;
+            similar += with_it.similar.len();
+            let without = send(&library.without, &member, Method::POST, &at, search.clone());
+            let without: SearchResponse = without.await?.json()?;
+            let next = |answer: &SearchResponse| answer.next.is_some();
+            assert_eq!(next(&with_it), next(&without), "{search}");
+            let (mut one, mut other) = (by_words(&with_it)?, by_words(&without)?);
+            // It has the second in which it was asked for.
+            (one["next"], other["next"]) = (Value::Null, Value::Null);
+            assert_eq!(one, other, "{search}");
+        }
+    }
+    assert!(
+        similar > 10,
+        "only {similar} were similar, which proves little"
+    );
+    library.close().await
+}
+
+/// A page that somebody cannot open changes no byte of what they get, also if it says just what they look for.
+#[tokio::test]
+async fn hidden_pages_are_similar_to_nothing() -> Result<()> {
+    let library = Library::new().await?;
+    let (team, closed) = (library.pages.team.top(), library.pages.closed.top());
+    library
+        .page(team, "Absence", &["Whoever is ill calls."])
+        .await?;
+    let library = Understood::of(library).await?;
+    let member = library.library.member().clone();
+    let searches = ["sick calls", "marigold", "an automobile", "unwell"].map(typed);
+    let mut before = Vec::new();
+    for search in &searches {
+        before.push(serde_json::to_value(library.ask(&member, search).await?)?);
+    }
+    // All that is there when the next server starts.
+    let tree = Tree::new(&library.library.db, &library.library.world.a);
+    for title in ["sick calls", "marigold", "an automobile", "unwell"] {
+        for _ in 0..3 {
+            tree.page(closed, title).await?;
+        }
+    }
+    library.meaning.stop().await;
+    let library = Understood::of(library.library).await?;
+    // Whoever can open them finds them.
+    let admin = library
+        .ask(&library.library.world.a.admin, &typed("unwell"))
+        .await?;
+    assert!(admin.similar.len() >= 3, "{admin:?}");
+    for (search, before) in searches.iter().zip(before) {
+        let after = serde_json::to_value(library.ask(&member, search).await?)?;
+        assert_eq!(after, before, "{search}");
+    }
+    library.close().await
+}

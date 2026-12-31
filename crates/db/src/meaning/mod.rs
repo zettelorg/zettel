@@ -10,7 +10,8 @@
 mod inspect;
 mod read;
 mod stored;
+mod walk;
 
 pub use inspect::InspectedMeanings;
 pub use read::PageToRead;
-pub use stored::{Meanings, NewMeaning};
+pub use stored::{Meanings, NewMeaning, StoredMeaning};

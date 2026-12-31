@@ -19,6 +19,7 @@ use crate::events::EventSockets;
 use crate::exports::Exports;
 use crate::files::Files;
 use crate::http::Limits;
+use crate::meaning::Meaning;
 use crate::public::{Addresses, Unread};
 use crate::search::Search;
 use crate::sso::SsoProviderState;
@@ -47,6 +48,7 @@ struct Parts {
     unread: Unread,
     read_counts: Arc<ReadCounts>,
     search: Search,
+    meaning: Option<Meaning>,
     fetcher: Option<Fetcher>,
     sso: Option<Arc<SsoProviderState>>,
     shutdown: CancellationToken,
@@ -88,6 +90,7 @@ impl AppState {
         let parts = Parts {
             collab: Collab::closed(cpu.clone()),
             search: Search::in_memory(db.clone(), cpu.clone()),
+            meaning: None,
             cpu,
             assistant: Arc::new(Assistant::new(config.secret_key.as_ref())),
             addresses: Arc::new(Addresses::new(config.secret_key.as_ref())),
@@ -144,6 +147,12 @@ impl AppState {
     #[must_use]
     pub fn with_search(self, search: Search) -> Self {
         self.but(|parts| parts.search = search)
+    }
+
+    /// The same that also finds pages by what they mean.
+    #[must_use]
+    pub fn with_meaning(self, meaning: Meaning) -> Self {
+        self.but(|parts| parts.meaning = Some(meaning))
     }
 
     /// The same that fetches what links lead to in another way, such as from an internet of a test.
@@ -229,6 +238,12 @@ impl AppState {
     #[must_use]
     pub fn search(&self) -> &Search {
         &self.parts.search
+    }
+
+    /// What knows what pages mean. `None` where that is turned off.
+    #[must_use]
+    pub fn meaning(&self) -> Option<&Meaning> {
+        self.parts.meaning.as_ref()
     }
 
     /// What fetches the previews of links. `None` where they are turned off.

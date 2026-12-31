@@ -10,6 +10,7 @@ use zettel_api::{
 use zettel_db::search::PageFilters;
 use zettel_find::Typing;
 use zettel_index::{Filters, LookIn, Order, Tag};
+use zettel_text::is_exact;
 
 use crate::app_error::AppError;
 
@@ -117,6 +118,24 @@ impl Wanted {
             && self.has_text()
             && self.after.is_none()
             && self.filters == PageFilters::default()
+    }
+
+    /// Whether pages are looked for that say the same in other words: beside the first part of what is found by words, once
+    /// somebody has typed all of it. Not for who wants exactly these words, or none of some, or a title, or an order by date.
+    pub(super) fn asks_for_meaning(&self) -> bool {
+        let is_typed = match self.typing {
+            Typing::InProgress => false,
+            Typing::Finished => true,
+        };
+        let is_everywhere = match self.look_in {
+            LookIn::Everything => true,
+            LookIn::Titles => false,
+        };
+        is_typed
+            && is_everywhere
+            && self.after.is_none()
+            && self.order == By::Rank
+            && !is_exact(&self.text)
     }
 
     /// The same filters for the index. `below` are the pages below those that a filter names.
