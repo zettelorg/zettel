@@ -96,7 +96,7 @@ export function Toolbar({ filtering, setFiltering }: ToolbarProps) {
   const sorts = own.sorts ?? view.sorts;
   const change = (part: OwnSetup) => setOwn({ ...own, ...part });
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex flex-wrap items-center gap-1">
       <Popover
         open={filtering}
         onOpenChange={setFiltering}
