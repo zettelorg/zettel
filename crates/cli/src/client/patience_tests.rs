@@ -2,6 +2,7 @@
 
 use reqwest::Method;
 use zettel_api::ChangeKey;
+use zettel_test_support::passes;
 
 use super::*;
 
@@ -109,7 +110,7 @@ async fn takes(waits: Waits, each: u64) -> (Duration, usize) {
     let once = || {
         tries += 1;
         async move {
-            tokio::time::sleep(Duration::from_secs(each)).await;
+            passes(Duration::from_secs(each)).await;
             Ok::<Result<(), _>, _>(Err(reply(504, Some("outcome_unknown"))))
         }
     };
