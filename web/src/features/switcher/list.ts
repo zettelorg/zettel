@@ -42,7 +42,6 @@ export interface List {
 export function listOf(input: ListInput): List | null {
   const { asked, lists, titles, question, state, all, gone } = input;
   const answer = state === undefined ? null : answerTo(question, state);
-  const hits = new Set(answer?.hits.map(({ id }) => id));
   const guesses = input.guesses.now(verdictOf(question, state), placeIsFree(state));
   const local = localAnswer({
     typed: asked.typed(),
@@ -52,7 +51,6 @@ export function listOf(input: ListInput): List | null {
     waits: asked.waits(),
     filtered: asked.chips.length > 0,
     asked: question !== null,
-    isListed: (page) => answer !== null && (answer.next !== null || hits.has(page)),
     all,
     guesses,
   });

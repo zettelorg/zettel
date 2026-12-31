@@ -123,8 +123,6 @@ export interface LocalInput {
    * the first few, and what it finds counts.
    */
   asked: boolean;
-  /** Whether the server lists a page, now or when more is asked for. */
-  isListed: (page: PageId) => boolean;
   /** The person asked for all pages found by title. */
   all: boolean;
   /** What becomes of the titles that only resemble what was typed. */
@@ -149,11 +147,11 @@ function choices({ lists }: LocalInput, open: OpenFilter): LocalAnswer {
   return { rows, found: rows.length > 0 };
 }
 
-/** The pages found by title, cut down to the first few with a row that asks for the rest. */
-function titleRows(
-  rows: Row[],
-  { capped, isListed }: { capped: boolean } & Pick<LocalInput, "isListed">,
-) {
+/**
+ * The pages found by title, cut down to the first few with a row that asks for the rest. It stays
+ * there whatever the server lists later: somebody may be about to press it.
+ */
+function titleRows(rows: Row[], capped: boolean) {
   const isFound = (row: Row) => row.kind === "page" && row.group === "pages";
   const pages = rows.filter(isFound);
   if (!capped || pages.length <= TITLES_SHOWN) return rows;
@@ -170,9 +168,6 @@ function titleRows(
   };
   const kept = new Set(pages.slice(0, TITLES_SHOWN));
   const shown = rows.filter((row) => !isFound(row) || kept.has(row));
-  // Who looks further finds them in the list of the server.
-  if (pages.slice(TITLES_SHOWN).every((row) => row.kind === "page" && isListed(row.key)))
-    return shown;
   return [...shown.slice(0, TITLES_SHOWN), more, ...shown.slice(TITLES_SHOWN)];
 }
 
@@ -182,7 +177,7 @@ function titleRows(
  * finds nothing or takes long: see `Guesses`.
  */
 function titlesFound(
-  { asked, all, guesses, isListed }: LocalInput,
+  { asked, all, guesses }: LocalInput,
   sources: Sources,
   hits: readonly TitleHit<PageId>[],
   actions: readonly Action[],
@@ -199,7 +194,7 @@ function titlesFound(
     best: guesses === "best",
   };
   return {
-    rows: titleRows(switcherRows({ ...noGroups, pages, actions, similar }), { capped, isListed }),
+    rows: titleRows(switcherRows({ ...noGroups, pages, actions, similar }), capped),
     found: pages.length + similar.pages.length > 0,
   };
 }

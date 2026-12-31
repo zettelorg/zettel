@@ -34,9 +34,7 @@ function play(seed: number) {
 
   let before: readonly string[] = [];
   const look = (what: string) => {
-    // The row that asks for the other titles is not needed once the server lists them.
-    const rows = model.view().rows.map(({ key }) => key);
-    const now = rows.filter((key) => key !== "more:pages");
+    const now: readonly string[] = model.view().rows.map(({ key }) => key);
     expect(now.slice(0, before.length), `${what}, seed ${seed}`).toEqual(before);
     before = now;
   };
@@ -54,7 +52,8 @@ function play(seed: number) {
     pass(GUESS_AFTER_MS);
     look("a moment has passed");
   }
-  if (roll(3) === 0) model.move(1);
+  // Also down to the row that asks for the other titles.
+  if (roll(3) === 0) for (let step = roll(7); step >= 0; step -= 1) model.move(1);
   const selected = model.view().selected;
   const hits = some(9).flatMap((page) => (page === undefined ? [] : [aHit(page)]));
   if (roll(5) === 0) texts.fail("unreachable");
