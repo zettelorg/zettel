@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PATIENCE } from "@/lib/patience";
-import { writeStored } from "@/lib/storage";
+import { eraseStored } from "@/lib/storage";
+import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 
 import { DoneBefore } from "./errors";
@@ -12,7 +13,7 @@ import type { PageNode } from "./types";
 const workspace_id = testId("WorkspaceId", 1);
 const W = "/api/workspaces/{workspace_id}";
 
-type Reply = Response | Error;
+type Reply = Response | Error | Promise<Response>;
 
 /** Answers one request after the other, and gives the name that each was sent with. */
 function serve(...replies: readonly Reply[]) {
@@ -185,31 +186,101 @@ describe("a clock that was set back", () => {
   });
 });
 
-describe("the same thing in another tab", () => {
-  /** The code of the app as another tab has it: with nothing in its memory, and an id of its own. */
-  async function otherTab() {
-    writeStored("tab", "another", "sessionStorage");
+describe("the same thing in another page", () => {
+  /**
+   * The code of the app as another page has it: with nothing in its memory, and with all that the
+   * browser has kept, for the tab too. That is what a page finds after a reload, and what a tab finds
+   * that was made with "Duplicate tab".
+   */
+  async function otherPage() {
     vi.resetModules();
     const { request: ask } = await import("./request");
     return () =>
       ask(`POST ${W}/tags`, { path: { workspace_id }, body: { name: "Garden", color: "green" } });
   }
 
-  it("is a second thing while the first tab may still wait for its answer", async () => {
-    const names = serve(lost(), made());
-    await tag();
-    const send = await otherTab();
+  /** Something that this page has sent and still waits for, for as long as a test needs that. */
+  function onItsWay() {
+    const { promise, resolve } = deferred();
+    const names = serve(
+      promise.then(() => made()),
+      made(),
+      made(),
+    );
+    const sent = tag();
+    return {
+      names,
+      arrives: async () => {
+        resolve();
+        await sent;
+      },
+    };
+  }
+
+  const leave = () => window.dispatchEvent(new Event("pagehide"));
+  const comeBack = () => window.dispatchEvent(new Event("pageshow"));
+
+  it("is a second thing in a duplicate of the tab while the first one waits for its answer", async () => {
+    const { names, arrives } = onItsWay();
+    const send = await otherPage();
+    await send();
     vi.setSystemTime(Date.now() + PATIENCE);
     await send();
-    expect(names[1]).not.toBe(names[0]);
+    expect(new Set(names).size).toBe(3);
+    await arrives();
   });
 
-  it("is the same one once nobody waits any more", async () => {
+  it("is the same one after a reload that did not wait for the answer", async () => {
+    const { names, arrives } = onItsWay();
+    leave();
+    const send = await otherPage();
+    await send();
+    expect(names[1]).toBe(names[0]);
+    await arrives();
+  });
+
+  it("is a second thing while a page waits that was left, and that the browser brought back", async () => {
+    const { names, arrives } = onItsWay();
+    leave();
+    comeBack();
+    const send = await otherPage();
+    await send();
+    expect(names[1]).not.toBe(names[0]);
+    await arrives();
+  });
+
+  it("is the same one once the first page has heard that nobody knows", async () => {
     const names = serve(lost(), made());
     await tag();
-    const send = await otherTab();
+    const send = await otherPage();
+    await send();
+    expect(names[1]).toBe(names[0]);
+  });
+
+  // A page that died has not said that it waits no longer.
+  it("is the same one once no answer can come any more to a page that is gone without a word", async () => {
+    const { names, arrives } = onItsWay();
+    const send = await otherPage();
     vi.setSystemTime(Date.now() + PATIENCE + 1);
     await send();
     expect(names[1]).toBe(names[0]);
+    await arrives();
+  });
+
+  it("stays a second thing in the page itself, however long the first takes", async () => {
+    const { names, arrives } = onItsWay();
+    vi.setSystemTime(Date.now() + PATIENCE + 1);
+    await tag();
+    expect(names[1]).not.toBe(names[0]);
+    await arrives();
+  });
+
+  it("is not noted again for a person who has signed out meanwhile", async () => {
+    const { arrives } = onItsWay();
+    eraseStored();
+    leave();
+    comeBack();
+    expect(window.localStorage).toHaveLength(0);
+    await arrives();
   });
 });

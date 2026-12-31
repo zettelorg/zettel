@@ -1,6 +1,5 @@
 import { dropDraft, keepDraft, keptDraft, partOf } from "@/lib/drafts";
 import { PATIENCE } from "@/lib/patience";
-import { tabId } from "@/lib/tab-id";
 
 import { newChangeKey, parseId } from "./boundary";
 import { ApiError, DoneBefore, errorCode } from "./errors";
@@ -41,10 +40,16 @@ interface Unanswered {
   key: ChangeKey;
   /** When it was first sent, in milliseconds. */
   at: number;
-  /** Which tab sent it last, and when: it may still be waiting for its answer there. */
-  tab: string;
-  sentAt: number;
+  /**
+   * The last moment at which a page may still wait for the answer, in milliseconds, or `NOBODY`. The
+   * page that sent it writes that down, and no name of the page: a tab that was duplicated has all
+   * that the first one has, so nothing kept in a tab tells the two apart.
+   */
+  waitsUntil: number;
 }
+
+/** No page waits for the answer: that moment is long past, wherever the clock is set to. */
+const NOBODY = 0;
 
 /** How sure it is that a request which the server has done before is the same wish. */
 export type Wish = "the_same" | "maybe_another";
@@ -57,16 +62,16 @@ export interface Named {
 
 const NAME = "unanswered-changes";
 
-/** Requests of this tab that are on their way: the same thing asked for meanwhile is a second one. */
+/** Requests of this page that are on their way: the same thing asked for meanwhile is a second one. */
 const flying = new Set<ChangeKey>();
 
 function read(entry: unknown): Unanswered[] {
   const [what, raw, at] = [partOf(entry, "what"), partOf(entry, "key"), partOf(entry, "at")];
   const key = parseId("ChangeKey", typeof raw === "string" ? raw : undefined);
-  const [tab, sentAt] = [partOf(entry, "tab"), partOf(entry, "sentAt")];
+  const waitsUntil = partOf(entry, "waitsUntil");
   if (typeof what !== "string" || typeof at !== "number" || key === null) return [];
-  if (typeof tab !== "string" || typeof sentAt !== "number") return [];
-  return Date.now() - at < KNOWN_MS ? [{ what, key, at, tab, sentAt }] : [];
+  if (typeof waitsUntil !== "number") return [];
+  return Date.now() - at < KNOWN_MS ? [{ what, key, at, waitsUntil }] : [];
 }
 
 function unanswered(): Unanswered[] {
@@ -84,6 +89,13 @@ function forget(key: ChangeKey): void {
   if (all.some((one) => one.key === key)) keep(all.filter((one) => one.key !== key));
 }
 
+/** Notes until when a page may wait for the answer to a request, if that is still unanswered. */
+function waits(key: ChangeKey, waitsUntil: number): void {
+  const all = unanswered();
+  if (all.some((one) => one.key === key))
+    keep(all.map((one) => (one.key === key ? { ...one, waitsUntil } : one)));
+}
+
 /** What the server says before it has looked whether the change was made by an earlier request. */
 const unlooked: ReadonlySet<string | null> = new Set(["rate_limited", "unauthenticated"]);
 
@@ -99,12 +111,13 @@ function settles(error: unknown, isSecond: boolean): boolean {
 }
 
 /**
- * Whether nobody waits for the answer to this request any more. A tab knows of its own, also of those
- * that it sent before a reload. In another tab it may be on its way for as long as a request may be.
+ * Whether nobody waits for the answer to this request any more. A page says so when the answer came
+ * to nothing, and when it goes. One that died said nothing: until the time of its request is up, the
+ * same request is another thing. It may be made twice then, which people see and can undo; taken
+ * for the first one it would not be made at all.
  */
-function isOver({ key, tab, sentAt }: Unanswered): boolean {
-  return tab === tabId() ? !flying.has(key) : Date.now() - sentAt > PATIENCE;
-}
+const isOver = ({ key, waitsUntil }: Unanswered): boolean =>
+  !flying.has(key) && Date.now() > waitsUntil;
 
 /** Sends a request that makes something, under the name that the same request had if it got no answer. */
 export async function namedOnce<Answer>(
@@ -115,20 +128,27 @@ export async function namedOnce<Answer>(
   const before = all.find((one) => one.what === what && isOver(one));
   const sentAt = Date.now();
   const { key, at } = before ?? { key: newChangeKey(), at: sentAt };
-  const now: Unanswered = { what, key, at, tab: tabId(), sentAt };
-  keep([...all.filter((one) => one !== before), now]);
-  flying.add(now.key);
+  const waitsUntil = sentAt + PATIENCE;
+  keep([...all.filter((one) => one !== before), { what, key, at, waitsUntil }]);
+  flying.add(key);
+  const answered = new AbortController();
+  const { signal } = answered;
+  // A page that goes takes its requests along. One that the browser brings back has them still.
+  window.addEventListener("pagehide", () => waits(key, NOBODY), { signal });
+  window.addEventListener("pageshow", () => waits(key, waitsUntil), { signal });
   // A clock that was set back since says nothing about how long ago it was.
   const ago = sentAt - at;
   const wish = ago >= 0 && ago < SURE_MS ? "the_same" : "maybe_another";
   try {
     const answer = await send({ changeKey: key, wish });
-    forget(now.key);
+    forget(key);
     return answer;
   } catch (error) {
-    if (settles(error, before !== undefined)) forget(now.key);
+    if (settles(error, before !== undefined)) forget(key);
+    else waits(key, NOBODY);
     throw error;
   } finally {
-    flying.delete(now.key);
+    answered.abort();
+    flying.delete(key);
   }
 }
