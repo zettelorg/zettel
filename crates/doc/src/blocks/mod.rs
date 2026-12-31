@@ -112,4 +112,4 @@ pub use seed::{SeedError, seed, seed_again};
 pub use size::held;
 pub use text::SearchText;
 pub use weight::{weigh, weigh_json};
-pub use write::{KnownThreads, WriteError, check_new, check_new_among, write};
+pub use write::{KnownThreads, WriteError, check_new, check_new_among, write, write_inside};

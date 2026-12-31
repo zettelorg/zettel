@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use zettel_api::{Block, BlockContent, HeadingLevel, Inline, Mark, PageTitle, ThreadTarget};
-use zettel_doc::blocks::{COMMENT_RANGE, read, thread_target, write};
+use zettel_doc::blocks::{COMMENT_RANGE, read, thread_target, write, write_inside};
 use zettel_doc::engine::{
     DocEngine, Edit, Element, Node, NodePath, OctoEngine, TextPlace, TextRun,
 };
@@ -180,7 +180,7 @@ fn put_under(have: &[Block], under: &str) -> Result<Vec<String>, HeadingError> {
     let edit = Edit::Insert {
         parent: NodePath::ROOT,
         index: section.end(),
-        nodes: write(&section.inside(blocks_of("NEW"))).unwrap(),
+        nodes: write_inside(&blocks_of("NEW"), section.depth()).unwrap(),
     };
     page.edit(tree.revision(), &edit).unwrap();
     let now = read(&page.tree().unwrap());

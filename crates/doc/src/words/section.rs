@@ -27,14 +27,11 @@ impl Section {
         self.end
     }
 
-    /// New blocks as deep as the heading is, such as inside of the same toggle.
+    /// How deep the heading is, and so whatever is put into its section
+    /// ([`write_inside`](crate::blocks::write_inside)), such as inside of the same toggle.
     #[must_use]
-    pub fn inside(&self, mut blocks: Vec<Block>) -> Vec<Block> {
-        for block in &mut blocks {
-            let indent = block.indent.get().saturating_add(self.indent.get());
-            block.indent = Indent::try_from(indent).unwrap_or(Indent::MAX);
-        }
-        blocks
+    pub fn depth(&self) -> Indent {
+        self.indent
     }
 }
 
