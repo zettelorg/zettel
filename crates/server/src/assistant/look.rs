@@ -10,15 +10,17 @@ use std::fmt::Write as _;
 use serde_json::{Value, json};
 use zettel_ai::chat::{Call, CallResult, Tool, Went};
 use zettel_api::{
-    IndexState, LiveOrTrashed, MarkdownBody, PageId, PageKind, PathStep, SearchHit, SearchReason,
-    SearchResponse, SearchText, TagList, Timestamp, WorkspaceId,
+    Day, IndexState, LiveOrTrashed, MarkdownBody, PageId, PageKind, PathStep, SearchHit,
+    SearchReason, SearchResponse, SearchText, TagList, Timestamp, WorkspaceId,
 };
 use zettel_db::Db;
 use zettel_db::assistant::{Lookup, RunningTurn};
 
-use super::ask::{ASK, tool as asks_a_database};
+use super::ask::ASK;
+use super::ask_tool::tool as asks_a_database;
 use super::inside::{ForPerson, NotRead, Piece, Read, ReadPage};
 use super::rows::Beside;
+use super::titles::Titles;
 
 const SEARCH: &str = "search_pages";
 const READ: &str = "read_page";
@@ -181,6 +183,10 @@ pub(super) struct Looking<'a> {
     pub(super) most: usize,
     /// Every page of which something was said, also again.
     pub(super) shown: &'a mut BTreeSet<PageId>,
+    /// What they are called.
+    pub(super) titles: &'a mut Titles,
+    /// Which day it is for whoever asked.
+    pub(super) today: Day,
 }
 
 impl Looking<'_> {
@@ -194,7 +200,8 @@ impl Looking<'_> {
         };
         let (text, went) = match found {
             Ok(text) => (text, Went::Well),
-            Err(Nothing(why)) => (why, Went::Wrong),
+            // It can have all columns of a database in it.
+            Err(Nothing(why)) => (cut(why, self.most), Went::Wrong),
         };
         CallResult {
             id: call.id.clone(),
@@ -248,7 +255,7 @@ impl Looking<'_> {
                 rest = Rest::More;
                 break;
             }
-            let Some(number) = self.give(page) else {
+            let Some(number) = self.give(page, hit.title.as_str()) else {
                 rest = Rest::TooMany;
                 break;
             };
@@ -298,7 +305,7 @@ impl Looking<'_> {
         if about.len() + MARK > sheet.left() {
             return Err(Nothing::no_room());
         }
-        let number = self.give(read.page());
+        let number = self.give(read.page(), read.answer().title.as_str());
         let number = number.ok_or_else(Nothing::enough)?;
         let _always_fits = write!(sheet.text, "[[s{number}]] {about}");
         if let Some(beside) = &beside {
@@ -361,7 +368,7 @@ impl Looking<'_> {
             let Some(page) = page.filter(|page| there.contains(&page.id())) else {
                 continue;
             };
-            if let Some(number) = self.give_aside(page) {
+            if let Some(number) = self.give_aside(page, None) {
                 let _always_fits = write!(sheet.text, " [[s{number}]]");
             } else if let Some(words) = opening(text) {
                 // The turn rests on as many pages as others may name, so nothing is said of this one.
@@ -381,7 +388,7 @@ impl Looking<'_> {
             if lines.len() + title.len() + MARK + 1 > sheet.left() {
                 break;
             }
-            let Some(number) = self.give_aside(page) else {
+            let Some(number) = self.give_aside(page, Some(below.title.as_str())) else {
                 break;
             };
             shown += 1;
@@ -395,14 +402,18 @@ impl Looking<'_> {
     }
 
     /// The only way from something that was read to a source of the answer.
-    pub(super) fn give(&mut self, page: ReadPage) -> Option<u32> {
+    pub(super) fn give(&mut self, page: ReadPage, title: &str) -> Option<u32> {
         self.shown.insert(page.id());
+        self.titles.note(page.id(), title);
         self.turn.give(page.id())
     }
 
-    /// The same for a page that another one names.
-    pub(super) fn give_aside(&mut self, page: ReadPage) -> Option<u32> {
+    /// The same for a page that another one names, by its title or in words of its own.
+    pub(super) fn give_aside(&mut self, page: ReadPage, title: Option<&str>) -> Option<u32> {
         self.shown.insert(page.id());
+        if let Some(title) = title {
+            self.titles.note(page.id(), title);
+        }
         self.turn.give_aside(page.id())
     }
 
@@ -499,14 +510,19 @@ fn said<'a>(input: &'a Value, name: &str) -> Option<&'a str> {
     text.filter(|text| !text.is_empty())
 }
 
-/// A number, however a model writes it: `3`, `"3"`, `"s3"` or `"[[s3]]"`.
+/// A number, however a model writes it: `3`, `"3"`, `"s3"` or `"[[s3]]"`, and nothing else that has a digit in it.
 pub(super) fn number(value: &Value) -> Option<u32> {
     if let Some(number) = value.as_u64() {
         return u32::try_from(number).ok();
     }
-    let digits = value.as_str()?;
-    let digits = digits.trim_matches(|c: char| !c.is_ascii_digit());
-    digits.parse().ok()
+    let mark = value.as_str()?.trim();
+    let mark = mark
+        .strip_prefix("[[")
+        .and_then(|mark| mark.strip_suffix("]]"))
+        .unwrap_or(mark);
+    let digits = mark.strip_prefix('s').unwrap_or(mark);
+    let is_number = digits.bytes().all(|byte| byte.is_ascii_digit());
+    digits.parse().ok().filter(|_| is_number)
 }
 
 /// `text` with at most so many bytes, and a word about it if that is not all.

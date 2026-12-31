@@ -136,7 +136,8 @@ counts also when its answer breaks off. With fewer than about 30,000 tokens for 
 A question asks for an answer of up to 16,000 tokens, thinking included. A model that takes less says so, and is asked for that.
 
 **Check a model once** before you let a workspace use it: then the server knows how much it reads at once, if the provider says so. Otherwise it takes 32,000
-tokens for a model in your own network, and 128,000 for one outside.
+tokens for a model in your own network, and 128,000 for one outside. With 4,000 there is room for a search, a short page and a few rows; take one with at least
+8,000.
 
 ## Switch it on in a workspace
 
@@ -157,8 +158,10 @@ property names one, it reads `@Someone`. In a property it reads `you` for whoeve
 
 **It can ask a [database](databases.md)**, so that "Which invoices are unpaid?", "How much is that in all?" or "Which of these tasks are mine?" are answered
 from the rows and not from a guess. It filters and sorts by the columns, counts the rows, also for each option of a column, and adds up a column of numbers. It
-gets at most 25 rows at once, and is told how many there are. The rows that it was shown are among the pages below the answer; a count or a sum is of all rows
-that you can open, and has the database there. It can ask what is yours, and not what is Anna's: it does not know who Anna is.
+gets at most 25 rows at once, and is told how many there are. The rows that it was shown are among the pages below the answer, and so are those that a count or
+a sum is of, if they are 25 or fewer. **Of more than 25 rows** the answer rests on the database alone: if you can no longer open one of them, their count and
+their sum can still go to the model again with the rest of the conversation. A sum is of 5,000 rows at most, and the assistant is told when there are more.
+"Today" is the day where you are. It can ask what is yours, and not what is Anna's: it does not know who Anna is.
 
 If the server admin takes the model or the connection away, or does not let the workspace use it any more, the workspace has no assistant until its admins choose
 again. The log of the workspace has a line for each of these, and for a move to another address.

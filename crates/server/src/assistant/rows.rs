@@ -3,27 +3,32 @@
 //! Every row that is shown is given to the turn first, as every page that was read, and so is every page that a value
 //! names. A count and a sum are of all rows that the person can open: their source is the database.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use serde_json::Value;
 use zettel_api::{
-    Database, MarkdownBody, PageId, PagePropertyList, Property, PropertyOrNone, PropertyRef,
-    PropertyValue, RelatedPage, RowGroup, RowLimit, RowList, RowsGroup, SearchRows,
+    Database, MarkdownBody, PageId, PagePropertyList, PropertyKind, PropertyOrNone, RelatedPage,
+    RowLimit, RowList, RowsGroup, SearchRows,
 };
 use zettel_db::assistant::Lookup;
 
 use super::ask::{ASK, Asked, Question};
-use super::inside::{NotRead, Read, ReadPage, ReadRow, ReadValue};
+use super::inside::{Cell, NotRead, Read, ReadPage, ReadRow, ReadValue};
 use super::look::{Looking, MARK, Nothing, Sheet, number, titled};
-use super::values::{self, columns, in_words, yes_or_no};
+use super::totals::{self, Totals};
+use super::values::{columns, in_words, on_one_line, yes_or_no};
 
 /// The most of the values of one row, in bytes. Whoever wants all of them reads its page.
 const ROW: usize = 2_000;
 /// What stands for the values that have no room.
-const MORE: &str = "There is more, and no room for it.";
+const MORE: &str = "There is more, and no room for it.\n";
 /// How many parts of a thousand rows are added up.
 const PARTS: usize = 5;
+/// Of so many rows each is behind what they come to together: one that goes away takes the answer with it.
+const FEW: u32 = 25;
+/// The names of the columns without a value, in bytes.
+const WITHOUT: usize = 200;
 
 /// What a page is beside its text.
 pub(super) struct Beside {
@@ -39,66 +44,9 @@ impl Beside {
 
     /// The pages that its values name.
     pub(super) fn linked(&self) -> impl Iterator<Item = PageId> {
-        let values = self.properties.iter().flat_map(Read::values);
-        let values = values.filter_map(|(_, value)| value);
+        let cells = self.properties.iter().flat_map(Read::cells);
+        let values = cells.filter_map(|cell| cell.value);
         values.flat_map(ReadValue::pages).map(|(page, _)| page.id())
-    }
-}
-
-/// All rows, or what is left out.
-fn rows_of(question: &Question<'_>) -> SearchRows {
-    SearchRows {
-        fits: Some(question.fits),
-        filter_groups: Some(question.filters.clone()),
-        sorts: Some(question.sort.clone().into_iter().collect()),
-        columns: Some(Vec::new()),
-        ..SearchRows::default()
-    }
-}
-
-/// What rows have together in one column of numbers.
-#[derive(Debug, Default)]
-struct Sums {
-    of_all: Sum,
-    /// By the name of the group, as [`group_name`] has it.
-    of_groups: BTreeMap<String, Sum>,
-    /// Whether there are rows that were not looked at.
-    in_part: bool,
-}
-
-#[derive(Debug, Default, Clone, Copy)]
-struct Sum {
-    of: f64,
-    /// How many rows have a number.
-    rows: usize,
-}
-
-impl Sum {
-    fn add(&mut self, number: f64) {
-        self.of += number;
-        self.rows += 1;
-    }
-}
-
-const WITHOUT: &str = "without a value";
-
-fn group_name(group: &RowsGroup) -> &str {
-    match (group.group.group(), &group.name) {
-        (RowGroup::Ticked, _) => yes_or_no(true),
-        (RowGroup::Unticked, _) => yes_or_no(false),
-        (RowGroup::Thing(_), Some(name)) => name,
-        (RowGroup::Thing(_), None) | (RowGroup::None, _) => WITHOUT,
-    }
-}
-
-/// The group that a row with this value is in.
-fn group_of(value: Option<ReadValue<'_>>, by: &Property) -> String {
-    match value.map(ReadValue::value) {
-        Some(PropertyValue::Select { option }) => option.name.as_str().to_owned(),
-        Some(PropertyValue::Checkbox { ticked }) => yes_or_no(*ticked).to_owned(),
-        // One that is not ticked has no value.
-        _ if by.options.is_none() => yes_or_no(false).to_owned(),
-        _ => WITHOUT.to_owned(),
     }
 }
 
@@ -115,7 +63,9 @@ fn if_there<T>(read: Result<Read<T>, NotRead>) -> Result<Option<Read<T>>, NotRea
 struct Answered {
     rows: Read<RowList>,
     groups: Vec<RowsGroup>,
-    sums: Option<Sums>,
+    totals: Totals,
+    /// The rows behind all of it, if they are few enough for each to be a source.
+    behind: Option<Read<RowList>>,
 }
 
 impl Looking<'_> {
@@ -170,16 +120,7 @@ impl Looking<'_> {
         let mut lines = String::new();
         if let Some(properties) = &beside.properties {
             self.say_database_above(body, properties, there, &mut lines);
-            let values = properties.values();
-            self.say_values(values, (there, most, "\n"), &mut lines);
-            let without = properties.values().filter(|(_, value)| value.is_none());
-            let without: Vec<_> = without.map(|(name, _)| name).collect();
-            if !without.is_empty() {
-                let line = format!("Without a value: {}\n", without.join(", "));
-                if lines.len() + line.len() <= most {
-                    lines += &line;
-                }
-            }
+            self.say_cells(properties.cells(), (there, most), &mut lines);
         }
         if let Some((database, rows)) = &beside.database {
             let all = &database.answer().columns;
@@ -210,34 +151,51 @@ impl Looking<'_> {
         if !is_row || !there.contains(&above.id()) {
             return;
         }
-        if let Some(number) = self.give_aside(above) {
+        if let Some(number) = self.give_aside(above, Some(title.as_str())) {
             let title = titled(title.as_str());
             let _always_fits =
                 writeln!(lines, "It is a row of the database {title} [[s{number}]].");
         }
     }
 
-    /// Each value with the name of its column, as many as there is room for in `most` bytes.
-    fn say_values<'v>(
+    /// Each value with the name of its column, as many as there is room for in `most` bytes, and which columns have none.
+    fn say_cells<'v>(
         &mut self,
-        values: impl Iterator<Item = (&'v str, Option<ReadValue<'v>>)>,
-        (there, most, between): (&BTreeSet<PageId>, usize, &str),
+        cells: impl Iterator<Item = Cell<'v>>,
+        (there, most): (&BTreeSet<PageId>, usize),
         lines: &mut String,
     ) {
-        let values = values.filter_map(|(name, value)| Some((name, value?)));
-        for (name, value) in values {
+        let most = most.saturating_sub(MORE.len());
+        let mut without = Vec::new();
+        for Cell { name, kind, value } in cells {
+            let Some(value) = value else {
+                if kind != PropertyKind::Checkbox {
+                    without.push(name);
+                } else if lines.len() + name.len() + MARK <= most {
+                    // One that is not ticked has no value.
+                    let _always_fits = writeln!(lines, "{name}: {}", yes_or_no(false));
+                }
+                continue;
+            };
             // A page is given only once it is known that its line fits: nothing that was not said is a source.
             let longest = in_words(value, |(_, page)| {
                 format!("{}{}", titled(page.title.as_str()), " ".repeat(MARK))
             });
-            let line = name.len() + longest.len() + between.len() + ": ".len();
-            if lines.len() + line + MORE.len() > most {
+            if lines.len() + name.len() + longest.len() + ": \n".len() > most {
                 lines.push_str(MORE);
-                lines.push_str(between);
-                break;
+                return;
             }
             let words = in_words(value, |related| self.called(related, there));
-            let _always_fits = write!(lines, "{name}: {words}{between}");
+            let _always_fits = writeln!(lines, "{name}: {words}");
+        }
+        if !without.is_empty() {
+            let line = format!(
+                "Without a value: {}",
+                on_one_line(&without.join(", "), WITHOUT)
+            );
+            if lines.len() + line.len() < most {
+                let _always_fits = writeln!(lines, "{line}");
+            }
         }
     }
 
@@ -247,16 +205,25 @@ impl Looking<'_> {
         (page, related): (ReadPage, &RelatedPage),
         there: &BTreeSet<PageId>,
     ) -> String {
-        let given = there.contains(&page.id()).then(|| self.give_aside(page));
+        let given = there
+            .contains(&page.id())
+            .then(|| self.give_aside(page, Some(related.title.as_str())));
         match given.flatten() {
             Some(number) => format!("{} [[s{number}]]", titled(related.title.as_str())),
             None => "another page".to_owned(),
         }
     }
 
+    /// A page that the model was shown, by its number or by its title.
+    fn meant(&self, said: &Value) -> Option<PageId> {
+        let by_number = number(said).and_then(|number| self.known(number));
+        by_number.or_else(|| self.titles.called(said.as_str()?))
+    }
+
     /// Asks a database.
     pub(super) async fn ask(&mut self, input: &Value) -> Result<String, Nothing> {
-        let page = number(&input["database"]).and_then(|number| self.known(number));
+        let said = input.get("database").or_else(|| input.get("page"));
+        let page = said.and_then(|said| self.meant(said));
         let page = page.ok_or_else(|| {
             Nothing::says(
                 "No page has this number here. A database is a page: search for it first, and take the number from its mark.",
@@ -270,7 +237,7 @@ impl Looking<'_> {
             ),
             why @ (NotRead::Refused(_) | NotRead::Failed) => why.into(),
         })?;
-        let shown = |value: &Value| number(value).and_then(|number| self.known(number));
+        let shown = |value: &Value| self.meant(value);
         let asked = Asked {
             columns: &database.answer().columns,
             page: &shown,
@@ -284,17 +251,43 @@ impl Looking<'_> {
         self.say_answer(&database, &question, &answered).await
     }
 
+    /// All rows that fit, in their order, and none of their values.
+    fn all_rows(&self, question: &Question<'_>) -> SearchRows {
+        SearchRows {
+            fits: Some(question.fits),
+            filter_groups: Some(question.filters.clone()),
+            sorts: Some(question.sort.clone().into_iter().collect()),
+            columns: Some(Vec::new()),
+            today: Some(self.today),
+            ..SearchRows::default()
+        }
+    }
+
     async fn answered(
         &self,
         database: PageId,
         question: &Question<'_>,
     ) -> Result<Answered, NotRead> {
-        let (rows, groups, sums) = tokio::try_join!(
+        let (rows, groups, totals) = tokio::try_join!(
             self.shown_rows(database, question),
             self.groups(database, question),
-            self.sums(database, question),
+            self.totals(database, question),
         )?;
-        Ok(Answered { rows, groups, sums })
+        let behind = if rows.answer().count <= FEW {
+            let few = SearchRows {
+                limit: Some(limit(FEW)),
+                ..self.all_rows(question)
+            };
+            Some(self.rows(database, &few).await?)
+        } else {
+            None
+        };
+        Ok(Answered {
+            rows,
+            groups,
+            totals,
+            behind,
+        })
     }
 
     /// The rows to show, with all of their values.
@@ -303,15 +296,17 @@ impl Looking<'_> {
         database: PageId,
         question: &Question<'_>,
     ) -> Result<Read<RowList>, NotRead> {
-        let mut asked = rows_of(question);
-        if question.skip > 0 {
-            asked.limit = Some(limit(question.skip));
+        let mut asked = self.all_rows(question);
+        let mut skip = question.skip;
+        while skip > 0 {
+            let part = limit(skip);
+            asked.limit = Some(part);
             let before = self.rows(database, &asked).await?;
+            skip = skip.saturating_sub(u32::from(part.get()));
             asked.after.clone_from(&before.answer().next);
             if asked.after.is_none() {
                 // Nothing comes after so many. What there is says how many there are.
-                asked.limit = Some(RowLimit::MIN);
-                return self.rows(database, &asked).await;
+                return Ok(before);
             }
         }
         asked.limit = Some(limit(question.rows));
@@ -325,54 +320,37 @@ impl Looking<'_> {
         database: PageId,
         question: &Question<'_>,
     ) -> Result<Vec<RowsGroup>, NotRead> {
-        let Some(by) = question.count_by else {
+        let Some(by) = question.count_by.filter(|by| !totals::is_by_day(by)) else {
             return Ok(Vec::new());
         };
         let asked = SearchRows {
             group_by: PropertyOrNone::try_from(by.id.0.to_string()).ok(),
             limit: Some(RowLimit::MIN),
-            ..rows_of(question)
+            ..self.all_rows(question)
         };
         Ok(self.rows(database, &asked).await?.answer().groups.clone())
     }
 
-    async fn sums(
-        &self,
-        database: PageId,
-        question: &Question<'_>,
-    ) -> Result<Option<Sums>, NotRead> {
-        let Some(of) = question.sum_of else {
-            return Ok(None);
-        };
-        let wanted = [Some(of), question.count_by].into_iter().flatten();
-        let wanted = wanted.map(|column| PropertyRef::from(column.id));
+    async fn totals(&self, database: PageId, question: &Question<'_>) -> Result<Totals, NotRead> {
+        let mut totals = Totals::default();
+        if !totals::are_read_for(question) {
+            return Ok(totals);
+        }
+        let columns = question.sum_of.into_iter().chain(question.count_by);
         let mut asked = SearchRows {
-            columns: Some(wanted.collect()),
+            columns: Some(columns.map(|column| column.id.into()).collect()),
             limit: Some(RowLimit::MAX),
-            ..rows_of(question)
+            ..self.all_rows(question)
         };
-        let mut sums = Sums::default();
         for _ in 0..PARTS {
             let part = self.rows(database, &asked).await?;
-            for row in part.rows() {
-                let Some(PropertyValue::Number { number }) = row.value(of).map(ReadValue::value)
-                else {
-                    continue;
-                };
-                let number = f64::from(*number);
-                sums.of_all.add(number);
-                if let Some(by) = question.count_by {
-                    let group = group_of(row.value(by), by);
-                    sums.of_groups.entry(group).or_default().add(number);
-                }
-            }
+            part.rows().for_each(|row| totals.add(row, question));
             asked.after.clone_from(&part.answer().next);
-            sums.in_part = asked.after.is_some();
-            if !sums.in_part {
+            if asked.after.is_none() {
                 break;
             }
         }
-        Ok(Some(sums))
+        Ok(totals)
     }
 
     async fn say_answer(
@@ -394,7 +372,9 @@ impl Looking<'_> {
         if title.len() + MARK + NOTE > sheet.left() {
             return Err(Nothing::no_room());
         }
-        let number = self.give(database.page()).ok_or_else(Nothing::enough)?;
+        let number = self
+            .give(database.page(), title)
+            .ok_or_else(Nothing::enough)?;
         let count = answered.rows.answer().count;
         let of = if question.filters.is_empty() {
             "Rows"
@@ -403,20 +383,24 @@ impl Looking<'_> {
         };
         let _always_fits = writeln!(sheet.text, "[[s{number}]] {title}\n{of}: {count}");
         say_totals(question, answered, &mut sheet);
+        // Whoever reads "1 row, sum 900" has read that row. So the answer rests on it, whether it is shown or not.
+        for row in answered.behind.iter().flat_map(Read::rows) {
+            if self.give_aside(row.page(), None).is_none() {
+                return Err(Nothing::enough());
+            }
+        }
         let mut shown = 0_u32;
         for row in rows {
             let mut lines = format!("{}\n", titled(row.title()));
             let most = ROW.min(sheet.left().saturating_sub(MARK + NOTE));
-            let values = all
-                .iter()
-                .map(|column| (column.name.as_str(), row.value(column)));
+            let cells = all.iter().map(|column| row.cell(column));
             if lines.len() > most {
                 break;
             }
-            let Some(number) = self.give(row.page()) else {
+            let Some(number) = self.give(row.page(), row.title()) else {
                 break;
             };
-            self.say_values(values, (&there, most, "\n"), &mut lines);
+            self.say_cells(cells, (&there, most), &mut lines);
             shown += 1;
             let _always_fits = write!(sheet.text, "\n[[s{number}]] {lines}");
         }
@@ -436,42 +420,24 @@ fn limit(rows: u32) -> RowLimit {
     RowLimit::try_from(rows.max(1)).unwrap_or(RowLimit::MAX)
 }
 
-/// The rows of each group, and what a column of numbers comes to.
+/// What a column of numbers comes to, and then the rows of each group, as far as there is room.
 fn say_totals(question: &Question<'_>, answered: &Answered, sheet: &mut Sheet) {
-    let mut lines = String::new();
-    let sum_of = question.sum_of.zip(answered.sums.as_ref());
-    if let Some((column, sums)) = sum_of {
-        let _always_fits = writeln!(
-            lines,
-            "Sum of {}: {} (of the {} rows that have one)",
-            column.name.as_str(),
-            values::number(sums.of_all.of),
-            sums.of_all.rows
-        );
-        if sums.in_part {
-            let _always_fits = writeln!(
-                lines,
-                "There are too many rows to add up: this is the sum of the first {} alone. Ask with a filter.",
-                PARTS * usize::from(RowLimit::MAX.get())
-            );
-        }
+    let Answered { totals, groups, .. } = answered;
+    if let Some(of) = question.sum_of {
+        sheet.text += &totals.sum_in_words(of);
     }
-    if let Some(by) = question.count_by {
-        let _always_fits = writeln!(lines, "By {}:", by.name.as_str());
-        for group in &answered.groups {
-            let name = group_name(group);
-            let _always_fits = write!(lines, "- {name}: {} rows", group.count);
-            if let Some((_, sums)) = sum_of {
-                let sum = sums.of_groups.get(name).copied().unwrap_or_default();
-                let _always_fits = write!(lines, ", sum {}", values::number(sum.of));
-            }
-            lines.push('\n');
-        }
+    let in_part = totals::are_read_for(question)
+        .then(|| totals.in_part(answered.rows.answer().count))
+        .flatten();
+    if let Some(words) = in_part {
+        sheet.text += &words;
     }
-    if lines.len() <= sheet.left() {
-        sheet.text += &lines;
-    } else {
-        sheet.note("There is no room for the counts. Ask for them with `rows` 0, or with a filter");
+    match totals::groups_in_words(question, groups, totals) {
+        Some(lines) if lines.len() > sheet.left() => sheet.note(
+            "There is no room for the counts. Ask with a filter for one value after the other",
+        ),
+        Some(lines) => sheet.text += &lines,
+        None => {}
     }
 }
 

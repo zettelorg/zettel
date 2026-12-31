@@ -43,7 +43,12 @@ const number = new Intl.NumberFormat("en");
 
 export const tokens = (count: number) => number.format(count);
 
+/** With less, a model searches and reads short pages, and has hardly room for more. */
+const LITTLE = 8_000;
+
 /** How much a model reads at once. */
 export function readsWords({ context_tokens: context }: AiModel): string {
-  return context === null ? "Not known" : `${tokens(context)} tokens`;
+  return context === null
+    ? "Not known"
+    : `${tokens(context)} tokens${context < LITTLE ? ", too few for most questions" : ""}`;
 }

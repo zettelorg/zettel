@@ -12,22 +12,12 @@ const MOST_OPTIONS: usize = 40;
 const MOST_OF_ONE: usize = 300;
 
 /// `text` on one line, and no more of it than so many bytes.
-fn on_one_line(text: &str, most: usize) -> String {
+pub(super) fn on_one_line(text: &str, most: usize) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.len() <= most {
         return line;
     }
     format!("{}…", &line[..line.floor_char_boundary(most)])
-}
-
-/// A number as a person writes it. What adding up parts of a cent leaves behind is no part of it.
-pub(super) fn number(number: f64) -> String {
-    let rounded = (number * 1e6).round() / 1e6;
-    if rounded.is_finite() {
-        rounded.to_string()
-    } else {
-        number.to_string()
-    }
 }
 
 pub(super) fn yes_or_no(ticked: bool) -> &'static str {
@@ -43,7 +33,7 @@ pub(super) fn in_words(
     match read.value() {
         PropertyValue::Text { text } => on_one_line(text.as_str(), MOST_OF_ONE),
         PropertyValue::Url { url } => on_one_line(url.as_str(), MOST_OF_ONE),
-        PropertyValue::Number { number: found } => number(f64::from(*found)),
+        PropertyValue::Number { number } => f64::from(*number).to_string(),
         PropertyValue::Checkbox { ticked } => yes_or_no(*ticked).to_owned(),
         PropertyValue::Date { day, last_day } => match last_day {
             Some(last) => format!("{day} to {last}"),

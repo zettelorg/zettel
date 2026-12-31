@@ -1,3 +1,4 @@
+use serde_json::json;
 use zettel_api::{BlockColor, OptionId, PropertyHome, PropertyId, PropertyOption};
 
 use super::*;
@@ -117,6 +118,20 @@ fn a_filter_is_said_in_few_words_and_means_what_its_column_can() {
             json!(["today+7"]),
             "any",
             json!([["before", "today+7"]]),
+        ),
+        (
+            "Due",
+            "at_most",
+            json!(["2026-12-31"]),
+            "any",
+            json!([["before", "2027-01-01"]]),
+        ),
+        (
+            "Due",
+            "at_least",
+            json!(["today"]),
+            "any",
+            json!([["after", "today-1"]]),
         ),
         (
             "Due",
@@ -250,6 +265,10 @@ fn a_wrong_call_is_told_what_would_be_right() {
         ),
         (filter("Due", "between", json!(["today"])), "two values"),
         (
+            filter("Due", "at_most", json!(["9999-12-31"])),
+            "end of the calendar",
+        ),
+        (
             filter("Sent", "is", json!(["perhaps"])),
             "neither yes nor no",
         ),
@@ -257,7 +276,10 @@ fn a_wrong_call_is_told_what_would_be_right() {
             filter("Who", "is", json!(["Anna"])),
             "not told who \"Anna\" is",
         ),
-        (filter("For", "is", json!(["7"])), "no number of a page"),
+        (
+            filter("For", "is", json!(["7"])),
+            "neither the number of a page",
+        ),
         (
             json!({ "sort_by": "Kinds" }),
             "cannot be sorted by \"Kinds\"",
@@ -309,4 +331,36 @@ fn the_tool_offers_no_word_that_means_nothing() {
         let goes = kinds.iter().any(|kind| is.on(*kind).is_some());
         assert!(goes, "{word}");
     }
+}
+
+#[test]
+fn an_argument_that_is_none_is_refused_and_one_that_means_the_same_is_taken() {
+    let columns = invoices();
+    let asked = Asked {
+        columns: &columns,
+        page: &shown,
+    };
+    for (input, says) in [
+        (json!({ "having": "x" }), "no `having`"),
+        (json!({ "filter": [], "filters": [] }), "twice"),
+        (
+            json!({ "filters": [{ "column": "Status", "is": "is", "value": "Paid", "not": true }] }),
+            "`column`, `is`, `values`",
+        ),
+        (
+            json!({ "filters": ["Status = Paid"] }),
+            "as an object with `column`",
+        ),
+        (json!({ "where": { "column": "Status" } }), "no filter"),
+        (json!([1]), "as an object with `database`"),
+    ] {
+        let told = asked.read(&input).unwrap_err();
+        assert!(told.contains(says), "{input}: {told}");
+    }
+    let one = json!({ "property": "Status", "op": "=", "value": "Paid" });
+    let said =
+        json!({ "page": 1, "where": one, "limit": 5, "group_by": "Status", "order_by": "Due" });
+    let question = asked.read(&said).unwrap();
+    assert_eq!((question.filters.len(), question.rows), (1, 5));
+    assert!(question.count_by.is_some() && question.sort.is_some());
 }

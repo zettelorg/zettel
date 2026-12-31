@@ -77,14 +77,14 @@ const ROWS: [(&str, &str, u32, &str, &str, &str, &str); 8] = [
 ];
 
 /// Invoices, as a member keeps them.
-struct Invoices {
-    stage: Stage,
-    database: PageId,
+pub(super) struct Invoices {
+    pub(super) stage: Stage,
+    pub(super) database: PageId,
     rows: Vec<PageId>,
 }
 
 impl Invoices {
-    async fn new() -> Result<Self> {
+    pub(super) async fn new() -> Result<Self> {
         let stage = Stage::new().await?;
         let admin = stage.world.a.admin.id.0.to_string();
         let named = "UPDATE users SET display_name = 'PERSON-ADMIN' WHERE id = $1::uuid";
@@ -127,7 +127,10 @@ impl Invoices {
     }
 
     /// A model finds the database, calls these, and says something. What came of the last one, and the question.
-    async fn told(&self, calls: impl IntoIterator<Item = Value>) -> Result<(String, AiTurnNow)> {
+    pub(super) async fn told(
+        &self,
+        calls: impl IntoIterator<Item = Value>,
+    ) -> Result<(String, AiTurnNow)> {
         let mut steps = vec![call("search_pages", json!({ "words": "Invoices" }))];
         for input in calls {
             let name = if input["page"].is_null() {
@@ -171,7 +174,7 @@ fn sources(now: &AiTurnNow) -> Vec<PageId> {
 }
 
 /// The titles of the rows in an answer, in their order.
-fn titles(told: &str) -> Vec<&str> {
+pub(super) fn titles(told: &str) -> Vec<&str> {
     let lines: Vec<&str> = told.lines().collect();
     let named = lines
         .iter()
@@ -268,7 +271,8 @@ async fn ten_questions_about_a_database_have_what_their_answer_needs() -> Result
             assert!(told.contains(words), "{question} {words}: {told}");
         }
         assert_eq!(titles(&told), rows, "{question}: {told}");
-        // Each row that was shown is a source, and no other one.
+        // Each row that was shown is a source. So is one that a count or a sum is of, and no other one.
+        let shows_all = told.contains(&format!("Rows that fit: {}\n", rows.len()));
         let from = sources(&now);
         for (row, id) in ROWS.iter().zip(&invoices.rows) {
             // The conversation goes on, so the earlier ones are here as well, but from earlier.
@@ -281,7 +285,11 @@ async fn ten_questions_about_a_database_have_what_their_answer_needs() -> Result
                 "{question}: {}",
                 row.0
             );
-            assert!(!is_here || rows.contains(&row.0), "{question}: {}", row.0);
+            assert!(
+                !shows_all || !is_here || rows.contains(&row.0),
+                "{question}: {}",
+                row.0
+            );
         }
     }
     let sent = invoices.stage.sent().concat();
@@ -395,23 +403,31 @@ async fn a_wrong_question_is_told_what_would_be_right_and_a_long_answer_says_tha
         titles(&told).is_empty() && told.contains("only 8 rows"),
         "{told}"
     );
-    // A page that is none.
-    invoices.stage.provider.script([
-        call("search_pages", json!({ "words": "rent" })),
-        call("ask_database", json!({ "database": 1 })),
-        say("No."),
-    ]);
+    // Options are in the order of their column, and rows without one come last.
+    let by_status = json!({ "database": 1, "sort_by": "Status" });
+    let (told, _) = invoices.told([by_status]).await?;
+    assert_eq!(titles(&told)[3], "New roof", "it is overdue: {told}");
+    assert_eq!(titles(&told)[7], "Dentist", "it has none: {told}");
+    ensure!(
+        told.contains("Without a value: Status, Due, Category, See"),
+        "{told}"
+    );
+    // A row is a page, and no database.
+    let (told, now) = invoices.told([json!({ "database": 1, "rows": 1 })]).await?;
+    ensure!(!told.contains("no database"), "{told}");
+    let is_row = |of: &AiPage| matches!(of, AiPage::Readable { id, .. } if *id == invoices.rows[0]);
+    let row = now.turn.sources.iter().find(|source| is_row(&source.page));
+    let row = row.context("the row is no source")?.number;
+    let (told, _) = invoices.told([json!({ "database": row })]).await?;
+    ensure!(told.starts_with("This page is no database"), "{told}");
     invoices.stage.close().await
 }
 
-/// A row that is shared with somebody else alone is in no row, no count and no sum. And one that goes after the model has
-/// seen it goes to no model again.
+/// A row that is shared with somebody else alone is in no row, no count and no sum.
 #[tokio::test]
-async fn a_row_that_its_person_cannot_open_is_in_no_count_and_one_that_goes_is_forgotten()
--> Result<()> {
+async fn a_row_that_its_person_cannot_open_is_in_no_count() -> Result<()> {
     let invoices = Invoices::new().await?;
     let (stage, rows) = (&invoices.stage, &invoices.rows);
-    let trash = "UPDATE pages SET trashed_at = now(), trash_root_id = id WHERE id = $1::uuid";
     Tree::new(&stage.db, &stage.world.a)
         .restrict(rows[2])
         .await?;
@@ -424,7 +440,16 @@ async fn a_row_that_its_person_cannot_open_is_in_no_count_and_one_that_goes_is_f
         !told.contains("New roof") && !told.contains("9000"),
         "{told}"
     );
+    invoices.stage.close().await
+}
 
+/// The model was shown no row, and what they come to together. That says of each what it says, so it goes with any of them.
+#[tokio::test]
+async fn a_sum_of_few_rows_is_forgotten_with_one_of_them() -> Result<()> {
+    let invoices = Invoices::new().await?;
+    let (stage, rows) = (&invoices.stage, &invoices.rows);
+    let trash = "UPDATE pages SET trashed_at = now(), trash_root_id = id WHERE id = $1::uuid";
+    let all = json!({ "database": 1, "sum_of": "Amount", "count_by": "Status", "rows": 0 });
     let before = stage.sent().len();
     stage.provider.script([
         call("search_pages", json!({ "words": "Invoices" })),
@@ -447,9 +472,10 @@ async fn a_row_that_its_person_cannot_open_is_in_no_count_and_one_that_goes_is_f
     let now = stage.follow(turn).await?;
     assert_eq!(now.turn.state, AiTurnState::Done);
     let sent = stage.sent().split_off(before);
-    ensure!(sent[2].contains("Grand Hotel"), "{}", sent[2]);
+    ensure!(sent.len() > 3, "it was asked no more");
+    ensure!(sent[2].contains("Sum of Amount: 10480"), "{}", sent[2]);
     for later in &sent[3..] {
-        ensure!(!later.contains("Grand Hotel"), "{later}");
+        ensure!(!later.contains("10480"), "{later}");
     }
     invoices.stage.close().await
 }

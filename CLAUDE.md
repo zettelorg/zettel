@@ -109,7 +109,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
   be in the network of the server. It answers questions as well: `turns.rs` has the routes, `run.rs` asks the model and looks up what it wants to know until there is an
-  end, `talk.rs` says what goes along, `look.rs` has its tools (`ask.rs` reads what a model says to a database, `rows.rs` asks and answers, `values.rs` has the words), and `live.rs` what is being answered now, which its person reads by asking again and again what is
+  end, `talk.rs` says what goes along, `look.rs` has its tools (`ask.rs` reads what a model says to a database, `rows.rs` asks and answers, `totals.rs` adds up; every word of `ask_tool.rs` goes along with each call, and a small model has little room), and `live.rs` what is being answered now, which its person reads by asking again and again what is
   new. Four types say what is allowed, and a test keeps every other way out: `AiOn` (the switch `ZETTEL_AI` is on), `MaySend` (the database lets this one call go,
   for a person who has agreed), `to_provider` (`way.rs`, the one place that makes an `Endpoint`), and `ReadPage` (`inside.rs`, a page of which a route has said
   something: only such a one becomes a source). `inside.rs` alone makes a request `Channel::Assistant`. Help with a marked text (`texts.rs`, `help.rs`) goes through the same `Under` in `zettel-db`, which alone makes a `MaySend`, and

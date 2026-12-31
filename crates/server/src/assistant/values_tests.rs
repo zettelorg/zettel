@@ -3,18 +3,6 @@ use zettel_api::{BlockColor, OptionId, PropertyHome, PropertyId, PropertyOption}
 use super::*;
 
 #[test]
-fn a_number_is_written_as_somebody_would() {
-    for (value, words) in [
-        (0.1 + 0.2, "0.3"),
-        (1200.0, "1200"),
-        (-4.5, "-4.5"),
-        (99.99 * 3.0, "299.97"),
-    ] {
-        assert_eq!(number(value), words);
-    }
-}
-
-#[test]
 fn a_long_text_is_one_line_and_cut_between_characters() {
     assert_eq!(on_one_line("a\n b\tc", 9), "a b c");
     assert_eq!(on_one_line("éééé", 5), "éé…");

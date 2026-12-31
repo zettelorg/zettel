@@ -8,12 +8,11 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use time::OffsetDateTime;
 use tokio::time::{interval, sleep};
 use zettel_ai::chat::{Calls, Chat, End, Heard};
 use zettel_ai::took::Meter;
 use zettel_ai::{Address, Side};
-use zettel_api::{AiQuestion, AiTurnFailure, PageId};
+use zettel_api::{AiQuestion, AiTurnFailure, Day, PageId};
 use zettel_db::DbError;
 use zettel_db::assistant::{
     AnswerText, Earlier, Ended, FOR_THE_ANSWER, GoOn, MaySend, Over, RunningTurn, StoredTurn,
@@ -54,6 +53,8 @@ pub(super) struct Asked {
     pub(super) person: ForPerson,
     pub(super) question: AiQuestion,
     pub(super) turn: RunningTurn,
+    /// For whoever asked, and the same for the whole question.
+    pub(super) today: Day,
 }
 
 /// Answers it, and stores how it ended.
@@ -107,8 +108,12 @@ impl Asked {
         };
         let side = Address::parse(self.turn.used().origin.as_str());
         let side = side.map_or(Side::Outside, |address| address.side());
-        let today = OffsetDateTime::now_utc().date();
-        let mut talk = Talk::new(&self.question, today, self.turn.context_tokens(), side);
+        let mut talk = Talk::new(
+            &self.question,
+            self.today.into(),
+            self.turn.context_tokens(),
+            side,
+        );
         loop {
             talk.close_if_enough();
             let may = match self.may_send(&mut talk).await {
@@ -252,6 +257,8 @@ impl Asked {
                 from_before,
                 most,
                 shown: &mut shown,
+                titles: &mut talk.titles,
+                today: self.today,
             };
             results.push(looking.call(call).await);
             live.change(|turn| turn.looked_up = self.turn.looked_up().to_vec());

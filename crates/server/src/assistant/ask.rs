@@ -4,14 +4,13 @@
 //! route has more words, each for some kinds alone. So a model has to know nothing that it was not shown, and whatever it says
 //! wrong is answered with what would be right.
 
-use serde::Deserialize;
-use serde_json::{Value, json};
-use zettel_ai::chat::Tool;
+use serde_json::Value;
 use zettel_api::{
     CellNumber, Comparison, Day, Direction, FilterGroup, Fits, PageId, Property, PropertyKind,
     PropertyRef, RowField, RowSort, RowTest, SaidValue,
 };
 
+use super::said::{Said, SaidFilter};
 use super::values::{can_have, columns, yes_or_no};
 
 pub(super) const ASK: &str = "ask_database";
@@ -25,73 +24,9 @@ const MOST_FILTERS: usize = 10;
 /// What the refusal of a wrong call says of the columns, in bytes.
 const COLUMNS: usize = 4_000;
 
-pub(super) fn tool() -> Tool {
-    Tool {
-        name: ASK,
-        about: "Finds the rows of a database by what is in their columns, such as the invoices that are not paid, and \
-                counts them. A database is a page: search for it and read it first, which shows its columns. For the unpaid \
-                invoices, the next one due first: {\"database\": 3, \"filters\": [{\"column\": \"Status\", \"is\": \"is_not\", \
-                \"values\": [\"Paid\"]}], \"sort_by\": \"Due\"}. The answer says how many rows fit in all, and shows the first.",
-        input: json!({
-            "type": "object",
-            "properties": {
-                "database": { "type": "integer", "description": "The number in the mark of the database: 3 for [[s3]]." },
-                "filters": {
-                    "type": "array",
-                    "description": "What a row has to fit. Without any it is about all rows.",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "column": {
-                                "type": "string",
-                                "description": "The name of a column. Every row also has Title, Created, Edited and Created by.",
-                            },
-                            "is": {
-                                "type": "string",
-                                "enum": Compares::WORDS.map(|(word, _)| word),
-                                "description": "`is` one of the values, or `is_not` any of them: for every column. `contains`, \
-                                                `contains_not`: a part of a text. `less`, `at_most`, `more`, `at_least`: \
-                                                numbers. `before`, `after`, `between`: days. `empty`, `filled`: without values.",
-                            },
-                            "values": {
-                                "type": "array",
-                                "items": { "type": "string" },
-                                "description": "Names of options or tags; a text; a number such as 99.5; days such as \
-                                                2026-12-31, today, today+7 or today-30, and two of them for `between`; yes \
-                                                or no; `you` for the person who asks; the number of a page.",
-                            },
-                        },
-                        "required": ["column", "is"],
-                        "additionalProperties": false,
-                    },
-                },
-                "match": {
-                    "type": "string",
-                    "enum": ["all", "any"],
-                    "description": "Whether a row has to fit all filters, which is usual, or any one of them.",
-                },
-                "sort_by": { "type": "string", "description": "The column to sort by. The smallest or oldest comes first." },
-                "descending": { "type": "boolean", "description": "The largest or newest first." },
-                "count_by": {
-                    "type": "string",
-                    "description": "Also count the rows for each option of this column, or for yes and no.",
-                },
-                "sum_of": { "type": "string", "description": "Also add up this column of numbers over all rows that fit." },
-                "rows": {
-                    "type": "integer",
-                    "description": "How many rows to show: 10 if left out, 25 at most, 0 to count alone.",
-                },
-                "from_row": { "type": "integer", "description": "Where to go on: 11 after the first 10 rows." },
-            },
-            "required": ["database"],
-            "additionalProperties": false,
-        }),
-    }
-}
-
 /// How a model compares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Compares {
+pub(super) enum Compares {
     Is,
     IsNot,
     Contains,
@@ -108,7 +43,7 @@ enum Compares {
 }
 
 impl Compares {
-    const WORDS: [(&'static str, Self); 13] = [
+    pub(super) const WORDS: [(&'static str, Self); 13] = [
         ("is", Self::Is),
         ("is_not", Self::IsNot),
         ("contains", Self::Contains),
@@ -159,6 +94,15 @@ impl Compares {
         (self == Self::Filled).then_some(Comparison::Filled)
     }
 
+    /// The route has no word for days that has the day itself in it: it is asked for what is before the next one, or after the
+    /// one before.
+    fn days_beside(self) -> Option<i32> {
+        if self == Self::AtMost {
+            return Some(1);
+        }
+        (self == Self::AtLeast).then_some(-1)
+    }
+
     /// The word of the route for it, for a kind of column. `None` if the two do not go together.
     fn on(self, kind: PropertyKind) -> Option<Comparison> {
         use Comparison as C;
@@ -173,6 +117,9 @@ impl Compares {
             (PropertyKind::Number, Self::AtLeast) => Some(C::AtLeast),
             (PropertyKind::Date, Self::Before | Self::Less) => Some(C::Before),
             (PropertyKind::Date, Self::After | Self::More) => Some(C::After),
+            // The day itself is one of them: see `days_beside`.
+            (PropertyKind::Date, Self::AtMost) => Some(C::Before),
+            (PropertyKind::Date, Self::AtLeast) => Some(C::After),
             (PropertyKind::Date, Self::Between) => Some(C::Within),
             (
                 PropertyKind::Text
@@ -219,13 +166,13 @@ fn goes_with(kind: PropertyKind) -> &'static str {
             "`is`, `is_not`, `contains` or `contains_not` and a text, or `empty` or `filled`"
         }
         PropertyKind::Number => {
-            "`is`, `is_not`, `less`, `at_most`, `more` or `at_least` and a number such as 99.5, `between` and two of them, or \
-             `empty` or `filled`"
+            "`is`, `is_not`, `less`, `at_most`, `more` or `at_least` and a number such as 99.5, `between` and two of them, which \
+             are both in it, or `empty` or `filled`"
         }
         PropertyKind::Checkbox => "`is` and yes or no",
         PropertyKind::Date => {
-            "`is`, `is_not`, `before` or `after` and a day such as 2026-12-31, today or today+7, `between` and two of them, or \
-             `empty` or `filled`"
+            "`is`, `is_not`, `before` or `after`, which leave the day out, `at_most` or `at_least`, which do not, and a day such \
+             as 2026-12-31, today or today+7, `between` and two of them, which are both in it, or `empty` or `filled`"
         }
         PropertyKind::Select | PropertyKind::MultiSelect => {
             "`is` or `is_not` and names of its options, or `empty` or `filled`"
@@ -236,28 +183,6 @@ fn goes_with(kind: PropertyKind) -> &'static str {
             "`is` or `is_not` and numbers of pages that you were shown, or `empty` or `filled`"
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-struct SaidFilter {
-    column: String,
-    is: String,
-    #[serde(default, alias = "value")]
-    values: Value,
-}
-
-/// What a model has said, as it came. A name too many does no harm.
-#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
-#[serde(default)]
-struct Said {
-    filters: Option<Vec<SaidFilter>>,
-    r#match: Option<String>,
-    sort_by: Option<String>,
-    descending: Option<bool>,
-    count_by: Option<String>,
-    sum_of: Option<String>,
-    rows: Option<u32>,
-    from_row: Option<u32>,
 }
 
 /// What a question is about: a column, or something that every row has.
@@ -314,9 +239,8 @@ impl<'a> Asked<'a, '_> {
     ///
     /// What it has said wrong, and what would be right, in words for it.
     pub(super) fn read(&self, input: &Value) -> Result<Question<'a>, String> {
-        let said: Said = serde_json::from_value(input.clone())
-            .map_err(|error| self.wrong(&format!("This is not what the tool takes: {error}.")))?;
-        let filters = said.filters.unwrap_or_default();
+        let said = Said::read(input).map_err(|what| self.wrong(&what))?;
+        let filters = said.filters().map_err(|what| self.wrong(&what))?;
         if filters.len() > MOST_FILTERS {
             return Err(self.wrong(&format!("Use {MOST_FILTERS} filters at most.")));
         }
@@ -329,9 +253,11 @@ impl<'a> Asked<'a, '_> {
         let sort_by = named(said.sort_by.as_deref());
         let sort = sort_by.map(|name| self.sort(name, said.descending.unwrap_or_default()));
         let count_by = named(said.count_by.as_deref()).map(|name| {
-            let is_counted = |kind| matches!(kind, PropertyKind::Select | PropertyKind::Checkbox);
-            let how = "Rows are counted for each option of a column that has one of them, or for yes and no. For any other \
-                       column ask with a filter for one value after the other";
+            let is_counted = |kind| {
+                matches!(kind, PropertyKind::Select | PropertyKind::Checkbox | PropertyKind::Date)
+            };
+            let how = "Rows are counted for each option of a column that has one of them, for yes and no, or for years and \
+                       months. For any other column ask with a filter for one value after the other";
             self.own(name, is_counted, how)
         });
         let sum_of = named(said.sum_of.as_deref()).map(|name| {
@@ -440,7 +366,13 @@ impl<'a> Asked<'a, '_> {
         if words.is_empty() {
             return Err(refused("There are no `values`."));
         }
-        let read = words.iter().map(|word| self.value(subject, word));
+        let read = words.iter().map(|word| {
+            let value = self.value(subject, word)?;
+            match is.days_beside().filter(|_| kind == PropertyKind::Date) {
+                Some(days) => day_beside(word, days),
+                None => Ok(value),
+            }
+        });
         let values = read.collect::<Result<Vec<_>, _>>();
         let values = values.map_err(|what| refused(&what))?;
         if kind == PropertyKind::Number && is == Compares::Between {
@@ -519,7 +451,10 @@ impl<'a> Asked<'a, '_> {
                 let page = (self.page)(&Value::from(word));
                 let page = page.map(SaidValue::from);
                 page.ok_or_else(|| {
-                    format!("\"{word}\" is no number of a page that you were shown.")
+                    format!(
+                        "\"{word}\" is neither the number of a page that you were shown, such as 3 for [[s3]], nor the whole title \
+                         of one alone."
+                    )
                 })
             }
         }
@@ -553,6 +488,20 @@ fn texts(values: &Value) -> Vec<String> {
         Some(all) => all.iter().filter_map(one).collect(),
         None => one(values).into_iter().collect(),
     }
+}
+
+/// So many days after such a day, or before it.
+fn day_beside(word: &str, days: i32) -> Result<SaidValue, String> {
+    let beside = match word.strip_prefix("today") {
+        Some("") => Some(format!("today{days:+}")),
+        Some(moving) => {
+            let from_today = moving.parse::<i32>().ok();
+            from_today.map(|there| format!("today{:+}", there + days))
+        }
+        None => Day::read(word).and_then(|day| Some(day.plus(days)?.to_string())),
+    };
+    let beside = beside.map(SaidValue::Text);
+    beside.ok_or_else(|| format!("\"{word}\" is at the end of the calendar."))
 }
 
 /// `2026-12-31`, `today`, or so many days beside it.

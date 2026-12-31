@@ -10,6 +10,7 @@
 
 mod answer;
 mod ask;
+mod ask_tool;
 mod call;
 mod checks;
 mod connections;
@@ -20,8 +21,11 @@ mod live;
 mod look;
 mod rows;
 mod run;
+mod said;
 mod talk;
 mod texts;
+mod titles;
+mod totals;
 mod turns;
 mod values;
 mod vault;

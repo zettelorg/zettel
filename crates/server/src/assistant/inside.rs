@@ -20,8 +20,8 @@ use tower::ServiceExt as _;
 use uuid::Uuid;
 use zettel_api::{
     ApiErrorBody, ApiErrorCode, Database, MarkdownBody, PageId, PagePropertyList, PageTitle,
-    PathStep, Property, PropertyValue, RelatedPage, Row, RowList, SearchHit, SearchResponse,
-    Subpage, WorkspaceId,
+    PathStep, Property, PropertyKind, PropertyValue, RelatedPage, Row, RowList, SearchHit,
+    SearchResponse, Subpage, WorkspaceId,
 };
 use zettel_db::Channel;
 
@@ -138,6 +138,14 @@ impl<'a> ReadValue<'a> {
     }
 }
 
+/// One property beside what a page has of it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Cell<'a> {
+    pub(super) name: &'a str,
+    pub(super) kind: PropertyKind,
+    pub(super) value: Option<ReadValue<'a>>,
+}
+
 impl Read<Database> {
     pub(super) fn page(&self) -> ReadPage {
         ReadPage(self.0.id)
@@ -146,9 +154,12 @@ impl Read<Database> {
 
 impl Read<PagePropertyList> {
     /// The properties of a page in their order, each with what the page has of it.
-    pub(super) fn values(&self) -> impl Iterator<Item = (&str, Option<ReadValue<'_>>)> {
-        let items = self.0.items.iter();
-        items.map(|it| (it.name.as_str(), it.value.as_ref().map(ReadValue)))
+    pub(super) fn cells(&self) -> impl Iterator<Item = Cell<'_>> {
+        self.0.items.iter().map(|it| Cell {
+            name: it.name.as_str(),
+            kind: it.kind,
+            value: it.value.as_ref().map(ReadValue),
+        })
     }
 }
 
@@ -163,6 +174,14 @@ impl<'a> ReadRow<'a> {
 
     pub(super) fn title(self) -> &'a str {
         self.0.title.as_str()
+    }
+
+    pub(super) fn cell(self, of: &'a Property) -> Cell<'a> {
+        Cell {
+            name: of.name.as_str(),
+            kind: of.kind,
+            value: self.value(of),
+        }
     }
 
     /// What it has of one column, if that was asked for.
