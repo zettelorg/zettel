@@ -1760,17 +1760,19 @@ also = []
 
 [[query]]
 kind = "copies"
-# All of them are called just that, and are what was asked for.
 text = "opening checklist"
 want = ["opening-other"]
-also = ["opening-*"]
+also = ["one of opening-*"]
+# All of them are called just that, and stay above whatever only says it: see README.md.
+also_now = ["opening-*"]
 
 [[query]]
 kind = "copies"
-# All of them are called just that, and are what was asked for.
 text = "restart order"
 want = ["restart-other"]
-also = ["restart-*"]
+also = ["one of restart-*"]
+# All of them are called just that, and stay above whatever only says it: see README.md.
+also_now = ["restart-*"]
 
 [[query]]
 kind = "copies"

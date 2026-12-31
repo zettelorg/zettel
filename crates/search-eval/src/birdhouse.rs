@@ -26,7 +26,7 @@ const PAGES: &str = include_str!("../data/birdhouse-pages.json");
 const QUERIES: &str = include_str!("../data/birdhouse-queries.json");
 const CASES: &str = include_str!("../data/birdhouse-cases.toml");
 const MESSY: &str = include_str!("../data/birdhouse-messy.toml");
-const REVIEWED: &str = include_str!("../data/birdhouse-review.toml");
+const REGRESSED: &str = include_str!("../data/birdhouse-regressions.toml");
 
 /// Who searches.
 const ASKER: &str = "Mara Lindqvist";
@@ -80,8 +80,11 @@ pub struct Case {
     pub want: Vec<String>,
     /// May stand above them. `one of x*`: only the first of those.
     pub also: Vec<String>,
+    /// What may stand above them by what is right now, if that is another thing than when the numbers of the floor were taken.
+    /// The first judgement stays, and its marks are the ones that are written down.
+    pub also_now: Option<Vec<String>>,
     /// Who wrote it: `first` with the pages in sight, `second` as people and AI clients put things, `cases` for what the
-    /// others do not have, `messy` for the workspace that is, `review` for that one with what a fresh look has found.
+    /// others do not have, `messy` for the workspace that is, `regressions` for what was wrong there once.
     #[serde(default)]
     pub set: String,
     #[serde(skip)]
@@ -113,17 +116,24 @@ impl Case {
     /// What is found, without what may stand above the answers.
     #[must_use]
     pub fn counted<'f>(&self, found: &[&'f str]) -> Vec<&'f str> {
+        self.counted_by(&self.also, found)
+    }
+
+    /// The same by what is right now.
+    #[must_use]
+    pub fn counted_now<'f>(&self, found: &[&'f str]) -> Vec<&'f str> {
+        self.counted_by(self.also_now.as_ref().unwrap_or(&self.also), found)
+    }
+
+    fn counted_by<'f>(&self, also: &[String], found: &[&'f str]) -> Vec<&'f str> {
         let mut seen: Vec<&str> = Vec::new();
         let mut left = Vec::new();
         for id in found {
-            let copies = self
-                .also
-                .iter()
-                .filter_map(|also| also.strip_prefix(ONE_OF));
+            let copies = also.iter().filter_map(|also| also.strip_prefix(ONE_OF));
             let copies = copies.into_iter().find(|copies| is_called(copies, id));
             let is_first = copies.is_some_and(|copies| !seen.contains(&copies));
             seen.extend(copies);
-            let may_stand = is_first || self.also.iter().any(|also| is_called(also, id));
+            let may_stand = is_first || also.iter().any(|also| is_called(also, id));
             if self.wants(id) || !may_stand {
                 left.push(*id);
             }
@@ -187,10 +197,10 @@ pub fn messy_notes() -> Result<Vec<Note>> {
     Ok(pages)
 }
 
-/// The messy pages with those of `birdhouse-review.toml`.
-pub fn reviewed_notes() -> Result<Vec<Note>> {
+/// The messy pages with those of `birdhouse-regressions.toml`.
+pub fn notes_with_regressions() -> Result<Vec<Note>> {
     let mut pages = messy_notes()?;
-    pages.extend(written(REVIEWED)?.page);
+    pages.extend(written(REGRESSED)?.page);
     pages.sort_by_key(|note| number_of(&note.id));
     Ok(pages)
 }
@@ -225,10 +235,11 @@ pub fn notes() -> Result<Vec<Note>> {
     Ok(pages)
 }
 
-/// All queries. Of each kind in each set, every second one by the number of its text is held out.
+/// All queries. Of each kind in each set, every second one by the number of its text is held out, but none that says that
+/// something stays fixed: those were made by whoever has fixed it.
 pub fn queries() -> Result<Vec<Case>> {
     let mut all: Vec<Case> = serde_json::from_str(QUERIES).context("birdhouse-queries.json")?;
-    for (set, file) in [("cases", CASES), (MESS, MESSY), (REVIEW, REVIEWED)] {
+    for (set, file) in [("cases", CASES), (MESS, MESSY), (REGRESSIONS, REGRESSED)] {
         let of_set = written(file)?.query.into_iter();
         all.extend(of_set.map(|case| Case {
             set: set.to_owned(),
@@ -242,7 +253,7 @@ pub fn queries() -> Result<Vec<Case>> {
         // Which half has one more depends on the kind.
         let first = number_of(&group.1) % 2;
         let at = seen.entry(group).or_insert(first);
-        case.half = if at.is_multiple_of(2) {
+        case.half = if case.set == REGRESSIONS || at.is_multiple_of(2) {
             Half::Tune
         } else {
             Half::Held
@@ -268,19 +279,19 @@ pub struct Workspace {
 enum Mess {
     Tidy,
     Messy,
-    /// The messy one with the pages of `birdhouse-review.toml`.
-    Reviewed,
+    /// The messy one with the pages of `birdhouse-regressions.toml`.
+    WithRegressions,
 }
 
 /// The sets whose queries are asked in the messy workspaces.
 const MESS: &str = "messy";
-pub(crate) const REVIEW: &str = "review";
+pub(crate) const REGRESSIONS: &str = "regressions";
 
 impl Mess {
     fn of_set(set: &str) -> Self {
         match set {
             MESS => Self::Messy,
-            REVIEW => Self::Reviewed,
+            REGRESSIONS => Self::WithRegressions,
             _ => Self::Tidy,
         }
     }
@@ -290,7 +301,7 @@ impl Mess {
         match (has("everything"), has("workshop-log")) {
             (false, _) => Self::Tidy,
             (true, false) => Self::Messy,
-            (true, true) => Self::Reviewed,
+            (true, true) => Self::WithRegressions,
         }
     }
 }
@@ -488,7 +499,7 @@ pub fn whole(more: &[Page]) -> Result<Vec<Workspace>> {
     Ok(vec![
         of(&notes()?)?,
         of(&messy_notes()?)?,
-        of(&reviewed_notes()?)?,
+        of(&notes_with_regressions()?)?,
     ])
 }
 
@@ -497,7 +508,7 @@ pub fn small(size: usize) -> Result<Vec<Workspace>> {
     let mut parts = parts(&notes()?, size);
     // The mess is one of its size.
     parts.push(messy_notes()?);
-    parts.push(reviewed_notes()?);
+    parts.push(notes_with_regressions()?);
     let of = |notes: &Vec<Note>| Workspace::new(notes, []);
     parts.iter().map(of).collect()
 }
@@ -508,7 +519,7 @@ mod tests {
 
     #[test]
     fn every_query_has_an_answer_and_half_of_them_are_held_out() {
-        let notes = reviewed_notes().unwrap();
+        let notes = notes_with_regressions().unwrap();
         let queries = queries().unwrap();
         for case in &queries {
             let also = case
@@ -520,9 +531,20 @@ mod tests {
                 assert!(is_there, "{}: {id}", case.text);
             }
         }
-        let held = queries.iter().filter(|case| case.half == Half::Held);
-        let (held, all) = (held.count(), queries.len());
+        let judged = queries.iter().filter(|case| case.set != REGRESSIONS);
+        let held = judged.clone().filter(|case| case.half == Half::Held);
+        let (held, all) = (held.count(), judged.count());
         assert!(held.abs_diff(all - held) < 12, "{held} of {all}");
+    }
+
+    /// Another judgement after the ranking has changed is the easiest way to a good number. Each one stands here, and why in
+    /// `README.md`.
+    #[test]
+    fn few_queries_are_judged_otherwise_than_at_first() {
+        let queries = queries().unwrap();
+        let otherwise = queries.iter().filter(|case| case.also_now.is_some());
+        let otherwise: Vec<_> = otherwise.map(|case| case.text.as_str()).collect();
+        assert_eq!(otherwise, ["opening checklist", "restart order"]);
     }
 
     #[test]

@@ -9,8 +9,8 @@ use uuid::Uuid;
 use zettel_api::{AccessListId, PageId, SpaceId, UserId};
 use zettel_find::constants::FULL;
 use zettel_find::{
-    Authorship, Days, Favourite, FoundBy, Hit, Judged, Score, Standing, Step, Title, Typing,
-    Visits, best_name, copies_last,
+    Authorship, Content, Days, Favourite, FoundBy, Hit, Judged, Score, Standing, Step, Title,
+    Typing, Visits, best_name, copies_last,
 };
 use zettel_index::{
     Asker, Broken, Candidate, Comments, Filters, Index, Judges, OwnPage, People, ReadableLists,
@@ -216,6 +216,7 @@ impl Known {
             let title = Title {
                 words: &texts,
                 joined: &joined,
+                accented: &words.accented(name),
             };
             let page = (candidate.body.as_ref(), candidate.above);
             Some((step.judge(name, title, page, standing)?, by))
@@ -271,7 +272,7 @@ impl Known {
 /// what makes it a copy.
 struct Judge<'k> {
     known: &'k Known,
-    found: HashMap<PageId, (Vec<Respelling>, Option<u64>)>,
+    found: HashMap<PageId, (Vec<Respelling>, Option<Content>)>,
 }
 
 impl Judges for Judge<'_> {

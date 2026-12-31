@@ -3,7 +3,7 @@
 //!
 //! - `-- misses` lists what the queries for tuning did not find. Those that are held out are never listed.
 //! - `-- held` adds the marks of the queries that are held out. Look at them once a change is made, not before.
-//! - `-- floor` writes `tests/birdhouse.tsv`, `-- switcher` `web/src/features/switcher/judged.tsv`.
+//! - `-- floor` raises the numbers of `tests/birdhouse.tsv`, `-- switcher` prints `web/src/features/switcher/judged.tsv`.
 
 use std::io::Write as _;
 
@@ -20,7 +20,11 @@ fn main() -> Result<()> {
     let wish = std::env::args().nth(1).unwrap_or_default();
     let mut out = std::io::stdout();
     match wish.as_str() {
-        "floor" => return Ok(out.write_all(floor()?.as_bytes())?),
+        "floor" => {
+            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/birdhouse.tsv");
+            let raised = floor(&std::fs::read_to_string(path)?)?;
+            return Ok(std::fs::write(path, raised)?);
+        }
         "switcher" => return Ok(out.write_all(switcher_sheet()?.as_bytes())?),
         _ => {}
     }

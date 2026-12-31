@@ -1,6 +1,7 @@
-# What a fresh look at the search has found, as made-up pages: common words on very long pages, tags and comments of those,
-# pages made from one template, two letters to leave out, words that only begin alike, and accents. They are asked in the messy
-# workspace with these pages in it, so no other number depends on them. `filler_lines` puts so many lines before the text.
+# Regression cases: what was wrong once, as made-up pages. Common words on very long pages, tags and comments of those, pages
+# made from one template, two letters to leave out, words that only begin alike, and accents. They were written together with
+# what fixes them, so they say that it stays fixed, and nothing about how good search is. They are asked in the messy workspace
+# with these pages in it, so no other number depends on them. `filler_lines` puts so many lines before the text.
 
 [[page]]
 id = "workshop-log"

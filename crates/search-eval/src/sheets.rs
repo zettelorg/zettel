@@ -9,8 +9,16 @@ use crate::switcher::{Hit, shown};
 /// The sizes of the workspaces that have a floor of their own, besides the one with all pages.
 const SMALL: [usize; 2] = [10, 100];
 
-/// The marks of every kind at every entrance, for `tests/birdhouse.tsv`.
-pub fn floor() -> Result<String> {
+/// The marks of every kind at every entrance, for `tests/birdhouse.tsv`, whose text is `before`. No number of it gets worse:
+/// if search has, the gate says so.
+pub fn floor(before: &str) -> Result<String> {
+    let mut parts = before.split("# in workspaces of ");
+    let of_all = parts.next().unwrap_or_default();
+    let of_size = |size: usize| {
+        let mut parts = parts.clone();
+        let start = format!("{size} pages\n");
+        parts.find_map(|part| part.strip_prefix(&start))
+    };
     let mut lines = vec![
         "# Raise a number when search gets better, and never lower one. The last one is junk, which only falls."
             .to_owned(),
@@ -20,14 +28,14 @@ pub fn floor() -> Result<String> {
     lines.extend(
         [Half::Tune, Half::Held]
             .into_iter()
-            .flat_map(|half| all.lines(half)),
+            .flat_map(|half| all.raised(half, of_all)),
     );
     for size in SMALL {
         lines.push(format!("# in workspaces of {size} pages"));
         let some = ask_all(&small(size)?, |_, _, _| ())?;
         let of_all = [Half::Tune, Half::Held]
             .into_iter()
-            .flat_map(|half| some.lines(half));
+            .flat_map(|half| some.raised(half, of_size(size).unwrap_or_default()));
         lines.extend(of_all.filter(|line| line.contains("\tall\t")));
     }
     Ok(lines.join("\n") + "\n")

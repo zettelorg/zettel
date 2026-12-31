@@ -3,15 +3,15 @@
 tune	about	route	3	2	3	3	1
 tune	about	titles	3	1	1	1	2
 tune	about	switcher	3	2	3	3	1
-tune	aboutlong	route	2	2	2	2	0
-tune	aboutlong	titles	2	0	0	0	11
-tune	aboutlong	switcher	2	2	2	2	0
+tune	aboutlong	route	4	4	4	4	0
+tune	aboutlong	titles	4	1	1	1	13
+tune	aboutlong	switcher	4	4	4	4	0
 tune	accent	route	1	1	1	1	0
 tune	accent	titles	1	1	1	1	0
 tune	accent	switcher	1	1	1	1	0
-tune	all	route	197	172	183	187	137
+tune	all	route	197	171	183	187	138
 tune	all	titles	197	120	135	137	220
-tune	all	switcher	197	171	184	187	129
+tune	all	switcher	197	170	183	187	134
 tune	ask	route	5	4	4	4	10
 tune	ask	titles	5	2	3	3	11
 tune	ask	switcher	5	4	4	4	10
@@ -24,15 +24,15 @@ tune	comment	switcher	1	1	1	1	0
 tune	common	route	4	3	3	4	3
 tune	common	titles	4	3	4	4	2
 tune	common	switcher	4	3	4	4	2
-tune	commonword	route	2	2	2	2	0
-tune	commonword	titles	2	0	0	0	13
-tune	commonword	switcher	2	2	2	2	0
+tune	commonword	route	4	4	4	4	0
+tune	commonword	titles	4	1	1	1	20
+tune	commonword	switcher	4	4	4	4	0
 tune	compound	route	6	5	6	6	1
 tune	compound	titles	6	5	5	5	0
 tune	compound	switcher	6	5	6	6	2
 tune	copies	route	2	1	1	2	4
 tune	copies	titles	2	0	0	0	17
-tune	copies	switcher	2	1	1	2	4
+tune	copies	switcher	2	0	0	2	8
 tune	dash	route	2	2	2	2	0
 tune	dash	titles	2	0	0	0	11
 tune	dash	switcher	2	1	2	2	1
@@ -42,9 +42,9 @@ tune	date	switcher	4	4	4	4	0
 tune	error	route	4	4	4	4	0
 tune	error	titles	4	2	2	2	1
 tune	error	switcher	4	4	4	4	0
-tune	exactaccent	route	3	3	3	3	0
-tune	exactaccent	titles	3	3	3	3	0
-tune	exactaccent	switcher	3	3	3	3	0
+tune	exactaccent	route	6	6	6	6	0
+tune	exactaccent	titles	6	6	6	6	0
+tune	exactaccent	switcher	6	6	6	6	0
 tune	exactword	route	3	3	3	3	0
 tune	exactword	titles	3	1	1	1	11
 tune	exactword	switcher	3	3	3	3	0
@@ -72,9 +72,9 @@ tune	initials	switcher	3	2	3	3	1
 tune	japanese	route	5	5	5	5	0
 tune	japanese	titles	5	3	3	3	0
 tune	japanese	switcher	5	5	5	5	0
-tune	leaveout	route	3	3	3	3	0
-tune	leaveout	titles	3	3	3	3	0
-tune	leaveout	switcher	3	3	3	3	0
+tune	leaveout	route	6	6	6	6	0
+tune	leaveout	titles	6	6	6	6	0
+tune	leaveout	switcher	6	6	6	6	0
 tune	longpage	route	3	2	2	3	9
 tune	longpage	titles	3	0	2	2	7
 tune	longpage	switcher	3	2	2	3	9
@@ -96,18 +96,18 @@ tune	name	switcher	6	6	6	6	0
 tune	nickname	route	2	2	2	2	0
 tune	nickname	titles	2	2	2	2	0
 tune	nickname	switcher	2	2	2	2	0
-tune	onlyalike	route	3	3	3	3	0
-tune	onlyalike	titles	3	0	0	0	7
-tune	onlyalike	switcher	3	3	3	3	0
+tune	onlyalike	route	6	6	6	6	0
+tune	onlyalike	titles	6	0	0	0	22
+tune	onlyalike	switcher	6	6	6	6	0
 tune	othername	route	3	3	3	3	0
 tune	othername	titles	3	3	3	3	0
 tune	othername	switcher	3	3	3	3	0
 tune	particles	route	3	3	3	3	0
 tune	particles	titles	3	3	3	3	0
 tune	particles	switcher	3	3	3	3	0
-tune	pastedend	route	2	2	2	2	0
-tune	pastedend	titles	2	0	0	0	17
-tune	pastedend	switcher	2	2	2	2	0
+tune	pastedend	route	4	4	4	4	0
+tune	pastedend	titles	4	0	0	1	30
+tune	pastedend	switcher	4	4	4	4	0
 tune	phrase	route	4	4	4	4	0
 tune	phrase	titles	4	2	3	3	10
 tune	phrase	switcher	4	4	4	4	0
@@ -137,10 +137,10 @@ tune	set first	titles	98	60	65	65	98
 tune	set first	switcher	98	88	92	93	54
 tune	set messy	route	30	27	29	30	7
 tune	set messy	titles	30	20	20	20	39
-tune	set messy	switcher	30	26	29	30	8
-tune	set review	route	18	18	18	18	0
-tune	set review	titles	18	8	9	9	49
-tune	set review	switcher	18	18	18	18	0
+tune	set messy	switcher	30	25	28	30	12
+tune	set regressions	route	36	35	36	36	1
+tune	set regressions	titles	36	17	19	21	93
+tune	set regressions	switcher	36	35	36	36	1
 tune	set second	route	25	17	21	21	46
 tune	set second	titles	25	12	18	20	48
 tune	set second	switcher	25	17	21	21	46
@@ -159,9 +159,9 @@ tune	tag	switcher	3	3	3	3	0
 tune	tagged	route	3	3	3	3	0
 tune	tagged	titles	3	1	1	1	0
 tune	tagged	switcher	3	3	3	3	0
-tune	template	route	3	3	3	3	0
-tune	template	titles	3	2	3	3	1
-tune	template	switcher	3	3	3	3	0
+tune	template	route	6	5	6	6	1
+tune	template	titles	6	3	5	6	8
+tune	template	switcher	6	5	6	6	1
 tune	title+text	route	7	7	7	7	0
 tune	title+text	titles	7	6	6	6	3
 tune	title+text	switcher	7	7	7	7	0
@@ -183,15 +183,12 @@ tune	wrongword	switcher	5	5	5	5	0
 held	about	route	2	1	2	2	1
 held	about	titles	2	0	0	0	2
 held	about	switcher	2	1	2	2	1
-held	aboutlong	route	2	2	2	2	0
-held	aboutlong	titles	2	1	1	1	2
-held	aboutlong	switcher	2	2	2	2	0
 held	accent	route	1	1	1	1	0
 held	accent	titles	1	1	1	1	0
 held	accent	switcher	1	1	1	1	0
-held	all	route	197	160	176	182	159
-held	all	titles	197	124	139	140	250
-held	all	switcher	197	161	177	183	163
+held	all	route	197	160	175	183	158
+held	all	titles	197	124	139	140	253
+held	all	switcher	197	160	176	184	164
 held	ask	route	4	4	4	4	0
 held	ask	titles	4	2	2	2	10
 held	ask	switcher	4	4	4	4	0
@@ -204,15 +201,12 @@ held	comment	switcher	1	1	1	1	0
 held	common	route	3	2	3	3	1
 held	common	titles	3	2	3	3	1
 held	common	switcher	3	2	3	3	1
-held	commonword	route	2	2	2	2	0
-held	commonword	titles	2	1	1	1	7
-held	commonword	switcher	2	2	2	2	0
 held	compound	route	6	5	6	6	1
 held	compound	titles	6	5	6	6	2
 held	compound	switcher	6	5	6	6	2
-held	copies	route	2	1	1	1	10
-held	copies	titles	2	0	0	0	13
-held	copies	switcher	2	1	1	1	10
+held	copies	route	2	1	1	2	8
+held	copies	titles	2	0	0	0	16
+held	copies	switcher	2	0	0	2	11
 held	dash	route	3	2	2	2	9
 held	dash	titles	3	1	2	2	12
 held	dash	switcher	3	2	2	2	9
@@ -222,9 +216,6 @@ held	date	switcher	5	4	5	5	1
 held	error	route	4	4	4	4	0
 held	error	titles	4	1	2	2	16
 held	error	switcher	4	4	4	4	0
-held	exactaccent	route	3	3	3	3	0
-held	exactaccent	titles	3	3	3	3	0
-held	exactaccent	switcher	3	3	3	3	0
 held	exactword	route	3	0	2	3	6
 held	exactword	titles	3	0	0	0	7
 held	exactword	switcher	3	0	2	3	7
@@ -252,9 +243,6 @@ held	initials	switcher	2	2	2	2	0
 held	japanese	route	4	4	4	4	0
 held	japanese	titles	4	4	4	4	0
 held	japanese	switcher	4	4	4	4	0
-held	leaveout	route	3	3	3	3	0
-held	leaveout	titles	3	3	3	3	0
-held	leaveout	switcher	3	3	3	3	0
 held	longpage	route	2	1	2	2	2
 held	longpage	titles	2	2	2	2	0
 held	longpage	switcher	2	1	2	2	2
@@ -276,18 +264,12 @@ held	name	switcher	5	4	4	4	0
 held	nickname	route	2	2	2	2	0
 held	nickname	titles	2	2	2	2	0
 held	nickname	switcher	2	2	2	2	0
-held	onlyalike	route	3	3	3	3	0
-held	onlyalike	titles	3	0	0	0	15
-held	onlyalike	switcher	3	3	3	3	0
 held	othername	route	3	3	3	3	0
 held	othername	titles	3	3	3	3	0
 held	othername	switcher	3	3	3	3	0
 held	particles	route	2	2	2	2	0
 held	particles	titles	2	2	2	2	0
 held	particles	switcher	2	2	2	2	0
-held	pastedend	route	2	2	2	2	0
-held	pastedend	titles	2	0	0	1	13
-held	pastedend	switcher	2	2	2	2	0
 held	phrase	route	3	3	3	3	0
 held	phrase	titles	3	0	1	1	12
 held	phrase	switcher	3	3	3	3	0
@@ -315,12 +297,9 @@ held	set cases	switcher	42	39	42	42	5
 held	set first	route	100	85	90	92	60
 held	set first	titles	100	64	70	70	124
 held	set first	switcher	100	86	91	93	61
-held	set messy	route	30	25	27	28	25
-held	set messy	titles	30	19	20	20	38
-held	set messy	switcher	30	25	27	28	26
-held	set review	route	18	17	18	18	1
-held	set review	titles	18	9	10	12	44
-held	set review	switcher	18	17	18	18	1
+held	set messy	route	30	25	27	29	23
+held	set messy	titles	30	19	20	20	41
+held	set messy	switcher	30	24	26	29	27
 held	set second	route	25	11	17	20	69
 held	set second	titles	25	10	18	18	55
 held	set second	switcher	25	11	17	20	71
@@ -339,9 +318,6 @@ held	tag	switcher	3	3	3	3	0
 held	tagged	route	3	3	3	3	0
 held	tagged	titles	3	2	2	2	0
 held	tagged	switcher	3	3	3	3	0
-held	template	route	3	2	3	3	1
-held	template	titles	3	1	2	3	7
-held	template	switcher	3	2	3	3	1
 held	title+text	route	8	8	8	8	0
 held	title+text	titles	8	6	8	8	2
 held	title+text	switcher	8	8	8	8	0
@@ -363,14 +339,14 @@ held	wrongword	switcher	5	5	5	5	0
 # in workspaces of 10 pages
 tune	all	route	197	185	191	192	15
 tune	all	titles	197	134	134	134	46
-tune	all	switcher	197	183	191	192	17
-held	all	route	197	181	186	187	31
-held	all	titles	197	140	141	141	53
-held	all	switcher	197	182	187	188	33
+tune	all	switcher	197	182	190	192	21
+held	all	route	197	181	186	188	29
+held	all	titles	197	140	141	141	56
+held	all	switcher	197	181	186	189	34
 # in workspaces of 100 pages
 tune	all	route	197	181	186	191	77
 tune	all	titles	197	132	134	134	100
-tune	all	switcher	197	179	186	191	75
-held	all	route	197	177	184	187	68
-held	all	titles	197	137	141	141	90
-held	all	switcher	197	178	185	188	75
+tune	all	switcher	197	178	185	191	79
+held	all	route	197	177	184	188	66
+held	all	titles	197	137	141	141	93
+held	all	switcher	197	177	184	189	76
