@@ -161,3 +161,22 @@ fn a_drawing_in_a_note_is_there_as_a_file() -> Result<()> {
     assert!(counts(&whole).contains(&(W::DrawingAsText, 1)));
     Ok(())
 }
+
+/// Whoever has not said yet where a link leads has not said that it leads to the folder that the note is in.
+#[test]
+fn an_empty_address_leads_nowhere() -> Result<()> {
+    let text = "[todo]() and ![]() and ![plan]() and [x](<>)";
+    let mut session = session(pack(&[note("Trip/a.md", text), note("b.md", "x")])?)?;
+    let whole = made(&mut session, 1)?;
+    let page = serde_json::to_string(&whole.parts[0].blocks)?;
+    assert!(
+        !page.contains("page_link") && !page.contains("href"),
+        "{page}"
+    );
+    assert!(
+        page.contains("todo and") && page.contains("plan and x"),
+        "{page}"
+    );
+    assert_eq!(counts(&whole), []);
+    Ok(())
+}
