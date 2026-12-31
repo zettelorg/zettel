@@ -8,9 +8,10 @@
 
 use serde::{Deserialize, Serialize};
 use zettel_api::{
-    Block, Comment, Editor, ExportFormat, FileId, FileName, Icon, OtherName, PageId, PageTitle,
-    Person, Placement, Position, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId,
-    ThreadAnchor, ThreadId, ThreadStatus, Timestamp, UserId, WorkspaceId, WorkspaceName,
+    Block, Comment, Editor, ExportFormat, FileId, FileName, Icon, OtherName, PageId, PageProperty,
+    PageTitle, Person, Placement, Position, Property, SpaceId, SpaceKind, SpaceName, StoredFile,
+    Tag, TagId, ThreadAnchor, ThreadId, ThreadStatus, Timestamp, UserId, View, WorkspaceId,
+    WorkspaceName,
 };
 
 /// What the format is called. A file that says anything else is not ours.
@@ -172,6 +173,13 @@ pub struct PageRecord {
     /// knows, or that account is gone.
     pub edited_by: Option<Editor>,
     pub files: Vec<FileRecord>,
+    /// What the page has of its properties, as the API says it to this reader: of a row, every column of its database. A
+    /// file without it is of a server that knew none, up to 0.3.0.
+    #[serde(default)]
+    pub properties: Vec<PageProperty>,
+    /// What the page is made of, if it is a database. Its rows are the pages whose parent it is.
+    #[serde(default)]
+    pub database: Option<DatabaseRecord>,
     pub content: PageContent,
     /// The threads of comments on the page, as far as the reader could read them: open and resolved ones
     /// together, oldest first. It is the last field, because a page with many is written thread by thread.
@@ -180,6 +188,13 @@ pub struct PageRecord {
     /// `app_version` of the manifest says who wrote). It is read as a page with no threads in it.
     #[serde(default)]
     pub threads: Vec<ThreadRecord>,
+}
+
+/// The columns and the views of a database, as the API says them to this reader. It names no property that was deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatabaseRecord {
+    pub columns: Vec<Property>,
+    pub views: Vec<View>,
 }
 
 /// A thread of comments on a page: what the API says of it to this reader, with all of its comments. Where the
