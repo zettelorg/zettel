@@ -6,7 +6,7 @@ use anyhow::Result;
 use zettel_db::Db;
 use zettel_fetch_mock::{Internet, Reply};
 use zettel_server::AppState;
-use zettel_test_support::{TestDb, until};
+use zettel_test_support::{Seen, TestDb, until, until_seen};
 
 use crate::support::{App, config, fetcher_in};
 
@@ -47,18 +47,36 @@ pub(super) async fn app_for(op: &str, db: &TestDb) -> Result<App> {
     db.run("DELETE FROM page_doc_unseen", &[]).await?;
     let app = App::with_rooms(db).await?;
     // Nor may the rest that a server finds undone when it starts.
-    until_settled(op, &app).await?;
+    until_settled(&app, db).await?;
     Ok(app)
 }
 
+/// The pages whose log goes on after their snapshot. Such a snapshot is the last thing that is stored when a page is
+/// settled: after its blocks, which is all that `bodies_behind` looks at, and after the version of it.
+const WITHOUT_THEIR_SNAPSHOT: &str = "SELECT DISTINCT d.page_id::text FROM page_doc d
+      JOIN page_doc_update u ON u.workspace_id = d.workspace_id AND u.page_id = d.page_id
+       AND u.generation = d.generation AND u.seq > d.snapshot_seq
+     WHERE d.damage IS NULL";
+
 /// Waits until everything is stored that follows from what is on the pages by now. A page that nobody has open gets it
-/// right after a change, but after the answer. Only a server for `op` that writes text does any of it.
-pub(super) async fn until_settled(op: &str, app: &App) -> Result<()> {
-    if !CHANGE_TEXT.contains(&op) {
+/// right after a change, but after the answer. Only a server with rooms does any of it.
+///
+/// Whoever compares rows takes the first ones after this: what is settled later would look like a change, for good.
+pub(super) async fn until_settled(app: &App, db: &TestDb) -> Result<()> {
+    let Ok(state) = app.state() else {
         return Ok(());
-    }
+    };
     until("the server has settled all pages", async || {
-        Ok(app.state()?.db().bodies_behind(None, 1).await?.is_empty())
+        Ok(state.db().bodies_behind(None, 1).await?.is_empty())
+    })
+    .await?;
+    until_seen("every page has its snapshot", async || {
+        let without = db.texts(WITHOUT_THEIR_SNAPSHOT, &[]).await?;
+        Ok(if without.is_empty() {
+            Seen::Yes(())
+        } else {
+            Seen::NotYet(format!("not {without:?}"))
+        })
     })
     .await
 }

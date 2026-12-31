@@ -94,7 +94,7 @@ async fn twice(sweep: &Sweep<'_>) -> Result<()> {
     let first = send(sweep, &caller, key).await?;
     let went_through = first.status == sweep.case.success;
     ensure!(went_through, "the first one failed: {first:?}");
-    rooms::until_settled(sweep.case.op, &sweep.app).await?;
+    rooms::until_settled(&sweep.app, &sweep.db).await?;
     let before = all_rows(&sweep.db).await?;
     let second = send(sweep, &caller, key).await?;
     let after = all_rows(&sweep.db).await?;
