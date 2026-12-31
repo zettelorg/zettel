@@ -5,12 +5,15 @@
 //! server gets nothing of it, and a visitor with a public link has no route to it.
 
 mod everywhere;
+mod telling;
 mod told;
 
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::AppState;
+
+pub use telling::tell_of_mentions;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()

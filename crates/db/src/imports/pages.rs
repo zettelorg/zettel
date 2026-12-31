@@ -14,6 +14,7 @@ use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::codec::decode;
 use crate::comments::{ImportedThread, put_imported_threads};
 use crate::files::{Incoming, NewFile, Purpose, Stored, put_on_pages};
+use crate::inbox::Begins;
 use crate::steps::{in_time, statement};
 use crate::tags::put_tags;
 use crate::tree::{ImportedPlace, Landed, insert_imported};
@@ -315,7 +316,7 @@ impl Db {
             put_on_pages(&mut tx, &files).await?;
         }
         let bodies: Vec<_> = texts.iter().map(|text| (text.page, &text.body)).collect();
-        seed_bodies(&mut tx, writer, &bodies).await?;
+        seed_bodies(&mut tx, writer, Begins::Brought, &bodies).await?;
         let threads = texts
             .iter()
             .map(|text| (text.page, text.threads.as_slice()));

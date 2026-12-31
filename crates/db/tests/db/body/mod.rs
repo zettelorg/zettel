@@ -13,6 +13,7 @@ mod inspecting;
 mod links;
 mod marking;
 mod may_write;
+mod mentioning;
 mod migration;
 mod notes;
 mod opening;

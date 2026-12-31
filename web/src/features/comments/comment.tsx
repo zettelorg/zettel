@@ -5,6 +5,7 @@ import { nameOf, UNREADABLE_COMMENT } from "@/api/comment-words";
 import type { Comment, CommentAuthor, Inline, ThreadId } from "@/api/types";
 import type { Opening } from "@/editor";
 import type { BlockSources } from "@/features/blocks";
+import { throughOf } from "@/features/history";
 import { Confirm, When } from "@/features/settings";
 import { isFocusFree } from "@/lib/focus-free";
 import { Avatar, IconButton, Menu, MenuItem } from "@/ui";
@@ -13,7 +14,6 @@ import { type Act, placeName, useDesk } from "./desk";
 import type { Reader } from "./reader";
 import { Said } from "./said";
 import { useWatched } from "./watched";
-import { throughOf } from "./words";
 import { Writing } from "./write";
 
 interface ByProps {

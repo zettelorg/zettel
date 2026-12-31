@@ -142,7 +142,7 @@ fn it_notes_where_each_struct_belongs() {
         (7, Holds::Text("y"), beside),
         (
             8,
-            Holds::Value(Worth::Anything),
+            Holds::Value(Worth::Name("v")),
             Place::Attribute(id(1, 0), Attribute::Other),
         ),
         (

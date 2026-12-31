@@ -40,7 +40,7 @@ Who can make any at all is [`ZETTEL_NEW_WORKSPACES`](configuration.md#zettel_new
 
 ## Notifications
 
-Each person has an [inbox](comments.md#the-inbox) in each workspace, with what they were told of comments.
+Each person has an [inbox](comments.md#the-inbox) in each workspace, with what they were told of comments and of mentions in the text of pages.
 
 - It keeps the newest 500 notifications, read or not, and none for longer than 180 days. What is older goes within an hour.
 - Of one writer it holds the newest 100 and never more. So somebody who writes much cannot push out what everybody else told a
@@ -64,8 +64,8 @@ An import takes its memory from what is free, so that people who type come first
 1 GiB, a long note can come as a file instead of a page: the report says so before anything is made, and more memory helps. And while people read
 large pages all the time, an import that needs nearly all of that memory may not get on until they stop: smaller ones do.
 
-**Whatever Zettel exports, it imports**, also what the releases before this one wrote, with a page of any size and however often it says the
-same. An export of Zettel is bounded by memory alone: about 1 KiB for each page and 200 bytes for each file, from the same share as
+**Whatever Zettel exports, it imports**, if the file is no larger than `max_import_bytes`, also what the releases before this one wrote, with a page of any size and however often it says the
+same. What an export of Zettel may hold beside that is bounded by memory alone: about 1 KiB for each page and 200 bytes for each file, from the same share as
 above, so some 300,000 pages want a server with a few GiB. If there is less, the report says `too_large`, and one space at a time fits. A file on a page can be as large as this
 server takes any other: a larger one is left out, and the report says so. [import.md](import.md) says what comes along.
 

@@ -13,7 +13,7 @@ use zettel_api::{
 use zettel_doc::blocks::seed_again;
 use zettel_doc::engine::{ClientId, DocEngine as _, Element, Node, OctoEngine, Stored};
 use zettel_doc::schema::engine_config;
-use zettel_export::PageContent;
+use zettel_export::{PageContent, PageRecord};
 use zettel_test_support::fixtures::{Actor, Bodies, Comments, Tags, TestSpace, Tree, words};
 use zettel_test_support::until_some;
 
@@ -230,6 +230,15 @@ fn picture(zip: &[u8], root: Option<PageId>) -> Result<BTreeMap<String, Value>> 
         let titles = way.map(|page| records.get(&page).map_or("", |it| it.title.as_str()));
         titles.collect::<Vec<_>>().join(" < ")
     };
+    // Which of the pages beside it a page is. The positions themselves are others after an import.
+    let above = |page: &PageRecord| page.parent_id.filter(|it| Some(*it) != root);
+    let place = |page: &PageRecord| {
+        let beside = records.values().filter(|it| Some(it.id) != root);
+        let before = beside.filter(|it| {
+            (above(it), it.space_id) == (above(page), page.space_id) && it.position < page.position
+        });
+        before.count()
+    };
     let mut called: Vec<(String, String)> = Vec::new();
     called.extend(
         records
@@ -281,7 +290,7 @@ fn picture(zip: &[u8], root: Option<PageId>) -> Result<BTreeMap<String, Value>> 
             .iter()
             .map(|file| (&file.file.name, &bytes[&file.file.id]));
         let page = json!({
-            "title": record.title, "icon": record.icon, "names": record.other_names, "tags": record.tags,
+            "place": place(record), "title": record.title, "icon": record.icon, "names": record.other_names, "tags": record.tags,
             "created": record.created_at, "edited": record.updated_at, "blocks": blocks, "threads": threads.collect::<Vec<_>>(), "files": files.collect::<Vec<_>>(),
         });
         let text = called
