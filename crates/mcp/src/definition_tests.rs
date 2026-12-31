@@ -290,10 +290,10 @@ fn the_usual_list_has_the_tools_of_every_day() {
     ];
     for caller in callers() {
         let mut expected = reads.to_vec();
-        if caller.scope >= TokenScope::Write {
+        if caller.scope() >= TokenScope::Write {
             expected.extend(writes);
         }
-        if caller.scope >= TokenScope::Full {
+        if caller.scope() >= TokenScope::Full {
             expected.push("set_page_access");
         }
         expected.sort_unstable();

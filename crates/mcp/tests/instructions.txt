@@ -136,3 +136,17 @@ Answers
 - An error says what to change: correct it and call again.
 - `find_tools` finds everything else: versions, files, access, people, groups, notifications.
 
+=== read for AI clients alone, the workspace: 865 characters
+Zettel holds the notes of a person, a family or a team: pages in a tree, inside spaces. Use it to find, read, write, organise, tag, share and comment on notes.
+This token works in the whole workspace, wherever its owner may. It may read, and change nothing: it was made so that AI clients only read with it. To write, its owner makes a new token.
+
+Finding
+- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and without arguments all spaces.
+- Ids come from these answers. The address of a page does as well as its id.
+
+Answers
+- Give the person the `url` of a page that you name.
+- If `next` is not null, or `parts` is more than 1, there is more.
+- An error says what to change: correct it and call again.
+- `find_tools` finds everything else: versions, files, access, people, groups, notifications.
+

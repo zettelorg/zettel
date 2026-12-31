@@ -163,10 +163,10 @@ async fn an_ai_client_writes_as_far_as_the_scope_goes() -> Result<()> {
     db.close().await
 }
 
-/// An older program says beside the whole workspace what AI clients may do there. It is let through, and an
-/// answer has the word that such a program cannot read one without.
+/// An older program says beside the whole workspace what AI clients may do there. An answer has the word that such a program
+/// cannot read one without. Whoever asks that AI clients only read gets a token that only reads, or none.
 #[tokio::test]
-async fn what_an_older_program_says_about_ai_clients_changes_nothing() -> Result<()> {
+async fn what_an_older_program_says_about_ai_clients_is_kept_or_refused() -> Result<()> {
     let (db, world, app) = world().await?;
     let tokens = uri(&world.a, "/tokens");
     for reach in [
@@ -180,6 +180,15 @@ async fn what_an_older_program_says_about_ai_clients_changes_nothing() -> Result
         let made = made.json::<Value>()?;
         let everywhere = json!({ "kind": "workspace", "mcp": "allowed" });
         assert_eq!(made["token"]["reach"], everywhere, "{reach}");
+    }
+    let reach = json!({ "kind": "workspace", "mcp": "refused" });
+    for scope in ["write", "full"] {
+        let new = json!({ "name": "Old", "scope": scope, "reach": reach, "lifetime": "week" });
+        let answer = send(&app, &world.a.member, Method::POST, &tokens, new).await?;
+        assert_eq!(answer.refused_as()?, (400, ApiErrorCode::BadRequest));
+        let refused: zettel_api::ApiErrorBody = serde_json::from_slice(&answer.body)?;
+        assert_eq!(refused.field.as_deref(), Some("reach"));
+        assert!(refused.message.contains("scope `read`"), "{refused:?}");
     }
     db.close().await
 }

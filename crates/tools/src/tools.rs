@@ -194,7 +194,7 @@ impl Tool {
     /// Whether a call can succeed with this token. The route decides whether it does.
     #[must_use]
     pub fn is_for(&self, caller: &Caller) -> bool {
-        self.needs <= caller.scope && (caller.reach.is_none() || self.in_space())
+        self.needs <= caller.scope() && (caller.reach.is_none() || self.in_space())
     }
 
     /// See [`Tool::use_of`] and [`Tool::text`]. What is said here about a tool that answers in another way than its route

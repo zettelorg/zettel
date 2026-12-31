@@ -8686,7 +8686,7 @@
         "type": "string"
       },
       "McpWrites": {
-        "description": "What used to be said about AI clients beside the whole workspace. Both words are read, and neither changes\nanything.",
+        "description": "Whether AI clients may do with a token for the whole workspace what its scope says. `refused`: they only read. The token was\nmade when its owner was asked about that, and they did not agree. No new token with a scope above `read` can have it.\n`allowed`: the scope alone counts.",
         "enum": [
           "refused",
           "allowed"
@@ -18036,7 +18036,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Everything that its owner can reach. The scope alone says what the token may do there.",
+            "description": "Everything that its owner can reach. The scope says what a new token may do there.",
             "properties": {
               "kind": {
                 "enum": [
@@ -18045,8 +18045,13 @@
                 "type": "string"
               },
               "mcp": {
-                "$ref": "#/components/schemas/McpWrites",
-                "description": "Says nothing any more, and will go: leave it out. An answer has `allowed` here, for older programs."
+                "deprecated": true,
+                "description": "Leave it out of a request: a token for AI clients that only read has the scope `read`. An answer always has it, and has `refused` for a token with which AI clients only read although its scope is more.",
+                "enum": [
+                  "refused",
+                  "allowed"
+                ],
+                "type": "string"
               }
             },
             "required": [

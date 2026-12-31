@@ -1,6 +1,6 @@
 //! What came with a request, and how far that goes.
 
-use zettel_api::{AccessLevel, TokenScope};
+use zettel_api::{AccessLevel, TokenPower, TokenScope};
 
 use crate::Refusal;
 use crate::refusals::{scope_is_enough, scope_is_enough_there};
@@ -12,16 +12,29 @@ pub enum Authority {
     Session,
     /// A program, with the scope of its API token.
     Token(TokenScope),
+    /// An AI client, with a token that lets those only read, whatever its scope: [`TokenPower::HeldToReading`].
+    HeldToReading,
     /// The assistant of the server, which looks something up for the person who asked it. It reads, and
     /// nothing else: `Scope::may_write` says so to whatever would write.
     Assistant,
+}
+
+impl From<TokenPower> for Authority {
+    fn from(power: TokenPower) -> Self {
+        match power {
+            TokenPower::OfScope(scope) => Self::Token(scope),
+            TokenPower::HeldToReading => Self::HeldToReading,
+        }
+    }
 }
 
 impl Authority {
     /// The highest level that it allows on any page.
     pub(crate) fn ceiling(self) -> AccessLevel {
         match self {
-            Self::Token(TokenScope::Read) | Self::Assistant => AccessLevel::View,
+            Self::Token(TokenScope::Read) | Self::HeldToReading | Self::Assistant => {
+                AccessLevel::View
+            }
             Self::Token(TokenScope::Write) => AccessLevel::Edit,
             Self::Session | Self::Token(TokenScope::Full | TokenScope::Admin) => AccessLevel::Full,
         }
@@ -57,8 +70,13 @@ impl Authority {
         of_token: fn(TokenScope, TokenScope) -> Result<(), Refusal>,
     ) -> Result<(), Refusal> {
         match (self, needs) {
-            (Self::Session, _) | (Self::Assistant, TokenScope::Read) => Ok(()),
+            (Self::Session, _) | (Self::HeldToReading | Self::Assistant, TokenScope::Read) => {
+                Ok(())
+            }
             (Self::Token(has), needs) => of_token(needs, has),
+            (Self::HeldToReading, TokenScope::Write | TokenScope::Full | TokenScope::Admin) => {
+                Err(Refusal::HELD_TO_READING)
+            }
             (Self::Assistant, TokenScope::Write | TokenScope::Full | TokenScope::Admin) => {
                 Err(Refusal::ASSISTANT_ONLY_READS)
             }
@@ -73,7 +91,7 @@ impl Authority {
     pub fn is_a_person(self) -> Result<(), Refusal> {
         match self {
             Self::Session => Ok(()),
-            Self::Token(_) => Err(Refusal::TAKES_A_PERSON),
+            Self::Token(_) | Self::HeldToReading => Err(Refusal::TAKES_A_PERSON),
             Self::Assistant => Err(Refusal::ASSISTANT_ONLY_READS),
         }
     }

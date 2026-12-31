@@ -92,7 +92,7 @@ async fn a_change_whose_secret_was_lost_is_none() {
     let home = Home::with_profile(&server.address);
     home.keep_session(&server.address);
     let make = "tokens create --name x --scope read --lifetime week --reach.kind workspace \
-                --reach.mcp refused --yes";
+                --yes";
     let ran = home.run(make).await;
     let said = ran.failed(10);
     let take_back = "`ztl tokens revoke 0192a000-0000-7000-8000-00000000000b`";

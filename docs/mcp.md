@@ -21,6 +21,10 @@ page that somebody from outside the space was invited to. In the workspace it go
 
 `ztl tokens create` makes the same tokens, after `ztl login --password`.
 
+**A token that an older version made** for the whole workspace may be marked _AI clients only read_ in the list. You were asked then
+whether AI assistants may write with it, and did not agree, so they only read with it, whatever its scope. For the API and the
+other commands of `ztl` its scope counts. For an assistant that is to write, make a new token.
+
 ## 2. Connect it
 
 ### A program on your computer
@@ -124,7 +128,8 @@ To stop an assistant at once, revoke its token.
 ## 5. If something does not work
 
 - **`401`, or "unauthenticated"**: the token is wrong, revoked or has ended. Make a new one, and sign in with `ztl login` again.
-- **`forbidden`**: the scope of the token is too small, or you may not do it yourself. The message says which.
+- **`forbidden`**: the scope of the token is too small, AI clients only read with it, or you may not do it yourself. The message
+  says which.
 - **A page is `not_found`** although it is there: the token is for another space, or the page is restricted.
 - **It does not know a tool** that this page names: tell it to use `find_tools`. After an update of Zettel, start the program
   again.

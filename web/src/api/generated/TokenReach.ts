@@ -10,6 +10,7 @@ import type { SpaceId } from "./SpaceId";
  */
 export type TokenReach = { "kind": "space", space_id: SpaceId, } | { "kind": "workspace", 
 /**
- * Says nothing any more, and will go: leave it out. An answer has `allowed` here, for older programs.
+ * Leave it out of a request: a token for AI clients that only read has the scope `read`. An answer always has it, and
+ * has `refused` for a token with which AI clients only read although its scope is more.
  */
 mcp?: McpWrites, };

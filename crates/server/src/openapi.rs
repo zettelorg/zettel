@@ -47,6 +47,8 @@ use crate::router::documented;
             zettel_api::ListLimit,
             // In the path of what a visitor asks for.
             zettel_api::PublicLinkSecret,
+            // What a token has said about AI clients: the field that has it is for older programs, and names no type.
+            zettel_api::McpWrites,
             // The values of `kind` on a text in a document.
             zettel_api::TextKind,
         ),

@@ -103,6 +103,6 @@ pub(crate) const ACCEPTED: &[(&[&str], &str)] = &[
     ),
     (
         &["TokenReach(kind=workspace).mcp"],
-        "What a token may do over MCP is its scope alone, so there is nothing to say about it any more.",
+        "What a new token may do over MCP is its scope alone, so there is nothing to say about it any more.",
     ),
 ];

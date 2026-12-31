@@ -1,7 +1,7 @@
 //! What a token may do, in words. It may do less than they say: whatever its scope is, it never does more
 //! than its owner may at that moment.
 
-use zettel_api::{CurrentToken, TokenReach, TokenScope};
+use zettel_api::{CurrentToken, McpWrites, TokenReach, TokenScope};
 
 use crate::value::Json;
 
@@ -69,7 +69,12 @@ fn reach(reach: TokenReach) -> String {
         TokenReach::Space { space_id } => {
             format!("one space without its restricted pages, {}", space_id.0)
         }
-        TokenReach::Workspace { .. } => "whatever its owner can open".to_owned(),
+        TokenReach::Workspace {
+            mcp: None | Some(McpWrites::Allowed),
+        } => "whatever its owner can open".to_owned(),
+        TokenReach::Workspace {
+            mcp: Some(McpWrites::Refused),
+        } => "whatever its owner can open, and AI clients only read with it".to_owned(),
     }
 }
 

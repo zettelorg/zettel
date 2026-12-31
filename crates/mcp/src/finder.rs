@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use rmcp::model::Tool as Definition;
 use serde_json::{Value, json};
+use zettel_api::TokenPower;
 use zettel_ops::{Effect, unknown_name};
 use zettel_tools::{Api, Caller, Failure, JsonObject, Reply, Tool, ToolProblem, Tools, capped};
 
@@ -321,14 +322,19 @@ fn described(tool: &Tool, caller: &Caller, shown: Shown) -> Value {
 }
 
 fn out_of_reach(tool: &Tool, caller: &Caller) -> String {
-    let why = if tool.needs() > caller.scope {
-        format!(
-            "it takes a token with the scope `{}`, and this one has the scope `{}`",
-            tool.needs().as_str(),
-            caller.scope.as_str()
-        )
-    } else {
+    let needs = tool.needs().as_str();
+    let why = if tool.needs() <= caller.scope() {
         "it is about more than the one space that this token is for".to_owned()
+    } else {
+        match caller.power {
+            TokenPower::OfScope(scope) => format!(
+                "it takes a token with the scope `{needs}`, and this one has the scope `{}`",
+                scope.as_str()
+            ),
+            TokenPower::HeldToReading => format!(
+                "this token was made so that AI clients only read with it, and it takes a new one with the scope `{needs}`"
+            ),
+        }
     };
     format!("{}: {why}", ToolProblem::NotWithThisToken.as_str())
 }
