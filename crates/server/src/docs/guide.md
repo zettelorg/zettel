@@ -49,7 +49,9 @@ An answer with a `next` is one part of a list. Send that value back as `after`, 
 Go by `code`: the words of `message` can change. `field` is the part of the request to change, and `bad_request` always has one. What you cannot see is
 `not_found`, like what does not exist. A `forbidden` about the scope of your token names the one that it takes.
 
-`429` and `503` pass by themselves, and changed nothing: wait for as many seconds as the header `Retry-After` says, and send the same again.
+`429` and `503` pass by themselves: wait for as many seconds as the header `Retry-After` says, and send the same again, under the
+same `Change-Key`. The change was not made, but files that came along can be on the page already. The answer names them then, and with
+the same key they are not put there twice.
 
 ### Make a change once
 

@@ -96,14 +96,17 @@ assistant asks you before it calls a tool, that is its own setting.
 - **When a page is shared or moves** to where other people can read it, the assistant is told who can read it now. Where a public
   link would show the page, only you can agree to that, in Zettel.
 
-**What an assistant has read can leave through its other tools**, a browser for example, and Zettel cannot see that. Give it a
-token for one space if it is to read less.
+**What an assistant has read can leave**: through its other tools, a browser for example, and also through Zettel, since an
+assistant that may write can have a file fetched from any address on the web, and an address can say something. Give it a token
+for one space if it is to read less. An admin can turn fetching off for the whole server, with
+[`ZETTEL_LINK_PREVIEWS`](configuration.md#zettel_link_previews).
 
 ### Its tools
 
 An assistant sees the tools for every day under their names. It finds all others with `find_tools`, and runs them with
 `run_read_tool`, which changes nothing, and `run_tool`. If your program asks you about each tool, you can allow
-`run_read_tool` for good without allowing any change.
+`run_read_tool` for good without allowing any change. `run_tool` runs only what has no line of its own in the list, so what you
+have set for a tool there holds.
 
 With `ztl mcp --tools all`, or `?tools=all` at the end of the address, nearly every tool has a line of its own, so that you can
 allow each by itself. Claude Code and claude.ai can take so many. Some are only found there as well. Areas whose tools are in

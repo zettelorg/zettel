@@ -5,11 +5,11 @@ use std::pin::pin;
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
 use zettel_api::{
-    ChangeKey, CreatedPage, FileKind, FileList, LinkPreview, LinkPreviewList, LinkPreviewState,
-    MarkdownBody, MarkdownWrite, PageId, PreviewTitle, UploadedFile, WriteMarkdown,
-    WrittenMarkdown,
+    ApiErrorCode, ChangeKey, CreatedPage, FileKind, FileList, LinkPreview, LinkPreviewList,
+    LinkPreviewState, MarkdownBody, MarkdownWrite, PageId, PreviewTitle, UploadedFile,
+    WriteMarkdown, WrittenMarkdown,
 };
-use zettel_e2e::{Member, Settings, Site, Stage, rounds, until};
+use zettel_e2e::{Member, Settings, Site, Stage, refused, rounds, until};
 use zettel_test_support::TestDb;
 
 use crate::imports::gate;
@@ -135,7 +135,8 @@ async fn a_file_on_a_machine_at_home_goes_on_a_page_by_its_address() -> Result<(
     stage.server.kill().await?;
     stage.server = stage.server.settings().clone().start().await?;
     let member = stage.member(&stage.world.a.member)?;
-    assert!(fetch(&member).await.is_err());
+    let again = refused(fetch(&member).await)?;
+    assert_eq!(again, ApiErrorCode::AlreadyDone);
     let read = member.call("read_page", &[&page]);
     let text = read.get::<MarkdownBody>().await?.markdown;
     assert_eq!(text.matches(&file.markdown).count(), 1, "{text}");
@@ -174,7 +175,8 @@ async fn a_page_that_was_made_with_its_files_has_them_after_a_crash() -> Result<
     stage.server.kill().await?;
     stage.server = stage.server.settings().clone().start().await?;
     let member = stage.member(&stage.world.a.member)?;
-    assert!(make(&member).await.is_err());
+    let again = refused(make(&member).await)?;
+    assert_eq!(again, ApiErrorCode::AlreadyDone);
     let text = member.call("read_page", &[&page]);
     let text = text.get::<MarkdownBody>().await?.markdown;
     let list = member.call("list_files", &[&page]);

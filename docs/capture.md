@@ -31,7 +31,10 @@ When the server does not take a note, the screen says so plainly and keeps it:
   made. If the text is there after all, Save only says so. You can change the text before you save again: the page gets it as it is then. If
   you have written something else in that page itself meanwhile, it is left as it is, and the next Save makes a new page. The screen says the
   same when you come back to it later.
-- "We don't know if this went through.": no answer came. Save again: if the page is there after all, the note goes into that one and is not there twice.
+- "We don't know if this went through.": no answer came. Save again soon, without changing the note: if the page is there after all,
+  the note goes into that one and is not there twice.
+- "Not saved again.": it is longer ago that you saved this note, and a page was made for it then. Look at that page first. If
+  you save once more, there is a second one. That is so as well if you have changed the title or the first line meanwhile.
 
 ## Limits
 
