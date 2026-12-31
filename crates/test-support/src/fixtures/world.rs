@@ -290,9 +290,8 @@ async fn token(
     let secret = ApiTokenSecret::from_bytes(&random_bytes(id.0));
     sqlx::query(
         "INSERT INTO api_tokens
-            (workspace_id, id, user_id, name, token_sha256, last_four, scope, expires_at,
-             mcp_writes_everywhere)
-         VALUES ($1, $2, $3, 'Script', $4, $5, $6, now() + interval '30 days', $6 <> 'read')",
+            (workspace_id, id, user_id, name, token_sha256, last_four, scope, expires_at)
+         VALUES ($1, $2, $3, 'Script', $4, $5, $6, now() + interval '30 days')",
     )
     .bind(workspace.0)
     .bind(id.0)
@@ -302,5 +301,19 @@ async fn token(
     .bind(scope.as_str())
     .execute(pool)
     .await?;
+    if can_be_held_to_reading(pool).await? {
+        let as_new = "UPDATE api_tokens SET mcp_writes_everywhere = scope <> 'read' WHERE id = $1";
+        sqlx::query(as_new).bind(id.0).execute(pool).await?;
+    }
     Ok((id, secret.into()))
+}
+
+/// Whether the tables are as they are now. Tests of a migration make a world in the tables of before.
+async fn can_be_held_to_reading(pool: &PgPool) -> anyhow::Result<bool> {
+    let column = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns
+           WHERE table_schema = current_schema() AND table_name = 'api_tokens'
+             AND column_name = 'mcp_writes_everywhere')",
+    );
+    Ok(column.fetch_one(pool).await?)
 }
