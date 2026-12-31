@@ -78,6 +78,28 @@ fn a_page_that_is_removed_is_gone() {
     assert_eq!(index.size().unwrap().pages, 1);
 }
 
+/// Dropping the writer waits until the files are joined and the old ones are removed, and shows nobody the new ones.
+#[test]
+fn the_size_can_be_asked_for_after_the_files_were_joined() {
+    let pages = [Sheet::new(1, "Winter garden"), Sheet::new(2, "Garden")];
+    let folder = tempfile::tempdir().unwrap();
+    for index in [
+        Index::create(folder.path()).unwrap(),
+        Index::in_memory().unwrap(),
+    ] {
+        let mut writer = index.writer().unwrap();
+        for page in &pages {
+            page.put(&mut writer);
+        }
+        writer.commit().unwrap();
+        writer.remove(PageId(id(1))).unwrap();
+        writer.commit().unwrap();
+        drop(writer);
+        assert_eq!(index.size().unwrap().pages, 1);
+        assert_eq!(found(&index, "garden"), [2]);
+    }
+}
+
 #[test]
 fn a_view_stays_as_it_was_made() {
     let index = index(&[Sheet::new(1, "Winter garden")], 1);

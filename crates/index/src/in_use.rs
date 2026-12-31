@@ -1,14 +1,22 @@
 //! Files that somebody still reads. They are opened anew for each piece, so one that is not needed any more
 //! must stay until its last reader is gone: a view of an earlier commit goes on reading what Tantivy has
-//! joined into another file meanwhile.
+//! joined into another file meanwhile. That holds in memory as well: Tantivy asks for a file of such a view by its
+//! name once more to say how large it is.
 
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use tantivy::Directory as _;
+use tantivy::directory::RamDirectory;
+
 #[derive(Debug, Default)]
-pub(crate) struct InUse(Mutex<BTreeMap<PathBuf, Use>>);
+pub(crate) struct InUse {
+    all: Mutex<BTreeMap<PathBuf, Use>>,
+    /// Where the files are, if they are not on the disk.
+    memory: Option<RamDirectory>,
+}
 
 #[derive(Debug)]
 struct Use {
@@ -31,8 +39,15 @@ pub(crate) struct Reader {
 }
 
 impl InUse {
+    pub(crate) fn in_memory(memory: RamDirectory) -> Self {
+        Self {
+            memory: Some(memory),
+            ..Self::default()
+        }
+    }
+
     fn all(&self) -> MutexGuard<'_, BTreeMap<PathBuf, Use>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.all.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn reader(self: &Arc<Self>, path: PathBuf) -> Reader {
@@ -87,8 +102,11 @@ impl Drop for Reader {
             let then = file.then;
             all.remove(&self.path);
             if then == Then::Go {
-                // If it cannot be removed now, the next writer does it.
-                let _removed: io::Result<()> = std::fs::remove_file(&self.path);
+                // If it cannot be removed now, the next writer does it. In memory nothing keeps it from going.
+                let _removed: io::Result<()> = match &self.files.memory {
+                    Some(memory) => memory.delete(&self.path).map_err(io::Error::other),
+                    None => std::fs::remove_file(&self.path),
+                };
             }
         }
     }
