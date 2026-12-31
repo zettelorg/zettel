@@ -39,7 +39,7 @@ impl Excerpt {
             if !read.is_empty() {
                 let goes_on = before.is_some_and(|before| block.kind.goes_on(before));
                 // A block without a word is none.
-                if !read.trim().is_empty() {
+                if block.has_words() {
                     before = Some(block.kind);
                 }
                 excerpt.push(read, goes_on);
