@@ -46,11 +46,9 @@ pub struct Filters {
 /// Where words are looked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LookIn {
-    /// Titles, other names, texts, the names of tags, and what people say about a page.
+    /// Titles, other names, texts, the names of tags, and what people say about a page, for whoever is told of that.
     #[default]
     Everything,
-    /// The same without what people say.
-    AllButComments,
     /// Titles and other names.
     Titles,
 }

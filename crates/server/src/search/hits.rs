@@ -134,15 +134,9 @@ impl Page {
     }
 }
 
-/// How much of the text two pages have in common that are copies, in characters.
-const COPIED: usize = 200;
-
-/// The results with every copy behind the others: pages with one title that begin alike.
+/// The results with every copy behind the others.
 pub(super) fn without_repetition(pages: Vec<(Page, Cut)>) -> Vec<(Page, Cut)> {
-    copies_last(pages, |(page, _)| {
-        let begins: String = page.found.text.to_stored().chars().take(COPIED).collect();
-        (page.row.whole, (page.found.node.title.clone(), begins))
-    })
+    copies_last(pages, |(page, _)| (page.row.whole, page.row.detail.content))
 }
 
 /// Looks through the whole text of the first few pages in which something was found further down than was read.
@@ -173,6 +167,8 @@ fn first_found(text: &SearchText, marks: &Marks) -> Option<Snippet> {
     let lines: Vec<Block<'_>> = text.lines().collect();
     let mut rest = lines.as_slice();
     let mut is_first = true;
+    // The last one of the parts before.
+    let mut heading: Option<&str> = None;
     while !rest.is_empty() {
         let mut bytes = 0;
         let end = rest.iter().position(|line| {
@@ -188,8 +184,11 @@ fn first_found(text: &SearchText, marks: &Marks) -> Option<Snippet> {
             if !after.is_empty() {
                 snippet.end = elided;
             }
+            snippet.heading = snippet.heading.or_else(|| heading.map(str::to_owned));
             return Some(snippet);
         }
+        let mut headings = part.iter().filter(|line| line.kind == BlockKind::Heading);
+        heading = headings.next_back().map(|line| line.text).or(heading);
         (rest, is_first) = (after, false);
     }
     None

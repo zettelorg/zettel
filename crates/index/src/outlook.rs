@@ -92,9 +92,9 @@ impl Answers {
                 sum.add(number, term, *best);
             }
         }
-        for (doc, share) in within(&self.runs, range) {
+        for (doc, run) in within(&self.runs, range) {
             if let Some(sum) = place(*doc, range).and_then(|at| sums.get_mut(at)) {
-                sum.verbatim = *share;
+                sum.verbatim = run.share;
             }
         }
         sums
@@ -182,7 +182,7 @@ impl Sum {
             words: segment.columns.words(doc),
         };
         let body = match look_in {
-            LookIn::Everything | LookIn::AllButComments => Some(body),
+            LookIn::Everything => Some(body),
             LookIn::Titles => None,
         };
         let present = self.present.of_required(terms);

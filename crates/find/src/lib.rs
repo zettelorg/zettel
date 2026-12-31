@@ -58,7 +58,7 @@ mod order_tests;
 #[cfg(test)]
 mod testing;
 
-pub use body::{Seen, Times, nearness, passage, presence, strength};
+pub use body::{Seen, Stretch, Times, nearness, passage, presence, strength};
 pub use copies::copies_last;
 pub use evidence::{Evidence, Proof};
 pub use found::{Found, FoundBy, Hit, best_name};

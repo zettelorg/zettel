@@ -1,0 +1,624 @@
+# What a fresh look at the search has found, as made-up pages: common words on very long pages, tags and comments of those,
+# pages made from one template, two letters to leave out, words that only begin alike, and accents. They are asked in the messy
+# workspace with these pages in it, so no other number depends on them. `filler_lines` puts so many lines before the text.
+
+[[page]]
+id = "workshop-log"
+above = []
+title = "Workshop log"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "The walnut table came from the auction in Husum.\n\nSand it with the finest paper, and never oil it in the sun."
+filler_lines = 400
+
+[[page]]
+id = "table-tennis"
+above = []
+title = "Table tennis"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Every second Thursday in the gym. Bring your own bat and an auction of old balls."
+
+[[page]]
+id = "table-notes"
+above = []
+title = "Table for eight"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Extends to three metres. The leaves are under the stairs."
+
+[[page]]
+id = "order-log"
+above = []
+title = "Order log"
+by = "Tobias Kern"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "The price of the harpsichord strings went up again.\n\nAsk the maker in Ghent before the next order."
+filler_lines = 500
+
+[[page]]
+id = "price-list"
+above = []
+title = "Price list of the shop"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Every price of an item, by number."
+
+[[page]]
+id = "dishwasher-manual"
+above = []
+title = "Dishwasher D-440"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = ["warranty", "plumber"]
+other_names = []
+body = "Error 24 is the drain, error 15 the tray."
+filler_lines = 300
+
+[[page]]
+id = "dryer-manual"
+above = []
+title = "Dryer T-90"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Clean the filter after each load."
+comments = ["The electrician from Kiel knows this one.", "Swapped the belt in spring."]
+filler_lines = 300
+
+[[page]]
+id = "warranty-rules"
+above = []
+title = "What a warranty covers"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Not the filter, and nothing that was dropped."
+
+[[page]]
+id = "electrician-list"
+above = []
+title = "Electrician and other numbers"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Three of them, none answers on Fridays."
+
+[[page]]
+id = "handover-0"
+above = []
+title = "Night handover"
+by = "Owen Hartley"
+day = "2026-01-04"
+tags = []
+other_names = []
+body = "Who was there, what was done, what is left for the next ones. Keys are in the drawer under the till, the book is beside the phone. Write the time of the last round, the state of the cold room, and every alarm with its number. The cold room was at four degrees. No alarm."
+
+[[page]]
+id = "handover-1"
+above = []
+title = "Night handover"
+by = "Owen Hartley"
+day = "2026-01-11"
+tags = []
+other_names = []
+body = "Who was there, what was done, what is left for the next ones. Keys are in the drawer under the till, the book is beside the phone. Write the time of the last round, the state of the cold room, and every alarm with its number. Alarm 7 twice. The door does not close."
+
+[[page]]
+id = "handover-2"
+above = []
+title = "Night handover"
+by = "Owen Hartley"
+day = "2026-01-18"
+tags = []
+other_names = []
+body = "Who was there, what was done, what is left for the next ones. Keys are in the drawer under the till, the book is beside the phone. Write the time of the last round, the state of the cold room, and every alarm with its number. Pump two is loud. Alarm 3 once."
+
+[[page]]
+id = "handover-3"
+above = []
+title = "Night handover"
+by = "Owen Hartley"
+day = "2026-01-25"
+tags = []
+other_names = []
+body = "Who was there, what was done, what is left for the next ones. Keys are in the drawer under the till, the book is beside the phone. Write the time of the last round, the state of the cold room, and every alarm with its number. Nothing at all."
+
+[[page]]
+id = "night-bus"
+above = []
+title = "Handover of the keys at night"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "The keys go into the box beside the door, with a note."
+
+[[page]]
+id = "todo-0"
+above = []
+title = "Shopping"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Milk, eggs."
+
+[[page]]
+id = "todo-1"
+above = []
+title = "Shopping"
+by = "Mara Lindqvist"
+day = "2026-02-02"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "todo-2"
+above = []
+title = "Shopping"
+by = "Mara Lindqvist"
+day = "2026-02-03"
+tags = []
+other_names = []
+body = "Milk, eggs."
+
+[[page]]
+id = "todo-3"
+above = []
+title = "Shopping"
+by = "Mara Lindqvist"
+day = "2026-02-04"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "shopping-how"
+above = []
+title = "How shopping works here"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Whoever writes the list goes."
+
+[[page]]
+id = "hosting-plain"
+above = []
+title = "Hosting prices"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Two small machines, one large one, all in Falkenstein."
+
+[[page]]
+id = "hosting-go"
+above = []
+title = "Hosting for Go services"
+by = "Mara Lindqvist"
+day = "2026-03-01"
+tags = []
+other_names = []
+body = "A Go binary needs no more than 64 MB. Prices per hour, go by region."
+
+[[page]]
+id = "laptop-rules"
+above = []
+title = "Laptop rules"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Lock it when you leave. Two years, then you may buy it."
+
+[[page]]
+id = "laptop-hr"
+above = []
+title = "Laptop rules for HR"
+by = "Mara Lindqvist"
+day = "2026-03-01"
+tags = []
+other_names = []
+body = "HR hands them out, and HR takes them back."
+
+[[page]]
+id = "notes-plain"
+above = []
+title = "Transcripts of calls"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "We write them by hand, one page each."
+
+[[page]]
+id = "notes-ai"
+above = []
+title = "Transcripts of calls by AI"
+by = "Mara Lindqvist"
+day = "2026-03-01"
+tags = []
+other_names = []
+body = "An AI writes them. Read what the AI wrote before you send it."
+
+[[page]]
+id = "docker-it"
+above = []
+title = "Docker commands"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "docker run -it opens a shell in the box. docker ps lists what runs."
+
+[[page]]
+id = "salad"
+above = []
+title = "Potato salad review"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Too much vinegar, said three of five."
+
+[[page]]
+id = "money-talk"
+above = []
+title = "Letter to Priya"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Your salary goes up in May. We talk about the next review in autumn."
+
+[[page]]
+id = "contrast"
+above = []
+title = "Contrast renewal kit"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "For the old monitor. Two filters and a cloth."
+
+[[page]]
+id = "broadband"
+above = []
+title = "Broadband"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "The contract runs until June. Its renewal is a phone call of ten minutes."
+
+[[page]]
+id = "policy"
+above = []
+title = "Policy report"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "What we may store and for how long."
+
+[[page]]
+id = "bicycle"
+above = []
+title = "Stolen bicycle"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Told the police the same evening. The report has the number of the frame."
+
+[[page]]
+id = "generator"
+above = []
+title = "Generator assembly"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Bolt the frame first, then the tank."
+
+[[page]]
+id = "club"
+above = []
+title = "Rowing club"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "The general assembly is in March, in the boat house."
+
+[[page]]
+id = "resume-job"
+above = []
+title = "Résumé of Lena"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Six years of ships, two of trains."
+
+[[page]]
+id = "resume-pump"
+above = []
+title = "Resume the pump"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Press start twice within a second."
+
+[[page]]
+id = "expose-flat"
+above = []
+title = "Exposé of the flat"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Three rooms, a balcony to the south."
+
+[[page]]
+id = "expose-port"
+above = []
+title = "Expose a port"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Only for the test machine, and only for a day."
+
+[[page]]
+id = "mate-tea"
+above = []
+title = "Maté for the office"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Two kilos, from the shop at the station."
+
+[[page]]
+id = "mate-chess"
+above = []
+title = "Mate in three"
+by = "Mara Lindqvist"
+day = "2026-02-01"
+tags = []
+other_names = []
+body = "Rook first. Then the queen, whatever black does."
+
+[[query]]
+kind = "commonword"
+text = "walnut table"
+want = ["workshop-log"]
+also = []
+
+[[query]]
+kind = "commonword"
+text = "harpsichord price"
+want = ["order-log"]
+also = []
+
+[[query]]
+kind = "commonword"
+text = "sand the table with the finest paper"
+want = ["workshop-log"]
+also = []
+
+[[query]]
+kind = "commonword"
+text = "order of harpsichord strings"
+want = ["order-log"]
+also = []
+
+[[query]]
+kind = "pastedend"
+text = "never oil it in the sun"
+want = ["workshop-log"]
+also = []
+
+[[query]]
+kind = "pastedend"
+text = "the walnut table came from the auction in husum"
+want = ["workshop-log"]
+also = []
+
+[[query]]
+kind = "pastedend"
+text = "ask the maker in ghent before the next order"
+want = ["order-log"]
+also = []
+
+[[query]]
+kind = "pastedend"
+text = "price of the harpsichord strings went up again"
+want = ["order-log"]
+also = []
+
+[[query]]
+kind = "aboutlong"
+text = "drain warranty"
+want = ["dishwasher-manual"]
+also = []
+
+[[query]]
+kind = "aboutlong"
+text = "tray plumber"
+want = ["dishwasher-manual"]
+also = []
+
+[[query]]
+kind = "aboutlong"
+text = "filter electrician"
+want = ["dryer-manual"]
+also = []
+
+[[query]]
+kind = "aboutlong"
+text = "dryer filter belt"
+want = ["dryer-manual"]
+also = []
+
+[[query]]
+kind = "template"
+text = "night handover alarm"
+want = ["handover-1", "handover-2"]
+also = ["handover-*"]
+
+[[query]]
+kind = "template"
+text = "handover night keys drawer"
+want = ["handover-0"]
+also = ["handover-1", "handover-2", "handover-3"]
+
+[[query]]
+kind = "template"
+text = "handover night cold room"
+want = ["handover-0"]
+also = ["handover-1", "handover-2", "handover-3"]
+
+[[query]]
+kind = "template"
+text = "night handover pump"
+want = ["handover-2"]
+also = []
+
+[[query]]
+kind = "template"
+text = "shopping"
+want = ["todo-0"]
+also = ["todo-1", "todo-2", "todo-3"]
+
+[[query]]
+kind = "template"
+text = "shopping list"
+want = ["shopping-how"]
+also = ["todo-*"]
+
+[[query]]
+kind = "leaveout"
+text = "hosting prices -go"
+want = ["hosting-plain"]
+also = []
+
+[[query]]
+kind = "leaveout"
+text = "laptop rules -hr"
+want = ["laptop-rules"]
+also = []
+
+[[query]]
+kind = "leaveout"
+text = "transcripts of calls -ai"
+want = ["notes-plain"]
+also = []
+
+[[query]]
+kind = "leaveout"
+text = "docker run -it"
+want = ["docker-it"]
+also = []
+
+[[query]]
+kind = "leaveout"
+text = "transcripts -ai"
+want = ["notes-plain"]
+also = []
+
+[[query]]
+kind = "leaveout"
+text = "hosting -go"
+want = ["hosting-plain"]
+also = []
+
+[[query]]
+kind = "onlyalike"
+text = "salary review"
+want = ["money-talk"]
+also = []
+
+[[query]]
+kind = "onlyalike"
+text = "contract renewal"
+want = ["broadband"]
+also = []
+
+[[query]]
+kind = "onlyalike"
+text = "police report"
+want = ["bicycle"]
+also = []
+
+[[query]]
+kind = "onlyalike"
+text = "general assembly"
+want = ["club"]
+also = []
+
+[[query]]
+kind = "onlyalike"
+text = "salary"
+want = ["k-salary", "money-talk"]
+also = []
+
+[[query]]
+kind = "onlyalike"
+text = "police"
+want = ["bicycle"]
+also = []
+
+[[query]]
+kind = "exactaccent"
+text = "resume pump"
+want = ["resume-pump"]
+also = []
+
+[[query]]
+kind = "exactaccent"
+text = "résumé"
+want = ["resume-job", "resume-priya"]
+also = []
+
+[[query]]
+kind = "exactaccent"
+text = "exposé"
+want = ["expose-flat"]
+also = []
+
+[[query]]
+kind = "exactaccent"
+text = "expose"
+want = ["expose-port"]
+also = []
+
+[[query]]
+kind = "exactaccent"
+text = "maté"
+want = ["mate-tea"]
+also = []
+
+[[query]]
+kind = "exactaccent"
+text = "mate"
+want = ["mate-chess"]
+also = []

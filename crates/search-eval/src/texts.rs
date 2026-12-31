@@ -7,23 +7,21 @@ use anyhow::Result;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use zettel_api::{AccessListId, PageId, SpaceId, UserId};
-use zettel_find::constants::ROUNDS;
+use zettel_find::constants::FULL;
 use zettel_find::{
-    Authorship, Days, Favourite, Found, Hit, Judged, Score, Standing, Step, Title, Typing, Visits,
-    best_name, copies_last,
+    Authorship, Days, Favourite, FoundBy, Hit, Judged, Score, Standing, Step, Title, Typing,
+    Visits, best_name, copies_last,
 };
 use zettel_index::{
-    Asker, Candidate, Filters, Index, OwnPage, People, ReadableLists, ReadableView, Respelling,
-    Tag, Version, Writer,
+    Asker, Broken, Candidate, Comments, Filters, Index, Judges, OwnPage, People, ReadableLists,
+    ReadableView, Respelling, Tag, Version, Which, Writer, ranked,
 };
 use zettel_text::{BlockKind, title_words};
 
 use crate::corpus::{LISTS, Page, ana_can_read};
 
 /// How many results a search shows at once.
-pub const SHOWN: usize = 20;
-/// How much of the text two pages have in common that are copies, as `crates/server/src/search/hits.rs` has it.
-const COPIED: usize = 200;
+pub const SHOWN: usize = FULL;
 /// Who searches in the invented workspace of any size.
 const ANA: &str = "ana";
 
@@ -33,8 +31,6 @@ pub struct Known {
     /// The name of whoever searches.
     asker: String,
     pages: BTreeMap<u32, Page>,
-    /// How the text of each page begins.
-    begins: BTreeMap<u32, String>,
     more: BTreeMap<u32, More>,
     authors: BTreeMap<String, UserId>,
 }
@@ -85,8 +81,11 @@ pub fn list_id(list: u32) -> AccessListId {
 
 /// The lists that Ana can read.
 #[must_use]
-pub fn lists_of_ana() -> ReadableLists {
-    ReadableLists::new((0..LISTS).filter(|list| ana_can_read(*list)).map(list_id))
+pub fn lists_of_ana(comments: Comments) -> ReadableLists {
+    ReadableLists::new(
+        (0..LISTS).filter(|list| ana_can_read(*list)).map(list_id),
+        comments,
+    )
 }
 
 /// The day on which all pages have their age.
@@ -101,7 +100,6 @@ impl Known {
         Self {
             asker: asker.to_owned(),
             pages: BTreeMap::new(),
-            begins: BTreeMap::new(),
             more: BTreeMap::new(),
             authors: BTreeMap::new(),
         }
@@ -135,10 +133,6 @@ impl Known {
             names: &more.names,
             body: &blocks.collect::<Vec<_>>(),
         })?;
-        let lines = page.blocks.iter().map(|block| block.text.as_str());
-        let begins: String = lines.collect::<Vec<_>>().join("\n");
-        let begins = begins.chars().take(COPIED).collect();
-        self.begins.insert(page.number, begins);
         page.blocks = Vec::new();
         self.more.insert(page.number, more);
         self.pages.insert(page.number, page);
@@ -187,7 +181,7 @@ impl Known {
         }
     }
 
-    fn judge(&self, step: &Step, candidate: &Candidate) -> Option<(Judged, zettel_find::FoundBy)> {
+    fn judge(&self, step: &Step, candidate: &Candidate) -> Option<(Judged, FoundBy)> {
         let number = number_of(candidate.page);
         let page = self
             .pages
@@ -206,8 +200,8 @@ impl Known {
         };
         let names = self.more.get(&number).map(|more| &more.names);
         let names = names.into_iter().flatten().enumerate();
-        let names = names.map(|(at, name)| (zettel_find::FoundBy::Name(at), name));
-        let called = std::iter::once((zettel_find::FoundBy::Title, &page.title)).chain(names);
+        let names = names.map(|(at, name)| (FoundBy::Name(at), name));
+        let called = std::iter::once((FoundBy::Title, &page.title)).chain(names);
         best_name(called.filter_map(|(by, name)| {
             let words = title_words(name);
             let texts: Vec<_> = words
@@ -247,41 +241,56 @@ impl Known {
         (text, typing): (&str, Typing),
         most: usize,
     ) -> Result<Vec<Row>> {
-        let mut found = Found::<PageId>::default();
-        let mut respelled = HashMap::new();
         let mut search = view.search(text, typing, filters, asker)?;
-        while let Some(step) = search.next(found.sure())? {
-            let mut matches = search.find(&step)?;
-            found.begin(step.clone());
-            for _ in 0..ROUNDS {
-                for candidate in matches.next_candidates()? {
-                    if found.wants(candidate.page)
-                        && let Some((judged, by)) = self.judge(&step, &candidate)
-                    {
-                        found.add(candidate.page, judged, by);
-                        respelled
-                            .entry(candidate.page)
-                            .or_insert(candidate.respelled);
-                    }
-                }
-                if found.len() >= SHOWN || !matches.has_more() {
-                    break;
-                }
-            }
-        }
-        let what = |hit: &Hit<PageId>| {
-            let number = number_of(hit.key);
-            let title = self.pages.get(&number).map(|page| page.title.as_str());
-            (hit.whole, (title, self.begins.get(&number)))
+        let mut judge = Judge {
+            known: self,
+            found: HashMap::new(),
         };
-        let hits = found.best(most, |_| true).map(|(hit, _)| hit);
-        let hits = copies_last(hits.collect(), what).into_iter();
-        let rows = hits.map(|hit| Row {
+        let ranked = ranked(&mut search, Which::First, &mut judge)?;
+        let hits = ranked.found.best(most, |_| true).map(|(hit, _)| hit);
+        let hits: Vec<Hit<PageId>> = hits.collect();
+        // As the server does, which gives them in parts.
+        let ordered = hits.chunks(FULL).flat_map(|part| {
+            let content = |hit: &Hit<PageId>| judge.found.get(&hit.key).and_then(|it| it.1);
+            copies_last(part.to_vec(), |hit| (hit.whole, content(hit)))
+        });
+        let rows = ordered.map(|hit| Row {
             number: number_of(hit.key),
             score: hit.score,
-            respelled: respelled.remove(&hit.key).unwrap_or_default(),
+            respelled: judge
+                .found
+                .get(&hit.key)
+                .map(|it| it.0.clone())
+                .unwrap_or_default(),
         });
         Ok(rows.collect())
+    }
+}
+
+/// What stands in for the database, with what is to be remembered of each page: the words that were read for others, and
+/// what makes it a copy.
+struct Judge<'k> {
+    known: &'k Known,
+    found: HashMap<PageId, (Vec<Respelling>, Option<u64>)>,
+}
+
+impl Judges for Judge<'_> {
+    type Stop = Broken;
+
+    fn prepare(&mut self, _: &[PageId]) -> Result<(), Broken> {
+        Ok(())
+    }
+
+    fn judge(&mut self, step: &Step, candidate: Candidate) -> Option<(Judged, FoundBy)> {
+        let judged = self.known.judge(step, &candidate)?;
+        let Candidate {
+            page,
+            respelled,
+            content,
+            ..
+        } = candidate;
+        self.found.entry(page).or_insert((respelled, content));
+        Some(judged)
     }
 }
 

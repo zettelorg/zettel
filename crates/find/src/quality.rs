@@ -88,7 +88,7 @@ fn other_form(typed: &str, word: &str, likeness: Likeness) -> Option<Evidence> {
         Likeness::Guessed => begins_alike(typed, word, same),
         Likeness::Certain => false,
     };
-    is_alike.then_some(Evidence::Inside)
+    is_alike.then_some(Evidence::Similar)
 }
 
 /// Whether a word has this stem, or is this without its ending.

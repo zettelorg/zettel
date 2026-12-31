@@ -4,17 +4,19 @@
 use crate::score::Whole;
 
 /// Puts every page that is the copy of one above it behind the others, in the order they had. `of` says how much of the
-/// query a page was found by, and what makes two pages copies. A copy that has every word still comes before a page that
-/// lacks one.
-pub fn copies_last<T, K: PartialEq>(items: Vec<T>, of: impl Fn(&T) -> (Whole, K)) -> Vec<T> {
+/// query a page was found by, and what makes two pages copies: `None` for a page that is no copy of anything. A copy that
+/// has every word still comes before a page that lacks one, and a page that is called what was typed stays where it is: it
+/// is what was asked for, however many of them there are.
+pub fn copies_last<T, K: PartialEq>(
+    items: Vec<T>,
+    of: impl Fn(&T) -> (Whole, Option<K>),
+) -> Vec<T> {
     let mut seen: Vec<K> = Vec::new();
     let mut found = Groups::default();
     for item in items {
         let (whole, key) = of(&item);
-        let is_copy = seen.contains(&key);
-        if !is_copy {
-            seen.push(key);
-        }
+        let is_copy = key.as_ref().is_some_and(|key| seen.contains(key)) && whole != Whole::Title;
+        seen.extend(key.filter(|_| !is_copy));
         found.group(whole, is_copy).push(item);
     }
     let Groups {
@@ -62,17 +64,33 @@ impl<T> Groups<T> {
 mod tests {
     use super::*;
 
+    fn ordered<'a>(items: &[(&'a str, Whole, Option<u32>)]) -> Vec<&'a str> {
+        let ordered = copies_last(items.to_vec(), |(_, whole, content)| (*whole, *content));
+        ordered.into_iter().map(|(name, ..)| name).collect()
+    }
+
     #[test]
     fn a_copy_goes_behind_the_others_of_its_kind() {
-        let items = vec![
-            ("one", Whole::Title),
-            ("one", Whole::AsTyped),
-            ("two", Whole::AsTyped),
-            ("one", Whole::WordMissing),
-            ("three", Whole::Scattered),
+        let items = [
+            ("a", Whole::AsTyped, Some(1)),
+            ("a again", Whole::AsTyped, Some(1)),
+            ("b", Whole::Respelled, Some(2)),
+            ("a in part", Whole::WordMissing, Some(1)),
+            ("c", Whole::Scattered, Some(3)),
         ];
-        let ordered = copies_last(items, |(name, whole)| (*whole, *name));
-        let names: Vec<_> = ordered.into_iter().map(|(name, _)| name).collect();
-        assert_eq!(names, ["one", "two", "one", "three", "one"]);
+        assert_eq!(ordered(&items), ["a", "b", "a again", "c", "a in part"]);
+    }
+
+    #[test]
+    fn what_was_asked_for_by_its_title_and_what_says_nothing_stay() {
+        let items = [
+            ("one", Whole::Title, Some(1)),
+            ("two", Whole::Title, Some(1)),
+            ("empty", Whole::AsTyped, None),
+            ("empty as well", Whole::AsTyped, None),
+            ("last", Whole::AsTyped, Some(4)),
+        ];
+        let names = items.map(|(name, ..)| name);
+        assert_eq!(ordered(&items), names);
     }
 }

@@ -95,3 +95,29 @@ fn people_ask_in_german_and_in_english() {
     // And next to others they still help.
     assert_eq!(found(&index, "der garten ")[0], 3);
 }
+
+/// "resume" and "résumé" are two words. Whoever types one of them is given the other one as well, and below.
+#[test]
+fn a_title_with_the_accents_that_were_typed_comes_first() {
+    let index = index(&["Résumé", "Resume a broken upload", "Résumé of Lena", "Menu"]);
+    assert_eq!(found(&index, "resume")[..2], [1, 0]);
+    assert_eq!(found(&index, "résumé"), [0, 2, 1]);
+    // Where nothing has the word otherwise, nobody has to know how it is written.
+    assert_eq!(found(&index, "RESUME OF LENA")[0], 2);
+}
+
+/// A word that only begins like the typed one is found, and stands below whatever has the word.
+#[test]
+fn salad_is_no_salary() {
+    let index = index(&[
+        "Potato salad review",
+        "Letter about the salary, and a review",
+        "Kündigung",
+        "Wie wir kündigen",
+    ]);
+    assert_eq!(found(&index, "salary review "), [1, 0]);
+    let hits = index.search("kündigen ");
+    let hits: Vec<_> = hits.iter().map(|hit| (hit.number, hit.whole)).collect();
+    // A word like it is nothing of the word, and better than nothing.
+    assert_eq!(hits, [(3, Whole::AsTyped), (2, Whole::WordMissing)]);
+}

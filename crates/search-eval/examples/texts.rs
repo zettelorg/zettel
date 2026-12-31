@@ -59,7 +59,7 @@ fn main() -> Result<()> {
     writeln!(out, "{versions} versions listed in {:.1?}", start.elapsed())?;
     for what in ["first", "second"] {
         let start = Instant::now();
-        index.view(&lists_of_ana(), known.people())?;
+        index.view(&lists_of_ana(zettel_index::Comments::Told), known.people())?;
         writeln!(out, "{what} view in {:.1?}", start.elapsed())?;
     }
 
@@ -130,7 +130,7 @@ fn keys(
             for typed in ends.filter_map(|end| text.get(..end)) {
                 let start = Instant::now();
                 let rows = index
-                    .view(&lists_of_ana(), known.people())
+                    .view(&lists_of_ana(zettel_index::Comments::Told), known.people())
                     .map_err(anyhow::Error::from)
                     .and_then(|view| known.search(&view, (&filters, &ana), typed, SHOWN));
                 last = start.elapsed();
@@ -164,14 +164,14 @@ fn hard(out: &mut impl std::io::Write, index: &Index, known: &Known) -> Result<(
         let mut found = 0;
         for _ in 0..7 {
             let start = Instant::now();
-            let view = index.view(&lists_of_ana(), known.people())?;
+            let view = index.view(&lists_of_ana(zettel_index::Comments::Told), known.people())?;
             found = known.search(&view, (&filters, &ana), text, SHOWN)?.len();
             times.push(start.elapsed());
         }
         writeln!(out, "{text:.40}: {found} shown, {}", spread(times))?;
     }
     let start = Instant::now();
-    let view = index.view(&lists_of_ana(), known.people())?;
+    let view = index.view(&lists_of_ana(zettel_index::Comments::Told), known.people())?;
     let newest = view.by_date(&filters, &ana, Order::EditedNewest, None, SHOWN)?;
     writeln!(
         out,
@@ -200,7 +200,7 @@ fn one_edit(
         let start = Instant::now();
         known.put(&mut writer, page, More::default())?;
         writer.commit()?;
-        let view = index.view(&lists_of_ana(), known.people())?;
+        let view = index.view(&lists_of_ana(zettel_index::Comments::Told), known.people())?;
         let text = format!("quite new {number}");
         let rows = known.search(&view, (&Filters::default(), &known.ana()), &text, 1)?;
         times.push(start.elapsed());

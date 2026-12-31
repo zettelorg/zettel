@@ -6,6 +6,8 @@ mod finding;
 #[cfg(test)]
 mod hidden;
 #[cfg(test)]
+mod long;
+#[cfg(test)]
 mod scan;
 #[cfg(test)]
 mod split;

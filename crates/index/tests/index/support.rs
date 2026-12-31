@@ -3,7 +3,7 @@
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use zettel_api::{AccessListId, PageId, SpaceId, UserId};
-use zettel_index::{Asker, Index, Moment, Page, ReadableLists, Tag, Version, Writer};
+use zettel_index::{Asker, Comments, Index, Moment, Page, ReadableLists, Tag, Version, Writer};
 use zettel_text::{Block, BlockKind};
 
 pub(crate) fn id(number: u32) -> Uuid {
@@ -91,8 +91,17 @@ pub(crate) fn index(sheets: &[Sheet], parts: usize) -> Index {
     index
 }
 
+/// The same for somebody who is not told what people say.
+pub(crate) fn lists_without_comments(numbers: impl IntoIterator<Item = u32>) -> ReadableLists {
+    let lists = numbers.into_iter().map(|number| AccessListId(id(number)));
+    ReadableLists::new(lists, Comments::Withheld)
+}
+
 pub(crate) fn lists(numbers: impl IntoIterator<Item = u32>) -> ReadableLists {
-    ReadableLists::new(numbers.into_iter().map(|number| AccessListId(id(number))))
+    ReadableLists::new(
+        numbers.into_iter().map(|number| AccessListId(id(number))),
+        Comments::Told,
+    )
 }
 
 /// Somebody who has nothing to do with any page, on a day.

@@ -20,7 +20,7 @@ fn gate(corpus: &Corpus, sets: Vec<(Vec<Query>, [f64; 3])>) -> Result<()> {
         let mut failed = None;
         let outcome = judge(&queries, corpus, |text| {
             let rows = index
-                .view(&lists_of_ana(), known.people())
+                .view(&lists_of_ana(zettel_index::Comments::Told), known.people())
                 .map_err(anyhow::Error::from)
                 .and_then(|view| known.search(&view, (&filters, &ana), text, SHOWN));
             let rows = rows.unwrap_or_else(|error| {

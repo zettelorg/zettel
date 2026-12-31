@@ -9,6 +9,7 @@ use uuid::Uuid;
 use zettel_api::PageId;
 
 use crate::bounds::Coverage;
+use crate::content::NO_CONTENT;
 use crate::page::{Moment, Version};
 use crate::schema::NUMBERS;
 
@@ -25,6 +26,7 @@ pub(crate) struct Columns {
     words: Column<u64>,
     named: Column<u64>,
     in_part: Column<u64>,
+    content: Column<u64>,
 }
 
 /// A page's place in the order of ids.
@@ -48,6 +50,7 @@ impl Columns {
             words: number(NUMBERS.words)?,
             named: number(NUMBERS.named)?,
             in_part: number(NUMBERS.in_part)?,
+            content: number(NUMBERS.content)?,
         })
     }
 
@@ -89,6 +92,11 @@ impl Columns {
         } else {
             Coverage::InPart
         }
+    }
+
+    /// The same number as another page if the two say the same. `None` for one that says next to nothing.
+    pub(crate) fn content(&self, doc: DocId) -> Option<u64> {
+        Some(self.content.get_val(doc)).filter(|content| *content != NO_CONTENT)
     }
 
     /// The length of the shortest name.

@@ -420,6 +420,9 @@ fn about_hit(hit: &SearchHit) -> String {
     if let SearchReason::Without { words } = &hit.reason {
         let _always_fits = writeln!(lines, "Not on this page: {}", words.join(", "));
     }
+    if let Some(heading) = hit.snippet.as_ref().and_then(|it| it.heading.as_deref()) {
+        let _always_fits = writeln!(lines, "Under the heading: {heading}");
+    }
     let snippet = hit.snippet.iter().flat_map(|snippet| &snippet.parts);
     let snippet: String = snippet.map(|part| part.text.as_str()).collect();
     let snippet = snippet.split_whitespace().collect::<Vec<_>>().join(" ");

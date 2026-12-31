@@ -55,7 +55,11 @@ pub(super) fn missing(
     let in_body = body.map(|body| &body.per_term);
     let is_there = |at: usize| {
         let mut answers = titles.iter().map(|title| &title.per_term).chain(in_body);
-        above.has(at) || answers.any(|proofs| proofs.get(at).is_some_and(Option::is_some))
+        above.has(at)
+            || answers.any(|proofs| {
+                let proof = proofs.get(at).copied().flatten();
+                proof.is_some_and(|proof| proof.evidence().is_there())
+            })
     };
     let terms = step.terms.terms.iter().enumerate();
     terms

@@ -28,7 +28,7 @@ use zettel_api::{
 use zettel_db::search::{FoundPage, Searcher};
 use zettel_db::{DbError, Scope};
 use zettel_find::{Favourite, Visits};
-use zettel_index::{Asker, Broken, Cause, Filters, Index, LookIn, OwnPage, People, ReadableLists};
+use zettel_index::{Asker, Broken, Cause, Comments, Index, OwnPage, People, ReadableLists};
 
 use super::desk::{Desk, Open};
 use super::hits::{self, Page};
@@ -134,7 +134,7 @@ async fn once(
     };
     let asked = Look {
         wanted: Arc::clone(wanted),
-        lists: ReadableLists::new(searcher.lists.iter()),
+        lists: ReadableLists::new(searcher.lists.iter(), comments_for(scope)),
         moved,
         people: People::new(
             searcher
@@ -142,7 +142,7 @@ async fn once(
                 .iter()
                 .map(|(user, name)| (*user, name.as_str())),
         ),
-        filters: for_reader(scope, wanted.for_index(below)),
+        filters: wanted.for_index(below),
         asker: asker(scope, &searcher, wanted.now),
     };
     let looked_in = Arc::clone(&index);
@@ -185,13 +185,13 @@ async fn once(
     }))
 }
 
-/// What people say about a page is no answer to somebody who is not told of people: see `Scope::names_people`.
-fn for_reader(scope: &Scope, filters: Filters) -> Filters {
-    let look_in = match filters.look_in {
-        LookIn::Everything if !scope.names_people() => LookIn::AllButComments,
-        look_in @ (LookIn::Everything | LookIn::AllButComments | LookIn::Titles) => look_in,
-    };
-    Filters { look_in, ..filters }
+/// What people say about a page is nothing that somebody hears of who is not told of people: see `Scope::names_people`.
+fn comments_for(scope: &Scope) -> Comments {
+    if scope.names_people() {
+        Comments::Told
+    } else {
+        Comments::Withheld
+    }
 }
 
 fn asker(scope: &Scope, searcher: &Searcher, now: OffsetDateTime) -> Asker {

@@ -1,7 +1,7 @@
 //! How well the text of a page answers a query.
 
 use crate::constants::{
-    BODY_REPEATED, BODY_SATURATION, BODY_THERE, IN_COMMENT, IN_HEADING, IN_TAG, PASSAGE, SCATTERED,
+    BODY_REPEATED, BODY_SATURATION, BODY_THERE, IN_COMMENT, IN_HEADING, IN_TAG, SCATTERED,
 };
 use crate::evidence::Proof;
 use crate::share::Share;
@@ -62,30 +62,41 @@ pub fn nearness(mut seen: Vec<Seen>, terms: &Terms) -> Share {
     all.max(best_stretch(&seen, terms.required().count()))
 }
 
-/// The terms that one passage of a text of so many words has, of all passages the one whose terms say most. Two words that
-/// are pages apart are hardly about one thing. `seen` has the places of the terms.
+/// How long a text is, and what counts as one passage of it.
+#[derive(Debug, Clone, Copy)]
+pub struct Stretch {
+    /// The length of the text, in words.
+    pub words: u32,
+    /// That of a passage: [`PASSAGE`](crate::constants::PASSAGE), or more if more was typed.
+    pub together: u32,
+    /// The terms that are about all of it, wherever they stand: the name of a tag.
+    pub everywhere: TermSet,
+}
+
+/// The terms that one passage of a text has, of all passages the one whose terms say most. Two words that are pages apart are
+/// hardly about one thing. `seen` has the places of the terms.
 #[must_use]
-pub fn passage(mut seen: Vec<Seen>, words: u32, terms: &Terms) -> TermSet {
+pub fn passage(mut seen: Vec<Seen>, of: Stretch, terms: &Terms) -> TermSet {
     let weight = |set: TermSet| weight_of(set, terms);
     let set = |seen: &[Seen]| {
-        let mut set = TermSet::NONE;
+        let mut set = of.everywhere;
         seen.iter().for_each(|seen| set.insert(seen.term));
         set
     };
-    if words <= PASSAGE {
+    if of.words <= of.together {
         return set(&seen);
     }
     seen.sort_unstable();
-    let mut best = TermSet::NONE;
+    let mut best = of.everywhere;
     let mut start = 0;
     for (end, last) in seen.iter().enumerate() {
         while seen
             .get(start)
-            .is_some_and(|first| last.at - first.at >= PASSAGE)
+            .is_some_and(|first| last.at - first.at >= of.together)
         {
             start += 1;
         }
-        let here = seen.get(start..=end).map_or(TermSet::NONE, set);
+        let here = seen.get(start..=end).map_or(of.everywhere, set);
         if weight(here) > weight(best) {
             best = here;
         }
@@ -173,7 +184,16 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::constants::PASSAGE;
     use crate::testing::{Words, typing};
+
+    fn stretch(words: u32) -> Stretch {
+        Stretch {
+            words,
+            together: PASSAGE,
+            everywhere: TermSet::NONE,
+        }
+    }
 
     fn near(places: &[(u32, usize)]) -> f64 {
         let terms = typing("lamp from oil", &Words::new(100, &[]));
@@ -267,7 +287,8 @@ mod tests {
                 .collect()
         };
         let terms = typing("oil lamp ", &Words::new(100, &[("oil", 1), ("lamp", 1)]));
-        let count = |places: &[(u32, usize)], words| passage(seen(places), words, &terms).len();
+        let count =
+            |places: &[(u32, usize)], words| passage(seen(places), stretch(words), &terms).len();
         let far = [(1, 0), (PASSAGE + 9, 1)];
         assert_eq!(count(&far, PASSAGE * 3), 1);
         assert_eq!(count(&far, PASSAGE), 2, "all of the text is one passage");
@@ -275,6 +296,14 @@ mod tests {
             count(&[(1, 0), (PASSAGE + 9, 1), (PASSAGE + 11, 0)], PASSAGE * 3),
             2
         );
+        // A tag stands at the top, and belongs to the last line as well.
+        let mut everywhere = TermSet::NONE;
+        everywhere.insert(1);
+        let tagged = Stretch {
+            everywhere,
+            ..stretch(PASSAGE * 3)
+        };
+        assert_eq!(passage(seen(&far), tagged, &terms).len(), 2);
     }
 
     proptest! {
@@ -291,7 +320,7 @@ mod tests {
             };
             let terms = typing("lamp from oil", &Words::new(100, &[]));
             let weight = |places: &[(u32, usize)]| {
-                weight_of(passage(seen(places), words, &terms), &terms)
+                weight_of(passage(seen(places), stretch(words), &terms), &terms)
             };
             let (weight_before, mut places) = (weight(&places), places.clone());
             places.push(more);

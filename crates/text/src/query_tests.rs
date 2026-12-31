@@ -89,9 +89,10 @@ fn the_last_word_is_a_prefix_while_it_is_typed() {
     assert_eq!(typing("11 12 "), "(11) & (12)");
     assert_eq!(typing("\"11 12"), "(11 <1> 12*)");
     assert_eq!(typing("\"11 12\""), "(11 <1> 12)");
-    assert_eq!(typing("11 -123"), "(11) & !(123)");
-    // That is an option of a command, or a number below nothing.
-    assert_eq!(typing("11 -12"), "(11) & (12*)");
+    assert_eq!(typing("11 -12"), "(11) & !(12)");
+    assert_eq!(submitted("11 -go"), "(11) & !(go)");
+    // One letter is an option of a command.
+    assert_eq!(typing("11 -9"), "(11) & (9*)");
     assert_eq!(typing("10.0.12"), "(10.0.12* | (10 <1> 0 <1> 12*))");
 }
 

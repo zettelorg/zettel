@@ -89,6 +89,7 @@ fn evidence() -> impl Strategy<Value = Evidence> {
         Evidence::Respelled,
         Evidence::Inside,
         Evidence::Initials,
+        Evidence::Similar,
     ])
 }
 

@@ -129,7 +129,8 @@ fn typed(step: &Step) -> Option<Pattern> {
         | Lexeme::Form(_)
         | Lexeme::Stem(_)
         | Lexeme::Kin(_)
-        | Lexeme::Initials(_) => None,
+        | Lexeme::Initials(_)
+        | Lexeme::Option(_) => None,
     }
 }
 

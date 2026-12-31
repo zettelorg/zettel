@@ -10,6 +10,7 @@ use uuid::Uuid;
 use zettel_api::{AccessListId, PageId};
 
 use crate::docs::Docs;
+use crate::edition::Edition;
 use crate::effort::{Effort, MOST};
 use crate::lists::ReadableLists;
 use crate::people::People;
@@ -19,7 +20,7 @@ use crate::title_words::{AllTitleWords, TitleWords};
 use crate::tree::LatestTree;
 use crate::view::ReadableView;
 
-/// What was found out for the sets of lists that searched last, the latest at the end.
+/// What was found out for the sets of lists that searched last, with and without comments, the latest at the end.
 ///
 /// Finding the pages of all lists takes long in a large segment, and a segment never changes: pages are
 /// only marked as deleted. So after a commit only the new, small segments are read.
@@ -214,6 +215,7 @@ fn in_lists(
             each_doc(postings, |doc| docs.insert(doc));
         }
     }
+    Edition::hidden_from(lists.comments()).leave_out(reader, fields.edition, &mut docs)?;
     Ok(docs)
 }
 

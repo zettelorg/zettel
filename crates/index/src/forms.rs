@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use tantivy::DocId;
-use zettel_find::{Form, Likeness, Pattern, PhraseWord, Proof, Share, WordEnd, quality};
+use zettel_find::{Form, Likeness, Pattern, PhraseWord, Proof, WordEnd, quality};
 use zettel_text::{form_tokens, initials_token, is_word_token, kin_tokens, part_token};
 
 use crate::docs::Docs;
@@ -14,9 +14,6 @@ pub(crate) type Times = Vec<(DocId, u32)>;
 
 /// The pages that have an answer in a title, in order, each with the best one.
 pub(crate) type Proofs = Vec<(DocId, Proof)>;
-
-/// Pages in order, each with how much of something it has.
-pub(crate) type Shares = Vec<(DocId, Share)>;
 
 /// Whether the words inside `camelCase` names count. They do for plain words of a query. Quotes and
 /// exclusions mean what was typed.

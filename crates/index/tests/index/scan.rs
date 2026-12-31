@@ -17,7 +17,7 @@ use zettel_text::{
     title_words,
 };
 
-use crate::support::{Sheet, asker, day, id, index, lists, tag_name};
+use crate::support::{Sheet, asker, day, id, index, lists, lists_without_comments, tag_name};
 
 const TODAY: i64 = 1_000;
 
@@ -451,12 +451,21 @@ proptest! {
         readable in prop::collection::btree_set(0..4_u32, 1..5),
         limits in limits(),
         titles_only in prop::bool::weighted(0.25),
+        is_told in prop::bool::weighted(0.75),
         parts in 1_usize..4,
     ) {
         let index = index(&sheets, parts);
         let people = [(0, "mara"), (1, "marathon"), (1, "runner")];
         let names = people.map(|(user, name)| (UserId(id(user)), name));
-        let view = index.view(&lists(readable.iter().copied()), People::new(names)).unwrap();
+        let readable_lists = readable.iter().copied();
+        let (lists, sheets) = if is_told {
+            (lists(readable_lists), sheets)
+        } else {
+            // As if nobody had said anything.
+            let silent = sheets.into_iter().map(|sheet| Sheet { comments: Vec::new(), ..sheet });
+            (lists_without_comments(readable_lists), silent.collect())
+        };
+        let view = index.view(&lists, People::new(names)).unwrap();
         let typing = if finished { Typing::Finished } else { Typing::InProgress };
         let look_in = if titles_only { LookIn::Titles } else { LookIn::Everything };
         let filters = limits.filters(look_in);

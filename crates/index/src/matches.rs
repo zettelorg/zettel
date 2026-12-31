@@ -7,7 +7,7 @@ use zettel_api::PageId;
 use zettel_find::constants::{CANDIDATES, ROUNDS};
 use zettel_find::{BodyMatch, Form, Outlook, Pattern, Score, Step, TermSet, WordEnd, estimate};
 
-use crate::answers::{Answers, anywhere};
+use crate::answers::Answers;
 use crate::bounds::Coverage;
 use crate::broken::{Broken, reading};
 use crate::columns::{Key, page_of};
@@ -48,6 +48,8 @@ pub struct Candidate {
     pub elsewhere: Elsewhere,
     /// The length of its text.
     pub words: u32,
+    /// The same as that of another page if the two are copies.
+    pub content: Option<u64>,
 }
 
 /// Where on a page something was found, besides names and text.
@@ -150,7 +152,7 @@ impl<'s> Matches<'s> {
             return Ok(());
         }
         let view = self.search.view;
-        let near = all_nearness(view, &self.step.terms, (&self.expected, &self.answers))?;
+        let near = all_nearness(view, &self.step, (&self.expected, &self.answers))?;
         for expected in &mut self.expected {
             let place = (expected.segment, expected.doc);
             let segment = view.segments.get(expected.segment);
@@ -200,6 +202,7 @@ impl<'s> Matches<'s> {
         Ok(Candidate {
             coverage: coverage.unwrap_or(Coverage::Whole),
             words: segment.map_or(0, |segment| segment.columns.words(expected.doc)),
+            content: segment.and_then(|segment| segment.columns.content(expected.doc)),
             page: page_of(expected.key),
             body,
             above: answers.map_or(TermSet::NONE, |answers| answers.above(expected.doc)),
@@ -224,12 +227,11 @@ impl<'s> Matches<'s> {
                 text: spelling.word.to_owned(),
                 end: WordEnd::Whole,
             });
-            let times = match answers.look_in {
-                LookIn::Titles => view.times(segment, Part::Title, &word, Inside::Not)?,
-                look_in @ (LookIn::Everything | LookIn::AllButComments) => {
-                    anywhere(view, segment, (&word, Inside::Not), look_in)?
-                }
+            let part = match answers.look_in {
+                LookIn::Titles => Part::Title,
+                LookIn::Everything => Part::Text,
             };
+            let times = view.times(segment, part, &word, Inside::Not)?;
             if times
                 .binary_search_by_key(&page.doc, |(doc, _)| *doc)
                 .is_ok()

@@ -5,8 +5,9 @@ use std::cmp::Ordering;
 use crate::body::presence;
 use crate::constants::{
     ABOVE, ALL_OF_IT, AS_TYPED, AUTHOR, BODY, DEPTH, DEPTH_MOST, FAVOURITE, LENGTH, MISSING_POWER,
-    PRESENT, PROXIMITY, RECENCY, RECENCY_HALF_LIFE, SCORE_STEPS, TITLE, TITLE_COVERAGE,
-    TITLE_ORDER, USUAL_WORDS, VERBATIM, VISITS, VISITS_FULL, VISITS_HALF_LIFE, WHOLE_TITLE,
+    OTHER_ACCENTS, PRESENT, PROXIMITY, RECENCY, RECENCY_HALF_LIFE, SCORE_STEPS, TITLE,
+    TITLE_COVERAGE, TITLE_ORDER, USUAL_WORDS, VERBATIM, VISITS, VISITS_FULL, VISITS_HALF_LIFE,
+    WHOLE_TITLE,
 };
 use crate::evidence::Proof;
 use crate::share::Share;
@@ -26,6 +27,7 @@ pub struct Signals {
     pub place: TermSet,
     pub standing: Standing,
     pub whole: Whole,
+    pub accents: Accents,
 }
 
 /// How well the text of a page answers a query.
@@ -83,6 +85,13 @@ pub enum Authorship {
     Other,
     /// The browser does not know it.
     Unknown,
+}
+
+/// Whether the name of a page has the typed words with the same accents. A text only decides nothing: it is stored without.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Accents {
+    AsTyped,
+    Otherwise,
 }
 
 /// How much of a query the page was found by.
@@ -209,7 +218,11 @@ pub fn score(signals: &Signals, terms: &Terms) -> Score {
         Whole::Respelled => ALL_OF_IT,
         Whole::Scattered | Whole::WordMissing => 0.0,
     };
-    Score::new(whole + relevance(signals, terms) + signals.standing.worth())
+    let accents = match signals.accents {
+        Accents::AsTyped => 0.0,
+        Accents::Otherwise => OTHER_ACCENTS,
+    };
+    Score::new(whole + relevance(signals, terms) + signals.standing.worth() - accents)
 }
 
 impl Signals {

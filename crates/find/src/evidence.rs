@@ -7,7 +7,7 @@ use zettel_text::WordEnd;
 
 use crate::constants::{
     DOUBT, MOST_ALIKE, MOST_BEGINNING, MOST_BEGUN, MOST_FORM, MOST_INITIALS, MOST_INSIDE,
-    MOST_RESPELLED,
+    MOST_RESPELLED, MOST_SIMILAR,
 };
 use crate::share::Share;
 
@@ -27,11 +27,13 @@ pub enum Evidence {
     Beginning,
     /// A word that is spelled almost like it.
     Respelled,
-    /// A longer word that has it inside or at its end, or one that only begins like it: `Kündigung` for "kündigen", but
-    /// also `hostel` for "host".
+    /// A longer word that has it inside or at its end: `Mietvertrag` for "vertrag".
     Inside,
     /// Words that begin with its letters, or the reverse: `sla` and "Service level agreement".
     Initials,
+    /// A word that begins like it and goes on otherwise: `Kündigung` for "kündigen", but also `Salad` for "salary". Better
+    /// than nothing, and no more: see [`Self::is_there`].
+    Similar,
 }
 
 /// Something that stands for a typed word, and how much of a full answer it is.
@@ -56,6 +58,7 @@ impl Evidence {
             Self::Respelled => MOST_RESPELLED,
             Self::Inside => MOST_INSIDE,
             Self::Initials => MOST_INITIALS,
+            Self::Similar => MOST_SIMILAR,
         }
     }
 
@@ -65,9 +68,29 @@ impl Evidence {
     pub const fn is_sure(self) -> bool {
         match self {
             Self::Whole | Self::Form | Self::Begun => true,
-            Self::Alike | Self::Beginning | Self::Respelled | Self::Inside | Self::Initials => {
-                false
-            }
+            Self::Alike
+            | Self::Beginning
+            | Self::Respelled
+            | Self::Inside
+            | Self::Initials
+            | Self::Similar => false,
+        }
+    }
+
+    /// Whether a page has the word at all, if this is all that it has of it. If not it lacks the word, and stands below
+    /// every page that has it.
+    #[must_use]
+    pub const fn is_there(self) -> bool {
+        match self {
+            Self::Whole
+            | Self::Form
+            | Self::Begun
+            | Self::Alike
+            | Self::Beginning
+            | Self::Respelled
+            | Self::Inside
+            | Self::Initials => true,
+            Self::Similar => false,
         }
     }
 
@@ -114,8 +137,8 @@ impl Proof {
         }
     }
 
-    /// How much it is to have it at all, whatever it is worth where it stands. The word itself, its forms and what is being typed are there. Of
-    /// anything else nobody knows whether it is what was meant.
+    /// How much it is to have it at all, whatever it is worth where it stands. The word itself, its forms and what is being
+    /// typed are there. Of anything else nobody knows whether it is what was meant.
     #[must_use]
     pub fn presence(self) -> f64 {
         match self.evidence {
@@ -124,7 +147,8 @@ impl Proof {
             | Evidence::Beginning
             | Evidence::Respelled
             | Evidence::Inside
-            | Evidence::Initials => 1.0 - DOUBT * (1.0 - self.evidence.most().get()),
+            | Evidence::Initials
+            | Evidence::Similar => 1.0 - DOUBT * (1.0 - self.evidence.most().get()),
         }
     }
 
@@ -145,7 +169,7 @@ mod tests {
 
     use super::*;
 
-    const KINDS: [Evidence; 8] = [
+    const KINDS: [Evidence; 9] = [
         Evidence::Whole,
         Evidence::Form,
         Evidence::Begun,
@@ -154,6 +178,7 @@ mod tests {
         Evidence::Respelled,
         Evidence::Inside,
         Evidence::Initials,
+        Evidence::Similar,
     ];
 
     #[test]
@@ -177,8 +202,8 @@ mod tests {
     proptest! {
         #[test]
         fn two_proofs_are_no_less_than_each(
-            one in (0_usize..8, 0.0..1.0_f64),
-            other in (0_usize..8, 0.0..1.0_f64),
+            one in (0_usize..9, 0.0..1.0_f64),
+            other in (0_usize..9, 0.0..1.0_f64),
         ) {
             let proof = |(kind, part): (usize, f64)| Proof::new(KINDS[kind], Share::new(part));
             let [one, other] = [one, other].map(proof);

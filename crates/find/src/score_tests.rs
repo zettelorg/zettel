@@ -52,6 +52,7 @@ fn page(per_term: &[f64], coverage: f64) -> Signals {
         place: TermSet::NONE,
         standing: PLAIN,
         whole: Whole::AsTyped,
+        accents: Accents::AsTyped,
     }
 }
 

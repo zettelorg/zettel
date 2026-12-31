@@ -1,6 +1,6 @@
 //! A search, step by step. The browser and the server go through the same ones.
 
-use zettel_text::{Pattern, WordEnd};
+use zettel_text::{Pattern, TitleWord, WordEnd, title_words};
 
 use crate::as_title::{AsTitle, Language};
 use crate::constants::{ENOUGH, SPLIT};
@@ -8,7 +8,7 @@ use crate::evidence::{Evidence, Proof};
 use crate::inside;
 use crate::quality::{Likeness, is_number};
 use crate::respell::{Respelled, respell};
-use crate::score::{BodyMatch, Score, Signals, Standing, Whole, score};
+use crate::score::{Accents, BodyMatch, Score, Signals, Standing, Whole, score};
 use crate::stage::{Certainty, Stage};
 use crate::terms::{Alternative, Form, Reading, Term, Terms, Typing};
 use crate::termset::TermSet;
@@ -40,6 +40,8 @@ pub struct Step {
     /// The text word for word, if it is long enough to have a wording.
     pub wording: Option<Wording>,
     spelled: Vec<usize>,
+    /// What was typed, with its accents.
+    typed: String,
 }
 
 /// What a step says of a page that it finds.
@@ -162,6 +164,7 @@ impl Steps {
             title: Some(title),
             wording: None,
             spelled: Vec::new(),
+            typed: self.text.clone(),
         })
     }
 
@@ -182,6 +185,7 @@ impl Steps {
             Reading::AsTyped => &self.text,
             Reading::OtherLayout(text) => text,
         };
+        let typed = text.clone();
         Some(Step {
             stage,
             wording: match (stage, self.language) {
@@ -192,16 +196,22 @@ impl Steps {
             terms,
             title: None,
             spelled: self.spelled.clone(),
+            typed,
         })
     }
 }
 
-/// Whether a dash may stand before an option of a command, as in `git push -force`: behind several words that all are on
-/// pages. Nobody who excludes something wants nothing to be left.
+/// Whether a dash may stand before an option of a command, as in `git push -force` and `rm -rf`: behind several words that all
+/// are on pages, or behind one if it has two letters. Nobody who excludes something wants nothing to be left.
 fn excludes_an_option(terms: &Terms) -> bool {
     let mut words = terms.required();
     let is_known = |term: &Term| term.pages > 0;
-    !terms.excluded.is_empty() && terms.required().count() > 1 && words.all(is_known)
+    let is_short = |form: &Form| match form {
+        Form::Word(word) => word.text.chars().nth(2).is_none(),
+        Form::Stem(_) | Form::Akin(_) | Form::Initials(_) | Form::Phrase(_) | Form::All(_) => false,
+    };
+    let is_command = terms.required().count() > 1 || terms.excluded.iter().all(is_short);
+    !terms.excluded.is_empty() && is_command && words.all(is_known)
 }
 
 /// A text in which no dash excludes anything.
@@ -226,6 +236,11 @@ fn loosen(term: &mut Term) {
     }
 }
 
+/// Whether every letter is one of the first alphabet of all computers. Quotation marks are no letters.
+fn is_plain(word: &str) -> bool {
+    word.chars().all(|c| c.is_ascii() || !c.is_alphabetic())
+}
+
 /// Which of the required terms a page has.
 struct Has {
     /// Itself.
@@ -234,6 +249,8 @@ struct Has {
     above: usize,
     /// Whether each of them is certainly what was typed.
     is_sure: bool,
+    /// Whether there is anything but a word like it for each of them.
+    is_there: bool,
 }
 
 impl Has {
@@ -246,6 +263,7 @@ impl Has {
             own: 0,
             above: 0,
             is_sure: true,
+            is_there: true,
         };
         for (at, term) in terms.terms.iter().enumerate() {
             if !term.is_required() {
@@ -257,6 +275,7 @@ impl Has {
             let is_above = place.has(at);
             has.own += usize::from(own.is_some());
             has.above += usize::from(own.is_none() && is_above);
+            has.is_there &= is_above || own.is_none_or(|own| own.evidence().is_there());
             has.is_sure &= is_above || own.is_some_and(|own| own.evidence().is_sure());
         }
         has
@@ -318,8 +337,9 @@ impl Step {
             place,
             standing,
             whole: Whole::WordMissing,
+            accents: self.accents(name),
         };
-        let (whole, certainty) = self.verdict(&has, signals.firm());
+        let (whole, certainty) = self.verdict(&has, &signals);
         signals.whole = whole;
         Some(Judged {
             score: score(&signals, &self.terms).with(certainty),
@@ -327,11 +347,41 @@ impl Step {
         })
     }
 
-    fn verdict(&self, has: &Has, firm: TermSet) -> (Whole, Certainty) {
-        if self.stage == Stage::Title {
-            return (Whole::Title, Certainty::Complete);
+    /// Whether a name has the typed words with the accents that were typed.
+    fn accents(&self, name: &str) -> Accents {
+        if name.is_ascii() && self.typed.is_ascii() {
+            return Accents::AsTyped;
         }
-        if has.own + has.above < self.terms.required().count() {
+        for typed in self.typed.split_whitespace() {
+            let folded = title_words(typed);
+            let (mut is_there, mut is_alike) = (false, false);
+            for word in name.split_whitespace() {
+                let named = title_words(word);
+                let texts = named.words.iter().map(TitleWord::text);
+                if texts.eq(folded.words.iter().map(TitleWord::text)) {
+                    is_there = true;
+                    // Both are written with an accent, or both without.
+                    is_alike |= is_plain(word) == is_plain(typed);
+                }
+            }
+            if is_there && !is_alike {
+                return Accents::Otherwise;
+            }
+        }
+        Accents::AsTyped
+    }
+
+    fn verdict(&self, has: &Has, signals: &Signals) -> (Whole, Certainty) {
+        if self.stage == Stage::Title {
+            let whole = match signals.accents {
+                Accents::AsTyped => Whole::Title,
+                // Nearly what was typed: "Résumé" is no page called "Resume".
+                Accents::Otherwise => Whole::AsTyped,
+            };
+            return (whole, Certainty::Complete);
+        }
+        let firm = signals.firm();
+        if !has.is_there || has.own + has.above < self.terms.required().count() {
             return (Whole::WordMissing, Certainty::Guessed);
         }
         let mut required = self.terms.terms.iter().enumerate();

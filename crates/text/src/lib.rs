@@ -127,7 +127,9 @@ pub use stem::{inflected, stem};
 pub use symbol::is_symbol;
 pub use terms::{Need, Pattern, PhraseWord, QueryTerm, Quoting, WordEnd};
 pub use tokens::{form_tokens, initials_token, is_word_token, kin_tokens, part_token, stem_tokens};
-pub use words::{JoinedWords, PageToken, Place, TitleWord, TitleWords, page_tokens, title_words};
+pub use words::{
+    JoinedWords, PageToken, Place, TitleWord, TitleWords, option_of, page_tokens, title_words,
+};
 
 /// The version of the analyzer's output.
 ///

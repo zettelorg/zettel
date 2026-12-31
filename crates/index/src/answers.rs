@@ -7,9 +7,9 @@ use zettel_api::UserId;
 use zettel_find::{Alternative, Form, Likeness, Proof, Stage, Step, Term, TermSet, strength};
 
 use crate::docs::{Docs, in_most};
-use crate::forms::{Inside, Proofs, Shares, Times};
+use crate::forms::{Inside, Proofs, Times};
 use crate::matches::Elsewhere;
-use crate::runs::runs;
+use crate::runs::{Verbatim, runs};
 use crate::schema::whole_name;
 use crate::segment::{Part, Segment};
 use crate::tree::Heard;
@@ -25,8 +25,8 @@ pub(crate) struct Answers {
     pub(crate) docs: Docs,
     /// In the order of the terms.
     pub(crate) terms: Vec<TermAnswers>,
-    /// The pages that have several of the typed words side by side.
-    pub(crate) runs: Shares,
+    /// The pages that have several of the typed words side by side, in order.
+    pub(crate) runs: Vec<(DocId, Verbatim)>,
     pub(crate) look_in: LookIn,
 }
 
@@ -187,15 +187,13 @@ impl Answers {
         // A page that has nothing of it itself is not found by the pages above it.
         docs.keep(&own);
         for form in &step.terms.excluded {
-            for (doc, _) in anywhere(view, segment, (form, Inside::Not), look_in)?.iter() {
+            for (doc, _) in view.times(segment, Part::Text, form, Inside::Not)?.iter() {
                 docs.remove(*doc);
             }
         }
         let runs = match (&step.wording, look_in) {
-            (Some(wording), LookIn::Everything | LookIn::AllButComments) => {
-                runs(view, segment, wording, &docs)?
-            }
-            (Some(_), LookIn::Titles) | (None, _) => Shares::new(),
+            (Some(wording), LookIn::Everything) => runs(view, segment, wording, &docs)?,
+            (Some(_), LookIn::Titles) | (None, _) => Vec::new(),
         };
         Ok(Self {
             docs,
@@ -223,6 +221,23 @@ impl Answers {
                 found.in_comment |= is_in(comments);
             }
             found.by_person |= answers.by_person.has(doc);
+        }
+        found
+    }
+
+    /// The terms that are about all of a page, wherever its text has them: the name of one of its tags, something that
+    /// somebody says about it, or the name of whoever made it.
+    pub(crate) fn about(&self, doc: DocId) -> TermSet {
+        let has = |times: &Arc<Times>| times.binary_search_by_key(&doc, |(doc, _)| *doc).is_ok();
+        let mut found = TermSet::NONE;
+        for (number, answers) in self.terms.iter().enumerate() {
+            let is_about = |in_texts: &InTexts| {
+                let [_, tags, comments] = &in_texts.special;
+                has(tags) || has(comments)
+            };
+            if answers.by_person.has(doc) || answers.in_texts.iter().any(is_about) {
+                found.insert(number);
+            }
         }
         found
     }
@@ -278,17 +293,13 @@ impl InTexts {
             return Ok(None);
         }
         let times = |part| view.times(segment, part, &alternative.form, inside);
-        let all = anywhere(view, segment, (&alternative.form, inside), look_in)?;
+        let all = times(Part::Text)?;
         // Also where this segment has none: how much work a search is must not say how the pages are spread over them.
-        let mut special = [
+        let special = [
             times(Part::Headings)?,
             times(Part::Tags)?,
             times(Part::Comments)?,
         ];
-        if look_in == LookIn::AllButComments {
-            let [.., comments] = &mut special;
-            *comments = Arc::default();
-        }
         Ok(Some(Self {
             all,
             special,
@@ -324,32 +335,6 @@ impl InTexts {
         self.each(self.all.get(at..=at)?, |_, proof| found = Some(proof));
         found
     }
-}
-
-/// The pages that have a form anywhere, as far as whoever asks may be told: for some it is not said that a comment has it.
-pub(crate) fn anywhere(
-    view: &ReadableView,
-    segment: &Segment,
-    (form, inside): (&Form, Inside),
-    look_in: LookIn,
-) -> tantivy::Result<Arc<Times>> {
-    let all = view.times(segment, Part::Text, form, inside)?;
-    match look_in {
-        LookIn::Everything | LookIn::Titles => Ok(all),
-        LookIn::AllButComments => {
-            let comments = view.times(segment, Part::Comments, form, inside)?;
-            Ok(Arc::new(less(&all, &comments)))
-        }
-    }
-}
-
-/// The pages of a list that are left if those of another are taken away as often as they are there.
-fn less(all: &[(DocId, u32)], mut without: &[(DocId, u32)]) -> Times {
-    let left = all.iter().map(|(doc, times)| {
-        let taken = next_of(&mut without, *doc);
-        (*doc, times.saturating_sub(taken))
-    });
-    left.filter(|(_, times)| *times > 0).collect()
 }
 
 /// How often something is on a page, by a list in which the pages before it are not needed any more.
@@ -391,9 +376,7 @@ impl TermAnswers {
             in_texts.extend(InTexts::new(view, segment, looked_for, look_in)?);
         }
         let people: Vec<_> = match look_in {
-            LookIn::Everything | LookIn::AllButComments => {
-                people.iter().map(|person| person.0).collect()
-            }
+            LookIn::Everything => people.iter().map(|person| person.0).collect(),
             LookIn::Titles => Vec::new(),
         };
         Ok(Self {

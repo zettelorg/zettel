@@ -35,7 +35,8 @@ pub const IN_TAG: f64 = 1.5;
 pub const IN_HEADING: f64 = 1.1;
 /// And one that only a comment has.
 pub const IN_COMMENT: f64 = 0.95;
-/// The most words that are one passage. In a longer text all typed words have to be in one, or the page is a guess.
+/// The most words that are one passage, unless more were typed. In a longer text all typed words have to be in one, or the
+/// page is a guess.
 pub const PASSAGE: u32 = 90;
 /// What it is worth that a long text has a typed word, but not in the passage with most of them. In it, it is worth 1.
 pub const SCATTERED: f64 = 0.1;
@@ -88,6 +89,9 @@ pub const WHOLE_TITLE: f64 = 14.0;
 pub const ALL_OF_IT: f64 = 40.0;
 /// How much less it is to have something that is only taken for a typed word: this part of what its kind lacks.
 pub const DOUBT: f64 = 1.0;
+/// Taken away if a name has a typed word only with other accents: who types "resume" means `resume` a little more than
+/// `résumé`, and the other way around. More than what a longer title takes from a page, and less than what a word is worth.
+pub const OTHER_ACCENTS: f64 = 0.8;
 /// Each of those words is certainly the one that was typed.
 pub const AS_TYPED: f64 = 1.5;
 
@@ -107,6 +111,8 @@ pub const MOST_RESPELLED: Share = Share::new(0.35);
 pub const MOST_INSIDE: Share = Share::new(0.22);
 /// Words that begin with its letters, or the first letters of what was typed.
 pub const MOST_INITIALS: Share = Share::new(0.14);
+/// A word that only begins like it.
+pub const MOST_SIMILAR: Share = Share::new(0.1);
 
 // ── And how much of that, if something is not quite it ─────────────────────────────────────────────
 
@@ -184,8 +190,10 @@ pub const VERBATIM_LEAST: usize = 3;
 pub const VERBATIM_MOST: usize = 5;
 /// How much they need of what the page has to have, by rarity.
 pub const VERBATIM_ASKED: f64 = 0.25;
-/// The most places of a word that are compared to see how near the typed words are.
-pub const PLACES: usize = 32;
+/// The most places of the rarest typed word around which the others are looked for, to see how near they all are.
+pub const PLACES: usize = 256;
+/// The first places of the other words, which count besides those around it.
+pub const FIRST_PLACES: usize = 32;
 /// The most titles that the browser scores for one key.
 pub const TITLES_SCORED: usize = 1_000;
 /// The most titles that the browser finds.
@@ -198,6 +206,8 @@ pub const RARE_ONE_IN: u32 = 2_000;
 pub const DECADES: std::ops::Range<u16> = 190..210;
 /// With fewer pages than this that are sure, words are taken apart and looked for inside longer ones.
 pub const ENOUGH: usize = 3;
+/// Pages with fewer words of text say too little to be copies of each other.
+pub const COPY_WORDS: u32 = 8;
 /// With more pages than this that are sure, none is looked for that lacks a word: they come first, and nobody sees more at
 /// once.
 pub const FULL: usize = 20;

@@ -26,6 +26,7 @@ const PAGES: &str = include_str!("../data/birdhouse-pages.json");
 const QUERIES: &str = include_str!("../data/birdhouse-queries.json");
 const CASES: &str = include_str!("../data/birdhouse-cases.toml");
 const MESSY: &str = include_str!("../data/birdhouse-messy.toml");
+const REVIEWED: &str = include_str!("../data/birdhouse-review.toml");
 
 /// Who searches.
 const ASKER: &str = "Mara Lindqvist";
@@ -47,6 +48,9 @@ pub struct Note {
     /// What people say about it.
     #[serde(default)]
     pub comments: Vec<String>,
+    /// So many lines about nothing stand before its text.
+    #[serde(default)]
+    pub filler_lines: u32,
 }
 
 /// Which queries numbers may be fitted to.
@@ -77,7 +81,7 @@ pub struct Case {
     /// May stand above them. `one of x*`: only the first of those.
     pub also: Vec<String>,
     /// Who wrote it: `first` with the pages in sight, `second` as people and AI clients put things, `cases` for what the
-    /// others do not have, `messy` for the workspace that is.
+    /// others do not have, `messy` for the workspace that is, `review` for that one with what a fresh look has found.
     #[serde(default)]
     pub set: String,
     #[serde(skip)]
@@ -176,8 +180,17 @@ pub fn messy_notes() -> Result<Vec<Note>> {
         // What was code in one of them is none here.
         body: lines.join("\n\n").replace("```", ""),
         comments: Vec::new(),
+        filler_lines: 0,
     };
     pages.push(everything);
+    pages.sort_by_key(|note| number_of(&note.id));
+    Ok(pages)
+}
+
+/// The messy pages with those of `birdhouse-review.toml`.
+pub fn reviewed_notes() -> Result<Vec<Note>> {
+    let mut pages = messy_notes()?;
+    pages.extend(written(REVIEWED)?.page);
     pages.sort_by_key(|note| number_of(&note.id));
     Ok(pages)
 }
@@ -215,7 +228,7 @@ pub fn notes() -> Result<Vec<Note>> {
 /// All queries. Of each kind in each set, every second one by the number of its text is held out.
 pub fn queries() -> Result<Vec<Case>> {
     let mut all: Vec<Case> = serde_json::from_str(QUERIES).context("birdhouse-queries.json")?;
-    for (set, file) in [("cases", CASES), (MESS, MESSY)] {
+    for (set, file) in [("cases", CASES), (MESS, MESSY), (REVIEW, REVIEWED)] {
         let of_set = written(file)?.query.into_iter();
         all.extend(of_set.map(|case| Case {
             set: set.to_owned(),
@@ -247,11 +260,40 @@ pub struct Workspace {
     known: Known,
     asker: Asker,
     titles: TitleIndex,
-    is_messy: bool,
+    is: Mess,
 }
 
-/// The set whose queries are asked in the messy workspace.
+/// How tidy a workspace is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mess {
+    Tidy,
+    Messy,
+    /// The messy one with the pages of `birdhouse-review.toml`.
+    Reviewed,
+}
+
+/// The sets whose queries are asked in the messy workspaces.
 const MESS: &str = "messy";
+pub(crate) const REVIEW: &str = "review";
+
+impl Mess {
+    fn of_set(set: &str) -> Self {
+        match set {
+            MESS => Self::Messy,
+            REVIEW => Self::Reviewed,
+            _ => Self::Tidy,
+        }
+    }
+
+    fn of_pages(notes: &[Note]) -> Self {
+        let has = |id: &str| notes.iter().any(|note| note.id == id);
+        match (has("everything"), has("workshop-log")) {
+            (false, _) => Self::Tidy,
+            (true, false) => Self::Messy,
+            (true, true) => Self::Reviewed,
+        }
+    }
+}
 
 /// What each entrance finds for one query, as places in the ids of its `Workspace`.
 #[derive(Debug, Clone)]
@@ -309,7 +351,7 @@ impl Workspace {
             known,
             asker,
             titles,
-            is_messy: notes.iter().any(|note| note.id == "everything"),
+            is: Mess::of_pages(notes),
         })
     }
 
@@ -320,7 +362,10 @@ impl Workspace {
     }
 
     fn server(&self, text: &str, typing: Typing) -> Result<Vec<Hit>> {
-        let view = self.index.view(&lists_of_ana(), self.known.people())?;
+        let view = self.index.view(
+            &lists_of_ana(zettel_index::Comments::Told),
+            self.known.people(),
+        )?;
         let asked = (&Filters::default(), &self.asker);
         let rows = self.known.search_as(&view, asked, (text, typing), SHOWN)?;
         let hit = |row: crate::texts::Row| Hit {
@@ -362,7 +407,11 @@ impl Workspace {
 }
 
 fn page(number: u32, note: &Note) -> Result<Page> {
-    let parsed = parse(&note.body, &Names::default())?;
+    let filler = (0..note.filler_lines).map(|line| {
+        format!("The price of item {line} stands beside the table of the next order.\n\n")
+    });
+    let body = filler.collect::<String>() + &note.body;
+    let parsed = parse(&body, &Names::default())?;
     let text = SearchText::of(&parsed.blocks);
     let blocks = text.lines().map(|line| Block {
         is_heading: line.kind == BlockKind::Heading,
@@ -410,7 +459,7 @@ fn parts(notes: &[Note], size: usize) -> Vec<Vec<Note>> {
 /// The first workspace that has an answer to a query, a messy one for those that are asked there.
 pub fn workspace_for<'w>(workspaces: &'w [Workspace], case: &Case) -> Result<&'w Workspace> {
     let with_answer = |workspace: &&Workspace| {
-        workspace.is_messy == (case.set == MESS) && workspace.has_answer(case)
+        workspace.is == Mess::of_set(&case.set) && workspace.has_answer(case)
     };
     let workspace = workspaces.iter().find(with_answer);
     workspace.with_context(|| format!("nothing answers {:?}", case.text))
@@ -436,7 +485,11 @@ pub fn ask_all(
 /// All pages, tidy and messy, each in one workspace, with `more` pages of nobody.
 pub fn whole(more: &[Page]) -> Result<Vec<Workspace>> {
     let of = |notes: &[Note]| Workspace::new(notes, more.iter().cloned());
-    Ok(vec![of(&notes()?)?, of(&messy_notes()?)?])
+    Ok(vec![
+        of(&notes()?)?,
+        of(&messy_notes()?)?,
+        of(&reviewed_notes()?)?,
+    ])
 }
 
 /// The same pages in workspaces of about `size` pages each.
@@ -444,6 +497,7 @@ pub fn small(size: usize) -> Result<Vec<Workspace>> {
     let mut parts = parts(&notes()?, size);
     // The mess is one of its size.
     parts.push(messy_notes()?);
+    parts.push(reviewed_notes()?);
     let of = |notes: &Vec<Note>| Workspace::new(notes, []);
     parts.iter().map(of).collect()
 }
@@ -454,7 +508,7 @@ mod tests {
 
     #[test]
     fn every_query_has_an_answer_and_half_of_them_are_held_out() {
-        let notes = messy_notes().unwrap();
+        let notes = reviewed_notes().unwrap();
         let queries = queries().unwrap();
         for case in &queries {
             let also = case

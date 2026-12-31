@@ -1,6 +1,7 @@
 //! Searching for a text, step by step.
 
-use zettel_find::{Stage, Step, Steps, Typing};
+use zettel_find::{Stage, Step, Steps, Typing, Vocabulary as _, WordEnd};
+use zettel_text::option_of;
 
 use crate::answers::{Answers, Counts, answers};
 use crate::broken::{Broken, reading};
@@ -40,7 +41,7 @@ impl ReadableView {
         asker: &Asker,
     ) -> Result<Search<'_>, Broken> {
         let within = self.within(filters, asker)?;
-        let steps = Steps::new(text, typing, self);
+        let steps = Steps::new(&with_options(text, self), typing, self);
         self.check()?;
         Ok(Search {
             view: self,
@@ -122,4 +123,19 @@ impl Search<'_> {
         };
         answers(self.view, &self.within, step, (look_in, counts))
     }
+}
+
+/// A text in which no dash stands before an option of a command. `docker run -it` leaves nothing out where a page has just
+/// that, and `hosting -go` does, unless some page is about a command with such an option.
+fn with_options(text: &str, view: &ReadableView) -> String {
+    let is_option = |word: &str| {
+        let option = word.strip_prefix('-').and_then(option_of);
+        option.is_some_and(|option| view.count(&option, WordEnd::Whole) > 0)
+    };
+    let pieces = text.split_inclusive(char::is_whitespace);
+    let pieces = pieces.map(|piece| match piece.strip_prefix('-') {
+        Some(rest) if is_option(piece.trim_end()) => rest,
+        Some(_) | None => piece,
+    });
+    pieces.collect()
 }

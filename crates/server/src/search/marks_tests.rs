@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use time::OffsetDateTime;
 use zettel_api::{AccessListId, PageId, SpaceId, UserId};
-use zettel_index::{Asker, Filters, Index, People, ReadableLists, Version};
+use zettel_index::{Asker, Comments, Filters, Index, People, ReadableLists, Version};
 use zettel_text::BlockKind;
 
 use super::*;
@@ -41,7 +41,10 @@ fn marked(
         .unwrap();
     writer.commit().unwrap();
     let view = index
-        .view(&ReadableLists::new([list]), People::default())
+        .view(
+            &ReadableLists::new([list], Comments::Told),
+            People::default(),
+        )
         .unwrap();
     let asker = Asker {
         user: UserId::generate(),

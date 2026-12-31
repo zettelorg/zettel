@@ -17,6 +17,8 @@ use zettel_text::{
 
 use crate::bounds::{Counted, Coverage, within};
 use crate::columns::{NOWHERE, key_of};
+use crate::content::content_of;
+use crate::edition::Edition;
 use crate::listed::ListCode;
 use crate::page::Page;
 use crate::starts::starts;
@@ -24,7 +26,7 @@ use crate::tokens::{BY_LIST, Encoder, NAME, by_list};
 
 /// The version of what this module writes. Bump it with every change to that; all indexes are then built
 /// again. A new version of Tantivy or of the analyzer does the same by itself.
-pub const INDEX_FORMAT: u32 = 3;
+pub const INDEX_FORMAT: u32 = 4;
 
 /// The longest name that is stored in one piece, in bytes. It is far longer than a title can be.
 const LONGEST_NAME: usize = 4_096;
@@ -37,6 +39,8 @@ pub(crate) struct Fields {
     pub(crate) space: Field,
     pub(crate) author: Field,
     pub(crate) tag: Field,
+    /// Whether this is a page with its comments or without them, if it has any: see [`Edition`].
+    pub(crate) edition: Field,
     /// Each name of the page, its words in one piece.
     pub(crate) called: Field,
     /// The words of the title and of the other names.
@@ -76,6 +80,8 @@ pub(crate) struct Numbers<T> {
     pub(crate) named: T,
     /// 1 if only a part of the page is indexed.
     pub(crate) in_part: T,
+    /// See [`content_of`].
+    pub(crate) content: T,
 }
 
 /// What the numbers are called.
@@ -88,6 +94,7 @@ pub(crate) const NUMBERS: Numbers<&str> = Numbers {
     words: "words",
     named: "named",
     in_part: "in_part",
+    content: "content",
 };
 
 pub(crate) fn schema() -> (Schema, Fields) {
@@ -108,6 +115,7 @@ pub(crate) fn schema() -> (Schema, Fields) {
         space: schema.add_bytes_field("space", id()),
         author: schema.add_bytes_field("author", id()),
         tag: schema.add_bytes_field("tag", id()),
+        edition: schema.add_bytes_field("edition", id()),
         called: schema.add_bytes_field("called", id()),
         title: schema.add_text_field("title", words(placed)),
         text: schema.add_text_field("text", words(placed)),
@@ -134,6 +142,7 @@ pub(crate) fn schema() -> (Schema, Fields) {
             words: schema.add_u64_field(NUMBERS.words, FAST),
             named: schema.add_u64_field(NUMBERS.named, FAST),
             in_part: schema.add_u64_field(NUMBERS.in_part, FAST),
+            content: schema.add_u64_field(NUMBERS.content, FAST),
         },
     };
     (schema.build(), fields)
@@ -144,8 +153,33 @@ pub(crate) fn id_term(field: Field, id: Uuid) -> Term {
 }
 
 impl Fields {
-    /// What is stored of a page, and whether that is all of it. It is not if `most` says so.
-    pub(crate) fn document(&self, page: &Page<'_>, most: Coverage) -> (TantivyDocument, Coverage) {
+    /// What is stored of a page, in one or two pieces, and whether that is all of it. It is not if `most` says so.
+    pub(crate) fn documents(
+        &self,
+        page: &Page<'_>,
+        most: Coverage,
+    ) -> (Vec<TantivyDocument>, Coverage) {
+        let mut coverage = most;
+        let editions = Edition::of_page(!page.comments.is_empty()).iter();
+        let documents = editions.map(|edition| {
+            let comments = match edition {
+                None | Some(Edition::WithComments) => page.comments,
+                Some(Edition::WithoutComments) => &[],
+            };
+            let (mut document, found) = self.document(&Page { comments, ..*page }, most);
+            if let Some(edition) = edition {
+                document.add_bytes(self.edition, edition.as_bytes());
+            }
+            if found == Coverage::InPart {
+                coverage = found;
+            }
+            document
+        });
+        let documents = documents.collect();
+        (documents, coverage)
+    }
+
+    fn document(&self, page: &Page<'_>, most: Coverage) -> (TantivyDocument, Coverage) {
         let mut document = TantivyDocument::new();
         let mut ids = vec![
             (self.page, page.id.0),
@@ -191,6 +225,7 @@ impl Fields {
         document.add_u64(numbers.words, words);
         document.add_u64(numbers.named, shortest);
         document.add_u64(numbers.in_part, u64::from(coverage == Coverage::InPart));
+        document.add_u64(numbers.content, content_of(page.title, page.body, words));
         (document, coverage)
     }
 

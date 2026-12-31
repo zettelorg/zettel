@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::birdhouse::{Case, Half};
+use crate::birdhouse::{Case, Half, REVIEW};
 
 /// The hits that are looked at. Nobody reads further.
 const LOOKED_AT: usize = 10;
@@ -96,11 +96,10 @@ impl Table {
     pub fn add(&mut self, case: &Case, entrance: Entrance, found: &[&str]) {
         let left = case.counted(found);
         let wanted: Vec<bool> = left.iter().map(|id| case.wants(id)).collect();
-        for group in [
-            "all".to_owned(),
-            format!("set {}", case.set),
-            case.kind.clone(),
-        ] {
+        // The queries that came later are no part of all, so that all of today can be compared with all of before.
+        let all = (case.set != REVIEW).then(|| "all".to_owned());
+        let groups = [format!("set {}", case.set), case.kind.clone()];
+        for group in all.into_iter().chain(groups) {
             let marks = self.0.entry((case.half, group, entrance)).or_default();
             marks.add(&wanted);
         }

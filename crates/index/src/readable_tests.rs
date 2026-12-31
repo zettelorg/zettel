@@ -10,7 +10,7 @@ use zettel_find::{Errors, FirstLetter, Stage, Typing, Vocabulary, WordEnd};
 
 use super::*;
 use crate::testing::words_looked_at;
-use crate::{Asker, Broken, Coverage, Filters, Index, Opened, Order, Page, Version};
+use crate::{Asker, Broken, Comments, Coverage, Filters, Index, Opened, Order, Page, Version};
 
 fn id(number: u32) -> Uuid {
     Uuid::from_u128(number.into())
@@ -48,7 +48,10 @@ fn text(text: &str) -> [zettel_text::Block<'_>; 1] {
 }
 
 fn lists(numbers: impl IntoIterator<Item = u32>) -> ReadableLists {
-    ReadableLists::new(numbers.into_iter().map(|number| AccessListId(id(number))))
+    ReadableLists::new(
+        numbers.into_iter().map(|number| AccessListId(id(number))),
+        Comments::Told,
+    )
 }
 
 fn asker() -> Asker {

@@ -14,7 +14,7 @@ use super::token::{Token, groups};
 pub struct PageToken {
     /// A folded word. What its inflections have in common has a `=` in front, a stem that is
     /// more than that a `~`, what [`kin`](crate::kin()) leaves of it a `^`, and a word inside a `camelCase` name a `+`. A
-    /// folded word contains none of these.
+    /// folded word contains none of these. Two letters behind a dash, as in `tar -xf`, are there with the dash as well.
     pub lexeme: String,
     /// Counts the words of the page. Between the title, a name and a block one position is left out, so that no phrase
     /// matches across them, but not where [`BlockKind::goes_on`].
@@ -79,15 +79,17 @@ pub fn page_tokens<'a>(
 
 /// What is indexed at each position of `text`.
 fn lexemes(text: &str) -> impl Iterator<Item = Vec<String>> {
-    groups(text).flat_map(|group| {
+    groups(text).flat_map(move |group| {
         let mut joined = group.joined;
         group.tokens.into_iter().map(move |token| {
             let compound = joined.take().map(|joined| Lexeme::Exact(joined.text));
+            let option = is_option(text, &token).then(|| Lexeme::Option(token.text.clone()));
             let parts = token.parts.into_iter().map(Lexeme::Part);
             let mut stored: Vec<String> = Vec::new();
             for lexeme in std::iter::once(Lexeme::Exact(token.text))
                 .chain(parts)
                 .chain(compound)
+                .chain(option)
             {
                 let others = lexeme.others();
                 for lexeme in std::iter::once(&lexeme).chain(&others) {
@@ -100,6 +102,26 @@ fn lexemes(text: &str) -> impl Iterator<Item = Vec<String>> {
             stored
         })
     })
+}
+
+/// Whether a word of a text is an option of a command.
+fn is_option(text: &str, token: &Token) -> bool {
+    let before = text.get(..token.range.start);
+    let after = text.get(token.range.end..);
+    let is_apart = |c: Option<char>| c.is_none_or(char::is_whitespace);
+    option_of(&token.text).is_some()
+        && before
+            .and_then(|before| before.strip_suffix('-'))
+            .is_some_and(|before| is_apart(before.chars().next_back()))
+        && after.is_some_and(|after| is_apart(after.chars().next()))
+}
+
+/// What an option of so many letters is indexed under. `None` for what is none: one letter always is one, wherever it stands
+/// behind a dash, and three or more are a word that somebody can leave out.
+#[must_use]
+pub fn option_of(word: &str) -> Option<String> {
+    let is_one = word.len() == 2 && word.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    is_one.then(|| Lexeme::Option(word.to_ascii_lowercase()).stored())
 }
 
 /// The words of a title, for matching it without an index.
@@ -187,6 +209,30 @@ mod tests {
                 (10, "=run", Place::Text),
             ]
         );
+    }
+
+    #[test]
+    fn two_letters_behind_a_dash_are_an_option_as_well() {
+        let options = |text: &str| -> Vec<String> {
+            let block = Block {
+                kind: BlockKind::Text,
+                text,
+            };
+            let tokens = page_tokens("", [], [block]).map(|token| token.lexeme);
+            tokens.filter(|it| it.starts_with('-')).collect()
+        };
+        assert_eq!(options("docker run -IT shell, tar -xf"), ["-it", "-xf"]);
+        // One letter, a longer word, a compound, a list, and a number below nothing with its unit.
+        for text in [
+            "ls -a",
+            "git push -force",
+            "wi-fi",
+            "a - of",
+            "-12%",
+            "--it",
+        ] {
+            assert_eq!(options(text), [""; 0], "{text}");
+        }
     }
 
     #[test]

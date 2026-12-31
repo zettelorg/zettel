@@ -97,7 +97,8 @@ impl<'q> Matcher<'q> {
                 self.kin.entry(kin).or_default().push(target);
             }
             // A query never asks for one.
-            Operand::Whole(Lexeme::Initials(_)) | Operand::Prefix(Lexeme::Initials(_)) => {}
+            Operand::Whole(Lexeme::Initials(_) | Lexeme::Option(_))
+            | Operand::Prefix(Lexeme::Initials(_) | Lexeme::Option(_)) => {}
             Operand::Prefix(Lexeme::Exact(word)) => self.words.prefixes.push((word, target)),
             Operand::Prefix(Lexeme::Part(part)) => self.parts.prefixes.push((part, target)),
         }

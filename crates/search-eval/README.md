@@ -49,7 +49,9 @@ A workspace as people have them: notes of a family and of a small company in fou
 pages. `birdhouse-queries.json` was judged before anybody searched (`first` by whoever wrote the pages, `second` put as people and
 AI clients put things). `birdhouse-cases.toml` has what those do not have: pieces of words, rare names, headings, pages about
 something against pages that name it, places in the tree, tags. `birdhouse-messy.toml` makes a second workspace of them, as after
-an import: empty pages, many with one title, copies, commands, and one enormous page with every word.
+an import: empty pages, many with one title, copies, commands, and one enormous page with every word. `birdhouse-review.toml` has
+what a fresh look found later, in that workspace: common words, tags and comments of very long pages, pages of one template, two
+letters to leave out, words that only begin alike, accents. Its queries are no part of `all`, so that `all` stays what it was.
 
 Every query is asked at three entrances: the route, the titles of the browser, and the list of the quick switcher.
 `web/src/features/switcher/judged.test.ts` compares that list with what the switcher shows.
@@ -58,4 +60,5 @@ Every query is asked at three entrances: the route, the titles of the browser, a
 others alone, and look at the marks of the held-out ones once a change is made: `--example birdhouse` shows them only with
 `-- held`, and never which of them were missed. `-- misses` lists the others.
 
-**Junk** is the number of pages above the first wanted one, among the first ten, that nobody wants.
+**Junk** is the number of pages above the first wanted one, among the first ten, that nobody wants. A page that lacks a word is listed rather than left out, so a query whose page no entrance can find by its words
+has more junk than it had when such a list was empty: read it beside the first three columns.
