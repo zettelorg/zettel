@@ -14,7 +14,7 @@ Press _Ask the assistant_ in the sidebar. The panel opens beside the page, and o
 - **Stop** ends it. What was written until then stays.
 - _Earlier conversations_ has all that you have asked. You can rename and delete each. Nobody else sees any of it, no admin either.
 
-You can close the panel or open another page meanwhile. If you close the browser, the question is stopped after a minute and a half: nothing is read and sent for
+You can close the panel, open another conversation, page or workspace, or load the page anew meanwhile: the question goes on, and the panel leads back to it. If you close the browser, the question is stopped after a minute and a half: nothing is read and sent for
 somebody who has gone.
 
 **It can be wrong.** A model can misread a page or make something up, also with the mark of a page behind it. Look at the page.
@@ -28,6 +28,7 @@ When there is no answer, the panel says why, and _Try again_ asks the same once 
 | too much to do                            | The provider lets nobody ask more at the moment                                                             |
 | more than the language model can read     | A long conversation, or a question, for a small model. Begin a new one                                      |
 | used what there is for a day              | The limits of the connection, for you or the whole workspace. It says when there is more, at midnight (UTC) |
+| needs more than there is for a whole day  | The limit for a day is too small for any question. A server admin can raise it at the connection            |
 | the server stopped while it was answering | It was started again. The question is there, and nothing of the answer                                      |
 
 ## Who decides what
@@ -113,7 +114,10 @@ Set `OLLAMA_CONTEXT_LENGTH=32768` for it, if the memory of the machine is enough
 
 **The limits for a day** are for one member of a workspace, and for the whole workspace. A question takes some thousand to some ten thousand tokens: the model
 reads what a search has found and then the pages. Before each call the most that it could take is set aside, so several questions at once do not pass a limit
-together. With fewer than about 30,000 tokens for one person hardly a question fits into a day.
+together. When little is left in the middle of a question, the model answers briefly with what it has found. What a provider has read
+counts also when its answer breaks off. With fewer than about 30,000 tokens for one person hardly a question fits into a day.
+
+A question asks for an answer of up to 16,000 tokens, thinking included. A model that takes less says so, and is asked for that.
 
 **Check a model once** before you let a workspace use it: then the server knows how much it reads at once, if the provider says so. Otherwise it takes 32,000
 tokens for a model in your own network, and 128,000 for one outside.
@@ -132,7 +136,7 @@ After the switch each member is asked once, and sees where the text goes. Whoeve
 another address, everybody is asked again. Guests have no assistant, and whoever becomes a member again after having been a guest is asked again.
 
 The assistant only reads. It searches, reads pages and gets the names of tags, through the same doors as every other program, with the rights of whoever asked at
-that moment: what somebody can no longer open, or a space that is closed meanwhile, goes to no model again, also not from an earlier answer. It is told the title and the text of pages, and the name or the account of nobody: where a page mentions a person, it reads `@Someone`.
+that moment: what somebody can no longer open, or a space that is closed meanwhile, goes to no model again, also not from an earlier answer. It is told the title and the text of pages, not yet the values of their properties, and the name or the account of nobody: where a page mentions a person, it reads `@Someone`.
 
 If the server admin takes the model or the connection away, or does not let the workspace use it any more, the workspace has no assistant until its admins choose
 again. The log of the workspace has a line for each of these, and for a move to another address.

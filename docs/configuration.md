@@ -714,10 +714,10 @@ Error: ZETTEL_OIDC_AUTO_REDIRECT="yes" must be on or off, or true or false
 
 ### `ZETTEL_AI`
 
-Whether this server has anything to do with AI: the [assistant](assistant.md) that answers questions, and AI programs that connect at `/api/mcp`.
+Whether this server has anything to do with AI: `off` turns off the [assistant](assistant.md) that answers questions, and closes `/api/mcp` to AI programs such as Claude Code as well.
 
 - **Default:** `on`. Nothing goes anywhere by itself: a server admin has to connect a provider, a workspace has to switch the assistant on, and each member has to agree and ask.
-- **Values:** `on` or `off`, or `true` or `false`. With `off` nothing is sent to a language model whatever is set up, nobody sees the assistant, and `ZETTEL_MCP` is off as well. What was set up and asked before is kept, and there again with `on`.
+- **Values:** `on` or `off`, or `true` or `false`. With `off` nothing is sent to a language model whatever is set up, nobody sees the assistant, and `ZETTEL_MCP` is off as well, whatever it says: an AI program that asks at `/api/mcp` is told that `ZETTEL_AI` is off. What was set up and asked before is kept, and there again with `on`.
 - **Example:** `ZETTEL_AI=off`
 - **Depends on:** nothing
 

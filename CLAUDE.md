@@ -99,7 +99,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   end, `talk.rs` says what goes along, `look.rs` has its tools, and `live.rs` what is being answered now, which its person reads by asking again and again what is
   new. Four types say what is allowed, and a test keeps every other way out: `AiOn` (the switch `ZETTEL_AI` is on), `MaySend` (the database lets this one call go,
   for a person who has agreed), `to_provider` (`way.rs`, the one place that makes an `Endpoint`), and `ReadPage` (`inside.rs`, a page of which a route has said
-  something: only such a one becomes a source). `inside.rs` alone makes a request `Channel::Assistant`. A question ends once: every statement that ends one asks for
+  something: only such a one becomes a source). `inside.rs` alone makes a request `Channel::Assistant`. Whatever of a result does not fit is not given: `look.rs`
+  notes a page as given when it is written down for the model, and `talk.rs` forgets what it has looked up when one of those is gone. A question ends once: every statement that ends one asks for
   `running`, and the trigger `ai_turns_end_once` holds it. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
   (`Sealing`): the keys of those providers, and the addresses of public links. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
   gets a question and then a code, never a session, and the app exchanges the code. There is no way to ask how such an attempt stands, and none may be added: whoever began it could
@@ -448,7 +449,7 @@ may call (`answers_a_change` in `crates/ops/src/rules.rs`).
    the line of the token (`was_…` and `became_…` in `token_activity`): nothing is put back over what somebody has written since.
 7. `mise run gen`, and add a new type to the part of `web/src/api/types.ts` that has its first letter (`web/src/api/wire/`). A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more (one about properties or a database in
-   `done-before-databases.ts`, a part of that table). That shows how things are now: if a screen takes
+   `done-before-databases.ts` and one about the assistant in `done-before-assistant.ts`, parts of that table). That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
    to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
@@ -578,7 +579,7 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **Codegen is one-way.** Change the Rust types in `crates/api`, run `mise run gen`, and commit the
   output. Never hand-edit `api/openapi.json`, `web/src/api/generated/**` or
   `web/src/editor/contract/generated/**`; `check:gen` fails on any drift. A limit that the UI has to know is in
-  `WIRE_LIMITS`, and in `web/src/api/limits.ts`, which `tsc` compares with it.
+  `WIRE_LIMITS`, and in `web/src/api/limits.ts` (`assistant-limits.ts` for the assistant), which `tsc` compares with it.
 - **ts-rs is the only source of wire types.** Every type that crosses the HTTP boundary (bodies,
   errors, and everything they contain) lives in `crates/api`, derives serde + `ToSchema` + `TS`,
   and is reachable from `zettel_api::export_typescript`. `crates/server/tests/wire_types.rs` fails
