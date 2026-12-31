@@ -374,7 +374,7 @@ impl Reader {
             | WorkspaceEvent::SpacesChanged
             | WorkspaceEvent::MembersChanged
             | WorkspaceEvent::TagsChanged
-            | WorkspaceEvent::PropertiesChanged
+            | WorkspaceEvent::PropertiesChanged { .. }
             | WorkspaceEvent::WorkspaceChanged => BTreeSet::new(),
         }
     }

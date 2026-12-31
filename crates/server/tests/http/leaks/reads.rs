@@ -181,6 +181,9 @@ impl Reading<'_> {
             let turns = talks.flat_map(|it| it.turns.iter().map(|turn| (it.id, *turn)));
             let named = |(talk, turn)| vec![("{conversation_id}", talk), ("{turn_id}", turn)];
             turns.map(named).collect()
+        } else if path.contains("{property_id}") {
+            let all = truth.properties.properties.iter();
+            all.map(|it| vec![("{property_id}", it.id)]).collect()
         } else if path.contains("{conversation_id}") {
             let talks = truth.talks.iter();
             talks.map(|it| vec![("{conversation_id}", it.id)]).collect()
@@ -264,6 +267,8 @@ impl Reading<'_> {
                     let views = views.chain([Uuid::now_v7()]);
                     queries.extend(views.map(|view| format!("?view_id={view}")));
                 }
+                // It says which rows are in the file, and nothing about anybody.
+                (Place::Query, "today") => queries.push("?today=2026-05-01".to_owned()),
                 (Place::Query, name) => bail!("teach this test what {name} is"),
             }
         }
@@ -510,6 +515,7 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/pages/{page_id}/threads",
         "/pages/{page_id}/threads/{thread_id}",
         "/properties",
+        "/properties/{property_id}",
         "/public-links",
         "/pages/{page_id}/versions",
         "/pages/{page_id}/versions/{version_id}",

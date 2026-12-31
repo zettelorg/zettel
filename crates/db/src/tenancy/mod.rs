@@ -13,7 +13,9 @@ mod tokens;
 mod workspaces;
 
 pub use activity::{ActivityLine, NewReads};
-pub(crate) use activity::{mark_done, note_done, note_old_place, note_swap};
+pub(crate) use activity::{
+    NotedValue, mark_done, note_done, note_old_place, note_swap, note_values,
+};
 pub(crate) use groups::{NO_GROUP, put_in_group, take_from_group};
 pub use invite_accept::Invitee;
 pub(crate) use invites::end_all_invites_of;

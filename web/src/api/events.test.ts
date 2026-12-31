@@ -87,6 +87,8 @@ describe("openWorkspaceEvents", () => {
     `{"type":"toString"}`,
     `{"type":"pages_changed"}`,
     `{"type":"pages_changed","page_ids":["../x"]}`,
+    `{"type":"properties_changed","database_ids":["../x"]}`,
+    `{"type":"properties_changed","database_ids":"all"}`,
   ])("takes a frame it cannot read as a missed change: %s", (frame) => {
     openWorkspaceEvents(workspace, on);
     last().accept();

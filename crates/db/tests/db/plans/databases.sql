@@ -39,3 +39,5 @@ SELECT h.workspace, e.id, b.who, p.id, 'person', p.id
   FROM here h, base b, entry e CROSS JOIN LATERAL (VALUES (h.owner), (h.member)) p (id) WHERE e.n % 3 = 0;
 INSERT INTO property_values (workspace_id, page_id, property_id, slot, option_id)
 SELECT h.workspace, e.id, h.tags, l.id, l.id FROM here h, entry e JOIN label l ON l.n = 1 WHERE e.n % 5 = 0;
+INSERT INTO deleted_options (workspace_id, id, property_id, name, color)
+SELECT h.workspace, uuidv7(), id, 'Once', 'grey' FROM here h, base b, LATERAL (VALUES (b.level), (b.note)) p (id);

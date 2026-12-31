@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::*;
 use sqlx::types::time::OffsetDateTime;
-use zettel_api::{BlockColor, OptionId, PageId, PropertyHome, PropertyId, PropertyOption};
+use zettel_api::{PageId, PropertyId};
 
 use super::super::facts::Fact;
 use super::*;
@@ -49,8 +49,9 @@ fn by(sorts: &[(Subject, Direction)]) -> Resolved {
 const BY_NUMBER: Subject = Subject::Property(NUMBER, PropertyKind::Number);
 const BY_STATUS: Subject = Subject::Property(STATUS, PropertyKind::Select);
 
-fn sorted(setup: &Resolved, columns: &[Property], rows: &[Facts]) -> Vec<u128> {
-    let sorting = Sorting::new(setup, columns.iter());
+fn sorted(setup: &Resolved, options: &[(OptionId, &str)], rows: &[Facts]) -> Vec<u128> {
+    let options = options.iter().map(|(id, at)| (*id, (*at).to_owned()));
+    let sorting = Sorting::new(setup, options.collect());
     let mut rows: Vec<Standing> = rows.iter().map(|row| sorting.standing(row)).collect();
     rows.sort_by(|one, other| sorting.compare(one, other));
     rows.iter().map(|it| it.id.as_u128()).collect()
@@ -73,22 +74,13 @@ fn a_row_without_a_value_comes_last_in_both_directions() {
 
 #[test]
 fn options_are_in_the_order_of_their_property() {
-    let option = |name: &str| PropertyOption {
-        id: OptionId::generate(),
-        name: name.to_owned().try_into().unwrap(),
-        color: BlockColor::Blue,
-    };
-    let options = vec![option("To do"), option("Doing"), option("Done")];
-    let ids: Vec<Uuid> = options.iter().map(|it| it.id.0).collect();
-    let status = Property {
-        id: STATUS,
-        name: "Status".to_owned().try_into().unwrap(),
-        kind: PropertyKind::Select,
-        options: Some(options),
-        relates_to: None,
-        home: PropertyHome::Workspace,
-        database_id: None,
-    };
+    // Their ids say nothing about their order.
+    let ids = [3, 1, 2].map(Uuid::from_u128);
+    let status: Vec<_> = ids
+        .map(OptionId)
+        .into_iter()
+        .zip(["a0", "a1", "a2"])
+        .collect();
     let rows = [
         row(1, Some(1.0), Some(ids[2])),
         row(2, Some(1.0), Some(ids[0])),
@@ -98,13 +90,30 @@ fn options_are_in_the_order_of_their_property() {
         (BY_STATUS, Direction::Ascending),
         (BY_NUMBER, Direction::Descending),
     ]);
-    assert_eq!(sorted(&setup, &[status], &rows), [3, 2, 1]);
+    assert_eq!(sorted(&setup, &status, &rows), [3, 2, 1]);
+}
+
+/// The place of an option that has moved is where it is now, and one that is gone leaves its own.
+#[test]
+fn a_place_goes_with_its_option() {
+    let (here, gone) = (OptionId(Uuid::from_u128(1)), OptionId(Uuid::from_u128(2)));
+    let setup = by(&[(BY_STATUS, Direction::Ascending)]);
+    let sorting = |options: &[(OptionId, &str)]| {
+        let options = options.iter().map(|(id, at)| (*id, (*at).to_owned()));
+        Sorting::new(&setup, options.collect())
+    };
+    let before = sorting(&[(here, "a1"), (gone, "a2")]);
+    let after = sorting(&[(here, "a9")]);
+    let [stood, was] = [here, gone].map(|option| before.standing(&row(1, None, Some(option.0))));
+    let now = after.standing(&row(1, None, Some(here.0)));
+    assert_eq!(after.now(stood), now);
+    assert_eq!(after.now(was.clone()), was);
 }
 
 #[test]
 fn a_place_is_good_in_its_own_list_alone() {
     let setup = by(&[(BY_NUMBER, Direction::Ascending)]);
-    let sorting = Sorting::new(&setup, [].iter());
+    let sorting = Sorting::new(&setup, BTreeMap::new());
     let standing = sorting.standing(&row(1, Some(0.1), None));
     let list = ListName::new(&setup, None, ()).unwrap();
     let place = list.after(&standing).unwrap();
@@ -144,7 +153,7 @@ proptest! {
     ) {
         let direction = if down { Direction::Descending } else { Direction::Ascending };
         let setup = by(&[(BY_NUMBER, direction)]);
-        let sorting = Sorting::new(&setup, [].iter());
+        let sorting = Sorting::new(&setup, BTreeMap::new());
         let rows = (1..).zip(&numbers).map(|(at, number)| row(at, number.map(f64::from), None));
         let mut all: Vec<Standing> = rows.map(|row| sorting.standing(&row)).collect();
         for one in &all {

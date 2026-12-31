@@ -15,4 +15,12 @@ position?: ListEnd,
 /**
  * Directly after this option.
  */
-after_option_id?: OptionId, };
+after_option_id?: OptionId, 
+/**
+ * From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed.
+ */
+expected_name?: OptionName, 
+/**
+ * The same for `color`.
+ */
+expected_color?: BlockColor, };

@@ -14,7 +14,7 @@ use crate::{ApiError, AppState};
 /// Changes the values of up to 100 rows of one database: all of them, or none.
 ///
 /// `{"page_id": "…", "rows": [{"page_id": "…", "values": {"Status": "Done"}}]}`, where the first `page_id` is the database. To undo
-/// it, send each `was` of the answer with the `id` that it is beside as `page_id`.
+/// it, send `was` of the answer as it is.
 ///
 /// It takes `edit` on each row. `not_found`: a page is no row of this database that the caller can see. `bad_request`: a value does
 /// not fit its property. `value_changed`: something has another value by now than `expected` says.

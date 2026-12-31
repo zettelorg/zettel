@@ -3,6 +3,7 @@ import type { AccessLevel } from "./AccessLevel";
 import type { Editor } from "./Editor";
 import type { GroupKey } from "./GroupKey";
 import type { Icon } from "./Icon";
+import type { ListEnd } from "./ListEnd";
 import type { NamedValue } from "./NamedValue";
 import type { OtherName } from "./OtherName";
 import type { PageId } from "./PageId";
@@ -66,4 +67,12 @@ values: Array<NamedValue>,
 /**
  * The group that it is under here. A row with two people is under each of them. Left out if the rows are in no groups.
  */
-group?: GroupKey, };
+group?: GroupKey, 
+/**
+ * The row right before it in the list, or in its group. Only for `page_ids`, and left out for the first.
+ */
+after_page_id?: PageId, 
+/**
+ * `first`, if none is before it. Only for `page_ids`.
+ */
+position?: ListEnd, };

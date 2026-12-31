@@ -8,7 +8,7 @@
 //! that property is written here like any other, with a tag in the place of an option.
 //!
 //! A property that was deleted keeps its values for 30 days. Every statement here leaves it out, and `cleanup.rs` takes it
-//! away when they are over.
+//! away when they are over. An option that was deleted is in a table of its own meanwhile, with the pages that had it.
 
 mod cell;
 mod change;
@@ -17,9 +17,10 @@ mod manage;
 mod named;
 mod options;
 mod read;
+mod store;
 
 pub(crate) use change::{PageChange, SaidIn, change_values};
-pub(crate) use known::{Here, KnownProperties, knows_all};
-pub(crate) use manage::{deleted_of, insert_property, tell_of};
+pub(crate) use known::{Here, KnownProperties, fold_names, knows_all};
+pub(crate) use manage::{columns_are_told_apart, deleted_of, insert_property};
 pub(crate) use named::option_called;
 pub(crate) use read::Values;

@@ -67,3 +67,26 @@ fn some_rows_change_together_each_once() {
     assert!(read(json!([])).is_err());
     assert!(read(json!(vec![row; 101])).is_err());
 }
+
+#[test]
+fn what_several_rows_were_is_one_request() {
+    let (one, other) = (PageId::generate(), PageId::generate());
+    let mut were = ValuesWere::default();
+    were.note(
+        PropertyId::generate(),
+        SaidValue::none(),
+        SaidValue::Ticked(true),
+    );
+    let changed = |id, was| ChangedValues {
+        id,
+        values: Vec::new(),
+        was,
+    };
+    let answer = ChangedRows::from(vec![changed(one, None), changed(other, were.if_any())]);
+    assert_eq!(answer.rows.len(), 2);
+    let undo = answer.was.unwrap().read().unwrap();
+    assert_eq!(undo.len(), 1);
+    assert_eq!((undo[0].0, undo[0].1.len()), (other, 1));
+    assert!(undo[0].1[0].expected.is_some());
+    assert_eq!(ChangedRows::from(vec![changed(one, None)]).was, None);
+}

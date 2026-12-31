@@ -5,7 +5,8 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use zettel_api::WorkspaceEvent::{PropertiesChanged, ValuesChanged};
 use zettel_api::{
-    Database, PageId, PagePropertyList, RowList, RowPage, TokenScope, WorkspaceEvent,
+    Database, PageId, PagePropertyList, PropertyDetails, RowList, RowPage, TokenScope,
+    WorkspaceEvent,
 };
 use zettel_e2e::{Assistant, Member, Speaks, Stage, Told, refused};
 
@@ -39,7 +40,7 @@ fn values(pages: &[PageId]) -> WorkspaceEvent {
 
 #[tokio::test]
 async fn a_database_is_made_in_one_call_and_everybody_who_reads_it_hears_of_it() -> Result<()> {
-    let stage = Stage::new().await?;
+    let mut stage = Stage::new().await?;
     let owner = &stage.world.a.owner;
     let token = stage
         .member(owner)?
@@ -134,7 +135,9 @@ async fn a_database_is_made_in_one_call_and_everybody_who_reads_it_hears_of_it()
     // The owner deletes a column, and brings it back with all that the rows had of it.
     let owner = family.owner();
     owner.call("delete_property", &[&status]).done().await?;
-    let of_all = [PropertiesChanged];
+    let of_all = [PropertiesChanged {
+        database_ids: Some(vec![database]),
+    }];
     family
         .have_heard("deleted", [&of_all, &of_all, &of_all])
         .await?;
@@ -146,6 +149,31 @@ async fn a_database_is_made_in_one_call_and_everybody_who_reads_it_hears_of_it()
     let again = rows(family.owner(), database, json!({ "group_by": "Status" })).await?;
     let counts: Vec<_> = again.groups.iter().map(|group| group.count).collect();
     assert_eq!(counts, [2, 1, 0, 0]);
+
+    // An option goes by one press. That the server is killed right after it takes nothing from anybody.
+    let options = seen.columns.first().and_then(|it| it.options.as_ref());
+    let to_do = options
+        .and_then(|all| all.first())
+        .context("three options")?;
+    let owner = family.owner();
+    let to_do = to_do.id;
+    owner
+        .call("delete_option", &[&status, &to_do])
+        .done()
+        .await?;
+    let settings = stage.server.settings().clone();
+    stage.server.kill().await?;
+    stage.server = settings.start().await?;
+    let owner = stage.member(&stage.world.a.owner)?;
+    let gone: PropertyDetails = owner.call("get_property", &[&status]).get().await?;
+    assert_eq!(gone.deleted_options.len(), 1);
+    owner
+        .call("restore_option", &[&status, &to_do])
+        .get::<Value>()
+        .await?;
+    let again = rows(&owner, database, json!({ "group_by": "Status" })).await?;
+    let counts: Vec<_> = again.groups.iter().map(|group| group.count).collect();
+    assert_eq!(counts, [1, 0, 2, 0], "it is the last one now");
 
     let ran = verify(stage.server.settings(), &[]).await?;
     ensure!(ran.code == 0, "{ran:?}");

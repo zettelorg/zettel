@@ -90,6 +90,7 @@ export type { PageNodeList } from "../generated/PageNodeList";
 export type { PagePropertyList } from "../generated/PagePropertyList";
 export type { Pixels } from "../generated/Pixels";
 export type { Property } from "../generated/Property";
+export type { PropertyDetails } from "../generated/PropertyDetails";
 export type { PropertyHome } from "../generated/PropertyHome";
 export type { PropertyId } from "../generated/PropertyId";
 export type { PropertyKind } from "../generated/PropertyKind";

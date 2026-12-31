@@ -25,4 +25,4 @@ pub(crate) use days::read_span;
 pub use inspect::{DamagedDatabase, InspectedDatabases};
 pub(crate) use read::Structure;
 pub(crate) use row_test::{Operand, Subject, Test, Tests, Things};
-pub(crate) use setup::{Resolved, Resolver};
+pub(crate) use setup::{Reading, Resolved, Resolver};
