@@ -3,11 +3,15 @@ import * as Y from "yjs";
 import { parseId } from "@/api/boundary";
 import type { PageId } from "@/api/types";
 import { draftsOf, dropDraft, keepDraft, keptDraft, partOf } from "@/lib/drafts";
+import { fetched } from "@/lib/fetched-code";
 import { storedPerson } from "@/lib/storage";
+import { whenWindowGoes } from "@/lib/window-goes";
 
 import { bodyOf } from "../collab/body";
+import { type Lazy, lazily } from "../ui/lazy";
 import { board } from "./board";
-import { type UnsentLine, wholeText } from "./copy-offer";
+import { wholeText } from "./copy-offer";
+import type * as KeptBefore from "./kept-before";
 import type { View } from "./view";
 import type { WordsToKeep } from "./work";
 
@@ -51,62 +55,23 @@ export function readPage(view: Pick<View, "phase" | "body"> | null): PageNow {
   };
 }
 
-const linesOf = (text: string): string[] => text.split("\n").filter((line) => line.trim() !== "");
-
-/** The lines that the page does not have as a line of its own. Two of one kind need two. */
-function notOn(page: string, lines: readonly UnsentLine[]): string[] {
-  const there = linesOf(page).map((line) => line.trim());
-  return lines.flatMap(({ text }) => {
-    const at = there.indexOf(text.trim());
-    if (at < 0) return [text];
-    there.splice(at, 1);
-    return [];
-  });
-}
-
-/**
- * Which of the words did not arrive, by the page as it is now. The server has a change of a client
- * if it has everything of that client up to there: the same rule as `Unsettled.dropCovered`.
- *
- * Only when the page has less of the client than was stored already is it another document, which
- * was started over: its clocks say nothing about this client then, and the lines are looked for.
- */
-export function missingOn(
-  page: Extract<PageNow, { is: "there" }>,
-  words: WordsToKeep,
-): readonly string[] {
-  if (words.are === "given_up") return linesOf(words.text);
-  const { client, first, lines } = words;
-  const stored = page.storedOf(client);
-  if (stored < first) return notOn(page.text(), lines);
-  return lines.flatMap(({ text, until }) => (until > stored ? [text] : []));
-}
-
-/** All the words, for a page that does not say what of them it has. */
-const allOf = (words: WordsToKeep): readonly string[] =>
-  words.are === "given_up" ? linesOf(words.text) : words.lines.map(({ text }) => text);
-
 const nameOf = (page: PageId) => `text-draft:${page}` as const;
 
+/** What stands in a list that was written down, whatever each of it is. */
 const items = (kept: unknown): unknown[] => (Array.isArray(kept) ? kept : []);
-const clockIn = (value: unknown): number | null =>
-  typeof value === "number" && Number.isSafeInteger(value) ? value : null;
 
-/** Words as they were written down, read as nothing more than text that anybody can have edited. */
-function wordsFrom(kept: unknown): WordsToKeep[] {
-  const [are, text] = [partOf(kept, "are"), partOf(kept, "text")];
-  if (are === "given_up") return typeof text === "string" ? [{ are, text }] : [];
-  const [client, first] = [clockIn(partOf(kept, "client")), clockIn(partOf(kept, "first"))];
-  if (are !== "sending" || client === null || first === null) return [];
-  const lines = items(partOf(kept, "lines")).flatMap((line): UnsentLine[] => {
-    const [said, until] = [partOf(line, "text"), clockIn(partOf(line, "until"))];
-    return typeof said === "string" && until !== null ? [{ text: said, until }] : [];
-  });
-  return [{ are, client, first, lines }];
+/**
+ * What tells which of the kept words did not arrive (`kept-before.ts`): a file of its own, because a
+ * page is seldom loaded with any. Until it has come they stay kept, and it is asked for again.
+ */
+type Before = Pick<typeof KeptBefore, "missingOf">;
+export type LazyBefore = Lazy<Before>;
+const sharedBefore = lazily<Before>(fetched(() => import("./kept-before")));
+
+/** Whose words these are: `null` for somebody whose name the browser does not keep. */
+interface Writer {
+  person: string | null;
 }
-
-/** Whose words these are. Nobody's yet, until the first page is open. */
-type Writer = { is: "unknown" } | { is: "known"; person: string | null };
 
 /**
  * The words of the open pages that the server has not stored, written down for this tab, so that a
@@ -123,31 +88,38 @@ type Writer = { is: "unknown" } | { is: "known"; person: string | null };
  */
 export class KeptText {
   private readonly pages: OpenPages;
-  private writer: Writer = { is: "unknown" };
-  /** What was kept before this tab was loaded and is not compared or shown yet. */
-  private readonly waiting = new Map<PageId, readonly WordsToKeep[]>();
+  private readonly before: LazyBefore;
+  /** Not known before the first page is open. */
+  private writer: Writer | null = null;
+  /** What was kept before this tab was loaded and is not compared or shown yet, as it was written down. */
+  private readonly waiting = new Map<PageId, readonly unknown[]>();
+  /** Whether a page that has not come by now is waited for no longer. */
+  private isLate = false;
   /** What is written down of each page. */
   private readonly kept = new Map<PageId, string>();
   private keeping: ReturnType<typeof setTimeout> | undefined;
   private readonly comparing: ReturnType<typeof setTimeout> | undefined;
   private readonly stop = new AbortController();
 
-  constructor(pages: OpenPages) {
+  constructor(pages: OpenPages, before: LazyBefore = sharedBefore) {
     this.pages = pages;
+    this.before = before;
     this.readBack();
     const { signal } = this.stop;
-    window.addEventListener("pagehide", () => this.keep(), { signal });
-    document.addEventListener(
-      "visibilitychange",
-      () => {
-        if (document.visibilityState === "hidden") this.keep();
-      },
-      { signal },
-    );
+    whenWindowGoes(() => this.keep(), signal);
     const unsubscribe = board.subscribe(() => this.look());
     signal.addEventListener("abort", unsubscribe);
     // A page that is not opened, or that does not come, holds nothing up.
-    if (this.waiting.size > 0) this.comparing = setTimeout(() => this.showAll(), COMPARE_MS);
+    if (this.waiting.size === 0) return;
+    signal.addEventListener(
+      "abort",
+      before.whenHere(() => this.look()),
+    );
+    before.demand();
+    this.comparing = setTimeout(() => {
+      this.isLate = true;
+      this.look();
+    }, COMPARE_MS);
   }
 
   /** What this person's tab has kept. The words of anybody else are not read. */
@@ -159,16 +131,16 @@ export class KeptText {
       const kept = keptDraft(nameOf(page));
       // It is there, whatever it is: written over, or dropped, by the next look at the pages.
       this.kept.set(page, "");
-      const words = items(partOf(kept, "words")).flatMap(wordsFrom);
+      const words = items(partOf(kept, "words"));
       if (words.length > 0 && partOf(kept, "by") === person) this.waiting.set(page, words);
     }
-    if (this.waiting.size > 0) this.writer = { is: "known", person };
+    if (this.waiting.size > 0) this.writer = { person };
   }
 
   /** Something may have changed: words to compare with their page, or words to keep. */
   look(): void {
-    if (this.writer.is === "unknown") this.writer = { is: "known", person: storedPerson() };
-    for (const [page, words] of [...this.waiting]) this.compare(page, words);
+    this.writer ??= { person: storedPerson() };
+    this.compare();
     this.keeping ??= setTimeout(() => {
       this.keeping = undefined;
       this.keep();
@@ -176,46 +148,38 @@ export class KeptText {
     }, KEEP_EVERY_MS);
   }
 
-  private compare(page: PageId, words: readonly WordsToKeep[]): void {
-    const now = this.pages.read(page);
-    switch (now.is) {
-      case "coming":
-        return;
-      case "stopped":
-        this.show(page, words.flatMap(allOf));
-        return;
-      case "there":
-        this.show(
-          page,
-          words.flatMap((one) => missingOn(now, one)),
-        );
+  /** Shows what did not arrive of the words that waited for their page, or for the code that tells. */
+  private compare(): void {
+    if (this.waiting.size === 0) return;
+    const before = this.before.here();
+    if (before === null) {
+      this.before.demand();
+      return;
     }
-  }
-
-  /** The lines are shown, if there are any, and from then on they are kept as an offer is. */
-  private show(page: PageId, lines: readonly string[]): void {
-    this.waiting.delete(page);
-    if (lines.length === 0) return;
-    const text = lines.join("\n");
-    board.offer({ page, document: NO_DOCUMENT, why: "reloaded", text, others: 0 });
-  }
-
-  private showAll(): void {
-    for (const [page, words] of [...this.waiting]) this.show(page, words.flatMap(allOf));
+    // An offer has the board look here again, so this goes over what still waits then.
+    for (const [page, words] of this.waiting) {
+      const now = this.pages.read(page);
+      if (now.is === "coming" && !this.isLate) continue;
+      this.waiting.delete(page);
+      const lines = before.missingOf(words, now);
+      if (lines.length === 0) continue;
+      // From here on they are kept as every offer is.
+      const text = lines.join("\n");
+      board.offer({ page, document: NO_DOCUMENT, why: "reloaded", text, others: 0 });
+    }
   }
 
   /** Writes down what is not stored now, and forgets what is by now or was put away. */
   keep(): void {
     const { writer } = this;
-    if (writer.is === "unknown") return;
+    if (writer === null) return;
     const owner = storedPerson();
     // The browser is somebody else's. A note that is missing says nothing: storage can be blocked.
     if (owner !== null && owner !== writer.person) return;
-    const now = new Map<PageId, WordsToKeep[]>();
-    for (const [page, words] of this.waiting) now.set(page, [...words]);
+    const now = new Map(this.waiting);
     for (const { page, words } of this.pages.words())
       now.set(page, [...(now.get(page) ?? []), words]);
-    for (const page of [...this.kept.keys()]) if (!now.has(page)) this.drop(page);
+    for (const page of this.kept.keys()) if (!now.has(page)) this.drop(page);
     for (const [page, words] of now) {
       const text = JSON.stringify(words);
       if (this.kept.get(page) === text) continue;
@@ -235,6 +199,6 @@ export class KeptText {
     clearTimeout(this.keeping);
     clearTimeout(this.comparing);
     this.waiting.clear();
-    for (const page of [...this.kept.keys()]) this.drop(page);
+    for (const page of this.kept.keys()) this.drop(page);
   }
 }

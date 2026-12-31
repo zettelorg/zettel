@@ -31,11 +31,14 @@ const plainLib0 = fileURLToPath(new URL("src/editor/plainLib0.ts", import.meta.u
 
 /**
  * What the first file holds besides the entry and all that it imports: what every form and every
- * notice is drawn with, with all that those import. No line of the entry asks for them, but each
- * screen that somebody sees first has a form or a notice, and apart they would be a few small files
- * more for each: the quick note has a cap of its own that says so (`scripts/bundle-size.ts`).
+ * notice is drawn with, and what every screen asks the server for a list with, with all that those
+ * import. No line of the entry asks for them, but each screen that somebody sees first has a form, a
+ * notice or a list, and apart they would be a few small files more for each: the quick note and the
+ * page of a visitor have a cap of their own that says so (`scripts/bundle-size.ts`).
  */
 const inFirstToo = [
+  "/src/api/list.ts",
+  "/@tanstack/react-query/build/modern/useQuery.js",
   "/src/ui/tones.ts",
   "/@base-ui/utils/useId.mjs",
   "/@base-ui/react/internals/useOpenChangeComplete.mjs",

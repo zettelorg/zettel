@@ -43,6 +43,7 @@ describe("a page that a program gave another title, icon or names", () => {
       expect(api.calls(PATCH)).toEqual([
         {
           path: { workspace_id, page_id: soups.id },
+          query: {},
           // Somebody may have made something else of it that this person has not seen.
           body: was,
         },

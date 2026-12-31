@@ -58,20 +58,15 @@ export type WordsToKeep =
 
 /** Everything of `unsentOf` that has words, for that. */
 export function wordsToKeep(sessions: readonly Session[]): { page: PageId; words: WordsToKeep }[] {
-  const open = sessions.flatMap((session) => {
-    const { page } = session;
+  const sending = sessions.flatMap((session) => {
     const lines = hasUnsent(session) ? session.offering.lines : null;
-    const typedLast = session.late.unsent?.text ?? "";
-    return [
-      ...(lines === null ? [] : [{ page, words: { are: "sending", ...lines } as const }]),
-      ...(typedLast === "" ? [] : [{ page, words: { are: "given_up", text: typedLast } as const }]),
-    ];
+    return lines ? [{ page: session.page, words: { are: "sending", ...lines } as const }] : [];
   });
-  const offered = kept().filter(({ text }) => text !== "");
-  return [
-    ...open,
-    ...offered.map(({ page, text }) => ({ page, words: { are: "given_up", text } as const })),
-  ];
+  const typedLast = sessions.map(({ page, late }) => ({ page, text: late.unsent?.text ?? "" }));
+  const givenUp = [...typedLast, ...kept()].flatMap(({ page, text }) =>
+    text === "" ? [] : [{ page, words: { are: "given_up", text } as const }],
+  );
+  return [...sending, ...givenUp];
 }
 
 /** How much the tab has, in numbers, as another tab is told. */

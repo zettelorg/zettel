@@ -1,7 +1,15 @@
 import { databases } from "./done-before-databases";
 import { asked, link, never, nothing, secret, type Again, type Change } from "./done-before-kinds";
 import { ApiError, DoneBefore } from "./errors";
-import { comment, linkPreview, linksOf, linkWithAddress, thread, type Ask } from "./found-again";
+import {
+  comment,
+  linkPreview,
+  linksOf,
+  linkWithAddress,
+  tagsOf,
+  thread,
+  type Ask,
+} from "./found-again";
 import { itemsOf } from "./list";
 import type { RequestInput, RouteKey } from "./request";
 import type {
@@ -103,22 +111,6 @@ const samePage = ({
   input: { path: { workspace_id: WorkspaceId; page_id: PageId } };
 }) => page(ask, path.workspace_id, path.page_id);
 
-/** The names of all tags that the page of a request has. What it had before is lost with the answer, and no screen says it. */
-const tagsNow = async ({
-  ask,
-  input,
-}: {
-  ask: Ask;
-  input: { path: { workspace_id: WorkspaceId; page_id: PageId } };
-}) => {
-  const { workspace_id, page_id } = input.path;
-  const path = { workspace_id, page_id };
-  const tags = await itemsOf(
-    ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/tags", { path }),
-  );
-  return { id: page_id, tags: tags.map(({ name }) => name) };
-};
-
 /**
  * Who can do more or less than before is not known any more, and no screen says it: each asks for the list of who has
  * access again.
@@ -189,7 +181,8 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": nothing,
-  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": tagsNow,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": ({ ask, input }) =>
+    tagsOf(ask, input.path),
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
     nothing,
@@ -354,7 +347,8 @@ const answers: { [Route in Change]: Again<Route> } = {
     ask,
     input: { path },
   }) => (await linksOf(ask, path)).find((link) => link.id === path.link_id),
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": tagsNow,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": ({ ask, input }) =>
+    tagsOf(ask, input.path),
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
     async ({ ask, input: { path } }) => {
       const now = await comment(ask, path, path.comment_id);

@@ -100,8 +100,8 @@ const ofSeveral = {
   tag_pages: (pages: string) => deed(`changed the tags of ${pages}`, `change the tags of ${pages}`),
   trash_pages: (pages: string) => deed(`put ${pages} in the trash`, `put ${pages} in the trash`),
 };
-const isOfSeveral = (operation: string): operation is keyof typeof ofSeveral =>
-  Object.hasOwn(ofSeveral, operation);
+/** The same by the name of an operation, which may be any. */
+const severalByName = new Map(Object.entries(ofSeveral));
 
 /**
  * Every operation that an API token can use to change something, by its name in the API
@@ -238,7 +238,8 @@ export function deedOf({
 }): Deed {
   const alone = subject === null ? undefined : forOne[operation];
   if (alone !== undefined) return alone;
-  if (count !== null && isOfSeveral(operation)) return ofSeveral[operation](`${count} pages`);
+  const several = severalByName.get(operation);
+  if (count !== null && several !== undefined) return several(`${count} pages`);
   const name = `“${operation.replaceAll("_", " ")}”`;
   return deeds[operation] ?? before[operation] ?? deed(`used ${name}`, `use ${name}`);
 }

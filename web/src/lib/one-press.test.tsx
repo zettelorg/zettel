@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -51,6 +51,20 @@ describe("a button that sends once", () => {
     click("Begin");
     click("Answer");
     click("Send");
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends again after an answer that came before anything was drawn as waiting", () => {
+    const send = vi.fn<() => void>();
+    const { result, rerender } = renderHook(({ ended }) => useOnePress(false, ended), {
+      initialProps: { ended: 0 },
+    });
+    result.current(send);
+    rerender({ ended: 0 });
+    result.current(send);
+    expect(send).toHaveBeenCalledTimes(1);
+    rerender({ ended: 1 });
+    result.current(send);
     expect(send).toHaveBeenCalledTimes(2);
   });
 

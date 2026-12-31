@@ -161,7 +161,7 @@ describe("a change that the server has made before", () => {
     const api = mockApi({
       [`POST ${LINKS}`]: () => apiFailure("already_done", { made }),
       [`POST ${LINKS}/{link_id}/address`]: () => apiFailure("already_done"),
-      [`GET ${LINKS}`]: () => ({ allowed: "yes", links: listed, above: [] }),
+      [`GET ${LINKS}`]: () => ({ allowed: "yes", items: listed, next: null, above: [] }),
       [`POST ${LINKS}/{link_id}/address/read`]: () => ({ kind: "address", address }),
     });
     const path = { workspace_id, page_id };

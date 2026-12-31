@@ -45,6 +45,8 @@ export interface GivenUp {
   forget: () => void;
   /** For a form to say (`TypedBefore`). Whoever types on has seen it. */
   since: Since;
+  /** How many of the requests that the fields were sent with have ended, stored or not. */
+  ended: number;
 }
 
 export interface FormDraft<Fields> extends GivenUp {
@@ -142,6 +144,7 @@ export function useFormDraft<Fields extends TextFields<Fields>>(
   });
   const [fields, setFields] = useState(start.first);
   const [since, setSince] = useState(start.since);
+  const [ended, setEnded] = useState(0);
   // Two fields can change before the form is drawn again.
   const latest = useRef(fields);
   // What the server had when the form was opened, or was sent by it since.
@@ -158,12 +161,13 @@ export function useFormDraft<Fields extends TextFields<Fields>>(
   return {
     fields,
     since,
+    ended,
     change,
     changeFrom: (changes) => change(changes(latest.current)),
     forget: () => dropDraft(name),
     storedBy: (request) => {
       const [sent, fieldsSent] = [rawOf(name), latest.current];
-      request.then(
+      const stored = request.then(
         () => {
           begun.current = asStored(fieldsSent);
           if (rawOf(name) === sent) dropDraft(name);
@@ -174,6 +178,7 @@ export function useFormDraft<Fields extends TextFields<Fields>>(
         // Whoever sent it says why it failed. The fields stay kept.
         () => undefined,
       );
+      void stored.then(() => setEnded((count) => count + 1));
     },
   };
 }

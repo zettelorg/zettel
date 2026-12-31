@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { deferred } from "@/test/deferred";
 
@@ -160,9 +160,10 @@ describe("the fields of a form", () => {
 
   it("take text and nothing else: a secret is none", () => {
     const secret = new SecretText("sk-made-up");
-    // @ts-expect-error A form with a secret in it cannot be kept.
-    const wrong = () => useFormDraft("thing:3", () => ({ name: "", key: secret }));
-    expect(wrong).toBeTypeOf("function");
+    // What a form may begin with. One with a secret in it cannot be kept.
+    type Begin = Parameters<typeof useFormDraft>[1];
+    expectTypeOf(() => ({ name: "", key: "" })).toExtend<Begin>();
+    expectTypeOf(() => ({ name: "", key: secret })).not.toExtend<Begin>();
     expect(JSON.stringify({ secret, text: String(secret) })).not.toContain("made-up");
     expect(secret.expose()).toBe("sk-made-up");
   });
