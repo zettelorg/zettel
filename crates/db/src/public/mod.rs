@@ -30,4 +30,4 @@ pub(crate) use ends::{end_dead_links, end_links_of, may_end_links};
 pub use manage::LinksOfPage;
 pub(crate) use opened::Opened;
 pub(crate) use shown::{is_public, not_over, public_pages_cte, shows_page_cte, takes_from};
-pub use visitor::{Visited, Visitor};
+pub use visitor::{SettledBlocks, Visited, Visitor};

@@ -7,7 +7,12 @@ use std::collections::BTreeSet;
 use super::sources;
 
 /// The questions whose answer is a whole text.
-const ASKS: [&str; 3] = [".projected_body(", ".version_text(", ".read_body("];
+const ASKS: [&str; 4] = [
+    ".projected_body(",
+    ".version_text(",
+    ".read_body(",
+    ".visited_blocks(",
+];
 
 #[test]
 fn a_text_is_read_in_the_places_of_the_list() {

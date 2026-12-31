@@ -367,7 +367,7 @@ impl Db {
                                   WHERE workspace_id = g.workspace_id AND page_id = g.id)
                     END AS is_opened, p.generation, p.seq, p.writer,
                     octet_length(written.json)::bigint AS bytes,
-                    CASE WHEN octet_length(written.json) <= $4 THEN written.json END AS blocks
+                    CASE WHEN octet_length(written.json) <= $4::bigint THEN written.json END AS blocks
                FROM pages g
                LEFT JOIN page_doc d ON d.workspace_id = g.workspace_id AND d.page_id = g.id
                LEFT JOIN page_projection p

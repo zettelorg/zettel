@@ -6,14 +6,18 @@
 //! has the list of files that ask for one (`text_exits_tests.rs`).
 
 use futures_util::future::BoxFuture;
-use zettel_api::{Block, VersionId};
+use zettel_api::{Block, PageId, VersionId};
 use zettel_db::body::{BodyRef, Opened, PageHistory, ProjectedBody, ReadBody, VersionText, Within};
+use zettel_db::public::{SettledBlocks, Visitor};
 use zettel_db::{DbError, Refusal};
 
-use super::memory::{Claim, Size, Work, before_reading, claim, most_to_read, whose};
+use super::memory::{
+    Claim, Size, Work, before_reading, claim, claim_for_visitor, most_to_read, whose,
+};
 use crate::app_error::AppError;
 use crate::collab::{stored_bytes, weigh, weigh_stored};
 use crate::content::stored::Found;
+use crate::http::Network;
 use crate::{AppState, Lane};
 
 /// What there is for somebody with one claim. **Nothing here waits for memory.** Whoever may wait lets go of all that they
@@ -127,6 +131,29 @@ pub(super) async fn version(
         match text.ok_or(Refusal::NO_VERSION)? {
             Enough::There(text) => return Ok((text, share)),
             Enough::Needs(more) => wanted = more,
+        }
+    }
+}
+
+/// The text of a page as somebody with a public link reads it, with the memory to make an answer of it, for which they wait
+/// in the line of their network. `None`: nobody has written there, or it has not settled yet.
+pub(crate) async fn settled(
+    state: &AppState,
+    (visitor, network): (&Visitor, Network),
+    page: PageId,
+) -> Result<Option<(SettledBlocks, Claim)>, AppError> {
+    let ask = |most| -> Asked<'_, SettledBlocks> {
+        Box::pin(state.db().visited_blocks(visitor, page, most))
+    };
+    let takes = |size| Work::Blocks.takes(size);
+    let mut wanted = before_reading(None, takes);
+    loop {
+        let whose = (visitor.workspace_id(), network);
+        let share = claim_for_visitor(state, whose, wanted).await?;
+        match json(&share, takes, (ask, SettledBlocks::json)).await? {
+            None => return Ok(None),
+            Some(Enough::There(text)) => return Ok(Some((text, share))),
+            Some(Enough::Needs(more)) => wanted = more,
         }
     }
 }
