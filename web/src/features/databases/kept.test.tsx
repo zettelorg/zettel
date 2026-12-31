@@ -95,6 +95,20 @@ describe("a value of a row that was not stored", () => {
   });
 });
 
+describe("a value of a row that the view does not show", () => {
+  it("is said with the name of its row", async () => {
+    const away = { more: { [VALUES]: () => apiFailure("internal") } };
+    const { user, unmount } = await openTasks(one(), few(points), away);
+    await write(user, "5{Enter}");
+    await unsaved();
+    unmount();
+    await reload();
+    const none = aView(1, { filters: [{ property: points.id, is: "above", value: 100 }] });
+    await openTasks(one(), { ...few(points), views: [none] });
+    expect(await unsaved()).toHaveTextContent("“5” was saved in Points of Row 1");
+  });
+});
+
 describe("a row that was not made", () => {
   it("comes back with what it had beside its name, and is made with it", async () => {
     const view = aView(1, { filters: [{ property: status.id, is: "any_of", value: [doing.id] }] });

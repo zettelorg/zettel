@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { readDay } from "@/api/days";
 import type { AccessLevel, PageProperty, Property, PropertyValue } from "@/api/types";
+import { runErasers } from "@/lib/erasers";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { listOf } from "@/test/lists";
@@ -130,6 +131,25 @@ describe("the properties of a page", () => {
     await user.click(screen.getByRole("option", { name: /^Number/ }));
     expect(await screen.findByRole("textbox", { name: "Budget" })).toHaveFocus();
     expect(api.calls(`POST ${W}/properties`)[0]?.body).toEqual({ name: "Budget", kind: "number" });
+  });
+
+  it("keep the first value of one that was only just added, also after a reload", async () => {
+    const { user, unmount } = await open([], "edit", {
+      [CHANGE]: () => apiFailure("internal"),
+      [`GET ${W}/properties`]: () => ({ items: [note], next: null, deleted: [] }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Add a property" }));
+    await user.click(await screen.findByRole("option", { name: "Note" }));
+    await user.type(await screen.findByRole("textbox", { name: "Note" }), "Ask Cy{Enter}");
+    await screen.findByRole("list", { name: "Values that are not saved" });
+    unmount();
+    await runErasers();
+    // The server does not count it to the page, because it never got a value.
+    await open([], "edit", {
+      [`GET ${W}/properties`]: () => ({ items: [note], next: null, deleted: [] }),
+    });
+    const list = await screen.findByRole("list", { name: "Values that are not saved" });
+    await waitFor(() => expect(list).toHaveTextContent("“Ask Cy” was saved in Note"));
   });
 
   it("offer the ones that other pages have", async () => {

@@ -11,7 +11,7 @@ import { otherTab } from "./tab";
 /** The cells that what comes back is shown in. */
 interface Cells<Group> {
   look: (at: CellAt) => Promise<PropertyValue | null>;
-  isBack: (change: Change) => void;
+  isBack: (change: Change) => Promise<void>;
   isWanted: () => boolean;
   holds: (cell: string) => boolean;
   show: (cell: string, held: Held<Group>) => void;
@@ -73,7 +73,7 @@ export class LeftBehind<Group> {
   async #bringBack(draft: DraftOfCell): Promise<void> {
     const kept = readKept(draft);
     if (kept === null) return;
-    this.#cells.isBack(kept.change);
+    await this.#cells.isBack(kept.change);
     const cell = cellIn(kept.change);
     const isStored = !this.#cells.holds(cell) && (await this.#isStored(kept));
     // What this tab has of the cell is newer, also if it was written while the server was asked.

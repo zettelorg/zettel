@@ -17,6 +17,7 @@ import { type CellAt, type Change, type ColumnId, TITLE, ValueWrites } from "@/f
 import { byPage, inParts, newId, notMade, textOf, withValues } from "./desk-parts";
 import { History, type Step, type Undone } from "./history";
 import type { Requests } from "./requests";
+import { RowNames } from "./row-names";
 import { asWords, Sheet } from "./rows/sheet";
 import type { Spot } from "./rows/shown";
 import { Sender } from "./sender";
@@ -45,6 +46,7 @@ export class Desk {
   readonly #requests: Requests;
   readonly #steps: Steps;
   readonly #sender: Sender;
+  readonly #names: RowNames;
   /** The rows that have no page yet, by what they are called on the screen. */
   readonly #making = new Set<PageId>();
   /** The pages of the rows that were made here, by what the rows were called before there was one. */
@@ -62,13 +64,17 @@ export class Desk {
       landed: (page: PageId, answer: Landed) => this.#landed(page, answer),
       changed: (pages: readonly PageId[]) => this.changed(pages),
     };
+    this.#names = new RowNames(requests.search);
     this.#steps = new Steps(requests, hears);
     this.#sender = new Sender(requests, this.#steps, hears.landed);
     this.writes = new ValueWrites<Group>(`rows.${database.id}`, database.id, {
       send: (changes, group) => this.#send(changes, group),
       look: (at) => this.#look(at),
       pageOf: (id) => this.#pages.get(id) ?? id,
-      isBack: ({ page, row }) => row !== undefined && this.#making.add(page),
+      isBack: async ({ page, row }) => {
+        if (row === undefined) await this.#names.want(page);
+        else this.#making.add(page);
+      },
     });
     this.history = new History(() => this.writes.settled());
   }
@@ -111,7 +117,9 @@ export class Desk {
       const row = rowOf(id) ?? rowOf(this.#pages.get(id) ?? id);
       if (row !== undefined) return row.title || "Untitled";
     }
-    return "a new row";
+    if (this.#making.has(id)) return "a new row";
+    const name = this.#names.of(this.#pages.get(id) ?? id);
+    return name === undefined || name === "" ? "Untitled" : name;
   }
 
   /** The cell in which the name of a row is typed that is only made when it has one. */

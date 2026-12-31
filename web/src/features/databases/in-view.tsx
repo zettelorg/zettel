@@ -4,6 +4,7 @@ import { errorCode, errorMessage } from "@/api/errors";
 import type { OwnSetup } from "@/api/rows";
 import type { Database, PageId, PageNode, SearchRows, View, ViewId } from "@/api/types";
 import { UnsavedValues } from "@/features/properties";
+import { modKey } from "@/lib/platform";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { Callout, showToast, TabPanel, VisuallyHidden } from "@/ui";
 
@@ -35,7 +36,7 @@ function sayUndone(undone: Undone, verb: "undo" | "redo"): string {
   if (undone.is === "lost") {
     showToast({
       title: `The server did not answer: ${undone.what}`,
-      description: `Press Ctrl ${verb === "undo" ? "Z" : "Shift Z"} to try it again.`,
+      description: `Press ${modKey()} ${verb === "undo" ? "Z" : "Shift Z"} to try it again.`,
       tone: "danger",
     });
     return "";

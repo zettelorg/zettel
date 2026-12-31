@@ -27,8 +27,8 @@ export interface Sending<Group = never> {
   look: (at: CellAt) => Promise<PropertyValue | null>;
   /** The page of a cell, for the draft: a row that is just being made is called something else on the screen. */
   pageOf?: (page: PageId) => PageId;
-  /** Something is here again that was kept when the screen was left. */
-  isBack?: (change: Change) => unknown;
+  /** Something was kept when the screen was left. It is shown once this has settled. */
+  isBack?: (change: Change) => Promise<void>;
 }
 
 /** The screen is gone that would show it. */
@@ -72,7 +72,7 @@ export class ValueWrites<Group = never> {
     this.#drafts = new CellDrafts(scope, (page) => sending.pageOf?.(page) ?? page);
     this.#left = new LeftBehind(this.#drafts, {
       look: sending.look,
-      isBack: (change) => sending.isBack?.(change),
+      isBack: async (change) => sending.isBack?.(change),
       // Without anybody to be shown it, it stays where it is for whoever comes next.
       isWanted: () => !this.#isOver && this.#listeners.size > 0,
       holds: (cell) => this.#cells.has(cell),
