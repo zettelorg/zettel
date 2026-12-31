@@ -16,15 +16,18 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   page also by its address in the app.
 - `crates/text` (`zettel-text`): the text analyzer (words, folding, stemming, queries, snippets). Its
   output is stored: bump `ANALYZER_VERSION` with any change to that output.
-- `crates/find` (`zettel-find`): matching and ranking titles. The browser runs the same code:
+- `crates/find` (`zettel-find`): matching and ranking, for titles and texts. What stands for a typed word is an `Evidence`
+  (`evidence.rs`), the one place that says what is sure, what is a guess, and which comes first; every number is in `constants.rs`,
+  and `order_tests.rs` has what holds for any order. The browser runs the same code:
   `crates/find-wasm` wraps it, and `mise run build:find` writes `web/src/lib/title-index/wasm/`, which
   is generated and **not** committed. Every task that compiles `web/` runs it by itself.
 - `crates/doc` (`zettel-doc`): page content: `engine/` (the Yjs document), `schema/`, `blocks/` (a document as
   blocks and back), `markdown/` (`Rendered::parts` cuts a long text for a model), `media` (what a file is, by its bytes), `embeds` (which links are
   shown in a frame, and the one list of their sites), `words/` (finding a heading, a quote or a piece by what it says). A change to `schema::describe()` is a
   new `DOC_SCHEMA_VERSION`.
-- `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it.
-  `crates/search-eval` measures whether it finds the right page: tests only.
+- `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it. The titles
+  above a page answer for it as far up as this person can read (`tree.rs`). `crates/search-eval` measures whether it finds the right
+  page, kind by kind and at every entrance: tests only. Half of its queries are held out: fit nothing to them (its `README.md`).
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
 - `crates/import` (`zettel-import`): reads an export of Trilium, which is untrusted, and says what is in it. It
@@ -56,7 +59,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   server asks it about them again; the comment of `asking/mod.rs` says when a refusal disables somebody; `scim/` is the list that it
   sends by itself, and its comment says who wins when the two differ; nobody loses anything by its silence, and whatever takes something
   from many people waits for an admin (`scim/hold.rs`)), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag or a comment, calls
   `search::touch_search`.
   `properties/`, `rows/` and `databases/` are for what pages have values of. A database is a page that the table
   `databases` lists, and its rows are the pages directly below it: `Db::tree_page` leaves out the rows of a database that
