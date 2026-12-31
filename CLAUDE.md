@@ -109,14 +109,16 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
   be in the network of the server. It answers questions as well: `turns.rs` has the routes, `run.rs` asks the model and looks up what it wants to know until there is an
-  end, `talk.rs` says what goes along, `look.rs` has its tools, and `live.rs` what is being answered now, which its person reads by asking again and again what is
+  end, `talk.rs` says what goes along, `look.rs` has its tools (`ask.rs` reads what a model says to a database, `rows.rs` asks and answers, `totals.rs` adds up; every word of `ask_tool.rs` goes along with each call, and a small model has little room), and `live.rs` what is being answered now, which its person reads by asking again and again what is
   new. Four types say what is allowed, and a test keeps every other way out: `AiOn` (the switch `ZETTEL_AI` is on), `MaySend` (the database lets this one call go,
   for a person who has agreed), `to_provider` (`way.rs`, the one place that makes an `Endpoint`), and `ReadPage` (`inside.rs`, a page of which a route has said
   something: only such a one becomes a source). `inside.rs` alone makes a request `Channel::Assistant`. Help with a marked text (`texts.rs`, `help.rs`) goes through the same `Under` in `zettel-db`, which alone makes a `MaySend`, and
   the same `course.rs`; nothing of it is stored. A `Course` is a place among those that are answered now: whoever has one asks for the go-ahead then and not before. `Masked` in `zettel-doc` puts a number in the place of each address before the text goes out, and takes no other back. Whatever of a result does not fit is not given: `look.rs`
   notes a page as given when it is written down for the model, and `talk.rs` forgets what it has looked up when one of those is gone. A question ends once: every statement that ends one asks for
   `running`, and the trigger `ai_turns_end_once` holds it. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
-  (`Sealing`): the keys of those providers, and the addresses of public links. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
+  (`Sealing`): the keys of those providers, the addresses of public links, and the refresh tokens of people. `Vault::try_open` says with which key a thing
+  opens (`Tried`), and `sealing.rs` seals again what one from before has sealed (`ZETTEL_SECRET_KEY_BEFORE`): only a `Resealed` takes the place of a sealed thing, and only where that
+  still is as it was read. A new kind of sealed thing is a variant of `SealedThing` there, or an old key goes while something is under it. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
   gets a question and then a code, never a session, and the app exchanges the code. There is no way to ask how such an attempt stands, and none may be added: whoever began it could
   have sent its address to somebody else. `scim/` is where a program of the provider writes that list, with a secret that opens nothing else: its routes are in no document, so no tool and no
   command is made of them, and `crates/oidc-mock/src/scim.rs` sends what authentik does. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what

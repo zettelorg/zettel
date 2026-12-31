@@ -3,6 +3,7 @@
 
 mod connections;
 mod conversations;
+mod people;
 mod questions;
 mod reads;
 pub(crate) mod texts;
@@ -32,7 +33,7 @@ struct Rig {
 fn server(db: &TestDb, secret_key: Option<&str>) -> Result<App> {
     let mut config = Config::for_tests();
     let key = secret_key.map(|digits| SecretKey::parse("ZETTEL_SECRET_KEY", &digits.repeat(32)));
-    config.secret_key = key.transpose()?;
+    config.secret_key = key.transpose()?.map(Into::into);
     Ok(App::with_config(db, config))
 }
 

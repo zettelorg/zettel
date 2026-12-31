@@ -54,7 +54,7 @@ The search index needs no backup. It is in a volume of its own, `search-index`, 
 
 **Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there. If it has a `ZETTEL_SECRET_KEY`, keep that copy in
 another place than the backup: whoever has both can read the keys of your providers, gets the address of every public link, which opens its page, and can ask your sign-in
-provider about people as this server does. Without a `ZETTEL_SECRET_KEY` the addresses of public links are in the backup as they are. Setting a key later does
+provider about people as this server does. A copy of the file from before you [changed that key](configuration.md#zettel_secret_key_before) belongs to the backups from then. Without a `ZETTEL_SECRET_KEY` the addresses of public links are in the backup as they are. Setting a key later does
 not change those that are there already: each stays readable in every new backup until its link gets a [new address](configuration.md#zettel_secret_key) or ends.
 
 ## Try a backup out
@@ -79,7 +79,7 @@ For a page that somebody has deleted, for example. Leave the second database the
 
 ```sh
 sh scripts/try-backup.sh --keep backups/zettel-2026-12-26-150700.dump
-docker compose run --rm --publish 127.0.0.1:8081:8080 -e DATABASE_URL=postgres://zettel@db:5432/zettel_check -e ZETTEL_PUBLIC_URL=http://127.0.0.1:8081 -e ZETTEL_SECRET_KEY= -e ZETTEL_SECRET_KEY_FILE= zettel
+docker compose run --rm --publish 127.0.0.1:8081:8080 -e DATABASE_URL=postgres://zettel@db:5432/zettel_check -e ZETTEL_PUBLIC_URL=http://127.0.0.1:8081 -e ZETTEL_SECRET_KEY= -e ZETTEL_SECRET_KEY_FILE= -e ZETTEL_SECRET_KEY_BEFORE= -e ZETTEL_SECRET_KEY_BEFORE_FILE= zettel
 ```
 
 Open `http://127.0.0.1:8081` on the same machine, sign in as always, and copy what you need. Nothing that you do there changes the real one. It has no secret key, so it
@@ -138,6 +138,13 @@ people by itself, start a full synchronisation there: the list in the backup is 
 whom it has deleted since the backup,** and their accounts are open. Compare with the provider, and disable them under **Server admin → Users**. A day later the page above also lists them under
 _People from_ your provider, as people whom it has not sent for long. An account that the list had made after the backup is made again.
 
+### A backup from before another secret key
+
+What is sealed in it opens with the `ZETTEL_SECRET_KEY` that the server had then. So before you put it back, set that one as
+[`ZETTEL_SECRET_KEY_BEFORE`](configuration.md#zettel_secret_key_before) in `.env`, beside the one that the server has now. Zettel then seals all of it with the present key, and
+says in its log when the old one can go again. If you have lost that key, no page and no file is lost: the keys of the providers have to be entered again, addresses of public links
+cannot be copied again, and people sign in once more through the provider.
+
 ### The way back
 
 What was there before is kept, in a database called `zettel_before_` and the date. `restore.sh` says how to delete it when all is well. This shows what there is:
@@ -184,16 +191,18 @@ text [out of a backup](#look-into-it).
 [out of a backup](#look-into-it).
 
 **If it names a connection:** its key was sealed with another `ZETTEL_SECRET_KEY` than the one that is set now, which is so after a backup is put back onto
-another server. Set the secret key that the server had then, or enter the key of the provider again under **Server admin**, then **Assistant**. No page and
+another server, or one from before you changed the key. Put the secret key that the server had then into [`ZETTEL_SECRET_KEY_BEFORE`](#a-backup-from-before-another-secret-key), or enter the key of the provider again under **Server admin**, then **Assistant**. No page and
 no file is lost by it. The nightly job deletes no old backup until one of the two is done. Without any `ZETTEL_SECRET_KEY` the command only counts the keys and says
 that it has not looked at them, and ends with 0.
 
 **If it names a public link:** its address cannot be copied again, and the link still opens its page for everybody who has the address. The line says why. If the
-address does not open with the `ZETTEL_SECRET_KEY` that is set, it was sealed with another one, or it is damaged: set the secret key that the server had when the link
-was made. If it is not the one of the link, it is damaged, and no key helps. A new address helps in each case: open the page that the line names, then **Share**, and
+address does not open with the `ZETTEL_SECRET_KEY` that is set, it was sealed with another one, or it is damaged: put the secret key that the server had when the link
+was made into `ZETTEL_SECRET_KEY_BEFORE`. If it is not the one of the link, it is damaged, and no key helps. A new address helps in each case: open the page that the line names, then **Share**, and
 give the link a new address there, which ends the old one. Only somebody with full access to that page can do
 that, or end the link. The nightly job deletes no old backup until no such link is left. Without any `ZETTEL_SECRET_KEY` the command only counts the
 addresses that are sealed, as it does with the keys, and still looks at those that are stored as they are.
+
+**If it says that something is sealed with a key of `ZETTEL_SECRET_KEY_BEFORE`:** nothing is damaged. The server seals it again while it runs. Once it says that nothing is, that variable can go.
 
 It does not look at the older versions of pages, and it cannot know about a page that is missing altogether.
 

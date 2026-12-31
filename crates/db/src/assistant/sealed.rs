@@ -6,6 +6,7 @@ use uuid::Uuid;
 use zettel_api::{AiAddress, AiConnectionId, AiProvider};
 
 use crate::codec::decode;
+use crate::steps::statement;
 use crate::{Db, DbError};
 
 /// A key that the server has sealed: a nonce, the ciphertext and its tag. The database stores nothing else of a key,
@@ -67,6 +68,30 @@ impl Db {
             })
         });
         keys.collect()
+    }
+
+    /// Stores the same key once more, sealed with another key of the server, where `was` still is and still for the same
+    /// provider at the same address. Says whether it was there: an admin may have changed the connection meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn store_ai_key_again(
+        &self,
+        was: &KeyOfConnection,
+        now: &SealedKey,
+    ) -> Result<bool, DbError> {
+        let stored = sqlx::query(
+            "UPDATE ai_connections SET key_sealed = $5
+              WHERE id = $1 AND provider = $2 AND origin = $3 AND key_sealed = $4",
+        )
+        .bind(was.connection.0)
+        .bind(was.provider.as_str())
+        .bind(was.origin.as_str())
+        .bind(was.key.as_bytes())
+        .bind(now.as_bytes());
+        let stored = statement(stored.execute(&self.pool)).await?;
+        Ok(stored.rows_affected() == 1)
     }
 }
 

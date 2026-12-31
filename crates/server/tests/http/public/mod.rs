@@ -2,7 +2,7 @@
 
 mod address;
 mod consent;
-mod dialog;
+pub(crate) mod dialog;
 mod files;
 mod limits;
 mod marked;

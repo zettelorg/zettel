@@ -9602,6 +9602,10 @@
           },
           "question": {
             "$ref": "#/components/schemas/AiQuestion"
+          },
+          "today": {
+            "$ref": "#/components/schemas/Day",
+            "description": "Which day it is for whoever asks: what \"today\" and \"this month\" mean. Left out, it is the day in UTC. No other than the\nday before that one or after it."
           }
         },
         "required": [

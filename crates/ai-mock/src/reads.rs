@@ -7,6 +7,9 @@ use crate::Step;
 /// How a page is named to a model: `[[s3]]`.
 const NAMED: &str = "[[s";
 
+/// What it reads of a page that has rows.
+const DATABASE: &str = "This page is a database";
+
 /// How much of a page it repeats.
 const REPEATED: usize = 120;
 
@@ -58,6 +61,10 @@ pub(crate) fn next_step(body: &Value) -> Step {
         ([_], Some(page)) if may_call => Step::Call {
             name: "read_page".to_owned(),
             input: json!({ "page": page }),
+        },
+        ([read, _], Some(page)) if may_call && read.contains(DATABASE) => Step::Call {
+            name: "ask_database".to_owned(),
+            input: json!({ "database": page }),
         },
         ([read, ..], Some(page)) => {
             let text = read

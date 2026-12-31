@@ -11,6 +11,10 @@ fn a_number_is_read_however_a_model_writes_it() {
         (json!(u64::MAX), None),
         (json!("Rent"), None),
         (json!("1 and 2"), None),
+        (json!("Kitchen 2"), None),
+        (json!("+3"), None),
+        (json!("[[s3"), None),
+        (json!(" [[3]] "), Some(3)),
         (json!(null), None),
         (json!([3]), None),
     ] {

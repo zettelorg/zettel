@@ -9,12 +9,12 @@ use zettel_db::public::ClosedAddress;
 
 use super::{Look, News, PART, Sealed, readable};
 use crate::public::Addresses;
-use crate::vault::SecretKey;
+use crate::vault::SecretKeys;
 
 impl<F: FnMut(News)> Look<'_, F> {
     pub(super) async fn at_addresses(
         &mut self,
-        secret_key: Option<&SecretKey>,
+        secret_key: Option<&SecretKeys>,
     ) -> Result<(), DbError> {
         let addresses = Addresses::new(secret_key);
         let (mut sealed, mut another_key, mut damaged_sealed) = (0, 0, 0);

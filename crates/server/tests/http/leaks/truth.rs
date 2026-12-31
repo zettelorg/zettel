@@ -279,21 +279,6 @@ impl Truth {
         Ok(truth)
     }
 
-    /// What there is of one workspace to ask about.
-    pub(super) fn things_of(&self, workspace: Uuid) -> Self {
-        let mut some = self.clone();
-        some.pages.retain(|it| it.workspace == workspace);
-        some.spaces.retain(|it| it.workspace == workspace);
-        some.tags.retain(|it| it.workspace == workspace);
-        some.imports.retain(|it| it.workspace == workspace);
-        some.talks.retain(|it| it.workspace == workspace);
-        let pages: BTreeSet<Uuid> = some.pages.iter().map(|it| it.id).collect();
-        some.files.retain(|it| pages.contains(&it.page));
-        some.versions.retain(|it| pages.contains(&it.page));
-        some.databases.keep(|page| pages.contains(&page));
-        some
-    }
-
     /// What is stored now, after `self`.
     pub(super) async fn next(&self, db: &TestDb) -> Result<Self> {
         let mut truth = Self::read(db).await?;
@@ -405,6 +390,8 @@ impl Truth {
             return known;
         }
         known.ids.insert(caller.user);
+        // In the place of everybody in a value: it is nobody's.
+        known.ids.extend(caller.is_assistant.then(Uuid::nil));
         let sessions = self.sessions.iter().filter(|it| it.1 == caller.user);
         known.ids.extend(sessions.map(|it| it.0));
         // With the space that they chose for a token, whatever they may do there now.

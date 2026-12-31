@@ -28,6 +28,7 @@ mod pages;
 mod previews;
 mod public;
 mod search;
+mod secret_key;
 mod sent_again;
 mod settings;
 mod several;

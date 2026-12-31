@@ -8,6 +8,7 @@
 //! What is sealed is bound to its link, so it opens in no other row, and whatever is kept counts as the address
 //! only if it has the hash that visitors are found by. `zettel verify` asks the same of every link.
 
+use anyhow::Context as _;
 use zettel_api::{PublicLinkSecret, SecretUrl};
 use zettel_db::SecretHash;
 use zettel_db::public::{
@@ -17,7 +18,7 @@ use zettel_db::public::{
 use crate::app_error::AppError;
 use crate::auth::random_bytes;
 use crate::config::PublicUrl;
-use crate::vault::{Sealing, SecretKey, Vault};
+use crate::vault::{Resealed, Sealing, SecretKeys, Tried, Vault};
 
 /// What the handlers share.
 #[derive(Debug)]
@@ -43,7 +44,7 @@ pub(crate) fn address_of(public_url: &PublicUrl, secret: &PublicLinkSecret) -> S
 }
 
 impl Addresses {
-    pub(crate) fn new(secret_key: Option<&SecretKey>) -> Self {
+    pub(crate) fn new(secret_key: Option<&SecretKeys>) -> Self {
         Self {
             vault: secret_key.map(Vault::new),
         }
@@ -109,6 +110,31 @@ pub(crate) fn closed_words(why: ClosedAddress) -> Option<&'static str> {
     }
 }
 
+/// With which key what is kept of an address opens. `None` for one that is not sealed.
+pub(crate) fn tried(vault: &Vault, stored: &StoredAddress) -> Option<Tried> {
+    let KeptAddress::Sealed(sealed) = &stored.kept else {
+        return None;
+    };
+    let bound_to = bound_to(stored.place);
+    Some(vault.try_open(Sealing::LinkAddresses, sealed.as_bytes(), &bound_to))
+}
+
+/// The same address sealed with the present key, if it is sealed with one from before. One that is stored as it is stays so.
+pub(crate) fn seal_again(
+    vault: &Vault,
+    stored: &StoredAddress,
+) -> anyhow::Result<Option<SealedAddress>> {
+    let KeptAddress::Sealed(sealed) = &stored.kept else {
+        return Ok(None);
+    };
+    let bound_to = bound_to(stored.place);
+    let again = vault.seal_again(Sealing::LinkAddresses, sealed.as_bytes(), &bound_to)?;
+    let again = again.map(Resealed::into_bytes).map(SealedAddress::new);
+    again
+        .map(|again| again.context("a sealed address of another length"))
+        .transpose()
+}
+
 fn seal(
     vault: &Vault,
     secret: &PublicLinkSecret,
@@ -131,11 +157,11 @@ mod tests {
     use zettel_api::{PageId, PublicLinkId, WorkspaceId};
 
     use super::*;
-    use crate::vault::SEAL_BYTES;
+    use crate::vault::{SEAL_BYTES, SecretKey};
 
     fn addresses(digits: &str) -> Addresses {
         let key = SecretKey::parse("ZETTEL_SECRET_KEY", &digits.repeat(32)).unwrap();
-        Addresses::new(Some(&key))
+        Addresses::new(Some(&key.into()))
     }
 
     fn place() -> LinkPlace {
