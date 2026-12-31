@@ -38,8 +38,7 @@ impl Asking<'_> {
         }
         // Whoever may see the page would really write to it.
         if hides {
-            let body = json!({ "mode": "append", "markdown": "x" });
-            let arguments = json!({ "page_id": page, "body": body });
+            let arguments = json!({ "page_id": page, "mode": "append", "markdown": "x" });
             let told = self.assistant.call("write_page", arguments);
             shown += self.look("write_page", &told.await?, hides)?;
         }
