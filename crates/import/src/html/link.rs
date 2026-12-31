@@ -28,6 +28,24 @@ pub(super) struct Target {
     pub(super) label: Arc<str>,
 }
 
+impl Target {
+    /// The address outside of the export that a reader can use, also where it cannot be a link.
+    fn address(&self) -> Option<&str> {
+        if let Some(LinkTarget::External(url)) = self.link.as_deref() {
+            return Some(url.as_str());
+        }
+        if let Some(Warning::AddressAsText { address }) = &self.warning {
+            return Some(address);
+        }
+        None
+    }
+
+    /// Whether the address may not be on the page at all.
+    fn is_unsafe(&self) -> bool {
+        matches!(self.warning, Some(Warning::LinkRemoved { .. }))
+    }
+}
+
 impl Converter<'_> {
     pub(super) fn link(&mut self, id: NodeId, style: &Style, flow: &mut Flow) {
         // Without an address it is a place to jump to, not a link.
@@ -62,6 +80,39 @@ impl Converter<'_> {
         if !self.dom.excerpt(id, longest).contains(address) {
             self.add_text(&format!("({address})"), None, style, flow);
         }
+    }
+
+    /// What an element in code leads to, if that has to follow the code. `name` is the attribute with the address.
+    pub(super) fn link_in_code(&mut self, id: NodeId, name: &str, address: &str) -> Option<Target> {
+        // The parser can repeat an element very often, and it is told of once.
+        if !self.said.insert(std::ptr::from_ref(address)) {
+            return None;
+        }
+        let target = match name {
+            "data-note-id" => self.resolve(&format!("#root/{address}"), true),
+            _ => self.target(id, address),
+        };
+        let is_blank = self.dom.is_blank(id);
+        let is_same_page = target.link.is_none() && target.warning == Some(Warning::AnchorLost);
+        if is_blank && is_same_page {
+            // Highlighted code has such a mark on every line, and nobody sees it.
+            return None;
+        }
+        if target.address().is_some_and(|url| {
+            let longest = EXCERPT_BYTES + url.len();
+            !is_blank && self.dom.excerpt(id, longest).contains(url)
+        }) {
+            // It is in the code as it is.
+            return None;
+        }
+        self.report(&target, id, address);
+        let is_kept = target.link.is_some();
+        if is_kept {
+            self.warn(Warning::LinkInCode);
+        }
+        // Of a link that leads nowhere the words are enough, if there are any.
+        let is_said = is_blank && !target.label.is_empty() && !target.is_unsafe();
+        (is_kept || target.address().is_some() || is_said).then_some(target)
     }
 
     /// Reports what is wrong with the address of an element.

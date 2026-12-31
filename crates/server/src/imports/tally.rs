@@ -141,6 +141,7 @@ fn word(warning: &Warning) -> ImportWarning {
         Warning::CheckboxLost => ImportWarning::CheckboxLost,
         Warning::LinkRemoved { .. } => ImportWarning::LinkRemoved,
         Warning::AddressAsText { .. } => ImportWarning::AddressAsText,
+        Warning::LinkInCode => ImportWarning::LinkInCode,
         Warning::AnchorLost => ImportWarning::AnchorLost,
         Warning::Truncated => ImportWarning::Truncated,
     }

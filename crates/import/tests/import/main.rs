@@ -3,6 +3,7 @@
 mod analysis;
 mod archive;
 mod budget;
+mod code;
 mod hostile;
 mod html;
 mod links;

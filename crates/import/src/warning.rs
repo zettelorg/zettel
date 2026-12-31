@@ -173,6 +173,8 @@ pub enum Warning {
         /// The address.
         address: String,
     },
+    /// A link in code, which has no links. It follows the code, and the code is unchanged.
+    LinkInCode,
     /// A link to a place inside a page: it leads to the page, or is plain text if it was the same
     /// page.
     AnchorLost,
@@ -344,6 +346,7 @@ impl Warning {
             | Self::EmbedAsLink { .. }
             | Self::NoteImageAsLink { .. }
             | Self::AddressAsText { .. }
+            | Self::LinkInCode
             | Self::AnchorLost
             | Self::Truncated => None,
         }
@@ -404,6 +407,7 @@ impl fmt::Display for Warning {
             Self::CheckboxLost => f.write_str("the state of a checkbox is lost"),
             Self::LinkRemoved { address } => write!(f, "link to `{address}` was removed"),
             Self::AddressAsText { address } => write!(f, "the address `{address}` became text"),
+            Self::LinkInCode => f.write_str("a link in code follows the code"),
             Self::AnchorLost => f.write_str("a link into a page lost its exact target"),
             Self::Truncated => f.write_str("further warnings were left out"),
         }

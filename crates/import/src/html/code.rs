@@ -1,23 +1,32 @@
 //! Code blocks, which hold plain text only.
 
+use std::collections::HashSet;
+
 use super::Converter;
 use super::dom::{NodeData, NodeId};
 use super::kind::Kind;
 use super::line::{Flow, Style};
+use super::link::Target;
 use crate::document::{Block, CodeBlock};
 use crate::language::CodeLanguage;
 
+/// The attributes with which an element leads somewhere.
+const ADDRESSES: [&str; 5] = ["href", "data-url", "data-note-id", "src", "data"];
+
 /// The text of a code block under construction.
 #[derive(Debug, Default)]
-struct Code {
+struct Code<'a> {
     text: String,
     language: Option<CodeLanguage>,
     /// A block element ended, so whatever follows is on a new line.
     needs_break: bool,
     images: Vec<NodeId>,
+    links: Vec<Target>,
+    /// Where those lead: many words in code can lead to the same place.
+    addresses: HashSet<&'a str>,
 }
 
-impl Code {
+impl Code<'_> {
     fn end_line(&mut self) {
         self.needs_break = !self.text.is_empty() && !self.text.ends_with('\n');
     }
@@ -31,7 +40,7 @@ impl Code {
     }
 }
 
-impl Converter<'_> {
+impl<'a> Converter<'a> {
     pub(super) fn preformatted(&mut self, id: NodeId, style: &Style, flow: &mut Flow) {
         let mut code = Code::default();
         self.code(id, &mut code);
@@ -44,10 +53,17 @@ impl Converter<'_> {
             self.image(image, style, flow);
             flow.end_line();
         }
+        for link in code.links {
+            self.add_text(&link.label, link.link, style, flow);
+            flow.end_line();
+        }
     }
 
-    fn code(&mut self, id: NodeId, code: &mut Code) {
+    fn code(&mut self, id: NodeId, code: &mut Code<'a>) {
         let dom = self.dom;
+        if dom.work.is_exceeded() {
+            return;
+        }
         if code.language.is_none() {
             code.language = CodeLanguage::from_class(dom.class(id));
         }
@@ -60,7 +76,22 @@ impl Converter<'_> {
         }
     }
 
-    fn code_element(&mut self, id: NodeId, code: &mut Code) {
+    /// Text in a code block has no links, so whatever an element leads to follows the code, as an image does.
+    fn code_links(&mut self, id: NodeId, code: &mut Code<'a>) {
+        let dom = self.dom;
+        for name in ADDRESSES {
+            let Some(address) = dom.attribute(id, name) else {
+                continue;
+            };
+            if let Some(target) = self.link_in_code(id, name, address)
+                && code.addresses.insert(address)
+            {
+                code.links.push(target);
+            }
+        }
+    }
+
+    fn code_element(&mut self, id: NodeId, code: &mut Code<'a>) {
         let dom = self.dom;
         let tag = dom.tag(id);
         let kind = Kind::of(tag);
@@ -100,12 +131,8 @@ impl Converter<'_> {
             | Kind::UnknownPhrase => {}
         }
         // An image is not lost, so its address is not either.
-        let addresses = ["href", "data-url", "data-note-id", "src", "data"];
-        let is_image = kind == Kind::Image;
-        for name in addresses.into_iter().filter(|_| !is_image) {
-            if let Some(address) = dom.attribute(id, name) {
-                self.warn(Self::address_removed(address));
-            }
+        if kind != Kind::Image {
+            self.code_links(id, code);
         }
         if Kind::is_block(tag) {
             code.end_line();

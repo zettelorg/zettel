@@ -31,6 +31,10 @@ fn heavy() -> Vec<String> {
             "abcd".repeat(100_000)
         ),
         format!("<pre><code>{}</code></pre>", "x = 1\n".repeat(60_000)),
+        format!(
+            "<pre>{}</pre>",
+            "<a href=\"https://a.example/x\">x</a>\n".repeat(5_000)
+        ),
         // Too much for the parser, so that only the text is kept.
         format!("{}{}", "<div>".repeat(200), "<br>x".repeat(60_000)),
     ]

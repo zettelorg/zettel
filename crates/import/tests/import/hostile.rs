@@ -114,6 +114,18 @@ fn warnings_are_bounded() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn links_in_code_do_not_multiply() -> Result<()> {
+    let address = format!("https://a.example/{}", "x".repeat(7000));
+    let html = format!("<pre><a href='{address}'>x{}", "<pre>y".repeat(100_000));
+    convert_quickly(html)?;
+    let nested = "<span data-url=x>".repeat(140);
+    convert_quickly(format!("<pre>{nested}{}", "<i> </i>".repeat(40_000)))?;
+    let many = (0..50_000).map(|n| format!("<a href='https://a.example/{n}'>x</a>"));
+    convert_quickly(format!("<pre>{}</pre>", many.collect::<String>()))?;
+    Ok(())
+}
+
 /// The budgets must leave room for notes that are long, but written by a person.
 #[test]
 fn long_ordinary_notes_stay_within_the_budget() -> Result<()> {
