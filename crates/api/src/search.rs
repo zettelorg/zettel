@@ -5,15 +5,16 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::blocks::small_number;
 use crate::body::left_out;
 use crate::lists::up_to;
 use crate::newtypes::wire_bytes;
-use crate::parts::wire_list;
+use crate::parts::{InParts, wire_list};
 use crate::text::{is_single_line, wire_text};
 use crate::tree::{as_page_line, page_line};
 use crate::{
-    Day, ListLimit, PageId, PageNode, PageTitle, SpaceId, SpaceName, TagId, TagName, Timestamp,
-    UserId, WrongField,
+    Day, PageId, PageNode, PageTitle, SpaceId, SpaceName, TagId, TagName, Timestamp, UserId,
+    WrongField,
 };
 
 wire_text! {
@@ -255,7 +256,7 @@ pub struct SearchRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
-    pub limit: Option<ListLimit>,
+    pub limit: Option<SearchLimit>,
 }
 
 impl SearchRequest {
@@ -453,6 +454,13 @@ wire_list! {
         index: IndexState,
     }
 }
+
+small_number! {
+    /// How many pages a search gives at once.
+    SearchLimit(u16, "u16"), "the limit of a search", 1..=20
+}
+
+const _: () = assert!(SearchLimit::MAX.get() == <SearchResponse as InParts>::MOST);
 
 /// The search index of a workspace. How many pages it has is not said: an admin would learn how many private ones
 /// there are.

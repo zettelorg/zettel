@@ -2,6 +2,7 @@
 //! down what a program changed or tried as one line for one call.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use zettel_api::TokenActivityId;
 
@@ -10,6 +11,8 @@ use zettel_api::TokenActivityId;
 pub struct ToolCall {
     tool: Arc<str>,
     line: TokenActivityId,
+    /// The requests of one call share it.
+    is_counted: Arc<AtomicBool>,
 }
 
 impl ToolCall {
@@ -18,6 +21,7 @@ impl ToolCall {
         Self {
             tool: tool.into(),
             line: TokenActivityId::generate(),
+            is_counted: Arc::default(),
         }
     }
 
@@ -26,6 +30,13 @@ impl ToolCall {
     #[must_use]
     pub fn line(&self) -> TokenActivityId {
         self.line
+    }
+
+    /// Whether what this call reads is still to be counted, which is so once. A list that is too long for one answer is
+    /// asked for again with fewer items, and its program has read it once.
+    #[must_use]
+    pub fn takes_count(&self) -> bool {
+        !self.is_counted.swap(true, Ordering::Relaxed)
     }
 
     /// The tool that was called. It has the name of its route.

@@ -365,6 +365,9 @@ fn described(parameter: &Described, schemas: &Schemas) -> Value {
     if is_list {
         schema = json!({ "type": "array", "items": schema });
     }
+    if let Some(most) = parameter.most {
+        schema["maximum"] = most.into();
+    }
     if !parameter.description.is_empty() {
         schema["description"] = parameter.description.as_str().into();
     }

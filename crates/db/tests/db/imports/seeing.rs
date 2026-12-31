@@ -40,7 +40,7 @@ async fn an_admin_sees_that_there_is_an_import_and_not_what_it_is_about() -> Res
     for who in [&people.member, &people.admin, &people.owner] {
         let is_own = who.id == people.member.id;
         let scope = stage.scope(who).await?;
-        let listed = stage.db.imports(&scope).await?;
+        let listed = stage.db.imports(&scope, PartOf::default()).await?.items;
         assert_eq!(listed, [stage.db.import(&scope, import).await?]);
         assert_eq!(
             listed[0].by.as_ref().map(|by| by.user_id),
@@ -68,7 +68,7 @@ async fn an_admin_sees_that_there_is_an_import_and_not_what_it_is_about() -> Res
     let theirs = stage.ready(&people.owner, &notes()).await?;
     for (who, hidden) in [(&people.guest, import), (&people.member, theirs)] {
         let scope = stage.scope(who).await?;
-        let listed = stage.db.imports(&scope).await?;
+        let listed = stage.db.imports(&scope, PartOf::default()).await?.items;
         assert!(listed.iter().all(|import| import.id != hidden));
         let unknown = stage.db.import(&scope, hidden).await;
         assert!(matches!(unknown, Err(DbError::Refused(Refusal::NO_IMPORT))));
@@ -155,7 +155,7 @@ async fn items_say_where_a_note_is_and_come_in_parts() -> Result<()> {
 }
 
 #[tokio::test]
-async fn the_newest_hundred_imports_are_listed() -> Result<()> {
+async fn imports_come_in_parts_newest_first() -> Result<()> {
     let stage = Stage::new().await?;
     let member = &stage.world.a.member;
     let last = stage.ready(member, &notes()).await?;
@@ -163,7 +163,19 @@ async fn the_newest_hundred_imports_are_listed() -> Result<()> {
                SELECT workspace_id, ('00000000-0000-7000-8000-' || lpad(n::text, 12, '0'))::uuid,
                       'cancelled', 'old.zip', created_by FROM imports, generate_series(1, 200) AS n";
     stage.test_db.run(old, &[]).await?;
-    let listed = stage.db.imports(&stage.scope(member).await?).await?;
-    assert_eq!((listed.len(), listed[0].id), (100, last));
+    let scope = stage.scope(member).await?;
+    let (mut found, mut sizes, mut after) = (Vec::new(), Vec::new(), None);
+    loop {
+        let part = stage.db.imports(&scope, PartOf::behind(after)).await?;
+        sizes.push(part.items.len());
+        found.extend(part.items.into_iter().map(|import| import.id));
+        after = part.next;
+        if after.is_none() {
+            break;
+        }
+    }
+    assert_eq!(sizes, [100, 100, 1]);
+    assert_eq!(found[0], last);
+    assert!(found.is_sorted_by(|newer, older| newer.0 > older.0));
     stage.end().await
 }

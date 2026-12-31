@@ -6,7 +6,7 @@ read_page
 run_read_tool
 search_pages
 
-=== read, a space, tools=all: 24 tools, 11431 characters
+=== read, a space, tools=all: 24 tools, 11492 characters
 find_tools
 get_notification_count
 get_page
@@ -51,7 +51,7 @@ trash_pages
 upload_file
 write_page
 
-=== write, a space, tools=all: 46 tools, 27084 characters
+=== write, a space, tools=all: 46 tools, 27145 characters
 add_comment
 change_comment
 change_page
@@ -107,7 +107,7 @@ read_page
 run_read_tool
 search_pages
 
-=== read, the workspace, tools=all: 28 tools, 12563 characters
+=== read, the workspace, tools=all: 28 tools, 12624 characters
 find_tools
 get_notification_count
 get_page
@@ -156,7 +156,7 @@ trash_pages
 upload_file
 write_page
 
-=== write, the workspace, tools=all: 52 tools, 29432 characters
+=== write, the workspace, tools=all: 52 tools, 29493 characters
 add_comment
 change_comment
 change_page
@@ -230,7 +230,7 @@ trash_pages
 upload_file
 write_page
 
-=== full, the workspace, tools=all: 61 tools, 34497 characters
+=== full, the workspace, tools=all: 61 tools, 34558 characters
 add_comment
 change_comment
 change_page
@@ -313,7 +313,7 @@ trash_pages
 upload_file
 write_page
 
-=== admin, the workspace, tools=all: 69 tools, 37906 characters
+=== admin, the workspace, tools=all: 69 tools, 37967 characters
 add_comment
 add_group_member
 change_comment

@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::world::Caller;
-use super::{Case, after_the_start, in_workspace, no_body, no_query};
+use super::{Case, after_the_latest, after_the_start, in_workspace, no_body, no_query};
 
 pub(super) fn cases() -> Vec<Case> {
     vec![
@@ -181,10 +181,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/trash",
             path: in_workspace,
-            // After a moment in the year 2100.
-            query: |_| {
-                "?after=4102444800000000_00000000-0000-7000-8000-000000000000&limit=20".to_owned()
-            },
+            query: after_the_latest,
             body: no_body,
             caller: Caller::Member,
             success: StatusCode::OK,

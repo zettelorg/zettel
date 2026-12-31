@@ -49,7 +49,9 @@ fn the_document_has_the_numbers_of_each_list() {
     };
     let named = |name: &str| json!({ "$ref": format!("#/components/schemas/{name}") });
     assert_eq!(said(0), (json!("after"), named("TreeCursor")));
-    assert_eq!(said(1), (json!("limit"), named("ListLimit")));
+    // Of all lists the longest part has 5,000 items, and this one says its own number.
+    let limit = json!({ "allOf": [named("ListLimit"), { "type": "integer", "maximum": 500 }] });
+    assert_eq!(said(1), (json!("limit"), limit));
     let limit = "1 to 500 items; 300 by default";
     assert_eq!(parameters[1]["description"], limit);
     assert_eq!(parameters[1]["required"], false);

@@ -1,10 +1,10 @@
 use serde_json::{Value, json};
 
 use crate::testing::{ROUTE, answers, content, good, parameter, read, reference, with};
-use crate::{Answer, Parts, Shape};
+use crate::{Answer, Named, Operation, Parts, Shape};
 
 /// Reads a route that answers with these fields, and takes these parameters in the query.
-fn list_of(fields: &Value, query: &[(&str, Value)]) -> Result<Shape, String> {
+fn route_of(fields: &Value, query: &[(&str, Value)]) -> Result<Operation, String> {
     let types = json!({
         "Part": { "type": "object", "properties": fields },
         "NoNext": { "type": "null" },
@@ -23,10 +23,15 @@ fn list_of(fields: &Value, query: &[(&str, Value)]) -> Result<Shape, String> {
         }),
     );
     let catalog = read("get /api/pages", operation, &types).map_err(|it| it.to_string())?;
-    let Answer::Json(shape) = &catalog.operations()[0].answer else {
-        panic!("{catalog:?}");
-    };
-    Ok(shape.clone())
+    Ok(catalog.operations()[0].clone())
+}
+
+/// What that route answers.
+fn list_of(fields: &Value, query: &[(&str, Value)]) -> Result<Shape, String> {
+    match route_of(fields, query)?.answer {
+        Answer::Json(shape) => Ok(shape),
+        other => panic!("{other:?}"),
+    }
 }
 
 fn pages() -> Value {
@@ -124,6 +129,27 @@ fn what_is_called_a_list_answers_with_one() {
         refused.to_string().contains("answers with a list"),
         "{refused}"
     );
+}
+
+/// One type is the limit of every list, and each says beside it how much of it there is at once.
+#[test]
+fn a_limit_can_have_a_bound_of_its_own() {
+    let list = json!({ "items": pages(), "next": or_null("PageId") });
+    let limit = |bound: Value| json!({ "allOf": [reference("ListLimit"), bound] });
+    let query = |limit: Value| [("after", reference("PageId")), ("limit", limit)];
+    let bounded = limit(json!({ "type": "integer", "maximum": 500 }));
+    for (said, most) in [(bounded, Some(500)), (reference("ListLimit"), None)] {
+        let route = route_of(&list, &query(said)).unwrap();
+        let [_, limit] = route.parameters.as_slice() else {
+            panic!("{route:?}");
+        };
+        assert!(matches!(&limit.value, Named::One(of) if of.name() == "ListLimit"));
+        assert_eq!(limit.most, most);
+    }
+    for other in [json!({ "type": "integer" }), reference("Title")] {
+        let refused = list_of(&list, &query(limit(other))).unwrap_err();
+        assert!(refused.contains("has no name of its own"), "{refused}");
+    }
 }
 
 /// A search says in its body where to go on.

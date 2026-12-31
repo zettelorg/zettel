@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use utoipa::Number;
 use utoipa::openapi::path::{self, ParameterIn, ParameterStyle};
 use utoipa::openapi::schema::{ArrayItems, SchemaType, Type};
 use utoipa::openapi::{Content, Deprecated, RefOr, Required, Response, Schema};
@@ -218,7 +219,8 @@ fn parameter(parameter: &RefOr<path::Parameter>, schemas: &Schemas) -> Result<Pa
             return Err(Broken::ParameterPlace(name.clone()));
         }
     };
-    let value = named(name, parameter.schema.as_ref(), schemas)?;
+    let (schema, most) = bounded(parameter.schema.as_ref());
+    let value = named(name, schema, schemas)?;
     let has_commas = place == Place::Query
         && parameter.explode == Some(false)
         && matches!(parameter.style, None | Some(ParameterStyle::Form));
@@ -232,7 +234,25 @@ fn parameter(parameter: &RefOr<path::Parameter>, schemas: &Schemas) -> Result<Pa
         description: parameter.description.clone().unwrap_or_default(),
         is_deprecated: parameter.deprecated == Some(Deprecated::True),
         value,
+        most,
     })
+}
+
+/// A type that this place takes only up to a number: the type and an integer with a `maximum`, both in an `allOf`.
+fn bounded(schema: Option<&RefOr<Schema>>) -> (Option<&RefOr<Schema>>, Option<u64>) {
+    let Some(RefOr::T(Schema::AllOf(both))) = schema else {
+        return (schema, None);
+    };
+    let [of, RefOr::T(Schema::Object(bound))] = both.items.as_slice() else {
+        return (schema, None);
+    };
+    let most = match bound.maximum {
+        Some(Number::Int(most)) => u64::try_from(most).ok(),
+        Some(Number::UInt(most)) => u64::try_from(most).ok(),
+        Some(Number::Float(_)) | None => None,
+    };
+    // Whatever else is said in this way has no name, and is refused for that.
+    most.map_or((schema, None), |most| (Some(of), Some(most)))
 }
 
 /// One of the types of the document, or a list of them.

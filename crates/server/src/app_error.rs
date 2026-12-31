@@ -11,7 +11,7 @@ use axum::extract::path::ErrorKind;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use zettel_api::{ApiErrorCode, StoredFile, WrongBody, WrongField, WrongLimit};
+use zettel_api::{ApiErrorCode, StoredFile, WrongBody, WrongField};
 use zettel_db::{DbError, NotBuilt, Refusal};
 
 use crate::auth::HashError;
@@ -210,15 +210,6 @@ impl From<WrongBody> for AppError {
         Self::BadRequest {
             message: wrong.to_string(),
             field: wrong.field(),
-        }
-    }
-}
-
-impl From<WrongLimit> for AppError {
-    fn from(wrong: WrongLimit) -> Self {
-        Self::BadRequest {
-            message: wrong.to_string(),
-            field: WrongLimit::FIELD.to_owned(),
         }
     }
 }

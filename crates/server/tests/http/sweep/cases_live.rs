@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::world::Caller;
-use super::{Case, in_workspace, no_body, no_query};
+use super::{Case, after_the_latest, in_workspace, no_body, no_query};
 
 pub(super) fn cases() -> Vec<Case> {
     vec![
@@ -58,7 +58,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/recent",
             path: in_workspace,
-            query: no_query,
+            query: after_the_latest,
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,

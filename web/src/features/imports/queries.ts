@@ -1,8 +1,8 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
-import { itemsOf } from "@/api/list";
+import { joined, nextPart } from "@/api/list";
 import { request } from "@/api/request";
 import type { ImportId, ImportStatus, WorkspaceId } from "@/api/types";
 
@@ -41,12 +41,18 @@ export function movesByItself({ is }: ImportStatus): boolean {
   }
 }
 
-/** The caller's own imports, and for admins everybody's, newest first. */
+/** Nothing comes before the newest import. */
+const newest = (): ImportId | null => null;
+
+/** The caller's own imports, and for admins everybody's, newest first, in parts. */
 export const importsQuery = (workspace_id: WorkspaceId) =>
-  queryOptions({
+  infiniteQueryOptions({
     queryKey: keys.imports(workspace_id),
-    queryFn: ({ signal }) =>
-      itemsOf(request(`GET ${W}/imports`, { path: { workspace_id } }, signal)),
+    queryFn: ({ signal, pageParam }) =>
+      request(`GET ${W}/imports`, { path: { workspace_id }, query: { after: pageParam } }, signal),
+    initialPageParam: newest(),
+    getNextPageParam: nextPart,
+    select: joined,
     // The screen says in its own place that its list could not be loaded.
     meta: { handles: "all" },
   });

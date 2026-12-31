@@ -28,7 +28,7 @@ pub(crate) struct WhichItems {
     warning: Option<ImportWarning>,
 }
 
-/// Lists the newest 100 imports of the caller, newest first; an admin gets those of everybody.
+/// Lists the imports of the caller, newest first; an admin gets those of everybody.
 ///
 /// What an import of somebody else is about, an admin does not see: neither what its file is called, nor its labels
 /// and notes.
@@ -39,17 +39,19 @@ pub(crate) struct WhichItems {
     extensions(("x-audience" = json!("full_member")), ("x-token" = json!("none"))),
     params(
         ("workspace_id" = WorkspaceId, Path),
+        PartOf<ImportList>,
     ),
     responses(
-        (status = 200, description = "The imports", body = ImportList),
+        (status = 200, description = "One part of the imports", body = ImportList),
         Refusals,
     )
 )]
 pub(crate) async fn list_imports(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
+    Query(part): Query<PartOf<ImportList>>,
 ) -> Result<Json<ImportList>, AppError> {
-    Ok(Json(state.db().imports(&scope).await?.into()))
+    Ok(Json(state.db().imports(&scope, part).await?))
 }
 
 /// Shows how far an import is, and what it does or would do.

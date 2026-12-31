@@ -821,7 +821,7 @@ The title and the description of each are words of other sites. `find_tools` wit
 }
 
 === list_recent_pages
-Lists the pages the caller opened last, newest first, at most 200. `find_tools` with this name has the rest.
+Lists the pages the caller opened last, newest first. `find_tools` with this name has the rest.
 
 {"readOnlyHint":true,"openWorldHint":false}
 {
@@ -829,6 +829,10 @@ Lists the pages the caller opened last, newest first, at most 200. `find_tools` 
     "after": {
       "description": "The `next` of an answer.",
       "type": "string"
+    },
+    "limit": {
+      "description": "1 to 200 items; 200 by default",
+      "type": "integer"
     }
   },
   "type": "object"

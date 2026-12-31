@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
 import type { PageId } from "@/api/types";
@@ -8,9 +8,11 @@ import { testId } from "@/test/ids";
 import { whenTestEnds } from "@/test/rest";
 
 import { bodyOf } from "../collab/body";
+import { lazily } from "../ui/lazy";
 import { board } from "./board";
 import { unsentLinesIn, wholeText } from "./copy-offer";
-import { COMPARE_MS, KEEP_EVERY_MS, KeptText, missingOn, type PageNow } from "./kept-text";
+import { missingOf, missingOn } from "./kept-before";
+import { COMPARE_MS, KEEP_EVERY_MS, KeptText, type LazyBefore, type PageNow } from "./kept-text";
 import type { WordsToKeep } from "./work";
 
 const page = testId("PageId", 1);
@@ -22,23 +24,30 @@ const MILK: WordsToKeep = {
   lines: [{ text: "Milk", until: 7 }],
 };
 
+/** The code that compares, which has come already but where a test says otherwise. */
+const here = lazily(() => Promise.resolve({ missingOf }));
+beforeAll(() => here.demand());
+
 /** Pages as the test says they are, and the offers that are on screen, which the pool counts too. */
 function pages() {
   const now: { words: { page: PageId; words: WordsToKeep }[]; reads: PageNow } = {
     words: [],
     reads: { is: "coming" },
   };
-  const make = () => {
-    const kept = new KeptText({
-      words: () => [
-        ...now.words,
-        ...board.offers().map((offer) => ({
-          page: offer.page,
-          words: { are: "given_up", text: offer.text } as const,
-        })),
-      ],
-      read: () => now.reads,
-    });
+  const make = (before: LazyBefore = here) => {
+    const kept = new KeptText(
+      {
+        words: () => [
+          ...now.words,
+          ...board.offers().map((offer) => ({
+            page: offer.page,
+            words: { are: "given_up", text: offer.text } as const,
+          })),
+        ],
+        read: () => now.reads,
+      },
+      before,
+    );
     whenTestEnds(() => kept.end());
     return kept;
   };
@@ -123,6 +132,16 @@ describe("the words of a page that are not stored", () => {
     expect(hasDraft(KEPT)).toBe(false);
   });
 
+  it("are shown once for each page, although every offer has the board look again", () => {
+    const other = testId("PageId", 2);
+    keepDraft(KEPT, { by: "ana", words: [MILK] });
+    keepDraft(`text-draft:${other}`, { by: "ana", words: [MILK] });
+    const shown = vi.spyOn(board, "offer");
+    pages().make();
+    vi.advanceTimersByTime(COMPARE_MS);
+    expect(shown.mock.calls.map(([offer]) => offer.page).toSorted()).toEqual([page, other]);
+  });
+
   it("are shown at once when their page has stopped", () => {
     keepDraft(KEPT, { by: "ana", words: [MILK] });
     const { now, make } = pages();
@@ -148,6 +167,37 @@ describe("the words of a page that are not stored", () => {
     pages().make();
     vi.advanceTimersByTime(COMPARE_MS);
     expect(board.offers()).toEqual([]);
+  });
+
+  it("stay kept while the code that compares them does not come, and are shown once it has", async () => {
+    keepDraft(KEPT, { by: "ana", words: [MILK] });
+    let isAway = true;
+    const load = vi.fn(() =>
+      isAway ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve({ missingOf }),
+    );
+    const kept = pages().make(lazily(load));
+    await vi.advanceTimersByTimeAsync(COMPARE_MS);
+    expect(board.offers()).toEqual([]);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(keptDraft(KEPT)).toEqual({ by: "ana", words: [MILK] });
+    // It is asked for again by itself, for as long as there are words that wait for it.
+    isAway = false;
+    await vi.advanceTimersByTimeAsync(KEEP_EVERY_MS);
+    expect(board.offers()).toMatchObject([{ page, why: "reloaded", text: "Milk" }]);
+    kept.keep();
+    expect(hasDraft(KEPT)).toBe(true);
+    const asked = load.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(COMPARE_MS);
+    expect(load).toHaveBeenCalledTimes(asked);
+  });
+
+  it("are shown to nobody when the code comes after the person has gone", async () => {
+    keepDraft(KEPT, { by: "ana", words: [MILK] });
+    const kept = pages().make(lazily(() => Promise.resolve({ missingOf })));
+    kept.end();
+    await vi.advanceTimersByTimeAsync(COMPARE_MS);
+    expect(board.offers()).toEqual([]);
+    expect(hasDraft(KEPT)).toBe(false);
   });
 
   it("are gone with the person", () => {

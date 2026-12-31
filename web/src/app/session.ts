@@ -11,6 +11,7 @@ import { onSessionEnd } from "@/lib/session-end";
 import { markSignedOut, markSignOutOwed, signOutOwed } from "@/lib/signed-out";
 import { leaveFor, reload, type Destination } from "@/lib/leave";
 
+import { browserBelongsTo, watchErasing } from "./belongs";
 import { claimBrowser, comparePerson, diskOwner, eraseLocalData, eraseMemory } from "./erase";
 import { settleSignOut, startSettlingSignOut } from "./owed-sign-out";
 import { isTakingOver, othersLetGo, pagesClosed, undoSignIn } from "./pages-closed";
@@ -18,7 +19,7 @@ import { queryClient } from "./query-client";
 import { signInPrompt, useSessionEnded } from "./sign-in-prompt";
 import { announcePerson, joinTabs } from "./tabs";
 
-export { eraseLocalData, useSessionEnded };
+export { browserBelongsTo, eraseLocalData, useSessionEnded };
 
 /** The person this page is drawn for, or `null` when it is for nobody in particular. */
 function currentPerson(): Me | null {
@@ -350,23 +351,6 @@ function followOtherTab(person: string | null): void {
   }
 }
 
-/**
- * Whether this browser is still `person`'s as far as anybody can tell, by what every tab reads:
- * the note of who signed in last. A page learns that it was replaced a moment after that note is
- * written, and in that moment it must send nothing of its person's any more: the cookie is
- * somebody else's.
- *
- * Only a note that names somebody else says so. A note that is missing or cannot be read says
- * nothing: storage can be blocked, full, or cleared under an open tab, and the person is signed
- * in all the same. Nor does it open anything: the note is also gone between a sign-out and the
- * next sign-in, but a tab that signs out has erased its person by then, and what it kept of them
- * has ended.
- */
-export function browserBelongsTo(person: string): boolean {
-  const owner = diskOwner();
-  return owner === null || owner === person;
-}
-
 /** Back can bring a page out of the browser's memory as it was, after its person has left. */
 function checkRestored({ persisted }: PageTransitionEvent): void {
   if (!persisted) return;
@@ -384,6 +368,7 @@ function checkRestored({ persisted }: PageTransitionEvent): void {
 /** Keeps this page in step with who the browser is signed in as, until the result is called. */
 export function watchPerson(): () => void {
   leaving = false;
+  const stopErasing = watchErasing();
   const stop = joinTabs({ person: followOtherTab, work: unsavedWork, onWork: onUnsavedWork });
   // The socket of a page hears of the end of a session as the workspace's does.
   const stopHearing = onSessionEnd(sessionEnded);
@@ -391,6 +376,7 @@ export function watchPerson(): () => void {
   return () => {
     stop();
     stopHearing();
+    stopErasing();
     window.removeEventListener("pageshow", checkRestored);
   };
 }

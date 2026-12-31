@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::moments::moment_cursor;
 use crate::parts::wire_list;
 use crate::{PageId, PageOrder, Position, Timestamp};
 
@@ -36,7 +37,15 @@ pub struct RecentPage {
 
 wire_list! {
     /// The pages that the caller had open last, the latest first.
-    RecentPageList of RecentPage, whole
+    RecentPageList of RecentPage, after RecentCursor, at most 200
+}
+
+moment_cursor! {
+    /// A place in the list of the pages that the caller had open last. Send back what `next` says. It holds the time as
+    /// well as the page, so it still works when that page has been opened again.
+    RecentCursor, "recent-cursor";
+    #[error("a place in the recent pages must be the `next` of a part of them")]
+    RecentCursorError
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {

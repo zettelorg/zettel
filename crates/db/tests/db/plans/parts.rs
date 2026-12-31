@@ -7,8 +7,9 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, Result, ensure};
 use uuid::Uuid;
 use zettel_api::{
-    ImportId, ItemOrdinal, Limit, NotificationId, PageId, PartOf, Position, SpaceGroup, SpaceId,
-    SpacePlace, ThreadId, ThreadState, TrashCursor, TreeCursor, TreeDepth, TreePlace,
+    ImportId, ItemOrdinal, Limit, NotificationId, PageId, PartOf, Position, RecentCursor,
+    SpaceGroup, SpaceId, SpacePlace, ThreadId, ThreadState, TrashCursor, TreeCursor, TreeDepth,
+    TreePlace,
 };
 use zettel_db::{PageIds, Scope, TreeFrom, WantedTree};
 
@@ -109,6 +110,20 @@ pub(super) async fn of_everything(
             .ask(
                 (who, "later: the trash"),
                 db.trash(scope, PartOf::behind(after)),
+            )
+            .await?;
+    }
+
+    let recent = round
+        .ask((who, "recent pages"), db.recent(scope, PartOf::default()))
+        .await?;
+    let recent = recent.context("nobody is refused")?.items;
+    if let Some(page) = recent.get(recent.len() / 2) {
+        let after = Some(RecentCursor::after(page.visited_at, page.page_id));
+        round
+            .ask(
+                (who, "later: recent pages"),
+                db.recent(scope, PartOf::behind(after)),
             )
             .await?;
     }
@@ -227,6 +242,12 @@ pub(super) async fn of_the_server(round: &mut Round, filled: &Filled) -> Result<
 
 pub(super) async fn of_an_import(round: &mut Round, owner: &Scope, import: ImportId) -> Result<()> {
     let db = round.db().clone();
+    round
+        .ask(
+            ("an import", "later: those that wait"),
+            db.imports(owner, PartOf::behind(Some(import))),
+        )
+        .await?;
     for (what, after) in [
         ("its notes", None),
         ("later: its notes", Some(ItemOrdinal(2_000))),

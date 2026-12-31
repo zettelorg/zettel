@@ -124,6 +124,15 @@ interface Change<Output> {
   landed: (output: Output) => Landed;
 }
 
+/** The title that somebody typed for a change to one page, or `null` for a change without one. */
+const typedIn = (op: PendingOp | null): PageTitle | null => (op?.op === "rename" ? op.title : null);
+
+/** Whether a page has a title, an icon or other names that the tree does not show yet. */
+function isBehind(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === "title_changed" || code === "value_changed";
+}
+
 const onePage = (page: Page): Landed => ({ changed: [page], removed: [] });
 
 function action<Input, Output>(send: (input: Input) => Promise<Output>): TreeAction<Input, Output> {
@@ -199,7 +208,7 @@ export function treeActions(context: ActionContext): TreeActions {
   };
 
   const edit = (page: PageId, name: string, op: PendingOp | null, body: ChangePage) => {
-    const typed = op?.op === "rename" ? op.title : null;
+    const typed = typedIn(op);
     return run(
       {
         name,
@@ -214,9 +223,7 @@ export function treeActions(context: ActionContext): TreeActions {
         landed: onePage,
       },
       (error) => {
-        // The page has a title, an icon or other names that the tree does not show yet.
-        const code = errorCode(error);
-        if (code === "title_changed" || code === "value_changed") store.changedMuch();
+        if (isBehind(error)) store.changedMuch();
         say(error, typed);
       },
     );

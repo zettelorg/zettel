@@ -121,6 +121,7 @@ pub(crate) async fn follow(
     if !request.headers().contains_key(header::AUTHORIZATION) {
         return next.run(request).await;
     }
+    let call = request.extensions().get::<ToolCall>().cloned();
     let noted = Noted::default();
     request.extensions_mut().insert(noted.clone());
     let response = next.run(request).await;
@@ -128,7 +129,7 @@ pub(crate) async fn follow(
         return response;
     };
     let outcome = outcome(&response);
-    if outcome == Some(Ok(())) {
+    if outcome == Some(Ok(())) && call.is_none_or(|call| call.takes_count()) {
         state.read_counts().add(scope, operation);
     }
     match (scope.activity(), outcome) {

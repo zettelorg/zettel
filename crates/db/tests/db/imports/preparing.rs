@@ -158,7 +158,12 @@ async fn an_upload_that_is_cancelled_takes_no_more() -> Result<()> {
     let stage = Stage::new().await?;
     let scope = stage.scope(&stage.world.a.member).await?;
     let upload = begin(&stage, &stage.world.a.member, 10).await??;
-    let import = stage.db.imports(&scope).await?.remove(0);
+    let import = stage
+        .db
+        .imports(&scope, PartOf::default())
+        .await?
+        .items
+        .remove(0);
     assert_eq!(import.status, ImportStatus::Uploading);
     stage.db.cancel_import(&scope, import.id).await?;
     assert!(stage.texts(BLOBS).await?.is_empty());

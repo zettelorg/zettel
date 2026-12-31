@@ -10,6 +10,7 @@ export type { SearchCoverage } from "../generated/SearchCoverage";
 export type { SearchCursor } from "../generated/SearchCursor";
 export type { SearchHit } from "../generated/SearchHit";
 export type { SearchIndexInfo } from "../generated/SearchIndexInfo";
+export type { SearchLimit } from "../generated/SearchLimit";
 export type { SearchReason } from "../generated/SearchReason";
 export type { SearchRequest } from "../generated/SearchRequest";
 export type { SearchResponse } from "../generated/SearchResponse";

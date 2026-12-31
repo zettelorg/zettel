@@ -88,6 +88,7 @@ mod limits;
 pub mod line;
 mod lists;
 mod member;
+mod moments;
 mod newtypes;
 mod once;
 mod page;
@@ -236,7 +237,10 @@ pub use page_tree::{
     TreeDepth, TreeItem, TreeItemError, TreeItemId, TreeItemKind, TreePlace, TreeThing,
 };
 pub use parts::{InParts, Limit, ListLimit, NoNext, PartOf, WrongLimit};
-pub use personal::{Favorite, FavoriteList, RecentPage, RecentPageList, SetFavorite};
+pub use personal::{
+    Favorite, FavoriteList, RecentCursor, RecentCursorError, RecentPage, RecentPageList,
+    SetFavorite,
+};
 pub use place::{
     AccessChangeConsent, ListEnd, MovePage, NewPlace, OldPlace, PageMove, PageRestore, PlaceWas,
     SaidPlace, Side,
@@ -275,9 +279,9 @@ pub use scim::{
 };
 pub use search::{
     DateRange, DaySpan, Edge, Emphasis, FoundBy, IndexProgress, IndexState, PathStep, ReadAs,
-    SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchPlace,
-    SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet, SearchSort, SearchText,
-    TextPart, Typing,
+    SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchLimit,
+    SearchPlace, SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet,
+    SearchSort, SearchText, TextPart, Typing,
 };
 pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,

@@ -58,6 +58,8 @@ async fn whoever_asks_for_too_much_at_once_hears_how_much_there_can_be() -> Resu
         ("/page-tree", 500),
         ("/trash", 500),
         ("/audit", 100),
+        ("/imports", 100),
+        ("/recent", 200),
     ] {
         for good in [1, most] {
             let answer = stage.get(owner, &format!("{list}?limit={good}")).await?;
@@ -72,7 +74,9 @@ async fn whoever_asks_for_too_much_at_once_hears_how_much_there_can_be() -> Resu
         let search = json!({ "text": "", "limit": limit });
         stage.send(owner, Method::POST, "/search", search).await
     };
-    refused(search(json!(21)).await?, 20)?;
+    for bad in [0, 21, 5001] {
+        refused(search(json!(bad)).await?, 20)?;
+    }
     let one: SearchResponse = search(json!(1)).await?.json()?;
     assert!(one.items.len() <= 1, "{one:?}");
     stage.db.close().await

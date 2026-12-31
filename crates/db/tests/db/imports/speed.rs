@@ -5,7 +5,7 @@
 use anyhow::{Context as _, Result, ensure};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use zettel_api::ImportStatus;
+use zettel_api::{ImportStatus, PartOf};
 use zettel_db::Db;
 use zettel_db::imports::Progress;
 
@@ -138,7 +138,7 @@ async fn a_large_import(before: Before) -> Result<()> {
     let all = i64::from(NOTES);
 
     let before = read(&pool).await?;
-    let waiting = db.imports(&owner).await?;
+    let waiting = db.imports(&owner, PartOf::default()).await?.items;
     let shown = read(&pool).await? - before;
     ensure!(shown < 20 * all, "showing reads {shown} rows");
     let waiting = waiting

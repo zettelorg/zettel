@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use time::{Date, Month, OffsetDateTime, Time};
 use zettel_api::{
-    DaySpan, Limit, PageId, SearchCursor, SearchPlace, SearchRank, SearchRequest, SearchResponse,
-    SearchSort, TagId, Typing as Sent,
+    DaySpan, PageId, SearchCursor, SearchLimit, SearchPlace, SearchRank, SearchRequest, SearchSort,
+    TagId, Typing as Sent,
 };
 use zettel_db::search::PageFilters;
 use zettel_find::Typing;
@@ -84,7 +84,7 @@ impl Wanted {
                 edited: edited.into_iter().map(moments).collect(),
                 created: created.into_iter().map(moments).collect(),
             },
-            limit: Limit::<SearchResponse>::read(request.limit)?.get().into(),
+            limit: request.limit.unwrap_or(SearchLimit::MAX).get().into(),
             look_in: if request.title_only {
                 LookIn::Titles
             } else {

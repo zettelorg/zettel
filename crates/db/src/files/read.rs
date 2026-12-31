@@ -18,8 +18,6 @@ impl Refusal {
     pub const NO_FILE: Self = Self::new(ApiErrorCode::NotFound, "no such file on this page");
 }
 
-/// How many files one part of the list has. The API says so too, at [`FileList`].
-
 /// A file as it is served.
 #[derive(Debug, Clone)]
 pub struct FileOnPage {

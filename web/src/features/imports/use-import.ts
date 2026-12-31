@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { keys } from "@/api/keys";
-import { nextPart } from "@/api/list";
+import { joined, nextPart } from "@/api/list";
 import { request } from "@/api/request";
 import type {
   Import,
@@ -56,13 +56,24 @@ export function useShow(): (id: ImportId | null) => void {
   );
 }
 
+/** The imports that there have been, newest first: those that were asked for so far. */
+export interface Earlier {
+  imports: readonly Import[];
+  /** The server has more. */
+  hasMore: boolean;
+  asking: boolean;
+  /** Why the next part did not come. */
+  failure: Error | null;
+  more: () => Promise<{ isError: boolean }>;
+}
+
 /** Which import the screen is about, as far as the list of them says. */
 export type Choice =
   | { is: "loading" }
   /** Nothing is known: the list could not be loaded. */
   | { is: "unknown"; error: Error; retry: () => void; retrying: boolean }
   /** No import to show: the place to begin one. */
-  | { is: "start"; earlier: readonly Import[] }
+  | { is: "start"; earlier: Earlier }
   /** This one. `listed` is what the list said of it, if it has it. */
   | { is: "import"; id: ImportId; listed: Import | undefined };
 
@@ -84,12 +95,14 @@ export function useChoice(): Choice {
   /** The reader's own import that is not over, unless it is what is left of that upload. */
   const waits = ({ by, status }: Import): boolean =>
     by?.user_id === me && isOpen(status) && !(ended && status.is === "uploading");
-  const list = useQuery({
+  const list = useInfiniteQuery({
     ...importsQuery(workspace.id),
     // What this tab stopped sending is still listed as arriving, until the server has noticed.
     // The list is asked again until it says what became of it.
     refetchInterval: ({ state }) =>
-      ended && state.data?.some(({ by, status }) => by?.user_id === me && status.is === "uploading")
+      ended &&
+      state.data !== undefined &&
+      joined(state.data).some(({ by, status }) => by?.user_id === me && status.is === "uploading")
         ? POLL_MS
         : false,
   });
@@ -130,7 +143,16 @@ export function useChoice(): Choice {
   if (id !== undefined) {
     return { is: "import", id, listed: list.data?.find((entry) => entry.id === id) };
   }
-  if (list.data !== undefined) return { is: "start", earlier: list.data };
+  if (list.data !== undefined) {
+    const earlier = {
+      imports: list.data,
+      hasMore: list.hasNextPage,
+      asking: list.isFetchingNextPage,
+      failure: list.isFetchNextPageError ? list.error : null,
+      more: list.fetchNextPage,
+    };
+    return { is: "start", earlier };
+  }
   if (list.error === null) return { is: "loading" };
   const retry = () => void list.refetch();
   return { is: "unknown", error: list.error, retry, retrying: list.isRefetching };
@@ -163,8 +185,16 @@ export function useImport(id: ImportId, listed: Import | undefined): Known {
   const answer = one.isPlaceholderData ? undefined : one.data;
   useEffect(() => {
     if (answer === undefined) return;
-    client.setQueryData<Import[]>(keys.imports(workspace.id), (list) =>
-      list?.map((entry) => (entry.id === answer.id ? answer : entry)),
+    client.setQueryData(importsQuery(workspace.id).queryKey, (list) =>
+      list === undefined
+        ? undefined
+        : {
+            ...list,
+            pages: list.pages.map((part) => ({
+              ...part,
+              items: part.items.map((entry) => (entry.id === answer.id ? answer : entry)),
+            })),
+          },
     );
     // What was chosen for it is of no use once it is over.
     if (!isOpen(answer.status)) forgetChoices([answer.id]);

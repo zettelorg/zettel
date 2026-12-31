@@ -9,7 +9,7 @@ use std::io::{Cursor, Read as _};
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use zettel_api::{AccessLevel, ApiErrorCode, NotificationList, PageId, Unread};
 use zettel_export::Manifest;
 use zettel_test_support::fixtures::Actor;
@@ -76,19 +76,27 @@ pub(super) fn is_empty_list(body: &[u8]) -> bool {
         Ok(found) if found["count"].is_string() => {
             serde_json::from_value::<Unread>(found).is_ok_and(Unread::is_nothing)
         }
-        Ok(list) => list["items"].is_array() && list["next"].is_null() && has_nothing(&list),
+        Ok(Value::Object(list)) => is_part_of_nothing(&list),
+        Ok(_) => false,
         Err(_) => is_empty_export(body),
     }
 }
 
-/// Whether no list in an answer has anything in it: neither its own, nor one of names beside it. What the comments of an
-/// inbox name is of pages and people, too.
-fn has_nothing(answer: &Value) -> bool {
-    match answer {
-        Value::Array(items) => items.is_empty(),
-        Value::Object(fields) => fields.values().all(has_nothing),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => true,
-    }
+/// Whether a list is empty, ends here, and says nothing beside that. A field that nobody has decided about here counts as
+/// something: it could be the title of what the list is about.
+fn is_part_of_nothing(list: &Map<String, Value>) -> bool {
+    let is_empty = |value: &Value| value.as_array().is_some_and(Vec::is_empty);
+    let has = |name: &str, holds: &dyn Fn(&Value) -> bool| list.get(name).is_some_and(holds);
+    let says_nothing = |(name, value): (&String, &Value)| match name.as_str() {
+        "items" | "read_as" => is_empty(value),
+        "next" => value.is_null(),
+        // How far the search index is, and what the workspace allows. Both are the same whatever somebody can open.
+        "index" | "allowed" => true,
+        // What the comments of an inbox name is of pages and people.
+        "named" => (value.as_object()).is_some_and(|named| named.values().all(is_empty)),
+        _ => false,
+    };
+    has("items", &is_empty) && has("next", &Value::is_null) && list.iter().all(says_nothing)
 }
 
 /// Whether these bytes are an export with what every archive has, and nothing else: no page, and none that is
@@ -230,6 +238,22 @@ fn an_empty_list_is_recognised() {
             r#"{"items":[],"next":null,"named":{"people":[],"pages":[]}}"#,
             true,
         ),
+        // It says what it is about, or whose it is.
+        (
+            r#"{"items":[],"next":null,"conversation":{"title":"x"}}"#,
+            false,
+        ),
+        (
+            r#"{"items":[],"next":null,"thread":{"quote":"x"},"named":{"people":[],"pages":[]}}"#,
+            false,
+        ),
+        (r#"{"items":[],"next":null,"total":3}"#, false),
+        (
+            r#"{"items":[],"next":null,"allowed":{"is":"allowed"}}"#,
+            true,
+        ),
+        (r#"{"items":[]}"#, false),
+        (r#"{"items":[],"next":null,"named":"x"}"#, false),
         // It names a page, or somebody.
         (NAMES_A_PAGE, false),
         (NAMES_SOMEBODY, false),

@@ -141,7 +141,10 @@ describe("a new connection", () => {
     const form = await opened();
     await user.type(form.getByLabelText("Key"), "sk-made-up-0123456789");
     await user.type(form.getByLabelText("Name"), " for work");
-    const written = JSON.stringify([{ ...localStorage }, { ...sessionStorage }]);
+    const written = JSON.stringify([
+      Object.entries(window.localStorage),
+      Object.entries(window.sessionStorage),
+    ]);
     expect(written).toContain("Claude for work");
     expect(written).not.toContain("sk-made-up");
     await user.keyboard("{Escape}");

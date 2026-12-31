@@ -14,6 +14,11 @@ export async function itemsOf<Item>(answer: Promise<Part<Item, never>>): Promise
   return (await answer).items;
 }
 
+/** The beginning of a list that comes in parts, as much as one part has: for whoever needs no more of it. */
+export async function beginningOf<Item>(answer: Promise<Part<Item, unknown>>): Promise<Item[]> {
+  return (await answer).items;
+}
+
 /** Asks for the part of a list that follows `after`, or for the first one. Say the type of `after`: it is not found by itself. */
 type AskForPart<Item, Cursor> = (after: Cursor | null) => Promise<Part<Item, Cursor>>;
 

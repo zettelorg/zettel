@@ -6346,7 +6346,7 @@
         ]
       },
       "ImportList": {
-        "description": "The newest imports, newest first.",
+        "description": "Imports, newest first.",
         "properties": {
           "items": {
             "items": {
@@ -6355,12 +6355,19 @@
             "type": "array"
           },
           "next": {
-            "$ref": "#/components/schemas/NoNext"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImportId",
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "items",
-          "next"
+          "items"
         ],
         "type": "object"
       },
@@ -13911,6 +13918,11 @@
         ],
         "type": "object"
       },
+      "RecentCursor": {
+        "description": "A place in the list of the pages that the caller had open last. Send back what `next` says. It holds the time as\nwell as the page, so it still works when that page has been opened again.",
+        "format": "recent-cursor",
+        "type": "string"
+      },
       "RecentPage": {
         "properties": {
           "page_id": {
@@ -13943,12 +13955,19 @@
             "type": "array"
           },
           "next": {
-            "$ref": "#/components/schemas/NoNext"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecentCursor",
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "items",
-          "next"
+          "items"
         ],
         "type": "object"
       },
@@ -15410,6 +15429,13 @@
         ],
         "type": "object"
       },
+      "SearchLimit": {
+        "description": "How many pages a search gives at once.",
+        "format": "int32",
+        "maximum": 20,
+        "minimum": 1,
+        "type": "integer"
+      },
       "SearchReason": {
         "description": "Why a page is in the results.",
         "oneOf": [
@@ -15507,7 +15533,7 @@
             "description": "Edited last on this day or before."
           },
           "limit": {
-            "$ref": "#/components/schemas/ListLimit",
+            "$ref": "#/components/schemas/SearchLimit",
             "description": "1 to 20 pages; 20 by default."
           },
           "sort": {
@@ -20153,7 +20179,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 100,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -22799,7 +22833,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 200,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -23706,7 +23748,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 20,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -24002,7 +24052,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 100,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -25993,6 +26051,32 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "The `next` of the answer before",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ImportId"
+            }
+          },
+          {
+            "description": "1 to 100 items; 100 by default",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 100,
+                  "type": "integer"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -26004,7 +26088,7 @@
                 }
               }
             },
-            "description": "The imports"
+            "description": "One part of the imports"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -26031,7 +26115,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the newest 100 imports of the caller, newest first; an admin gets those of everybody.",
+        "summary": "Lists the imports of the caller, newest first; an admin gets those of everybody.",
         "tags": [
           "imports"
         ],
@@ -26322,7 +26406,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 500,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -27081,7 +27173,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 50,
+                  "type": "integer"
+                }
+              ]
             }
           },
           {
@@ -27583,7 +27683,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 500,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -28748,7 +28856,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 100,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -29592,7 +29708,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 500,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -30400,7 +30524,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 100,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -32202,7 +32334,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 25,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -32469,7 +32609,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 50,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -33039,7 +33187,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 50,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -34299,7 +34455,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 100,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -34434,6 +34598,32 @@
             "schema": {
               "$ref": "#/components/schemas/WorkspaceId"
             }
+          },
+          {
+            "description": "The `next` of the answer before",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RecentCursor"
+            }
+          },
+          {
+            "description": "1 to 200 items; 200 by default",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 200,
+                  "type": "integer"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -34445,7 +34635,7 @@
                 }
               }
             },
-            "description": "The pages"
+            "description": "One part of the pages"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -34472,7 +34662,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the pages the caller opened last, newest first, at most 200.",
+        "summary": "Lists the pages the caller opened last, newest first.",
         "tags": [
           "pages"
         ],
@@ -35746,7 +35936,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 100,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -35824,7 +36022,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 100,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -36167,7 +36373,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 500,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],
@@ -36330,7 +36544,15 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ListLimit"
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ListLimit"
+                },
+                {
+                  "maximum": 5000,
+                  "type": "integer"
+                }
+              ]
             }
           }
         ],

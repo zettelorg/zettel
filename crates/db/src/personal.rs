@@ -4,12 +4,15 @@ use std::time::Duration;
 
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, Favorite, PageId, PageOrder, Position, RecentPage};
+use zettel_api::{
+    ApiErrorCode, Favorite, PageId, PageOrder, PartOf, Position, RecentCursor, RecentPage,
+    RecentPageList,
+};
 
 use crate::access::{as_reader, list_of, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::read_all;
-use crate::tree::{Other, Place, place};
+use crate::tree::{Other, Place, part, place};
 use crate::write::{WorkspaceTx, retry, waits_for_nothing};
 use crate::{Db, DbError, Refusal, Scope, WorkspaceSignal};
 
@@ -18,9 +21,6 @@ const HALF_LIFE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// How many visited pages are kept for one member of a workspace.
 const KEPT_VISITS: i64 = 1000;
-
-/// How many of them are sent.
-const SENT_VISITS: i64 = 200;
 
 /// A score as it is now, of a row that was visited a while ago. `$half_life` is the parameter that holds
 /// [`HALF_LIFE`] in seconds. The limit on how often it is halved is there because Postgres fails when
@@ -171,14 +171,20 @@ impl Db {
         commit_favorites(tx).await
     }
 
-    /// The pages that the caller opened last, the latest first, at most 200. Leaves out those that are in
-    /// the trash or that the caller cannot see now.
+    /// The pages that the caller opened last, the latest first: a part of them. Leaves out those that are in the trash or
+    /// that the caller cannot see now.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn recent(&self, scope: &Scope) -> Result<Vec<RecentPage>, DbError> {
-        // From the last one back, until there are enough: the two `OFFSET 0` keep Postgres to that.
+    pub async fn recent(
+        &self,
+        scope: &Scope,
+        wanted: PartOf<RecentPageList>,
+    ) -> Result<RecentPageList, DbError> {
+        let PartOf { after, limit } = wanted;
+        // Every part sorts all of their visits, of which there are few ([`KEPT_VISITS`]), so nothing is lost by a first part that
+        // begins at no value. From the last one back, until there are enough: the two `OFFSET 0` keep Postgres to that.
         let rows: Vec<VisitRow> = as_reader(
             concat!(
                 readable_cte!(),
@@ -188,21 +194,28 @@ impl Db {
                 ")::bigint AS score_milli
                    FROM (
                      SELECT * FROM page_visits WHERE workspace_id = $1 AND user_id = $2
+                        AND ($6::timestamptz IS NULL OR (visited_at, page_id) < ($6, $7))
                       ORDER BY visited_at DESC, page_id DESC OFFSET 0
                    ) v CROSS JOIN LATERAL (
                      SELECT 1 FROM pages p
                       WHERE p.workspace_id = $1 AND p.id = v.page_id AND p.trashed_at IS NULL
                         AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE OFFSET 0
                    ) p
-                  ORDER BY v.visited_at DESC, v.page_id DESC LIMIT $6"
+                  ORDER BY v.visited_at DESC, v.page_id DESC LIMIT $8"
             ),
             scope,
         )
         .bind(HALF_LIFE.as_secs_f64())
-        .bind(SENT_VISITS)
+        .bind(after.map(|place| OffsetDateTime::from(place.at())))
+        .bind(after.map(|place| place.page_id().0))
+        .bind(part::limit(limit))
         .fetch_all(&self.pool)
         .await?;
-        read_all(rows)
+        let visits: Vec<RecentPage> = read_all(rows)?;
+        let (items, next) = part::cut(visits, limit, |visit| {
+            RecentCursor::after(visit.visited_at, visit.page_id)
+        });
+        Ok(RecentPageList { items, next })
     }
 
     /// Remembers that the caller opened a page just now. Whoever opens it again within a minute has

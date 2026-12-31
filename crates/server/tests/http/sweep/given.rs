@@ -28,6 +28,11 @@ pub(super) fn after_the_start(_: &World) -> String {
     "?after=00000000-0000-7000-8000-000000000000&limit=20".to_owned()
 }
 
+/// The same for one that goes by the time at which something happened: after a moment in the year 2100.
+pub(super) fn after_the_latest(_: &World) -> String {
+    "?after=4102444800000000_00000000-0000-7000-8000-000000000000&limit=20".to_owned()
+}
+
 pub(super) fn no_body(_: &World) -> Value {
     Value::Null
 }

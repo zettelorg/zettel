@@ -21,8 +21,8 @@ pub struct Import {
 }
 
 wire_list! {
-    /// The newest imports, newest first.
-    ImportList of Import, whole
+    /// Imports, newest first.
+    ImportList of Import, after ImportId, at most 100
 }
 
 /// What the uploaded file is called, for whoever may know.
