@@ -369,6 +369,9 @@ pub enum HealthStatus {
 pub struct Info {
     pub name: String,
     pub version: String,
+    /// Which build of the browser's app the server has. The app has the same text in itself, so an open tab sees whether
+    /// it is another one by now. `null` for a server without one.
+    pub ui: Option<String>,
     /// Whether somebody who edits a page can have this server fetch what a link leads to.
     pub link_previews: Offered,
     /// Whether pages show videos, maps and the like of other sites, once their reader has agreed.

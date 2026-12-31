@@ -72,7 +72,8 @@ impl Slip {
 }
 
 /// From one word of a text to another one, and up to so many characters of the white space before and behind them.
-/// `None` if a character that is written with several is at an end of the words and is white space.
+/// `None` if a character that is written with several is at an end of the words and is white space: the number of one, or
+/// a backslash, which breaks the line if the line ends behind it.
 fn stretch(
     markdown: &str,
     from: Index,
@@ -89,7 +90,8 @@ fn stretch(
     let end = last.as_ptr().addr() - markdown.as_ptr().addr() + last.len();
     let stretch = markdown.get(start..end)?;
     let is_number = |it: &str| it.contains("&#") || it.contains(";#");
-    let is_open = is_number(all.get(first)?) || is_number(last) || stretch.ends_with('\\');
+    let has_number = is_number(all.get(first)?) || is_number(last);
+    let is_open = has_number || *all.get(first)? == "\\" || stretch.ends_with('\\');
     let has_space = |c: &char| c.is_whitespace();
     let (above, below) = (markdown.get(..start)?, markdown.get(end..)?);
     let space = above.chars().rev().take_while(has_space).take(before);

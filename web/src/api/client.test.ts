@@ -49,7 +49,13 @@ async function failure(response: Response): Promise<ApiError> {
 
 describe("request", () => {
   it("asks for JSON and answers with the route's own type", async () => {
-    const info: Info = { name: "zettel", version: "1.2.3", link_previews: "on", embeds: "on" };
+    const info: Info = {
+      name: "zettel",
+      version: "1.2.3",
+      ui: null,
+      link_previews: "on",
+      embeds: "on",
+    };
     const fetchMock = answer(Response.json(info));
 
     const got = await request("GET /api/info", {});
