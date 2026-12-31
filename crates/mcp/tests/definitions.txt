@@ -894,7 +894,7 @@ ask from the beginning.
       "type": "string"
     },
     "depth": {
-      "description": "1 to 5 levels below the first; 3 by default",
+      "description": "1 to 5 levels below the first; 2 by default",
       "format": "int32",
       "maximum": 5,
       "minimum": 1,

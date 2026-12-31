@@ -178,7 +178,7 @@ Each line of `tree` has a title and its id in the last brackets, indented below 
       "type": "string"
     },
     "depth": {
-      "description": "1 to 5 levels below the first; 3 by default",
+      "description": "1 to 5 levels below the first; 2 by default",
       "type": "integer"
     },
     "limit": {

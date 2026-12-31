@@ -20,7 +20,7 @@ small_number! {
 
 impl Default for TreeDepth {
     fn default() -> Self {
-        Self(3)
+        Self(2)
     }
 }
 

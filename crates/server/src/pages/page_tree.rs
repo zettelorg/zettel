@@ -96,7 +96,7 @@ impl Asked {
         ("workspace_id" = WorkspaceId, Path),
         ("page_ids" = Option<Vec<PageId>>, Query, style = Form, explode = false, description = "1 to 100 pages, to show what is below them"),
         ("space_id" = Option<SpaceId>, Query, description = "Only what is in this space"),
-        ("depth" = Option<TreeDepth>, Query, description = "1 to 5 levels below the first; 3 by default"),
+        ("depth" = Option<TreeDepth>, Query, description = "1 to 5 levels below the first; 2 by default"),
         PartOf<PageTree>,
     ),
     responses(
