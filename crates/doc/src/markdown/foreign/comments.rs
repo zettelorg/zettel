@@ -212,25 +212,10 @@ impl Found {
             if sign.is_itself(open, (&shape, end)) {
                 continue;
             }
-            if let Some(from) = open {
-                if sign.can_close(from, &shape) {
-                    let is_together = shape.are_together(from.at, sign.at);
-                    let at = from.at..sign.at + SIGN.len();
-                    found.comments.push((at, is_together));
-                    open = None;
-                    continue;
-                }
-                if sign.is_percent {
-                    continue;
-                }
-                found.stray();
-                open = None;
-            }
-            if sign.can_open() {
-                open = Some(sign);
-            } else if !sign.is_percent {
-                found.unclear += 1;
-            }
+            open = match open {
+                Some(from) => found.goes_on(from, sign, &shape),
+                None => found.begins(sign),
+            };
         }
         if open.is_some() {
             found.stray();
@@ -241,6 +226,32 @@ impl Found {
             found.unclear += 2 * (before - found.comments.len());
         }
         found
+    }
+
+    /// Which sign is open after this one, if none was.
+    fn begins(&mut self, sign: Sign) -> Option<Sign> {
+        if sign.can_open() {
+            return Some(sign);
+        }
+        if !sign.is_percent {
+            self.unclear += 1;
+        }
+        None
+    }
+
+    /// The same if `open` was.
+    fn goes_on(&mut self, open: Sign, sign: Sign, shape: &Shape) -> Option<Sign> {
+        if sign.can_close(open, shape) {
+            let at = open.at..sign.at + SIGN.len();
+            let is_together = shape.are_together(open.at, sign.at);
+            self.comments.push((at, is_together));
+            return None;
+        }
+        if sign.is_percent {
+            return Some(open);
+        }
+        self.stray();
+        self.begins(sign)
     }
 
     fn stray(&mut self) {

@@ -239,3 +239,25 @@ async fn a_file_that_stays_out_is_named() -> Result<()> {
     assert!(!pages.contains("map.pdf"), "{pages}");
     stage.end().await
 }
+
+/// The page of a note stays as it is, also if the note shows a new picture now. That is on a page of its own then.
+#[tokio::test]
+async fn a_new_picture_of_a_note_that_stays_is_somewhere() -> Result<()> {
+    let stage = Stage::new().await?;
+    let mut files: Vec<File> = (1..=2)
+        .map(|at| note(&format!("{at}.md"), "Mine"))
+        .collect();
+    files.push(note(".obsidian/app.json", "{}"));
+    imported(&stage, &files).await?;
+    // Nothing is changed, so it is the same folder, however small.
+    assert_eq!(existing(&stage, &files).await?, (2, 2));
+    files.extend((3..=6).map(|at| note(&format!("{at}.md"), "More")));
+    imported(&stage, &files).await?;
+    files[0].1 = b"Mine ![[new.png]]".to_vec();
+    files.push(note("new.png", "PNG"));
+    let (_, report, root) = imported(&stage, &files).await?;
+    assert_eq!(report.importable, 7);
+    let pages = picture(&stage.test_db, root).await?.join("\n");
+    assert!(pages.contains("new.png"), "{pages}");
+    stage.end().await
+}

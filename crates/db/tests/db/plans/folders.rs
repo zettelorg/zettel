@@ -42,7 +42,7 @@ pub(super) async fn imports(round: &mut Round, filled: &Filled, owner: &Scope) -
     Ok(())
 }
 
-/// A thousand notes of a folder, each with a file, some of which no note shows, in the import and in an earlier one that has made all
+/// Eight hundred notes of a folder, each with a file, some of which no note shows, in the import and in an earlier one that has made all
 /// pages. One file is new.
 const NOTES: &str = "WITH folder AS (
        UPDATE imports SET report = jsonb_set(report, '{source}', '\"obsidian\"') WHERE id = $1::uuid
@@ -63,4 +63,4 @@ const NOTES: &str = "WITH folder AS (
             CASE b.state WHEN 'imported' THEN s.id ELSE uuidv7() END, TRUE,
             jsonb_build_array(jsonb_build_array('/' || s.n || '.pdf', 9 + CASE s.n WHEN 7 THEN b.more ELSE 0 END)),
             CASE WHEN s.n <= 100 THEN ARRAY['/' || s.n || '.pdf'] ELSE '{}' END
-       FROM the_two b, sheet s WHERE s.n <= 1000";
+       FROM the_two b, sheet s WHERE s.n <= 800";

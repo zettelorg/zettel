@@ -220,10 +220,13 @@ fn in_line(blocks: Vec<Block>) -> Option<Vec<Inline>> {
         })
     };
     let mut line = crate::blocks::Line::default();
-    for (nth, block) in blocks.into_iter().enumerate() {
-        if nth > 0 {
+    let mut has_gap = true;
+    for block in blocks {
+        if !has_gap {
             line.push_text(" ", &[]);
         }
+        has_gap = matches!(&block.content, BlockContent::Paragraph { text }
+            if matches!(text.last(), Some(Inline::Text { text, .. }) if text.ends_with(char::is_whitespace)));
         match block.content {
             BlockContent::Paragraph { text } => text.into_iter().for_each(|it| line.push(it)),
             BlockContent::PageLink { page_id } => line.push(Inline::PageLink { page_id }),

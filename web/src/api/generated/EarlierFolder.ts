@@ -18,7 +18,7 @@ import_id: ImportId,
  */
 at: Timestamp, 
 /**
- * What happens if nobody says anything else. `go_on` if at least three notes and half of the smaller folder say the
- * same as then.
+ * What happens if nobody says anything else. `go_on` if nothing in the folder has changed, or if at least three notes and half
+ * of the smaller folder say the same as then.
  */
 proposal: EarlierFolderChoice, go_on: ImportNeeds, as_new: ImportNeeds, };
