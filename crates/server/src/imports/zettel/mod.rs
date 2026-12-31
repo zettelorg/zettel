@@ -18,7 +18,7 @@ use zettel_api::{
 };
 use zettel_db::imports::{PageTimes, PastTime};
 use zettel_doc::blocks::held;
-use zettel_import::{EntryPath, ImportError, Pieces, Sheet, SheetId, ZettelExport};
+use zettel_import::{EntryPath, ImportError, PageRoom, Pieces, Sheet, SheetId, ZettelExport};
 
 pub(super) use self::listing::{items, report};
 use self::rewrite::Rewrite;
@@ -108,7 +108,12 @@ pub(super) fn content<R: Read + Seek>(
             ..Content::default()
         });
     }
-    let pieces = match export.page(index(ordinal), beside.room / 3) {
+    let room = PageRoom {
+        kept: beside.room / 3,
+        all: beside.room,
+        is_last: beside.is_all,
+    };
+    let pieces = match export.page(index(ordinal), room) {
         Ok(Some(pieces)) => pieces,
         Ok(None) => return Ok(damaged(export, ordinal, unlinked, beside)?),
         Err(ImportError::NoRoom { .. }) => return Err(NoPages::NoRoom),
@@ -134,6 +139,7 @@ pub(super) fn content<R: Read + Seek>(
     }
     append(&mut rewrite, sheet, unlinked, &mut draft);
     draft.memory = held(&draft.blocks);
+    draft.was_a_page = true;
     (draft.files, draft.tally) = rewrite.end();
     if draft.memory > beside.room / 3 {
         return Err(NoPages::NoRoom);

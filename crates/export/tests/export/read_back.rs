@@ -4,12 +4,20 @@ use std::io::{self, Read};
 
 use serde_json::{Value, json};
 use zettel_api::{Block, ExportFormat};
-use zettel_export::{PageContent, PageNotRead, PagePieces, PageRecord};
+use zettel_export::{PageContent, PageNotRead, PagePieces, PageRecord, PageRoom};
 
 use crate::support::{Setting, Sheet, file_id, page_id, thread, unpacked, written};
 
 const GOLDEN: &str = include_str!("../../../api/src/blocks_golden.json");
-const PLENTY: usize = 512 << 20;
+const PLENTY: PageRoom = within(512 << 20);
+
+const fn within(room: usize) -> PageRoom {
+    PageRoom {
+        kept: room,
+        all: room,
+        is_last: false,
+    }
+}
 
 fn record(sheet: Sheet) -> Vec<u8> {
     let name = format!("zettel/pages/{}.json", sheet.id.0);
@@ -154,7 +162,7 @@ fn a_page_takes_no_more_memory_than_it_may() {
         loop {
             let mut read = None;
             let taken = allocation_counter::measure(|| {
-                read = Some(PageRecord::read_pieces(json.as_bytes(), room));
+                read = Some(PageRecord::read_pieces(json.as_bytes(), within(room)));
             });
             assert!(
                 taken.bytes_max <= room as u64 + 50_000,
@@ -173,4 +181,29 @@ fn a_page_takes_no_more_memory_than_it_may() {
             json.len()
         );
     }
+}
+
+/// What was said about a page can be a hundred times what is on it. Where there is no room for all of it, the text comes.
+#[test]
+fn a_page_with_more_threads_than_there_is_room_for_keeps_its_text() {
+    let mut page = trip();
+    page.threads = (1..=400)
+        .map(|number| thread(number, &"word ".repeat(200)))
+        .collect();
+    let json = record(page);
+    let room = within(400_000);
+    let wanted = PageRecord::read_pieces(&*json, room);
+    assert!(matches!(wanted, Err(PageNotRead::NoRoom)), "{wanted:?}");
+    let room = PageRoom {
+        is_last: true,
+        ..room
+    };
+    let read = PageRecord::read_pieces(&*json, room).unwrap();
+    assert!(read.blocks.is_some_and(|blocks| !blocks.is_empty()));
+    assert!(read.lacks_threads);
+    assert!(
+        (1..400).contains(&read.threads.len()),
+        "{}",
+        read.threads.len()
+    );
 }

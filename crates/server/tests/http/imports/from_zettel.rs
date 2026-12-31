@@ -63,7 +63,7 @@ impl Kitchen {
         let below = ParentRef::Page { page_id: soup };
         let salt = tree.page(below, "Salt").await?;
         let bread = tree.page(below, "Bread").await?;
-        tree.page(space.top(), "").await?;
+        let again = tree.page(space.top(), "").await?;
         db.run(
             "UPDATE pages SET icon = '🍲', other_names = ARRAY['Broth', 'Potage'], created_at = '2001-02-03 04:05:06Z',
                               updated_at = '2004-05-06 07:08:09Z' WHERE id = $1::uuid",
@@ -100,6 +100,11 @@ impl Kitchen {
                 ("application/pdf", b"%PDF-1.7 beside"),
             )
             .await?;
+        // It says the same so often that a reader could take it for a bomb.
+        let content = json!({ "type": "code", "language": null, "text": "x".repeat(3 << 20) });
+        let block =
+            serde_json::from_value(json!({ "id": "long", "indent": 0, "content": content }))?;
+        bodies.write(again, &[block]).await?;
         let golden = GOLDEN
             .replace(PAGE, &salt.0.to_string())
             .replace(FILE, &file.0.to_string())

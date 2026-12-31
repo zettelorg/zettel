@@ -23,6 +23,9 @@ const OWN_FILES: [&str; 4] = ["!!!meta.json", "index.html", "navigation.html", "
 /// What stands in the archive for a further place of a note.
 const CLONE_MARK: &str = ".clone.";
 
+/// How many labels a report offers.
+const MOST_LABELS: usize = 1_000;
+
 /// All items of an import: the notes in the order of the export, those that have no place in it, and further places of
 /// notes.
 #[derive(Debug)]
@@ -196,7 +199,7 @@ impl<'a, R> List<'a, R> {
             }
         }
         let others = labels.others;
-        let (tags, left_out) = labels.most_used();
+        let (tags, left_out) = labels.most_used(MOST_LABELS);
         let (importable, skipped) = (types.importable, types.skipped());
         let (skipped_by, by_type) = types.counts();
         ImportReport {

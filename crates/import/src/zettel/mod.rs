@@ -11,7 +11,8 @@ use std::io::{Read, Seek, Write};
 
 use zettel_api::{Block, DisplayName, FileId, FileName, PageId, Tag, TagId, UserId};
 use zettel_export::{
-    Exported, Manifest, PageNotRead, PagePieces, PageRecord, SpaceRecord, ThreadRecord, Why,
+    Exported, Manifest, PageNotRead, PagePieces, PageRecord, PageRoom, SpaceRecord, ThreadRecord,
+    Why,
 };
 
 use crate::archive::{Archive, ArchiveError, EntryPath};
@@ -36,6 +37,13 @@ const FOR_PEOPLE: [&str; 2] = ["index.html", "Left out.txt"];
 /// Whether an entry is a file for Zettel. These are not files that somebody has put on a page, so they can be longer.
 pub(crate) fn is_for_zettel(name: &str) -> bool {
     name == MANIFEST || (name.starts_with(PAGES) && name.ends_with(ENDING))
+}
+
+/// Whether an entry is one of the texts that an export of Zettel is made of, and no file that somebody has put on a page.
+/// Those are never packed.
+pub(crate) fn is_text(name: &str) -> bool {
+    let is_page = name.ends_with(".md") || name.ends_with(".html");
+    is_for_zettel(name) || is_page || FOR_PEOPLE.contains(&name)
 }
 
 /// What the manifest takes in memory for each byte of it.
@@ -139,10 +147,6 @@ impl<R: Read + Seek> ZettelExport<R> {
         let manifest = manifest(&mut archive, most_held)?;
         let mut records = archive.paths_in(PAGES);
         records.retain(|path| is_for_zettel(path.as_str()));
-        if records.len() > limits.max_notes {
-            let limit = limits.max_notes;
-            return Err(MetaError::TooManyNotes { limit }.into());
-        }
         let mut gathered = Gathered::within(most_held, &manifest)?;
         for record in records {
             let head = archive.stream(&record, |json, _names| PageRecord::read_head(json));
@@ -182,13 +186,13 @@ impl<R: Read + Seek> ZettelExport<R> {
         })
     }
 
-    /// What is on a page, with what is said about it, in no more memory than `room`. `Ok(None)` if there is nothing of it
+    /// What is on a page, with what is said about it, in the memory that `room` says. `Ok(None)` if there is nothing of it
     /// that can be read.
     ///
     /// # Errors
     ///
     /// [`ImportError::NoRoom`], or [`ImportError::Archive`] if the archive can no longer be read.
-    pub fn page(&mut self, place: usize, room: usize) -> Result<Option<Pieces>, ImportError> {
+    pub fn page(&mut self, place: usize, room: PageRoom) -> Result<Option<Pieces>, ImportError> {
         let Some(record) = self.sheets.get(place).and_then(|it| it.record.clone()) else {
             return Ok(None);
         };
@@ -200,7 +204,7 @@ impl<R: Read + Seek> ZettelExport<R> {
             Ok(pieces) => Ok(Some(pieces.into())),
             Err(Unread::Lack(_)) => Ok(None),
             Err(Unread::NoRoom) => Err(ImportError::NoRoom {
-                needs: room.saturating_mul(2),
+                needs: room.all.saturating_mul(2),
             }),
             Err(Unread::Archive(error)) => Err(error.into()),
         }

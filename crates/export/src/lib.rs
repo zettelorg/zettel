@@ -35,9 +35,9 @@ pub use names::{
 pub use page::{Below, PageDoc, Target};
 pub use paths::EntryPath;
 pub use plan::{FilePath, Leaf, Place, Plan};
-pub use read_back::{PageHead, PageNotRead, PagePieces};
+pub use read_back::{PageHead, PageNotRead, PagePieces, PageRoom};
 pub use sidecar::{
     Counts, Exported, FileRecord, Format, LeftFile, LeftOut, Manifest, NotRead, PageContent,
     PageRecord, SpaceRecord, ThreadRecord, UnknownVersion, Version, Why, WorkspaceRecord,
 };
-pub use zip::{Pack, Stamp, ZipError, ZipWriter};
+pub use zip::{MOST_RATIO, Pack, Stamp, ZipError, ZipWriter};

@@ -2,9 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use zettel_api::{
-    BlockColor, ImportWarning, MOST_TAGS_ON_A_PAGE, StartImport, TagCandidate, TagId, TagName,
-};
+use zettel_api::{BlockColor, ImportWarning, MOST_TAGS_ON_A_PAGE, TagCandidate, TagId, TagName};
 use zettel_db::imports::ChosenTag;
 
 use super::tally::{Tally, count};
@@ -62,8 +60,8 @@ impl Labels {
         }
     }
 
-    /// Those that most notes have, and how many are left out.
-    pub(super) fn most_used(self) -> (Vec<TagCandidate>, usize) {
+    /// Those that most notes have, at most so many, and how many are left out.
+    pub(super) fn most_used(self, most: usize) -> (Vec<TagCandidate>, usize) {
         let mut labels: Vec<_> = self.known.into_values().collect();
         let by_use = |label: &TagCandidate| {
             (
@@ -72,8 +70,8 @@ impl Labels {
             )
         };
         labels.sort_by_cached_key(by_use);
-        let left_out = labels.len().saturating_sub(StartImport::MAX_TAGS);
-        labels.truncate(StartImport::MAX_TAGS);
+        let left_out = labels.len().saturating_sub(most);
+        labels.truncate(most);
         (labels, left_out)
     }
 }
@@ -180,7 +178,7 @@ mod tests {
         labels.add(&note(same.into_iter().chain([too_long]))?);
         // The author, and the one that no tag can be called.
         assert_eq!(labels.others, 2);
-        let (tags, left_out) = labels.most_used();
+        let (tags, left_out) = labels.most_used(1_000);
         let tags: Vec<_> = tags
             .iter()
             .map(|tag| (tag.name.as_str(), tag.pages))
@@ -190,7 +188,7 @@ mod tests {
         let mut labels = Labels::default();
         labels.add(&note(many(1_200))?);
         labels.add(&note(["label1100".to_owned()])?);
-        let (tags, left_out) = labels.most_used();
+        let (tags, left_out) = labels.most_used(1_000);
         assert_eq!((tags.len(), left_out), (1_000, 200));
         assert_eq!((tags[0].name.as_str(), tags[0].pages), ("label1100", 2));
         Ok(())

@@ -20,7 +20,7 @@ use crate::warning::{MAX_WARNINGS, NoteWarning, Warning};
 
 /// How many levels of notes a tree has at most. Nobody goes further down by hand, and whatever shows such a tree would
 /// have to be made for it.
-pub(crate) const MAX_LEVELS: usize = 62;
+const MAX_LEVELS: usize = 62;
 
 /// Reads the metadata. `share` gives the path itself for one that somebody has already, so that it is there once.
 pub(super) fn read(

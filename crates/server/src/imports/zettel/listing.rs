@@ -2,7 +2,9 @@
 
 use std::ops::Range;
 
-use zettel_api::{ImportReport, ImportSkip, ImportSource, ImportWarning, PageId, ReportedLabels};
+use zettel_api::{
+    ImportReport, ImportSkip, ImportSource, ImportWarning, PageId, ReportedLabels, StartImport,
+};
 use zettel_db::imports::{NewItem, NewItemState};
 use zettel_import::{Lack, Missing, Moved, Sheet, SheetId, ZettelExport};
 
@@ -90,7 +92,7 @@ pub(in crate::imports) fn report<R>(export: &ZettelExport<R>) -> ImportReport {
     for missing in export.missing() {
         types.add(PAGE, Some(skip(missing.lack)));
     }
-    let (tags, left_out) = labels.most_used();
+    let (tags, left_out) = labels.most_used(StartImport::MAX_TAGS);
     let (importable, skipped) = (types.importable, types.skipped());
     let (skipped_by, by_type) = types.counts();
     ImportReport {

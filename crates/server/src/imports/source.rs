@@ -53,6 +53,8 @@ pub(super) struct Beside<'a> {
     pub(super) importer: Option<UserId>,
     /// How much memory it may take.
     pub(super) room: usize,
+    /// Whether there will never be more.
+    pub(super) is_all: bool,
 }
 
 /// The next items to list, and how long what the export says of them is.

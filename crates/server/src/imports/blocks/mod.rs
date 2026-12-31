@@ -60,6 +60,8 @@ pub(super) struct Draft {
     pub(super) tally: Tally,
     /// What it takes in memory, about.
     pub(super) memory: usize,
+    /// It was one page of Zettel before, so it can be one again, however much is on it.
+    pub(super) was_a_page: bool,
 }
 
 /// Why there are no pages with what is in a note.
@@ -109,6 +111,7 @@ pub(super) fn page<'a>(
         blocks: page.blocks,
         files: page.files.wanted,
         tally: page.tally,
+        was_a_page: false,
     })
 }
 

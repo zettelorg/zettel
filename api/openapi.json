@@ -14157,7 +14157,7 @@
         "description": "Labels without a value, or the tags of an export of Zettel. They can become tags.",
         "oneOf": [
           {
-            "description": "The 1,000 that most pages have, and those first.",
+            "description": "Those that most pages have first: at most 1,000 of an export of Trilium, and every tag of one of Zettel.",
             "properties": {
               "is": {
                 "enum": [
@@ -16893,7 +16893,7 @@
             "$ref": "#/components/schemas/ParentRef"
           },
           "tags": {
-            "description": "Those labels of the report that become tags, by their names: at most 1,000.",
+            "description": "Those labels of the report that become tags, by their names: at most 5,000.",
             "items": {
               "$ref": "#/components/schemas/TagName"
             },

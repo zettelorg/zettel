@@ -5,8 +5,8 @@ use std::io::Cursor;
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 use zettel_import::{
-    Archive, Export, ImportError, Lack, Limits, MetaError, Moved, Program, SheetId, ZettelError,
-    ZettelExport,
+    Archive, Export, ImportError, Lack, Limits, MetaError, Moved, PageRoom, Program, SheetId,
+    ZettelError, ZettelExport,
 };
 
 use crate::support::{Reader, meta, zip};
@@ -195,18 +195,16 @@ fn a_tree_that_cannot_be_is_made_into_one() -> Result<()> {
         .filter(|it| it.moved == Some(Moved::ParentMissing));
     assert_eq!(moved.count(), 2, "{found:?}");
 
-    // 62 levels, and the rest beside the last of them.
-    let deep = (1..=70).map(|number| (number, (number > 1).then(|| number - 1), "a1"));
+    // A thousand levels, and the rest beside the last of them.
+    let deep = (1..=1_010).map(|number| (number, (number > 1).then(|| number - 1), "a1"));
     let export = opened(&whole, &pages(deep))?;
     let sheets = export.sheets();
-    assert_eq!(sheets.len(), 70);
-    let above_the_last = sheets[60].title.as_str();
-    for sheet in &sheets[62..] {
-        assert_eq!(sheet.moved, Some(Moved::TooDeep));
-        let parent = sheet.parent.context("it is at the top")?;
-        assert_eq!(sheets[parent].title.as_str(), above_the_last);
+    assert_eq!(sheets.len(), 1_010);
+    for (at, sheet) in sheets.iter().enumerate() {
+        let expected = (at >= 1_000).then_some(Moved::TooDeep);
+        assert_eq!(sheet.moved, expected, "{at}");
+        assert_eq!(sheet.parent, at.min(999).checked_sub(1), "{at}");
     }
-    assert_eq!(sheets[61].moved, None);
     Ok(())
 }
 
@@ -278,16 +276,11 @@ fn what_is_no_export_or_a_later_one_says_so() -> Result<()> {
     assert_eq!(why(&json!([]), &usual), Some(ZettelError::NotRead));
 
     // And one with more than a server takes.
-    for limits in [
-        Limits {
-            max_notes: 0,
+    for max_held_bytes in [2_000, 1_000] {
+        let limits = Limits {
+            max_held_bytes,
             ..usual
-        },
-        Limits {
-            max_held_bytes: 2_000,
-            ..usual
-        },
-    ] {
+        };
         let refused = open(&workspace(), &limits).err().context("it is taken")?;
         let refused = refused.downcast_ref::<ImportError>();
         assert!(
@@ -303,6 +296,14 @@ fn what_is_no_export_or_a_later_one_says_so() -> Result<()> {
     Ok(())
 }
 
+fn room(bytes: usize) -> PageRoom {
+    PageRoom {
+        kept: bytes,
+        all: bytes,
+        is_last: false,
+    }
+}
+
 /// A page is read from its own file within the memory that there is, and what is damaged is nothing.
 #[test]
 fn a_page_is_read_or_there_is_nothing_of_it() -> Result<()> {
@@ -312,17 +313,17 @@ fn a_page_is_read_or_there_is_nothing_of_it() -> Result<()> {
     found[1].1["content"]["blocks"] = json!([{ "id": null }]);
     let space = manifest(json!({ "what": "space", "space_id": uuid(SPACE) }));
     let mut export = opened(&space, &found)?;
-    let refused = export.page(0, 10_000);
+    let refused = export.page(0, room(10_000));
     assert!(
         matches!(refused, Err(ImportError::NoRoom { .. })),
         "{refused:?}"
     );
-    let pieces = export.page(0, 10 << 20)?.context("nothing of it")?;
+    let pieces = export.page(0, room(10 << 20))?.context("nothing of it")?;
     assert_eq!(
         pieces.blocks.map(|blocks| blocks.to_translate().len()),
         Some(1_000)
     );
-    assert_eq!(export.page(1, 10 << 20)?, None);
-    assert_eq!(export.page(2, 10 << 20)?, None);
+    assert_eq!(export.page(1, room(10 << 20))?, None);
+    assert_eq!(export.page(2, room(10 << 20))?, None);
     Ok(())
 }

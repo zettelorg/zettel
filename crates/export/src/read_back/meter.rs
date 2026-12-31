@@ -3,6 +3,8 @@
 use std::cell::Cell;
 use std::io::{self, ErrorKind, Read};
 
+use super::PageRoom;
+
 /// What a value takes while it is read: serde keeps the whole of an object that says itself what it is, with room for as
 /// many again in each list.
 const PER_VALUE: usize = 64;
@@ -17,7 +19,7 @@ const PER_BYTE: usize = 2;
 /// What has come in so far takes, about.
 #[derive(Debug)]
 pub(super) struct Cost {
-    room: usize,
+    room: PageRoom,
     /// What is there to stay.
     kept: Cell<usize>,
     /// What is being read, until it is settled what that takes.
@@ -27,7 +29,7 @@ pub(super) struct Cost {
 }
 
 impl Cost {
-    pub(super) fn within(room: usize) -> Self {
+    pub(super) fn within(room: PageRoom) -> Self {
         Self {
             room,
             kept: Cell::new(0),
@@ -57,7 +59,8 @@ impl Cost {
     fn add(&self, bytes: usize, takes: usize) -> io::Result<()> {
         self.bytes.set(self.bytes.get().saturating_add(bytes));
         self.now.set(self.now.get().saturating_add(takes));
-        if self.kept.get().saturating_add(self.now.get()) > self.room {
+        let all = self.kept.get().saturating_add(self.now.get());
+        if all > self.room.all || self.kept.get() > self.room.kept {
             self.spent.set(true);
             return Err(ErrorKind::OutOfMemory.into());
         }

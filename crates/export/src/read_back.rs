@@ -51,8 +51,19 @@ pub struct PagePieces {
     /// `None` for a page whose content could not be read when it was exported.
     pub blocks: Option<Vec<Block>>,
     pub threads: Vec<ThreadRecord>,
-    /// The file is damaged somewhere in its threads: those before that are here.
+    /// The file is damaged somewhere in its threads, or there was no room for all of them: those before that are here.
     pub lacks_threads: bool,
+}
+
+/// The memory for reading a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageRoom {
+    /// For what is read, once it is there.
+    pub kept: usize,
+    /// For that and for what is only there while it is read.
+    pub all: usize,
+    /// Whether there will never be more. Then a page comes without the threads that there is no room for.
+    pub is_last: bool,
 }
 
 /// Why there is nothing of a page.
@@ -85,13 +96,12 @@ impl PageRecord {
         }
     }
 
-    /// Reads what is on a page, and its threads, to the end of the file. All of it together takes no more memory than
-    /// `room`, about.
+    /// Reads what is on a page, and its threads, to the end of the file, within the memory that `room` says, about.
     ///
     /// # Errors
     ///
     /// [`PageNotRead`]. What was read of a file with a damaged end is not given: it can be anything.
-    pub fn read_pieces(mut json: impl Read, room: usize) -> Result<PagePieces, PageNotRead> {
+    pub fn read_pieces(mut json: impl Read, room: PageRoom) -> Result<PagePieces, PageNotRead> {
         let cost = Cost::within(room);
         let mut pieces = PagePieces::default();
         let mut has_content = false;
@@ -105,14 +115,18 @@ impl PageRecord {
             };
             json.deserialize_map(page).and_then(|()| json.end())
         };
-        if cost.is_spent() {
+        // What people wrote on the page counts more than how much was said about it.
+        let are_threads_left = cost.is_spent() && has_content && room.is_last;
+        if cost.is_spent() && !are_threads_left {
             return Err(PageNotRead::NoRoom);
         }
         match read {
             Ok(()) if has_content => {}
             Ok(()) => return Err(damaged("a page says nothing of its content")),
             // Its text is whole, and somebody would miss it more than what was said about it.
-            Err(error) if has_content && !error.is_io() => pieces.lacks_threads = true,
+            Err(error) if has_content && (are_threads_left || !error.is_io()) => {
+                pieces.lacks_threads = true;
+            }
             Err(error) => return Err(failed(error)),
         }
         // Only at its end is it certain that these are the bytes that were packed.

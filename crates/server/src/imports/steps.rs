@@ -9,7 +9,7 @@ use zettel_api::{ImportProblem, ItemOrdinal};
 use zettel_db::imports::{ImportArchive, ImportJob, ImportStage, NewItem, Progress};
 use zettel_db::{DbError, in_time};
 
-use super::archive::{holds_too_much, limits};
+use super::archive::{for_size, holds_too_much, limits};
 use super::care::Careful;
 use super::files::store_files;
 use super::pages::{self, MakeError, draft_some, imported};
@@ -228,7 +228,7 @@ impl Worker {
             let (all, is_all) = (share.bytes, share.is_all);
             let begun = Instant::now();
             let held = if is_all { all } else { memo.held };
-            let limits = limits(archive.max_file_bytes, held);
+            let limits = for_size(limits(archive.max_file_bytes, held), archive.bytes);
             let opened = self.compute(share, move |_share| Source::open(reader, &limits));
             let (share, opened) = self.in_time(opened).await?;
             check(&trouble)?;

@@ -10,7 +10,6 @@ use super::{
     Archive, EntryPath, Exported, Lack, Manifest, MetaError, Missing, PageFile, SpaceRecord, Why,
 };
 use crate::foreign::Foreign;
-use crate::tree::MAX_LEVELS;
 
 /// Which page of an export something is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +76,10 @@ pub(super) struct Gathered {
     most_held: usize,
     lost_files: HashMap<PageId, usize>,
 }
+
+/// How deep pages come to be in each other. Zettel has no limit of its own, and nobody has as many levels: this is for
+/// whoever writes a file by hand, because each page is asked for all that are above it.
+const MAX_LEVELS: usize = 1_000;
 
 /// What a page or a file takes in the tables that find it by its id.
 const FOR_A_TABLE: usize = 128;

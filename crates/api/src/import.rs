@@ -201,7 +201,7 @@ pub struct ImportReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "is", rename_all = "snake_case")]
 pub enum ReportedLabels {
-    /// The 1,000 that most pages have, and those first.
+    /// Those that most pages have first: at most 1,000 of an export of Trilium, and every tag of one of Zettel.
     Shown { tags: Vec<TagCandidate> },
     /// The import is somebody else's. What their notes are about is not for an admin to see.
     Private,
@@ -284,7 +284,7 @@ pub struct ImportOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct StartImport {
     pub parent: ParentRef,
-    /// Those labels of the report that become tags, by their names: at most 1,000.
+    /// Those labels of the report that become tags, by their names: at most 5,000.
     #[serde(deserialize_with = "some_labels")]
     pub tags: Vec<TagName>,
     pub unlinked_attachments: UnlinkedChoice,
@@ -292,7 +292,7 @@ pub struct StartImport {
 
 impl StartImport {
     /// How many labels a report offers, and so how many tags an import makes at most.
-    pub const MAX_TAGS: usize = 1000;
+    pub const MAX_TAGS: usize = 5000;
 }
 
 fn some_labels<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<TagName>, D::Error> {
