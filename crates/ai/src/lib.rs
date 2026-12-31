@@ -5,11 +5,12 @@
 //! another one, and never twice. See `network.rs` for which addresses that can be, and `claude.rs` for what the
 //! SDK would tell by itself.
 //!
-//! So far a connection can only be [checked](check).
+//! A connection is [checked](check), and a question is asked over it with [`Endpoint::chat`].
 
 mod address;
 mod answer;
 mod broken;
+pub mod chat;
 pub mod check;
 mod claude;
 mod compatible;

@@ -4,13 +4,18 @@ use std::time::Duration;
 
 use tokio::time::timeout;
 
-use crate::answer::{Answer, Question};
+use crate::answer::{Answer, MOST_TOKENS, Question, TOOL};
+use crate::chat::{Calls, Chat, Heard, Said};
 use crate::claude::Claude;
 use crate::compatible::Compatible;
 use crate::{Address, Broken, ProviderKey, Trouble};
 
 /// For one answer from beginning to end. A model on somebody's own machine may have to be loaded first.
 const WHOLE_ANSWER: Duration = Duration::from_secs(180);
+/// How long a model that writes may say nothing, before it is given up.
+pub(crate) const SILENCE: Duration = Duration::from_secs(120);
+/// For a whole answer in a conversation, which is longer than one of a check.
+const WHOLE_CHAT: Duration = Duration::from_secs(8 * 60);
 /// For the list of models.
 const LIST: Duration = Duration::from_secs(30);
 /// How many models of a list are kept.
@@ -92,13 +97,46 @@ impl Endpoint {
     }
 
     pub(crate) async fn ask(&self, question: Question<'_>) -> Result<Answer, Broken> {
-        let asked = async {
-            match &self.0 {
-                Spoken::Claude(claude) => claude.ask(question).await,
-                Spoken::Compatible(compatible) => compatible.ask(question).await,
-            }
+        let tools = question.tools();
+        let chat = Chat {
+            model: question.model,
+            system: None,
+            said: &[Said::Question(question.text)],
+            tools: &tools,
+            calls: Calls::Allowed,
+            most_tokens: MOST_TOKENS,
         };
-        in_time(WHOLE_ANSWER, asked).await
+        let mut hear = |_: &str| {};
+        let heard = in_time(WHOLE_ANSWER, self.say(&chat, &mut hear)).await?;
+        Ok(Answer {
+            text: heard.text().to_owned(),
+            called_the_tool: heard.calls().iter().any(|call| call.name == TOOL),
+        })
+    }
+
+    /// Asks a model once, with what was said before. `hear` gets each piece of the text as it comes: all of it
+    /// together is [`Heard::text`]. Dropping it ends the call.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the provider does not answer to its end, whatever was heard until then.
+    pub async fn chat(
+        &self,
+        chat: &Chat<'_>,
+        hear: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<Heard, Broken> {
+        in_time(WHOLE_CHAT, self.say(chat, hear)).await
+    }
+
+    async fn say(
+        &self,
+        chat: &Chat<'_>,
+        hear: &mut (dyn FnMut(&str) + Send),
+    ) -> Result<Heard, Broken> {
+        match &self.0 {
+            Spoken::Claude(claude) => claude.chat(chat, hear).await,
+            Spoken::Compatible(compatible) => compatible.chat(chat, hear).await,
+        }
     }
 }
 

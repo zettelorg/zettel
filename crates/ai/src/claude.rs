@@ -4,30 +4,29 @@
 //! get in: nothing is sent but through our connection, never twice and never to another address, an answer has an
 //! end, a message goes back as it came, and no request tells what machine it is from.
 
+mod chat;
+
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use anthropic::transport::{AttemptOptions, Body, HttpClient, TransportError, http};
-use anthropic::types::beta::messages::{
-    BetaMessageParam, BetaTool, BetaToolInputSchema, MessageCreateParams,
-};
 use anthropic::types::models::ModelListParams;
 use anthropic::{CallError, Client, ClientBuilder, StreamError};
 use http_body_util::{BodyExt as _, LengthLimitError, Limited};
-use serde_json::json;
 use url::Url;
 
-use crate::answer::{Answer, MOST_TOKENS, Question, TOOL, TOOL_ABOUT};
 use crate::endpoint::FoundModel;
 use crate::network::Network;
 use crate::{Address, Broken, ProviderKey, Trouble};
+
+pub(crate) use self::chat::Written;
 
 /// The largest event of a stream, in bytes. The SDK allows 64 MiB, and several answers come at the same time.
 const EVENT: usize = 1 << 20;
 /// The largest answer, also in many small events.
 const ANSWER: usize = 4 << 20;
-/// For one answer from beginning to end, also if it never stops coming.
-const WHOLE_ANSWER: Duration = Duration::from_secs(5 * 60);
+/// For one answer from beginning to end, also if it never stops coming. `Endpoint` ends each before that.
+const WHOLE_ANSWER: Duration = Duration::from_secs(10 * 60);
 /// As many models as one request can list.
 const LISTED: i64 = 1000;
 
@@ -171,23 +170,6 @@ impl Claude {
         Ok(models.collect())
     }
 
-    pub(crate) async fn ask(&self, question: Question<'_>) -> Result<Answer, Broken> {
-        let text = BetaMessageParam::user(question.text);
-        let mut params = MessageCreateParams::new(question.model, [text], i64::from(MOST_TOKENS));
-        if question.has_tool {
-            params = params.add_tool(tool()?);
-        }
-        let messages = self.client.beta().messages();
-        let stream = messages.create_stream(&params).accumulate().await;
-        let stream = stream.map_err(|error| self.broken(&error))?;
-        let message = stream.final_message().await;
-        let message = message.map_err(|error| self.broken_off(&error))?;
-        Ok(Answer {
-            text: message.text(),
-            called_the_tool: message.tool_uses().any(|call| call.name == TOOL),
-        })
-    }
-
     fn broken(&self, error: &CallError) -> Broken {
         match error {
             CallError::Api(refusal) => {
@@ -223,17 +205,6 @@ impl Claude {
         let lost = *lock(&self.lost);
         lost.unwrap_or(Trouble::NotReached).into()
     }
-}
-
-fn tool() -> Result<BetaTool, Broken> {
-    let schema = json!({
-        "type": "object",
-        "properties": { "word": { "type": "string" } },
-        "required": ["word"],
-    });
-    let schema = BetaToolInputSchema::try_from(schema);
-    let schema = schema.map_err(|_error| Trouble::BadAnswer)?;
-    Ok(BetaTool::new(TOOL, schema).description(TOOL_ABOUT))
 }
 
 #[cfg(test)]

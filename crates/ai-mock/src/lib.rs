@@ -1,10 +1,13 @@
 //! A provider of language models for tests, on a free port of 127.0.0.1. No model is behind it.
 //!
 //! It speaks the Messages API of Anthropic and chat completions, asks for its key like a real one, and writes down
-//! what it gets. Told to [misbehave](MockModels::misbehave), it does so with every answer from then on.
+//! what it gets. Offered tools that find and read pages, it searches for what it was asked, reads the first page that
+//! was found and answers with its beginning, unless a [script](MockModels::script) says something else. Told to [misbehave](MockModels::misbehave), it does so with every answer from then on.
 
 mod answers;
+mod reads;
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -57,8 +60,24 @@ pub enum Misbehaviour {
     LongLine,
     /// A failure in the middle of an answer that began well.
     FailInside,
-    /// Knows only `max_tokens`, as older programs do.
+    /// Begins an answer, and never goes on.
+    Pause,
+    /// Knows only `max_tokens`, and no way to ask for the count of the tokens, as older programs do.
     OnlyMaxTokens,
+}
+
+/// What a model does in one answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Call {
+        name: String,
+        input: Value,
+    },
+    Say(String),
+    /// It says this, and has written as much as it may.
+    CutOff(String),
+    /// It would not answer.
+    Decline,
 }
 
 #[derive(Debug)]
@@ -66,6 +85,7 @@ struct Shared {
     needs_key: bool,
     misbehaviour: Mutex<Option<Misbehaviour>>,
     got: Mutex<Vec<Got>>,
+    script: Mutex<VecDeque<Step>>,
 }
 
 /// A running provider. Dropping it stops it.
@@ -104,6 +124,7 @@ impl MockModels {
             needs_key,
             misbehaviour: Mutex::default(),
             got: Mutex::default(),
+            script: Mutex::default(),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.context("no port")?;
         let address = listener.local_addr()?;
@@ -135,6 +156,12 @@ impl MockModels {
         *lock(&self.shared.misbehaviour) = how.into();
     }
 
+    /// What it does in its next answers, one after the other. A request that it refuses uses up none. After the
+    /// last one it goes by itself again.
+    pub fn script(&self, steps: impl IntoIterator<Item = Step>) {
+        lock(&self.shared.script).extend(steps);
+    }
+
     /// Every request so far.
     #[must_use]
     pub fn got(&self) -> Vec<Got> {
@@ -153,5 +180,6 @@ async fn answer(State(shared): State<Arc<Shared>>, request: Request) -> Response
         body: body.clone(),
     });
     let how = lock(&shared.misbehaviour).clone();
-    answers::answer(&route, &parts.headers, &body, shared.needs_key, how).await
+    let step = || lock(&shared.script).pop_front();
+    answers::answer(&route, &parts.headers, &body, shared.needs_key, how, step).await
 }

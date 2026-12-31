@@ -1,24 +1,24 @@
 //! Chat completions, as `OpenAI` has them and many others understand them: `OpenRouter`, Azure, Ollama, vLLM,
 //! LM Studio, `LiteLLM`. They differ in small things, so nothing is expected that is not needed.
 
+mod chat;
+mod reading;
+mod thoughts;
+
 use reqwest::{RequestBuilder, Response, header};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::answer::{Answer, MOST_TOKENS, Question, TOOL, TOOL_ABOUT};
 use crate::endpoint::FoundModel;
-use crate::events::Lines;
 use crate::network::{Network, why};
 use crate::{Address, Broken, ProviderKey, Trouble};
+
+pub(crate) use self::reading::Extra;
 
 /// The largest list of models, in bytes.
 const LIST: usize = 4 << 20;
 /// How much of a refusal is read.
 const REFUSAL: usize = 64 << 10;
-
-/// What the most tokens of an answer are called. `OpenAI` takes only the first by now, and older programs know only
-/// the second.
-const LIMITS: [&str; 2] = ["max_completion_tokens", "max_tokens"];
 
 #[derive(Debug)]
 pub(crate) struct Compatible {
@@ -37,44 +37,6 @@ struct Listed {
     id: String,
     #[serde(default, alias = "context_window", alias = "max_model_len")]
     context_length: Option<Value>,
-}
-
-/// One event of an answer.
-#[derive(Deserialize)]
-struct Chunk {
-    #[serde(default)]
-    choices: Vec<Choice>,
-    /// Some report a failure in the middle of an answer that began well.
-    #[serde(default)]
-    error: Option<Value>,
-}
-
-#[derive(Deserialize)]
-struct Choice {
-    #[serde(default)]
-    delta: Delta,
-    #[serde(default)]
-    finish_reason: Option<String>,
-}
-
-#[derive(Default, Deserialize)]
-struct Delta {
-    #[serde(default)]
-    content: Option<String>,
-    #[serde(default)]
-    tool_calls: Option<Vec<Call>>,
-}
-
-#[derive(Deserialize)]
-struct Call {
-    #[serde(default)]
-    function: Option<Function>,
-}
-
-#[derive(Deserialize)]
-struct Function {
-    #[serde(default)]
-    name: Option<String>,
 }
 
 impl Compatible {
@@ -105,60 +67,6 @@ impl Compatible {
         Ok(models.collect())
     }
 
-    pub(crate) async fn ask(&self, question: Question<'_>) -> Result<Answer, Broken> {
-        let [today, before] = LIMITS;
-        match self.ask_with(question, today).await {
-            Err(broken) if does_not_know(&broken, today) => self.ask_with(question, before).await,
-            answer => answer,
-        }
-    }
-
-    async fn ask_with(&self, question: Question<'_>, limit: &str) -> Result<Answer, Broken> {
-        let mut body = json!({
-            "model": question.model,
-            "messages": [{ "role": "user", "content": question.text }],
-            "stream": true,
-        });
-        body[limit] = MOST_TOKENS.into();
-        if question.has_tool {
-            let parameters = json!({
-                "type": "object",
-                "properties": { "word": { "type": "string" } },
-                "required": ["word"],
-            });
-            let tool = json!({ "name": TOOL, "description": TOOL_ABOUT, "parameters": parameters });
-            body["tools"] = json!([{ "type": "function", "function": tool }]);
-        }
-        let request = self.network.post("chat/completions");
-        let request = request
-            .header(header::ACCEPT, "text/event-stream")
-            .json(&body);
-        let mut stream = self.send(request).await?;
-        let (mut lines, mut reading) = (Lines::default(), Reading::default());
-        while !reading.is_over {
-            let piece = stream.chunk().await;
-            let Some(piece) = piece.map_err(|error| why(&error))? else {
-                if let Some(data) = lines.end()? {
-                    self.take(&mut reading, &data)?;
-                }
-                break;
-            };
-            for data in lines.take(&piece)? {
-                self.take(&mut reading, &data)?;
-            }
-        }
-        reading.answer()
-    }
-
-    fn take(&self, reading: &mut Reading, data: &str) -> Result<(), Broken> {
-        let Err(failure) = reading.take(data) else {
-            return Ok(());
-        };
-        let said = failure.as_ref().and_then(message);
-        let broken = Broken::of_status(200, said, self.key.as_ref());
-        Err(broken)
-    }
-
     /// The answer to a request, if it is a success.
     async fn send(&self, mut request: RequestBuilder) -> Result<Response, Broken> {
         if let Some(key) = &self.key {
@@ -180,53 +88,6 @@ impl Compatible {
             self.key.as_ref(),
         ))
     }
-}
-
-/// What has come of an answer.
-#[derive(Debug, Default)]
-struct Reading {
-    answer: Answer,
-    has_begun: bool,
-    /// The provider has said that this is all.
-    is_over: bool,
-    is_finished: bool,
-}
-
-impl Reading {
-    /// Fails with what the provider sent in place of an answer, if that is JSON.
-    fn take(&mut self, data: &str) -> Result<(), Option<Value>> {
-        if data == "[DONE]" {
-            self.is_over = true;
-            return Ok(());
-        }
-        let chunk: Chunk = serde_json::from_str(data).map_err(|_error| None)?;
-        if let Some(error) = chunk.error.filter(|error| !error.is_null()) {
-            return Err(Some(json!({ "error": error })));
-        }
-        self.has_begun = true;
-        for choice in chunk.choices {
-            self.answer.text += choice.delta.content.as_deref().unwrap_or_default();
-            let calls = choice.delta.tool_calls.into_iter().flatten();
-            let mut names = calls.filter_map(|call| call.function?.name);
-            self.answer.called_the_tool |= names.any(|name| name == TOOL);
-            self.is_finished |= choice.finish_reason.is_some();
-        }
-        Ok(())
-    }
-
-    /// Half an answer is none.
-    fn answer(self) -> Result<Answer, Broken> {
-        if self.has_begun && (self.is_finished || self.is_over) {
-            Ok(self.answer)
-        } else {
-            Err(Trouble::BadAnswer.into())
-        }
-    }
-}
-
-fn does_not_know(broken: &Broken, name: &str) -> bool {
-    let said = broken.said.as_deref().unwrap_or_default();
-    broken.trouble == Trouble::Refused && said.contains(name)
 }
 
 /// The words of a refusal: `{"error": {"message": …}}`, `{"error": …}` or `{"message": …}`.
