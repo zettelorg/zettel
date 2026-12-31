@@ -80,8 +80,8 @@ function Unsaved({ desk }: { desk: Desk }) {
     <UnsavedValues
       unsaved={unsaved}
       nameOf={({ page, column }) => `${desk.columnName(column)} of ${desk.titleOf(page)}`}
-      onAgain={({ change }) => void desk.writes.again(change)}
-      onDrop={({ change }) => desk.drop(change)}
+      onAgain={({ change, key }) => void desk.writes.again(change, key)}
+      onDrop={({ change, key }) => desk.drop(change, key)}
     />
   );
 }

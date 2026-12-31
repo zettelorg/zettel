@@ -100,7 +100,7 @@ If two people write in one cell, the later one is told: "somebody else put “12
 options that two of you add to one cell are all there. Of many cells that you paste, only the one that somebody else has changed waits for you.
 
 **A value that you have typed is saved, or on its way, or shown to you.** One that could not be saved stays above the table until you have decided what becomes of it, also
-after a reload, and also if the tab was closed while you were typing. What another tab has not saved comes to you when that one is closed.
+after a reload, and also if the tab was closed, or somebody else took the row or the column away, while you were typing. What another tab has not saved comes to you when that one is closed.
 
 Undo takes back your own changes only, and none that somebody has written over since. Of many cells that were changed as one, it takes back all the others. If the server does not
 answer, press the keys again.

@@ -67,7 +67,7 @@ describe("a value of a row that was not stored", () => {
       await reload();
       const again = await openTasks(one(), few(points));
       expect(await unsaved()).toHaveTextContent(
-        "“42” was typed in Points of Row 1 and not saved before the page was closed.",
+        "“42” was typed in Points of Row 1 and not saved before its field was closed.",
       );
       again.unmount();
     }

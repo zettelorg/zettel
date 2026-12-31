@@ -14,6 +14,7 @@ export { pagePropertiesQuery, propertiesQuery } from "./queries";
 export { readTitle, readValue, type Known, type Read } from "./read";
 export { chosenIn, makeOption, useKnown, usePeopleToName, useSource, valueOf } from "./sources";
 export { TextEditor } from "./text-editor";
+export { useCellEditing } from "./use-cell-editing";
 export { UnsavedValues } from "./unsaved";
 export { ValueEditor } from "./value-editor";
 export { TickMark, ValueView } from "./value-view";

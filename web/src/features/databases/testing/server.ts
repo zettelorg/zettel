@@ -248,10 +248,15 @@ export class DatabaseServer {
       const id = path.row_page_id;
       const { now, was } = this.#change(id, body);
       this.#store(id, now);
-      if (body.after_page_id !== undefined || body.position !== undefined) {
-        this.is(id, {}, this.#placeAfter(body.after_page_id, body.position));
+      if (body.after_page_id === undefined && body.position === undefined) {
+        return { ...this.#pageOf(id), was };
       }
-      return { ...this.#pageOf(id), was };
+      const order = [...this.rows].sort(([, one], [, other]) => one.at - other.at);
+      const [before] = order[order.findIndex(([page]) => page === id) - 1] ?? [];
+      const place =
+        before === undefined ? ({ position: "first" } as const) : { after_page_id: before };
+      this.is(id, {}, this.#placeAfter(body.after_page_id, body.position));
+      return { ...this.#pageOf(id), was: { ...was, ...place } };
     },
     [`PATCH ${P}`]: ({ path, body }) => {
       const id = path.page_id;

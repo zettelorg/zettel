@@ -33,7 +33,7 @@ function Sentence({ unsaved: { change, why }, cell }: { unsaved: Unsaved; cell: 
     case "left":
       return (
         <>
-          {quoted(change.next)} was typed in {cell} and not saved before the page was closed.
+          {quoted(change.next)} was typed in {cell} and not saved before its field was closed.
         </>
       );
     case "wrong":
@@ -87,10 +87,7 @@ export function UnsavedValues({ unsaved, nameOf, onAgain, onDrop }: UnsavedValue
       className="my-2 grid gap-2 outline-none"
     >
       {unsaved.map((one) => (
-        <li
-          key={`${one.change.page}:${one.change.column}`}
-          className="flex flex-wrap items-center gap-2"
-        >
+        <li key={one.key} className="flex flex-wrap items-center gap-2">
           <FormError className="min-w-0 flex-1 basis-64">
             <Sentence unsaved={one} cell={nameOf(one.change)} />
           </FormError>

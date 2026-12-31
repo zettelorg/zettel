@@ -22,5 +22,7 @@ export interface Editing {
   onSave: (next: PropertyValue | null) => void;
   /** What was typed is no such value, and the person has gone elsewhere. */
   onWrong: (typed: string, why: string) => void;
+  /** It is no longer on the screen. If nobody has ended it, what was typed is kept. */
+  onGone: () => void;
   onEnd: (onward: Onward) => void;
 }

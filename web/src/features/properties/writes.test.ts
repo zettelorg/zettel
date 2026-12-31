@@ -66,7 +66,7 @@ describe("a value that somebody has typed", () => {
     const { writes: here } = writes({ send, look: () => Promise.resolve(words(theirs)) });
     await here.write(change("a", "mine"));
     const [unsaved] = here.view().unsaved;
-    expect(unsaved).toEqual({
+    expect(unsaved).toMatchObject({
       change: change("a", "mine"),
       why: { is: "taken", theirs: words("theirs") },
     });
@@ -98,13 +98,13 @@ describe("a value that somebody has typed", () => {
   it("is kept with its reason when the server refuses it, also after a reload", async () => {
     const { writes: here } = writes({ send: () => Promise.reject(refusal("forbidden")) });
     await here.write(change("a", "b"));
-    expect(here.view().unsaved).toEqual([
+    expect(here.view().unsaved).toMatchObject([
       { change: change("a", "b"), why: { is: "refused", why: "No such thing" } },
     ]);
     // It is there after the second one as well, until somebody has decided.
     await again();
     const { writes: later } = await again();
-    expect(later.view().unsaved).toEqual([{ change: change("a", "b"), why: { is: "left" } }]);
+    expect(later.view().unsaved).toMatchObject([{ change: change("a", "b"), why: { is: "left" } }]);
     later.drop(change("a", "b"));
     expect((await again()).writes.view().unsaved).toEqual([]);
   });
@@ -113,7 +113,9 @@ describe("a value that somebody has typed", () => {
     const { writes: here } = writes();
     here.typing(cell, "hal");
     const { writes: later } = await again();
-    expect(later.view().unsaved).toEqual([{ change: change("a", "hal"), why: { is: "left" } }]);
+    expect(later.view().unsaved).toMatchObject([
+      { change: change("a", "hal"), why: { is: "left" } },
+    ]);
     later.drop(change("a", "hal"));
     later.typing(cell, "hal");
     later.typing(cell, null);
@@ -205,7 +207,7 @@ describe("many values as one", () => {
           : Promise.resolve(),
     });
     await here.writeMany([change("a", "b"), second], null);
-    expect(here.view().unsaved).toEqual([
+    expect(here.view().unsaved).toMatchObject([
       { change: second, why: { is: "taken", theirs: words("theirs") } },
     ]);
     expect(send).toHaveBeenCalledTimes(3);
@@ -232,7 +234,7 @@ describe("two tabs", () => {
       { ifAvailable: false },
       () => new Promise(() => undefined),
     );
-    const draft = draftOf("a", other_, cell);
+    const draft = draftOf("a", other_, cellOf(page, column));
     keep(draft, { change: { ...cell, next: cell.base }, typed: "hal", unheard: [], wrong: null });
     const [key] = Object.keys(window.localStorage).filter((name) => name.endsWith(draft));
     window.dispatchEvent(new StorageEvent("storage", { key: key ?? null, newValue: "{}" }));
@@ -244,20 +246,90 @@ describe("two tabs", () => {
     );
   });
 
-  it("each show what the other one had in the same cell, one after the other", async () => {
+  it("each show what the other one had in the same cell, at once and each by itself", async () => {
     writes().writes.typing(cell, "one");
     await reload();
     writes().writes.typing(cell, "two");
     const { writes: later } = await again();
-    const seen: unknown[] = [];
-    for (let n = 0; n < 2; n += 1) {
-      const [unsaved] = later.view().unsaved;
-      if (unsaved === undefined) break;
-      seen.push(unsaved.change.next);
-      later.drop(unsaved.change);
-      await vi.waitFor(() => expect(later.view().unsaved).toHaveLength(1 - n));
-    }
-    expect(seen).toHaveLength(2);
+    const [first, second] = later.view().unsaved;
+    const seen = [first?.change.next, second?.change.next];
     expect(seen).toEqual(expect.arrayContaining([words("one"), words("two")]));
+    if (second === undefined) throw new Error("one of them is missing");
+    later.drop(second.change, second.key);
+    expect(later.view().unsaved).toEqual([first]);
+  });
+});
+
+describe("a value that was typed over one that is not stored yet", () => {
+  /** A server that answers when the test says so. */
+  function slow() {
+    const answers: ReturnType<typeof deferred>[] = [];
+    const made = writes({
+      send: () => {
+        const answer = deferred();
+        answers.push(answer);
+        return answer.promise;
+      },
+    });
+    const answer = async () => {
+      await vi.waitFor(() => expect(answers).not.toHaveLength(0));
+      return answers.shift();
+    };
+    return { ...made, answer };
+  }
+  const shown = (here: Pick<ValueWrites, "view">) =>
+    here.view().unsaved.map(({ change: { next } }) => next);
+
+  it("is shown when its field goes, beside that one, and stays when the screen is left as well", async () => {
+    const { writes: here, answer } = slow();
+    const sent = here.write(change("a", "5"));
+    const first = await answer();
+    here.typing({ ...cell, base: words("5") }, "6");
+    here.leave(cell);
+    expect(shown(here)).toEqual([words("6")]);
+    first?.resolve();
+    await sent;
+    await here.restore();
+    expect(shown(here)).toEqual([words("6")]);
+    // The one below it is one's own, and nobody else's.
+    expect(here.view().unsaved[0]?.change.base).toEqual(words("5"));
+    expect(shown((await again()).writes)).toEqual([words("6")]);
+  });
+
+  it("does not take it away when it is no value at all", async () => {
+    const { writes: here, send, answer } = slow();
+    const one = here.write(change("a", "5"));
+    const first = await answer();
+    const two = here.write(change("5", "6"));
+    here.hold({ ...cell, next: words("nonsense") }, { is: "wrong", why: "no" });
+    first?.resolve();
+    (await answer())?.resolve();
+    await Promise.all([one, two]);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(shown(here)).toEqual([words("nonsense")]);
+  });
+
+  it("is over that one once it has landed, and in no conflict with it", async () => {
+    const { writes: here, answer, send } = slow();
+    const sent = here.write(change("a", "5"));
+    here.typing(cell, "6");
+    (await answer())?.resolve();
+    await sent;
+    void here.write(change("a", "6"));
+    await answer();
+    expect(send.mock.lastCall?.[0]).toMatchObject([{ base: words("5"), next: words("6") }]);
+  });
+
+  it("changes places with one that the server has refused, and neither is gone", async () => {
+    let answers = () => Promise.reject<undefined>(refusal("forbidden"));
+    const { writes: here } = writes({ send: () => answers() });
+    await here.write(change("a", "5"));
+    here.typing(cell, "6");
+    here.leave(cell);
+    const left = here.view().unsaved.find(({ why }) => why.is === "left");
+    if (left === undefined) throw new Error("nothing is left");
+    answers = () => Promise.resolve(undefined);
+    await here.again(left.change, left.key);
+    expect(shown(here)).toEqual([words("5")]);
   });
 });

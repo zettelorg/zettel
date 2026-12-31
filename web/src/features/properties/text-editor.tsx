@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import type { PropertyValue } from "@/api/types";
 import { cx } from "@/ui";
@@ -6,6 +6,7 @@ import { cx } from "@/ui";
 import type { Onward } from "./editing";
 import { plainText } from "./format";
 import type { Read } from "./read";
+import { useGone } from "./use-gone";
 
 export interface TextEditorProps {
   value: PropertyValue | null;
@@ -19,13 +20,15 @@ export interface TextEditorProps {
   onTyped: (text: string | null) => void;
   onSave: (next: PropertyValue | null) => void;
   onWrong: (typed: string, why: string) => void;
+  onGone: () => void;
   onEnd: (onward: Onward) => void;
 }
 
 /**
  * The field for whatever is written: it lies over its cell, begins as large as that, and grows with the text. Enter and Tab
  * store the text and go on, Escape gives it up, and leaving the field stores it too. A text that is no such value is not
- * stored: the field says why and stays, and if the person goes all the same, `onWrong` has it.
+ * stored: the field says why and stays, and if the person goes all the same, `onWrong` has it. A field that was only opened
+ * changes nothing: what it shows can be older than what is on its way.
  */
 export function TextEditor({
   value,
@@ -38,24 +41,33 @@ export function TextEditor({
   onTyped,
   onSave,
   onWrong,
+  onGone,
   onEnd,
 }: TextEditorProps) {
   const [text, setText] = useState(() => start ?? plainText(value));
   const [why, setWhy] = useState<string | null>(null);
   // Whoever ends it with a key makes it go, and a field that goes loses the focus: that is no second end.
   const isOver = useRef(false);
+  // The letter that opened the field is typed already.
+  const [isTouched, setTouched] = useState(start !== null);
   const whyId = useId();
+  useGone(onGone);
+  const begin = useEffectEvent(() => {
+    if (start !== null && start !== "") onTyped(start);
+  });
+  useEffect(() => begin(), []);
 
   const type = (typed: string) => {
     setText(typed);
+    setTouched(true);
     setWhy(null);
     onTyped(typed);
   };
   /** Whether the text was a value. */
   const save = (): string | null => {
+    if (!isTouched) return null;
     const answer = read(text);
     if (answer.is === "value") {
-      onTyped(null);
       onSave(answer.value);
       return null;
     }

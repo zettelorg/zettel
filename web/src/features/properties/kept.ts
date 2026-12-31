@@ -11,7 +11,7 @@ import type {
 } from "@/api/types";
 import { draftsOf, dropDraft, keepDraft, keptDraft, partOf } from "@/lib/drafts";
 
-import { cellIn, type CellAt, type Change, type RowPlan, TITLE } from "./change";
+import { type Change, type RowPlan, TITLE } from "./change";
 
 /**
  * A value that is not stored, as it is written down in this browser. Each cell has a draft of its own, and each tab has its
@@ -32,9 +32,9 @@ export type DraftOfCell = `form-draft:value:${string}`;
 
 const START = "value:";
 
-/** `scope` says which screen the cell is on, and `tab` which page of the browser. */
-export const draftOf = (scope: string, tab: string, at: CellAt): DraftOfCell =>
-  `form-draft:${START}${scope}:${tab}:${cellIn(at)}`;
+/** `scope` says which screen the cell is on, `tab` which page of the browser, and `key` which value it is. */
+export const draftOf = (scope: string, tab: string, key: string): DraftOfCell =>
+  `form-draft:${START}${scope}:${tab}:${key}`;
 
 /** The drafts of a screen that other tabs have written, by their tab. */
 export function draftsByTab(scope: string, mine: string): ReadonlyMap<string, DraftOfCell[]> {

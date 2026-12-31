@@ -4,10 +4,11 @@ import { useId, useState, type KeyboardEvent } from "react";
 import { errorMessage } from "@/api/errors";
 import { holdsSeveral } from "@/api/values";
 import { TagChip } from "@/features/tags";
-import { Avatar, cx, FormError, Icon, PopoverAt } from "@/ui";
+import { Avatar, cx, FormError, Icon, PopoverAt, showToast } from "@/ui";
 
 import { nextIn, offerId, offersOf, type Offer } from "./choices";
 import type { Editing } from "./editing";
+import { useGone } from "./use-gone";
 import { chosenIn, useSource, valueOf, type Choosable } from "./sources";
 
 /** One thing to choose, as it looks in a cell. */
@@ -112,6 +113,7 @@ export function ChoiceEditor({
   anchor,
   mayMake = true,
   onSave,
+  onGone,
   onEnd,
 }: ChoiceEditorProps) {
   const listId = useId();
@@ -119,6 +121,7 @@ export function ChoiceEditor({
   const [marked, setMarked] = useState<string | null>(null);
   const [chosen, setChosen] = useState(() => chosenIn(value));
   const [making, setMaking] = useState<{ error: unknown } | "pending" | null>(null);
+  const isHere = useGone(onGone);
   const { items, make: maker } = useSource(property, typed, seen);
   const make = mayMake ? maker : null;
   const isSeveral = holdsSeveral[property.kind];
@@ -137,7 +140,8 @@ export function ChoiceEditor({
     setChosen(next);
     onSave(valueOf(property.kind, next, value));
     setTyped("");
-    if (!isSeveral) onEnd("stay");
+    // An option that was long in the making is chosen all the same, and closes nothing that was opened since.
+    if (!isSeveral && isHere.current) onEnd("stay");
   };
   const pick = (offer: Offer<Choosable> | undefined) => {
     if (offer === undefined || making === "pending") return;
@@ -151,7 +155,16 @@ export function ChoiceEditor({
         setMaking(null);
         choose(item);
       },
-      (error: unknown) => setMaking({ error }),
+      (error: unknown) => {
+        setMaking({ error });
+        if (isHere.current) return;
+        showToast({
+          title: `“${offer.name}” was not put into ${label}`,
+          description: errorMessage(error),
+          tone: "danger",
+          timeout: 0,
+        });
+      },
     );
   };
   const mark = (by: 1 | -1) => {
@@ -169,7 +182,7 @@ export function ChoiceEditor({
     if (event.nativeEvent.isComposing) return;
     const last = chosen.at(-1);
     if (event.key === "Backspace" && typed === "" && !event.repeat && last !== undefined) {
-      choose(last);
+      if (making !== "pending") choose(last);
       return;
     }
     const act = keys[event.key];

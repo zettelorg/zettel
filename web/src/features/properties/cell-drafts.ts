@@ -1,5 +1,4 @@
 import type { PageId } from "@/api/types";
-import { randomUuid } from "@/lib/random-uuid";
 
 import type { Change } from "./change";
 import type { Held } from "./held";
@@ -31,34 +30,28 @@ export class CellDrafts {
     return name.includes(`form-draft:value:${this.#scope}:`);
   }
 
-  keep({ change: held, standing, typed, unheard }: Held<unknown>): void {
+  /** `key`: the cell, or one of the values beside what the cell has. */
+  keep(key: string, { change: held, standing, typed, unheard }: Held<unknown>): void {
     const change = this.#kept(held);
-    keep(this.#name(held), {
+    keep(this.#name(key), {
       change,
       typed: standing.is === "typed" ? typed : null,
       // The tab can go before the answer comes.
       unheard: standing.is === "sending" ? [...unheard, change.next] : unheard,
       wrong: standing.is === "wrong" ? standing.why : null,
     });
-    const open = this.#nameOfOpen(held);
+    const open = this.#nameOfOpen(key);
     if (typed === null || standing.is === "typed") forget(open);
     else keep(open, this.#keptTyped(held, typed));
   }
 
-  /** What stood in a field that is gone, by itself. Gives its name. */
-  keepLeft(change: Change, typed: string): DraftOfCell {
-    const left: DraftOfCell = `${this.#nameOfOpen(change)}:${randomUuid()}`;
-    keep(left, this.#keptTyped(change, typed));
-    return left;
+  forget(key: string): void {
+    forget(this.#name(key));
+    forget(this.#nameOfOpen(key));
   }
 
-  forget(change: Change): void {
-    forget(this.#name(change));
-    forget(this.#nameOfOpen(change));
-  }
-
-  #name = (change: Change): DraftOfCell => draftOf(this.#scope, tabName(), change);
-  #nameOfOpen = (change: Change): DraftOfCell => `${this.#name(change)}:typed`;
+  #name = (key: string): DraftOfCell => draftOf(this.#scope, tabName(), key);
+  #nameOfOpen = (key: string): DraftOfCell => `${this.#name(key)}:typed`;
 
   #kept = (change: Change): Change => ({ ...change, page: this.#pageOf(change.page) });
 

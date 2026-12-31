@@ -58,6 +58,7 @@ function Things({ test, property, onValue }: BesideProps & { property: Property 
           anchor={box}
           mayMake={false}
           onTyped={() => undefined}
+          onGone={() => undefined}
           onWrong={() => undefined}
           onSave={(next) => onValue(next === null ? [] : [...(thingsIn(next) ?? [])])}
           onEnd={() => {

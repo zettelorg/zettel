@@ -1,13 +1,13 @@
 import { PanelRightOpen } from "lucide-react";
-import { useRef, useState, type PointerEvent } from "react";
+import { useState, type PointerEvent } from "react";
 
 import type { GroupKey, PageId, PropertyValue } from "@/api/types";
 import {
-  type Change,
   type Onward,
   readTitle,
   TextEditor,
   TITLE,
+  useCellEditing,
   ValueEditor,
   ValueView,
   valueText,
@@ -35,37 +35,21 @@ interface CellProps extends CellState {
   index: number;
 }
 
-/**
- * The editor in a cell. What was there when it was opened is what may be replaced: if somebody else has written there
- * meanwhile, both are told.
- */
+/** The editor in a cell. */
 function CellEditor({ id, set, column, editing }: CellProps) {
   const { desk, view, seen, onDone } = useTable();
   const [base] = useState(() => view.valueOf(id, column.id));
-  const last = useRef(base);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const row = view.rowOf(id);
   const kind = column.property?.kind ?? "text";
   const title = row?.title ?? "";
   const name = `${column.property?.name ?? "Name"} of ${title === "" ? "a new row" : title}`;
-  const change = (next: PropertyValue | null): Change => ({
-    page: id,
-    column: column.id,
-    kind,
-    base: last.current,
-    next,
-  });
+  const heard = useCellEditing(desk.writes, { page: id, column: column.id, kind, base });
   const common = {
+    ...heard,
     value: base,
     start: editing?.start ?? null,
     label: name,
-    onTyped: (text: string | null) => desk.writes.typing(change(null), text),
-    onSave: (next: PropertyValue | null) => {
-      void desk.writes.write(change(next));
-      last.current = next;
-    },
-    onWrong: (text: string, why: string) =>
-      desk.writes.hold({ ...change({ kind: "text", text }) }, { is: "wrong", why }),
     onEnd: (onward: Onward) => onDone({ line: rowKey(set, id), column: column.id }, onward),
   };
   return (

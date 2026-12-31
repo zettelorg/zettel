@@ -5,13 +5,25 @@ import type { Day, PropertyValue } from "@/api/types";
 import { Button, Checkbox, PopoverAt, TextField } from "@/ui";
 
 import type { Editing, Onward } from "./editing";
+import { plainText } from "./format";
+import { useGone } from "./use-gone";
 
-interface DateEditorProps extends Pick<Editing, "value" | "label" | "onSave" | "onEnd"> {
+interface DateEditorProps extends Pick<
+  Editing,
+  "value" | "label" | "onTyped" | "onSave" | "onGone" | "onEnd"
+> {
   anchor: Element | null;
 }
 
+interface Days {
+  first: Day | null;
+  last: Day | null;
+  isRange: boolean;
+}
+
 /** What the two fields say together. The later day is the last one, whichever field it is in. */
-function daysOf(first: Day | null, last: Day | null): PropertyValue | null {
+function daysOf({ first, last: second, isRange }: Days): PropertyValue | null {
+  const last = isRange ? second : null;
   const [one, other] = [first ?? last, last ?? first];
   if (one === null || other === null) return null;
   const [day, end] = one <= other ? [one, other] : [other, one];
@@ -22,14 +34,27 @@ function daysOf(first: Day | null, last: Day | null): PropertyValue | null {
  * The day of a date, or the first and the last of several. The fields are those of the browser: they are in the order that the
  * person writes a date in, and a phone shows its own calendar for them.
  */
-export function DateEditor({ value, label, anchor, onSave, onEnd }: DateEditorProps) {
+export function DateEditor(props: DateEditorProps) {
+  const { value, label, anchor, onTyped, onSave, onGone, onEnd } = props;
   const was = value?.kind === "date" ? value : null;
-  const [first, setFirst] = useState<Day | null>(was?.day ?? null);
-  const [last, setLast] = useState<Day | null>(was?.last_day ?? null);
-  const [isRange, setRange] = useState(was?.last_day != null);
+  const [days, setDays] = useState<Days>({
+    first: was?.day ?? null,
+    last: was?.last_day ?? null,
+    isRange: was?.last_day != null,
+  });
+  const { first, last, isRange } = days;
+  // Somebody who only looks at the calendar changes nothing.
+  const [isTouched, setTouched] = useState(false);
+  useGone(onGone);
 
+  const choose = (part: Partial<Days>) => {
+    const next = { ...days, ...part };
+    setDays(next);
+    setTouched(true);
+    onTyped(plainText(daysOf(next)));
+  };
   const end = (onward: Onward) => {
-    onSave(daysOf(first, isRange ? last : null));
+    if (isTouched) onSave(daysOf(days));
     onEnd(onward);
   };
   const set = (day: Day | null) => {
@@ -46,7 +71,14 @@ export function DateEditor({ value, label, anchor, onSave, onEnd }: DateEditorPr
     <PopoverAt
       anchor={anchor}
       aria-label={label}
-      onClose={(how) => (how === "escape" ? onEnd("stay") : end("stay"))}
+      onClose={(how) => {
+        if (how !== "escape") {
+          end("stay");
+          return;
+        }
+        onTyped(null);
+        onEnd("stay");
+      }}
       className="w-64 p-3"
     >
       <div className="grid gap-2.5">
@@ -54,7 +86,7 @@ export function DateEditor({ value, label, anchor, onSave, onEnd }: DateEditorPr
           type="date"
           label={isRange ? "First day" : "Day"}
           value={first ?? ""}
-          onChange={(event) => setFirst(readDay(event.target.value))}
+          onChange={(event) => choose({ first: readDay(event.target.value) })}
           onKeyDown={onKeyDown}
         />
         {isRange && (
@@ -62,11 +94,15 @@ export function DateEditor({ value, label, anchor, onSave, onEnd }: DateEditorPr
             type="date"
             label="Last day"
             value={last ?? ""}
-            onChange={(event) => setLast(readDay(event.target.value))}
+            onChange={(event) => choose({ last: readDay(event.target.value) })}
             onKeyDown={onKeyDown}
           />
         )}
-        <Checkbox label="Several days" checked={isRange} onCheckedChange={setRange} />
+        <Checkbox
+          label="Several days"
+          checked={isRange}
+          onCheckedChange={(isOn) => choose({ isRange: isOn })}
+        />
         <div className="flex gap-1.5">
           <Button size="sm" onClick={() => set(today())}>
             Today

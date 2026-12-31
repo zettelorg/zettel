@@ -20,6 +20,8 @@ const onwards: Record<Exclude<Onward, "stay">, Moving> = {
   before: { do: "next", by: -1 },
 };
 
+const isSame = (one: Cell, other: Cell) => one.line === other.line && one.column === other.column;
+
 /**
  * Where the person is in a table, and whether they are writing there. The place is a cell of a row and not a number, so it
  * goes along when rows come and go around it.
@@ -38,6 +40,12 @@ export function useGrid(lines: readonly Line[], columns: readonly Column[], page
     setBefore(grid);
     cursor = wanted === null ? null : kept(grid, before, wanted);
     if (cursor !== wanted) setCursor(cursor);
+    // The cell is gone in which somebody was writing. What they wrote is kept.
+    const isThere =
+      editing === null ||
+      (lines.some(({ key }) => key === editing.cell.line) &&
+        columns.some(({ id }) => id === editing.cell.column));
+    if (!isThere) setEditing(null);
   }
   const first = useMemo(() => firstCell(grid), [grid]);
   const shown = cursor ?? (first === null ? null : only(first));
@@ -78,6 +86,9 @@ export function useGrid(lines: readonly Line[], columns: readonly Column[], page
     },
     /** The editor is done. The focus is in the table again, on the cell or on the one that the person goes on to. */
     done: (cell: Cell, onward: Onward) => {
+      // An editor that ends late has nothing to say about the one that is open by now.
+      const isOther = editing !== null && !isSame(editing.cell, cell);
+      if (isOther) return;
       setEditing(null);
       const from = only(cell);
       go(onward === "stay" ? from : (moved(grid, from, onwards[onward]) ?? from));

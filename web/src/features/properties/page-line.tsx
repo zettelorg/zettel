@@ -1,12 +1,15 @@
 import { useState } from "react";
 
-import type { PageProperty, Person, PropertyValue } from "@/api/types";
+import type { PageId, PageProperty, Person } from "@/api/types";
 import { isTicked } from "@/api/values";
 import { cx, Icon } from "@/ui";
 
 import { kinds } from "./kinds";
-import { ValueEditor } from "./value-editor";
+import type { CellAt } from "./change";
+import { useCellEditing } from "./use-cell-editing";
+import { ValueEditor, type ValueEditorProps } from "./value-editor";
 import { ValueView } from "./value-view";
+import type { ValueWrites } from "./writes";
 
 export interface PageLineProps {
   property: PageProperty;
@@ -14,28 +17,32 @@ export interface PageLineProps {
   seen: readonly Person[];
   /** Whether it opens as soon as it is there: somebody has just added it. */
   isNew: boolean;
-  onTyped: (text: string | null) => void;
-  onSave: (next: PropertyValue | null) => void;
-  onWrong: (typed: string, why: string) => void;
+  writes: ValueWrites;
+  page: PageId;
 }
 
 const cell =
   "relative flex min-h-row w-full min-w-0 items-center rounded-sm px-2.5 py-1 text-left text-sm";
 
+type LineEditorProps = Pick<ValueEditorProps, "property" | "seen" | "anchor" | "onEnd"> & {
+  writes: ValueWrites;
+  at: CellAt;
+};
+
+function LineEditor({ writes, at, ...props }: LineEditorProps) {
+  const [value] = useState(at.base);
+  const heard = useCellEditing(writes, at);
+  const { name } = props.property;
+  return <ValueEditor {...props} {...heard} value={value} start={null} label={name} />;
+}
+
 /**
  * One property of a page: its name, and its value to press on. A press opens the editor in the place of the value, and the
  * focus is back on it when that is closed.
  */
-export function PageLine({
-  property,
-  editable,
-  seen,
-  isNew,
-  onTyped,
-  onSave,
-  onWrong,
-}: PageLineProps) {
+export function PageLine({ property, editable, seen, isNew, writes, page }: PageLineProps) {
   const { name, kind, value } = property;
+  const at = { page, column: property.id, kind, base: value };
   const [isOpen, setOpen] = useState(isNew && kind !== "checkbox");
   const [box, setBox] = useState<HTMLElement | null>(null);
   const shown =
@@ -65,7 +72,7 @@ export function PageLine({
               : { "aria-haspopup": "dialog" })}
             onClick={() =>
               kind === "checkbox"
-                ? onSave({ kind: "checkbox", ticked: !isTicked(value) })
+                ? void writes.write({ ...at, next: { kind: "checkbox", ticked: !isTicked(value) } })
                 : setOpen(true)
             }
             className={cx(cell, "hover:bg-hover", isOpen && "bg-hover")}
@@ -77,16 +84,12 @@ export function PageLine({
           <div className={cell}>{shown}</div>
         )}
         {isOpen && (
-          <ValueEditor
+          <LineEditor
             property={property}
-            value={value}
-            start={null}
-            label={name}
             seen={seen}
             anchor={box}
-            onTyped={onTyped}
-            onSave={onSave}
-            onWrong={onWrong}
+            writes={writes}
+            at={at}
             onEnd={close}
           />
         )}

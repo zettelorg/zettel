@@ -34,7 +34,7 @@ interface ColumnProps {
 function NewCard({ set }: { set: GroupKey }) {
   const { desk, sheet, placeOf } = useShown();
   const [isOpen, setOpen] = useState(false);
-  const [id] = useState(newId);
+  const [id, setId] = useState(newId);
   const cell = () => desk.newCell(id, placeOf(set));
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -58,11 +58,18 @@ function NewCard({ set }: { set: GroupKey }) {
           onTyped={(text) => desk.writes.typing(cell(), text)}
           onSave={(next) => {
             const title = next?.kind === "text" ? next.text : "";
+            // It is on its way under a name of its own.
+            desk.writes.typing(cell(), null);
             if (title !== "") desk.add(sheet, placeOf(set), title);
           }}
-          onWrong={(text, why) =>
-            desk.writes.hold({ ...cell(), next: asWords(text) }, { is: "wrong", why })
-          }
+          onWrong={(text, why) => {
+            desk.writes.hold({ ...cell(), next: asWords(text) }, { is: "wrong", why });
+            setId(newId());
+          }}
+          onGone={() => {
+            desk.writes.leave(cell());
+            setId(newId());
+          }}
           onEnd={() => {
             setOpen(false);
             button.current?.focus();

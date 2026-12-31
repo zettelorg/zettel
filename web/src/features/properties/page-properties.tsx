@@ -140,43 +140,28 @@ export function PageProperties({
     );
   }
   if ((!editable || isQuiet) && shown.length === 0 && unsaved.length === 0) return null;
-  const changeOf = ({ id, kind, value }: PageProperty) => ({
-    page: node.id,
-    column: id,
-    kind,
-    base: value,
-  });
   const nameOf = (id: ColumnId) =>
     [...all, ...others].find((one) => one.id === id)?.name ?? "a property that is gone";
   return (
     <section aria-label={label} className="mt-4">
       <dl className="grid gap-0.5">
-        {shown.map((property) => {
-          const change = changeOf(property);
-          return (
-            <PageLine
-              key={property.id}
-              property={property}
-              editable={editable}
-              seen={seen}
-              isNew={added.some(({ id }) => id === property.id)}
-              onTyped={(text) => writes.typing(change, text)}
-              onSave={(next) => void writes.write({ ...change, next })}
-              onWrong={(typed, why) =>
-                writes.hold(
-                  { ...change, next: { kind: "text", text: typed } },
-                  { is: "wrong", why },
-                )
-              }
-            />
-          );
-        })}
+        {shown.map((property) => (
+          <PageLine
+            key={property.id}
+            property={property}
+            editable={editable}
+            seen={seen}
+            isNew={added.some(({ id }) => id === property.id)}
+            writes={writes}
+            page={node.id}
+          />
+        ))}
       </dl>
       <UnsavedValues
         unsaved={unsaved}
         nameOf={({ column }) => nameOf(column)}
-        onAgain={({ change }) => void writes.again(change)}
-        onDrop={({ change }) => writes.drop(change)}
+        onAgain={({ change, key }) => void writes.again(change, key)}
+        onDrop={({ change, key }) => writes.drop(change, key)}
       />
       {editable && (
         <AddProperty

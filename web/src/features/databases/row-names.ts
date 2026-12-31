@@ -17,6 +17,11 @@ export class RowNames {
     this.#search = search;
   }
 
+  /** For a row that is about to go. */
+  note(page: PageId, title: string): void {
+    this.#names.set(page, title);
+  }
+
   of = (page: PageId): string | undefined => this.#names.get(page);
 
   /** Settles once the server has said it, or has not. */

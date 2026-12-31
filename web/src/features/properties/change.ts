@@ -37,6 +37,8 @@ export type WhyNot =
 
 /** A value that somebody has typed or chosen and the server does not have. */
 export interface Unsaved {
+  /** Which one it is: a cell can have several, when something was typed over a value that is not stored either. */
+  key: string;
   change: Change;
   why: WhyNot;
 }

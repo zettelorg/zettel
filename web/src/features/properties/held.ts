@@ -1,6 +1,8 @@
 import type { PropertyValue } from "@/api/types";
 import { holdsSeveral, onto, sameValue } from "@/api/values";
 
+import { randomUuid } from "@/lib/random-uuid";
+
 import type { Change, WhyNot } from "./change";
 
 /**
@@ -21,6 +23,9 @@ export interface Held<Group> {
   readonly unheard: readonly (PropertyValue | null)[];
   readonly group: Group | null;
 }
+
+/** A name for one more value of a cell, beside the one that it has. Only that one is ever on its way. */
+export const besideOf = (cell: string): string => `${cell}~${randomUuid()}`;
 
 /** Why a value stays here, or `null` for one that is still on its way to somewhere. */
 export const whyIn = (standing: Standing): WhyNot | null =>

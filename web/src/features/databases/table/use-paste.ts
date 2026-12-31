@@ -8,6 +8,7 @@ import type { Column } from "../columns";
 import type { Desk, NewRow, NewRowPlace } from "../desk";
 import type { Sheet } from "../rows/sheet";
 import { fromTable, layOut, type Pasted, toTable } from "./clip";
+import { followed } from "./follow";
 import type { Line } from "./lines";
 import { PasteReader } from "./paste-reader";
 import type { GridState } from "./use-grid";
@@ -43,6 +44,13 @@ const sayUnread = (what: string) =>
   showToast({
     title: `Nothing was ${what}`,
     description: "Some of these rows could not be loaded. Try it again.",
+    tone: "danger",
+  });
+
+const sayChanged = (what: string) =>
+  showToast({
+    title: `Nothing was ${what}`,
+    description: "Somebody has changed which rows are here meanwhile. Mark them again.",
     tone: "danger",
   });
 
@@ -109,9 +117,14 @@ export function usePaste(around: Around) {
       sayUnread("emptied");
       return;
     }
+    const marked = followed(lines, linesNow(), from, last - from + 1);
+    if (marked === null) {
+      sayChanged("emptied");
+      return;
+    }
     const which = columns.slice(left, right + 1);
     await desk.changeMany(
-      rowsIn(linesNow().slice(from, last + 1)).flatMap(({ id }) =>
+      rowsIn(marked).flatMap(({ id }) =>
         which
           .map((column) => changeOf(id, column, null))
           // A row keeps its name: without one nobody would find it again.
@@ -148,17 +161,26 @@ export function usePaste(around: Around) {
     const rows = fromTable(text);
     const count = Math.max(rows.length, last - from + 1);
     const inSet = (all: readonly Line[]) =>
-      all.slice(from).filter((line) => line.set === start.set && line.is !== "group");
-    if (!(await readAll(sheet, inSet(lines).slice(0, count)))) {
+      all.filter((line) => line.set === start.set && line.is !== "group");
+    const those = inSet(lines);
+    const at = start.is === "group" ? 0 : those.indexOf(start);
+    if (!(await readAll(sheet, those.slice(at, at + count)))) {
       sayUnread("pasted");
       return;
     }
-    const now = linesNow();
+    const now = followed(those, inSet(linesNow()), at, count);
+    if (now === null) {
+      sayChanged("pasted");
+      return;
+    }
     const isRow = start.is === "row" || start.is === "missing";
     const laid = layOut(rows, {
-      lines: rowsIn(inSet(now)),
+      lines: rowsIn(now),
       columns: isRow ? columns.slice(left) : columns,
-      marked: { lines: rowsIn(now.slice(from, last + 1)).length, columns: right - left + 1 },
+      marked: {
+        lines: rowsIn(now.slice(0, last - from + (start.is === "group" ? 0 : 1))).length,
+        columns: right - left + 1,
+      },
     });
     await put(start.set, laid);
   };

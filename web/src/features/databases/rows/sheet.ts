@@ -89,21 +89,35 @@ export class Sheet {
     return this.#fixed.find((one) => one.page === page)?.id ?? page;
   }
 
-  /** Reads a list as far as this place. Resolves with whether the rows are there. */
-  read(set: GroupKey, index: number): Promise<boolean> {
+  /** Reads a list as far as this place. Resolves with whether the rows are there, with all that others have told of since. */
+  async read(set: GroupKey, index: number): Promise<boolean> {
     this.rows.want(set, index);
+    const isRead = () => {
+      const state = this.rows.view();
+      if (state.status === "loading") return null;
+      if (state.status === "failed" || state.behind) return false;
+      const list = state.rows.sets.find(({ key }) => key === set);
+      if (list === undefined) return false;
+      return list.rest.is === "all" || list.order.length > index ? true : null;
+    };
+    const isHere = await this.#until(isRead);
+    if (!isHere) return false;
+    // A row can be gone of which the server has not been asked yet.
+    const isAway = this.#until(() => (isRead() === false ? false : null));
+    return Promise.race([this.rows.settled().then(() => isRead() === true), isAway]);
+  }
+
+  /** The first answer that is not `null`, now or after something has changed. */
+  #until(answer: () => boolean | null): Promise<boolean> {
     return new Promise((resolve) => {
+      let stop: () => void = () => undefined;
       const look = () => {
-        const state = this.rows.view();
-        if (state.status === "loading") return;
-        const list =
-          state.status === "ready" ? state.rows.sets.find(({ key }) => key === set) : null;
-        const isHere = list != null && (list.rest.is === "all" || list.order.length > index);
-        if (!isHere && state.status === "ready" && !state.behind && list != null) return;
+        const now = answer();
+        if (now === null) return;
         stop();
-        resolve(isHere);
+        resolve(now);
       };
-      const stop = this.rows.subscribe(look);
+      stop = this.rows.subscribe(look);
       look();
     });
   }

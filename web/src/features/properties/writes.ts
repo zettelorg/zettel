@@ -1,16 +1,15 @@
-import { behaviourOf, errorCode, errorMessage } from "@/api/errors";
-import { wasRefused } from "@/api/outcome";
 import type { PageId, PropertyValue } from "@/api/types";
 import { sameValue } from "@/api/values";
 import { holdWork } from "@/editor";
 import { onErase } from "@/lib/erasers";
-import { showToast } from "@/ui";
 
 import { type CellAt, cellIn, type Change, type Unsaved, type WhyNot } from "./change";
+import { isAboutThem, sayAway, whyNot } from "./failed";
 import { plainText } from "./format";
 import { LeftBehind } from "./left-behind";
 import { CellDrafts } from "./cell-drafts";
-import { carried, fresh, type Held, lookedAt, partsOf, turnsOf, whyIn } from "./held";
+import { Cells } from "./cells";
+import { type Held, lookedAt, partsOf, turnsOf, whyIn } from "./held";
 import { Turns } from "./turns";
 
 export interface WritesView {
@@ -31,19 +30,6 @@ export interface Sending<Group = never> {
   isBack?: (change: Change) => Promise<void>;
 }
 
-/** The screen is gone that would show it. */
-const sayAway = ({ next }: Change) =>
-  showToast({
-    title: "A value was not saved",
-    description: `“${plainText(next)}” is kept in this browser, and is there again when you open its page.`,
-    tone: "danger",
-    timeout: 0,
-  });
-
-/** Whether the server was asked and said no to these changes, so that each can be tried by itself. */
-const isAboutThem = (error: unknown): boolean =>
-  wasRefused(error) && behaviourOf(error) !== "sign_in" && errorCode(error) !== "rate_limited";
-
 /**
  * The one owner of what somebody writes into cells. **Each value is stored on the server, or on its way, or kept and shown to
  * its person**, and here is where that is decided. The changes of one page go out one after the other. A change that failed while
@@ -57,8 +43,7 @@ export class ValueWrites<Group = never> {
   readonly #sending: Sending<Group>;
   readonly #listeners = new Set<() => void>();
   readonly #turns = new Turns();
-  readonly #cells = new Map<string, Held<Group>>();
-  readonly #drafts: CellDrafts;
+  readonly #cells: Cells<Group>;
   readonly #left: LeftBehind<Group>;
   readonly #forgotten: () => void;
   readonly #unwatch: () => void;
@@ -70,15 +55,15 @@ export class ValueWrites<Group = never> {
     this.#work = `values:${scope}`;
     this.#about = about;
     this.#sending = sending;
-    this.#drafts = new CellDrafts(scope, (page) => sending.pageOf?.(page) ?? page);
-    this.#left = new LeftBehind(this.#drafts, {
+    const drafts = new CellDrafts(scope, (page) => sending.pageOf?.(page) ?? page);
+    this.#cells = new Cells(drafts);
+    this.#left = new LeftBehind(drafts, {
       look: sending.look,
       isBack: async (change) => sending.isBack?.(change),
       // Without anybody to be shown it, it stays where it is for whoever comes next.
       isWanted: () => !this.#isOver && this.#listeners.size > 0,
-      holds: (cell) => this.#cells.has(cell),
-      show: (cell, held) => {
-        this.#put(cell, held);
+      show: (held) => {
+        this.#cells.show(held);
         this.#say();
       },
     });
@@ -90,7 +75,7 @@ export class ValueWrites<Group = never> {
   #end(): void {
     if (!this.#isOver) holdWork(this.#work, null);
     this.#isOver = true;
-    this.#cells.clear();
+    this.#cells.close();
     this.#unwatch();
   }
 
@@ -118,86 +103,68 @@ export class ValueWrites<Group = never> {
 
   /** Somebody is typing in a cell. `null`: the field is closed, and nothing of it is meant any more. */
   typing(at: CellAt, text: string | null): void {
-    const cell = cellIn(at);
-    const held = this.#cells.get(cell);
-    if (text === null && held?.standing.is === "typed") {
-      this.#cells.set(cell, { ...held, typed: null });
-      this.#stored(cell);
-    } else if (held !== undefined) this.#put(cell, { ...held, typed: text });
-    else if (text !== null) {
-      const change = { ...at, next: at.base };
-      this.#put(cell, { ...fresh, change, standing: { is: "typed" }, typed: text });
-    }
+    this.#cells.typing(at, text);
+    this.#say();
+  }
+
+  /** The field in a cell is gone and nobody has ended it. What stood in it is kept and shown from now on. */
+  leave(at: CellAt): void {
+    const left = this.#cells.leave(at);
+    if (left !== null && this.#listeners.size === 0) sayAway(left);
+    this.#say();
+  }
+
+  /** Something was typed that is not even sent. It is said, and kept, as what the server refuses. */
+  hold(change: Change, why: Extract<WhyNot, { is: "left" | "wrong" }>): void {
+    this.#cells.hold(change, why);
     this.#say();
   }
 
   /** Shows a value and sends it. Settles when the server has answered, whatever it said. */
   write(change: Change, group: Group | null = null): Promise<void> {
-    this.#take(change, group);
+    this.#cells.take(change, group);
     this.#say();
     return this.#turns.take(turnsOf(change), () => this.#go(cellIn(change)));
   }
 
   /** The same for many cells, which go in one request. If that is refused, each row goes by itself: only what is refused stays. */
   writeMany(changes: readonly Change[], group: Group | null): Promise<void> {
-    for (const change of changes) this.#take(change, group);
+    for (const change of changes) this.#cells.take(change, group);
     this.#say();
     const pages = [...new Set(changes.map(({ page }) => page))];
     return this.#turns.take(pages, () => this.#goTogether(changes.map(cellIn)));
   }
 
-  /** Something was typed that is not even sent. It is said, and kept, as what the server refuses. */
-  hold(change: Change, why: Extract<WhyNot, { is: "left" | "wrong" }>): void {
-    const cell = cellIn(change);
-    this.#put(cell, { ...(this.#cells.get(cell) ?? fresh), change, standing: why, typed: null });
-    this.#say();
-  }
-
   /**
    * The person wants a value stored that is not. Over what somebody else has written it goes only if they were shown that,
-   * and over that alone.
+   * and over that alone. `key` says which one, where a cell has several.
    */
-  again(change: Change): Promise<void> {
-    const cell = cellIn(change);
-    const held = this.#cells.get(cell);
+  again(change: Change, key = cellIn(change)): Promise<void> {
+    const held = this.#cells.get(key);
     if (held === undefined || whyIn(held.standing) === null) return Promise.resolve();
     const { standing } = held;
     const base = standing.is === "taken" ? standing.theirs : held.change.base;
-    this.#put(cell, { ...held, change: { ...held.change, base }, standing: { is: "sending" } });
+    const cell = cellIn(change);
+    const next = {
+      ...held,
+      change: { ...held.change, base },
+      standing: { is: "sending" },
+    } as const;
+    if (key === cell) this.#cells.put(cell, next);
+    else this.#cells.goBefore(cell, key, next);
     this.#say();
     return this.#turns.take(turnsOf(held.change), () => this.#go(cell));
   }
 
   /** The person lets go of a value that is not stored. */
-  drop(change: Change): void {
-    this.#stored(cellIn(change));
+  drop(change: Change, key = cellIn(change)): void {
+    this.#cells.free(key);
     this.#say();
   }
 
-  /**
-   * What was typed on this screen before it was left, and never stored: by this tab, or by one that is gone. It is shown
-   * again, and stays where it is written down until the person has decided.
-   */
+  /** Shows what another tab has left, now or once it is gone. */
   restore(): Promise<void> {
-    return this.#left.restore([...this.#cells]);
-  }
-
-  /** A value begins its way. What is not stored yet of this cell goes along, or is what it takes the place of. */
-  #take(change: Change, group: Group | null): void {
-    const cell = cellIn(change);
-    const held = this.#cells.get(cell);
-    const before = held === undefined || held.standing.is === "typed" ? null : held;
-    if (before === null && change.row === undefined && sameValue(change.base, change.next)) {
-      this.#stored(cell);
-      return;
-    }
-    this.#put(cell, {
-      change: before === null ? change : carried(before, change),
-      standing: { is: "sending" },
-      typed: null,
-      unheard: before?.unheard ?? [],
-      group,
-    });
+    return this.#left.waitForOthers();
   }
 
   /** Those of the cells that still wait to be sent. */
@@ -221,7 +188,7 @@ export class ValueWrites<Group = never> {
       await this.#sending.send([sent], held.group);
       this.#landed(sent);
     } catch (error) {
-      this.#failed(sent, await this.#whyNot(sent, error));
+      this.#failed(sent, await whyNot(error, () => this.#sending.look(sent)));
     }
     this.#say();
   }
@@ -242,7 +209,7 @@ export class ValueWrites<Group = never> {
         for (const part of partsOf(together)) await this.#goTogether(part.map(cellIn));
         return;
       }
-      const why = await this.#whyNot(null, error);
+      const why = await whyNot(error);
       for (const change of together) this.#failed(change, why);
     }
     this.#say();
@@ -259,26 +226,15 @@ export class ValueWrites<Group = never> {
     const held = this.#cells.get(cell);
     if (held === undefined) return false;
     if (now === undefined) {
-      this.#put(cell, { ...held, standing: { is: "lost" } });
+      this.#cells.put(cell, { ...held, standing: { is: "lost" } });
       this.#say();
       return false;
     }
     const looked = lookedAt(held, now);
-    if (looked === null) this.#stored(cell);
-    else this.#put(cell, looked);
+    if (looked === null) this.#cells.free(cell, now);
+    else this.#cells.put(cell, looked);
     this.#say();
     return true;
-  }
-
-  async #whyNot(change: Change | null, error: unknown): Promise<WhyNot> {
-    const code = errorCode(error);
-    if (change !== null && (code === "value_changed" || code === "title_changed")) {
-      const theirs = await this.#sending.look(change).catch(() => undefined);
-      return theirs === undefined
-        ? { is: "refused", why: "Somebody else has changed it." }
-        : { is: "taken", theirs };
-    }
-    return wasRefused(error) ? { is: "refused", why: errorMessage(error) } : { is: "lost" };
   }
 
   /** The server has it. If the cell was changed again since, that change stands on this one. */
@@ -287,12 +243,18 @@ export class ValueWrites<Group = never> {
     const held = this.#cells.get(cell);
     if (held === undefined) return;
     const { row: _, ...at } = held.change;
-    if (held.change === sent || sameValue(held.change.next, sent.next)) this.#stored(cell);
-    else this.#put(cell, { ...held, change: { ...at, base: sent.next }, unheard: [] });
+    if (held.change === sent || sameValue(held.change.next, sent.next))
+      this.#cells.free(cell, sent.next);
+    else this.#cells.put(cell, { ...held, change: { ...at, base: sent.next }, unheard: [] });
+    this.#cells.tellBeside(cell, (one) =>
+      sameValue(one.change.base, sent.base)
+        ? { ...one, change: { ...one.change, base: sent.next } }
+        : one,
+    );
     // The row has a page now, by which its other cells are found after a reload.
     if (sent.row === undefined) return;
-    for (const [other, one] of this.#cells)
-      if (one.change.page === sent.page) this.#put(other, one);
+    for (const [other, one] of this.#cells.entries())
+      if (one.change.page === sent.page) this.#cells.put(other, one);
   }
 
   /** It is not stored. If a later change of the cell waits already, that one still says what it replaces, and goes next. */
@@ -306,46 +268,23 @@ export class ValueWrites<Group = never> {
     }
     const unheard = why.is === "lost" ? [...held.unheard, sent.next] : held.unheard;
     const isLast = held.change === sent;
-    this.#put(cell, { ...held, unheard, ...(isLast && { standing: why, group: null }) });
+    if (why.is === "lost")
+      this.#cells.tellBeside(cell, (one) => ({ ...one, unheard: [...one.unheard, sent.next] }));
+    this.#cells.put(cell, { ...held, unheard, ...(isLast && { standing: why, group: null }) });
     if (isLast && this.#listeners.size === 0 && !this.#isOver) sayAway(sent);
   }
 
-  /** Nothing of the cell is left to be stored. A field that is open in it goes on. */
-  #stored(cell: string): void {
-    const held = this.#cells.get(cell);
-    if (held === undefined) return;
-    if (held.typed !== null) {
-      const { base } = held.change;
-      this.#put(cell, {
-        ...held,
-        change: { ...held.change, next: base },
-        standing: { is: "typed" },
-        unheard: [],
-      });
-      return;
-    }
-    this.#cells.delete(cell);
-    if (!this.#isOver) this.#drafts.forget(held.change);
-    this.#left.bringNext(cell);
-  }
-
-  #put(cell: string, held: Held<Group>): void {
-    if (this.#isOver) return;
-    this.#cells.set(cell, held);
-    this.#drafts.keep(held);
-  }
-
   #say(): void {
-    const all = [...this.#cells];
+    const all = this.#cells.entries();
     this.#view = {
       pending: new Map(
         all.flatMap(([cell, { standing, change }]) =>
           standing.is === "sending" ? [[cell, change.next] as const] : [],
         ),
       ),
-      unsaved: all.flatMap(([, { standing, change }]) => {
+      unsaved: all.flatMap(([key, { standing, change }]) => {
         const why = whyIn(standing);
-        return why === null ? [] : [{ change, why }];
+        return why === null ? [] : [{ key, change, why }];
       }),
     };
     if (!this.#isOver) {

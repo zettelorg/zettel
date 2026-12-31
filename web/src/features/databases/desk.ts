@@ -54,6 +54,10 @@ export class Desk {
   /** The last move of each row that is on its way. */
   readonly #moving = new Map<PageId, object>();
   #moved: Promise<unknown> = Promise.resolve();
+  /** What is on its way beside the values, or has a step for the undo still to come. */
+  readonly #doing = new Set<Promise<unknown>>();
+  /** What the columns were called that somebody has seen here, also those that are gone. */
+  readonly #columns = new Map<ColumnId, string>();
   #sheets: readonly Sheet[] = [];
   #database: Database;
 
@@ -76,12 +80,27 @@ export class Desk {
         else this.#making.add(page);
       },
     });
-    this.history = new History(() => this.writes.settled());
+    this.history = new History(() => this.#settled());
+    this.now(database);
   }
 
   /** The columns can be others by now. */
   now(database: Database): void {
     this.#database = database;
+    for (const { id, name } of database.columns) this.#columns.set(id, name);
+  }
+
+  /** Settles once all that the person has done is in the history. */
+  async #settled(): Promise<void> {
+    await this.writes.settled();
+    while (this.#doing.size > 0) await Promise.allSettled(this.#doing);
+  }
+
+  #do<Answer>(doing: Promise<Answer>): Promise<Answer> {
+    this.#doing.add(doing);
+    const end = () => this.#doing.delete(doing);
+    doing.then(end, end);
+    return doing;
   }
 
   /** The rows that a question finds. Call `open` on the result, and what that gives at the end. */
@@ -97,6 +116,10 @@ export class Desk {
     this.#sheets = [...this.#sheets, sheet];
     return () => {
       this.#sheets = this.#sheets.filter((one) => one !== sheet);
+      // What was typed in its rows is still said with their names.
+      const rows = sheet.rows.view();
+      if (rows.status === "ready")
+        for (const { id, title } of rows.rows.byId.values()) this.#names.note(id, title);
       close();
     };
   }
@@ -108,7 +131,7 @@ export class Desk {
   /** What a column is called, for a sentence. */
   columnName(column: ColumnId): string {
     if (column === TITLE) return "Name";
-    return this.#database.columns.find(({ id }) => id === column)?.name ?? "a column";
+    return this.#columns.get(column) ?? "a column";
   }
 
   titleOf(id: PageId): string {
@@ -126,6 +149,7 @@ export class Desk {
   newCell(id: PageId, place: NewRowPlace): CellAt {
     const after = typeof place.spot === "object" ? this.pageOf(place.spot.after) : null;
     const row = { values: place.said, spot: spotOf(place.spot, after) };
+    this.#making.add(id);
     return { page: id, column: TITLE, kind: "text", base: null, row };
   }
 
@@ -144,7 +168,6 @@ export class Desk {
       sort_key: null,
       values: [...place.values],
     };
-    this.#making.add(id);
     sheet.fix({ id, page: null, set: place.set, goneFrom: null, spot: place.spot, row });
     const next = asWords(asPageTitle(title));
     const sent = this.writes.write({ ...this.newCell(id, place), next }, group);
@@ -157,8 +180,8 @@ export class Desk {
   }
 
   /** The person gives up a value that is not stored, and with its name a row that was not made. */
-  drop(change: Change): void {
-    this.writes.drop(change);
+  drop(change: Change, key?: string): void {
+    this.writes.drop(change, key);
     if (change.column === TITLE) this.giveUp(change.page);
   }
 
@@ -185,13 +208,14 @@ export class Desk {
     sheet.fix({ id, page, set: to?.group.group ?? "", goneFrom, spot, row });
     const place = spotOf(spot, typeof spot === "object" ? this.pageOf(spot.after) : null);
     const send = () => this.#requests.move(page, sayMove(to, from, isOrdered ? place : null));
-    const sent = this.#moved.then(send);
+    const sent = this.#moved.then(send).then(({ was, values, title: name }) => {
+      this.#landed(page, { title: name, values });
+      if (was !== undefined)
+        this.history.add(this.#steps.place(page, was, `the place of “${name || "Untitled"}”`));
+    });
     this.#moved = sent.catch(() => undefined);
     try {
-      const { was, values, title } = await sent;
-      this.#landed(page, { title, values });
-      if (was !== undefined)
-        this.history.add(this.#steps.place(page, was, `the place of “${title || "Untitled"}”`));
+      await this.#do(sent);
       await sheet.rows.settled();
     } finally {
       if (this.#moving.get(id) === mine) {
@@ -205,7 +229,11 @@ export class Desk {
    * Changes many cells and makes rows as one: a table that was pasted, or a range that was emptied. One undo takes it back.
    * The new rows are made one after the other, in their order.
    */
-  async changeMany(changes: readonly Change[], added: readonly NewRow[] = []): Promise<void> {
+  changeMany(changes: readonly Change[], added: readonly NewRow[] = []): Promise<void> {
+    return this.#do(this.#changeMany(changes, added));
+  }
+
+  async #changeMany(changes: readonly Change[], added: readonly NewRow[]): Promise<void> {
     const cells = changes.length + added.reduce((sum, { cells: count }) => sum + count, 0);
     const group = new Group(cells === 1 ? "1 cell" : `${cells} cells`);
     const titles = changes.filter(({ column }) => column === TITLE);
@@ -222,7 +250,11 @@ export class Desk {
   }
 
   /** Puts rows in the trash. Resolves with the way back, or with `null` if there was no page to put there. */
-  async trash(ids: readonly PageId[]): Promise<(() => Promise<Undone>) | null> {
+  trash(ids: readonly PageId[]): Promise<(() => Promise<Undone>) | null> {
+    return this.#do(this.#trash(ids));
+  }
+
+  async #trash(ids: readonly PageId[]): Promise<(() => Promise<Undone>) | null> {
     const pages = ids.flatMap((id) => {
       const page = this.pageOf(id);
       if (page === null) this.drop({ ...this.newCell(id, nowhere), next: null });
@@ -246,6 +278,8 @@ export class Desk {
 
   /** These pages are no longer there, whoever took them away. */
   gone(pages: readonly PageId[]): void {
+    // What somebody was writing there is still said with the name of its row.
+    for (const page of pages) this.#names.note(page, this.titleOf(page));
     for (const sheet of this.#sheets) sheet.gone(pages);
     this.changed(pages);
   }

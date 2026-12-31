@@ -179,7 +179,7 @@ function NewLine({ set, index, style, state, isFirst }: NewLineProps) {
   const { columns, onNew, onCell, onDone, desk, placeOf } = useTable();
   const place = { line: `${set}/new`, column: "title" } as const;
   // Its name is kept while it is typed, with all that the row gets beside it.
-  const [id] = useState(newId);
+  const [id, setId] = useState(newId);
   const cell = () => desk.newCell(id, placeOf(set));
   const onSave = (title: string, onward: Onward) => {
     if (title === "") onDone(place, onward === "next" ? "stay" : onward);
@@ -216,10 +216,17 @@ function NewLine({ set, index, style, state, isFirst }: NewLineProps) {
             }}
             onSave={(next) => {
               typed.current = next?.kind === "text" ? next.text : "";
+              // It is on its way under a name of its own.
+              desk.writes.typing(cell(), null);
             }}
-            onWrong={(text, why) =>
-              desk.writes.hold({ ...cell(), next: asWords(text) }, { is: "wrong", why })
-            }
+            onWrong={(text, why) => {
+              desk.writes.hold({ ...cell(), next: asWords(text) }, { is: "wrong", why });
+              setId(newId());
+            }}
+            onGone={() => {
+              desk.writes.leave(cell());
+              setId(newId());
+            }}
             onEnd={(onward) => onSave(typed.current, onward)}
           />
         )}
