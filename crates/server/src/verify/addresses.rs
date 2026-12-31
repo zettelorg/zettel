@@ -5,6 +5,7 @@
 //! any more, and a new one takes its place.
 
 use zettel_db::DbError;
+use zettel_db::public::ClosedAddress;
 
 use super::{Look, News, PART, Sealed, readable};
 use crate::public::Addresses;
@@ -16,34 +17,38 @@ impl<F: FnMut(News)> Look<'_, F> {
         secret_key: Option<&SecretKey>,
     ) -> Result<(), DbError> {
         let addresses = Addresses::new(secret_key);
-        let (mut sealed, mut damaged_sealed) = (0, 0);
+        let (mut sealed, mut another_key, mut damaged_sealed) = (0, 0, 0);
+        let (mut plain, mut damaged_plain) = (0, 0);
         let mut walk = self.walk;
         // A table that cannot be read is named already, and this ends at what cannot be read of it.
         while let Some(part) =
             readable(self.db.inspect_link_addresses(&mut walk, PART).await)?.flatten()
         {
             for address in &part.kept {
-                let is_sealed = address.is_sealed();
-                // Without the key nobody can say whether one that is sealed opens.
-                let is_damaged = (secret_key.is_some() || !is_sealed) && !addresses.opens(address);
-                let (all, damaged) = if is_sealed {
-                    (&mut sealed, &mut damaged_sealed)
+                *(if address.is_sealed() {
+                    &mut sealed
                 } else {
-                    let found = &mut self.found;
-                    (
-                        &mut found.plain_addresses,
-                        &mut found.damaged_plain_addresses,
-                    )
+                    &mut plain
+                }) += 1;
+                let Some(why) = addresses.why_closed(address) else {
+                    continue;
                 };
-                *all += 1;
-                if is_damaged {
-                    *damaged += 1;
-                    let (link, page) = (address.place.link, address.page);
-                    (self.tell)(News::DamagedAddress { link, page });
-                }
+                *match why {
+                    // Without the key nobody can say whether one that is sealed opens.
+                    ClosedAddress::NotKept | ClosedAddress::NoKey => continue,
+                    ClosedAddress::AnotherKey => &mut another_key,
+                    ClosedAddress::DamagedSealed => &mut damaged_sealed,
+                    ClosedAddress::DamagedPlain => &mut damaged_plain,
+                } += 1;
+                let (link, page) = (address.place.link, address.page);
+                (self.tell)(News::DamagedAddress { link, page, why });
             }
         }
-        self.found.sealed_addresses = Sealed::found(sealed, secret_key.map(|_| damaged_sealed));
+        let found = &mut self.found;
+        found.sealed_addresses =
+            Sealed::found(sealed, secret_key.map(|_| another_key + damaged_sealed));
+        found.damaged_sealed_addresses = damaged_sealed;
+        (found.plain_addresses, found.damaged_plain_addresses) = (plain, damaged_plain);
         Ok(())
     }
 }

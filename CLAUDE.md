@@ -550,6 +550,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.
+- **What a person has sent outlives its screen.** A comment is in the `outbox` (`features/comments/outbox.ts`) from the press until the server
+  has it: a panel that closes and another page take nothing from it, and the tab counts it as unsaved work (`holdWork`). Whoever
+  sees no field of it is told in a toast. Requests about one thing go one after the other, by the `scope` of the mutation.
 - **The quick note** (`features/capture`, `/capture`) is shown without the shell, and loads nothing of the editor or of another feature:
   eslint refuses the import, and `web/scripts/bundle-size.ts` has its cap. Only `lib/desktop.ts` names what the desktop app puts into the
   window (`zettelDesktop`). Whatever opens a page in a tab of its own, or a link, asks `lib/windows.ts` (`openTab`, `openLink`):

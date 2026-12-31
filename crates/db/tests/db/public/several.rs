@@ -6,7 +6,9 @@ use zettel_api::{
     AccessLevel, ApiErrorCode, GrantChange, Grantee, PageId, PartOf, PublicLinkAddress,
     PublicLinkId, PublicLinkSecret, PublicLinkSettings, PublicLinksSwitch, SetGrant, TokenScope,
 };
-use zettel_db::public::{AskedAddress, KeptAddress, LinksOfPage, SealedAddress, StoredAddress};
+use zettel_db::public::{
+    AskedAddress, ClosedAddress, KeptAddress, LinksOfPage, SealedAddress, StoredAddress,
+};
 use zettel_db::{Db, DbError, Refusal, Scope};
 use zettel_test_support::fixtures::AssistantWorld;
 
@@ -313,14 +315,20 @@ async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() 
 
     // A server that cannot open it, with another key or with none, gives nothing out, and no line says otherwise.
     let shown = db
-        .show_public_link_address(&member, page, link.id, &|_| None)
+        .show_public_link_address(&member, page, link.id, &|_| Err(ClosedAddress::AnotherKey))
         .await?;
-    assert_eq!(shown, AskedAddress::DoesNotOpen);
+    assert_eq!(shown, AskedAddress::Closed(ClosedAddress::AnotherKey));
     assert_eq!(lines().await?.len(), 0);
     let of_the_link = |stored: &StoredAddress| {
         let is_it = (stored.place.link, stored.page) == (link.id, page)
             && stored.hash.as_bytes() == first.hash().as_bytes();
-        opened(stored).filter(|_| is_it)
+        opened(stored).and_then(|secret| {
+            if is_it {
+                Ok(secret)
+            } else {
+                Err(ClosedAddress::DamagedSealed)
+            }
+        })
     };
     let shown = db
         .show_public_link_address(&member, page, link.id, &of_the_link)
@@ -333,7 +341,7 @@ async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() 
     let shown = db
         .show_public_link_address(&member, page, once.id, &opened)
         .await?;
-    assert_eq!(shown, AskedAddress::NotKept);
+    assert_eq!(shown, AskedAddress::Closed(ClosedAddress::NotKept));
     assert_eq!(lines().await?.len(), 1);
 
     // A new address is kept in the place of the old one.
