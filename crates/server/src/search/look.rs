@@ -16,8 +16,8 @@ use zettel_api::{
 use zettel_db::search::Confirmed;
 use zettel_find::constants::{CANDIDATES, ENOUGH, FULL, ROUNDS};
 use zettel_find::{
-    Authorship, Certainty, Days, Favourite, FoundBy, Hit, Judged, Stage, Standing, Step, TermSet,
-    Terms, Whole,
+    Authorship, Certainty, Content, Days, Favourite, FoundBy, Hit, Judged, Stage, Standing, Step,
+    TermSet, Terms, Whole,
 };
 use zettel_index::{
     Asker, Broken, Candidate, Coverage, Dated, Elsewhere, Filters, Index, Judges, Order, People,
@@ -109,7 +109,7 @@ pub(super) struct Detail {
     pub(super) words: u32,
     /// The same as that of a page that says the same. Not for a list by date: it has its order from somebody who wants
     /// that one.
-    pub(super) content: Option<u64>,
+    pub(super) content: Option<Content>,
     pub(super) is_in_part: bool,
 }
 

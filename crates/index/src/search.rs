@@ -1,7 +1,7 @@
 //! Searching for a text, step by step.
 
-use zettel_find::{Stage, Step, Steps, Typing, Vocabulary as _, WordEnd};
-use zettel_text::option_of;
+use zettel_find::{Stage, Step, Steps, Typing};
+use zettel_text::{option_of, title_words};
 
 use crate::answers::{Answers, Counts, answers};
 use crate::broken::{Broken, reading};
@@ -126,16 +126,24 @@ impl Search<'_> {
 }
 
 /// A text in which no dash stands before an option of a command. `docker run -it` leaves nothing out where a page has just
-/// that, and `hosting -go` does, unless some page is about a command with such an option.
+/// that, and `laptop rules -it` does: no page has that option behind that word.
 fn with_options(text: &str, view: &ReadableView) -> String {
-    let is_option = |word: &str| {
-        let option = word.strip_prefix('-').and_then(option_of);
-        option.is_some_and(|option| view.count(&option, WordEnd::Whole) > 0)
-    };
-    let pieces = text.split_inclusive(char::is_whitespace);
-    let pieces = pieces.map(|piece| match piece.strip_prefix('-') {
-        Some(rest) if is_option(piece.trim_end()) => rest,
-        Some(_) | None => piece,
-    });
-    pieces.collect()
+    let mut before: Option<String> = None;
+    let mut read = String::with_capacity(text.len());
+    for piece in text.split_inclusive(char::is_whitespace) {
+        let word = piece.trim_end();
+        let is_option = |rest: &str| {
+            let option = option_of(rest).zip(before.as_deref());
+            option.is_some_and(|(option, before)| view.has_option(before, &option))
+        };
+        read.push_str(match piece.strip_prefix('-') {
+            Some(rest) if is_option(rest.trim_end()) => rest,
+            Some(_) | None => piece,
+        });
+        if !word.is_empty() {
+            let words = title_words(word).words;
+            before = words.last().map(|last| last.text().to_owned());
+        }
+    }
+    read
 }

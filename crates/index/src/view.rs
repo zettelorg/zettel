@@ -206,6 +206,26 @@ impl ReadableView {
         Ok(times)
     }
 
+    /// Whether some page has this option of a command directly behind a word.
+    pub(crate) fn has_option(&self, before: &str, option: &str) -> bool {
+        let word = |(offset, text): (usize, &str)| PhraseWord {
+            offset,
+            pattern: Pattern {
+                text: text.to_owned(),
+                end: WordEnd::Whole,
+            },
+        };
+        let words: Vec<_> = [before, option].into_iter().enumerate().map(word).collect();
+        self.or_trouble(|| {
+            for segment in &self.segments {
+                if !self.sequences(segment, Part::Text, &words)?.is_empty() {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+    }
+
     /// Reads what is not remembered, and counts it as work the first time.
     fn read<T>(&self, asked: &Asked, read: impl FnOnce() -> T) -> T {
         let is_again = self.memory().without_room.contains(asked);

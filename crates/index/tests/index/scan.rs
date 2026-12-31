@@ -402,6 +402,7 @@ fn above(step: &Step, sheets: &[Sheet], sheet: &Sheet, readable: &BTreeSet<u32>)
             let title = Title {
                 words: &texts,
                 joined: &joined.collect::<Vec<_>>(),
+                accented: &words.accented(name),
             };
             let proofs = match_title(&step.terms, title).per_term;
             for (at, (proof, term)) in proofs.iter().zip(&step.terms.terms).enumerate() {
@@ -434,6 +435,7 @@ fn judge(
         let title = Title {
             words: &texts,
             joined: &joined.collect::<Vec<_>>(),
+            accented: &words.accented(name),
         };
         step.judge(name, title, page, standing(sheet, asker))
     });

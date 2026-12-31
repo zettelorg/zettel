@@ -7,7 +7,11 @@ use tantivy::{DocId, Term};
 
 use crate::docs::Docs;
 use crate::lists::Comments;
+use crate::page::Page;
 use crate::segment::each_doc;
+
+/// How often a page is stored at most.
+pub const EDITIONS: usize = 2;
 
 /// Which of the two something stored is. A page without comments is stored once, for everybody, and is none of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,13 +21,21 @@ pub(crate) enum Edition {
 }
 
 impl Edition {
-    /// What a page is stored as, each once.
-    pub(crate) fn of_page(has_comments: bool) -> &'static [Option<Self>] {
-        if has_comments {
-            &[Some(Self::WithComments), Some(Self::WithoutComments)]
-        } else {
+    /// What is stored of a page, each with what it is.
+    pub(crate) fn pages<'p>(page: &Page<'p>) -> impl Iterator<Item = (Option<Self>, Page<'p>)> {
+        let editions: &[Option<Self>] = if page.comments.is_empty() {
             &[None]
-        }
+        } else {
+            &[Some(Self::WithComments), Some(Self::WithoutComments)]
+        };
+        let page = *page;
+        editions.iter().map(move |edition| {
+            let comments = match edition {
+                None | Some(Self::WithComments) => page.comments,
+                Some(Self::WithoutComments) => &[],
+            };
+            (*edition, Page { comments, ..page })
+        })
     }
 
     /// The one that is hidden from somebody.

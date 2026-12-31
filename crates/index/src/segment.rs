@@ -346,15 +346,14 @@ impl Segment {
                 let words = self.title_words.beginning_with(&self.lists, token);
                 tokens.extend(words.into_iter().map(str::to_owned));
             }
-            (Part::Headings | Part::Tags | Part::Comments, WordEnd::Open) => {}
-            (Part::Text, WordEnd::Open) => {
-                self.each_word(Look::FromStart, Beginning(token), |word, info, pages| {
+            // All that is in one of the others is in the text as well.
+            (Part::Text | Part::Headings | Part::Tags | Part::Comments, WordEnd::Open) => self
+                .each_word(Look::FromStart, Beginning(token), |word, info, pages| {
                     if self.is_on_any(info, pages, |doc| docs.has(doc))? {
                         tokens.insert(word.to_owned());
                     }
                     Ok(())
-                })?
-            }
+                })?,
         }
         let words = self.words(part);
         for token in tokens {

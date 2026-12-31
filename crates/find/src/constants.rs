@@ -206,7 +206,7 @@ pub const RARE_ONE_IN: u32 = 2_000;
 pub const DECADES: std::ops::Range<u16> = 190..210;
 /// With fewer pages than this that are sure, words are taken apart and looked for inside longer ones.
 pub const ENOUGH: usize = 3;
-/// Pages with fewer words of text say too little to be copies of each other.
+/// Pages with fewer words of text say too little to be copies of each other, but where they are only guesses.
 pub const COPY_WORDS: u32 = 8;
 /// With more pages than this that are sure, none is looked for that lacks a word: they come first, and nobody sees more at
 /// once.

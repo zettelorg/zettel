@@ -8,14 +8,14 @@ use crate::support::{Sheet, asker, index, lists};
 
 /// A page of so many lines with the word "table" in each, and something else at the end.
 fn long(number: u32, end: &str) -> Sheet {
-    let mut blocks: Vec<String> = (0..400)
-        .flat_map(|line| {
-            [
-                String::new(),
-                format!("table {line} stands beside that of row {line}"),
-            ]
-        })
-        .collect();
+    with_lines(number, end, |line| {
+        format!("table {line} stands beside that of row {line}")
+    })
+}
+
+fn with_lines(number: u32, end: &str, line: impl Fn(u32) -> String) -> Sheet {
+    let lines = (0..400).flat_map(|number| [String::new(), line(number)]);
+    let mut blocks: Vec<String> = lines.collect();
     blocks.extend([String::new(), end.to_owned()]);
     Sheet {
         blocks,
@@ -54,6 +54,48 @@ fn a_common_word_is_seen_beside_a_rare_one_far_down() {
     let found = first(&sheets, "walnut table");
     assert_eq!((number(found.page), passage(&found).len()), (0, 2));
     assert!(found.body.unwrap().nearness.get() > 0.9);
+}
+
+/// What a page is called stands at its top. It says nothing about where in the text its words are together.
+#[test]
+fn the_title_does_not_say_where_to_look() {
+    let page = Sheet {
+        title: "Kestrel".to_owned(),
+        ..long(0, "the walnut table came from an auction")
+    };
+    let tagged = Sheet {
+        tags: vec![0],
+        ..long(0, "the walnut table came from an auction")
+    };
+    let sheets = [page, long(1, "a table of walnut"), long(2, "walnut")];
+    assert_eq!(passage(&first(&sheets, "kestrel walnut table")).len(), 2);
+    assert_eq!(passage(&first(&[tagged], "mara walnut table")).len(), 3);
+}
+
+/// Which word is rare is a matter of the page: one that few pages have can stand on this one in every line.
+#[test]
+fn the_word_that_the_page_has_least_often_says_where_to_look() {
+    let log = |end: &str| {
+        with_lines(0, end, |line| {
+            format!("kestrel {line} was seen, feeding {line}")
+        })
+    };
+    let mut sheets = vec![log("the kestrel feeding schedule is on the door")];
+    for number in 1..20 {
+        let title = format!("Schedule {number}");
+        sheets.push(Sheet::new(number, &title));
+    }
+    let found = first(&sheets, "kestrel schedule");
+    assert_eq!((number(found.page), passage(&found).len()), (0, 2));
+    // Both of them more often than places are looked at, and beside each other only here.
+    let apart = |line| {
+        let word = if line < 200 { "kestrel" } else { "schedule" };
+        let words = ["and", "nothing", "more"].repeat(40).join(" ");
+        format!("{word} {word} {words}")
+    };
+    let ends = "the schedule for every kestrel";
+    let found = first(&[with_lines(0, ends, apart)], "kestrel schedule");
+    assert_eq!(passage(&found).len(), 2);
 }
 
 /// Every word of it is common, and stands on the page hundreds of times before.
@@ -99,7 +141,7 @@ fn a_tag_and_a_comment_belong_to_every_passage() {
 
 /// Two letters behind a dash are left out, but where a page has just that: then it is the option of a command.
 #[test]
-fn two_letters_are_an_option_only_where_some_page_has_it() {
+fn two_letters_are_an_option_only_behind_the_word_that_a_page_has_before_it() {
     let says = |number, title, text: &str| Sheet {
         blocks: vec![String::new(), text.to_owned()],
         ..Sheet::new(number, title)
@@ -128,6 +170,9 @@ fn two_letters_are_an_option_only_where_some_page_has_it() {
     };
     assert_eq!(excluded("docker run -it"), 0);
     assert_eq!(excluded("hosting -go"), 1);
+    // Some page has the option, and not behind this word.
+    assert_eq!(excluded("hosting rules -it"), 1);
+    assert_eq!(excluded("-it docker"), 1);
     // One letter always is one.
     assert_eq!(excluded("docker -d"), 0);
 }

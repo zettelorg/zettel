@@ -3,19 +3,31 @@
 
 use crate::score::Whole;
 
+/// What a page says, with its title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Content {
+    /// The same number for two pages that say the same.
+    pub number: u64,
+    /// It has next to no text.
+    pub is_little: bool,
+}
+
 /// Puts every page that is the copy of one above it behind the others, in the order they had. `of` says how much of the
-/// query a page was found by, and what makes two pages copies: `None` for a page that is no copy of anything. A copy that
-/// has every word still comes before a page that lacks one, and a page that is called what was typed stays where it is: it
-/// is what was asked for, however many of them there are.
-pub fn copies_last<T, K: PartialEq>(
-    items: Vec<T>,
-    of: impl Fn(&T) -> (Whole, Option<K>),
-) -> Vec<T> {
-    let mut seen: Vec<K> = Vec::new();
+/// query a page was found by, and what it says. A copy that has every word still comes before a page that lacks one, and a
+/// page that is called what was typed stays where it is: it is what was asked for, however many of them there are. Two pages
+/// called "Notes" with nothing on them are two pages that somebody may look for. But where a word is missing from them both,
+/// the second one is no other guess than the first.
+pub fn copies_last<T>(items: Vec<T>, of: impl Fn(&T) -> (Whole, Option<Content>)) -> Vec<T> {
+    let mut seen: Vec<Content> = Vec::new();
     let mut found = Groups::default();
     for item in items {
         let (whole, key) = of(&item);
-        let is_copy = key.as_ref().is_some_and(|key| seen.contains(key)) && whole != Whole::Title;
+        let can_be_copy = |content: &Content| match whole {
+            Whole::Title => false,
+            Whole::AsTyped | Whole::Respelled => !content.is_little,
+            Whole::Scattered | Whole::WordMissing => true,
+        };
+        let is_copy = key.is_some_and(|key| can_be_copy(&key) && seen.contains(&key));
         seen.extend(key.filter(|_| !is_copy));
         found.group(whole, is_copy).push(item);
     }
@@ -64,7 +76,14 @@ impl<T> Groups<T> {
 mod tests {
     use super::*;
 
-    fn ordered<'a>(items: &[(&'a str, Whole, Option<u32>)]) -> Vec<&'a str> {
+    fn says(number: u64) -> Option<Content> {
+        Some(Content {
+            number,
+            is_little: false,
+        })
+    }
+
+    fn ordered<'a>(items: &[(&'a str, Whole, Option<Content>)]) -> Vec<&'a str> {
         let ordered = copies_last(items.to_vec(), |(_, whole, content)| (*whole, *content));
         ordered.into_iter().map(|(name, ..)| name).collect()
     }
@@ -72,23 +91,38 @@ mod tests {
     #[test]
     fn a_copy_goes_behind_the_others_of_its_kind() {
         let items = [
-            ("a", Whole::AsTyped, Some(1)),
-            ("a again", Whole::AsTyped, Some(1)),
-            ("b", Whole::Respelled, Some(2)),
-            ("a in part", Whole::WordMissing, Some(1)),
-            ("c", Whole::Scattered, Some(3)),
+            ("a", Whole::AsTyped, says(1)),
+            ("a again", Whole::AsTyped, says(1)),
+            ("b", Whole::Respelled, says(2)),
+            ("a in part", Whole::WordMissing, says(1)),
+            ("c", Whole::Scattered, says(3)),
         ];
         assert_eq!(ordered(&items), ["a", "b", "a again", "c", "a in part"]);
+    }
+
+    const NOTES: Option<Content> = Some(Content {
+        number: 7,
+        is_little: true,
+    });
+
+    #[test]
+    fn of_guesses_that_say_next_to_nothing_one_is_enough() {
+        let items = [
+            ("notes", Whole::WordMissing, NOTES),
+            ("more notes", Whole::WordMissing, NOTES),
+            ("garden", Whole::WordMissing, says(1)),
+        ];
+        assert_eq!(ordered(&items), ["notes", "garden", "more notes"]);
     }
 
     #[test]
     fn what_was_asked_for_by_its_title_and_what_says_nothing_stay() {
         let items = [
-            ("one", Whole::Title, Some(1)),
-            ("two", Whole::Title, Some(1)),
-            ("empty", Whole::AsTyped, None),
-            ("empty as well", Whole::AsTyped, None),
-            ("last", Whole::AsTyped, Some(4)),
+            ("one", Whole::Title, says(1)),
+            ("two", Whole::Title, says(1)),
+            ("empty", Whole::AsTyped, NOTES),
+            ("empty as well", Whole::AsTyped, NOTES),
+            ("last", Whole::AsTyped, says(4)),
         ];
         let names = items.map(|(name, ..)| name);
         assert_eq!(ordered(&items), names);

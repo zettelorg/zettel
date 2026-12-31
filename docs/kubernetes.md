@@ -177,6 +177,9 @@ there, a search does not find it by its text, and says that something may be mis
 | The same while an admin has it made anew | 30 MB       | 500 MB        |
 | Time until every page is there           | 1 second    | half a minute |
 
+These are pages without comments. One with comments is in there twice, with them and without, because whoever may not see comments
+must not find anything by them. So if people comment on every page, all of it is up to twice as much.
+
 Every update begins with an empty volume, and half a minute is not worth storage that somebody has to look after. So the chart takes an `emptyDir`. It
 is a matter of minutes with 500,000 pages (1.2 GB), or with a slow Postgres. Put a claim in its place then, and the server only reads what has changed
 while it was away:

@@ -5,7 +5,9 @@ use std::cmp::{Ordering, Reverse};
 use tantivy::DocId;
 use zettel_api::PageId;
 use zettel_find::constants::{CANDIDATES, ROUNDS};
-use zettel_find::{BodyMatch, Form, Outlook, Pattern, Score, Step, TermSet, WordEnd, estimate};
+use zettel_find::{
+    BodyMatch, Content, Form, Outlook, Pattern, Score, Step, TermSet, WordEnd, estimate,
+};
 
 use crate::answers::Answers;
 use crate::bounds::Coverage;
@@ -49,7 +51,7 @@ pub struct Candidate {
     /// The length of its text.
     pub words: u32,
     /// The same as that of another page if the two are copies.
-    pub content: Option<u64>,
+    pub content: Option<Content>,
 }
 
 /// Where on a page something was found, besides names and text.
@@ -202,7 +204,7 @@ impl<'s> Matches<'s> {
         Ok(Candidate {
             coverage: coverage.unwrap_or(Coverage::Whole),
             words: segment.map_or(0, |segment| segment.columns.words(expected.doc)),
-            content: segment.and_then(|segment| segment.columns.content(expected.doc)),
+            content: segment.map(|segment| segment.columns.content(expected.doc)),
             page: page_of(expected.key),
             body,
             above: answers.map_or(TermSet::NONE, |answers| answers.above(expected.doc)),

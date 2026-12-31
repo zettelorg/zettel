@@ -1,17 +1,10 @@
 //! What tells two pages apart that say the same: a number that is made of all of a page.
 
-use zettel_find::constants::COPY_WORDS;
 use zettel_text::{Block, BlockKind};
 
-/// No page has it. One that says next to nothing gets it: two pages called "Notes" with nothing on them are no copies.
-pub(crate) const NO_CONTENT: u64 = 0;
-
-/// The number of a page with so many words of text: the same for two pages with one title and one text, and else another
+/// The number of a page: the same for two pages with one title and one text, and else another
 /// one. It is made of every letter, so pages that were made from one template and filled in are no copies of each other.
-pub(crate) fn content_of(title: &str, body: &[Block<'_>], words: u64) -> u64 {
-    if words < u64::from(COPY_WORDS) {
-        return NO_CONTENT;
-    }
+pub(crate) fn content_of(title: &str, body: &[Block<'_>]) -> u64 {
     let mut content = Content::default();
     content.add(title);
     for block in body {
@@ -21,7 +14,7 @@ pub(crate) fn content_of(title: &str, body: &[Block<'_>], words: u64) -> u64 {
         });
         content.add(block.text);
     }
-    content.0.max(NO_CONTENT + 1)
+    content.0
 }
 
 /// FNV-1a. It is no secret and nobody is kept out by it: whoever makes two texts with one number has them listed one after
@@ -49,7 +42,7 @@ mod tests {
 
     #[test]
     fn only_the_same_text_under_the_same_title_has_the_same_number() {
-        let of = |title: &str, lines: &[&str], words| {
+        let of = |title: &str, lines: &[&str]| {
             let body: Vec<_> = lines
                 .iter()
                 .map(|text| Block {
@@ -57,19 +50,17 @@ mod tests {
                     text,
                 })
                 .collect();
-            content_of(title, &body, words)
+            content_of(title, &body)
         };
-        let much = u64::from(COPY_WORDS);
-        let one = of("Shift", &["lights", "coffee"], much);
-        assert_eq!(one, of("Shift", &["lights", "coffee"], much));
+        let one = of("Shift", &["lights", "coffee"]);
+        assert_eq!(one, of("Shift", &["lights", "coffee"]));
         for other in [
-            of("Shift", &["lights", "coffee."], much),
-            of("Shift", &["lights coffee"], much),
-            of("Shift", &["lightscoffee"], much),
-            of("Shifts", &["lights", "coffee"], much),
+            of("Shift", &["lights", "coffee."]),
+            of("Shift", &["lights coffee"]),
+            of("Shift", &["lightscoffee"]),
+            of("Shifts", &["lights", "coffee"]),
         ] {
             assert_ne!(one, other);
         }
-        assert_eq!(of("Shift", &["lights"], much - 1), NO_CONTENT);
     }
 }

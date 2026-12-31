@@ -13,7 +13,6 @@ use crate::answers::{Answers, inside};
 use crate::docs::Docs;
 use crate::forms::{Stored, stored};
 use crate::matches::Expected;
-use crate::runs::Verbatim;
 use crate::segment::{Part, Segment};
 use crate::view::ReadableView;
 
@@ -46,11 +45,19 @@ pub(crate) fn all_nearness(
         with_text.for_each(|page| docs.insert(page.doc));
         let answers = answers.get(segment.number);
         let runs = answers.map_or(&[][..], |answers| &answers.runs);
-        let mut sight = Sight::new(&docs, runs);
-        for (number, term) in by_rarity(terms) {
+        let mut sight = Sight::new(&docs, terms);
+        for (number, term) in terms.terms.iter().enumerate() {
             sight.look_for(view, segment, number, term)?;
         }
-        for (doc, On { seen, .. }) in sight.on {
+        for (doc, places) in sight.on {
+            let run = runs.binary_search_by_key(&doc, |(doc, _)| *doc);
+            let run = run.ok().and_then(|at| runs.get(at));
+            let on = On {
+                places,
+                before_text: segment.columns.before_text(doc),
+                run: run.map(|(_, run)| run.at),
+            };
+            let seen = on.seen(terms);
             let mut loose = TermSet::NONE;
             seen.iter().for_each(|seen| loose.insert(seen.term));
             let length = segment.columns.words(doc);
@@ -73,72 +80,116 @@ pub(crate) fn all_nearness(
     Ok(near)
 }
 
-/// The terms that a page has to have first, the rarest before the others, each with its number.
-fn by_rarity(terms: &Terms) -> Vec<(usize, &Term)> {
-    let mut all: Vec<_> = terms.terms.iter().enumerate().collect();
-    all.sort_by(|(_, one), (_, other)| {
-        let rarity = other.rarity.get().total_cmp(&one.rarity.get());
-        other.is_required().cmp(&one.is_required()).then(rarity)
-    });
-    all
-}
-
-/// Where the terms are seen on some pages of a segment.
-struct Sight<'d> {
-    docs: &'d Docs,
-    on: HashMap<DocId, On>,
-    /// Every place of the term that is looked for now.
-    here: HashMap<DocId, Vec<u32>>,
-}
-
-/// What was seen on one page.
-#[derive(Debug, Default)]
+/// The places of the terms on one page.
 struct On {
-    seen: Vec<Seen>,
-    /// Where the rarest of the terms is, in order, and where the page says something as it was typed.
-    around: Vec<u32>,
+    /// By the number of the term.
+    places: Vec<Vec<u32>>,
+    /// The last place of a title, of another name or of a tag. What a page is called stands at its top, and says nothing about
+    /// where in the text it is about something.
+    before_text: u32,
+    /// Where the page says something as it was typed.
+    run: Option<u32>,
 }
 
 impl On {
-    /// Sees a term at some of its places. A common word is on a long page a thousand times, and most of those places are
-    /// nowhere near a rarer one: so of all but the rarest those places count that are next to it, and the first few.
-    fn see(&mut self, term: usize, mut places: Vec<u32>) {
-        places.sort_unstable();
-        places.dedup();
-        let is_rarest = self.seen.is_empty();
-        let first = places
-            .iter()
-            .take(if is_rarest { PLACES } else { FIRST_PLACES });
-        let mut chosen: Vec<u32> = first.copied().collect();
-        for near in &self.around {
-            let after = places.partition_point(|at| at < near);
-            chosen.extend(places.get(after));
-            chosen.extend(after.checked_sub(1).and_then(|before| places.get(before)));
+    /// The places of a term that are in the text.
+    fn in_text(&self, term: usize) -> &[u32] {
+        let all = self.places.get(term).map_or(&[][..], Vec::as_slice);
+        let first = all.partition_point(|at| *at <= self.before_text);
+        all.get(first..).unwrap_or_default()
+    }
+
+    /// The places to look at. A common word is on a long page a thousand times, and most of those places are nowhere near
+    /// another word. So the term that this page has least often says where to look, whatever other pages have, and of each
+    /// other one those places count that are next to what was seen before, and the first few.
+    fn seen(mut self, terms: &Terms) -> Vec<Seen> {
+        for places in &mut self.places {
+            places.sort_unstable();
+            places.dedup();
         }
-        chosen.sort_unstable();
-        chosen.dedup();
-        if is_rarest {
-            self.around.extend(&chosen);
-            self.around.sort_unstable();
+        let mut order: Vec<usize> = (0..self.places.len()).collect();
+        order.retain(|term| self.places.get(*term).is_some_and(|all| !all.is_empty()));
+        order.sort_by_key(|term| {
+            let is_required = terms.terms.get(*term).is_some_and(Term::is_required);
+            let times = self.in_text(*term).len();
+            (times == 0, !is_required, times)
+        });
+        let mut seen = Vec::new();
+        let mut around: Vec<u32> = self.run.into_iter().collect();
+        for (at, term) in order.iter().enumerate() {
+            let places = self.in_text(*term);
+            let near = if at == 0 {
+                self.anchors(*term, &order)
+            } else {
+                around
+                    .iter()
+                    .flat_map(|near| next_to(places, *near))
+                    .collect()
+            };
+            let all = self.places.get(*term).into_iter().flatten();
+            let first = all.take(FIRST_PLACES);
+            let mut chosen: Vec<u32> = near.iter().chain(first).copied().collect();
+            chosen.sort_unstable();
+            chosen.dedup();
+            seen.extend(chosen.into_iter().map(|at| Seen { at, term: *term }));
+            let first = places.iter().take(FIRST_PLACES);
+            let more = near
+                .iter()
+                .chain(first)
+                .take(PLACES.saturating_sub(around.len()));
+            around.extend(more);
+            around.sort_unstable();
+            around.dedup();
         }
-        self.seen
-            .extend(chosen.into_iter().map(|at| Seen { at, term }));
+        seen
+    }
+
+    /// The places of the first term. If there are too many of them, those that have the others nearest.
+    fn anchors(&self, term: usize, order: &[usize]) -> Vec<u32> {
+        let mut places = self.in_text(term).to_vec();
+        if places.len() > PLACES {
+            let others = order.iter().filter(|other| **other != term);
+            let others: Vec<&[u32]> = others.map(|other| self.in_text(*other)).collect();
+            places.sort_by_cached_key(|at| {
+                let far = others.iter().map(|other| {
+                    let near = next_to(other, *at).map(|near| near.abs_diff(*at)).min();
+                    u64::from(near.unwrap_or(0))
+                });
+                far.sum::<u64>()
+            });
+            places.truncate(PLACES);
+        }
+        places
     }
 }
 
+/// The last of these places before another one, and the first from there on.
+fn next_to(places: &[u32], at: u32) -> impl Iterator<Item = u32> {
+    let after = places.partition_point(|place| *place < at);
+    let before = after.checked_sub(1).and_then(|before| places.get(before));
+    before.into_iter().chain(places.get(after)).copied()
+}
+
+/// Where the terms are on some pages of a segment.
+struct Sight<'d> {
+    docs: &'d Docs,
+    /// Every place of each term, by its number.
+    on: HashMap<DocId, Vec<Vec<u32>>>,
+}
+
 impl<'d> Sight<'d> {
-    fn new(docs: &'d Docs, runs: &[(DocId, Verbatim)]) -> Self {
-        let on = docs.iter().map(|doc| {
-            let run = runs.binary_search_by_key(&doc, |(doc, _)| *doc);
-            let run = run.ok().and_then(|at| runs.get(at));
-            let around = run.map(|(_, run)| run.at).into_iter().collect();
-            let seen = Vec::new();
-            (doc, On { seen, around })
-        });
+    fn new(docs: &'d Docs, terms: &Terms) -> Self {
+        let nothing = vec![Vec::new(); terms.terms.len()];
         Self {
             docs,
-            on: on.collect(),
-            here: HashMap::new(),
+            on: docs.iter().map(|doc| (doc, nothing.clone())).collect(),
+        }
+    }
+
+    fn add(&mut self, number: usize, doc: DocId, places: impl IntoIterator<Item = u32>) {
+        let of_page = self.on.get_mut(&doc);
+        if let Some(of_term) = of_page.and_then(|terms| terms.get_mut(number)) {
+            of_term.extend(places);
         }
     }
 
@@ -155,7 +206,7 @@ impl<'d> Sight<'d> {
             match stored(form, inside(term)) {
                 Stored::Any(tokens) => {
                     for (token, end) in tokens {
-                        self.look_for_token(view, segment, docs, (&token, end))?;
+                        self.look_for_token(view, segment, number, (docs, &token, end))?;
                     }
                 }
                 Stored::All(words) => {
@@ -165,19 +216,19 @@ impl<'d> Sight<'d> {
                     let mut with_all = segment.docs_of(&times);
                     with_all.keep(docs);
                     for word in words {
-                        self.look_for_token(view, segment, &with_all, (&word.text, word.end))?;
+                        self.look_for_token(
+                            view,
+                            segment,
+                            number,
+                            (&with_all, &word.text, word.end),
+                        )?;
                     }
                 }
                 Stored::Phrase(words) => {
                     let places = view.sequences(segment, Part::Text, words)?;
                     let places = places.iter().filter(|(doc, _)| docs.has(*doc));
-                    places.for_each(|(doc, at)| self.here.entry(*doc).or_default().push(*at));
+                    places.for_each(|(doc, at)| self.add(number, *doc, [*at]));
                 }
-            }
-        }
-        for (doc, places) in self.here.drain() {
-            if let Some(on) = self.on.get_mut(&doc) {
-                on.see(number, places);
             }
         }
         Ok(())
@@ -188,8 +239,8 @@ impl<'d> Sight<'d> {
         &mut self,
         view: &ReadableView,
         segment: &Segment,
-        docs: &Docs,
-        (token, end): (&str, WordEnd),
+        number: usize,
+        (docs, token, end): (&Docs, &str, WordEnd),
     ) -> tantivy::Result<()> {
         let tokens = match end {
             WordEnd::Whole => Arc::from([token.to_owned()]),
@@ -198,10 +249,7 @@ impl<'d> Sight<'d> {
         for token in tokens.iter() {
             segment.each_places(Part::Text, token, WordEnd::Whole, docs, |mut places| {
                 for doc in docs.iter() {
-                    let places = places.on(doc)?;
-                    if !places.is_empty() {
-                        self.here.entry(doc).or_default().extend(places);
-                    }
+                    self.add(number, doc, places.on(doc)?.iter().copied());
                 }
                 Ok(())
             })?;

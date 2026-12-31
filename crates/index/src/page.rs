@@ -28,6 +28,15 @@ pub struct Page<'a> {
     pub comments: &'a [&'a str],
 }
 
+impl Page<'_> {
+    /// How much text there is to write down, in bytes.
+    pub(crate) fn size(&self) -> usize {
+        let texts = self.body.iter().map(|block| block.text.len());
+        let said = self.comments.iter().map(|text| text.len());
+        self.title.len() + texts.chain(said).sum::<usize>()
+    }
+}
+
 /// Which state of a page the index has. It is only ever compared: no version is newer than another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Version(pub Uuid);

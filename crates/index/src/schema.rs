@@ -26,7 +26,7 @@ use crate::tokens::{BY_LIST, Encoder, NAME, by_list};
 
 /// The version of what this module writes. Bump it with every change to that; all indexes are then built
 /// again. A new version of Tantivy or of the analyzer does the same by itself.
-pub const INDEX_FORMAT: u32 = 4;
+pub const INDEX_FORMAT: u32 = 5;
 
 /// The longest name that is stored in one piece, in bytes. It is far longer than a title can be.
 const LONGEST_NAME: usize = 4_096;
@@ -76,6 +76,8 @@ pub(crate) struct Numbers<T> {
     pub(crate) created: T,
     /// The length of the text, without the title.
     pub(crate) words: T,
+    /// The place of the last word before it, which is one of the title, of another name or of a tag.
+    pub(crate) before_text: T,
     /// The length of the shortest of the page's names.
     pub(crate) named: T,
     /// 1 if only a part of the page is indexed.
@@ -92,6 +94,7 @@ pub(crate) const NUMBERS: Numbers<&str> = Numbers {
     edited: "edited",
     created: "created",
     words: "words",
+    before_text: "before_text",
     named: "named",
     in_part: "in_part",
     content: "content",
@@ -140,6 +143,7 @@ pub(crate) fn schema() -> (Schema, Fields) {
             edited: schema.add_i64_field(NUMBERS.edited, FAST),
             created: schema.add_i64_field(NUMBERS.created, FAST),
             words: schema.add_u64_field(NUMBERS.words, FAST),
+            before_text: schema.add_u64_field(NUMBERS.before_text, FAST),
             named: schema.add_u64_field(NUMBERS.named, FAST),
             in_part: schema.add_u64_field(NUMBERS.in_part, FAST),
             content: schema.add_u64_field(NUMBERS.content, FAST),
@@ -160,13 +164,8 @@ impl Fields {
         most: Coverage,
     ) -> (Vec<TantivyDocument>, Coverage) {
         let mut coverage = most;
-        let editions = Edition::of_page(!page.comments.is_empty()).iter();
-        let documents = editions.map(|edition| {
-            let comments = match edition {
-                None | Some(Edition::WithComments) => page.comments,
-                Some(Edition::WithoutComments) => &[],
-            };
-            let (mut document, found) = self.document(&Page { comments, ..*page }, most);
+        let documents = Edition::pages(page).map(|(edition, page)| {
+            let (mut document, found) = self.document(&page, most);
             if let Some(edition) = edition {
                 document.add_bytes(self.edition, edition.as_bytes());
             }
@@ -191,7 +190,7 @@ impl Fields {
         for (field, id) in ids {
             document.add_bytes(field, id.as_bytes());
         }
-        let (words, found) = self.add_words(page, &mut document);
+        let (words, before_text, found) = self.add_words(page, &mut document);
         let coverage = if most == Coverage::Whole {
             found
         } else {
@@ -223,14 +222,15 @@ impl Fields {
         document.add_i64(numbers.edited, page.edited.0);
         document.add_i64(numbers.created, page.created.0);
         document.add_u64(numbers.words, words);
+        document.add_u64(numbers.before_text, before_text);
         document.add_u64(numbers.named, shortest);
         document.add_u64(numbers.in_part, u64::from(coverage == Coverage::InPart));
-        document.add_u64(numbers.content, content_of(page.title, page.body, words));
+        document.add_u64(numbers.content, content_of(page.title, page.body));
         (document, coverage)
     }
 
-    /// Adds all words. Returns the length of the text, without the title.
-    fn add_words(&self, page: &Page<'_>, document: &mut TantivyDocument) -> (u64, Coverage) {
+    /// Adds all words. Returns the length of the text, without the title, and the place of the last word before it.
+    fn add_words(&self, page: &Page<'_>, document: &mut TantivyDocument) -> (u64, u64, Coverage) {
         let (body, coverage) = within(page.body);
         let mut counted = Counted::new(coverage);
         let mut title = Encoder::default();
@@ -240,7 +240,7 @@ impl Fields {
         let mut tagged = Encoder::default();
         let mut comments = Encoder::default();
         let mut in_title = BTreeSet::new();
-        let (mut last, mut words) = (0, 0);
+        let (mut last, mut words, mut before_text) = (0, 0, 0);
         let other_names = page.names.iter().map(String::as_str);
         let tags = page.tags.iter().map(|(_, name)| *name);
         let tags = tags.map(|text| Block {
@@ -258,6 +258,9 @@ impl Fields {
                 continue;
             }
             text.add(&token);
+            if matches!(token.place, Place::Title | Place::Name | Place::Tag) {
+                before_text = token.position;
+            }
             starts(&token.lexeme).for_each(|start| beginnings.add_anywhere(start));
             match token.place {
                 Place::Title | Place::Name => {
@@ -305,7 +308,7 @@ impl Fields {
         document.add_text(self.endings, by_list(list, long));
         let in_title = in_title.iter().map(|word| (word.as_str(), 1));
         document.add_text(self.title_vocabulary, by_list(list, in_title));
-        (words, counted.coverage)
+        (words, u64::from(before_text), counted.coverage)
     }
 }
 

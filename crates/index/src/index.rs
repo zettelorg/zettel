@@ -203,9 +203,8 @@ impl Writer {
 
     fn put_as(&mut self, page: &Page<'_>, most: Coverage) -> Result<Coverage, Broken> {
         self.files.whole()?;
-        let texts = page.body.iter().map(|block| block.text.len());
-        let said = page.comments.iter().map(|text| text.len());
-        self.waiting += page.title.len() + texts.chain(said).sum::<usize>();
+        let written = Edition::pages(page).map(|(_, page)| page.size());
+        self.waiting += written.sum::<usize>();
         writing(|| {
             let (documents, coverage) = self.fields.documents(page, most);
             let replaced = id_term(self.fields.page, page.id.0);

@@ -92,6 +92,7 @@ mod testing;
 pub use bounds::Coverage;
 pub use broken::{Broken, Cause};
 pub use dated::{Dated, Order};
+pub use edition::EDITIONS;
 pub use index::{Index, Size, WRITER_MEMORY, Writer};
 pub use lists::{Comments, ReadableLists};
 pub use matches::{Candidate, Elsewhere, Matches, Respelling};

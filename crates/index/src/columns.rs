@@ -7,9 +7,10 @@ use tantivy::columnar::{self, Cardinality, ColumnValues};
 use tantivy::{DocId, SegmentReader};
 use uuid::Uuid;
 use zettel_api::PageId;
+use zettel_find::Content;
+use zettel_find::constants::COPY_WORDS;
 
 use crate::bounds::Coverage;
-use crate::content::NO_CONTENT;
 use crate::page::{Moment, Version};
 use crate::schema::NUMBERS;
 
@@ -24,6 +25,7 @@ pub(crate) struct Columns {
     edited: Column<i64>,
     created: Column<i64>,
     words: Column<u64>,
+    before_text: Column<u64>,
     named: Column<u64>,
     in_part: Column<u64>,
     content: Column<u64>,
@@ -48,6 +50,7 @@ impl Columns {
             edited: time(NUMBERS.edited)?,
             created: time(NUMBERS.created)?,
             words: number(NUMBERS.words)?,
+            before_text: number(NUMBERS.before_text)?,
             named: number(NUMBERS.named)?,
             in_part: number(NUMBERS.in_part)?,
             content: number(NUMBERS.content)?,
@@ -86,6 +89,11 @@ impl Columns {
         u32::try_from(self.words.get_val(doc)).unwrap_or(u32::MAX)
     }
 
+    /// The last place that is before the text, among those that [`Places`](crate::places::Places) gives.
+    pub(crate) fn before_text(&self, doc: DocId) -> u32 {
+        u32::try_from(self.before_text.get_val(doc)).unwrap_or(u32::MAX)
+    }
+
     pub(crate) fn coverage(&self, doc: DocId) -> Coverage {
         if self.in_part.get_val(doc) == 0 {
             Coverage::Whole
@@ -94,9 +102,11 @@ impl Columns {
         }
     }
 
-    /// The same number as another page if the two say the same. `None` for one that says next to nothing.
-    pub(crate) fn content(&self, doc: DocId) -> Option<u64> {
-        Some(self.content.get_val(doc)).filter(|content| *content != NO_CONTENT)
+    pub(crate) fn content(&self, doc: DocId) -> Content {
+        Content {
+            number: self.content.get_val(doc),
+            is_little: self.words(doc) < COPY_WORDS,
+        }
     }
 
     /// The length of the shortest name.
