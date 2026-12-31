@@ -14,6 +14,7 @@ export {
   type PickerKind,
 } from "./known";
 export { parseShorthand, shorthandNames, type Shorthand, type Unread } from "./shorthand";
+export { SimilarPages, type SimilarAnswer } from "./similar-pages";
 export {
   questionKey,
   TextHits,

@@ -2,8 +2,18 @@ import { expect, test } from "@playwright/test";
 
 import { claim, signIn } from "./support/app.ts";
 import { heading, makePage, teamSpace, tree } from "./support/pages.ts";
+import { expectAccessible } from "./support/axe.ts";
 import { comeToRest } from "./support/rest.ts";
-import { hit, holdAnswer, nodes, openSwitcher, pagesFound, selected } from "./support/search.ts";
+import {
+  group,
+  hit,
+  holdAnswer,
+  holdSimilar,
+  nodes,
+  openSwitcher,
+  pagesFound,
+  selected,
+} from "./support/search.ts";
 import { searchable, write } from "./support/typed.ts";
 
 /**
@@ -75,4 +85,41 @@ test("a row under the pointer stays there when the server answers", async ({ pag
   expect(await row.boundingBox()).toEqual(before);
   await row.click();
   await expect(heading(page, "Timetable of the school")).toBeFocused();
+});
+
+test("similar pages come below everything, and move no row", async ({ page }) => {
+  await signIn(page, ana);
+  await expect(tree(page)).toBeVisible();
+  const all = await nodes(page);
+  const like = { reason: { why: "by_meaning" }, certainty: "guessed" } as const;
+  const show = await holdSimilar(
+    page,
+    () => [hit(all.get("Timetable of the school"))],
+    () => [
+      hit(all.get("Timetable of the school"), like),
+      hit(all.get("Letters"), { ...like, snippet: snippetOf("The ferry leaves at noon") }),
+    ],
+  );
+  await openSwitcher(page);
+  const asked = page.waitForRequest(
+    (request) => request.postData()?.includes('"typing":"complete"') === true,
+  );
+  await page.keyboard.type("timetable");
+  // Asked for once the typing has rested, and everything else is there by then.
+  await asked;
+  const rows = page.getByRole("option");
+  await rows.last().hover();
+  await comeToRest(page);
+  const count = await rows.count();
+  const before = await Promise.all((await rows.all()).map((row) => row.boundingBox()));
+  show();
+  const similar = group(page, "Similar pages").getByRole("option");
+  await expect(similar).toHaveCount(1);
+  await expect(similar).toHaveText(/^Letters.*The ferry leaves at noon$/);
+  const above = (await rows.all()).slice(0, count);
+  expect(await Promise.all(above.map((row) => row.boundingBox()))).toEqual(before);
+  await expect(selected(page)).not.toContainText("Letters");
+  await expectAccessible(page);
+  await similar.click();
+  await expect(heading(page, "Letters")).toBeFocused();
 });

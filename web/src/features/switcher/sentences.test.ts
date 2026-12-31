@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { nothingNear } from "./near";
 import { aNode } from "@/test/pages";
 import { aHit } from "@/test/search";
 
@@ -22,6 +23,7 @@ const quiet: Said = {
   pending: [],
   unread: [],
   readAs: [],
+  near: nothingNear,
   query: null,
 };
 

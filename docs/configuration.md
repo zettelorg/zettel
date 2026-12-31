@@ -1113,8 +1113,8 @@ reads every page in the background, and what it makes of them is stored in the d
 
 **Nothing leaves the server.** This is no provider of language models, and [`ZETTEL_AI`](#zettel_ai) says nothing about it: it can be on where that is `off`.
 
-What it finds is beside what the words find, and never among it: the pages that have the words are the same as without it, in the same order. The answer of a search has up to five such
-pages in `similar`, for programs, for AI clients and for the assistant. Only pages that the person can open are compared, and visitors with a public link find words alone.
+What it finds is beside what the words find, and never among it: the pages that have the words are the same as without it, in the same order. The quick switcher lists up to five such pages under "Similar pages",
+below everything else, once somebody has stopped typing for a moment. The answer of a search has them in `similar`, for programs, for AI clients and for the assistant. Only pages that the person can open are compared, and visitors with a public link find words alone.
 Nobody waits for it longer than half a second, and `meaning` says why there is nothing similar yet. It is not asked for a search with words in quotes, with a word to leave out, for titles
 only or by date: whoever searches like that wants exactly this.
 

@@ -7,14 +7,16 @@ import { Asked } from "./asked";
 import { announcementFor, viewOf, type Shown } from "./draw";
 import { Guesses } from "./guesses";
 import { Hand } from "./hand";
-import { initialRows, lastRows, type LastRows, type RowsEvent } from "./last-rows";
 import { listOf } from "./list";
+import { NearPages, nothingNear } from "./near";
 import type { Row } from "./rows";
+import { RowsMemory } from "./rows-memory";
 import {
   noLists,
   wallClock,
   type Clock,
   type Lists,
+  type NearSource,
   type SwitcherView,
   type Target,
   type TextSource,
@@ -57,7 +59,9 @@ export class SwitcherModel {
   #none = false;
   /** The pages that left the workspace's tree while the list was open. */
   #gone = new Set<PageId>();
-  #memory: LastRows<Row> = initialRows();
+  readonly #memory: RowsMemory;
+  readonly #nearPages: NearPages;
+  #near = nothingNear;
   #announcement = "";
   /** The typing has rested since the last key: from now on the rows are said as they change. */
   #rested = false;
@@ -71,19 +75,30 @@ export class SwitcherModel {
   #held: Target | null = null;
   #chosen: (row: Row, target: Target) => void = () => undefined;
   #view: SwitcherView | null = null;
-  #stopWake: (() => void) | null = null;
   #stopAnnounce: (() => void) | null = null;
 
-  constructor(titles: TitleSource, clock: Clock = wallClock, texts: TextSource | null = null) {
+  constructor(
+    titles: TitleSource,
+    clock: Clock = wallClock,
+    texts: TextSource | null = null,
+    near: NearSource | null = null,
+  ) {
     this.#titles = titles;
     this.#clock = clock;
     this.#texts = texts;
     this.#guesses = new Guesses(clock, this.#refresh);
+    this.#nearPages = new NearPages(clock, near, this.#refresh);
+    // That nothing was found is said now, if the typing had rested before the list knew it.
+    this.#memory = new RowsMemory(clock, () => {
+      this.#say();
+      this.#changed();
+    });
   }
 
   /** Follows the index and the server's answers until the result is called. */
   connect = (): (() => void) => {
-    const stops = [this.#titles.subscribe(this.#refresh), this.#texts?.subscribe(this.#refresh)];
+    const sources = [this.#titles, this.#texts, this.#nearPages];
+    const stops = sources.map((source) => source?.subscribe(this.#refresh));
     return () => {
       for (const stop of stops) stop?.();
       this.#stopTimers();
@@ -209,8 +224,9 @@ export class SwitcherModel {
     this.#growing = null;
     this.#none = false;
     this.#guesses.asked();
+    this.#nearPages.typed();
     this.#hand.typed();
-    this.#apply({ type: "typed", at: this.#clock.now() });
+    this.#memory.apply({ type: "typed", at: this.#clock.now() });
     this.#stopAnnounce?.();
     this.#stopAnnounce = this.#clock.after(ANNOUNCE_MS, this.#announce);
     this.#ask();
@@ -277,15 +293,15 @@ export class SwitcherModel {
     this.#titles.ask("");
     this.#texts?.ask(null);
     this.#texts?.forget();
-    this.#apply({ type: "closed" });
+    this.#memory.apply({ type: "closed" });
     this.#refresh();
   }
 
   #stopTimers(): void {
     this.#guesses.forget();
-    this.#stopWake?.();
+    this.#nearPages.forget();
+    this.#memory.forget();
     this.#stopAnnounce?.();
-    this.#stopWake = null;
     this.#stopAnnounce = null;
   }
 
@@ -306,23 +322,25 @@ export class SwitcherModel {
       state: this.#texts?.state(),
       guesses: this.#guesses,
       hand: this.#hand,
+      near: this.#nearPages,
       all: this.#allTitles,
       gone: this.#gone,
     });
     this.#pending = list === null;
+    this.#near = list?.near ?? nothingNear;
     // An Enter that waits ends where a written filter turns out not to be one.
     if (this.#asked.unread.length > 0) this.#held = null;
     // While a list that a filter names is on its way nothing was looked for, or found.
-    if (this.#asked.waits()) this.#apply({ type: "waiting" });
+    if (this.#asked.waits()) this.#memory.apply({ type: "waiting" });
     if (list !== null) {
       const { rows, found, waiting } = list;
       this.#waiting = waiting;
-      if (found) this.#apply({ type: "found", rows });
+      if (found) this.#memory.apply({ type: "found", rows });
       // While the server still looks, it is too early to say that nothing was found.
-      else if (waiting) this.#apply({ type: "waiting" });
-      else this.#apply({ type: "none", at: this.#clock.now() });
+      else if (waiting) this.#memory.apply({ type: "waiting" });
+      else this.#memory.apply({ type: "none", at: this.#clock.now() });
       this.#grown(rows);
-      this.#settle(rows, this.#asked.typed());
+      this.#settle([...rows, ...list.near.rows], this.#asked.typed());
     }
     this.#say();
     this.#changed();
@@ -344,21 +362,6 @@ export class SwitcherModel {
     if (held !== null && row !== undefined) this.#chosen(row, held);
   }
 
-  #apply(event: RowsEvent<Row>): void {
-    this.#memory = lastRows(this.#memory, event);
-    this.#stopWake?.();
-    this.#stopWake = null;
-    const { wakeAt } = this.#memory;
-    if (wakeAt === null) return;
-    const wait = Math.max(0, wakeAt - this.#clock.now());
-    this.#stopWake = this.#clock.after(wait, () => {
-      this.#apply({ type: "tick", at: this.#clock.now() });
-      // That nothing was found is said now, if the typing had rested before the list knew it.
-      this.#say();
-      this.#changed();
-    });
-  }
-
   #changed(): void {
     this.#view = null;
     for (const listener of this.#listeners) listener();
@@ -372,7 +375,8 @@ export class SwitcherModel {
       titles: this.#titles.state(),
       texts: this.#texts?.state() ?? null,
       question: this.#question(),
-      memory: this.#memory,
+      memory: this.#memory.now,
+      near: this.#near,
       gone: this.#gone,
       selected: this.#selected,
       pending: this.#pending,

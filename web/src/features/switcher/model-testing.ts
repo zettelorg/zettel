@@ -1,10 +1,19 @@
 import { vi } from "vitest";
 
 import { parseText } from "@/api/boundary";
-import type { Favorite, PageId, PageNode, RecentPage, SearchCursor, SearchHit } from "@/api/types";
+import type {
+  Favorite,
+  MeaningState,
+  PageId,
+  PageNode,
+  RecentPage,
+  SearchCursor,
+  SearchHit,
+} from "@/api/types";
 import {
   nothingKnown,
   questionKey,
+  type SimilarAnswer,
   type TextAnswer,
   type TextFailure,
   type TextQuestion,
@@ -16,7 +25,7 @@ import { testId, testTime } from "@/test/ids";
 import { aNode, aSpace, testPosition } from "@/test/pages";
 
 import { effects, foundBy, type Action, type ActionId } from "./actions";
-import { SwitcherModel, type Clock, type Lists, type TextSource } from "./model";
+import { SwitcherModel, type Clock, type Lists, type NearSource, type TextSource } from "./model";
 
 /** What the tests of the switcher's model share: three pages, and a model with a clock to turn. */
 
@@ -107,6 +116,7 @@ export function textSource() {
       readAs: [],
       query: { ignored: [], excluded: [], not_found: [] },
       index: { index: "ready" as const },
+      meaning: "off" as const,
       next: null,
       ...changes,
     };
@@ -129,8 +139,41 @@ export function textSource() {
   return { source, found, fail, part, partFailed, set, asked: () => asked };
 }
 
+/** The search for what means the same, with a server whose answers the test gives. */
+export function nearSource() {
+  let asked: TextQuestion | null = null;
+  let answer: SimilarAnswer | null = null;
+  const listeners = new Set<() => void>();
+  const questions: string[] = [];
+  const source: NearSource = {
+    ask: (question) => {
+      if (question !== null && asked !== null && questionKey(question) === questionKey(asked))
+        return;
+      asked = question;
+      answer = null;
+      if (question !== null) questions.push(question.text);
+    },
+    answer: () => answer,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  /** The server answers the question that was asked last. */
+  const found = (hits: SearchHit[], meaning: MeaningState = "ready") => {
+    if (asked === null) throw new Error("nothing was asked");
+    answer = { question: questionKey(asked), hits, meaning };
+    for (const listener of listeners) listener();
+  };
+  return { source, found, questions };
+}
+
 /** A clock the test turns, and an index whose answers the test gives. */
-export function setUp(first: Lists = lists(), texts: TextSource | null = null) {
+export function setUp(
+  first: Lists = lists(),
+  texts: TextSource | null = null,
+  near: NearSource | null = null,
+) {
   let now = 1000;
   const timers = new Set<{ at: number; run: () => void }>();
   const clock: Clock = {
@@ -172,7 +215,7 @@ export function setUp(first: Lists = lists(), texts: TextSource | null = null) {
   const guess = (text: string, sure: readonly PageNode[], guessed: readonly PageNode[]) => {
     say({ answer: { text, hits: [...hitsOf(sure, false), ...hitsOf(guessed, true)] } });
   };
-  const model = new SwitcherModel(titles, clock, texts);
+  const model = new SwitcherModel(titles, clock, texts, near);
   model.connect();
   model.setLists(first);
   const keys = () => model.view().rows.map((row) => `${row.group}:${row.key.slice(-2)}`);

@@ -573,6 +573,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   looks for what they say. What it knows more than the guard of where text went (`rewritten.ts`) is for that alone: a wrong match there costs no text. On the server a paragraph becomes another one only if
   they say the same (`crates/doc/src/blocks/likeness.rs`, for blocks and for rows). The mix `sentences` of the editor's fuzz tests, and
   `crates/doc/tests/blocks/in_their_place.rs`, look at _where_ a text is, not only whether it is there.
+- **Similar pages** in the quick switcher are its last rows (`NearPages` in `features/switcher/near.ts`): they are asked for by a request of their own once everything else is there and the
+  typing has rested, so they move no row, and Enter opens none by itself. `web/e2e/search-order.spec.ts` holds it.
 - **Comments on words:** the text and the comments beside it tell each other of threads and marked words by one object, `TextComments`
   (`web/src/editor/ui/comments/talk.ts`), which `usePageComments` makes and nothing else. The text stores the mark and asks `lookOf` how the
   words of a thread look: a highlight is a decoration of one thread that the server has listed for this person. What only draws over the

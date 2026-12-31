@@ -8,7 +8,7 @@ import { useMe, useSessionEnded, useWorkspace, WorkspaceScope } from "@/app/sess
 import { SidebarSlot } from "@/app/sidebar-slot";
 import { TopbarSlot } from "@/app/topbar-slot";
 import { useFavourites, useRecent } from "@/features/home";
-import { TextHits, useKnown } from "@/features/search";
+import { SimilarPages, TextHits, useKnown } from "@/features/search";
 import { called, pageIdOf, useSpaces, useTree, WorkspacePages } from "@/features/tree";
 import { modKey } from "@/lib/platform";
 import { Icon, IconButton, Kbd, sidebarRow } from "@/ui";
@@ -96,7 +96,8 @@ function SwitcherOf({ buttons }: { buttons: boolean }) {
   const { id } = useWorkspace();
   const [titles] = useState(() => new Titles(openTitles));
   const [texts] = useState(() => new TextHits(client, id));
-  const [model] = useState(() => new SwitcherModel(titles, undefined, texts));
+  const [near] = useState(() => new SimilarPages(client, id));
+  const [model] = useState(() => new SwitcherModel(titles, undefined, texts, near));
   // The text decides what is asked for: tags and people only once a filter names them.
   const text = useSyncExternalStore(model.subscribe, () => model.view().text);
   const lists = useLists(text);

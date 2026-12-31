@@ -7,6 +7,7 @@ import { request } from "@/api/request";
 import { sayFilters, type SearchFilter } from "@/api/search";
 import type {
   IndexState,
+  MeaningState,
   PageId,
   QueryRead,
   ReadAs,
@@ -54,7 +55,10 @@ export function questionKey({ text, filters }: TextQuestion): string {
   return JSON.stringify([text, filters]);
 }
 
-function asRequest({ text, filters }: TextQuestion, after: SearchCursor | null): SearchRequest {
+export function asRequest(
+  { text, filters }: TextQuestion,
+  after: SearchCursor | null,
+): SearchRequest {
   return {
     text: Array.from(text).slice(0, limits.search_text_chars).join(""),
     // The last word may be the beginning of one: somebody is typing.
@@ -74,6 +78,8 @@ export interface TextAnswer {
   /** What of the text was left out, or is on no page. */
   query: QueryRead;
   index: IndexState;
+  /** Whether this server knows what pages mean: see `SimilarPages`. */
+  meaning: MeaningState;
   /** Where the next part begins, or `null` when this was all. */
   next: SearchCursor | null;
 }
@@ -214,6 +220,7 @@ export class TextHits {
           readAs: found.read_as,
           query: found.query,
           index: found.index,
+          meaning: found.meaning,
           next: found.next,
         };
       },

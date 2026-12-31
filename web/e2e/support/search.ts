@@ -124,6 +124,25 @@ export async function holdAnswer(page: Page, hits: () => Hit[]): Promise<() => v
   return release;
 }
 
+/**
+ * Answers searches with `items`, and with the pages that mean the same as `similar` once the result
+ * is called: they are asked for by a search of its own, for whole words.
+ */
+export async function holdSimilar(page: Page, items: () => Hit[], similar: () => Hit[]) {
+  const { opened, open } = door();
+  await page.unroute(SEARCH);
+  await page.route(SEARCH, async (route) => {
+    const answer = found(items());
+    const isWhole = at(route.request().postDataJSON(), "typing") === "complete";
+    if (isWhole) await opened;
+    const json = isWhole
+      ? { ...answer, meaning: "ready", similar: similar() }
+      : { ...answer, meaning: "not_asked" };
+    await route.fulfill({ json });
+  });
+  return open;
+}
+
 /** A search for some words, as the app sends one that nobody has narrowed by anything but tags. */
 export const searchFor = (text: string, tag_ids: string[] = []) => ({
   text,

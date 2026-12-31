@@ -6,6 +6,7 @@ import { newNamed } from "./actions";
 import { answerTo, localNote, noGroups, textNote } from "./answer";
 import type { Asked } from "./asked";
 import type { LastRows } from "./last-rows";
+import type { NearRows } from "./near";
 import { switcherRows, withoutGone, type Row } from "./rows";
 import { heardOf, linesOf } from "./sentences";
 import type { Lists, SwitcherView } from "./view";
@@ -19,6 +20,7 @@ export interface Shown {
   texts: TextState | null;
   question: TextQuestion | null;
   memory: LastRows<Row>;
+  near: NearRows;
   gone: ReadonlySet<PageId>;
   selected: Row["key"] | null;
   pending: boolean;
@@ -70,6 +72,7 @@ function saidOf(shown: Shown, rows: readonly Row[]) {
     pending: asked.pending,
     unread: asked.unread,
     readAs,
+    near: shown.near,
     query: answer?.query ?? null,
   });
   return { words, note, textNote: textNoteNow, readAs, lines };
@@ -78,7 +81,7 @@ function saidOf(shown: Shown, rows: readonly Row[]) {
 /** What the screen draws, but for what is said to a screen reader: the model holds that. */
 export function viewOf(shown: Shown): Omit<SwitcherView, "announcement"> {
   const { asked, memory, pending } = shown;
-  const rows = rowsOf(shown);
+  const rows = [...rowsOf(shown), ...shown.near.rows];
   const dimmed = memory.dimmed && !memory.nothing;
   const kept = rows.some(({ key }) => key === shown.selected) ? shown.selected : null;
   const said = saidOf(shown, rows);
@@ -105,5 +108,5 @@ export function announcementFor(shown: Shown): string {
   // Nothing was found: what is offered in its place is said too, as no row is selected to say it.
   const [offer] = memory.nothing ? newNamed(asked.typed(), offersOf(shown)) : [];
   const found = memory.dimmed || memory.nothing ? [] : rows;
-  return heardOf(found, saidOf(shown, rows).lines, offer?.label ?? null);
+  return heardOf([...found, ...shown.near.rows], saidOf(shown, rows).lines, offer?.label ?? null);
 }

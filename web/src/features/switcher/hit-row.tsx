@@ -21,10 +21,11 @@ export function reasonWords(reason: SearchReason): string | null {
   switch (reason.why) {
     case "as_typed":
       return null;
+    // Its heading in the list says so.
+    case "by_meaning":
+      return null;
     case "respelled":
       return "Found with another spelling";
-    case "by_meaning":
-      return "Fits the meaning";
     case "without":
       return `Without ${reason.words.map((word) => `“${word}”`).join(", ")}`;
   }
@@ -61,7 +62,8 @@ function placeWords({ found_in, snippet }: SearchHit): string[] {
  */
 export function hintsOf(hit: SearchHit): string[] {
   const { reason, certainty, coverage } = hit;
-  const why = reasonWords(reason) ?? (certainty === "guessed" ? "Similar to what you typed" : null);
+  const isLike = certainty === "guessed" && reason.why !== "by_meaning";
+  const why = reasonWords(reason) ?? (isLike ? "Similar to what you typed" : null);
   const part = coverage === "in_part" ? "Only the first part of this long page is searched" : null;
   return [why, ...placeWords(hit), part].flatMap((hint) => (hint === null ? [] : [hint]));
 }

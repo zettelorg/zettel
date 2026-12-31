@@ -7,6 +7,7 @@ import {
   type Unread,
 } from "@/features/search";
 
+import type { NearRows } from "./near";
 import { described, type Row } from "./rows";
 import type { Note, TextNote } from "./view";
 
@@ -56,6 +57,8 @@ export interface Said {
   pending: readonly PickerKind[];
   unread: readonly Unread[];
   readAs: readonly ReadAs[];
+  /** What is listed below everything else, for what it means. */
+  near: NearRows;
   /** What the server says of the words, or `null` while it has not answered. */
   query: QueryRead | null;
 }
@@ -76,9 +79,11 @@ function nothingOffered({ picking, words, note }: Said): string | null {
  * That nothing was found, in the words that are true of it. After a failure nobody looked, and
  * nothing is said here: the failure says it. While the server is still reading, "so far".
  */
-function nothingFound({ textNote, chips, words }: Said): string | null {
+function nothingFound({ textNote, chips, words, near }: Said): string | null {
   if (textNote !== null && textNote.note in failures) return null;
   if (textNote?.note === "building") return "Nothing found so far.";
+  // There is something to read all the same, and why it is there has to be said.
+  if (near.rows.length > 0) return `No page has the words “${words}”.`;
   return chips > 0 ? "Nothing found with these filters." : `Nothing found for “${words}”.`;
 }
 
@@ -147,6 +152,9 @@ export function linesOf(said: Said): string[] {
   else if (note !== null) lines.push(notes[note]);
   for (const kind of new Set(pending)) lines.push(`Loading the ${things[kind][1]}…`);
   if (textNote !== null) lines.push(aboutText(textNote));
+  if (said.near.building) {
+    lines.push("The server is still learning what pages mean: similar ones may be missing.");
+  }
   if (readAs.length > 0) lines.push(`Read ${readAsWords(readAs)}.`);
   lines.push(...aboutWords(said));
   for (const one of unread) lines.push(notUnderstood(one));

@@ -125,6 +125,7 @@ export function RowView({ row, now }: { row: Row; now: string }) {
         </>
       );
     case "text":
+    case "near":
       return <HitRow hit={row.hit} />;
     case "action":
       return (
