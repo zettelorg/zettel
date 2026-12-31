@@ -8,7 +8,7 @@ use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, HtmlHeight, Indent, Inline,
-    LinkHref, Mark, TableCell, TableRow, TextKind, ThreadId, TodoState,
+    LinkHref, Mark, TableCell, TableRow, TextKind, ThreadId, TodoState, is_stored_id,
 };
 
 use super::comment::comment_mark;
@@ -354,9 +354,10 @@ impl<'a> Reader<'a> {
         T::try_from(self.text(name)?).ok()
     }
 
-    /// One of our ids, in the form that they have on the wire.
+    /// One of our ids, in the one form in which the browser reads it here as well. A request may say it in other ways.
     fn id<T: Deserialize<'a>>(self, name: &str) -> Option<T> {
-        let text: StrDeserializer<'a, ValueError> = self.text(name)?.into_deserializer();
+        let text = self.text(name).filter(|text| is_stored_id(text))?;
+        let text: StrDeserializer<'a, ValueError> = text.into_deserializer();
         T::deserialize(text).ok()
     }
 

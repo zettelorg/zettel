@@ -81,6 +81,13 @@ fn shown_at(address: &str) -> Option<Uuid> {
     is_apart.then(|| Uuid::try_parse(id).ok()).flatten()
 }
 
+/// Whether `text` is an id in the one form that is stored: with hyphens. Whatever reads what is stored in a page asks this
+/// first, because the other programs that read it there, the browser above all (`parseId`), take that form alone.
+#[must_use]
+pub fn is_stored_id(text: &str) -> bool {
+    text.len() == Hyphenated::LENGTH && Uuid::try_parse(text).is_ok()
+}
+
 /// Reads an id of the type `name`.
 pub(crate) fn read<'de, D: Deserializer<'de>>(name: &str, json: D) -> Result<Uuid, D::Error> {
     let text = String::deserialize(json)?;
@@ -115,6 +122,7 @@ mod tests {
             let id: SpaceId = serde_json::from_value(text.clone().into()).unwrap();
             assert_eq!(serde_json::to_value(id).unwrap(), ID, "{text}");
             assert_eq!(page(&text).as_deref(), Some(ID), "{text}");
+            assert_eq!(is_stored_id(&text), text.contains('-'), "{text}");
         }
         for bad in [
             String::new(),
@@ -129,6 +137,7 @@ mod tests {
             "é90b2f07c3a7e4b9a510242ac12000".to_owned(),
         ] {
             assert_eq!(IdText::Id.read(&bad), None, "{bad}");
+            assert!(!is_stored_id(&bad), "{bad}");
             assert_eq!(page(&bad), None, "{bad}");
         }
         assert!(serde_json::from_str::<PageId>("42").is_err());
@@ -145,6 +154,7 @@ mod tests {
             format!("/w/family/p/{end}"),
         ] {
             assert_eq!(page(&address).as_deref(), Some(ID), "{address}");
+            assert!(!is_stored_id(&address), "{address}");
             let space: Result<SpaceId, _> = serde_json::from_value(address.into());
             assert!(space.is_err(), "nothing else has an address");
         }

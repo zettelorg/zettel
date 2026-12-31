@@ -191,7 +191,7 @@ pub use grant::{
     LevelSet, LevelsChange, SetAccess, SetGrant, Sharee,
 };
 pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
-pub use id_text::{ID_FORMAT, IdText};
+pub use id_text::{ID_FORMAT, IdText, is_stored_id};
 pub use ids::{
     AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AppSignInId,
     AuditEntryId, CommentId, ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId,
