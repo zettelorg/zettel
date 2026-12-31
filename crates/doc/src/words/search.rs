@@ -2,6 +2,7 @@
 
 use std::cell::OnceCell;
 use std::fmt::Write as _;
+use std::iter;
 use std::ops::Range;
 
 use super::excerpt::{Excerpt, SHOWN, closest};
@@ -174,7 +175,7 @@ impl<'a> Searched<'a> {
         let taken = places.iter().map(|place| text.shown_of(place));
         let end = text.shown().len();
         let (mut start, mut count) = (0, 0);
-        for place in taken.chain([end..end]) {
+        for place in taken.chain(iter::once(end..end)) {
             // Two places can be parts of one sign, such as the dots of `...`. Then nothing is between them.
             let between = text.shown().get(start..place.start).unwrap_or_default();
             count += between.matches(&words).count();

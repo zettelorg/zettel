@@ -217,10 +217,12 @@ proptest! {
         let [Block { content, .. }] = blocks.as_slice() else {
             panic!("{line}: {blocks:?}");
         };
-        let shown = match content {
-            BlockContent::Image { file_id, .. } => (*file_id, true),
-            BlockContent::File { file_id, .. } => (*file_id, false),
-            other => panic!("{line}: {other:?}"),
+        let shown = if let BlockContent::Image { file_id, .. } = content {
+            (*file_id, true)
+        } else if let BlockContent::File { file_id, .. } = content {
+            (*file_id, false)
+        } else {
+            panic!("{line}: {content:?}")
         };
         prop_assert_eq!(shown, (Some(stored.id), kind == FileKind::Image));
         let written = render(&[file_block(&stored)], &Names::default()).unwrap();

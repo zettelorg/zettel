@@ -104,8 +104,8 @@ fn a_deprecated_field_is_known_and_not_told() {
     let schema = object(&json!({
         "title": { "type": "string" }, "edit": { "type": "string", "deprecated": true },
     }));
-    assert_eq!(unknown_name(&schema, &json!({ "edit": "set_title" })), None);
-    let unknown = unknown_name(&schema, &json!({ "edits": 1 })).unwrap();
+    assert_eq!(unknown_name(&schema, json!({ "edit": "set_title" })), None);
+    let unknown = unknown_name(&schema, json!({ "edits": 1 })).unwrap();
     assert_eq!(
         unknown.to_string(),
         "`edits` is not known here. There are `title`"
@@ -164,7 +164,7 @@ fn a_name_is_only_told_as_meant_if_it_can_be() {
     ] {
         let mut json = serde_json::Map::new();
         json.insert(name.to_owned(), 1.into());
-        let unknown = unknown_name(&schema, &Value::Object(json)).unwrap();
+        let unknown = unknown_name(&schema, Value::Object(json)).unwrap();
         assert_eq!(unknown.meant.as_deref(), meant, "{name}");
     }
 }
