@@ -2,11 +2,20 @@ import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { hasDraft, keepDraft, keptDraft } from "@/lib/drafts";
+import { PERSON, writeStored } from "@/lib/storage";
 import { apiFailure } from "@/test/api-mock";
+import { settle } from "@/test/rest";
+import { ana, ben } from "@/test/sharing";
 
 import { addressOf, editing, open, P, plan, serve, titleField, trashed } from "./testing";
 
 const KEPT = `title-draft:${plan.id}` as const;
+
+/** What a browser holds that was reloaded while a title was not saved: the title, and whose it is. */
+function keptBefore(title: string, known: readonly string[], person = ana) {
+  writeStored(PERSON, person);
+  keepDraft(KEPT, { title, known });
+}
 
 describe("a title that the server never got", () => {
   it("is kept with every key while the server is away, also after the page was left", async () => {
@@ -30,7 +39,7 @@ describe("a title that the server never got", () => {
   });
 
   it("is in the field again after a reload, and is saved", async () => {
-    keepDraft(KEPT, { title: "Plan B", known: ["Plan"] });
+    keptBefore("Plan B", ["Plan"]);
     const served = editing();
     await open(addressOf(plan), served);
     await waitFor(async () => expect(await titleField()).toHaveValue("Plan B"));
@@ -41,7 +50,7 @@ describe("a title that the server never got", () => {
   });
 
   it("is not saved over the title that somebody else gave the page: both are shown", async () => {
-    keepDraft(KEPT, { title: "Plan B", known: ["Roadmap for May"] });
+    keptBefore("Plan B", ["Roadmap for May"]);
     const served = editing();
     const { user } = await open(addressOf(plan), served);
     const theirs = await screen.findByRole("button", { name: "Use theirs" });
@@ -52,8 +61,18 @@ describe("a title that the server never got", () => {
     expect(hasDraft(KEPT)).toBe(false);
   });
 
+  it("is not saved for somebody else who signs in at the same browser", async () => {
+    keptBefore("Plan B", ["Plan"], ben);
+    const served = editing();
+    await open(addressOf(plan), served);
+    expect(await titleField()).toHaveValue("Plan");
+    await settle();
+    expect(served.sent).toEqual([]);
+    expect(hasDraft(KEPT)).toBe(false);
+  });
+
   it("is forgotten when the server has it already", async () => {
-    keepDraft(KEPT, { title: "Plan", known: ["Pla"] });
+    keptBefore("Plan", ["Pla"]);
     const served = editing();
     await open(addressOf(plan), served);
     await titleField();
@@ -65,7 +84,7 @@ describe("a title that the server never got", () => {
     ["is in the trash", trashed(plan)],
     ["may only be read by now", { ...plan, level: "view" } as const],
   ])("is shown to copy or to put away on a page that %s", async (_how, page) => {
-    keepDraft(KEPT, { title: "Plan B", known: ["Plan"] });
+    keptBefore("Plan B", ["Plan"]);
     const { user } = await open(addressOf(plan), serve({ pages: [page] }));
     expect(await screen.findByText(/You gave this page the title/)).toHaveTextContent("Plan B");
     await user.click(screen.getByRole("button", { name: "Copy title" }));
