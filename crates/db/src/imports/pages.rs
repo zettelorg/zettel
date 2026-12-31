@@ -20,7 +20,7 @@ use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError};
 
 /// The tables that an import fills, each counted by a statement.
-const COUNTS: [&str; 7] = [
+const COUNTS: [&str; 9] = [
     "ANALYZE pages",
     "ANALYZE access_lists",
     "ANALYZE property_values",
@@ -28,6 +28,8 @@ const COUNTS: [&str; 7] = [
     "ANALYZE page_projection",
     "ANALYZE files",
     "ANALYZE blobs",
+    "ANALYZE comment_threads",
+    "ANALYZE comments",
 ];
 
 /// A note with everything that its page gets.

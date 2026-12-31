@@ -244,13 +244,12 @@ pub(super) async fn claim(state: &AppState, whose: Whose, bytes: usize) -> Resul
     claim_in(state, line, (workspace, Some(account)), bytes).await
 }
 
-/// The same for a page that a visitor reads, whose blocks are stored as `json`.
-pub(crate) async fn claim_for_visitor(
+/// The same for a page that a visitor reads.
+pub(super) async fn claim_for_visitor(
     state: &AppState,
     (workspace, network): (WorkspaceId, Network),
-    json: &str,
+    bytes: usize,
 ) -> Result<Claim, AppError> {
-    let bytes = Work::Blocks.takes(Size::of_json(json));
     let line = state.content_turns().visits.line(network.largest());
     claim_in(state, line, (workspace, None), bytes).await
 }

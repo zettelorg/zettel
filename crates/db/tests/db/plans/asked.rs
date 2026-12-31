@@ -215,7 +215,10 @@ pub(super) async fn visits(round: &mut Round, filled: &Filled) -> Result<()> {
         .ask((who, "a page"), db.visited_page(&visitor, open))
         .await?;
     round
-        .ask((who, "its text"), db.visited_blocks(&visitor, open))
+        .ask(
+            (who, "its text"),
+            db.visited_blocks(&visitor, open, 1 << 20),
+        )
         .await?;
     let pages = BTreeSet::from([filled.public.inside, filled.pages.restricted]);
     round
