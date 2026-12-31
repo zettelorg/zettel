@@ -83,6 +83,7 @@ mod due;
 mod note;
 mod overview;
 mod refusal;
+mod stored;
 mod turn_away;
 mod watch;
 
@@ -102,6 +103,7 @@ use due::AGAIN;
 pub use answer::Heard;
 pub use overview::AskedAbout;
 pub use refusal::Refused;
+pub use stored::{StoredToken, TokenWalk};
 pub(super) use turn_away::{can_be_back, is_still_out, let_in_again, suspend};
 
 /// How often somebody is asked about who has a way in.

@@ -52,6 +52,7 @@ fn a_kept_address_leaves_by_two_functions() -> Result<()> {
         .skip(1)
         .filter(|text| {
             let end = text.find('{').unwrap_or(text.len());
+            let given = text[..end].rsplit_once("->").unwrap_or_default().1;
             let sealed = [
                 "AskedAddress",
                 "StoredAddress",
@@ -59,7 +60,7 @@ fn a_kept_address_leaves_by_two_functions() -> Result<()> {
                 "KeptAddress",
                 "SealedAddress",
             ];
-            sealed.iter().any(|sealed| text[..end].contains(sealed))
+            sealed.iter().any(|sealed| given.contains(sealed))
         })
         .map(|text| text.split('(').next().unwrap_or_default())
         .collect();
