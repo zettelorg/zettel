@@ -16,24 +16,31 @@ export interface UnsavedTitle {
    * arrive. Any other title that stands there is somebody else's: it is never replaced unasked.
    */
   known: readonly PageTitle[];
+  /** One that was there before it and that its field did not show. It comes back once this one is saved or given up. */
+  hidden?: UnsavedTitle | undefined;
 }
 
 const nameOf = (page: PageId) => `title-draft:${page}` as const;
 
-/** What is kept for the page, read as nothing more than what it is: text that anybody can have edited. */
-export function keptTitle(page: PageId): UnsavedTitle | null {
-  const kept = keptDraft(nameOf(page));
+function read(kept: unknown): UnsavedTitle | null {
   const [title, known] = [partOf(kept, "title"), partOf(kept, "known")];
   if (typeof title !== "string" || !Array.isArray(known)) return null;
   return {
     title: fitted(onOneLine(title), PAGE_TITLE_MAX).text,
     known: known.filter((one) => typeof one === "string"),
+    hidden: read(partOf(kept, "hidden")) ?? undefined,
   };
 }
 
-/** Keeps it. A browser with no room for it says so by itself: see `whenUnkept`. */
+/** What is kept for the page, read as nothing more than what it is: text that anybody can have edited. */
+export const keptTitle = (page: PageId): UnsavedTitle | null => read(keptDraft(nameOf(page)));
+
+/**
+ * Keeps it, and one that is hidden behind the one before with it. A browser with no room for it says so by itself: see
+ * `whenUnkept`.
+ */
 export function keepTitle(page: PageId, unsaved: UnsavedTitle): void {
-  keepDraft(nameOf(page), unsaved);
+  keepDraft(nameOf(page), { ...unsaved, hidden: unsaved.hidden ?? keptTitle(page)?.hidden });
 }
 
 /** As many titles as the server takes with a new one. */
@@ -49,8 +56,12 @@ export function knownWith(page: PageId, title: PageTitle): readonly PageTitle[] 
   return [...new Set([...(isOurs ? kept.known : []), title])].slice(-MOST_KNOWN);
 }
 
-/** The page has the title, or the person gave it up. */
-export const dropTitle = (page: PageId): void => dropDraft(nameOf(page));
+/** The page has the title, or the person gave it up. One that it hid is there again. */
+export function dropTitle(page: PageId): void {
+  const hidden = keptTitle(page)?.hidden;
+  if (hidden === undefined) dropDraft(nameOf(page));
+  else keepDraft(nameOf(page), hidden);
+}
 
 /** The page has `title` now. One that was typed after it is still to come, and stays kept. */
 export function savedTitle(page: PageId, title: PageTitle): void {

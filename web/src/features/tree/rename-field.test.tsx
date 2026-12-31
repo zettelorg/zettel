@@ -6,7 +6,7 @@ import { listenForSwitcherKey, quickOpen } from "@/lib/quick-open";
 import { testId } from "@/test/ids";
 
 import { RenameField } from "./RenameField";
-import { keepTitle, keptTitle, type UnsavedTitle } from "./unsaved-titles";
+import { dropTitle, keepTitle, keptTitle, savedTitle, type UnsavedTitle } from "./unsaved-titles";
 
 const page = testId("PageId", 1);
 
@@ -75,6 +75,30 @@ it("leaves it to the page to ask when somebody else has named the page since", a
   await user.keyboard("{Escape}");
   expect(done).toHaveBeenCalledExactlyOnceWith(null);
   expect(keptTitle(page)).toEqual({ title: "Plan B", known: ["Plan"] });
+});
+
+it("takes nothing from a title that it does not show, whatever is typed over it", async () => {
+  const hidden = { title: "Plan B", known: ["Plan"] };
+  for (const [keys, given] of [
+    ["x{Escape}", null],
+    ["Roadmap{Escape}", null],
+    ["Roadmap{Enter}", null],
+    ["Maps{Enter}", { title: "Maps", known: ["Roadmap"] }],
+  ] as const) {
+    keepTitle(page, hidden);
+    const { user, done, close } = open("Roadmap");
+    await user.keyboard(keys);
+    expect(done).toHaveBeenCalledExactlyOnceWith(given);
+    // A reload in the middle would find both. Once the new one is saved, the page asks about the other one.
+    if (given !== null) {
+      expect(keptTitle(page)).toEqual({ ...given, hidden });
+      savedTitle(page, given.title);
+    }
+    expect(keptTitle(page)).toEqual(hidden);
+    dropTitle(page);
+    expect(keptTitle(page)).toBeNull();
+    close();
+  }
 });
 
 it("gives out what it may replace: the title as it was, and those that were known before", async () => {

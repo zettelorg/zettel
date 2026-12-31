@@ -37,6 +37,12 @@ function startOf(page: PageId, title: PageTitle): PageTitle {
   return kept?.known.includes(title) === true ? kept.title : title;
 }
 
+/** What was typed before and is not what the field begins with. */
+function hiddenBehind(page: PageId, start: PageTitle): UnsavedTitle | undefined {
+  const kept = keptTitle(page);
+  return kept === null || kept.title === start ? undefined : kept;
+}
+
 /**
  * The title of a page, to type over, in place of the row's text. Enter and leaving the field keep
  * what was typed, Escape gives up. A field that is left as it was opened changes nothing: the
@@ -52,14 +58,17 @@ export function RenameField({ page, title, onDone }: RenameFieldProps) {
   const [opened] = useState(title);
   const [start] = useState(() => startOf(page, title));
   const [known] = useState(() => knownWith(page, title));
+  // What this field does not show, and must not take away.
+  const [hidden] = useState(() => hiddenBehind(page, start));
   // Enter takes the field away, which also takes focus from it: only the first of the two counts.
   const done = useRef(false);
   // Whether what is kept for the page is what this field holds.
   const holdsKept = useRef(start !== opened);
   const keep = (text: string) => {
-    holdsKept.current = true;
-    if (onOneLine(text).trim() === opened) dropTitle(page);
-    else keepTitle(page, { title: text, known });
+    const isAsOpened = onOneLine(text).trim() === opened;
+    if (!isAsOpened) keepTitle(page, { title: text, known, hidden });
+    else if (holdsKept.current) dropTitle(page);
+    holdsKept.current = !isAsOpened;
   };
   const finish = (next: PageTitle | null) => {
     if (done.current) return;
