@@ -83,3 +83,27 @@ pub const RULED_GROUP: &str = "tasters";
 
 /// The title of the member's conversation with the assistant, in which nothing was asked yet.
 pub const CONVERSATION: &str = "What to pack";
+
+// From here on: what no data file up to 0.3.0 has.
+
+/// The name of a link to the plan that the owner made while the server had no `ZETTEL_SECRET_KEY`: its address is stored
+/// as it is. The one of [`KEPT_LINK`] is sealed.
+pub const PLAIN_LINK: &str = "For the harbour";
+
+/// The page with comments on words: its title, and its text while the comments were written.
+pub const TALKED_ABOUT: (&str, [&str; 2]) = (
+    "Boat rules",
+    [
+        "Everybody wears a life jacket on deck",
+        "The dog sleeps in the engine room",
+    ],
+);
+
+/// Words of its first line, and what the owner says about them.
+pub const ON_WORDS: (&str, &str) = ("a life jacket", "Also below in a storm.");
+
+/// Words of its second line, and what the owner says about them. That line was deleted since.
+pub const ON_LOST_WORDS: (&str, &str) = ("the engine room", "It is too loud there.");
+
+/// What the owner has called the copy of that page which came with an export of it: its threads came along.
+pub const COPY: &str = "Boat rules for guests";

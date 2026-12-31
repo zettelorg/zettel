@@ -4,6 +4,7 @@
 //! its migrations, which never change again, and the data of a small server with their schema.
 
 mod since_0_3;
+mod since_0_3_1;
 mod there;
 mod tokens;
 
@@ -31,11 +32,14 @@ enum Shipped {
     /// Release 0.3.0: threads and an inbox that people are told in, an address of a public link that is kept, a
     /// conversation with the assistant, and people who come by the list of a sign-in provider.
     V0_3,
+    /// Release 0.3.1: comments on words, one of which are gone, a page that came with an own export, and an address of
+    /// a public link that is stored as it is, because the server had no key.
+    V0_3_1,
 }
 
 impl Shipped {
     /// Every file. The one of the last migration that has shipped is among them: the first test says so.
-    const ALL: [Self; 3] = [Self::Tree, Self::V0_1, Self::V0_3];
+    const ALL: [Self; 4] = [Self::Tree, Self::V0_1, Self::V0_3, Self::V0_3_1];
 
     /// The last migration that its server had.
     const fn last(self) -> i64 {
@@ -43,6 +47,7 @@ impl Shipped {
             Self::Tree => 20_261_226_000_400,
             Self::V0_1 => 20_261_228_008_000,
             Self::V0_3 => 20_261_231_121_000,
+            Self::V0_3_1 => 20_270_101_004_000,
         }
     }
 
@@ -51,6 +56,7 @@ impl Shipped {
             Self::Tree => include_str!("../../shipped/20261226000400.sql"),
             Self::V0_1 => include_str!("../../shipped/20261228008000.sql"),
             Self::V0_3 => include_str!("../../shipped/20261231121000.sql"),
+            Self::V0_3_1 => include_str!("../../shipped/20270101004000.sql"),
         }
     }
 
@@ -63,9 +69,12 @@ impl Shipped {
 
 /// The pages that the member of the first workspace sees, sorted by title, each with the first file that has it.
 const TITLES: &[(Shipped, &str)] = &[
+    (Shipped::V0_3_1, "Boat rules"),
+    (Shipped::V0_3_1, "Boat rules for guests"),
     (Shipped::Tree, "Budget"),
     (Shipped::Tree, "Diary"),
     (Shipped::V0_1, "Imported from Trilium"),
+    (Shipped::V0_3_1, "Imported from Zettel"),
     (Shipped::Tree, "Minutes"),
     (Shipped::Tree, "Notes for Gus"),
     (Shipped::V0_1, "Packing list"),
@@ -128,6 +137,46 @@ const NEVER_WRITTEN: &[(Shipped, &str, &str)] = &[
         Shipped::V0_3,
         "page_mentions",
         "up to 0.3.0 nothing reads the mentions out of the text of a page",
+    ),
+    (
+        Shipped::V0_3_1,
+        "ai_turns",
+        "no route of 0.3.1 asks the assistant anything, so a conversation has no turns",
+    ),
+    (
+        Shipped::V0_3_1,
+        "ai_lookups",
+        "no route of 0.3.1 asks the assistant anything, so it looks nothing up",
+    ),
+    (
+        Shipped::V0_3_1,
+        "ai_sources",
+        "no route of 0.3.1 asks the assistant anything, so no answer has a source",
+    ),
+    (
+        Shipped::V0_3_1,
+        "ai_usage",
+        "no route of 0.3.1 asks the assistant anything, so nothing is used",
+    ),
+    (
+        Shipped::V0_3_1,
+        "databases",
+        "the routes for databases are not built in 0.3.1",
+    ),
+    (
+        Shipped::V0_3_1,
+        "database_columns",
+        "the routes for databases are not built in 0.3.1",
+    ),
+    (
+        Shipped::V0_3_1,
+        "database_views",
+        "the routes for databases are not built in 0.3.1",
+    ),
+    (
+        Shipped::V0_3_1,
+        "page_mentions",
+        "up to 0.3.1 nothing reads the mentions out of the text of a page",
     ),
 ];
 

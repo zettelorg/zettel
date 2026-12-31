@@ -3,7 +3,8 @@
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
     AiConversationList, MemberList, NotificationAbout, NotificationList, PagePublicLinks,
-    PublicLinkAddress, PublicLinkSecret, PublicPage, ShownAddress, SsoRuleList, WorkspaceRole,
+    PublicLink, PublicLinkAddress, PublicLinkSecret, PublicPage, ShownAddress, SsoRuleList,
+    WorkspaceRole,
 };
 use zettel_e2e::{Person, shipped};
 
@@ -39,19 +40,16 @@ impl There<'_> {
         Ok(())
     }
 
-    /// The owner copies the address of the link with a name once more, and it opens the plan.
-    pub(super) async fn kept_link(&self) -> Result<()> {
+    /// The owner copies the address of this link to the plan once more, and it opens the plan.
+    pub(super) async fn opens(&self, name: &str) -> Result<()> {
         let plan = self.page("Plan")?;
         let list = self.owner.call("list_page_public_links", &[&plan]);
         let links = list.get::<PagePublicLinks>().await?.items;
-        let is_it = |name: &str| name == shipped::KEPT_LINK;
-        let mut named = links.iter().filter(|link| {
-            link.settings
-                .name
-                .as_ref()
-                .is_some_and(|it| is_it(it.as_str()))
-        });
-        let link = named.next().context("the link is gone")?;
+        let called = |link: &&PublicLink| {
+            let known = link.settings.name.as_ref();
+            known.is_some_and(|known| known.as_str() == name)
+        };
+        let link = links.iter().find(called).context("the link is gone")?;
         ensure!(link.address == PublicLinkAddress::Kept, "{link:?}");
         let read = self
             .owner
@@ -66,6 +64,10 @@ impl There<'_> {
         let page: PublicPage = visitor.call("open_public_link", &[&secret]).get().await?;
         ensure!(page.page.page_id == plan, "{page:?}");
         Ok(())
+    }
+
+    pub(super) async fn kept_link(&self) -> Result<()> {
+        self.opens(shipped::KEPT_LINK).await
     }
 
     pub(super) async fn conversation(&self) -> Result<()> {
