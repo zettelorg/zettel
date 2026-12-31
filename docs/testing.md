@@ -210,7 +210,9 @@ still opens, somebody who came through a sign-in provider, a page that was recov
 about to put back when it was killed. The public link is one from before addresses were kept: it opens its page, its
 row says that its address cannot be copied, and a test of its own gives it a new one, which is kept. From 0.3.0 on there is
 also an address that was kept, an inbox, a conversation with the assistant, a rule that an admin made in the browser, and
-somebody who came by the list of the provider (`upgrade/since_0_3.rs`).
+somebody who came by the list of the provider (`upgrade/since_0_3.rs`). From 0.3.1 on there are
+also comments on words, of which some are not on the page any more, a page that came with an own export, and an address of a
+public link that is stored as it is, because the server had no key then (`upgrade/since_0_3_1.rs`).
 
 **What a release owes this test.** Once a release is out, and before the next migration is merged:
 

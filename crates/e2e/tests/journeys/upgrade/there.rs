@@ -98,7 +98,7 @@ impl<'a> There<'a> {
     /// Every check with what it is about and the first data file that has it: an older file is not asked, since
     /// it never gets those rows. All the others run, so that one run says everything that is gone.
     pub(super) async fn missing(&self, small: Shipped) -> Vec<String> {
-        let checks: [(Shipped, &str, Check<'_>); 20] = [
+        let checks: [(Shipped, &str, Check<'_>); 24] = [
             (Shipped::V0_1, "the text of the plan", Box::pin(self.text())),
             (Shipped::V0_1, "its history", Box::pin(self.history())),
             (Shipped::V0_1, "its file", Box::pin(self.file())),
@@ -112,7 +112,7 @@ impl<'a> There<'a> {
             ),
             (Shipped::V0_1, "the assistant", Box::pin(self.assistant())),
             (Shipped::V0_1, "search", Box::pin(self.search())),
-            (Shipped::V0_1, "the import", Box::pin(self.import())),
+            (Shipped::V0_1, "the import", Box::pin(self.import(small))),
             (
                 Shipped::V0_1,
                 "the preview of a link",
@@ -151,6 +151,22 @@ impl<'a> There<'a> {
                 Box::pin(self.listed()),
             ),
             (Shipped::V0_3, "the rule of an admin", Box::pin(self.rule())),
+            (
+                Shipped::V0_3_1,
+                "an address without a key",
+                Box::pin(self.plain_link()),
+            ),
+            (
+                Shipped::V0_3_1,
+                "the comments on words",
+                Box::pin(self.on_words()),
+            ),
+            (
+                Shipped::V0_3_1,
+                "the page that was moved",
+                Box::pin(self.moved()),
+            ),
+            (Shipped::V0_3_1, "every address", Box::pin(self.addresses())),
         ];
         let mut missing = Vec::new();
         for (since, what, check) in checks {
@@ -252,7 +268,7 @@ impl<'a> There<'a> {
     async fn inbox_of(&self, small: Shipped) -> Result<()> {
         match small {
             Shipped::Tree | Shipped::V0_1 => self.inbox().await,
-            Shipped::V0_3 => self.told().await,
+            Shipped::V0_3 | Shipped::V0_3_1 => self.told().await,
         }
     }
 
@@ -400,7 +416,7 @@ impl<'a> There<'a> {
     }
 
     /// The owner sees how it ended, and the member reads the note.
-    async fn import(&self) -> Result<()> {
+    async fn import(&self, small: Shipped) -> Result<()> {
         let imports = self
             .owner
             .call("list_imports", &[])
@@ -414,7 +430,12 @@ impl<'a> There<'a> {
             Some(outcome.imported)
         };
         let ended: Vec<u32> = imports.iter().filter_map(imported).collect();
-        ensure!(ended == [2], "{imports:?}");
+        // The newest first: the export of Zettel that the owner brought later has one page.
+        let expected: &[u32] = match small {
+            Shipped::Tree | Shipped::V0_1 | Shipped::V0_3 => &[2],
+            Shipped::V0_3_1 => &[1, 2],
+        };
+        ensure!(ended == expected, "{imports:?}");
         let (title, text) = shipped::NOTE;
         let read = self.read(title).await?;
         ensure!(lines(&read) == [text], "it says {read:?}");
