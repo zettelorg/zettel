@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { useDeferredValue } from "react";
 
+import { parseId } from "@/api/boundary";
 import { today } from "@/api/days";
 import { keys } from "@/api/keys";
 import { beginningOf } from "@/api/list";
@@ -60,6 +61,36 @@ const ofPage = (thing: RelatedPage): Choosable => ({
   id: thing.id,
   name: thing.title || "Untitled",
 });
+
+type OfId = (id: string, title: string) => Choosable | null;
+
+const optionOfId: OfId = (text) => {
+  const id = parseId("OptionId", text);
+  return id && ofOption({ id, name: "An option that is gone", color: "grey" });
+};
+const ofId: Partial<Record<Property["kind"], OfId>> = {
+  select: optionOfId,
+  multi_select: optionOfId,
+  tags: (text) => {
+    const id = parseId("TagId", text);
+    return id && ofTag({ id, name: "A tag that is gone", color: "grey" });
+  },
+  person: (text) => {
+    const user_id = parseId("UserId", text);
+    return user_id && ofPerson({ user_id, display_name: "Somebody" });
+  },
+  relation: (text, title) => {
+    const id = parseId("PageId", text);
+    return id && ofPage({ id, title, icon: null, state: "live" });
+  },
+};
+
+/**
+ * Something of which only the id is known here, as a thing to choose: so it can be taken out, and stays if nobody does. `null`
+ * for what is no id. Of a page, `title` says what it is called.
+ */
+export const namedThing = (kind: Property["kind"], id: string, title: string): Choosable | null =>
+  ofId[kind]?.(id, title) ?? null;
 
 /** What a value names, as things to choose: they can be taken out again, whatever else is offered. */
 export function chosenIn(value: PropertyValue | null): Choosable[] {

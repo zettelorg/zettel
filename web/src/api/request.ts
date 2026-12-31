@@ -7,10 +7,11 @@ import type { Ask } from "./found-again";
 import { MAKES } from "./makes";
 import { namedOnce, type Wish } from "./named-once";
 import { AnswerLost } from "./outcome";
-import type { JsonRoutes, RouteInput } from "./route";
+import type { RouteInput } from "./route";
+import type { SeenRoutes } from "./seen";
 import type { ApiRoutes } from "./types";
 
-type Routes = JsonRoutes<ApiRoutes>;
+type Routes = SeenRoutes<ApiRoutes>;
 
 export type RouteKey = keyof Routes;
 

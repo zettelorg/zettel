@@ -1,8 +1,8 @@
 import { sayRestore } from "@/api/place";
 import { request } from "@/api/request";
+import type { Seen, SeenRows } from "@/api/seen";
 import type {
   ChangePage,
-  ChangeRows,
   ChangeValues,
   MoveRow,
   NewRow,
@@ -21,10 +21,10 @@ export function requestsOf(workspace_id: WorkspaceId, page_id: PageId) {
   return {
     search: (body: SearchRows) => request(`POST ${D}/search`, { path, body }),
     make: (body: NewRow) => request(`POST ${D}/rows`, { path, body }),
-    move: (row_page_id: PageId, body: MoveRow) =>
+    move: (row_page_id: PageId, body: Seen<MoveRow>) =>
       request(`PATCH ${D}/rows/{row_page_id}`, { path: { ...path, row_page_id }, body }),
-    changeMany: (body: ChangeRows) => request(`PATCH ${D}/rows`, { path, body }),
-    change: (row: PageId, body: ChangeValues) =>
+    changeMany: (body: SeenRows) => request(`PATCH ${D}/rows`, { path, body }),
+    change: (row: PageId, body: Seen<ChangeValues>) =>
       request(`PATCH ${W}/pages/{page_id}/properties`, { path: of(row), body }),
     values: (row: PageId) => request(`GET ${W}/pages/{page_id}/properties`, { path: of(row) }),
     page: (row: PageId) => request(`GET ${W}/pages/{page_id}`, { path: of(row) }),

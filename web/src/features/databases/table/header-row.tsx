@@ -8,9 +8,10 @@ import { ColumnMenu } from "./column-menu";
 import { type Cell, HEADER } from "./cursor";
 import { HeaderCell } from "./header";
 import type { useColumnEvents } from "./use-column-events";
+import type { DrawnColumn } from "./use-lines";
 
 interface HeaderRowProps {
-  columns: readonly Column[];
+  columns: readonly DrawnColumn[];
   height: number;
   at: Cell | null;
   onReach: (cell: Cell) => void;
@@ -40,6 +41,7 @@ export function HeaderRow({ columns, height, at, onReach, events, pull }: Header
             column.id === TITLE ? field === "title" : property === column.id,
           )}
           width={column.width}
+          wide={column.wide}
           mayMove={editable}
           menu={
             <ColumnMenu

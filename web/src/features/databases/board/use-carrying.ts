@@ -16,6 +16,7 @@ import {
 import { parseId } from "@/api/boundary";
 import { errorMessage } from "@/api/errors";
 import type { GroupKey, PageId } from "@/api/types";
+import { holdsSeveral, sayValue } from "@/api/values";
 import { showToast } from "@/ui";
 
 import { useShown } from "../context";
@@ -46,7 +47,7 @@ type Data = Record<string | symbol, unknown>;
  * is worth there.
  */
 export function useCarrying(columns: readonly ShownSet[], titleOf: (id: PageId) => string) {
-  const { database, view, own, sheet, desk, say } = useShown();
+  const { database, view, own, sheet, rows, desk, say } = useShown();
   const [now, setNow] = useState<Carried | null>(null);
   const isOrdered = (own.sorts ?? view.sorts).length === 0;
   const property = database.columns.find(({ id }) => id === view.group_by);
@@ -71,13 +72,18 @@ export function useCarrying(columns: readonly ShownSet[], titleOf: (id: PageId) 
     const old = columns.find(({ key }) => key === from)?.group ?? null;
     const was = placeIn(columns, from, id);
     const isSame = to.set === from && (was?.at === to.at || !isOrdered);
+    // As long as it is carried, it looks as it did when it was taken: in its column, and with the others that it has there.
+    const seen =
+      property !== undefined && holdsSeveral[property.kind]
+        ? sayValue(rows.valueOf(id, property.id))
+        : (old?.value ?? "");
     end();
     if (isSame || property === undefined || group === null) return;
     say(`${titleOf(id)} is in ${nameOf(to.set)} now.`);
     desk
       .move(sheet, id, {
         set: to.set,
-        to: { property, group },
+        to: { property, group, seen },
         from: old,
         spot: spotAt(columns, to, id),
         isOrdered,

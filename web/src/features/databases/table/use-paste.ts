@@ -6,7 +6,7 @@ import { showToast } from "@/ui";
 
 import type { Column } from "../columns";
 import type { Desk, NewRow, NewRowPlace } from "../desk";
-import type { Sheet } from "../rows/sheet";
+import type { Sheet, SheetView } from "../rows/sheet";
 import { fromTable, layOut, type Pasted, toTable } from "./clip";
 import { followed } from "./follow";
 import type { Line } from "./lines";
@@ -84,13 +84,12 @@ export function usePaste(around: Around) {
   const [left, right] = range?.columns ?? [0, -1];
 
   const changeOf = useCallback(
-    (id: PageId, column: Column, next: Change["next"]): Change => ({
-      page: id,
-      column: column.id,
-      kind: column.property?.kind ?? "text",
-      base: sheet.view().valueOf(id, column.id),
-      next,
-    }),
+    (before: SheetView, id: PageId, column: Column, next: Change["next"]): Change => {
+      // Meanwhile somebody can have changed what was here. It is replaced only if the person has seen it.
+      const { valueOf } = before.rowOf(id) === undefined ? sheet.view() : before;
+      const kind = column.property?.kind ?? "text";
+      return { page: id, column: column.id, kind, base: valueOf(id, column.id), next };
+    },
     [sheet],
   );
 
@@ -113,6 +112,7 @@ export function usePaste(around: Around) {
   };
 
   const clear = async () => {
+    const before = sheet.view();
     if (!(await readAll(sheet, lines.slice(from, last + 1)))) {
       sayUnread("emptied");
       return;
@@ -126,7 +126,7 @@ export function usePaste(around: Around) {
     await desk.changeMany(
       rowsIn(marked).flatMap(({ id }) =>
         which
-          .map((column) => changeOf(id, column, null))
+          .map((column) => changeOf(before, id, column, null))
           // A row keeps its name: without one nobody would find it again.
           .filter(({ column, base }) => column !== TITLE && base !== null),
       ),
@@ -135,6 +135,7 @@ export function usePaste(around: Around) {
 
   /** Writes cells and makes rows of what goes beyond the last one, in their order. Where there are too many it offers to go on. */
   const put = async (
+    before: SheetView,
     set: GroupKey,
     { cells, more }: Pasted<{ id: PageId }, Column>,
   ): Promise<void> => {
@@ -142,7 +143,7 @@ export function usePaste(around: Around) {
     const changes: Change[] = [];
     for (const { line, column, text } of cells) {
       const value = await reader.value(column, text);
-      if (value !== undefined) changes.push(changeOf(line.id, column, value));
+      if (value !== undefined) changes.push(changeOf(before, line.id, column, value));
     }
     const added: NewRow[] = [];
     for (const row of more.slice(0, MOST_NEW_ROWS)) {
@@ -150,11 +151,12 @@ export function usePaste(around: Around) {
       if (made !== null) added.push({ sheet, ...made });
     }
     const rest = more.slice(MOST_NEW_ROWS);
-    sayPasted(reader.problems, rest.length, () => void put(set, { cells: [], more: rest }));
+    sayPasted(reader.problems, rest.length, () => void put(before, set, { cells: [], more: rest }));
     await desk.changeMany(changes, added);
   };
 
   const paste = async (text: string) => {
+    const before = sheet.view();
     const start = lines[from];
     // A picture has no text, and is nothing that goes into a cell.
     if (start === undefined || text === "") return;
@@ -182,7 +184,7 @@ export function usePaste(around: Around) {
         columns: isRow ? right - left + 1 : 1,
       },
     });
-    await put(start.set, laid);
+    await put(before, start.set, laid);
   };
 
   return { copy, clear, paste };

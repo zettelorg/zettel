@@ -58,7 +58,7 @@ describe("a change to a property that the server has made before", () => {
       [`GET ${W}/properties/{property_id}`]: () => ({ ...column, deleted_options: [] }),
     });
     const path = { workspace_id, property_id };
-    const body = { name: "Status" } as const;
+    const body = { name: "Status", expected_name: "State" } as const;
     expect(await request(`PATCH ${W}/properties/{property_id}`, { path, body })).toEqual(column);
   });
 
@@ -84,7 +84,7 @@ describe("a change to a property that the server has made before", () => {
       [`GET ${W}/pages/{page_id}/properties`]: () => listOf([{ ...has, ...other }, has]),
     });
     const path = { workspace_id, page_id };
-    const body = { values: { [property_id]: doing.id } };
+    const body = { values: { [property_id]: doing.id }, expected: { [property_id]: "" } };
     expect(await request(`PATCH ${W}/pages/{page_id}/properties`, { path, body })).toEqual({
       id: page_id,
       values: [{ property_id, name: "Status", value: has.value }],
@@ -131,7 +131,8 @@ describe("a change to a property that the server has made before", () => {
   it("says that it was done where only the first answer tells which rows changed", async () => {
     mockApi({ [`PATCH ${W}/databases/{page_id}/rows`]: () => apiFailure("already_done") });
     const path = { workspace_id, page_id };
-    const body = { rows: [{ page_id: testId("PageId", 8), values: { Status: "" } }] };
+    const row = { values: { Status: "" }, expected: { Status: "Doing" } };
+    const body = { rows: [{ page_id: testId("PageId", 8), ...row }] };
     const failure = await failureOf(request(`PATCH ${W}/databases/{page_id}/rows`, { path, body }));
     expect(failure).toBeInstanceOf(DoneBefore);
   });

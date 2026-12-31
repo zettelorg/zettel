@@ -16,16 +16,21 @@ import { type Column, NARROWEST } from "../columns";
 const COLUMN = "zettel:column";
 
 interface ResizeProps {
-  width: number;
+  /** How wide the view has it: on a narrow screen it can be drawn narrower. */
+  wide: number;
   onWidth: (width: number, isDone: boolean) => void;
 }
 
 /** The edge of a column, to pull at. The keyboard makes a column wider in its menu. */
-function Edge({ width, onWidth }: ResizeProps) {
-  const from = useRef<{ x: number; width: number } | null>(null);
+function Edge({ wide, onWidth }: ResizeProps) {
+  const from = useRef<{ x: number; wide: number; isPulled: boolean } | null>(null);
   const at = ({ clientX }: PointerEvent, isDone: boolean) => {
     const start = from.current;
-    if (start !== null) onWidth(Math.max(NARROWEST, start.width + clientX - start.x), isDone);
+    // A press that pulls at nothing changes nothing.
+    if (start !== null && (start.isPulled || clientX !== start.x)) {
+      start.isPulled = true;
+      onWidth(Math.max(NARROWEST, start.wide + clientX - start.x), isDone);
+    }
     if (isDone) from.current = null;
   };
   return (
@@ -35,7 +40,7 @@ function Edge({ width, onWidth }: ResizeProps) {
         event.preventDefault();
         event.stopPropagation();
         event.currentTarget.setPointerCapture(event.pointerId);
-        from.current = { x: event.clientX, width };
+        from.current = { x: event.clientX, wide, isPulled: false };
       }}
       onPointerMove={(event) => at(event, false)}
       onPointerUp={(event) => at(event, true)}
@@ -47,6 +52,7 @@ function Edge({ width, onWidth }: ResizeProps) {
 export interface HeaderCellProps extends ResizeProps {
   column: Column;
   index: number;
+  width: number;
   isActive: boolean;
   sort: RowSort | undefined;
   /** What the menu of the column has. `null`: the reader can do nothing with it. */
@@ -78,6 +84,7 @@ export function HeaderCell({
   isActive,
   sort,
   width,
+  wide,
   menu,
   mayMove,
   onWidth,
@@ -144,7 +151,7 @@ export function HeaderCell({
           {menu}
         </Menu>
       )}
-      <Edge width={width} onWidth={onWidth} />
+      <Edge wide={wide} onWidth={onWidth} />
     </div>
   );
 }

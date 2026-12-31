@@ -18,7 +18,11 @@ const taken = new ApiError(409, "no", {
   made: null,
 });
 
-const row = (page_id: typeof one, value: number) => ({ page_id, values: { [points]: value } });
+const row = (page_id: typeof one, value: number) => ({
+  page_id,
+  values: { [points]: value },
+  expected: { [points]: 0 },
+});
 
 /** Steps whose rows are changed by a server that says no as soon as a request has one of these rows in it. */
 function steps(answer: (body: ChangeRows) => Error | null) {

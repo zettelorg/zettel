@@ -11,9 +11,17 @@ export { PageProperties } from "./lazy";
 export type { PagePropertiesProps } from "./page-properties";
 export { Living } from "./living";
 export { numbers } from "./numbers";
-export { pagePropertiesQuery, propertiesQuery } from "./queries";
+export { pageNamesQuery, pagePropertiesQuery, propertiesQuery } from "./queries";
 export { readTitle, readValue, type Known, type Read } from "./read";
-export { chosenIn, makeOption, useKnown, usePeopleToName, useSource, valueOf } from "./sources";
+export {
+  chosenIn,
+  makeOption,
+  namedThing,
+  useKnown,
+  usePeopleToName,
+  useSource,
+  valueOf,
+} from "./sources";
 export { TextEditor } from "./text-editor";
 export { useCellEditing } from "./use-cell-editing";
 export { UnsavedValues } from "./unsaved";
