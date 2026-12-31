@@ -152,7 +152,11 @@ impl Db {
     ///
     /// Fails if a query fails.
     pub async fn may_fetch_preview(&self, job: &PreviewJob) -> Result<bool, DbError> {
-        Ok(self.write_as_asker(job).await?.is_some())
+        let Some((tx, _page)) = self.write_as_asker(job).await? else {
+            return Ok(false);
+        };
+        tx.undo().await;
+        Ok(true)
     }
 
     /// A transaction that has the lock of the workspace, if this is still waiting.

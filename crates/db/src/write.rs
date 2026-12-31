@@ -83,7 +83,7 @@ pub(crate) use apart::ApartTx;
 pub(crate) use attempts::retry;
 use commit::Open;
 pub use commit::WRITE_LIMIT;
-pub(crate) use lasting::{Ready, waits_for_nothing};
+pub(crate) use lasting::{Ready, undo, waits_for_nothing};
 #[cfg(test)]
 pub(crate) use places::MOST_LEFT_BEHIND;
 pub(crate) use places::{Lane, Places};
@@ -350,6 +350,11 @@ impl TxId {
 }
 
 impl WorkspaceTx {
+    /// Changes nothing, and has let go of all that it locked when this is over: see [`undo`].
+    pub(crate) async fn undo(self) {
+        self.locked.open.undo().await;
+    }
+
     pub(crate) fn id(&self) -> TxId {
         self.id
     }
