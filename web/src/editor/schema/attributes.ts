@@ -2,6 +2,8 @@ import type { Attribute, Attributes } from "@tiptap/core";
 
 import { limits } from "@/api/limits";
 
+import { readId } from "./ids";
+
 /** What the document stores. `null` means that the attribute is absent. */
 type Stored = string | number | boolean | null;
 
@@ -77,3 +79,9 @@ const indentAttribute: Partial<Attribute> = {
 
 /** Every block carries these. */
 export const blockAttributes: Attributes = { id: idAttribute, indent: indentAttribute };
+
+/**
+ * The id of a mention, which words that were cut bring back. Whoever puts them down says whether the
+ * mention may keep it: `asArrived`.
+ */
+export const mentionIdAttribute = mirrored("id", readId);

@@ -6924,7 +6924,7 @@
         ]
       },
       "ImportWarning": {
-        "description": "Something that will differ from the original, or was wrong with it.\n\nThe page is empty after `damaged_content`, `missing_file` and `unusable_file`, and has only text, addresses\nand alternative texts after `markup_too_complex`. After `…_lost`, `unsupported_element`, `unknown_callout`,\n`custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.\n`…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and\n`missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the\nnearest one that is imported. `nested_too_deep`: the note is more than 62 levels down, so its page is beside\nthose of the 62nd. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the\nexport says of a note. `truncated`: there were more kinds of warnings than are counted.\n\nThe others are about what a page here cannot hold or the export has no place for. `heading_level_lost`: a\nheading below the third level is one of that. `color_changed`: a colour is the nearest there is.\n`merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines\nof text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because\nloading it would tell its server who reads. `address_as_text`: an address that no link can have here stands\nbehind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `script_as_code`: a script or a\nwidget of Trilium is its source, and does not run. `link_in_code`: code has no links, so what one led to stands after\nthe code. `search_as_text`: of a saved\nsearch there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a\nlink. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the\noriginal as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was\nthere before it is still a link, to a page that never came or that the importer cannot open.\n`continued_on_subpages`: the note has more blocks than a page can have, and goes on in pages below its own;\nthe count is how many. `page_too_large`: the page has the original as a file, because its text\ndoes not fit, or takes more memory than the server has for it. `files_left_out`: a\npage has at most 2,000 files, none of them larger than this server takes, and the names of the others. `tags_left_out`: a page has at most 100 tags.\n`prefix_left_out`: the text that stood before a title in the tree. `attachment_without_content`,\n`unusable_entry` and `unknown_file`: files that the export does not have, that could not be read from it, or\nthat belong to no note. `damaged_file`: its content turned out to be damaged, and the page has its name.\n\nThe last ones are about an export of Zettel. `people_and_access_left_out`: who made and changed the pages, who could\nopen them, and their public links are never imported. `space_as_page`: a space is a page with its pages below\nit. `mention_as_text`: a mention of somebody is their name. `comment_by_another`: whoever imports a comment has written\nit here, and it begins with the name of who wrote it. `comment_as_own`: the file says that whoever imports it has written\nthat comment, so it has no name before it. `comments_left_out`: a comment that could not be read, or one of more than a\npage can have, or than there is memory for. An export says `damaged_content` also of a page whose text is there, if its\nfile is damaged after that.",
+        "description": "Something that will differ from the original, or was wrong with it.\n\nThe page is empty after `damaged_content`, `missing_file` and `unusable_file`, and has only text, addresses\nand alternative texts after `markup_too_complex`. After `…_lost`, `unsupported_element`, `unknown_callout`,\n`custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.\n`…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and\n`missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the\nnearest one that is imported. `nested_too_deep`: the note is more than 62 levels down, so its page is beside\nthose of the 62nd. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the\nexport says of a note. `truncated`: there were more kinds of warnings than are counted.\n\nThe others are about what a page here cannot hold or the export has no place for. `heading_level_lost`: a\nheading below the third level is one of that. `color_changed`: a colour is the nearest there is.\n`merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines\nof text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because\nloading it would tell its server who reads. `address_as_text`: an address that no link can have here stands\nbehind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `script_as_code`: a script or a\nwidget of Trilium is its source, and does not run. `link_in_code`: code has no links, so what one led to stands after\nthe code. `search_as_text`: of a saved\nsearch there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a\nlink. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the\noriginal as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was\nthere before it is still a link, to a page that never came or that the importer cannot open.\n`continued_on_subpages`: the note has more blocks than a page can have, and goes on in pages below its own;\nthe count is how many. `page_too_large`: the page has the original as a file, because its text\ndoes not fit, or takes more memory than the server has for it. `files_left_out`: a\npage has at most 2,000 files, none of them larger than this server takes, and the names of the others. `tags_left_out`: a page has at most 100 tags.\n`prefix_left_out`: the text that stood before a title in the tree. `attachment_without_content`,\n`unusable_entry` and `unknown_file`: files that the export does not have, that could not be read from it, or\nthat belong to no note. `damaged_file`: its content turned out to be damaged, and the page has its name.\n\nThe last ones are about an export of Zettel. `people_and_access_left_out`: who made and changed the pages, who could\nopen them, and their public links are never imported. `space_as_page`: a space is a page with its pages below\nit. `mention_as_text`: a mention of somebody is their name. `comment_by_another`: whoever imports a comment has written\nit here, and it begins with the name of who wrote it. `comment_as_own`: the file says that whoever imports it has written\nthat comment, so it has no name before it. `comments_left_out`: a comment that could not be read, or one of more than a\npage can have, or than there is memory for. An export says `damaged_content` also of a page whose text is there, if its\nfile is damaged after that.\n\nAnd about properties. `people_in_values_left_out`: a value or a filter names somebody, and no file can say who that is here.\nOnly whoever imports it stays, if the file says that it is them. `relations_left_out`: a relation leads to a page that is not\nin the export, or that whoever made it could not open. `property_taken`: the workspace has a property with this name and\nof another kind, so the value or the column stays out. `property_without_database`: the export does not have the database\nthat the property of a value belongs to, so it is a property of the workspace. `option_added`: an existing property has\none more option now. `properties_left_out`: a value, a column, a view or an option that could not be read, one of more\nthan there can be, or an option for a database that whoever imports it may not edit. `view_parts_left_out`: a filter, a sort or the like of a view that names something of these. A report that is ready\nsays `property_taken` and `option_added` as they are at that moment.",
         "enum": [
           "malformed_entry",
           "malformed_children",
@@ -6992,7 +6992,14 @@
           "mention_as_text",
           "comment_by_another",
           "comment_as_own",
-          "comments_left_out"
+          "comments_left_out",
+          "people_in_values_left_out",
+          "relations_left_out",
+          "property_taken",
+          "property_without_database",
+          "option_added",
+          "properties_left_out",
+          "view_parts_left_out"
         ],
         "type": "string"
       },
@@ -10342,18 +10349,11 @@
         "description": "What happened, with what it shows now.",
         "oneOf": [
           {
-            "description": "Somebody mentioned the reader in the text of the page. No notification of this kind is made yet: so\nfar only comments tell somebody.",
+            "description": "Somebody mentioned the reader in the text of the page. It is there for as long as the text has the mention, and\nstands for all that this person mentions the reader for on the page.",
             "properties": {
               "by": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/Person",
-                    "description": "`null` for somebody who has left the workspace."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/CommentAuthor",
+                "description": "Who wrote it, and through what."
               },
               "kind": {
                 "enum": [
@@ -10363,11 +10363,12 @@
               },
               "mention_id": {
                 "$ref": "#/components/schemas/BlockId",
-                "description": "The mention in the text."
+                "description": "The mention in the text: the newest."
               }
             },
             "required": [
               "mention_id",
+              "by",
               "kind"
             ],
             "type": "object"
@@ -16603,7 +16604,7 @@
             "$ref": "#/components/schemas/TagName"
           },
           "pages": {
-            "description": "How many of the pages would have it.",
+            "description": "How many of the pages would have it. 0 for a tag that only a filter of a database names.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -16871,6 +16872,25 @@
               }
             },
             "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Others asked at the same time, and what there is for a day was used before its turn came.",
+            "properties": {
+              "resets_at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "state": {
+                "enum": [
+                  "over_limit"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "resets_at",
               "state"
             ],
             "type": "object"
@@ -17722,7 +17742,7 @@
             "type": "integer"
           },
           "note_type": {
-            "description": "As Trilium calls it, such as `text` or `mindMap`. In an export of Zettel `page` or `space`.",
+            "description": "As Trilium calls it, such as `text` or `mindMap`. In an export of Zettel `page`, `database` or `space`.",
             "type": "string"
           },
           "skipped": {
@@ -26251,7 +26271,7 @@
     },
     "/api/workspaces/{workspace_id}/notifications": {
       "get": {
-        "description": "Somebody is told when a comment mentions them, when somebody answers in a thread that they wrote in, and\nwhen somebody starts a thread on a page that they made. Each notification has its page as it is called now\nand its comment as it is now. Only what is about a page that the caller can open now is listed, and nothing\nabout a page in the trash. `named` is as for a thread.",
+        "description": "Somebody is told when a comment or the text of a page mentions them, when somebody answers in a thread that they\nwrote in, and when somebody starts a thread on a page that they made. Each notification has its page as it is\ncalled now and its comment as it is now. A mention in the text (`page_mention`) is told about a minute after it was\nwritten, and is listed for as long as it stands there: all that one person mentions the caller for on one page is one\nentry, whose `mention_id` is the newest. Only what is about a page that the caller can open now is listed, and nothing\nabout a page in the trash. `named` is as for a thread.",
         "operationId": "list_notifications",
         "parameters": [
           {
@@ -26492,7 +26512,7 @@
     },
     "/api/workspaces/{workspace_id}/notifications/{notification_id}/state": {
       "put": {
-        "description": "One that is not in the list of the caller is `not_found`: somebody else's, and one about a page that they\ncannot open now.",
+        "description": "For an entry that stands for several mentions on a page it sets all of them.\n\nOne that is not in the list of the caller is `not_found`: somebody else's, and one about a page that they\ncannot open now.",
         "operationId": "set_notification_state",
         "parameters": [
           {

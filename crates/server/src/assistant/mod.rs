@@ -15,6 +15,7 @@ mod call;
 mod checks;
 mod connections;
 mod conversations;
+mod course;
 mod help;
 mod inside;
 mod live;
@@ -74,6 +75,11 @@ impl Assistant {
             helps: Arc::default(),
             places: Semaphore::new(ANSWERED_AT_ONCE),
         }
+    }
+
+    pub(crate) fn with_places(self, places: usize) -> Self {
+        let places = Semaphore::new(places);
+        Self { places, ..self }
     }
 }
 

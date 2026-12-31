@@ -25,6 +25,7 @@ fn what_is_suggested_so_far_has_no_half_of_a_link() -> Result<(), Box<dyn std::e
     let source = Source {
         masked: Masked::new(&[])?,
         read_as: ReadAs::Beside,
+        fence: BareFence::Code,
     };
     let standing = |state| Standing {
         id: TextHelpId::generate(),

@@ -1,10 +1,5 @@
-import type { CommentAuthor, Thread, ThreadAnchor, ThreadState } from "@/api/types";
+import type { Thread, ThreadAnchor, ThreadState } from "@/api/types";
 import { nameOf } from "@/api/comment-words";
-import { programName } from "@/features/history";
-
-/** " through Claude" for what a program wrote with somebody's token, as the history says it. */
-export const throughOf = (by: CommentAuthor): string =>
-  by.kind === "person" && by.through !== null ? ` through ${programName(by.through)}` : "";
 
 /** What a thread is about, in the words under which it is listed. `null` for the page as a whole. */
 export function aboutWords(anchor: ThreadAnchor): { lead: string; quote: string | null } | null {

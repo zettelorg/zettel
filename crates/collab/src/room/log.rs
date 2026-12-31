@@ -8,7 +8,7 @@ use zettel_api::{BodyPoint, UserId};
 
 use super::io::OpenBody;
 use crate::batch::{
-    BatchOutcome, ClientRow, EditTicket, Group, Origin, Receipt, Row, Settled, StoredBatch,
+    BatchOutcome, Brings, ClientRow, EditTicket, Group, Origin, Receipt, Row, Settled, StoredBatch,
     StoredRow, Through, Unsaved,
 };
 use crate::note::NoteStep;
@@ -42,6 +42,7 @@ pub(crate) struct NewRow {
     pub(crate) update: OriginalUpdate,
     pub(crate) author: Option<UserId>,
     pub(crate) through: Option<Through>,
+    pub(crate) brings: Brings,
     pub(crate) origin: Origin,
 }
 
@@ -172,6 +173,7 @@ impl Log {
                 update: new.update,
                 author: new.author,
                 through: new.through,
+                brings: new.brings,
                 origin: new.origin,
             }
         };

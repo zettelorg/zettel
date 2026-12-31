@@ -1,16 +1,25 @@
 import { Outlet, useParams, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import type { Offered, WorkspaceId, WorkspaceSummary } from "@/api/types";
 import { BodyNotices, loadEditor } from "@/editor";
 import { fetched } from "@/lib/fetched-code";
+import { newSpace } from "@/lib/new-space";
 import { storedNames } from "@/lib/storage";
 import { AppShell } from "@/ui";
 
 import { homeWorkspace } from "../landing";
 import { ShellFrame } from "../landmark";
 import { type PanelPlace, PanelSlotPlace } from "../panel-slot";
-import { useMe } from "../session";
+import { useMe, WorkspaceScope } from "../session";
 import { SidebarSlotTargets } from "../sidebar-slot";
 import { TopbarSlotTarget } from "../topbar-slot";
 import { AccountMenu } from "./AccountMenu";
@@ -31,6 +40,28 @@ const Assistant = lazy(async () => ({ default: (await assistantCode()).Assistant
 const NewWorkspaceDialog = lazy(async () => ({
   default: (await import("@/features/auth")).NewWorkspaceDialog,
 }));
+
+const NewSpaceDialog = lazy(async () => ({
+  default: (await import("@/features/spaces")).NewSpaceDialog,
+}));
+
+/**
+ * The dialog for a new space of `workspace`, whoever asked for it. It stays when the menu or the drawer that did is gone, and
+ * goes with the workspace: what was typed would become a space of another one.
+ */
+function NewSpace({ workspace }: { workspace: WorkspaceSummary | undefined }) {
+  const asked = useSyncExternalStore(newSpace.subscribe, newSpace.get);
+  const here = workspace?.id;
+  useEffect(() => newSpace.close, [here]);
+  if (workspace === undefined || asked !== here) return null;
+  return (
+    <WorkspaceScope value={workspace}>
+      <Suspense>
+        <NewSpaceDialog onClose={newSpace.close} says />
+      </Suspense>
+    </WorkspaceScope>
+  );
+}
 
 /**
  * The drawer of a narrow screen. A move to another screen closes it. Asking again for what is
@@ -197,9 +228,10 @@ export function Shell() {
             </AppShell>
             {assistant}
             {open === undefined && <AwayFinder workspace={home} />}
+            <NewSpace workspace={workspace} />
             {creating && (
               <Suspense>
-                <NewWorkspaceDialog onClose={() => setCreating(false)} />
+                <NewWorkspaceDialog present={workspace} onClose={() => setCreating(false)} />
               </Suspense>
             )}
           </PanelSlotPlace>

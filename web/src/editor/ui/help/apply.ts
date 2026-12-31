@@ -1,200 +1,233 @@
-import { Fragment, type Node, Slice } from "@tiptap/pm/model";
+import { Fragment, type Mark, type Node } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 
-import { isTextBlock, readBlocks } from "../../flat/model";
-import { asCopy } from "../../schema/copy";
+import { idOf, isTextBlock } from "../../flat/model";
+import { MAX_INDENT } from "../../schema/attributes";
+import { displayKind, displayLevel } from "../../schema/kinds";
+import { createRandomId } from "../../schema/ids";
 import type { Range } from "../kept";
-import { belowFamily } from "../steps";
-import { compare, marksToChange, piecesOf } from "./pieces";
+import { blockOf } from "./fromPage";
+import { changeLine, changeTable, rebuilt, withOwn } from "./line";
+import { endOf, isInCell, type Part, partsIn } from "./marked";
+import { piecesOf, sharedOwn } from "./pieces";
+import { type Gap, planOf, type Staying } from "./plan";
 
 /**
- * Puts a suggestion on the page. **A word that stays is the same letters**: with its comment, its
- * colour and the mention that it is, and for whoever types beside it meanwhile. So lines are changed
- * word by word, and a block that is still the same one is never written anew.
+ * Puts a suggestion in the place of marked text. What the page is to be is decided first (`plan.ts`), and then it is
+ * changed from the end to the beginning: so every place is still where it was when its turn comes.
  */
 
-/** Changes the line at `from` into `now`, from its end on, so that no place before it moves. */
-function changeLine(tr: Transaction, from: number, old: Fragment, now: Fragment): void {
-  const [before, after] = [piecesOf(old), piecesOf(now)];
-  const { kept, changes } = compare(before, after);
-  for (const [a, b] of kept) {
-    const [piece, wanted] = [before[a], after[b]];
-    if (!piece || !wanted) continue;
-    const { gone, more } = marksToChange(piece.node.marks, wanted.node.marks);
-    const [start, end] = [from + piece.at, from + piece.at + piece.size];
-    for (const mark of gone) tr.removeMark(start, end, mark);
-    for (const mark of more) tr.addMark(start, end, mark);
-  }
-  for (const { from: first, to, pieces } of changes.toReversed()) {
-    const start = from + (before[first]?.at ?? old.size);
-    const end = to === first ? start : from + (before[to]?.at ?? old.size);
-    tr.replaceWith(
-      start,
-      end,
-      pieces.map(({ node }) => node),
-    );
-  }
-}
+/** What everything in these stretches has of the page. */
+const sharedIn = (stretches: readonly Fragment[]): Mark[] =>
+  sharedOwn(stretches.flatMap((stretch) => piecesOf(stretch)));
 
-/** Whether two nodes differ in nothing but what is in them. The id and the indent are the page's. */
-function isSameKind(old: Node, now: Node): boolean {
-  if (old.type !== now.type) return false;
-  return Object.entries(now.attrs).every(
-    ([name, value]) => SILENT.has(name) || value === null || value === old.attrs[name],
-  );
-}
-
-/** What a suggestion does not know of a block, or gives back only as Markdown has it. */
-const SILENT = new Set([
-  "id",
-  "indent",
-  "icon",
-  "color",
-  "colwidth",
-  "width",
-  "align",
-  "naturalWidth",
-  "naturalHeight",
-  "level",
-  "checked",
-]);
-
-/** Changes what is in a node into what is in another one. `at` is where its content begins. */
-function changeInside(tr: Transaction, at: number, old: Fragment, now: Node): void {
-  if (now.inlineContent) {
-    changeLine(tr, at, old, now.content);
-    return;
-  }
-  // A table of the same shape is changed cell by cell. Any other is another table.
-  const isSameShape =
-    old.childCount === now.childCount &&
-    old.content.every((child, n) => isSameKind(child, now.child(n)));
-  if (!isSameShape) {
-    tr.replaceWith(at, at + old.size, now.content);
-    return;
-  }
-  const places: number[] = [];
-  old.forEach((_child, offset) => places.push(at + offset + 1));
-  for (let n = old.childCount - 1; n >= 0; n--)
-    changeInside(tr, places[n] ?? at, old.child(n).content, now.child(n));
-}
-
-/** A block of the page as far as it is marked: all of it, or the end or the beginning of its line. */
-interface Part {
-  node: Node;
-  pos: number;
-  content: Fragment;
-  /** Where the marked part of its content begins. */
-  at: number;
-  isWhole: boolean;
-}
-
-function partsOf(doc: Node, { from, to }: Range): Part[] {
-  return readBlocks(doc)
-    .filter(({ pos, end }) => end > from && pos < to)
-    .map(({ node, pos, end }) => {
-      const [start, stop] = [Math.max(from, pos + 1), Math.min(to, end - 1)];
-      const isWhole = node.isAtom || (start <= pos + 1 && stop >= end - 1);
-      const content = isWhole ? node.content : node.content.cut(start - pos - 1, stop - pos - 1);
-      return { node, pos, content, at: isWhole ? pos + 1 : start, isWhole };
-    });
-}
-
-/** For each new block, the block of the page that it was, in their order: one behind the other. */
-function matched(parts: readonly Part[], nodes: readonly Node[]): (Part | null)[] {
-  let next = 0;
-  return nodes.map((node) => {
-    const id: unknown = node.attrs["id"];
-    const found =
-      id === null ? -1 : parts.findIndex((part, n) => n >= next && part.node.attrs["id"] === id);
-    if (found === -1) return null;
-    next = found + 1;
-    return parts[found] ?? null;
+/** The lines in a block: its own, or those of the cells of a table. */
+function linesIn(node: Node): Fragment[] {
+  if (node.inlineContent) return [node.content];
+  const lines: Fragment[] = [];
+  node.descendants((inner) => {
+    if (inner.inlineContent) lines.push(inner.content);
+    return !inner.inlineContent;
   });
+  return lines;
 }
 
-/** Takes away what was marked of a block. */
-function takeAway(tr: Transaction, { pos, node, at, content, isWhole }: Part): void {
-  if (isWhole) tr.delete(pos, pos + node.nodeSize);
-  else tr.delete(at, at + content.size);
-}
+const isSpace = (node: Node): boolean =>
+  node.type.name === "hardBreak" || (node.isText && (node.text ?? "").trim() === "");
 
-/** Where new blocks go that stand behind all others. The end of a line that was not marked is behind them, too. */
-function behindAll(parts: readonly Part[], range: Range): number {
-  const last = parts.at(-1);
-  if (last === undefined) return range.to;
-  const isTail = parts.length > 1 && !last.isWhole;
-  return isTail ? last.pos : last.pos + last.node.nodeSize;
-}
+const saysSomething = (line: Fragment): boolean => line.content.some((node) => !isSpace(node));
 
-/** Takes away the blocks behind `pos`, from the last one on. */
-function takeAwayBehind(tr: Transaction, left: Set<Part>, pos: number): void {
-  for (const part of [...left].toReversed()) {
-    if (part.pos <= pos) return;
-    takeAway(tr, part);
-    left.delete(part);
-  }
-}
+/** What is something without a word: not a line across the page, nor a file that is none. */
+const IS_THERE = ["image", "file", "pageBlock"];
 
-function changeBlocks(tr: Transaction, range: Range, nodes: readonly Node[]): void {
-  const parts = partsOf(tr.doc, range);
-  const origins = matched(parts, nodes);
-  const [first] = parts;
-  // Where a new block goes: in front of the one that it stands before now.
-  let before = behindAll(parts, range);
-  const left = new Set(parts);
-  for (let n = nodes.length - 1; n >= 0; n--) {
-    const [node, part] = [nodes[n], origins[n]];
-    if (!node) continue;
-    if (!part) {
-      // Nothing goes in front of a line of which only the end was marked: its beginning stays where it is.
-      const isAbove = before === first?.pos && !first.isWhole;
-      tr.insert(isAbove ? first.pos + first.node.nodeSize : before, node);
-      continue;
-    }
-    // Whatever stands between this one and the one behind it is gone. All of that is behind it.
-    takeAwayBehind(tr, left, part.pos);
-    left.delete(part);
-    changeOne(tr, part, node);
-    before = part.pos;
-  }
-  takeAwayBehind(tr, left, -1);
-}
-
-/** One block that is still the same one. */
-function changeOne(tr: Transaction, part: Part, node: Node): void {
-  const { pos, node: old, at, content, isWhole } = part;
-  if (old.type !== node.type) {
-    if (isWhole) tr.replaceWith(pos, pos + old.nodeSize, node);
-    return;
-  }
-  if (!old.isAtom) changeInside(tr, at, content, node);
-  if (isWhole && isTextBlock(old) && old.attrs["kind"] !== node.attrs["kind"]) {
-    const known = Object.entries(node.attrs).filter(([name]) =>
-      ["kind", "level", "start"].includes(name),
-    );
-    tr.setNodeMarkup(pos, null, { ...old.attrs, ...Object.fromEntries(known) });
-  }
-}
+/**
+ * Whether a suggestion says anything. One that does not would only take the text away: nobody has asked for that. In a
+ * cell there is room for words alone.
+ */
+export const says = (nodes: readonly Node[], isInTable: boolean): boolean =>
+  nodes.some(
+    (node) =>
+      linesIn(node).some(saysSomething) || (!isInTable && IS_THERE.includes(node.type.name)),
+  );
 
 /** All lines of the nodes as one, with a line break between two: a cell of a table has no more than that. */
 function asOneLine(nodes: readonly Node[], doc: Node): Fragment {
-  const { schema } = doc.type;
-  const lines: Fragment[] = [];
-  for (const node of nodes) {
-    if (node.inlineContent) lines.push(node.content);
-    else
-      node.descendants((inner) => {
-        if (inner.inlineContent) lines.push(inner.content);
-        return !inner.inlineContent;
-      });
-  }
-  const said = lines.filter((line) => line.size > 0);
-  return said.reduce(
-    (all, line) =>
-      all.size === 0 ? line : all.append(Fragment.from(schema.node("hardBreak"))).append(line),
+  const lines = nodes.flatMap(linesIn).filter(saysSomething);
+  const lineBreak = Fragment.from(doc.type.schema.node("hardBreak"));
+  return lines.reduce(
+    (all, line) => (all.size === 0 ? line : all.append(lineBreak).append(line)),
     Fragment.empty,
   );
+}
+
+const newBlock = (node: Node, indent: number, own: readonly Mark[]): Node =>
+  node.type.create(
+    { ...node.attrs, id: null, indent: Math.min(indent, MAX_INDENT) },
+    withOwn(node, own).content,
+  );
+
+/** What a kind of text has besides, which another kind before it does not. */
+const OF_KIND = ["kind", "level", "start", "checked", "icon", "color"];
+
+/** What of a line of text becomes another one: its kind, and the level or the tick that the suggestion says. */
+function textAttrs(old: Node, now: Node): Record<string, unknown> {
+  const { attrs } = now;
+  if (displayKind(old.attrs["kind"]) !== attrs["kind"])
+    return Object.fromEntries(OF_KIND.map((name) => [name, attrs[name] ?? null]));
+  const isTicked = old.attrs["checked"] === true;
+  return {
+    ...(attrs["kind"] === "heading" &&
+      displayLevel(old.attrs["level"]) !== attrs["level"] && { level: attrs["level"] }),
+    ...(attrs["kind"] === "todo" &&
+      isTicked !== (attrs["checked"] === true) && { checked: attrs["checked"] }),
+  };
+}
+
+/** What a suggestion says of a block without a line: which file, which name. What it leaves out stays. */
+const SAID = ["fileId", "pageId", "alt", "name", "language", "view", "height"];
+
+const leafAttrs = (old: Node, now: Node): Record<string, unknown> =>
+  Object.fromEntries(
+    SAID.filter(
+      (name) => (now.attrs[name] ?? "") !== "" && now.attrs[name] !== old.attrs[name],
+    ).map((name) => [name, now.attrs[name]]),
+  );
+
+const changedAttrs = (old: Node, now: Node): Record<string, unknown> =>
+  isTextBlock(old) ? textAttrs(old, now) : leafAttrs(old, now);
+
+/** A block that stood in another place: the same one, with its words, its picture and whatever else it has. */
+function movedBlock(old: Node, now: Node, indent: number, own: readonly Mark[]): Node {
+  const attrs = { ...old.attrs, ...changedAttrs(old, now), indent: Math.min(indent, MAX_INDENT) };
+  return old.type.create(attrs, rebuilt(old, now, own).content);
+}
+
+function fillGap(tr: Transaction, { from, to, gone, nodes }: Gap, own: readonly Mark[]): void {
+  if (nodes.length === 0) {
+    if (to > from) tr.delete(from, to);
+    return;
+  }
+  const lost = gone.length === 0 ? own : [...own, ...sharedIn(gone.flatMap(linesIn))];
+  tr.replaceWith(
+    from,
+    to,
+    nodes.map(({ node, indent, was }) =>
+      was ? movedBlock(was, node, indent, lost) : newBlock(node, indent, lost),
+    ),
+  );
+}
+
+/** One block that stays: its marked part becomes what the suggestion has for it, and nothing else of it changes. */
+function changeBlock(tr: Transaction, { part, node, indent }: Staying, own: readonly Mark[]): void {
+  const { node: old, pos, from, to } = part;
+  const at = pos + 1 + from;
+  if (node === null) {
+    if (old.inlineContent && to > from) tr.delete(at, pos + 1 + to);
+    return;
+  }
+  if (old.type !== node.type) {
+    const other = newBlock(node, indent, own);
+    tr.replaceWith(
+      pos,
+      pos + old.nodeSize,
+      other.type.create({ ...other.attrs, id: idOf(old) }, other.content),
+    );
+    return;
+  }
+  const content = old.content.cut(from, to);
+  if (old.inlineContent) changeLine(tr, { at, content }, node.content, own);
+  else if (!old.isLeaf) changeTable(tr, { at, content }, node, own);
+  const attrs = {
+    ...changedAttrs(old, node),
+    ...(indent !== part.indent && { indent: Math.min(indent, MAX_INDENT) }),
+  };
+  if (Object.keys(attrs).length > 0) tr.setNodeMarkup(pos, null, { ...old.attrs, ...attrs });
+}
+
+/** A mention in the suggestion that is none of the page yet is a new one, and tells its person. */
+function named(node: Node): Node {
+  if (node.type.name === "mention" && idOf(node) === null)
+    return node.type.create({ ...node.attrs, id: createRandomId() }, null, node.marks);
+  if (node.isLeaf) return node;
+  return node.copy(Fragment.fromArray(node.children.map(named)));
+}
+
+/** Of two mentions with one id in what was changed, or in that and beside it, one gets another. */
+function nameTwins(tr: Transaction, from: number, to: number): void {
+  const found: { pos: number; node: Node; isInside: boolean }[] = [];
+  tr.doc.descendants((node, pos) => {
+    if (node.type.name === "mention" && idOf(node) !== null)
+      found.push({ pos, node, isInside: pos >= from && pos < to });
+  });
+  const taken = new Set(found.filter(({ isInside }) => !isInside).map(({ node }) => idOf(node)));
+  for (const { pos, node } of found.filter(({ isInside }) => isInside)) {
+    const id = idOf(node);
+    if (taken.has(id)) tr.setNodeMarkup(pos, null, { ...node.attrs, id: createRandomId() });
+    taken.add(id);
+  }
+}
+
+/** A line in the middle of which other blocks come is two: what stands behind the marked words goes on by itself. */
+function split(tr: Transaction, { node, pos, to }: Part): Part[] {
+  const attrs = { ...node.attrs, id: null };
+  tr.split(pos + 1 + to, 1, [{ type: node.type, attrs }]);
+  const [above, below] = [tr.doc.nodeAt(pos), tr.doc.nodeAt(pos + to + 2)];
+  if (!above || !below) return [];
+  return [
+    { node: above, pos },
+    { node: below, pos: pos + to + 2 },
+  ].map((half) => ({
+    ...half,
+    indent: 0,
+    from: 0,
+    to: 0,
+  }));
+}
+
+/** The part of one line that is marked, if the suggestion is one line too: then it is that, whatever kind of line it is. */
+function pieceOfLine(parts: readonly Part[], nodes: readonly Node[]): Part | null {
+  const [[part], [node]] = [parts, nodes];
+  if (!part || !node || parts.length > 1 || nodes.length > 1) return null;
+  const isWhole = part.from === 0 && part.to === part.node.content.size;
+  return !isWhole && node.inlineContent && node.type === part.node.type ? part : null;
+}
+
+/** The marked blocks, of which none but the last has text behind what is marked of it. */
+function partsToChange(tr: Transaction, parts: readonly Part[]): readonly Part[] {
+  const [part, other] = parts;
+  if (!part || other || part.to === part.node.content.size) return parts;
+  const { indent, from, to } = part;
+  const [above, below] = split(tr, part);
+  return above && below
+    ? [
+        { ...above, indent, from, to },
+        { ...below, indent },
+      ]
+    : parts;
+}
+
+function changeBlocks(tr: Transaction, range: Range, nodes: readonly Node[], own: Mark[]): void {
+  const marked = partsIn(tr.doc, range);
+  const piece = pieceOfLine(marked, nodes);
+  const [only] = nodes;
+  if (piece && only) {
+    const content = piece.node.content.cut(piece.from, piece.to);
+    changeLine(tr, { at: range.from, content }, only.content, own);
+    return;
+  }
+  const isUnknown = (node: Node) => blockOf(node).length === 0;
+  const { staying, gaps } = planOf({ parts: partsToChange(tr, marked), nodes, isUnknown });
+  for (let n = gaps.length - 1; n >= 0; n--) {
+    const [gap, block] = [gaps[n], staying[n - 1]];
+    if (gap) fillGap(tr, gap, own);
+    if (block) changeBlock(tr, block, own);
+  }
+}
+
+/** The end of a table that is changed as a whole although the range ends inside of it. */
+function tableEnd(doc: Node, range: Range): number {
+  const last = isInCell(doc, range) ? undefined : partsIn(doc, range).at(-1);
+  return last && !last.node.inlineContent ? endOf(last) : 0;
 }
 
 /**
@@ -204,82 +237,25 @@ function asOneLine(nodes: readonly Node[], doc: Node): Fragment {
 export function replaceMarked(
   state: EditorState,
   range: Range,
-  nodes: readonly Node[],
+  suggested: readonly Node[],
 ): Transaction | null {
   const { tr, doc } = state;
-  const [$from, $to] = [doc.resolve(range.from), doc.resolve(range.to)];
-  if (nodes.length === 0) return null;
-  if (!$from.sameParent($to)) {
-    changeBlocks(tr, range, nodes);
-    return tr;
-  }
-  const old = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
-  const [only] = nodes;
-  if ($from.depth > 1 || (nodes.length === 1 && only?.inlineContent === true)) {
-    const isLine = nodes.length === 1 && only?.inlineContent === true;
-    changeLine(tr, range.from, old, isLine ? only.content : asOneLine(nodes, doc));
-    return tr;
-  }
-  // One line became several. The words around the marked ones stay before the first and behind the last.
-  const isOpen = (node: Node | undefined) => (node !== undefined && isTextBlock(node) ? 1 : 0);
-  const [open, close] = [isOpen(only), isOpen(nodes.at(-1))];
-  tr.replace(range.from, range.to, new Slice(Fragment.fromArray([...nodes]), open, close));
-  return tr;
-}
-
-/** Puts copies of `nodes` below the last block of the range, and of what is under that. */
-export function insertBelow(
-  state: EditorState,
-  pos: number,
-  nodes: readonly Node[],
-): Transaction | null {
-  if (nodes.length === 0) return null;
-  const blocks = readBlocks(state.doc);
-  const block = blocks.find(({ end }) => end >= pos) ?? blocks.at(-1);
-  const at = block ? belowFamily(blocks, block) : state.doc.content.size;
-  return state.tr.insert(
-    at,
-    asCopy(Fragment.fromArray(nodes.map((node) => under(node, block?.indent ?? 0)))),
-  );
-}
-
-const under = (node: Node, indent: number): Node =>
-  node.type.create(
-    { ...node.attrs, id: null, indent: Number(node.attrs["indent"]) + indent },
-    node.content,
-    node.marks,
-  );
-
-/** Words that go on behind others: with a space between them, unless one of the two has it or begins with a sign. */
-function goingOn(before: Node, said: Fragment): Fragment {
-  const [last, first] = [before.lastChild?.text, said.firstChild?.text ?? ""];
-  const isApart =
-    before.childCount === 0 || /\s$/u.test(last ?? "") || /^[\s.,;:!?…)\]]/u.test(first);
-  return isApart ? said : Fragment.from(before.type.schema.text(" ")).append(said);
-}
-
-const isParagraph = (node: Node): boolean =>
-  isTextBlock(node) && node.attrs["kind"] === "paragraph";
-
-/**
- * Goes on behind the text of a block: a first paragraph goes on in its line, and the others stand below it. An empty line
- * is where it begins.
- */
-export function goOn(state: EditorState, pos: number, nodes: readonly Node[]): Transaction | null {
-  const block = readBlocks(state.doc).find((one) => one.pos === pos);
-  const [first, ...rest] = nodes;
-  if (!block || first === undefined) return null;
-  const { node, end, indent } = block;
-  if (!isTextBlock(node)) return insertBelow(state, end, nodes);
-  if (!isParagraph(first)) {
-    if (node.content.size > 0) return insertBelow(state, end, nodes);
-    return state.tr.replaceWith(
-      pos,
-      end,
-      nodes.map((one) => under(one, indent)),
+  if (!says(suggested, isInCell(doc, range))) return null;
+  const nodes = suggested.map(named);
+  if (isInCell(doc, range)) {
+    const $from = doc.resolve(range.from);
+    const content = $from.parent.content.cut(
+      $from.parentOffset,
+      doc.resolve(range.to).parentOffset,
     );
+    changeLine(tr, { at: range.from, content }, asOneLine(nodes, doc), sharedIn([content]));
+  } else {
+    const marked = partsIn(doc, range).map(({ node, from, to }) =>
+      node.inlineContent ? node.cut(from, to) : node,
+    );
+    changeBlocks(tr, range, nodes, sharedIn(marked.flatMap(linesIn)));
   }
-  // What stands below comes first: it moves nothing that is above it.
-  const tr = insertBelow(state, end, rest) ?? state.tr;
-  return tr.insert(end - 1, asCopy(goingOn(node, first.content)));
+  const behind = doc.content.size - Math.max(range.to, tableEnd(doc, range));
+  nameTwins(tr, range.from, tr.doc.content.size - behind);
+  return tr;
 }

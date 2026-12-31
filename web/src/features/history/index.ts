@@ -4,4 +4,4 @@
  * before that.
  */
 export { PageHistory, preparePageHistory } from "./lazy";
-export { editorName, lastEditedBy, programName } from "./words";
+export { editorName, lastEditedBy, programName, throughOf } from "./words";

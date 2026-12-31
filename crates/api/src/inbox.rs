@@ -1,5 +1,5 @@
-//! What a person was told in a workspace: that somebody mentioned them, answered them, or commented on a page
-//! that they made.
+//! What a person was told in a workspace: that somebody mentioned them, in a comment or in the text of a page,
+//! answered them, or commented on a page that they made.
 //!
 //! A notification is stored as ids. What it shows, the title of the page and the comment, is read for its
 //! reader when they ask, and only while they can open the page.
@@ -11,8 +11,8 @@ use utoipa::ToSchema;
 use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
-    BlockId, Comment, Icon, NamedInComments, NotificationId, PageId, PageTitle, Person, ThreadId,
-    Timestamp, WorkspaceId,
+    BlockId, Comment, CommentAuthor, Icon, NamedInComments, NotificationId, PageId, PageTitle,
+    ThreadId, Timestamp, WorkspaceId,
 };
 
 /// Why somebody was told, as the database has it. In JSON it is the `kind` of [`NotificationAbout`].
@@ -69,13 +69,13 @@ pub struct NotifiedPage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NotificationAbout {
-    /// Somebody mentioned the reader in the text of the page. No notification of this kind is made yet: so
-    /// far only comments tell somebody.
+    /// Somebody mentioned the reader in the text of the page. It is there for as long as the text has the mention, and
+    /// stands for all that this person mentions the reader for on the page.
     PageMention {
-        /// The mention in the text.
+        /// The mention in the text: the newest.
         mention_id: BlockId,
-        /// `null` for somebody who has left the workspace.
-        by: Option<Person>,
+        /// Who wrote it, and through what.
+        by: CommentAuthor,
     },
     /// A comment mentions the reader.
     CommentMention {

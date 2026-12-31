@@ -31,3 +31,4 @@ export function wishWords(wish: Wish): string {
 
 export const CHANGED = "This text was changed since you asked.";
 export const GONE = "This text is no longer on the page. You can still copy the suggestion.";
+export const NOTHING = "The language model said nothing.";

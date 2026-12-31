@@ -7,7 +7,7 @@ import type { TagName } from "./TagName";
  */
 export type TagCandidate = { name: TagName, 
 /**
- * How many of the pages would have it.
+ * How many of the pages would have it. 0 for a tag that only a filter of a database names.
  */
 pages: number, 
 /**
