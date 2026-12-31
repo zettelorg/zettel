@@ -16,7 +16,7 @@ describe("a file before it is uploaded", () => {
     const pdf = new File(["%PDF-1.7"], "notes.zip");
     expect(await checkFiles([pdf])).toEqual({
       ok: false,
-      why: "“notes.zip” is not a ZIP file. Trilium's export is one file that ends in .zip. Choose that file as it is, without unpacking it.",
+      why: "“notes.zip” is not a ZIP file. An export is one file that ends in .zip. Choose that file as it is, without unpacking it.",
     });
   });
 
@@ -25,21 +25,21 @@ describe("a file before it is uploaded", () => {
     Object.defineProperty(huge, "size", { value: 2 ** 33 + 2 ** 32 });
     expect(await checkFiles([huge])).toEqual({
       ok: false,
-      why: "“notes.zip” has 12.8 GB, and one import has at most 8.5 GB. In Trilium, export a part of your notes at a time.",
+      why: "“notes.zip” has 12.8 GB, and one import has at most 8.5 GB. Export a part of your notes at a time.",
     });
   });
 
   it("is refused when it is empty", async () => {
     expect(await checkFiles([new File([], "notes.zip")])).toEqual({
       ok: false,
-      why: "“notes.zip” is empty. Export from Trilium again.",
+      why: "“notes.zip” is empty. Export again.",
     });
   });
 
   it("has to be one file", async () => {
     expect(await checkFiles([zip("a.zip"), zip("b.zip")])).toEqual({
       ok: false,
-      why: "Choose one file: the ZIP that Trilium's export made.",
+      why: "Choose one file: the ZIP that was exported.",
     });
     expect(await checkFiles([])).toEqual({ ok: false, why: "No file was chosen." });
   });

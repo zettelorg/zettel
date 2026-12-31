@@ -12,7 +12,6 @@ import type {
   PublicLinkSettings,
 } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { publicLinkId, useRemake } from "@/features/changes";
 import { refusals, useChange, type Secret } from "@/features/settings";
 
 import { openLinksQuery } from "./queries";
@@ -85,24 +84,13 @@ export function usePublicLinks(page_id: PageId, { show }: PublicLinksOptions) {
   // The links whose address the server could not show again, although it says that it keeps one.
   const [unshown, setUnshown] = useState<ReadonlySet<PublicLinkId>>(() => new Set());
   const showAddress = ({ link, address }: CreatedPublicLink) => {
-    show({
-      // One that the server keeps can be copied again, so its dialog holds nobody back.
-      kind: link.address === "kept" ? "link_address" : "public_link",
-      value: address,
-      expiresAt: link.settings.ends_at,
-    });
+    show({ kind: "link_address", value: address, expiresAt: link.settings.ends_at });
   };
 
   const links = useQuery(openLinksQuery(id, page_id));
-  const remake = useRemake({
-    idOf: publicLinkId,
-    takeBack: (link_id) => request(`DELETE ${L}`, { path: { ...path, link_id } }),
-  });
   const make = useSureChange({
     send: async (settings: PublicLinkSettings) => {
-      showAddress(
-        await remake.instead(() => request(`POST ${P}/public-links`, { path, body: settings })),
-      );
+      showAddress(await request(`POST ${P}/public-links`, { path, body: settings }));
     },
     lists,
     notDone: () => "No public link was made.",
@@ -167,15 +155,7 @@ export function usePublicLinks(page_id: PageId, { show }: PublicLinksOptions) {
   });
   return {
     links,
-    make: {
-      ...make,
-      remakes: remake.needed,
-      /** The form of a new link is opened, or was left. */
-      reset: () => {
-        make.reset();
-        remake.letBe();
-      },
-    },
+    make,
     change,
     keep,
     renew,

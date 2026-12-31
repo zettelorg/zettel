@@ -5,8 +5,8 @@ use zettel_api::{AndFiles, Block, CreatedPage, NewFile, PageAndText, PageTitle};
 use zettel_db::body::{FirstBody, NewBody, PageContent};
 use zettel_db::tree::{FirstText, MadePage};
 use zettel_db::{DbError, Scope};
-use zettel_doc::blocks::{KnownThreads, read, seed};
-use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, Stored};
+use zettel_doc::blocks::{KnownThreads, read, seed, seed_with_threads};
+use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, Snapshot, Stored};
 use zettel_doc::markdown::{Losses, Parsed, Reading};
 use zettel_doc::schema::engine_config;
 use zettel_doc::words::without_title;
@@ -91,7 +91,15 @@ async fn first_text(
 /// The first document of a page. It is read again, as whoever opens the page first will do: so a page that
 /// could not be opened is found here, and what search gets is what the document says.
 pub(crate) fn first_document(blocks: &[Block]) -> anyhow::Result<NewBody> {
-    let snapshot = seed(blocks)?;
+    opened(seed(blocks)?)
+}
+
+/// The same for a page that is stored together with threads about its words, which have their marks in `blocks`.
+pub(crate) fn first_document_with_threads(blocks: &[Block]) -> anyhow::Result<NewBody> {
+    opened(seed_with_threads(blocks)?)
+}
+
+fn opened(snapshot: Snapshot) -> anyhow::Result<NewBody> {
     let stored = Stored {
         snapshot: Some(snapshot.as_bytes()),
         log: Vec::new(),

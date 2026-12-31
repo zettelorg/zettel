@@ -120,10 +120,14 @@ fn code_keeps_its_lines_and_reports_the_rest() -> Result<()> {
         "<pre><div>one</div><div>two<br>three</div><p>four</p><img src=\"Home_photo.png\">\
          <a href=\"https://x.example/\">five</a><script>no</script></pre>",
     )?;
-    let [Block::Code(code), Block::Image(_)] = note.document.blocks.as_slice() else {
+    let [Block::Code(code), Block::Image(_), link] = note.document.blocks.as_slice() else {
         anyhow::bail!("{:?}", note.document);
     };
     assert_eq!(code.text, "one\ntwo\nthree\nfour\nfive");
+    assert_eq!(
+        only_run(std::slice::from_ref(link))?.text,
+        "https://x.example/"
+    );
     assert_eq!(
         warnings(&note),
         [
@@ -133,9 +137,7 @@ fn code_keeps_its_lines_and_reports_the_rest() -> Result<()> {
             Warning::ActiveContentRemoved {
                 element: "script".to_owned()
             },
-            Warning::LinkRemoved {
-                address: "https://x.example/".to_owned()
-            },
+            Warning::LinkInCode,
         ]
     );
     Ok(())
@@ -282,7 +284,9 @@ fn what_is_missing_is_counted_apart_from_the_warnings() -> Result<()> {
     let note = convert(&format!(
         "{odd}<img src=\"no1.png\"><img src=\"no2.png\"><!--a--><p>b</p>"
     ))?;
-    assert!(warnings(&note).contains(&Warning::Truncated));
+    let odd = note.warnings.iter();
+    let odd = odd.filter(|it| matches!(it.warning, Warning::UnsupportedElement { .. }));
+    assert_eq!(odd.map(|it| it.count).sum::<usize>(), 300);
     assert_eq!(
         losses(&note),
         [(LossKind::Images, 2), (LossKind::HiddenText, 1)]

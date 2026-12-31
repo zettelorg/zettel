@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NARROW_QUERY } from "@/lib/useMediaQuery";
+import { deferred } from "@/test/deferred";
 import { setMediaQuery } from "@/test/dom";
 
 import {
@@ -9,6 +10,7 @@ import {
   ana,
   aThread,
   ben,
+  T,
   field,
   openPlan,
   panel,
@@ -117,11 +119,32 @@ describe("the panel with all comments of a page", () => {
     expect(await within(side).findByRole("article", { name: BY_BEN })).toBeInTheDocument();
   });
 
+  it("resolves it only after an answer that was sent before has arrived", async () => {
+    const answer = deferred();
+    const server = threadServer([question()]);
+    server.hold(answer.promise);
+    const { user, api } = await openPlan(server);
+    const side = await openPanel(user, "Comments, 1 open");
+    const one = await within(side).findByRole("article", { name: BY_BEN });
+    await user.click(within(one).getByRole("button", { name: "Answer…" }));
+    await waitFor(async () => expect(await field("Answer")).toHaveFocus());
+    await user.keyboard("Yes.{Enter}");
+    await within(side).findByText(/Sending…/);
+    await user.click(within(one).getByRole("button", { name: "Resolve" }));
+    expect(api.calls(`PUT ${T}/state`)).toHaveLength(0);
+    answer.resolve();
+    expect(await screen.findByText("Thread resolved")).toBeInTheDocument();
+    expect(api.calls(`PUT ${T}/state`)).toHaveLength(1);
+    expect(server.kept()[0]?.comments).toHaveLength(2);
+  });
+
   it("says what there is to do while it has no thread", async () => {
     const { user } = await openPlan(threadServer());
     const side = await openPanel(user, "Comments");
     expect(await within(side).findByText("No open comments.")).toBeInTheDocument();
-    expect(within(side).getByText("Add one under the title of the page.")).toBeInTheDocument();
+    expect(
+      within(side).getByText("Add one under the title of the page, or mark some of its text."),
+    ).toBeInTheDocument();
     await user.click(within(side).getByRole("tab", { name: "Resolved" }));
     expect(await within(side).findByText("Nothing is resolved yet.")).toBeInTheDocument();
   });
@@ -172,19 +195,18 @@ describe("the keys in a list of threads", () => {
 });
 
 describe("what the server answers in parts", () => {
-  it("is counted as far as it was read, and the panel reads on when asked", async () => {
+  it("is counted by the server, and the panel reads on when asked", async () => {
     const server = threadServer([question(), late()]);
     server.inParts(1);
     const { user } = await openPlan(server);
-    const button = await screen.findByRole("button", { name: "Comments, more than 1 open" });
-    expect(button).toHaveTextContent("1+");
+    const button = await screen.findByRole("button", { name: "Comments, 2 open" });
+    expect(button).toHaveTextContent("2");
     await user.click(button);
     const side = await panel();
     await waitFor(() => expect(threadNames(side)).toEqual([BY_BEN]));
     await user.click(within(side).getByRole("button", { name: "Load more" }));
     await waitFor(() => expect(threadNames(side)).toEqual([BY_BEN, BY_ANA]));
     expect(within(side).queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Comments, 2 open" })).toHaveTextContent("2");
   });
 
   it("is a long thread too: its comments come part by part", async () => {
@@ -201,6 +223,20 @@ describe("what the server answers in parts", () => {
     expect(within(long).getByText("Three.")).toBeInTheDocument();
     expect(within(long).queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
   });
+});
+
+it("says so where everybody sees it when the words of a thread are not on the page now", async () => {
+  const about = aThread(1, [aComment(1, ben, "Which one?")], {
+    anchor: { kind: "text", quote: "the plan" },
+  });
+  const { user } = await openPlan(threadServer([about]));
+  await user.click(await screen.findByRole("button", { name: /^Comments/ }));
+  await user.click(await screen.findByTitle("Show in the text"));
+  expect(await screen.findByText("These words are not on the page now")).toBeInTheDocument();
+  expect(await screen.findByText("Comment by Ben on: the plan, no answers, open")).toHaveAttribute(
+    "role",
+    "status",
+  );
 });
 
 it("shows what was said in a thread, each thread in the same words wherever it stands", async () => {

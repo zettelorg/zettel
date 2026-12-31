@@ -11,7 +11,7 @@ import { aPage } from "@/test/workspace";
 import { ApiError, DoneBefore, errorCode, errorMessage } from "./errors";
 import { AnswerLost, unknownOutcome, wasRefused } from "./outcome";
 import { request } from "./request";
-import type { Comment, CommentBody, CommentId, Thread, Unread } from "./types";
+import type { Comment, CommentBody, CommentId, ShownAddress, Thread, Unread } from "./types";
 
 const W = "/api/workspaces/{workspace_id}";
 const workspace_id = testId("WorkspaceId", 1);
@@ -151,18 +151,19 @@ describe("a change that the server has made before", () => {
     }
   });
 
-  it("answers with a public link and its address again where the server keeps it, and says that it is lost where not", async () => {
+  it("answers with a public link and its address again and says to look where it cannot", async () => {
     const link_id = testId("PublicLinkId", 4);
     const address = `https://notes.example.org/shared/${"ef".repeat(32)}`;
     const made = { kind: "public_link", public_link_id: link_id } as const;
     const kept = aPublicLink({ id: link_id });
     let listed = [kept];
+    let shown: ShownAddress = { kind: "address", address };
     const LINKS = `${W}/pages/{page_id}/public-links` as const;
     const api = mockApi({
       [`POST ${LINKS}`]: () => apiFailure("already_done", { made }),
       [`POST ${LINKS}/{link_id}/address`]: () => apiFailure("already_done"),
       [`GET ${LINKS}`]: () => ({ allowed: "yes", items: listed, next: null, above: [] }),
-      [`POST ${LINKS}/{link_id}/address/read`]: () => ({ kind: "address", address }),
+      [`POST ${LINKS}/{link_id}/address/read`]: () => shown,
     });
     const path = { workspace_id, page_id };
     const body = { name: null, shows: "page", ends_at: null } as const;
@@ -173,14 +174,12 @@ describe("a change that the server has made before", () => {
     const READ = `POST ${LINKS}/{link_id}/address/read` as const;
     expect(api.calls(READ)[0]?.path).toEqual({ ...path, link_id });
 
-    // A server without a secret key keeps none: it is not asked for one, and the address is lost.
-    listed = [aPublicLink({ id: link_id, address: "shown_once" })];
+    // The server cannot read it: its secret key is another one by now. The link is in its list.
+    shown = { kind: "shown_once" };
     const words = async (sent: Promise<unknown>) => errorMessage(await failureOf(sent));
-    expect(await words(make())).toContain(
-      "The public link was made, but it got lost on the way to you, and it cannot be shown again.",
-    );
-    expect(await words(renew())).toContain("Make another one, which takes its place.");
-    expect(api.calls(READ)).toHaveLength(2);
+    expect(await words(make())).toMatch(/^This was done, .* Look at what is there now/);
+    expect(await words(renew())).toMatch(/^This was done, .* Look at what is there now/);
+    expect(api.calls(READ)).toHaveLength(4);
 
     // One that has ended since has nothing to say again.
     listed = [];
@@ -190,7 +189,6 @@ describe("a change that the server has made before", () => {
   it.each([
     { kind: "token", token_id: testId("ApiTokenId", 8) },
     { kind: "invite", invite_id: testId("InviteId", 8) },
-    { kind: "public_link", public_link_id: testId("PublicLinkId", 8) },
   ] as const)("never tells anybody to take back a $kind that may be in use", (made) => {
     const body = { code: "already_done", message: "done", field: null, made } as const;
     const error = new ApiError(409, "done", body);

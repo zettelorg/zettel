@@ -49,7 +49,7 @@ const SAVES_END: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
 /// The generation of a page's first document.
-pub(super) const FIRST: Generation = Generation::new(1);
+pub(crate) const FIRST: Generation = Generation::new(1);
 
 /// How the empty log of a page is called that was never edited: like the page. So a page that somebody has
 /// read before it was first opened is still the same one afterwards.

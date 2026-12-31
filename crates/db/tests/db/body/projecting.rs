@@ -8,17 +8,17 @@ use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
 use zettel_api::{AccessListId, Block, BlockContent, Inline, Mark, PageId, ThreadId};
 use zettel_collab::{LogSeq, Plan, Position};
-use zettel_db::body::{PROJECTOR_VERSION, PageContent, Projection};
+use zettel_db::body::{PROJECTOR_VERSION, PageContent, Projection, Within};
 use zettel_db::{Committed, DbError, PageSet, WorkspaceSignal};
 use zettel_doc::blocks::{COMMENT_RANGE, comment_mark};
 use zettel_doc::engine::{DocEngine as _, Edit, Element, Node, TextRange, TextRun};
-use zettel_test_support::fixtures::{Tree, paragraph};
+use zettel_test_support::fixtures::{Comments, paragraph};
 use zettel_test_support::open_page::load;
 
 use super::support::{Server, end, point};
 
 /// The entry `seq` of the page, whoever wrote it.
-fn at(end: Position, seq: u32) -> Position {
+pub(super) fn at(end: Position, seq: u32) -> Position {
     Position {
         seq: LogSeq::new(seq),
         ..end
@@ -305,6 +305,59 @@ async fn the_index_hears_of_every_change_and_browsers_once_a_minute() -> Result<
     server.close().await
 }
 
+/// **Whoever shows the threads of a page hears at once that one has its words, or has lost them**, also within the
+/// minute after they were told of the page: nothing else says so to them. Letters that are typed into the words are
+/// told in turn, as any others.
+#[tokio::test]
+async fn browsers_hear_at_once_of_a_thread_that_got_its_words_or_lost_them() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Three"]).await?;
+    let a = &server.world.a;
+    let comments = Comments::new(&server.test_db, a);
+    let (thread, _) = comments
+        .thread(page, &a.member, &[Inline::LineBreak])
+        .await?;
+    // As a thread is whose mark was just stored, and nobody has read the page since.
+    let marked = "UPDATE comment_threads SET anchor = 'text', marked_generation = 1, marked_seq = 0 WHERE page_id = $1";
+    server.run(marked, page).await?;
+    let last = end(&server.read(page).await?);
+    let commented = |words: &str| {
+        let text = vec![Inline::Text {
+            text: words.to_owned(),
+            marks: vec![Mark::Comment { thread_id: thread }],
+        }];
+        vec![Block::new(BlockContent::Paragraph { text })]
+    };
+    let mut signals = server.db().signals();
+    let told_browsers = |signals: &mut Receiver<Arc<Committed>>| {
+        let told = told(signals);
+        told.iter()
+            .filter(|signal| matches!(signal, WorkspaceSignal::Pages(_)))
+            .count()
+    };
+    // Each content is read at the same entry again, as by a newer projector.
+    let forget =
+        "UPDATE page_projection SET projector_version = projector_version - 1 WHERE page_id = $1";
+
+    project(&server, page, last, Vec::new()).await?;
+    told_browsers(&mut signals);
+    server.run(marked, page).await?;
+    server.run(forget, page).await?;
+    assert!(project(&server, page, last, commented("a")).await?);
+    assert_eq!(told_browsers(&mut signals), 1, "its words are read");
+    server.run(forget, page).await?;
+    assert!(project(&server, page, last, commented("ab")).await?);
+    assert_eq!(told_browsers(&mut signals), 0, "somebody types in them");
+    server.run(forget, page).await?;
+    assert!(project(&server, page, last, text(&["b"])).await?);
+    assert_eq!(told_browsers(&mut signals), 1, "they are gone");
+    server.run(forget, page).await?;
+    assert!(project(&server, page, last, commented("ab")).await?);
+    assert_eq!(told_browsers(&mut signals), 1, "they are back");
+    server.close().await
+}
+
 /// An empty page that is projected for the first time is as empty as before.
 #[tokio::test]
 async fn a_page_without_content_changes_nothing() -> Result<()> {
@@ -317,98 +370,6 @@ async fn a_page_without_content_changes_nothing() -> Result<()> {
     assert!(project(&server, page, last, Vec::new()).await?);
     assert_eq!(marks(&server, page).await?, before);
     assert_eq!(told(&mut signals), []);
-    server.close().await
-}
-
-async fn linked_from(server: &Server, page: PageId) -> Result<Vec<Uuid>> {
-    let targets = sqlx::query_scalar(
-        "SELECT target_page_id FROM page_link WHERE source_page_id = $1 ORDER BY target_page_id",
-    );
-    Ok(targets
-        .bind(page.0)
-        .fetch_all(server.test_db.pool())
-        .await?)
-}
-
-fn linking(pages: &[PageId]) -> Vec<Block> {
-    let block = |page: &PageId| Block::new(BlockContent::PageLink { page_id: *page });
-    pages.iter().map(block).collect()
-}
-
-#[tokio::test]
-async fn links_are_those_of_the_content_to_pages_that_are_there() -> Result<()> {
-    let server = Server::start().await?;
-    let pages = &server.pages;
-    let page = pages.child;
-    server.write(page, &["Three"]).await?;
-    let last = end(&server.read(page).await?);
-    let tree = Tree::new(&server.test_db, &server.world.b);
-    let space = tree.team_space("Elsewhere").await?;
-    let elsewhere = tree.page(space.top(), "Elsewhere").await?;
-    // `child` links to `extended` already.
-    assert_eq!(linked_from(&server, page).await?, [pages.extended.0]);
-
-    let named = [
-        pages.root,
-        pages.extended,
-        elsewhere,
-        PageId::generate(),
-        pages.root,
-    ];
-    assert!(project(&server, page, at(last, 1), linking(&named)).await?);
-    let mut expected = [pages.root.0, pages.extended.0];
-    expected.sort_unstable();
-    assert_eq!(linked_from(&server, page).await?, expected);
-
-    assert!(project(&server, page, at(last, 2), linking(&[pages.root])).await?);
-    assert_eq!(linked_from(&server, page).await?, [pages.root.0]);
-    // An older one changes no links either.
-    assert!(!project(&server, page, at(last, 1), linking(&named)).await?);
-    assert_eq!(linked_from(&server, page).await?, [pages.root.0]);
-    assert!(project(&server, page, last, Vec::new()).await?);
-    assert!(linked_from(&server, page).await?.is_empty());
-    server.close().await
-}
-
-/// Whoever deletes pages has locked some and waits for others. A projection that waited for one of the
-/// first, with its own page locked, would never end.
-#[tokio::test]
-async fn a_link_to_a_page_that_is_being_deleted_is_left_for_later() -> Result<()> {
-    let server = Server::start().await?;
-    let (page, target) = (server.pages.child, server.pages.root);
-    let last = end(&server.read(page).await?);
-    let mut deleting = server.test_db.pool().begin().await?;
-    sqlx::query("SELECT 1 FROM pages WHERE id = $1 FOR UPDATE")
-        .bind(target.0)
-        .execute(&mut *deleting)
-        .await?;
-    let refused = project(&server, page, last, linking(&[target])).await;
-    assert!(
-        matches!(refused, Err(DbError::Unavailable(_))),
-        "{refused:?}"
-    );
-    // It gave up at once, and not after a while in which the two could have waited for each other.
-    let why = format!(
-        "{:#}",
-        anyhow::Error::from(refused.err().context("refused")?)
-    );
-    assert!(why.contains("could not obtain lock"), "{why}");
-    let body = server.body(page).await?;
-    assert_eq!(
-        server.db().projected_body(&body).await?,
-        None,
-        "nothing is stored"
-    );
-    deleting.rollback().await?;
-    assert!(project(&server, page, last, linking(&[target])).await?);
-    // One that is there already needs no lock.
-    let mut deleting = server.test_db.pool().begin().await?;
-    sqlx::query("SELECT 1 FROM pages WHERE id = $1 FOR UPDATE")
-        .bind(target.0)
-        .execute(&mut *deleting)
-        .await?;
-    drop(deleting);
-    assert_eq!(linked_from(&server, page).await?, [target.0]);
     server.close().await
 }
 
@@ -447,7 +408,12 @@ async fn a_plain_read_gets_the_newest_content_or_none() -> Result<()> {
     let pages = &server.pages;
     let read = async |page| {
         let body = server.body(page).await?;
-        let Some(projected) = server.db().projected_body(&body).await? else {
+        let Some(projected) = server
+            .db()
+            .projected_body(&body, usize::MAX)
+            .await?
+            .and_then(Within::whole)
+        else {
             return anyhow::Ok(None);
         };
         Ok(Some((projected.at, projected.blocks().await?)))
@@ -455,6 +421,18 @@ async fn a_plain_read_gets_the_newest_content_or_none() -> Result<()> {
     let (at, blocks) = read(pages.extended).await?.context("it is projected")?;
     assert_eq!(blocks, server.bodies.written);
     assert_eq!(at, server.bodies.written_at);
+    // Whoever has memory for less learns how much it is, and gets none of it.
+    let body = server.body(pages.extended).await?;
+    let whole = server
+        .db()
+        .projected_body(&body, usize::MAX)
+        .await?
+        .and_then(Within::whole);
+    let whole = whole.context("it is projected")?;
+    let bytes = whole.json().len();
+    let within = async |most| server.db().projected_body(&body, most).await;
+    assert_eq!(within(bytes).await?, Some(Within::Whole(whole)));
+    assert_eq!(within(bytes - 1).await?, Some(Within::Longer(bytes)));
 
     // Never opened, and then opened and not edited.
     let (at, blocks) = read(pages.restricted).await?.context("it is empty")?;

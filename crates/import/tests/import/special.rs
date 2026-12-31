@@ -4,21 +4,20 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use zettel_import::{Block, ConvertedNote, LinkTarget, TextKind, UnresolvedReason, Warning};
 
-use crate::support::{all, block, export, id, only_run, paragraph, target, warnings};
+use crate::support::{all, block, export, id, note, only_run, paragraph, target, warnings};
 
-/// One note of this type with this content and these attributes, beside one text and one script.
+/// One note of this type with this content and these attributes, beside one text and one that is skipped.
 fn special(kind: &str, content: &str, attributes: Value) -> Result<ConvertedNote> {
     let tree = json!([
         {"noteId": "odd", "title": "Odd", "type": kind, "mime": "", "dataFileName": "odd.json",
          "attributes": attributes},
         {"noteId": "text", "title": "Text", "type": "text", "dataFileName": "text.html"},
-        {"noteId": "script", "title": "Script", "type": "code", "mime": "application/javascript;env=frontend",
-         "dataFileName": "script.js"},
+        {"noteId": "map", "title": "Map", "type": "relationMap", "dataFileName": "map.json"},
     ]);
     let files: [(&str, &[u8]); 3] = [
         ("odd.json", content.as_bytes()),
         ("text.html", b"<p>x</p>"),
-        ("script.js", b"x()"),
+        ("map.json", b"{}"),
     ];
     Ok(export(&tree, &files)?.convert(&id("odd")?)?)
 }
@@ -44,6 +43,56 @@ fn a_diagram_is_its_source() -> Result<()> {
     assert_eq!(warnings(&note), [Warning::DiagramAsCode]);
     let empty = special("mermaid", " \n", json!([]))?;
     assert!(empty.document.blocks.is_empty() && empty.warnings.is_empty());
+    Ok(())
+}
+
+/// Whatever Trilium did with it, somebody has written it, and wants to read it.
+#[test]
+fn a_script_is_its_source() -> Result<()> {
+    let label = |name: &str, value: &str| json!([{"type": "label", "name": name, "value": value}]);
+    let source = "api.log('<b>');\n";
+    for (mime, attributes, ran) in [
+        ("application/javascript", json!([]), false),
+        ("application/javascript;env=backend", json!([]), false),
+        (
+            "application/javascript;env=frontend",
+            label("widget", ""),
+            true,
+        ),
+        (
+            "application/javascript;env=backend",
+            label("run", "hourly"),
+            true,
+        ),
+        (
+            "application/javascript;env=backend",
+            label("customRequestHandler", "x"),
+            true,
+        ),
+    ] {
+        let mut script = note("script", "Script", "code", mime, "script.js");
+        script["attributes"] = attributes;
+        let link = note("link", "Link", "text", "text/html", "link.html");
+        let mut export = export(
+            &json!([script, link]),
+            &[
+                ("script.js", source.as_bytes()),
+                ("link.html", b"<p><a href=\"script.js\">see</a></p>"),
+            ],
+        )?;
+        let page = export.convert(&id("script")?)?;
+        assert_eq!(code(&page.document.blocks), [(Some("javascript"), source)]);
+        let expected = ran.then_some(Warning::ScriptAsCode);
+        assert_eq!(
+            warnings(&page),
+            expected.into_iter().collect::<Vec<_>>(),
+            "{mime}"
+        );
+        let link = export.convert(&id("link")?)?;
+        let to = target(only_run(&link.document.blocks)?);
+        assert!(matches!(to, Some(LinkTarget::Note { note, .. }) if note.as_str() == "script"));
+        assert!(link.unresolved_links.is_empty());
+    }
     Ok(())
 }
 
@@ -101,13 +150,41 @@ fn what_another_note_renders_is_a_link_to_that() -> Result<()> {
     assert!(matches!(target(run), Some(LinkTarget::Note { note, .. }) if note.as_str() == "text"));
     assert_eq!(warnings(&note), [Warning::RenderedNoteAsLink]);
     for (other, words, reason) in [
-        ("script", "Script", UnresolvedReason::TargetSkipped),
+        ("map", "Map", UnresolvedReason::TargetSkipped),
         ("nobody", "nobody", UnresolvedReason::NotInExport),
     ] {
         let note = of(other)?;
         assert_eq!(note.document.blocks, [paragraph(words)]);
         let reasons = note.unresolved_links.items.iter().map(|link| link.reason);
         assert_eq!(reasons.collect::<Vec<_>>(), [reason]);
+    }
+    Ok(())
+}
+
+/// A note keeps what was typed into it when it becomes one of these.
+#[test]
+fn what_a_note_had_before_it_showed_something_else_is_a_file() -> Result<()> {
+    for (kind, name, value) in [
+        ("webView", "webViewSrc", "https://a.example/"),
+        ("render", "renderNote", "text"),
+        ("render", "other", "text"),
+    ] {
+        let attribute = if kind == "webView" {
+            "label"
+        } else {
+            "relation"
+        };
+        let attributes = json!([{"type": attribute, "name": name, "value": value}]);
+        let files = |note: &ConvertedNote| {
+            let blocks = note.document.blocks.iter();
+            let files = blocks.filter(|it| matches!(it, Block::File(_)));
+            files.count()
+        };
+        let note = special(kind, "<p>typed</p>", attributes.clone())?;
+        assert_eq!(files(&note), 1, "{kind} {name}");
+        for empty in ["", "{}"] {
+            assert_eq!(files(&special(kind, empty, attributes.clone())?), 0);
+        }
     }
     Ok(())
 }

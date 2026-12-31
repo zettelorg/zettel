@@ -194,8 +194,9 @@ test("7. Bob may only read for a while: his text takes no typing then, says noth
   await everybodyMay("view");
   await expect(text(bobs)).toHaveAttribute("contenteditable", "false");
   await bobs.keyboard.type(" ignored");
-  // What he typed before is saved and stays, and he goes on reading what Ana writes.
-  await expectSaved(bobs);
+  // What he typed before stays, and he goes on reading what Ana writes. Whoever only reads has
+  // nothing to save, so nothing is said of that.
+  await expect(said(bobs)).toHaveCount(0);
   await caretAtEndOf(anas, 0);
   await anas.keyboard.type(" meanwhile");
   await expect(block(bobs, 0)).toHaveText(/ meanwhile$/);

@@ -14,6 +14,7 @@ use zettel_tools::{Api, Caller, Failure, JsonObject, Reply, Tool, ToolProblem, T
 
 use crate::definition::{World, hints, is_listed, world_of_any};
 use crate::options::Shown;
+use crate::turned_away::NotByThis;
 
 /// How many tools an answer has at most.
 const FOUND: usize = 8;
@@ -162,8 +163,9 @@ impl Finder {
                     let message = format!("there is no tool `{name}`: `find_tools` knows them all");
                     return Err(Failure::bad_request(message, "name"));
                 };
-                may_run(runs, tool)?;
-                has_no_line_of_its_own(tool, api.caller, shown)?;
+                may_run(runs, tool)
+                    .and_then(|()| has_no_line_of_its_own(tool, api.caller, shown))
+                    .map_err(|why| why.told(tool, &inner, api))?;
                 tool.run(inner, api).await
             }
         }
@@ -184,14 +186,14 @@ pub(crate) fn runner_of(tool: &Tool) -> Runs {
 }
 
 /// Whoever allows the tool that only reads has allowed nothing else. What a token may not do is for the route to say.
-fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
+fn may_run(runs: Runs, tool: &Tool) -> Result<(), NotByThis> {
     match (runs, runner_of(tool)) {
         (Runs::Everything, _) | (Runs::OnlyReading, Runs::OnlyReading) => Ok(()),
         (Runs::OnlyReading, Runs::Everything) => {
             let name = tool.name();
             let message =
                 format!("call `run_tool` with the same arguments: `{name}` changes something");
-            Err(Failure::bad_request(message, "name"))
+            Err(NotByThis::because(message))
         }
     }
 }
@@ -199,7 +201,7 @@ fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
 /// Whoever has set in their client that it asks before a tool changes something, or that it never runs it, has said that
 /// about its name. So a tool that their list has is run by that name and not by another one, which can have been allowed for
 /// good. Reading asks nobody.
-fn has_no_line_of_its_own(tool: &Tool, caller: &Caller, shown: Shown) -> Result<(), Failure> {
+fn has_no_line_of_its_own(tool: &Tool, caller: &Caller, shown: Shown) -> Result<(), NotByThis> {
     let is_in = tool.is_for(caller) && is_listed(tool, shown);
     // What the token may not do is in no list of theirs, and its route says why.
     if tool.effect() == Effect::Read || !is_in {
@@ -209,7 +211,7 @@ fn has_no_line_of_its_own(tool: &Tool, caller: &Caller, shown: Shown) -> Result<
         "`{}` is in your list: call it by its own name, with the same arguments",
         tool.name()
     );
-    Err(Failure::bad_request(message, "name"))
+    Err(NotByThis::because(message))
 }
 
 /// What was found, or else what there is.

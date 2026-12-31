@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{BodyPoint, PageId, SubpageCopy, VersionCause};
-use zettel_db::body::{Damage, DamagedBody, NewRevision, Opened, PageContent, Projection};
+use zettel_db::body::{Damage, DamagedBody, NewRevision, Opened, PageContent, Projection, Within};
 use zettel_doc::blocks::{SearchText, read};
 use zettel_doc::engine::{ClientId, DocEngine as _};
 use zettel_test_support::fixtures::paragraph;
@@ -300,7 +300,13 @@ async fn a_page_with_a_past_and_no_document_is_damaged() -> Result<()> {
                 .execute(server.test_db.pool())
                 .await?;
         }
-        assert_eq!(db.projected_body(&body).await?, None, "{made}");
+        assert_eq!(
+            db.projected_body(&body, usize::MAX)
+                .await?
+                .and_then(Within::whole),
+            None,
+            "{made}"
+        );
         let read = db.read_body(&body).await?;
         assert!(
             matches!(read, Opened::Damaged(it) if it == gap),

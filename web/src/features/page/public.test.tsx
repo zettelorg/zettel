@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { Page, PagePublicLinks } from "@/api/types";
+import type { Invite, Page, PagePublicLinks } from "@/api/types";
+import { daysFromNow, testId } from "@/test/ids";
 import { listOf } from "@/test/lists";
 import { aWorkspace } from "@/test/people";
 import { aPublicLink } from "@/test/sharing";
@@ -13,8 +14,7 @@ const shown = (page: Page, is_public: boolean): Page => ({
   is_public,
 });
 
-// A server that keeps no address: the one it hands out is shown once, and its dialog holds on.
-const link = aPublicLink({ address: "shown_once" });
+const link = aPublicLink();
 
 const ADDRESS = `https://notes.example.org/shared/${"cd".repeat(32)}`;
 
@@ -66,7 +66,9 @@ async function makeLink(served: ReturnType<typeof linking>) {
   await app.user.click(await within(dialog).findByRole("button", { name: "New link…" }));
   const form = await screen.findByRole("dialog", { name: "New public link" });
   await app.user.click(within(form).getByRole("button", { name: "Make link" }));
-  const address = await screen.findByRole("dialog", { name: "Copy the public link" });
+  const address = await screen.findByRole("dialog", {
+    name: "Copy the address of the public link",
+  });
   return { ...app, dialog, address };
 }
 
@@ -136,7 +138,7 @@ describe("the mark of a public page in its top bar", () => {
   it("appears when a link is made in the share dialog, in the top bar and in the tree, and goes when it ends", async () => {
     const served = linking();
     const { user, dialog, address } = await makeLink(served);
-    await user.click(within(address).getByRole("button", { name: "I have copied it" }));
+    await user.click(within(address).getByRole("button", { name: "Done" }));
 
     await waitFor(() => expect(inTree()).toHaveAccessibleDescription("Public"));
     expect(mark()).toBeInTheDocument();
@@ -156,13 +158,43 @@ describe("the mark of a public page in its top bar", () => {
   });
 });
 
-describe("the dialog with the address of a new public link", () => {
-  const asking = (address: HTMLElement) => within(address).queryByRole("alert");
+const INVITE = `https://notes.example.org/invite#${"ef".repeat(32)}`;
+const invite: Invite = {
+  id: testId("InviteId", 1),
+  grant: { kind: "page", page_id: plan.id, level: "view" },
+  label: "dee@example.org",
+  created_at: daysFromNow(0),
+  expires_at: daysFromNow(7),
+  status: { status: "pending" },
+};
+
+/** Opens "Plan" and its share dialog, and invites a guest. The link for them is shown once. */
+async function inviteGuest(served: ReturnType<typeof linking>) {
+  served.api.mock({
+    [`POST ${P}/guest-invites`]: () => ({
+      invite,
+      link: { url: INVITE, expires_at: invite.expires_at },
+    }),
+  });
+  const app = await open(addressOf(plan), served);
+  await titleField();
+  await app.user.click(screen.getByRole("button", { name: "Share" }));
+  const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
+  const who = await within(dialog).findByRole("textbox", { name: "Add people or groups" });
+  await app.user.type(who, invite.label);
+  await app.user.click(await within(dialog).findByRole("button", { name: /as a guest/ }));
+  const form = await screen.findByRole("dialog", { name: "Invite a guest" });
+  await app.user.click(within(form).getByRole("button", { name: "Create invite" }));
+  return { ...app, once: await screen.findByRole("dialog", { name: "Copy the invite link" }) };
+}
+
+describe("a dialog with a link that is shown once", () => {
+  const asking = (once: HTMLElement) => within(once).queryByRole("alert");
 
   it("is left as it is when the address of the page follows a new title behind it", async () => {
     const served = linking();
-    const { user, router, address } = await makeLink(served);
-    // Somebody gives the page another title while the address of the link is shown. A moment
+    const { user, router, once } = await inviteGuest(served);
+    // Somebody gives the page another title while the link is shown. A moment
     // later the address of the page follows it, which the app does by itself.
     const now = served.now(plan);
     served.change({ ...now, title: "Plan B" });
@@ -170,30 +202,28 @@ describe("the dialog with the address of a new public link", () => {
     await waitFor(
       () => {
         // Nobody left and nobody asked to close it: it does not ask whether to give the link up.
-        expect(asking(address)).not.toBeInTheDocument();
+        expect(asking(once)).not.toBeInTheDocument();
         expect(router.state.location.pathname).toBe(addressOf(plan, "plan-b"));
       },
       { timeout: 3000 },
     );
-    expect(asking(address)).not.toBeInTheDocument();
-    expect(within(address).getByLabelText("Public link")).toHaveValue(ADDRESS);
-    await user.click(within(address).getByRole("button", { name: "I have copied it" }));
-    await waitFor(() => expect(address).not.toBeInTheDocument());
+    expect(asking(once)).not.toBeInTheDocument();
+    expect(within(once).getByLabelText("Invite link")).toHaveValue(INVITE);
+    await user.click(within(once).getByRole("button", { name: "I have copied it" }));
+    await waitFor(() => expect(once).not.toBeInTheDocument());
   });
 
   it("asks when the person is on their way to another screen, and keeps them here", async () => {
     const served = linking();
     served.api.mock({ [`GET ${W}/trash`]: () => ({ items: [], next: null }) });
-    const { router, address } = await makeLink(served);
+    const { router, once } = await inviteGuest(served);
     const here = router.state.location.pathname;
     // It never arrives, so there is nothing to wait for.
     act(() => void router.navigate({ to: "/w/$slug/trash", params: { slug: "family" } }));
     await waitFor(() =>
-      expect(asking(address)).toHaveTextContent(
-        "Close without the address? It cannot be shown again.",
-      ),
+      expect(asking(once)).toHaveTextContent("Close without the link? It cannot be shown again."),
     );
     expect(router.state.location.pathname).toBe(here);
-    expect(within(address).getByLabelText("Public link")).toHaveValue(ADDRESS);
+    expect(within(once).getByLabelText("Invite link")).toHaveValue(INVITE);
   });
 });

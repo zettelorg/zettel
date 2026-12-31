@@ -43,7 +43,7 @@ const CONVERTING_PER_BYTE: usize = 16;
 
 /// The attributes that mean something to the conversion. The rest are dropped at once: there can be
 /// millions of them.
-const ATTRIBUTES: [&str; 22] = [
+const ATTRIBUTES: [&str; 23] = [
     "alt",
     "checked",
     "class",
@@ -61,6 +61,7 @@ const ATTRIBUTES: [&str; 22] = [
     "reversed",
     "rowspan",
     "src",
+    "srcset",
     "start",
     "style",
     "type",
@@ -160,7 +161,7 @@ fn restore(node: &mut Node, html: &Hoisted<'_>) {
                 *text = restored;
             }
         }
-        NodeData::Element { name, attributes } if &*name.local == "img" => {
+        NodeData::Element { name, attributes } if matches!(&*name.local, "img" | "source") => {
             for attribute in attributes {
                 if let Some(restored) = html.restore(&attribute.value) {
                     attribute.value = restored.into();

@@ -137,7 +137,7 @@ async fn only_whoever_may_edit_a_page_learns_of_its_versions() -> Result<()> {
     let other = history(&server, server.pages.root).await?;
     let elsewhere = db.version(&other, version).await;
     assert_eq!(refusal(elsewhere)?, Refusal::NO_VERSION);
-    let elsewhere = db.version_text(&other, version).await;
+    let elsewhere = db.version_text(&other, version, usize::MAX).await;
     assert_eq!(refusal(elsewhere)?, Refusal::NO_VERSION);
     let elsewhere = db.rename_version(&server.scope, server.pages.root, version, None);
     assert_eq!(refusal(elsewhere.await)?, Refusal::NO_VERSION);

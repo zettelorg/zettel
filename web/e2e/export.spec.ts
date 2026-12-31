@@ -3,11 +3,12 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Download, type Page } from "@playwright/test";
 
 import { claim, signIn } from "./support/app.ts";
-import { heading, makePage, pageAddress, teamSpace } from "./support/pages.ts";
+import { heading, makePage, pageAddress, row, teamSpace } from "./support/pages.ts";
+import { asFile } from "./support/trilium-export.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 
-// The second test exports what the first one made.
+// The others export what the first one made.
 test.describe.configure({ mode: "serial" });
 
 /** What a click saves: the file is written while the server sends it, and the app stays where it is. */
@@ -95,4 +96,32 @@ test("3. a space is exported from the list of spaces", async ({ page }) => {
   }
   // A space is its pages: it has no folder of its own in its export.
   expect(zip.includes("General/")).toBe(false);
+});
+
+test("4. what was exported is imported again, and the server sees by itself what it is", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  await page.goto("/w/family/settings/general");
+  const section = page.getByRole("region", { name: "Export" });
+  const link = section.getByRole("link", { name: "As Markdown", exact: true });
+  const zip = await archive(await saved(page, () => link.click()));
+
+  await page.goto("/w/family/settings/import");
+  await page.getByLabel("The ZIP file of the export").setInputFiles(asFile("Family.zip", zip));
+  const step = (name: string) => page.getByRole("heading", { level: 2, name });
+  await expect(step("What will be imported")).toBeVisible({ timeout: 30_000 });
+  // The three pages, and the space that they are in.
+  await expect(page.getByText("“Family.zip” holds 4 pages.")).toBeVisible();
+  await expect(page.getByText("who could open them, and their public links")).toBeVisible();
+  await page.getByRole("button", { name: "Import 4 pages" }).click();
+  await expect(step("Your pages are here")).toBeVisible({ timeout: 60_000 });
+
+  await page.getByRole("link", { name: "“Imported from Zettel”" }).click();
+  await expect(heading(page, "Imported from Zettel")).toBeVisible();
+  await row(page, "Imported from Zettel").press("ArrowRight");
+  // The page that was made of the space, and not the space, which has the same name and is at the first level.
+  const isBelow = page.locator('[role="treeitem"]:not([aria-level="1"])');
+  await row(page, "General").and(isBelow).press("ArrowRight");
+  await expect(row(page, "Elsewhere")).toHaveCount(2);
 });

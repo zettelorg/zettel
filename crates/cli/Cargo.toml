@@ -19,13 +19,13 @@ base64 = { workspace = true }
 # `string`: names that are known only when the document has been read.
 clap = { workspace = true, features = ["string"] }
 clap_complete = { workspace = true }
-reqwest = { workspace = true, features = ["rustls-no-provider"] }
+reqwest = { workspace = true, features = ["rustls-no-provider", "stream"] }
 # `process`: whose files these are. `fs`: a file gets a name without replacing one.
 rustix = { workspace = true, features = ["fs", "process"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["io-std", "io-util", "sync", "time"] }
+tokio = { workspace = true, features = ["fs", "io-std", "io-util", "sync", "time"] }
 toml_edit = { workspace = true }
 unicode-width = { workspace = true }
 # A name for a file that is being written, which nobody can know before it is there.

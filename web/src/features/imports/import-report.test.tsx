@@ -40,7 +40,7 @@ describe("the report before an import", () => {
     await openImport({ imports: [ready] });
     await heading("What will be imported");
     expect(typeRows()).toEqual([
-      ["Type in Trilium", "Become pages", "Left out"],
+      ["Type", "Become pages", "Left out"],
       ["Text notes", "4,100", "2"],
       ["Code notes", "112", "60"],
       ["Rendered notes", "0", "20"],
@@ -82,7 +82,7 @@ describe("the report before an import", () => {
     expect(
       await screen.findByRole("list", { name: "How many are left out for each reason" }),
     ).toHaveTextContent(
-      "It is a script or a widget that only runs inside Trilium.80It is protected in Trilium",
+      "Import the export again to bring it along as code.80It is protected in Trilium",
     );
     // The notes themselves are folded away: thousands of them would stand before the choices.
     const fold = screen.getByRole("button", { name: "Show the 88 notes one by one" });
@@ -136,20 +136,21 @@ describe("the report before an import", () => {
 
   it("says in words what will differ, the gravest first, with how often", async () => {
     await openImport({ imports: [ready] });
-    const differ = (await screen.findByRole("heading", { name: "What will differ from Trilium" }))
-      .parentElement;
+    const differ = (
+      await screen.findByRole("heading", { name: "What will differ from the original" })
+    ).parentElement;
     if (differ === null) throw new Error("no warnings");
     expect(
       within(differ)
         .getAllByRole("heading", { level: 4 })
         .map((group) => group.textContent),
-    ).toEqual(["Empty pages", "Kept, and different from the original"]);
+    ).toEqual(["Empty and damaged pages", "Kept, and different from the original"]);
     expect(
       within(differ)
         .getAllByRole("listitem")
         .map((line) => line.textContent),
     ).toEqual([
-      "Notes whose content is damaged in the export.2× times",
+      "Notes or pages that are damaged in the export. What can be read of them is there.2× times",
       "Formatting that Zettel does not have, such as subscript or a font size. The text is kept.312× timesin 41 notes",
       "To-do items in a state other than open and done. They become open.40× timesin 1 note",
     ]);

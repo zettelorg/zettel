@@ -1,12 +1,14 @@
-import type { ImportProblem, ImportSkip, ImportWarning } from "@/api/types";
+import type { ImportSkip, ImportWarning } from "@/api/types";
 
 /**
- * The words of the import: what Trilium's names mean, why a note is left out, what will differ,
- * and why an import failed. Written for somebody who has never looked inside an export.
+ * The words of the import: what the names in an export mean, why a note is left out and what will
+ * differ. Written for somebody who has never looked inside an export.
  */
 
-/** What Trilium's types of notes are called here, in the plural. */
+/** What the types of notes in an export are called here, in the plural. */
 const types: Partial<Record<string, string>> = {
+  page: "Pages",
+  space: "Spaces",
   text: "Text notes",
   code: "Code notes",
   file: "Files",
@@ -26,7 +28,7 @@ const types: Partial<Record<string, string>> = {
   spreadsheet: "Spreadsheets",
 };
 
-/** The name of a type of note. One that is not known here keeps the name Trilium gave it. */
+/** The name of a type of note. One that is not known here keeps the name that it has there. */
 export function typeName(noteType: string): string {
   const known = Object.hasOwn(types, noteType) ? types[noteType] : undefined;
   if (known !== undefined) return known;
@@ -36,7 +38,9 @@ export function typeName(noteType: string): string {
 /** Why a note does not become a page. */
 export const skipWords = {
   unsupported_type: "Zettel has nothing that could hold a note of this type.",
-  script: "It is a script or a widget that only runs inside Trilium.",
+  // Only an older server says so: today's keeps them as code.
+  script:
+    "It is a script or a widget of Trilium, which older versions of Zettel left out. Import the export again to bring it along as code.",
   protected:
     "It is protected in Trilium, and the export holds only a placeholder for it. Unlock your protected notes in Trilium and export again to bring it along.",
   unsupported_format: "Its text was not exported as HTML.",
@@ -47,7 +51,8 @@ export const skipWords = {
   clone_without_original: "It is a second place of a note that is not in this export.",
   shared_file: "Its file is the content of another note in the export.",
   unknown_packing:
-    "Its content is packed in a way that this server cannot read. Trilium does not do that: upload the file as Trilium made it.",
+    "Its content is packed in a way that this server cannot read. Upload the file as it was exported.",
+  unreadable: "What the export says about it is damaged.",
 } as const satisfies Record<ImportSkip, string>;
 
 /** What a warning means for the pages, from what is lost to what only looks different. */
@@ -55,7 +60,7 @@ export type WarningGroup = "empty" | "text_only" | "left_out" | "changed" | "mov
 
 /** The groups, the gravest first, each under a heading that is right before an import and after it. */
 export const warningGroups: readonly { group: WarningGroup; title: string }[] = [
-  { group: "empty", title: "Empty pages" },
+  { group: "empty", title: "Empty and damaged pages" },
   { group: "text_only", title: "Pages with only their text" },
   { group: "left_out", title: "Left out of pages" },
   { group: "changed", title: "Kept, and different from the original" },
@@ -72,7 +77,7 @@ interface WarningWords {
 export const warningWords = {
   damaged_content: {
     group: "empty",
-    what: "Notes whose content is damaged in the export.",
+    what: "Notes or pages that are damaged in the export. What can be read of them is there.",
   },
   missing_file: {
     group: "empty",
@@ -147,6 +152,14 @@ export const warningWords = {
     group: "left_out",
     what: "Notes whose list of sub-notes cannot be read. What was under them is not imported.",
   },
+  people_and_access_left_out: {
+    group: "left_out",
+    what: "Who made and changed the pages, who could open them, and their public links. The pages are yours now, and whoever can open the place that you choose can open them.",
+  },
+  comments_left_out: {
+    group: "left_out",
+    what: "Comments that cannot be read, or that are more than a page can have or than there was memory for.",
+  },
   shared_file: {
     group: "left_out",
     what: "Attachments whose file belongs to another note of the export. They come without it.",
@@ -154,6 +167,22 @@ export const warningWords = {
   continued_on_subpages: {
     group: "changed",
     what: "Further pages for notes that are too long for one. The rest of such a note goes on in pages below it, and each says where.",
+  },
+  space_as_page: {
+    group: "changed",
+    what: "Spaces of the other workspace. Each becomes a page with its pages inside, because a space of its own could be open to more people.",
+  },
+  mention_as_text: {
+    group: "changed",
+    what: "Mentions of people. Their name is kept as text, and nobody is told.",
+  },
+  comment_by_another: {
+    group: "changed",
+    what: "Comments by other people. They come in your name, and begin with the name of who wrote them.",
+  },
+  comment_as_own: {
+    group: "changed",
+    what: "Comments that you wrote yourself, as the file says. They come in your name, without a name before them.",
   },
   heading_level_lost: {
     group: "changed",
@@ -186,6 +215,14 @@ export const warningWords = {
   diagram_as_code: {
     group: "changed",
     what: "Mermaid diagrams. Their source is on the page as code, and is not drawn yet.",
+  },
+  script_as_code: {
+    group: "changed",
+    what: "Scripts and widgets of Trilium. They are kept as code and do not run here.",
+  },
+  link_in_code: {
+    group: "changed",
+    what: "Links in code. The code is unchanged and has no links in it, so they stand below it.",
   },
   search_as_text: {
     group: "changed",
@@ -266,7 +303,7 @@ export const warningWords = {
   },
   parent_not_imported: {
     group: "moved",
-    what: "Notes under a note that is left out. They move up to the nearest page above it.",
+    what: "Notes or pages under one that is left out, or that whoever made the export could not open. They move up to the nearest page above it.",
   },
   parent_unusable: {
     group: "moved",
@@ -301,66 +338,3 @@ export const warningWords = {
     what: "Further kinds of differences. There were more than are counted one by one.",
   },
 } as const satisfies Record<ImportWarning, WarningWords>;
-
-interface ProblemWords {
-  /** What is wrong, in a line. */
-  title: string;
-  /** What that means, and what to do next. */
-  text: string;
-  /** Whether choosing the same file again can help. */
-  again: "same_file" | "new_export" | "ask_admin";
-}
-
-/** Why an import failed as a whole. */
-export const problemWords = {
-  not_a_zip: {
-    title: "This file is not a ZIP archive",
-    text: "Or it is damaged. Trilium's export makes one file that ends in .zip: upload that file as it is, without unpacking it. If it is the right file, export again, since a download can break off unnoticed.",
-    again: "new_export",
-  },
-  not_a_trilium_export: {
-    title: "This ZIP was not made by Trilium's export",
-    text: "It lacks the list of notes that Trilium puts into every export. A folder that was zipped by hand does not have it. In Trilium, right-click a note and choose Export.",
-    again: "new_export",
-  },
-  wrong_format: {
-    title: "This export is in Markdown",
-    text: "Zettel reads Trilium's HTML export, which keeps more of your notes. Export again, and choose “Text as HTML”, or “HTML” in older versions of Trilium.",
-    again: "new_export",
-  },
-  unknown_packing: {
-    title: "This archive cannot be unpacked here",
-    text: "Its files are packed in another way than Trilium does it. That happens when an export was unpacked and packed again: upload the file as Trilium made it, or pack it again as a normal ZIP archive.",
-    again: "new_export",
-  },
-  too_large: {
-    title: "This export is larger than this server takes",
-    text: "It has more notes or files, or larger ones, than fit in one import: that is about 100,000 notes, and fewer on a server with little memory. Export a part at a time: right-click a note further down in Trilium's tree instead of the one at the top.",
-    again: "new_export",
-  },
-  unsafe: {
-    title: "This file was not opened",
-    text: "It has names that lead out of the archive, or it unpacks to far more than its size, which is how files are built that are meant to harm a server. If Trilium made this file, export again.",
-    again: "new_export",
-  },
-  interrupted: {
-    title: "The upload broke off",
-    text: "The whole file did not arrive, so nothing was read and nothing was imported. Upload it again.",
-    again: "same_file",
-  },
-  no_room: {
-    title: "The workspace has no room for the files of this export",
-    text: "An admin of the workspace can make room, or you can export a smaller part of your notes.",
-    again: "ask_admin",
-  },
-  place_lost: {
-    title: "The place for the pages is gone",
-    text: "The page that everything goes under was moved to the trash or deleted, or you may not write there any more. Import the same file again, and choose a place where you can add pages.",
-    again: "same_file",
-  },
-  internal: {
-    title: "Something went wrong on the server",
-    text: "That is a fault of the server, not of your export. Try again. If it fails again, whoever runs the server finds the reason in its log.",
-    again: "same_file",
-  },
-} as const satisfies Record<ImportProblem, ProblemWords>;

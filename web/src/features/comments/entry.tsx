@@ -2,17 +2,18 @@ import "./line.css";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { MessageSquare } from "lucide-react";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import type { PageId, PageNode } from "@/api/types";
-import { useWorkspace } from "@/app/session";
 import { type CommentFieldProps, loadCommentField } from "@/editor";
 import { atLeastLevel } from "@/features/sharing";
+import { commentDraftsOf } from "@/api/comment-drafts";
 import { fetched } from "@/lib/fetched-code";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
 import { Button, cx, Icon, VisuallyHidden } from "@/ui";
 
-import { threadsQuery, type Where } from "./queries";
+import { threadsQuery, useWhere } from "./queries";
+import type { PageCommentsState } from "./use-comments";
 import { countWords } from "./words";
 
 /**
@@ -34,17 +35,9 @@ const prepareToWrite = (): void => {
   loadCommentField();
 };
 
-/** The page whose comments are shown, as the routes name it. */
-export function useWhere(page: PageId): Where {
-  const { id } = useWorkspace();
-  return useMemo(() => ({ workspace_id: id, page_id: page }), [id, page]);
-}
-
 export interface CommentsButtonProps {
   page: PageId;
-  /** Whether the panel with all comments of the page is shown. */
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  comments: PageCommentsState;
 }
 
 interface OpenerProps extends CommentsButtonProps {
@@ -63,19 +56,18 @@ const bare = (count: ReturnType<typeof countWords>) =>
  * The button that shows all comments of a page, with the number of its open threads if there
  * are any: "Comments, 3 open" for a screen reader, or "Comments 3 open" where it shows its word.
  */
-function Opener({ page, open, onOpenChange, withWord }: OpenerProps) {
+function Opener({ page, comments, withWord }: OpenerProps) {
   const asked = useInfiniteQuery(threadsQuery(useWhere(page), "open"));
-  const known = asked.data?.pages.reduce((sum, part) => sum + part.items.length, 0) ?? 0;
-  const count = countWords(known, asked.hasNextPage);
+  const count = countWords(asked.data?.pages.at(-1)?.open_threads ?? 0);
   // With its word the button is named by what it shows.
   const named = withWord ? null : bare(count);
-  const ways = { onPointerEnter: prepare, onFocus: prepare, onClick: () => onOpenChange(!open) };
+  const ways = { onPointerEnter: prepare, onFocus: prepare, onClick: comments.toggle };
   // One button whatever it shows: another one in its place would lose the focus.
   return (
     <Button
       variant="ghost"
       aria-label={named?.name}
-      aria-pressed={open}
+      aria-pressed={comments.panel.is !== "closed"}
       iconStart={<Icon icon={MessageSquare} />}
       // The fill of a button that is pressed, as an `IconButton` has it.
       className={cx("aria-pressed:bg-selected aria-pressed:text-selected-ink", named?.size)}
@@ -134,14 +126,14 @@ export interface PageCommentsProps {
   pages: CommentFieldProps["pages"];
   /** A page in the trash shows its comments and takes none. */
   trashed: boolean;
-  /** Whether the panel with all comments of the page is shown. */
-  panel: boolean;
-  onPanelChange: (open: boolean) => void;
+  /** What the panel shows, and what the text of the page knows of its comments. */
+  comments: PageCommentsState;
 }
 
 /**
  * The comments of a page: under its title the threads about the page as a whole and the quiet
- * line that begins one, and, while `panel` says so, all of its threads in the panel of the shell.
+ * line that begins one, and the panel of the shell while it is asked for: with all threads, with
+ * one, or with the field for a comment on marked words.
  * Whoever may only read gets no line and no field. On a narrow screen the button that shows the
  * panel is here, above them, because the top bar has no room for it.
  */
@@ -151,12 +143,7 @@ export function PageComments(props: PageCommentsProps) {
     <>
       {narrow && (
         <p className="cm-opener">
-          <Opener
-            page={props.node.id}
-            open={props.panel}
-            onOpenChange={props.onPanelChange}
-            withWord
-          />
+          <Opener page={props.node.id} comments={props.comments} withWord />
         </p>
       )}
       <UnderTitle {...props} />
@@ -165,7 +152,7 @@ export function PageComments(props: PageCommentsProps) {
 }
 
 function UnderTitle(props: PageCommentsProps) {
-  const { node, trashed, panel } = props;
+  const { node, trashed, comments } = props;
   const asked = useInfiniteQuery(threadsQuery(useWhere(node.id), "open"));
   // The line was pressed: the field opens as soon as its code is there.
   const [isWanted, setWanted] = useState(false);
@@ -173,7 +160,9 @@ function UnderTitle(props: PageCommentsProps) {
   // Once the threads are drawn they stay: a field that somebody writes in does not go with the
   // last thread that another person deletes.
   const [isDrawn, setDrawn] = useState(false);
-  const isNeeded = hasThreads || isWanted || panel;
+  // What somebody typed and did not send is on the screen again, wherever it was to go.
+  const [hasDrafts] = useState(() => commentDraftsOf(node.id).length > 0);
+  const isNeeded = hasThreads || hasDrafts || isWanted || comments.panel.is !== "closed";
   if (isNeeded && !isDrawn) setDrawn(true);
   const line =
     !trashed && atLeastLevel(node.level, "comment") ? (

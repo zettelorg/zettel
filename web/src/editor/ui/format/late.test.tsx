@@ -2,9 +2,19 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { testId } from "@/test/ids";
 import { Toaster } from "@/ui";
 
-import { caretAt, closePagesAfterEach, openPage, press, shown, type OpenPage } from "../testing";
+import {
+  caretAt,
+  closePagesAfterEach,
+  openPage,
+  press,
+  shown,
+  typeText,
+  type OpenPage,
+} from "../testing";
+import type { PageDirectory } from "../pages/directory";
 import * as formatParts from "./formatParts";
 import { sharedFormat } from "./lazy";
 import { UNFETCHED } from "./range";
@@ -233,5 +243,87 @@ describe("what draws marked text and links, when it cannot be fetched", () => {
     expect(field()).toHaveFocus();
     expect(said(UNFETCHED)).toBe(0);
     toasts.unmount();
+  });
+});
+
+describe("a menu that opens while typing, before what draws its lines has come", () => {
+  const options = () => screen.queryAllByRole("option").map((one) => one.textContent);
+  const typing = (words: string) => {
+    const opened = openEarly([""]);
+    caretAt(opened.page, [0, 0]);
+    typeText(opened.page, words);
+    return opened;
+  };
+
+  it("has the names at once, and every key and the mouse work on them", () => {
+    const { page } = typing("/head");
+    expect(options()).toEqual(["Heading 1", "Heading 2", "Heading 3"]);
+    expect(screen.getByRole("listbox", { name: "Blocks" })).toBeInTheDocument();
+    press(page, "ArrowDown");
+    const meant = screen.getByRole("option", { selected: true });
+    expect(meant).toHaveTextContent("Heading 2");
+    expect(page.editor.view.dom).toHaveAttribute("aria-activedescendant", meant.id);
+    press(page, "Enter");
+    typeText(page, "Plan");
+    expect(shown(page)).toEqual(["heading:Plan"]);
+    press(page, "Enter");
+    typeText(page, "/quote");
+    act(() => screen.getByRole("option").click());
+    expect(shown(page)).toEqual(["heading:Plan", "quote:"]);
+  });
+
+  it("keeps the line that Enter would take in sight", () => {
+    const { page } = typing("/");
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    press(page, "ArrowUp");
+    const last = screen.getByRole("option", { selected: true });
+    expect(last).toBe(screen.getAllByRole("option").at(-1));
+    expect(scrolled.mock.contexts.at(-1)).toBe(last);
+    scrolled.mockRestore();
+  });
+
+  it("tells two pages of one name apart by where they are", () => {
+    const slow = slowFormat();
+    const [one, other] = ["Garden", "Work"].map((place, index) => ({
+      id: testId("PageId", index),
+      title: "Plan",
+      icon: null,
+      place,
+    }));
+    if (!one || !other) throw new Error("There are two");
+    const pages: PageDirectory = {
+      find: () => one,
+      subscribe: () => () => undefined,
+      search: () => [one, other],
+      href: () => "",
+      open: () => undefined,
+      createSubpage: () => Promise.reject(new Error("No page is made here")),
+    };
+    const page = openPage([""], { ui: [{ loadFormat: slow.load, pages }] });
+    caretAt(page, [0, 0]);
+    typeText(page, "[[");
+    expect(options()).toEqual(["Plan Garden", "Plan Work"]);
+  });
+
+  it("asks for it at the first sign, and shows the same list with its signs then", async () => {
+    const { page, slow } = typing("/");
+    expect(slow.load).toHaveBeenCalledTimes(1);
+    typeText(page, "head");
+    press(page, "ArrowDown");
+    await slow.arrive();
+    expect(screen.getByRole("group", { name: "Basic blocks" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
+      "Heading 2Section heading",
+    );
+  });
+
+  it("goes on working where it cannot be fetched, and tries again with the next menu", async () => {
+    const { page, slow } = typing("/head");
+    await slow.fail();
+    expect(options()).toEqual(["Heading 1", "Heading 2", "Heading 3"]);
+    press(page, "Enter");
+    expect(shown(page)).toEqual(["heading:"]);
+    typeText(page, "/");
+    expect(slow.load).toHaveBeenCalledTimes(2);
   });
 });

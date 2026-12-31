@@ -2,6 +2,7 @@
 //! and does what that answers. Nothing here waits for a socket, and nothing for the database.
 
 mod accounts;
+mod alone;
 mod footprint;
 mod jobs;
 mod live;
@@ -11,7 +12,7 @@ mod outputs;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 use zettel_api::{AccessLevel, BodyPoint, QuotedWords, UserId};
 use zettel_collab::{
     CloseReason, EditRefused, Entering, PeerId, Plan, QuoteRefused, Reserve, Room, StateVector,
@@ -25,6 +26,8 @@ use super::registry::{Handle, Stage};
 use super::{Rooms, SMALL};
 use crate::Lane;
 use crate::http::lines::Turn;
+pub(crate) use alone::TimeAlone;
+pub(super) use alone::{Alone, Letters};
 pub(super) use footprint::Shares;
 use live::Live;
 
@@ -75,6 +78,8 @@ pub(super) enum ToRoom {
         loads: Vec<Load>,
         reply: oneshot::Sender<Result<BodyPoint, EditRefused>>,
     },
+    /// Somebody changes the whole page, and for a moment what everybody else sends waits.
+    Alone(Alone),
     /// The text between two places that the mark of a comment thread would lie on.
     Words {
         range: TextRange,
@@ -133,7 +138,7 @@ impl Drop for Memory {
     }
 }
 
-pub(super) async fn run(rooms: Arc<Rooms>, handle: Arc<Handle>, letters: mpsc::Receiver<ToRoom>) {
+pub(super) async fn run(rooms: Arc<Rooms>, handle: Arc<Handle>, letters: Letters) {
     // Before everything else, so that it goes last.
     let _memory = Memory {
         rooms: Arc::clone(&rooms),

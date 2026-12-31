@@ -37,6 +37,67 @@ pub(super) fn align(have: &[Block], want: &[Block], can_stay: impl Fn(Pair) -> b
     }
 }
 
+impl Alignment {
+    /// Has the blocks with `is_fixed` stay where they are, as many of them as are wanted in the order that they have, and
+    /// moves the others around them, however many those are.
+    pub(super) fn around(&mut self, is_fixed: impl Fn(usize) -> bool) {
+        let fixed = self.partner.iter();
+        let fixed = fixed.map(|have| have.filter(|have| is_fixed(*have)));
+        let fixed = longest_rise(&fixed.collect::<Vec<_>>());
+        if fixed.is_empty() {
+            return;
+        }
+        let ends = [Pair {
+            have: usize::MAX,
+            want: self.partner.len(),
+        }];
+        let mut stay = Vec::with_capacity(self.stay.len());
+        let mut from = Pair { have: 0, want: 0 };
+        for to in fixed.into_iter().chain(ends) {
+            // Between two of them, as many as possible.
+            let between = self.partner[from.want..to.want].iter();
+            let between =
+                between.map(|have| have.filter(|have| (from.have..to.have).contains(have)));
+            let rise = longest_rise(&between.collect::<Vec<_>>());
+            stay.extend(rise.into_iter().map(|pair| Pair {
+                want: from.want + pair.want,
+                ..pair
+            }));
+            if to.want == self.partner.len() {
+                break;
+            }
+            stay.push(to);
+            from = Pair {
+                have: to.have + 1,
+                want: to.want + 1,
+            };
+        }
+        self.stay = stay;
+    }
+
+    /// The wanted blocks, with those that `is_fixed` in the order that the page has them in: among the places that they
+    /// have together.
+    pub(super) fn in_their_order(
+        &self,
+        mut want: Vec<Block>,
+        is_fixed: impl Fn(usize) -> bool,
+    ) -> Vec<Block> {
+        let partners = self.partner.iter().enumerate();
+        let fixed = partners.filter_map(|(want, have)| have.map(|have| Pair { have, want }));
+        let fixed: Vec<Pair> = fixed.filter(|pair| is_fixed(pair.have)).collect();
+        let mut as_there = fixed.clone();
+        as_there.sort_by_key(|pair| pair.have);
+        let blocks: Vec<Block> = as_there
+            .iter()
+            .map(|pair| want[pair.want].clone())
+            .collect();
+        for (pair, block) in fixed.iter().zip(blocks) {
+            want[pair.want] = block;
+        }
+        want
+    }
+}
+
 struct Matcher<'a, F> {
     have: &'a [Block],
     want: &'a [Block],

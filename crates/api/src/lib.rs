@@ -82,6 +82,7 @@ mod href;
 mod id_text;
 mod ids;
 mod import;
+mod import_warning;
 mod inbox;
 mod invite;
 mod limits;
@@ -202,10 +203,11 @@ pub use ids::{
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
-    ImportList, ImportOutcome, ImportProblem, ImportReport, ImportRoom, ImportSkip, ImportStatus,
-    ImportWarning, ImportedNote, ItemOrdinal, ReportedLabels, SkipCount, StartImport, TagCandidate,
+    ImportList, ImportOutcome, ImportProblem, ImportReport, ImportRoom, ImportSkip, ImportSource,
+    ImportStatus, ImportedNote, ItemOrdinal, ReportedLabels, SkipCount, StartImport, TagCandidate,
     TypeCount, UnlinkedChoice, WarningCount, WarningTotal,
 };
+pub use import_warning::ImportWarning;
 pub use inbox::{
     Counted, Notification, NotificationAbout, NotificationKind, NotificationList,
     NotificationState, NotifiedPage, ReadThrough, SetNotificationState, Unread, UnreadWorkspace,

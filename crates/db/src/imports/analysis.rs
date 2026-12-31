@@ -198,6 +198,10 @@ impl Db {
     /// Writes down that all notes are listed, with what the list says of the export. From now on what is kept of it
     /// counts for the workspace.
     ///
+    /// A server of version 0.3.0 or before may have begun the list, and left out scripts, which are pages now. The report
+    /// would count what the list does not have, and the notes below a script would lose their place. So the list is begun
+    /// anew then: nobody has seen any of it.
+    ///
     /// # Errors
     ///
     /// Fails if a query fails, or the list does not have every note that the report counts: none may be missing without
@@ -207,6 +211,18 @@ impl Db {
         job: &ImportJob,
         report: &ImportReport,
     ) -> Result<Progress, DbError> {
+        let older = sqlx::query(
+            "DELETE FROM import_items n USING imports i
+              WHERE i.workspace_id = $1 AND i.id = $2 AND i.status = 'analysing' AND i.taken_by = $3
+                AND i.report IS NULL AND n.workspace_id = $1 AND n.import_id = $2
+                AND EXISTS (SELECT 1 FROM import_items o
+                             WHERE o.workspace_id = $1 AND o.import_id = $2 AND o.skip_reason = $4)",
+        );
+        let older = older.bind(job.workspace.0).bind(job.import.0);
+        let older = older.bind(job.taken_by).bind(ImportSkip::Script.as_str());
+        if older.execute(&self.pool).await?.rows_affected() > 0 {
+            return Ok(Progress::Stored);
+        }
         let expected = report.notes_in_export;
         let listed = sqlx::query_as::<_, (i64, bool, bool)>(
             "WITH ours AS (
@@ -219,7 +235,9 @@ impl Db {
                  FROM import_items WHERE workspace_id = $1 AND import_id = $2
              ), listed AS (
                UPDATE imports i
-                  SET report = $3::jsonb, tries = 0, record_bytes = storage_charge(items.record) FROM ours, items
+                  SET report = $3::jsonb, tries = 0,
+                      record_bytes = CASE items.record WHEN 0 THEN 0 ELSE storage_charge(items.record) END
+                 FROM ours, items
                 WHERE i.workspace_id = $1 AND i.id = ours.id AND i.status = 'analysing' AND items.notes = $5
                RETURNING 1
              ) SELECT items.notes, EXISTS (SELECT 1 FROM ours), EXISTS (SELECT 1 FROM listed) FROM items",
@@ -363,7 +381,11 @@ impl Db {
         .bind(job.workspace.0)
         .bind(job.import.0);
         let counted: Counted = statement(counted.fetch_one(&self.pool)).await?;
-        let states = [ImportItemFilter::Pending, ImportItemFilter::Skipped];
+        let states = [
+            ImportItemFilter::Pending,
+            ImportItemFilter::Skipped,
+            ImportItemFilter::Clone,
+        ];
         let warnings = self.warning_totals(job, &states).await?;
         let Some(mut report) = self.listed_report(job).await? else {
             return Ok(Progress::Over);

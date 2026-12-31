@@ -1,27 +1,35 @@
 import { type AnyExtension, Editor, Extension, type JSONContent } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { type EditorState, Plugin } from "@tiptap/pm/state";
-import type { NodeView } from "@tiptap/pm/view";
 
-import { parseId } from "@/api/boundary";
 import { limits } from "@/api/limits";
-import type { Inline, UserId } from "@/api/types";
+import type { Inline, PageId, ThreadId, UserId } from "@/api/types";
+import { keepCommentDraft, keptCommentWords, type WrittenWords } from "@/api/comment-drafts";
+import { plainLine } from "@/api/comment-words";
 
 import { BaseKeys } from "../schema/baseKeys";
 import { setLink } from "../ui/format/marks";
 import type { PageDirectory } from "../ui/pages/directory";
 import { PageLinks } from "../ui/pages/pageViews";
 import { addressBefore, NOT_TEXT, TypedLinks } from "../ui/text/typedLinks";
-import { keepDraft, keptDraft } from "./draft";
 import { contentOf, lettersIn, lineOf, saysSomething } from "./line";
 import { suggestions } from "./menu";
 import { commentSchema } from "./schema";
 import { Undo } from "./undo";
 
+/**
+ * Takes a comment that is to be sent: as the server takes it, and as the field had it at that
+ * moment, by which the draft of it is known later.
+ */
+export type Send = (said: Inline[], words: WrittenWords) => void;
+
 /** What a field for a comment is opened with. */
 export interface FieldOptions {
-  /** Where its words are kept until they are sent (`draft.ts`). */
+  /** Where its words are kept until they are sent (`api/comment-drafts.ts`). */
   place: string;
+  /** The page that the comment is on, and the thread that it is in, if there is one already. */
+  page: PageId;
+  thread: ThreadId | null;
   /** Its name for a screen reader, and what it says while it is empty. */
   label: string;
   /** What it begins with, if nothing is kept for the place: the comment that is being changed. */
@@ -30,8 +38,8 @@ export interface FieldOptions {
   pages: PageDirectory | null;
   /** What a person is called for this reader, or `null` if they may not know. */
   people: (id: UserId) => string | null;
-  /** Enter, with the comment as the server takes it. Only for one that says something and fits. */
-  send: (said: Inline[]) => void;
+  /** Enter, with the comment. Only for one that says something and fits. */
+  send: Send;
   /** Escape. The words stay kept. */
   close: () => void;
 }
@@ -41,7 +49,9 @@ export interface Measure {
   /** The comment as the server takes it. */
   said: Inline[];
   letters: number;
-  /** Whether it may be sent: it says something, and is no longer than a comment may be. */
+  /** How many different people it mentions. */
+  people: number;
+  /** Whether it may be sent: it says something, and is no more than a comment may be. */
   fits: boolean;
 }
 
@@ -60,6 +70,9 @@ function saidIn(doc: Node): Inline[] {
   return said;
 }
 
+const peopleIn = (said: readonly Inline[]): number =>
+  new Set(said.flatMap((piece) => (piece.type === "mention" ? [piece.user_id] : []))).size;
+
 const measures = new WeakMap<Node, Measure>();
 
 /** The same for the same text, so that whoever draws it draws only when the text has changed. */
@@ -68,7 +81,9 @@ export function measureOf({ doc }: EditorState): Measure {
   if (known !== undefined) return known;
   const said = saidIn(doc);
   const letters = lettersIn(said);
-  const measure = { said, letters, fits: saysSomething(said) && letters <= limits.comment_chars };
+  const people = peopleIn(said);
+  const isWithin = letters <= limits.comment_chars && people <= limits.comment_people;
+  const measure = { said, letters, people, fits: saysSomething(said) && isWithin };
   measures.set(doc, measure);
   return measure;
 }
@@ -84,7 +99,7 @@ function withoutForeign(piece: Inline): Inline {
 
 /** The words that are kept for a place, if they are what this editor writes. */
 function keptIn({ schema }: Editor, place: string): Node | null {
-  const kept = keptDraft(place);
+  const kept = keptCommentWords(place);
   if (kept === null) return null;
   try {
     const doc = schema.nodeFromJSON(kept);
@@ -123,16 +138,16 @@ function linkLastAddress(editor: Editor): void {
 }
 
 /** Sends what the field says, if that may be sent. Tells whether it was. */
-export function send(editor: Editor, to: (said: Inline[]) => void): boolean {
+export function send(editor: Editor, to: Send): boolean {
   linkLastAddress(editor);
   const { said, fits } = measureOf(editor.state);
-  if (fits) to(said);
+  if (fits) to(said, editor.getJSON());
   return fits;
 }
 
 interface KeysOptions {
   label: string;
-  send: (said: Inline[]) => void;
+  send: Send;
   close: () => void;
 }
 
@@ -177,27 +192,6 @@ const Keys = Extension.create<KeysOptions>({
   },
 });
 
-/** "@Ana", as whoever reads a comment sees it. Somebody whose name the reader may not know is "somebody". */
-function mentionView(node: Node, people: (id: UserId) => string | null): NodeView {
-  const id: unknown = node.attrs["userId"];
-  const user = typeof id === "string" ? parseId("UserId", id) : null;
-  const dom = document.createElement("span");
-  dom.className = "mention";
-  const name = document.createElement("bdi");
-  name.textContent = (user === null ? null : people(user)) ?? "somebody";
-  dom.append("@", name);
-  return { dom };
-}
-
-const Mentions = Extension.create<{ people: (id: UserId) => string | null }>({
-  name: "commentMentions",
-  addOptions: () => ({ people: () => null }),
-  addProseMirrorPlugins() {
-    const { people } = this.options;
-    return [new Plugin({ props: { nodeViews: { mention: (node) => mentionView(node, people) } } })];
-  },
-});
-
 function extensions({ label, pages, people, send, close }: FieldOptions): AnyExtension[] {
   return [
     ...commentSchema,
@@ -205,8 +199,14 @@ function extensions({ label, pages, people, send, close }: FieldOptions): AnyExt
     Undo,
     TypedLinks,
     Keys.configure({ label, send, close }),
-    Mentions.configure({ people }),
-    PageLinks.configure({ pages }),
+    PageLinks.configure({
+      pages,
+      people: {
+        find: people,
+        // Names can come after the field has opened, as for a kept draft right after a reload.
+        subscribe: (draw) => pages?.people?.subscribe(draw) ?? (() => undefined),
+      },
+    }),
     ...suggestions(pages),
   ];
 }
@@ -227,8 +227,11 @@ export function openField(element: HTMLElement, options: FieldOptions): Editor {
   const start = startOf(editor, options);
   editor.chain().setMeta("addToHistory", false).setContent(start, { emitUpdate: false }).run();
   editor.on("update", () => {
-    const { doc } = editor.state;
-    keepDraft(options.place, isEmpty(doc) ? null : editor.getJSON());
+    const { place, page, thread, pages, people } = options;
+    const names = { person: people, page: (id: PageId) => pages?.find(id)?.title ?? null };
+    const text = plainLine(measureOf(editor.state).said, names);
+    const words = isEmpty(editor.state.doc) ? null : editor.getJSON();
+    keepCommentDraft({ place, page, thread, text }, words);
   });
   return editor;
 }

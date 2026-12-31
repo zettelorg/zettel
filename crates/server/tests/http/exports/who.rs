@@ -1,7 +1,7 @@
 //! Who gets which pages.
 
 use anyhow::Result;
-use axum::http::{HeaderName, StatusCode};
+use axum::http::{HeaderName, StatusCode, header};
 use zettel_api::{ApiErrorCode, PageId, TokenScope};
 
 use super::support::{By, Stage};
@@ -230,6 +230,18 @@ async fn a_link_on_another_site_begins_no_export() -> Result<()> {
             let answer = sent(By::Person(&a.member), rest, from).await?;
             assert_eq!(answer.status, StatusCode::OK, "{rest} {from}");
         }
+        // Somebody who clicks on such a link gets the app, in place of the page that they were on.
+        let mut click = stage.call(By::Person(&a.member), rest);
+        for (name, said) in [
+            ("sec-fetch-site", "cross-site"),
+            ("sec-fetch-mode", "navigate"),
+            ("sec-fetch-dest", "document"),
+        ] {
+            click = click.header(HeaderName::from_static(name), said);
+        }
+        let answer = click.send().await?;
+        assert_eq!(answer.status, StatusCode::SEE_OTHER, "{rest}");
+        assert_eq!(answer.headers[header::LOCATION], "/", "{rest}");
     }
     // What a browser may read from elsewhere is as it was.
     let tree = sent(By::Person(&a.member), "/tree", "cross-site").await?;

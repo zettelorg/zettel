@@ -6,15 +6,18 @@ mod code;
 mod dom;
 mod embed;
 mod hoist;
+mod instructions;
 mod kind;
 mod line;
 mod link;
 mod list;
 mod media;
 mod parse;
+mod srcset;
 mod strip;
 mod style;
 mod table;
+mod tags;
 mod walk;
 mod work;
 
@@ -58,7 +61,8 @@ pub(crate) fn convert(
     links: &Links<'_>,
     room: usize,
 ) -> Option<ConvertedNote> {
-    let hoisted = Hoisted::new(html);
+    let (html, room) = instructions::keep_words(html, room)?;
+    let hoisted = Hoisted::new(&html);
     let converted = match parse::parse(&hoisted, room) {
         Ok(dom) => Converter::new(&dom, note, links).run(),
         Err(NoDom::TooComplex) => None,

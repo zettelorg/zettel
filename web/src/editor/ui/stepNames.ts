@@ -32,6 +32,7 @@ export const STEPS = [
   "align",
   "description",
   "pageLink",
+  "mention",
   "subpage",
   // Text.
   "mark",

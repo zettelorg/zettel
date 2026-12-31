@@ -19,7 +19,8 @@ use uuid::Uuid;
 use zettel_api::{
     ApiErrorCode, IdText, PartOf, TokenActivityId, TokenActivityPage, TokenReadsList, WorkspaceId,
 };
-use zettel_db::Scope;
+use zettel_db::{Principal, Scope};
+use zettel_mcp::Wanted;
 use zettel_ops::{Effect, Operation};
 use zettel_tools::ToolCall;
 
@@ -100,6 +101,28 @@ pub(crate) async fn refused(
     let subject = subject(parts, state).await;
     let db = state.db();
     db.count_refusal(scope, operation.id.as_str(), subject, code);
+}
+
+/// Writes down that an AI client wanted a change by a tool that does not make it: one that its person has a say about under
+/// its own name. No route was asked, so [`refused`] has not heard of it.
+pub(crate) async fn turned_away(
+    state: &AppState,
+    (program, workspace): (&Principal, WorkspaceId),
+    wanted: &Wanted,
+) {
+    let scope = match state.db().enter(program, workspace).await {
+        Ok(scope) => scope,
+        // Nothing was changed, so the answer is right without the line.
+        Err(error) => {
+            let error = anyhow::Error::from(error);
+            return tracing::warn!(?error, "a refused call is not written down");
+        }
+    };
+    let subject = wanted.subject.as_deref();
+    let subject = subject.and_then(|subject| IdText::Id.read(subject));
+    let code = ApiErrorCode::BadRequest;
+    let db = state.db();
+    db.count_refusal(&scope, &wanted.operation, subject, code);
 }
 
 /// The most specific id in the path. The workspace says nothing: everything is in it.

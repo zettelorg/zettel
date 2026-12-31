@@ -36,12 +36,15 @@ impl Standing {
 /// another page, of another workspace or of no thread at all changes nothing, wherever the document came from
 /// and whoever wrote it. A thread whose mark is stored later than `at` is left as it is: this content cannot
 /// have it yet.
+///
+/// Returns whether one of them stands otherwise than whoever shows it was told: it was detached, it stands again, or
+/// its words were read for the first time. Letters that are typed into its words are none of these.
 pub(crate) async fn store_standing(
     conn: &mut PgConnection,
     (body, at): (&BodyRef, Position),
     standing: Standing,
-) -> Result<(), DbError> {
-    sqlx::query(concat!(
+) -> Result<bool, DbError> {
+    let moved: Vec<bool> = sqlx::query_scalar(concat!(
         "UPDATE comment_threads t SET anchor = now.anchor, quote = now.quote
            FROM (SELECT s.id, CASE WHEN m.id IS NULL THEN 'detached' ELSE 'text' END AS anchor,
                         COALESCE(m.quote, s.quote) AS quote
@@ -51,7 +54,8 @@ pub(crate) async fn store_standing(
                     AND (s.marked_generation, s.marked_seq) <= ($3, $4)) now
           WHERE t.workspace_id = $1 AND t.page_id = $2 AND t.id = now.id AND ",
         there!("t"),
-        " AND (t.anchor, t.quote) IS DISTINCT FROM (now.anchor, now.quote)",
+        " AND (t.anchor, t.quote) IS DISTINCT FROM (now.anchor, now.quote)
+          RETURNING old.anchor <> new.anchor OR old.quote IS NULL",
     ))
     .bind(body.workspace_id().0)
     .bind(body.page_id().0)
@@ -59,9 +63,9 @@ pub(crate) async fn store_standing(
     .bind(seq_column(at.seq))
     .bind(standing.threads)
     .bind(standing.quotes)
-    .execute(conn)
+    .fetch_all(conn)
     .await?;
-    Ok(())
+    Ok(moved.contains(&true))
 }
 
 impl Db {

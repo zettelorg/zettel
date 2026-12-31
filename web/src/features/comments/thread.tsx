@@ -9,7 +9,7 @@ import { Confirm, When } from "@/features/settings";
 import { Button, IconButton, MenuItem, Skeleton } from "@/ui";
 
 import { CommentRow } from "./comment";
-import { type Act, type Place, useDesk } from "./desk";
+import { type Act, useDesk } from "./desk";
 import { LoadFailure } from "./entry";
 import { More } from "./more";
 import { threadQuery } from "./queries";
@@ -34,19 +34,31 @@ interface PartProps {
   frozen: boolean;
 }
 
-/** What a thread is about, unless that is the page: the words that were marked, in grey. */
-function About({ thread }: Pick<PartProps, "thread">) {
-  const about = aboutWords(thread.anchor);
+/**
+ * What a thread is about, unless that is the page: the words that were marked, in grey. While they
+ * are in the text, a press on them leads there.
+ */
+function About({ thread, reader }: Pick<PartProps, "thread" | "reader">) {
+  const { anchor, id } = thread;
+  const about = aboutWords(anchor);
   if (about === null) return null;
+  const { goToWords } = reader;
+  const quote = about.quote === null ? null : <bdi>{about.quote}</bdi>;
+  if (anchor.kind === "text" && goToWords !== null) {
+    return (
+      <button
+        type="button"
+        className="cm-about"
+        title="Show in the text"
+        onClick={() => goToWords(id)}
+      >
+        {about.lead} {quote}
+      </button>
+    );
+  }
   return (
     <p className="cm-about">
-      {about.lead}
-      {about.quote !== null && (
-        <>
-          {" "}
-          <bdi>{about.quote}</bdi>
-        </>
-      )}
+      {about.lead} {quote}
     </p>
   );
 }
@@ -107,12 +119,16 @@ function useHead({ thread, reader, frozen, onLeave }: HeadProps) {
         }}
       />
     ) : null,
-    more:
-      !frozen && reader.rules ? (
-        <MenuItem tone="danger" onClick={() => setAsking(true)}>
-          Delete thread…
-        </MenuItem>
-      ) : null,
+    more: frozen ? null : (
+      <>
+        <MenuItem onClick={() => reader.copyLink(thread.id)}>Copy link</MenuItem>
+        {reader.rules && (
+          <MenuItem tone="danger" onClick={() => setAsking(true)}>
+            Delete thread…
+          </MenuItem>
+        )}
+      </>
+    ),
     dialog: asking && (
       <Confirm
         change={{
@@ -207,7 +223,7 @@ interface FootProps extends PartProps {
 /** Under the comments: the answer that is on its way, and the line that becomes the field for one. */
 function Foot({ thread, reader, frozen, answering, onAnswering }: FootProps) {
   const desk = useDesk();
-  const place: Place = { at: "thread", thread: thread.id };
+  const place = { at: "thread", thread: thread.id } as const;
   const sending = desk.sending(place);
   if (frozen || !reader.writes) return null;
   if (thread.status.state === "resolved")
@@ -256,7 +272,7 @@ export function ThreadCard({ thread, reader, frozen, opened, onOpened }: ThreadC
       data-thread={thread.id}
       data-pale={desk.isBusy(thread.id) ? "" : undefined}
     >
-      <About thread={thread} />
+      <About thread={thread} reader={reader} />
       <Resolved thread={thread} reader={reader} frozen={frozen} />
       {failure !== null && (
         <p role="alert" className="cm-failure">

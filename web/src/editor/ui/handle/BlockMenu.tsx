@@ -12,6 +12,7 @@ import { ALIGNS } from "../files/align";
 import { colourName, COLOURS } from "../format/colours";
 import { deleteChosen } from "../select/deleting";
 import { TEXT_CHOICES } from "../slash/catalogue";
+import { BLOCK_LOOKS } from "../slash/looks";
 import { TableMenuItems } from "../table/TableMenu";
 import { useEditorValue } from "../useEditorValue";
 import { alignPictures, onBlock, paint, wrapLines } from "./actions";
@@ -77,10 +78,10 @@ export function BlockMenuItems({ editor, id }: { editor: Editor; id: string }) {
       {isTable && <TableMenuItems editor={editor} id={id} />}
       {isText && (
         <MenuSub label="Turn into" icon={Repeat2}>
-          {TEXT_CHOICES.map(({ id: choice, label, icon, make }) => (
+          {TEXT_CHOICES.map(({ id: choice, label, look, make }) => (
             <MenuItem
               key={choice}
-              icon={icon}
+              icon={BLOCK_LOOKS[look].icon}
               onClick={() => {
                 if (make.is === "text")
                   onBlock(editor, id, "turnInto", turnInto(make.target), "alone");

@@ -5,14 +5,17 @@
 
 use zettel_api::{ApiErrorCode, Block, BodyPoint};
 use zettel_collab::Position;
-use zettel_db::body::{BodyRef, DamagedBody, Opened, ReadBody};
+use zettel_db::body::{BodyRef, DamagedBody, ReadBody};
 use zettel_db::{PageAccess, Refusal};
 use zettel_doc::blocks;
 use zettel_doc::engine::{DocEngine as _, LoadError, Tree};
 
-use super::memory::{Claim, Size, Whose, Work, check_new, claim, for_export, whose};
+use super::memory::{
+    Claim, Size, Whose, Work, before_reading, check_new, claim, for_export, whose,
+};
+use super::share::{self, Enough};
 use crate::app_error::AppError;
-use crate::collab::{damage_of, load, stored_bytes, weigh, weigh_stored};
+use crate::collab::{damage_of, load};
 use crate::{AppState, Lane};
 
 pub(super) const PAGE_DAMAGED: Refusal = Refusal::new(
@@ -62,11 +65,24 @@ pub(super) async fn read_to_change(
     }
 }
 
-/// The same for whoever wants to know what is wrong with it.
-pub(super) async fn look(state: &AppState, page: &PageAccess) -> Result<Found<Content>, AppError> {
+/// The same for somebody who has memory and may wait for none, because others wait for them.
+pub(super) async fn read_with(
+    state: &AppState,
+    page: &PageAccess,
+    (share, more): (&Claim, usize),
+) -> Result<Enough<Content>, AppError> {
+    match look_with(state, page.body(), share, |_| more).await? {
+        Found::Whole(content) => Ok(content),
+        Found::Damaged(_) => Err(PAGE_DAMAGED.into()),
+    }
+}
+
+/// Whether it can be read, for whoever wants to know what is wrong with it. They get nothing of the text, which goes with
+/// its claim.
+pub(super) async fn look(state: &AppState, page: &PageAccess) -> Result<Found<()>, AppError> {
     let whose = (whose(page.scope()), page.body());
     Ok(match look_and_claim(state, whose, |_| 0).await? {
-        Found::Whole((content, _)) => Found::Whole(content),
+        Found::Whole(_) => Found::Whole(()),
         Found::Damaged(damaged) => Found::Damaged(damaged),
     })
 }
@@ -81,27 +97,54 @@ pub(crate) async fn read_for_export(
     look_and_claim(state, whose, for_export).await
 }
 
-/// Mostly the blocks are stored as well. While people type, and some seconds after that, the document is newer.
-/// `more` is what the caller makes of a page of this size, beside reading it.
+/// Waits until there is memory for the page. `more` is what the caller makes of a page of this size, beside reading it.
 async fn look_and_claim(
     state: &AppState,
     (whose, body): (Whose, BodyRef),
     more: impl Fn(Size) -> usize,
 ) -> Result<Found<(Content, Claim)>, AppError> {
-    if let Some(stored) = state.db().projected_body(&body).await? {
-        let size = Size::of_json(stored.json());
-        let takes = Work::Blocks.takes(size) + more(size);
-        let claim = claim(state, whose, takes).await?;
-        let at = stored.at;
-        let blocks = stored.blocks().await?;
-        return Ok(Found::Whole((Content { at, blocks }, claim)));
+    let mut wanted = before_reading(None, |size| Work::Blocks.takes(size) + more(size));
+    loop {
+        // What was read has gone, and so has the claim: nobody waits for one with another one in hand.
+        let share = claim(state, whose, wanted).await?;
+        match look_with(state, body, &share, &more).await? {
+            Found::Whole(Enough::There(content)) => return Ok(Found::Whole((content, share))),
+            Found::Whole(Enough::Needs(more)) => wanted = more,
+            Found::Damaged(damaged) => return Ok(Found::Damaged(damaged)),
+        }
+    }
+}
+
+/// Mostly the blocks are stored as well. While people type, and some seconds after that, the document is newer.
+async fn look_with(
+    state: &AppState,
+    body: BodyRef,
+    share: &Claim,
+    more: impl Fn(Size) -> usize,
+) -> Result<Found<Enough<Content>>, AppError> {
+    let takes = |size| Work::Blocks.takes(size) + more(size);
+    match share::projected(state, &body, share, takes).await? {
+        Some(Enough::There(stored)) => {
+            let at = stored.at;
+            let blocks = stored.blocks().await?;
+            return Ok(Found::Whole(Enough::There(Content { at, blocks })));
+        }
+        Some(Enough::Needs(bytes)) => return Ok(Found::Whole(Enough::Needs(bytes))),
+        None => {}
     }
     let takes = |size| Work::Document.takes(size) + more(size);
-    let found = document(state, (whose, body), takes, |tree| blocks::read(&tree)).await?;
-    Ok(match found {
-        Found::Whole(Made { at, made, claim }) => {
+    let read = match share::document(state, &body, share, takes).await? {
+        Found::Whole(Enough::There(read)) => read,
+        Found::Whole(Enough::Needs(bytes)) => return Ok(Found::Whole(Enough::Needs(bytes))),
+        Found::Damaged(damaged) => return Ok(Found::Damaged(damaged)),
+    };
+    let made = made(state, body, (read, share.clone()), |tree| {
+        blocks::read(&tree)
+    });
+    Ok(match made.await? {
+        Found::Whole(Made { at, made, .. }) => {
             let blocks = made;
-            Found::Whole((Content { at, blocks }, claim))
+            Found::Whole(Enough::There(Content { at, blocks }))
         }
         Found::Damaged(damaged) => Found::Damaged(damaged),
     })
@@ -117,25 +160,36 @@ pub(super) struct Made<T> {
 }
 
 /// Makes something from the document of a page, which `takes` so much memory in all if the document has this
-/// size. If it is a damaged one that nobody has marked, this does not either.
+/// size, and waits for that. If it is a damaged one that nobody has marked, this does not either.
 pub(super) async fn document<T: Send + 'static>(
     state: &AppState,
     (whose, body): (Whose, BodyRef),
     takes: impl Fn(Size) -> usize,
     make: impl FnOnce(Tree) -> T + Send + 'static,
 ) -> Result<Found<Made<T>>, AppError> {
-    let claimed = open(state, (whose, body), takes).await?;
-    let (
-        ReadBody {
-            body: id,
-            content,
-            last,
-        },
-        claim,
-    ) = match claimed {
-        Found::Whole(claimed) => claimed,
-        Found::Damaged(damaged) => return Ok(Found::Damaged(damaged)),
+    let mut wanted = before_reading(None, &takes);
+    let read = loop {
+        let share = claim(state, whose, wanted).await?;
+        match share::document(state, &body, &share, &takes).await? {
+            Found::Whole(Enough::There(read)) => break (read, share),
+            Found::Whole(Enough::Needs(bytes)) => wanted = bytes,
+            Found::Damaged(damaged) => return Ok(Found::Damaged(damaged)),
+        }
     };
+    made(state, body, read, make).await
+}
+
+async fn made<T: Send + 'static>(
+    state: &AppState,
+    body: BodyRef,
+    (read, claim): (ReadBody, Claim),
+    make: impl FnOnce(Tree) -> T + Send + 'static,
+) -> Result<Found<Made<T>>, AppError> {
+    let ReadBody {
+        body: id,
+        content,
+        last,
+    } = read;
     let made = state.cpu().run(Lane::Interactive, move || {
         let tree = load(&content)?.tree()?;
         Ok::<_, LoadError>((make(tree), claim))
@@ -155,36 +209,4 @@ pub(super) async fn document<T: Send + 'static>(
             }))
         }
     }
-}
-
-/// What a page takes turns out only when it is read. What was read goes away while a large one waits, and is read
-/// again then.
-async fn open(
-    state: &AppState,
-    (whose, body): (Whose, BodyRef),
-    takes: impl Fn(Size) -> usize,
-) -> Result<Found<(ReadBody, Claim)>, AppError> {
-    let mut claimed: Option<Claim> = None;
-    loop {
-        let stored = match state.db().read_body(&body).await? {
-            Opened::Body(stored) => stored,
-            Opened::Damaged(damaged) => return Ok(Found::Damaged(damaged)),
-            Opened::Gone => return Err(Refusal::NO_PAGE.into()),
-        };
-        let (stored, size) = size(state, stored).await?;
-        let bytes = takes(size);
-        if let Some(claim) = claimed.take_if(|claim| claim.covers(bytes)) {
-            return Ok(Found::Whole((stored, claim)));
-        }
-        drop((stored, claimed.take()));
-        claimed = Some(claim(state, whose, bytes).await?);
-    }
-}
-
-/// What the document takes when it is loaded.
-async fn size(state: &AppState, stored: ReadBody) -> Result<(ReadBody, Size), AppError> {
-    let bytes = stored_bytes(&stored.content);
-    let of = |stored: &ReadBody| weigh_stored(&stored.content);
-    let (stored, weight) = weigh(state.cpu(), Lane::Interactive, stored, bytes, of).await?;
-    Ok((stored, Size { weight, bytes }))
 }

@@ -35,13 +35,16 @@ mod sweep;
 #[cfg(test)]
 mod tests;
 mod unread;
+mod versions;
 mod watch;
 
 pub(crate) use damage::damage_of;
 pub(crate) use memory::{ForContent, Job, Jobs};
-pub(crate) use page::OpenPage;
+pub(crate) use page::{AlonePage, ChangeMemory, OpenPage, Way};
+pub(crate) use room::TimeAlone;
 pub(crate) use settle::load;
 pub use store::{BodyStore, Stored, WriterDb};
+pub use versions::VersionTurn;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -55,6 +58,7 @@ use utoipa_axum::routes;
 use zettel_api::StorageState;
 use zettel_collab::{CloseReason, Policy, Settings, StoredBody, StoredUpdate};
 use zettel_db::Db;
+use zettel_db::body::BodyRef;
 use zettel_doc::engine::{self, MessageLimits, Stored as EngineStored};
 use zettel_doc::schema::engine_config;
 
@@ -65,6 +69,7 @@ use memory::Pools;
 use registry::Registry;
 use saver::Saver;
 use socket::PagePace;
+use versions::VersionTurns;
 use watch::Watchers;
 
 /// How long rooms have to save what they took when the server stops.
@@ -74,7 +79,7 @@ const LAST_WORDS: Duration = Duration::from_millis(500);
 
 /// How much more a document usually takes in memory than in the database. If it turns out to be more, the page is read
 /// twice. Too much would keep others waiting for a moment.
-const USUALLY: usize = 8;
+pub(crate) const USUALLY: usize = 8;
 /// What takes no time to look through.
 const SMALL: usize = 64 << 10;
 
@@ -121,6 +126,7 @@ struct Rooms {
     budgets: Budgets,
     pools: Pools,
     watchers: Watchers,
+    versions: VersionTurns,
     /// A room had to go before everything was made of its page.
     left_behind: Notify,
     /// One task for each room.
@@ -161,6 +167,7 @@ impl Collab {
             budgets: Budgets::new(pools.moving.clone(), sockets),
             pools,
             watchers: Watchers::default(),
+            versions: VersionTurns::default(),
             left_behind: Notify::new(),
             tasks: TaskTracker::new(),
             background: TaskTracker::new(),
@@ -190,6 +197,12 @@ impl Collab {
     #[must_use]
     pub fn store(&self) -> Option<&Arc<dyn BodyStore>> {
         self.rooms.as_ref().map(|rooms| &rooms.store)
+    }
+
+    /// Waits until nobody else keeps a version of this page. `None` on a server where nobody writes.
+    pub(crate) async fn version_turn(&self, body: BodyRef) -> Option<VersionTurn> {
+        let rooms = self.rooms.as_ref()?;
+        Some(rooms.versions.of(body).await)
     }
 
     #[must_use]

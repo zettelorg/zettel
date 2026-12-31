@@ -1,4 +1,4 @@
-//! Imports from Trilium.
+//! Imports.
 
 use axum::http::StatusCode;
 use serde_json::json;

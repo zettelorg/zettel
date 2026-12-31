@@ -1,5 +1,6 @@
 //! What each HTML element means to the conversion.
 
+use super::instructions::PHP_ELEMENT;
 use crate::document::{Color, HeadingLevel, Mark};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +16,8 @@ pub(super) enum Kind {
     Table,
     Figure,
     Image,
+    /// An image with other files for it to choose from.
+    Picture,
     Embed,
     LineBreak,
     Formatting(Mark),
@@ -57,6 +60,11 @@ impl Kind {
             .unwrap_or(Self::UnknownPhrase)
     }
 
+    /// Whether HTML has an element of this name.
+    pub(super) fn is_known(tag: &str) -> bool {
+        block_kind(tag).or_else(|| inline_kind(tag)).is_some()
+    }
+
     /// Whether the element only formats the text in it.
     pub(super) fn is_text_style(tag: &str) -> bool {
         matches!(tag, "sub" | "sup" | "small" | "big")
@@ -70,7 +78,7 @@ impl Kind {
                 kind,
                 Self::Formatting(_) | Self::Styled | Self::Link | Self::Image | Self::Input
             )
-            || matches!(kind, Self::Phrase | Self::Quotation)
+            || matches!(kind, Self::Phrase | Self::Quotation | Self::Picture)
     }
 
     /// Whether the element starts and ends a line.
@@ -93,7 +101,7 @@ fn block_kind(tag: &str) -> Option<Kind> {
         "blockquote" => Kind::Quote,
         "aside" => Kind::Aside,
         "details" => Kind::Details,
-        "pre" => Kind::Preformatted,
+        "pre" | PHP_ELEMENT => Kind::Preformatted,
         "hr" => Kind::Rule,
         "table" => Kind::Table,
         "figure" => Kind::Figure,
@@ -123,7 +131,8 @@ fn inline_kind(tag: &str) -> Option<Kind> {
         "img" => Kind::Image,
         "input" => Kind::Input,
         "oembed" | "iframe" | "video" | "audio" | "embed" | "object" => Kind::Embed,
-        "label" | "abbr" | "time" | "data" | "bdi" | "bdo" | "wbr" | "picture" => Kind::Phrase,
+        "label" | "abbr" | "time" | "data" | "bdi" | "bdo" | "wbr" => Kind::Phrase,
+        "picture" => Kind::Picture,
         "q" => Kind::Quotation,
         _ => return None,
     })

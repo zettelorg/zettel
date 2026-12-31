@@ -19,10 +19,12 @@ const TABLES: [&str; 6] = [
 
 /// `read.rs` has the one piece of SQL that says which threads somebody reads, and whoever shows a thread or a
 /// comment to anybody takes it from there. The others here read for nobody: they write under the lock of the
-/// workspace after `live_page` (`write.rs`, and `gone.rs` for what goes), make a thread about words be there
+/// workspace after `live_page` (`write.rs`, and `gone.rs` for what goes), write threads together with the new page of an
+/// import that they are about (`imported.rs`), make a thread about words be there
 /// with its mark or take it away without one (`place.rs`), say which threads stand on words of their page
 /// (`standing.rs`), look through everything for `zettel verify`, leave what is told of a thread that is not
-/// there out of an inbox that is thinned (`inbox/`), or remove a workspace.
+/// there out of an inbox that is thinned (`inbox/`), have Postgres count the rows after an import (`imports/pages.rs`), or
+/// remove a workspace.
 #[test]
 fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
     let mut found = BTreeSet::new();
@@ -33,11 +35,13 @@ fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
     }
     let listed = [
         "comments/gone.rs",
+        "comments/imported.rs",
         "comments/inspect.rs",
         "comments/place.rs",
         "comments/read.rs",
         "comments/standing.rs",
         "comments/write.rs",
+        "imports/pages.rs",
         "inbox/notify.rs",
         "inbox/thin.rs",
         "removal.rs",
@@ -93,10 +97,11 @@ fn what_changes_a_thread_or_a_comment_names_it_by_its_page() -> Result<()> {
     Ok(())
 }
 
-/// **Within a thread a later comment has the greater id.** One function writes a comment, and makes its id
-/// after the newest of its thread, which it reads under the lock. Nobody else here makes the id of a comment.
+/// **Within a thread a later comment has the greater id.** One function writes a comment into a thread that is there, and
+/// makes its id after the newest of the thread, which it reads under the lock. Another writes whole threads with the new
+/// page of an import, and makes each id after the one before it. Nobody else here makes the id of a comment.
 #[test]
-fn one_function_writes_a_comment_and_makes_its_id() -> Result<()> {
+fn two_functions_write_comments_and_make_their_ids() -> Result<()> {
     let (mut writers, mut makers) = (Vec::new(), Vec::new());
     for (name, code) in sources()? {
         assert!(!code.contains("CommentId::generate"), "{name}");
@@ -109,8 +114,10 @@ fn one_function_writes_a_comment_and_makes_its_id() -> Result<()> {
             code.matches("CommentId::after(").count(),
         ));
     }
-    assert_eq!(writers, ["comments/write.rs"]);
-    assert_eq!(makers, ["comments/write.rs"]);
+    for mut found in [writers, makers] {
+        found.sort_unstable();
+        assert_eq!(found, ["comments/imported.rs", "comments/write.rs"]);
+    }
     Ok(())
 }
 

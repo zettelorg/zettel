@@ -12,6 +12,7 @@ use zettel_api::{
     Person, Placement, Position, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId,
     ThreadAnchor, ThreadId, ThreadStatus, Timestamp, UserId, WorkspaceId, WorkspaceName,
 };
+use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
 /// What the format is called. A file that says anything else is not ours.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -218,25 +219,19 @@ pub enum PageContent {
 #[error("this is not a file of a Zettel export that this version reads")]
 pub struct NotRead(#[from] serde_json::Error);
 
-impl Manifest {
-    /// Reads `zettel/export.json`.
-    ///
-    /// # Errors
-    ///
-    /// When it is not that, or of a version that this program does not know.
-    pub fn read(json: &[u8]) -> Result<Self, NotRead> {
-        Ok(serde_json::from_slice(json)?)
-    }
+/// What a manifest of any version of the format says of itself.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub(crate) struct Versions {
+    #[serde(rename = "format")]
+    _format: Format,
+    version: u32,
+    #[serde(default)]
+    doc_schema_version: u32,
 }
 
-impl PageRecord {
-    /// Reads `zettel/pages/<page id>.json`.
-    ///
-    /// # Errors
-    ///
-    /// When it is not that.
-    pub fn read(json: &[u8]) -> Result<Self, NotRead> {
-        Ok(serde_json::from_slice(json)?)
+impl Versions {
+    pub(crate) fn is_newer(self) -> bool {
+        self.version > Version::default().into() || self.doc_schema_version > DOC_SCHEMA_VERSION
     }
 }
 
@@ -245,6 +240,17 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::{Metered, PageNotRead, PageRoom};
+
+    const PLENTY: PageRoom = PageRoom::of(1 << 20);
+
+    fn read(mut json: &[u8]) -> Result<Manifest, PageNotRead> {
+        Manifest::read(Metered::new(&mut json, PLENTY)).map(|(manifest, _held)| manifest)
+    }
+
+    fn is_newer(mut json: &[u8]) -> bool {
+        Manifest::is_newer(Metered::new(&mut json, PLENTY))
+    }
 
     fn manifest() -> Value {
         json!({
@@ -267,7 +273,7 @@ mod tests {
     #[test]
     fn a_manifest_is_read_as_it_was_written() {
         let written = serde_json::to_vec(&manifest()).unwrap();
-        let read = Manifest::read(&written).unwrap();
+        let read = read(&written).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), manifest());
     }
 
@@ -282,7 +288,24 @@ mod tests {
             let mut other = manifest();
             other[field] = value;
             let written = serde_json::to_vec(&other).unwrap();
-            assert!(Manifest::read(&written).is_err(), "{field}");
+            assert!(read(&written).is_err(), "{field}");
         }
+    }
+
+    #[test]
+    fn a_manifest_of_a_later_version_says_so() {
+        for (field, value, expected) in [
+            ("version", json!(1), false),
+            ("version", json!(2), true),
+            ("doc_schema_version", json!(DOC_SCHEMA_VERSION), false),
+            ("doc_schema_version", json!(DOC_SCHEMA_VERSION + 1), true),
+            ("format", json!("another"), false),
+        ] {
+            let mut other = manifest();
+            other[field] = value;
+            let written = serde_json::to_vec(&other).unwrap();
+            assert_eq!(is_newer(&written), expected, "{field}");
+        }
+        assert!(!is_newer(b"[]"));
     }
 }

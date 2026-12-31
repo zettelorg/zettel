@@ -56,6 +56,11 @@ impl Entry {
         (self.size, self.checksum) == (other.size, other.checksum)
     }
 
+    /// Where it is in the archive.
+    pub(super) fn header_at(&self) -> u64 {
+        self.header_at
+    }
+
     pub(super) fn is_readable(&self) -> bool {
         self.packing != Packing::Unknown
     }

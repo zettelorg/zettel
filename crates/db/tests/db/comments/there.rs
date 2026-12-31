@@ -34,12 +34,18 @@ type Listed = (
 
 const VERIFY: &str = "`zettel verify` looks through every row, and shows nothing to anybody";
 
-const NEITHER: [Listed; 21] = [
+const NEITHER: [Listed; 23] = [
     (
         "cleanup.rs",
         "text in fn clean_up",
         &["notifications"],
         "what a line in the log of the clean-up is called, and no statement",
+    ),
+    (
+        "comments/imported.rs",
+        "fn put_imported_threads",
+        &["comment_threads", "comments"],
+        "the INSERTs of the threads that come with a new page, which are there from their first moment",
     ),
     (
         "comments/inspect.rs",
@@ -118,6 +124,12 @@ const NEITHER: [Listed; 21] = [
         "const TOO_MANY_COMMENTS",
         &["comments"],
         "words for a person about a thread that is full, and no statement",
+    ),
+    (
+        "imports/pages.rs",
+        "const COUNTS",
+        &["comment_threads", "comments"],
+        "it has Postgres count the rows of whole tables after an import, and reads none for anybody",
     ),
     (
         "inbox/forget.rs",

@@ -12,7 +12,7 @@ use zettel_db::body::{NewBody, NewRevision, PageContent, Recovery};
 use zettel_doc::blocks::{SeedError, read, seed_again};
 use zettel_doc::engine::{DocEngine as _, SnapshotError};
 
-use super::memory::{Size, Work, claim, recovering, whose};
+use super::memory::{Size, Work, claim, recovering, replacing, whose};
 use super::refused::cannot_write;
 use super::stored::{self, Found};
 use crate::app_error::AppError;
@@ -139,7 +139,9 @@ pub(crate) async fn recover_page(
         // Whoever begins without text may not know what others could still read.
         kept,
     };
-    let begun = store.recover_body(&scope, page_id, recovery, new).await?;
+    // It keeps a version as well.
+    let turn = replacing(&state, body).await?;
+    let begun = store.recover_body(&scope, &turn, recovery, new).await?;
     let version = PageVersion::of(page_id, begun.ok_or(NOT_DAMAGED)?.into());
     Ok(Json(RecoveredBody { version }))
 }

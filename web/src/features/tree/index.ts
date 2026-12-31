@@ -41,6 +41,7 @@ export {
   UNTITLED,
 } from "./names";
 export { copyPageLink } from "./copy-link";
+export { threadHash, threadIn } from "./thread-link";
 export { usePlace, usePlaceState, useSpaces, type Place, type PlaceState } from "./places";
 export { useNewPage, useNewPagePlaces, type NewPagePlace } from "./use-new-page";
 export { usePageAnswers, type PageAnswer } from "./answers";
@@ -49,6 +50,7 @@ export { leftOutOfCopy } from "./names";
 // A title that was typed and not saved: the field on the page keeps it as the one in the tree does.
 export {
   copyTitle,
+  copyTyped,
   dropTitle,
   KEPT_HERE,
   keepTitle,

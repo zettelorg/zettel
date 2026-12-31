@@ -19,7 +19,7 @@ fn shown(title: &str, above: Option<&str>) -> ImportedNote {
 
 fn notes() -> [NewItem; 4] {
     let mut skipped = note(1, "b", Some(0));
-    skipped.state = NewItemState::Skipped(ImportSkip::Script);
+    skipped.state = NewItemState::Skipped(ImportSkip::UnsupportedType);
     let mut further = note(3, "a", Some(2));
     further.state = NewItemState::CloneOf(ItemOrdinal(0));
     let mut warned = note(2, "c", None);
@@ -106,7 +106,7 @@ async fn items_say_where_a_note_is_and_come_in_parts() -> Result<()> {
         ]
     );
     let skipped = ImportItemState::Skipped {
-        reason: ImportSkip::Script,
+        reason: ImportSkip::UnsupportedType,
     };
     assert_eq!(items.items[1].state, skipped);
     assert_eq!(
@@ -177,5 +177,31 @@ async fn imports_come_in_parts_newest_first() -> Result<()> {
     assert_eq!(sizes, [100, 100, 1]);
     assert_eq!(found[0], last);
     assert!(found.is_sorted_by(|newer, older| newer.0 > older.0));
+    stage.end().await
+}
+
+/// What is lost of a further place of a note is in the report and in the result, though it gets no page.
+#[tokio::test]
+async fn what_is_said_of_a_further_place_counts() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = &stage.world.a.member;
+    let mut again = note(1, "a", None);
+    again.state = NewItemState::CloneOf(ItemOrdinal(0));
+    let warning = ImportWarning::PrefixLeftOut;
+    again.warnings = vec![zettel_api::WarningCount { warning, count: 1 }];
+    let items = [note(0, "a", None), again];
+    let import = stage.ready(member, &items).await?;
+    let told = |all: &[zettel_api::WarningTotal]| -> Vec<_> {
+        all.iter().map(|it| (it.warning, it.count)).collect()
+    };
+    let ImportStatus::Ready { report, .. } = stage.import(member, import).await?.status else {
+        anyhow::bail!("it is not ready");
+    };
+    assert_eq!(told(&report.warnings), [(warning, 1)]);
+    stage.run(member, import, &items).await?;
+    let ImportStatus::Done { outcome, .. } = stage.import(member, import).await?.status else {
+        anyhow::bail!("it is not done");
+    };
+    assert_eq!(told(&outcome.warnings), [(warning, 1)]);
     stage.end().await
 }

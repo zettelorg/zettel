@@ -45,7 +45,20 @@ async fn an_archive_that_is_no_export_says_why_and_leaves_nothing() -> Result<()
         (
             "photos",
             zip(&[("a.jpg", b"jpg")])?,
-            ImportProblem::NotATriliumExport,
+            ImportProblem::NotAnExport,
+        ),
+        (
+            "something else for Zettel",
+            zip(&[("zettel/export.json", b"{\"name\": \"npm\"}")])?,
+            ImportProblem::NotAZettelExport,
+        ),
+        (
+            "an export of a later version",
+            zip(&[(
+                "zettel/export.json",
+                b"{\"format\": \"zettel-export\", \"version\": 2}",
+            )])?,
+            ImportProblem::NewerExport,
         ),
         (
             "other metadata",
@@ -66,6 +79,19 @@ async fn an_archive_that_is_no_export_says_why_and_leaves_nothing() -> Result<()
             zip(&[
                 ("!!!meta.json", &meta(json!([]))),
                 ("bomb", &vec![0; 40 << 20]),
+            ])?,
+            ImportProblem::Unsafe,
+        ),
+        (
+            "a way out beside the pages of Zettel",
+            zip(&[("zettel/export.json", b"{}"), ("/etc/passwd", b"x")])?,
+            ImportProblem::Unsafe,
+        ),
+        (
+            "a bomb among the files of a page of Zettel",
+            zip(&[
+                ("Trip/_files/x.png", &vec![b' '; 40 << 20]),
+                ("zettel/export.json", b"{}"),
             ])?,
             ImportProblem::Unsafe,
         ),

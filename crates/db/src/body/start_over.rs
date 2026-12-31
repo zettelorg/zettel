@@ -9,7 +9,7 @@ use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
 use super::column::{generation, generation_column, seq_column};
 use super::json::ContentColumns;
-use super::projection::{LockedPage, date_page, lock_page, store_content};
+use super::projection::{Hears, LockedPage, date_page, lock_page, store_content};
 use super::revisions::store_revision;
 use super::{BodyRef, NewRevision, PageContent, Writer, notes};
 use crate::codec::decode;
@@ -88,7 +88,7 @@ impl Db {
             };
             tracing::info!(page = %body.page.0, reason = ?restart.reason, "a page starts over");
             tx.signal(WorkspaceSignal::BodyProjected(body.page));
-            self.commit_and_tell(tx, body, Some(page)).await?;
+            self.commit_and_tell(tx, body, Hears::InTurn(page)).await?;
             self.hub.moves.text_is_stored(body, at);
             Ok(Some(at))
         })

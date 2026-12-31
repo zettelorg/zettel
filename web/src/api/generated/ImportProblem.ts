@@ -4,9 +4,12 @@
  * Why an import has failed as a whole.
  *
  * - `not_a_zip`: the file is no ZIP, or a damaged one.
- * - `not_a_trilium_export`: the ZIP does not have the list of notes that Trilium puts into an export.
+ * - `not_an_export`: the ZIP is an export of neither Trilium nor Zettel.
+ * - `not_a_trilium_export`: the list of notes that Trilium puts into an export is damaged, or is something else.
+ * - `not_a_zettel_export`: the same for the list that Zettel puts into an export, `zettel/export.json`.
+ * - `newer_export`: a later version of Zettel has made the export. This server has to be updated first.
  * - `wrong_format`: no text was exported as HTML, but some in another format, such as Markdown. It has to be HTML.
- * - `unknown_packing`: its list of notes is packed in a way that this server cannot read. Trilium uses none of
+ * - `unknown_packing`: its list of notes is packed in a way that this server cannot read. Neither program uses any of
  *   these, but whoever unpacks an export and packs it again may: ZIP archives are to be packed with Deflate.
  * - `too_large`: it has more notes or files, or larger ones, than this server takes: some 100,000 notes, and fewer
  *   if it has little memory for what the export says of them.
@@ -21,4 +24,4 @@
  * it, unless somebody changes the limits of the server meanwhile. What
  * was made until then is in [`ImportLeft`].
  */
-export type ImportProblem = "not_a_zip" | "not_a_trilium_export" | "wrong_format" | "unknown_packing" | "too_large" | "unsafe" | "interrupted" | "no_room" | "place_lost" | "internal";
+export type ImportProblem = "not_a_zip" | "not_an_export" | "not_a_trilium_export" | "not_a_zettel_export" | "newer_export" | "wrong_format" | "unknown_packing" | "too_large" | "unsafe" | "interrupted" | "no_room" | "place_lost" | "internal";

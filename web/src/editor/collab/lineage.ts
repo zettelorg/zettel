@@ -17,6 +17,9 @@ export const ofRoot = ({ span, root }: Copied, part: Span): Span => ({
   len: part.len,
 });
 
+const isOriginal = ({ span, root }: Copied): boolean =>
+  span.client === root.client && span.clock === root.clock;
+
 /** Copies are found by a part of what they were first typed as, in steps of so many characters. */
 const STEP = 64;
 
@@ -32,12 +35,34 @@ export class Lineage {
   /** Those that can still be alive, by where their root is. */
   private readonly copies = new Map<string, Copied[]>();
 
+  private learner: ((from: Span, to: Span) => void) | null = null;
+
   constructor(body: Y.XmlFragment) {
     this.body = body;
   }
 
+  /** The parts of a text that are not known to be a copy of anything. */
+  newIn(spans: readonly Span[]): Span[] {
+    const all = spans.flatMap((span) => [...this.rootsOf(span)]);
+    return all.filter(isOriginal).map(({ span }) => span);
+  }
+
+  /** Whether none of it is known to be one. */
+  isNew(spans: readonly Span[]): boolean {
+    return spans.every((span) => [...this.rootsOf(span)].every(isOriginal));
+  }
+
+  /** Tells somebody all that is known here, and from now on whatever is learnt, before it is. */
+  tell(learner: (from: Span, to: Span) => void): void {
+    for (const written of this.written.values()) {
+      for (const { root, span } of written) learner(root, span);
+    }
+    this.learner = learner;
+  }
+
   /** `to` says the same as `from`, character by character. */
   add(from: Span, to: Span): void {
+    this.learner?.(from, to);
     for (const { span, root } of [...this.rootsOf(from)]) {
       const clock = to.clock + span.clock - from.clock;
       this.insert({ span: { client: to.client, clock, len: span.len }, root });
@@ -109,6 +134,41 @@ export class Lineage {
     return alive;
   }
 
+  /**
+   * All places of these letters on the page, as themselves or as copies. One that this document has
+   * never heard of, as it was typed into another one, is nowhere. `isTwice`: some of them are there twice, as
+   * when somebody brings back a line that another one has divided meanwhile.
+   */
+  liveOf(letters: readonly Span[]): { places: SpanSet; isTwice: boolean } {
+    const places = new SpanSet([]);
+    const roots = new SpanSet([]);
+    let isTwice = false;
+    const { doc } = this.body;
+    if (!doc) return { places, isTwice };
+    const known = letters.flatMap((one) => knownPart(doc, one));
+    for (const { root } of known.flatMap((one) => [...this.rootsOf(one)])) {
+      for (const { span, root: own } of this.livingOf(doc, root)) {
+        isTwice ||= roots.has(own);
+        roots.add(own);
+        places.add(span);
+      }
+    }
+    return { places, isTwice };
+  }
+
+  /** What is on the page of a root, as itself and as each of its copies. */
+  private *livingOf(doc: Y.Doc, root: Span): Generator<Copied> {
+    const copies = [...stepsOf(root)].flatMap((key) => this.copies.get(key) ?? []);
+    for (const copy of new Set([{ span: root, root }, ...copies])) {
+      const part = common(copy.root, root);
+      if (!part) continue;
+      for (const { struct, part: span } of itemsIn(doc.store, ofRoot(copy, part))) {
+        const clock = span.clock + copy.root.clock - copy.span.clock;
+        if (isAlive(struct)) yield { span, root: { ...span, client: copy.root.client, clock } };
+      }
+    }
+  }
+
   /** Where this letter is on the page: itself first, and then its copies. */
   placesOf(id: Y.ID): Y.ID[] {
     const letter = { client: id.client, clock: id.clock, len: 1 };
@@ -157,6 +217,12 @@ export class Lineage {
       this.add({ client: id.client, clock: id.clock, len: length }, { client, clock, len: length });
     }
   }
+}
+
+/** The part of some letters that a document has heard of, if there is one. */
+function knownPart(doc: Y.Doc, span: Span): Span[] {
+  const len = Math.min(span.len, Y.getState(doc.store, span.client) - span.clock);
+  return len > 0 ? [{ ...span, len }] : [];
 }
 
 /** What parts of the page were first typed as. */

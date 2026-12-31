@@ -8,6 +8,8 @@ use zettel_api::{
     Block, BlockContent, DisplayName, FileId, Inline, LinkHref, PageId, PageTitle, UserId,
 };
 
+use crate::blocks::SOMEBODY;
+
 use crate::blocks::lines;
 
 /// What pages and people are called for the one who reads or writes the Markdown. Leave out what they
@@ -123,7 +125,7 @@ impl Names {
     /// The text of a mention, without the `@`.
     #[must_use]
     pub fn person(&self, id: UserId) -> &str {
-        self.people.get(&id).map_or("Someone", |name| name.as_str())
+        self.people.get(&id).map_or(SOMEBODY, |name| name.as_str())
     }
 
     /// Of all names in the Markdown that [`render`](super::render()) makes of these blocks.

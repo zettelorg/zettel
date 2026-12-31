@@ -10,6 +10,7 @@ const tags = [
 ];
 
 const report: ImportReport = {
+  source: "trilium",
   notes_in_export: 100,
   importable: 90,
   skipped: 10,
@@ -80,7 +81,7 @@ describe("what a report warns of", () => {
   it("is listed by what it means for the pages, the gravest first, and by number within that", () => {
     const groups = shownWarnings(report.warnings);
     expect(groups.map(({ title }) => title)).toEqual([
-      "Empty pages",
+      "Empty and damaged pages",
       "Kept, and different from the original",
       "Oddities in the export itself",
     ]);

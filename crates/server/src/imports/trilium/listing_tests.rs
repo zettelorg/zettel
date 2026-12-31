@@ -7,7 +7,7 @@ use proptest::prelude::*;
 use zettel_api::{ReportedLabels, WarningCount};
 use zettel_test_support::trilium::{EVERYTHING, Expected, TriliumNote, everything, export};
 
-use super::super::testing::{Found, read, session};
+use super::super::super::testing::{Found, read, session};
 use super::*;
 
 /// What became of an item, as [`EVERYTHING`] says it.
@@ -49,7 +49,7 @@ fn every_note_of_an_export_with_everything_is_accounted_for() -> Result<()> {
     assert_eq!(report.notes_in_export, importable + skipped);
     assert_eq!(report.clones, Expected::CLONES);
     let session = session(everything()?)?;
-    let list = List::new(&session.export);
+    let list = &session.export;
     assert!(!list.is_in_wrong_format());
     // By type as well.
     let mut by_type = BTreeMap::<&str, (u32, u32)>::new();
@@ -115,12 +115,14 @@ fn what_will_be_lost_is_said_before() -> Result<()> {
     assert_eq!(warned("board0000000"), [(W::CollectionLayoutLost, 1)]);
     assert_eq!(warned("belowcanvas0"), [(W::ParentNotImported, 1)]);
     assert_eq!(warned("damaged00000"), [(W::DamagedContent, 1)]);
+    assert_eq!(warned("widget000000"), [(W::ScriptAsCode, 1)]);
+    assert_eq!(warned("backend00000"), []);
     assert_eq!(warned("missing00000"), [(W::MissingFile, 1)]);
 
     let report = &found.report;
     // The author, the relations, the names of files and layouts, what makes a note a program, and what a search or a web
     // view is about.
-    assert_eq!(report.kept_attributes, 10);
+    assert_eq!(report.kept_attributes, 11);
     let ReportedLabels::Shown { tags } = &report.labels else {
         panic!("{report:?}");
     };
@@ -130,13 +132,48 @@ fn what_will_be_lost_is_said_before() -> Result<()> {
     Ok(())
 }
 
+/// Only so many are kept with what they are about, and every one is counted.
+#[test]
+fn a_note_with_very_many_warnings_has_the_right_number_of_each() -> Result<()> {
+    let lines = (0..250).map(|line| {
+        format!("<a href=\"javascript:{line}\">line</a><!-- {line} --><a href=\"#l{line}\">x</a>\n")
+    });
+    let html = format!("<pre><code>{}</code></pre>", lines.collect::<String>());
+    let found = read(export(&[TriliumNote::text("a00000000000", "A", &html)])?)?;
+    let warnings = found.warnings(&found.items[0]).into_iter();
+    let warnings = warnings.map(|WarningCount { warning, count }| (warning, count));
+    use ImportWarning as W;
+    assert_eq!(
+        warnings.collect::<Vec<_>>(),
+        [
+            (W::CommentRemoved, 250),
+            (W::LinkRemoved, 250),
+            (W::AnchorLost, 250)
+        ]
+    );
+    Ok(())
+}
+
+/// A note can have another prefix at each of its places, and a page is at one.
+#[test]
+fn the_prefix_of_a_further_place_is_told_of() -> Result<()> {
+    let note = TriliumNote::text("a00000000000", "A", "<p>a</p>");
+    let again = TriliumNote::clone_of("a00000000000", "A").prefix("see also");
+    let found = read(export(&[note, again])?)?;
+    let told = |at: usize| found.items[at].warnings.clone();
+    let warning = ImportWarning::PrefixLeftOut;
+    assert_eq!(told(0), []);
+    assert_eq!(told(1), [WarningCount { warning, count: 1 }]);
+    Ok(())
+}
+
 #[test]
 fn an_export_as_markdown_is_told_from_one_that_has_some() -> Result<()> {
     let markdown = |id| TriliumNote::text(id, "A", "# A").as_markdown();
     let picture = TriliumNote::picture("picture00000", "p.png", b"p");
     let is_wrong = |notes: &[TriliumNote]| -> Result<bool> {
         let session = session(export(notes)?)?;
-        Ok(List::new(&session.export).is_in_wrong_format())
+        Ok(session.export.is_in_wrong_format())
     };
     assert!(is_wrong(&[markdown("a00000000000"), picture])?);
     let html = TriliumNote::text("b00000000000", "B", "<p>B</p>");
@@ -158,8 +195,8 @@ fn a_report_tells_only_so_many_types_apart() -> Result<()> {
         TriliumNote::other(&format!("note{number}"), "Odd", &note_type)
     });
     let session = session(export(&notes.collect::<Vec<_>>())?)?;
-    let list = List::new(&session.export);
-    let types = list.report().by_type;
+    let list = &session.export;
+    let types = list.report(&|| false).by_type;
     assert_eq!(types.len(), 51);
     assert!(types.iter().all(|it| it.note_type.chars().count() <= 100));
     let others = types.iter().find(|it| it.note_type == "…");

@@ -60,6 +60,48 @@ async fn two_people_import_the_same_export_and_learn_nothing_of_each_other() -> 
     stage.end().await
 }
 
+/// An older version of Zettel has left out scripts, for example. `docs/import.md` says what is tried here.
+#[tokio::test]
+async fn a_later_import_adds_what_an_earlier_one_has_skipped() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = &stage.world.a.member;
+    let notes = |client: TriliumNote| {
+        let html = "<p><a href=\"{note:client000000}\">the client</a></p>";
+        let notes = TriliumNote::text("sockets00000", "Sockets", html).child(client);
+        export(&[notes])
+    };
+    let skipped = TriliumNote::other("client000000", "Client", "relationMap");
+    let (first, report) = stage.ready(member, notes(skipped)?).await?;
+    assert_eq!((report.importable, report.skipped), (1, 1));
+    let parent = stage.pages.team.top();
+    let root = stage.started(member, first, parent).await?;
+    stage.settled(member, first).await?;
+    let before = picture(&stage.test_db, root).await?;
+
+    let mime = "application/javascript;env=backend";
+    let client = TriliumNote::code("client000000", "Client", mime, "open();\n").label("run");
+    for (imported, existing) in [(1, 1), (0, 2)] {
+        let (next, report) = stage.ready(member, notes(client.clone())?).await?;
+        assert_eq!((report.importable, report.skipped), (2, 0));
+        let empty = stage.started(member, next, parent).await?;
+        let done = stage.settled(member, next).await?;
+        let ImportStatus::Done { outcome, .. } = &done else {
+            anyhow::bail!("{done:?}");
+        };
+        assert_eq!((outcome.imported, outcome.existing), (imported, existing));
+        // It is below the page that was there, and that says what it said.
+        assert_eq!(picture(&stage.test_db, empty).await?.len(), 1);
+        let after = picture(&stage.test_db, root).await?;
+        let (old, new) = after.split_at(before.len());
+        assert_eq!(old, before);
+        assert!(new[0].contains("# \"Client\""), "{new:?}");
+        assert!(new[1].contains("\"text\":\"open();\\n\""), "{new:?}");
+        assert!(new[2].contains("script_as_code"), "{new:?}");
+        assert_eq!(new.len(), 3);
+    }
+    stage.end().await
+}
+
 /// Trilium calls the file by the title of the note that was exported.
 #[tokio::test]
 async fn nobody_else_learns_what_the_file_is_called() -> Result<()> {
@@ -169,7 +211,9 @@ type Failure = (ImportProblem, u32);
 fn failure(status: &ImportStatus, root: PageId) -> Result<Failure> {
     let ImportStatus::Failed {
         problem,
-        left: ImportLeft::Pages { root_page_id, made },
+        left: ImportLeft::Pages {
+            root_page_id, made, ..
+        },
     } = status
     else {
         anyhow::bail!("{status:?}");

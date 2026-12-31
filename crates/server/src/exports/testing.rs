@@ -31,7 +31,6 @@ pub(crate) fn exported(blocks: Vec<Block>, format: ExportFormat) -> Archive {
             name: WorkspaceName::try_from("Family".to_owned()).unwrap(),
         },
         spaces: Vec::new(),
-        tags: Vec::new(),
         exported_at: now,
         app_version: String::new(),
     };

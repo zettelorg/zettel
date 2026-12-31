@@ -1,7 +1,5 @@
 What was found in the export, and became no page:
 image "lost.png" in "root": MissingFile
-code "Widget" in "root": Script
-code "Backend" in "root": Script
 text "[protected]" in "root": Protected
 text "Markdown" in "root": UnsupportedFormat
 relationMap "Relations" in "root": UnsupportedType
@@ -93,6 +91,11 @@ text "Bread" in "root": again, it is page 3
         # "broken.png" brokenphoto0 imported
           image {"align":"start","alt":"broken.png"}
           - warned [{"count": 1, "warning": "damaged_file"}]
+        # "Widget" widget000000 imported
+          code {"language":"javascript","long_lines":"scroll","text":"x()"}
+          - warned [{"count": 1, "warning": "script_as_code"}]
+        # "Backend" backend00000 imported
+          code {"language":"javascript","long_lines":"scroll","text":"y()"}
         # "Canvas" canvas000000 imported
           paragraph {"text":[{"marks":[],"text":"Here","type":"text"}]}
           file {"file_id":"<Canvas.json>","name":"Canvas.json"}

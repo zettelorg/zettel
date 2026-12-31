@@ -50,6 +50,7 @@ mod snapshot;
 mod start_over;
 mod thinning;
 mod told;
+mod within;
 mod writer;
 
 pub use behind::{Behind, Needs};
@@ -62,6 +63,7 @@ pub(crate) use json::read_blocks;
 pub(crate) use links::{names_of_people, titles_of};
 pub(crate) use lock::known_migrations;
 pub use lock::{ServerLock, TakenBack};
+pub(crate) use open::FIRST;
 pub use open::{Opened, ReadBody};
 pub use projection::{PROJECTOR_VERSION, PageContent, ProjectedBody, Projection};
 pub use revisions::{Kept, NewRevision};
@@ -71,6 +73,7 @@ pub use seed::{FirstBody, seed_body};
 pub use snapshot::NewSnapshot;
 pub use start_over::{NewBody, Recovery, Restart};
 pub(crate) use told::Told;
+pub use within::Within;
 pub use writer::{Fenced, Started, Writer, migrate, start};
 
 use zettel_api::{PageId, WorkspaceId};

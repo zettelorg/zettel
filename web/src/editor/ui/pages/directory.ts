@@ -1,5 +1,7 @@
 import type { Icon, PageId } from "@/api/types";
 
+import type { PeopleDirectory } from "../people/directory";
+
 /** A page as the person who reads may see it. */
 export interface PageEntry {
   id: PageId;
@@ -27,6 +29,8 @@ export interface PageDirectory {
   open: (id: PageId) => void;
   /** Makes a page below the one that is open. */
   createSubpage: () => Promise<PageId>;
+  /** The people who can be mentioned beside the pages. Without them nobody is offered. */
+  people?: PeopleDirectory;
 }
 
 export const UNTITLED = "Untitled";

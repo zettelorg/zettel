@@ -69,9 +69,30 @@
     background: var(--tag-violet-bg);
   }
 
-  .ProseMirror [data-thread-id] {
+  /* Words with a comment on them, while its thread is open, and those that one is written about. */
+  .ProseMirror .commented,
+  .ProseMirror .commented-now {
     border-radius: 2px;
     background: var(--comment);
     box-shadow: 0 1.5px 0 var(--warn);
+  }
+
+  .ProseMirror .commented {
+    cursor: pointer;
+    outline: none;
+  }
+
+  /* The words of the thread that is being read, which a thicker line says: no colour alone. */
+  .ProseMirror .commented[data-read],
+  .ProseMirror .commented-now {
+    box-shadow: 0 3px 0 var(--warn);
+  }
+
+  /* Where the system chooses the colours, a line under the words is all that is left of it. */
+  @media (forced-colors: active) {
+    .ProseMirror .commented,
+    .ProseMirror .commented-now {
+      text-decoration: underline dotted;
+    }
   }
 }

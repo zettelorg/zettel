@@ -1,6 +1,6 @@
 //! Somebody without an account reads a page by its link: what they see while the family goes on writing, after the
 //! server was started again, and when links are turned off on it. And what the people of the page have of the
-//! address of a link afterwards: it is theirs to read again on a server with a secret key, and nobody's without.
+//! address of a link afterwards: it is theirs to read again, on a server with a secret key and on one without.
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
@@ -183,10 +183,11 @@ async fn shown(member: &Member, page: PageId, link: &PublicLink) -> Result<Shown
     Ok(ask.get().await?)
 }
 
-/// A page gets two links. With a secret key the server keeps their addresses for whoever has full access to the
-/// page, through a restart. With another key or none it shows none again, and the links go on working.
+/// A page gets two links. With a secret key the server seals their addresses for whoever has full access to the
+/// page, through a restart. With another key or none it shows none of those again, and the links go on working. What
+/// a server without a key makes is shown again as well, also after it has got one.
 #[tokio::test]
-async fn an_address_is_kept_for_its_people_by_a_server_with_a_key_and_by_no_other() -> Result<()> {
+async fn an_address_is_kept_for_its_people_with_a_key_and_without_one() -> Result<()> {
     let db = TestDb::new().await?;
     let world = World::create(&db).await?;
     let pages = PageWorld::create(&db, &world.a).await?;
@@ -273,7 +274,7 @@ async fn an_address_is_kept_for_its_people_by_a_server_with_a_key_and_by_no_othe
     }
     server.stop().await?;
     let ran = with_key.run(&["verify"]).await?;
-    let all_open = "Addresses of public links that are kept: 20. All of them open.\n";
+    let all_open = "Addresses of public links, sealed: 20. All of them open.\n";
     ensure!(ran.code == 0 && ran.out.contains(all_open), "{ran:?}");
 
     // A backup on a server with another key: every link works, no address is shown again, and `verify` says why.
@@ -286,37 +287,83 @@ async fn an_address_is_kept_for_its_people_by_a_server_with_a_key_and_by_no_othe
     server.stop().await?;
     let ran = elsewhere.run(&["verify"]).await?;
     let one = format!(
-        "Public link {} of page {}: its address does not open.\n",
+        "Public link {} of page {}: its address does not open with the ZETTEL_SECRET_KEY that is set here.\n",
         below.link.id.0, pages.root.0
     );
     ensure!(ran.code == 1 && ran.out.contains(&one), "{ran:?}");
-    let does_not = "Addresses of public links that are kept: 20. Do not open: 20.\n";
+    let does_not = "Addresses of public links, sealed: 20. Do not open: 20.\n";
     ensure!(ran.out.contains(does_not), "{ran:?}");
     ensure!(
         ran.out
             .contains("make a new address for the link under Share on its page")
     );
 
-    // Without a key the links work as well. One that is made there has an address that is shown once.
+    // Without the key the links work as well, and what was sealed with it stays shut.
     let without = Settings::new(&db.url())?;
     let ran = without.run(&["verify"]).await?;
-    let not_looked_at = "Addresses of public links that are kept: 20. They are not looked at, because \
+    let not_looked_at = "Addresses of public links, sealed: 20. They are not looked at, because \
                          ZETTEL_SECRET_KEY is not set here.";
     ensure!(ran.code == 0 && ran.out.contains(not_looked_at), "{ran:?}");
     let server = without.start().await?;
     let owner = Person::signed_in(server.url(), &world.a.owner)?.member_of(world.a.id);
     ensure!(opens(&server, &second).await?, "the link is lost");
-    let listed: PagePublicLinks = owner
-        .call("list_page_public_links", &[&pages.root])
-        .get()
-        .await?;
-    let kept = |link: &PublicLink| link.address == PublicLinkAddress::Kept;
-    ensure!(!listed.items.iter().any(kept), "{listed:?}");
-    let once = make(&owner, pages.child, PublicReach::Page).await?;
-    ensure!(once.link.address == PublicLinkAddress::ShownOnce);
-    ensure!(opens(&server, &secret(&once.address)?).await?);
-    let asked = shown(&owner, pages.child, &once.link).await?;
-    ensure!(matches!(asked, ShownAddress::ShownOnce), "it was kept");
+    let unread = shown(&owner, pages.root, &below.link).await?;
+    ensure!(matches!(unread, ShownAddress::ShownOnce), "it was shown");
+    // One that is made there can be copied again.
+    let plain = make(&owner, pages.child, PublicReach::Page).await?;
+    ensure!(plain.link.address == PublicLinkAddress::Kept);
+    ensure!(opens(&server, &secret(&plain.address)?).await?);
+    let made = secret(&plain.address)?;
+    // Each server of this test is at a port of its own.
+    let is_same = |asked: &ShownAddress| match asked {
+        ShownAddress::Address { address } => secret(address).is_ok_and(|asked| asked == made),
+        ShownAddress::ShownOnce => false,
+    };
+    let asked = shown(&owner, pages.child, &plain.link).await?;
+    ensure!(is_same(&asked), "it was not kept");
+    let log = server.log();
+    ensure!(
+        !log.contains(secret(&plain.address)?.expose()),
+        "a secret is in the log"
+    );
+    let settings = server.settings().clone();
     server.stop().await?;
+    let ran = settings.run(&["verify"]).await?;
+    let plain_opens = "Addresses of public links, stored as they are: 1. All of them open.\n";
+    ensure!(ran.code == 0 && ran.out.contains(plain_opens), "{ran:?}");
+
+    // The server gets its key back: it shows both kinds, and all of them open.
+    let ran = with_key.run(&["verify"]).await?;
+    ensure!(
+        ran.code == 0 && ran.out.contains(all_open) && ran.out.contains(plain_opens),
+        "{ran:?}"
+    );
+    let server = with_key.clone().start().await?;
+    let owner = Person::signed_in(server.url(), &world.a.owner)?.member_of(world.a.id);
+    let asked = shown(&owner, pages.child, &plain.link).await?;
+    ensure!(is_same(&asked), "it is lost with a key");
+    server.stop().await?;
+
+    // One address of each kind is damaged under the right key. No other key is asked for.
+    let damage =
+        "UPDATE public_links SET secret_sha256 = sha256(secret_sha256) WHERE id = $1::uuid";
+    for link in [&below.link, &plain.link] {
+        db.run(damage, &[&link.id.0.to_string()]).await?;
+    }
+    let ran = with_key.run(&["verify"]).await?;
+    for (link, page, wrong) in [
+        (&below.link, pages.root, "its address opens, and"),
+        (
+            &plain.link,
+            pages.child,
+            "its address is stored as it is, and",
+        ),
+    ] {
+        let (link, page) = (link.id.0, page.0);
+        let line =
+            format!("Public link {link} of page {page}: {wrong} is not the one of the link.\n");
+        ensure!(ran.code == 1 && ran.out.contains(&line), "{ran:?}");
+    }
+    ensure!(!ran.out.contains("Set the secret key"), "{ran:?}");
     db.close().await
 }

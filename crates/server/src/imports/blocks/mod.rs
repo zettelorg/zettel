@@ -1,4 +1,4 @@
-//! The blocks of a page, from what the parser makes of a note.
+//! The blocks of a page, from what a parser makes of a note: a [`Document`], which knows no program.
 //!
 //! What a page cannot hold becomes text, and is counted. Every word stays, and in its place: only the pictures
 //! in the cells of a table come after the table.
@@ -28,8 +28,7 @@ use zettel_import::{
 
 use self::budget::Budget;
 pub(super) use self::budget::Weight;
-use self::files::Files;
-pub(super) use self::files::{FileContent, WantedFile, change_files};
+pub(super) use self::files::{FileContent, Files, WantedFile, change_files};
 use super::tally::Tally;
 
 /// How wide the text is in Trilium, in pixels.
@@ -61,6 +60,8 @@ pub(super) struct Draft {
     pub(super) tally: Tally,
     /// What it takes in memory, about.
     pub(super) memory: usize,
+    /// It was one page of Zettel before, so it can be one again, however much is on it.
+    pub(super) was_a_page: bool,
 }
 
 /// Why there are no pages with what is in a note.
@@ -110,6 +111,7 @@ pub(super) fn page<'a>(
         blocks: page.blocks,
         files: page.files.wanted,
         tally: page.tally,
+        was_a_page: false,
     })
 }
 
@@ -123,6 +125,16 @@ impl Draft {
         self.blocks.insert(0, with_id(content, 0));
         self.files.push(file);
     }
+
+    /// Puts the name of a file there that is larger than this server takes.
+    pub(super) fn begin_without(&mut self, name: &str) {
+        let content = BlockContent::File {
+            file_id: None,
+            name: name.to_owned(),
+        };
+        self.blocks.insert(0, with_id(content, 0));
+        self.tally.once(ImportWarning::FilesLeftOut);
+    }
 }
 
 /// The line at the end of a page that says where the note goes on.
@@ -135,7 +147,7 @@ pub(super) fn line_to(page_id: PageId) -> Block {
     with_id(BlockContent::Paragraph { text }, 0)
 }
 
-fn with_id(content: BlockContent, depth: u8) -> Block {
+pub(super) fn with_id(content: BlockContent, depth: u8) -> Block {
     Block {
         id: Some(BlockId::generate()),
         indent: Indent::try_from(depth).unwrap_or(Indent::MAX),

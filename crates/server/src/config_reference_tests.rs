@@ -24,6 +24,8 @@ const COMPOSE: &str = include_str!("../../../compose.yaml");
 const DOCKERFILE: &str = include_str!("../../../Dockerfile");
 
 /// Reads the same sources, for another list.
+#[path = "text_exits_tests.rs"]
+mod text_exits;
 #[path = "ways_out_tests.rs"]
 mod ways_out;
 

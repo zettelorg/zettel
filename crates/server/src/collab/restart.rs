@@ -90,7 +90,12 @@ async fn replace(
         cause: VersionCause::BeforeRestart,
         content: new.content.clone(),
     };
-    rooms.store.capture_revision(body, revision).await?;
+    // Somebody replaces the text just now. The room asks again.
+    let Some(turn) = rooms.versions.free(body) else {
+        return Ok(StartOverResult::NotNow);
+    };
+    rooms.store.capture_revision(&turn, revision).await?;
+    drop(turn);
     let restart = Restart { reason, from };
     let begun = rooms.store.start_over(body, restart, new).await?;
     Ok(begun.map_or(StartOverResult::NotNow, |_| StartOverResult::Done))

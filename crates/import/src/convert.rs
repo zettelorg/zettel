@@ -3,9 +3,10 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::{Read, Seek};
+use std::sync::Arc;
 
 use crate::archive::{Archive, ArchiveError, EntryPath, EntryState};
-use crate::document::{Block, CodeBlock, Document, ImageBlock, ImageSource};
+use crate::document::{Block, CodeBlock, Document, FileRef, FileSource, ImageBlock, ImageSource};
 use crate::error::ImportError;
 use crate::html;
 use crate::language::CodeLanguage;
@@ -25,8 +26,7 @@ pub struct ConvertedNote {
     pub document: Document,
     /// What differs from the original.
     pub warnings: Vec<CountedWarning>,
-    /// The content that is missing from the document. Unlike the warnings, which are cut short if
-    /// there are very many, this is complete.
+    /// The content that is missing from the document, added up by what it is.
     pub losses: Vec<ContentLoss>,
     /// Links that became plain text, because their target is not in the export or is skipped.
     /// Every link to a note that is still in the document leads to a note that is imported, or to one that
@@ -97,6 +97,10 @@ pub(crate) fn convert<R: Read + Seek>(
     // The exported page has the full title as a heading, which is kept if it differs.
     let has_heading = content == Content::Html && has_text;
     let mut converted = finish(note, converted, body.warning);
+    if matches!(content, Content::WebPage | Content::Rendered) {
+        let typed = typed(note, archive);
+        converted.document.blocks.extend(typed);
+    }
     let losses = note.oddities.iter().flat_map(|odd| &odd.losses);
     for loss in losses {
         if loss.kind != LossKind::Title || !has_heading {
@@ -137,16 +141,29 @@ fn made(
 ) -> Result<Option<ConvertedNote>, NoRoom> {
     Ok(match content {
         Content::Html => Some(html::convert(&text, note, links, room).ok_or(NoRoom)?),
-        Content::Code => Some(only(Block::Code(CodeBlock {
-            language: CodeLanguage::from_mime(&note.mime),
-            text,
-        }))),
+        Content::Code => Some(code(note, text)),
         Content::File => file(note, links).map(only),
         Content::Diagram => Some(special::diagram(text)),
         Content::Search => Some(special::search(note, text)),
         Content::WebPage => Some(special::web_page(note, links)),
         Content::Rendered => Some(special::rendered(note, links)),
         Content::Drawing => special::drawing(note, &text, links),
+    })
+}
+
+/// What was in a note before it came to show something else, as a file: Trilium keeps that, and shows it nowhere.
+fn typed<R>(note: &Note, archive: &Archive<R>) -> Option<Block> {
+    let entry = note.data_file.clone()?;
+    // Without any it writes nothing, or an empty object.
+    let has_any = archive.size_of(&entry).is_some_and(|size| size > 2);
+    has_any.then(|| {
+        let name = entry.file_name().to_owned();
+        Block::File(Arc::new(FileRef {
+            entry,
+            source: FileSource::Note(note.id.clone()),
+            name,
+            mime: note.mime.to_string(),
+        }))
     })
 }
 
@@ -168,6 +185,19 @@ fn only(block: Block) -> ConvertedNote {
             blocks: vec![block],
         },
         ..ConvertedNote::default()
+    }
+}
+
+/// Whatever it did in Trilium: code is only read here.
+fn code(note: &Note, text: String) -> ConvertedNote {
+    let ran = note.is_script && !text.is_empty();
+    let warning = ran.then(|| CountedWarning::once(Warning::ScriptAsCode));
+    ConvertedNote {
+        warnings: warning.into_iter().collect(),
+        ..only(Block::Code(CodeBlock {
+            language: CodeLanguage::from_mime(&note.mime),
+            text,
+        }))
     }
 }
 

@@ -24,7 +24,7 @@ const refused = refusals(
   ],
   [
     "payload_too_large",
-    "The file is larger than this server takes for one import. In Trilium, export a part of your notes at a time.",
+    "The file is larger than this server takes for one import. Export a part of your notes at a time.",
   ],
   [
     "quota_exceeded",
@@ -54,7 +54,8 @@ function endWords({ end, sent, size }: Ended): { tone: "neutral" | "warn"; text:
 
 function HowTo() {
   return (
-    <Part title="First, in Trilium">
+    <Part title="First, in Trilium or in the other Zettel">
+      <h4 className="text-base font-medium">From Trilium</h4>
       <ol className="flex max-w-[36rem] list-decimal flex-col gap-1.5 ps-5 text-base text-pretty marker:text-ink-faint">
         <li>
           Right-click the note you want to bring over. For all your notes, that is the note at the
@@ -74,6 +75,12 @@ function HowTo() {
       <Prose muted>
         Protected notes are in the export only if a protected session is open in Trilium while you
         export. Otherwise they are left out, and the report says which ones.
+      </Prose>
+      <h4 className="text-base font-medium">From Zettel, here or on another server</h4>
+      <Prose>
+        Choose <b className="font-medium">Export</b> in the menu of a page or of a space, or for a
+        whole workspace in its settings under <b className="font-medium">General</b>. Markdown and
+        HTML are both read. Changes that you make to the files in the ZIP are not.
       </Prose>
     </Part>
   );
@@ -123,7 +130,7 @@ function Choose({ onChosen, held }: ChooseProps) {
           type="file"
           accept=".zip,application/zip"
           hidden
-          aria-label="The ZIP file from Trilium"
+          aria-label="The ZIP file of the export"
           onChange={(event) => {
             void take([...(event.target.files ?? [])]);
             // The same file can be chosen again after a failure.
@@ -159,11 +166,11 @@ export function Start({ earlier, ended }: StartProps) {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-3">
-        <StepHeading>Start with an export from Trilium</StepHeading>
+        <StepHeading>Start with an export</StepHeading>
         <Prose>
-          Trilium can write all your notes into one file. Zettel reads that file, tells you what it
-          found, and makes a page of every note it can, with its pictures, its files and its place
-          in the tree.
+          Trilium can write all your notes into one file, and so can another workspace of Zettel.
+          This server sees by itself which of the two it is, tells you what it found, and makes a
+          page of every note it can, with its pictures, its files and its place in the tree.
         </Prose>
         {end !== null && ended !== null && (
           <Callout

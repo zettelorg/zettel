@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use zettel_api::{Block, BlockContent, FileId, FileName, ImportWarning, Inline, LinkHref, Mark};
 use zettel_doc::blocks::lines_mut;
-use zettel_import::EntryPath;
+use zettel_import::{Archive, EntryPath};
 
 use crate::imports::tally::Tally;
 
@@ -28,6 +28,14 @@ pub(in crate::imports) enum FileContent {
 }
 
 impl WantedFile {
+    /// How large it is.
+    pub(in crate::imports) fn size_in<R>(&self, archive: &Archive<R>) -> u64 {
+        match &self.content {
+            FileContent::Embedded(bytes) => bytes.len() as u64,
+            FileContent::Entry(entry) => archive.size_of(entry).unwrap_or_default(),
+        }
+    }
+
     pub(in crate::imports) fn file_name(&self) -> Option<FileName> {
         FileName::nearest(&self.name).or_else(|| FileName::nearest(NAMELESS))
     }
@@ -35,15 +43,15 @@ impl WantedFile {
 
 /// The files of one note, each once however often the note names it.
 #[derive(Debug)]
-pub(super) struct Files {
-    pub(super) wanted: Vec<WantedFile>,
+pub(in crate::imports) struct Files {
+    pub(in crate::imports) wanted: Vec<WantedFile>,
     known: HashMap<EntryPath, FileId>,
     /// How large one may be. What is too large in the archive, the parser has left out already.
     most_bytes: u64,
 }
 
 impl Files {
-    pub(super) fn new(most_bytes: u64) -> Self {
+    pub(in crate::imports) fn new(most_bytes: u64) -> Self {
         Self {
             wanted: Vec::new(),
             known: HashMap::new(),
@@ -52,7 +60,7 @@ impl Files {
     }
 
     /// `None` if the file is too large.
-    pub(super) fn entry(
+    pub(in crate::imports) fn entry(
         &mut self,
         entry: &EntryPath,
         name: &str,

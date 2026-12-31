@@ -69,21 +69,17 @@ export function destroyBody({ doc, presence, gate }: Body): void {
 
 /**
  * Applies what the server has stored, in one transaction. For somebody who may edit it goes through
- * the guard, which puts back what others deleted without having seen it. For a reader it does not:
- * a repair is an edit, and a reader may make none.
+ * the guard, which puts back what others deleted without having seen it. For a reader nothing is put
+ * back: that is an edit, and a reader may make none.
  */
 export function applyStored(
-  { doc, guard }: Body,
+  { guard }: Body,
   updates: readonly Uint8Array[],
   writes: boolean,
 ): void {
   if (updates.length === 0) return;
-  if (writes) {
-    guard.applyBatch(updates, FROM_SERVER);
-    return;
-  }
-  const all = () => updates.forEach((update) => Y.applyUpdate(doc, update, FROM_SERVER));
-  Y.transact(doc, all, FROM_SERVER, false);
+  if (writes) guard.applyBatch(updates, FROM_SERVER);
+  else guard.applyOnly(updates, FROM_SERVER);
 }
 
 /** What a server says about itself when it sends a whole document. */

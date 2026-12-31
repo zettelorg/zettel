@@ -360,6 +360,8 @@ async fn the_ends_of_a_place_are_found_without_looking_at_the_rest() -> Result<(
         .execute(&db.pool)
         .await?;
     }
+    // Postgres counts by itself when it has a moment, and the plan would depend on whether it had one.
+    sqlx::query("ANALYZE pages").execute(&db.pool).await?;
     let places = [
         (pages.team.id, None),
         (pages.team.id, Some(pages.child)),

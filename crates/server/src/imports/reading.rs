@@ -4,11 +4,10 @@ use std::io::{Read, Seek};
 
 use zettel_api::ImportWarning;
 use zettel_db::imports::{ReadNote, UnreadNote};
-use zettel_import::{Note, NoteType};
 
 use super::blocks::{FileContent, WantedFile};
-use super::copies::copies;
 use super::session::Session;
+use super::source::Said;
 use super::tally::Tally;
 use super::whole::{Bounds, NoPages, Whole, whole};
 
@@ -30,9 +29,7 @@ pub(super) fn read_some<R: Read + Seek>(
     let mut found = Vec::new();
     let mut bytes = 0;
     for unread in next {
-        let length = session
-            .note(unread.ordinal)
-            .map_or(0, |note| text_bytes(session, note));
+        let length = session.export.text_bytes(unread.ordinal);
         if !found.is_empty() && bytes + length > MOST_BYTES {
             break;
         }
@@ -53,16 +50,6 @@ pub(super) fn read_some<R: Read + Seek>(
     Ok(found)
 }
 
-/// How long the text of a note is.
-fn text_bytes<R>(session: &Session<R>, note: &Note) -> u64 {
-    if matches!(note.note_type, NoteType::File | NoteType::Image) {
-        return 0;
-    }
-    let file = note.data_file.as_ref();
-    let size = file.and_then(|file| session.export.archive().size_of(file));
-    size.unwrap_or_default()
-}
-
 /// What is in a note, and how many bytes of files had to be read for it.
 fn read<R: Read + Seek>(
     session: &mut Session<R>,
@@ -76,14 +63,18 @@ fn read<R: Read + Seek>(
         Ok(whole) => whole,
         Err(NoPages::Unfit) => {
             tally.once(ImportWarning::PageTooLarge);
-            let original = session
-                .note(ordinal)
-                .and_then(|note| note.data_file.as_ref());
-            let size = original.and_then(|file| session.export.archive().size_of(file));
+            // Whoever reads the report knows as well what becomes of what was said about it.
+            let (export, beside) = session.split((bounds.room, session.is_all));
+            let (draft, _extras) = export.without_content(ordinal, &[], (Said::Kept, beside))?;
+            tally.add_all(&draft.tally);
+            let originals = session.export.originals(ordinal, session.max_file_bytes);
+            tally.add(ImportWarning::FilesLeftOut, originals.too_large.len());
+            let sizes = originals.kept.into_iter();
+            let sizes = sizes.filter_map(|file| session.export.archive().size_of(file));
             let note = ReadNote {
                 ordinal,
                 is_hopeless: true,
-                files: size.into_iter().collect(),
+                files: sizes.collect(),
                 shows: Vec::new(),
                 copies: Vec::new(),
                 warnings: tally.counts(),
@@ -99,15 +90,15 @@ fn read<R: Read + Seek>(
     } = whole;
     tally.add_all(&more);
     let files: Vec<WantedFile> = parts.into_iter().flat_map(|part| part.files).collect();
-    let (copies, compared) = copies(session, ordinal, &files)?;
+    let (copies, compared) = session.export.copies(ordinal, &files)?;
     let shows = files.iter().filter_map(|file| match &file.content {
-        FileContent::Entry(entry) => session.export.tree().attachment_in(entry),
+        FileContent::Entry(entry) => session.export.attachment_in(entry),
         FileContent::Embedded(_) => None,
     });
     let note = ReadNote {
         ordinal,
         is_hopeless: is_lost,
-        shows: shows.map(|attachment| attachment.id.to_string()).collect(),
+        shows: shows.collect(),
         copies,
         files: files.iter().map(|file| session.size(file)).collect(),
         warnings: tally.counts(),

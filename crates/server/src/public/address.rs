@@ -1,16 +1,17 @@
 //! The addresses of public links: where a new one is made, and where one that is kept is opened again.
 //!
 //! An address is `<the server>/shared/<secret>`. The database has the hash of the secret, by which a visitor is
-//! found, and the secret itself sealed with `ZETTEL_SECRET_KEY`, for whoever has full access to the page and asks
-//! for the address again. A server without that key seals nothing, and shows each address once.
+//! found, and the secret itself, for whoever has full access to the page and asks for the address again. With
+//! `ZETTEL_SECRET_KEY` it is sealed there, and without it is stored as it is. A server that gets a key later
+//! leaves what is there as it is and seals each address that it makes from then on.
 //!
-//! What is sealed is bound to its link, so it opens in no other row, and it counts as the address only if it has
-//! the hash that visitors are found by. `zettel verify` asks the same of every link.
+//! What is sealed is bound to its link, so it opens in no other row, and whatever is kept counts as the address
+//! only if it has the hash that visitors are found by. `zettel verify` asks the same of every link.
 
 use zettel_api::{PublicLinkSecret, SecretUrl};
 use zettel_db::SecretHash;
 use zettel_db::public::{
-    AddressKeeping, KeptAddress, LinkPlace, NewAddress, SealedAddress, StoredAddress,
+    ClosedAddress, KeptAddress, LinkPlace, NewAddress, SealedAddress, StoredAddress,
 };
 
 use crate::app_error::AppError;
@@ -21,18 +22,8 @@ use crate::vault::{Sealing, SecretKey, Vault};
 /// What the handlers share.
 #[derive(Debug)]
 pub(crate) struct Addresses {
-    /// `None` without `ZETTEL_SECRET_KEY`: no address is kept.
+    /// `None` without `ZETTEL_SECRET_KEY`: addresses are kept as they are.
     vault: Option<Vault>,
-}
-
-/// What became of asking for an address again.
-#[derive(Debug)]
-pub(crate) enum Opened {
-    Secret(PublicLinkSecret),
-    /// Nothing is kept of it, or this server has no key.
-    ShownOnce,
-    /// What is kept does not open with the key of this server, or is not the address of the link.
-    Damaged,
 }
 
 /// The id of the workspace and of the link. Both have a fixed length.
@@ -58,14 +49,6 @@ impl Addresses {
         }
     }
 
-    /// Whether this server can show an address again, for the database, which says so of each link.
-    pub(crate) fn keeping(&self) -> AddressKeeping {
-        match self.vault {
-            Some(_) => AddressKeeping::Kept,
-            None => AddressKeeping::ShownOnce,
-        }
-    }
-
     /// A new secret for the link at `place`, with what is stored of it. **The only place that makes the two**,
     /// so what is kept is always of the secret that visitors are found by.
     pub(crate) fn make(
@@ -74,31 +57,55 @@ impl Addresses {
     ) -> Result<(PublicLinkSecret, NewAddress), AppError> {
         let secret = PublicLinkSecret::from_bytes(&random_bytes()?);
         let kept = match &self.vault {
-            None => KeptAddress::ShownOnce,
+            None => KeptAddress::Plain(secret.clone()),
             Some(vault) => KeptAddress::Sealed(seal(vault, &secret, place)?),
         };
         let new = NewAddress::new(place, SecretHash::of(&secret), kept);
         Ok((secret, new))
     }
 
-    /// Whether what is stored of an address opens here, and is the address of its link: what `zettel verify`
-    /// asks of each one that has something sealed.
-    pub(crate) fn opens(&self, stored: &StoredAddress) -> bool {
-        matches!(self.open(stored), Opened::Secret(_))
+    /// Why what is stored of an address does not open here: what `zettel verify` asks of each one that is kept.
+    /// `None` if it opens, and is the address of its link.
+    pub(crate) fn why_closed(&self, stored: &StoredAddress) -> Option<ClosedAddress> {
+        self.open(stored).err()
     }
 
-    /// The secret behind what is stored of an address. **The only way from what is sealed to an address.**
-    pub(crate) fn open(&self, stored: &StoredAddress) -> Opened {
-        match (&self.vault, &stored.kept) {
-            (None, _) | (_, KeptAddress::ShownOnce) => Opened::ShownOnce,
-            (Some(vault), KeptAddress::Sealed(sealed)) => {
+    /// The secret behind what is stored of an address. **The only way from what is kept to an address.**
+    pub(crate) fn open(&self, stored: &StoredAddress) -> Result<PublicLinkSecret, ClosedAddress> {
+        let (secret, otherwise) = match (&stored.kept, &self.vault) {
+            (KeptAddress::ShownOnce, _) => return Err(ClosedAddress::NotKept),
+            (KeptAddress::Sealed(_), None) => return Err(ClosedAddress::NoKey),
+            (KeptAddress::Plain(secret), _) => (secret.clone(), ClosedAddress::DamagedPlain),
+            (KeptAddress::Sealed(sealed), Some(vault)) => {
                 let opened = open(vault, sealed, stored.place);
-                // One that opens and is another secret leads nowhere, or to another link.
-                let opened =
-                    opened.filter(|secret| SecretHash::of(secret).matches(stored.hash.as_bytes()));
-                opened.map_or(Opened::Damaged, Opened::Secret)
+                let opened = opened.ok_or(ClosedAddress::AnotherKey)?;
+                (opened, ClosedAddress::DamagedSealed)
             }
+        };
+        // One of another secret leads nowhere, or to another link.
+        if SecretHash::of(&secret).matches(stored.hash.as_bytes()) {
+            Ok(secret)
+        } else {
+            Err(otherwise)
         }
+    }
+}
+
+/// What the log of the server says of an address that somebody has asked for and that does not open. `None` for
+/// a link that has none, which is nothing wrong.
+pub(crate) fn closed_words(why: ClosedAddress) -> Option<&'static str> {
+    match why {
+        ClosedAddress::NotKept => None,
+        ClosedAddress::NoKey => Some("it is sealed, and ZETTEL_SECRET_KEY is not set"),
+        ClosedAddress::AnotherKey => Some(
+            "it was sealed with another ZETTEL_SECRET_KEY than the one that is set, or it is damaged",
+        ),
+        ClosedAddress::DamagedSealed => Some(
+            "what is stored of it is damaged, though ZETTEL_SECRET_KEY is the right one: the link needs a new address",
+        ),
+        ClosedAddress::DamagedPlain => Some(
+            "what is stored of it is damaged, and it was not sealed: the link needs a new address",
+        ),
     }
 }
 
@@ -173,11 +180,11 @@ mod tests {
                 .any(|part| part == &secret.expose().as_bytes()[..8])
         );
         let whole = stored(here, &new, KeptAddress::Sealed(sealed.clone()));
-        let Opened::Secret(opened) = ours.open(&whole) else {
+        let Ok(opened) = ours.open(&whole) else {
             panic!("it does not open");
         };
         assert_eq!(opened.expose(), secret.expose());
-        assert!(ours.opens(&whole));
+        assert_eq!(ours.why_closed(&whole), None);
 
         // In another row, in another workspace, and with another key.
         for elsewhere in [
@@ -191,42 +198,69 @@ mod tests {
             },
         ] {
             let moved = stored(elsewhere, &new, KeptAddress::Sealed(sealed.clone()));
-            assert!(matches!(ours.open(&moved), Opened::Damaged));
+            assert_eq!(ours.why_closed(&moved), Some(ClosedAddress::AnotherKey));
         }
-        assert!(matches!(addresses("ac").open(&whole), Opened::Damaged));
-        assert!(!addresses("ac").opens(&whole));
+        assert_eq!(
+            addresses("ac").why_closed(&whole),
+            Some(ClosedAddress::AnotherKey)
+        );
 
         // Sealed for this link, and of a secret that is not the one that visitors are found by.
         let (_, other, _) = kept(&ours, here);
         let swapped = stored(here, &other, KeptAddress::Sealed(sealed.clone()));
-        assert!(matches!(ours.open(&swapped), Opened::Damaged));
+        assert_eq!(
+            ours.why_closed(&swapped),
+            Some(ClosedAddress::DamagedSealed)
+        );
 
         for at in 0..SealedAddress::BYTES {
             let mut changed = sealed.as_bytes().to_vec();
             changed[at] ^= 1;
             let changed = KeptAddress::Sealed(SealedAddress::new(changed).unwrap());
             let changed = stored(here, &new, changed);
-            assert!(matches!(ours.open(&changed), Opened::Damaged), "byte {at}");
+            let why = ours.why_closed(&changed);
+            assert_eq!(why, Some(ClosedAddress::AnotherKey), "byte {at}");
         }
     }
 
     #[test]
-    fn a_server_without_a_secret_key_keeps_nothing_and_shows_nothing() {
-        let none = Addresses::new(None);
-        assert_eq!(none.keeping(), AddressKeeping::ShownOnce);
-        let here = place();
-        let (_, new) = none.make(here).unwrap();
-        assert_eq!(new.kept(), &KeptAddress::ShownOnce);
-        let shown_once = stored(here, &new, KeptAddress::ShownOnce);
-        assert!(matches!(none.open(&shown_once), Opened::ShownOnce));
+    fn a_server_without_a_secret_key_keeps_an_address_as_it_is_and_opens_none_that_is_sealed() {
+        let (none, ours, here) = (Addresses::new(None), addresses("ab"), place());
+        let (secret, new) = none.make(here).unwrap();
+        assert_eq!(new.kept(), &KeptAddress::Plain(secret.clone()));
+        let plain = stored(here, &new, new.kept().clone());
+        // Also on a server that has got a key since.
+        for server in [&none, &ours] {
+            let Ok(opened) = server.open(&plain) else {
+                panic!("it does not open");
+            };
+            assert_eq!(opened, secret);
+        }
 
-        // What a server with a key has sealed stays shut on one without.
-        let ours = addresses("ab");
-        assert_eq!(ours.keeping(), AddressKeeping::Kept);
         let (_, new, sealed) = kept(&ours, here);
         let whole = stored(here, &new, KeptAddress::Sealed(sealed));
-        assert!(matches!(none.open(&whole), Opened::ShownOnce));
-        assert!(matches!(ours.open(&shown_once), Opened::ShownOnce));
+        assert_eq!(none.why_closed(&whole), Some(ClosedAddress::NoKey));
+        // Not the secret that visitors are found by.
+        let swapped = stored(here, &new, KeptAddress::Plain(secret));
+        assert_eq!(none.why_closed(&swapped), Some(ClosedAddress::DamagedPlain));
+        // From a version that kept none.
+        let old = stored(here, &new, KeptAddress::ShownOnce);
+        assert_eq!(none.why_closed(&old), Some(ClosedAddress::NotKept));
+        assert_eq!(ours.why_closed(&old), Some(ClosedAddress::NotKept));
+    }
+
+    /// Whoever reads the log looks for another key only where one can help.
+    #[test]
+    fn each_reason_has_its_own_words_in_the_log() {
+        let said = |why| closed_words(why).unwrap();
+        assert_eq!(closed_words(ClosedAddress::NotKept), None);
+        assert!(said(ClosedAddress::NoKey).contains("ZETTEL_SECRET_KEY is not set"));
+        assert!(said(ClosedAddress::AnotherKey).contains("another ZETTEL_SECRET_KEY"));
+        assert!(said(ClosedAddress::DamagedSealed).contains("ZETTEL_SECRET_KEY is the right one"));
+        assert!(!said(ClosedAddress::DamagedPlain).contains("ZETTEL_SECRET_KEY"));
+        for damaged in [ClosedAddress::DamagedSealed, ClosedAddress::DamagedPlain] {
+            assert!(said(damaged).ends_with("the link needs a new address"));
+        }
     }
 
     #[test]

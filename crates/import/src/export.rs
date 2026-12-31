@@ -31,7 +31,15 @@ impl<R: Read + Seek> Export<R> {
     /// # Errors
     /// [`ImportError::Archive`], [`ImportError::MissingMeta`] or [`ImportError::Meta`].
     pub fn open(reader: R, limits: &Limits) -> Result<Self, ImportError> {
-        let mut archive = Archive::open(reader, limits)?;
+        Self::of(Archive::open(reader, limits)?, limits)
+    }
+
+    /// Reads the metadata of an archive that was vetted against the same limits.
+    ///
+    /// # Errors
+    /// [`ImportError::MissingMeta`] or [`ImportError::Meta`], and [`ImportError::Archive`] if the archive can no longer be
+    /// read.
+    pub fn of(mut archive: Archive<R>, limits: &Limits) -> Result<Self, ImportError> {
         let meta = EntryPath::parse(META_FILE).map_err(|_problem| ImportError::MissingMeta)?;
         if let Some(size) = archive.oversized(&meta) {
             let limit = limits.max_meta_bytes;

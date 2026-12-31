@@ -17,6 +17,8 @@ use crate::Memory;
 use crate::collab::{Collab, WriterDb};
 use crate::files::Findings;
 
+#[path = "older_tests.rs"]
+mod older;
 #[path = "turns_tests.rs"]
 mod turns;
 

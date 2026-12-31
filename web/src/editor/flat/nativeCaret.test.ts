@@ -59,7 +59,7 @@ it("a letter lands where a key has put the caret, although something was drawn r
 
 it("a letter is bold where a key has put the caret, when bold was chosen right after it", () => {
   const client = movedByBrowser();
-  client.editor.commands.toggleBold();
+  client.editor.commands.toggleMark("bold");
   type(client);
   expect(outline(client)).toBe("one | Ztwo words");
   expect(client.editor.getHTML()).toContain("<strong>Z</strong>");

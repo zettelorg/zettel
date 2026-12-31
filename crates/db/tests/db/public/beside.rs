@@ -12,13 +12,15 @@ use tokio::task::JoinSet;
 use zettel_api::{
     ApiErrorCode, GrantChange, Grantee, PasswordSignIn, PublicLinkId, SetGrant, UserChange, UserId,
 };
-use zettel_db::public::{AddressKeeping, KeptAddress, SealedAddress};
+use zettel_db::public::{KeptAddress, SealedAddress};
 use zettel_db::{Db, DbError, InstanceAdmin};
 
 use super::consent::is_public;
 use super::kept::full;
 use super::told::{names, told, told_by_each};
-use super::{ALONE, FOR_EVER, address_with, log, new_address, publish, publish_as, visitor};
+use super::{
+    ALONE, FOR_EVER, address_with, log, new_address, opened, publish, publish_as, visitor,
+};
 use crate::support::{refused_as, session};
 use crate::tree::support::Stage;
 
@@ -240,7 +242,7 @@ async fn a_link_beside_one_whose_time_is_over_is_told_as_well() -> Result<()> {
 #[tokio::test]
 async fn who_gets_an_address_is_asked_under_the_lock_of_the_workspace() -> Result<()> {
     let stage = Stage::new().await?;
-    let db = stage.db.clone().with_link_addresses(AddressKeeping::Kept);
+    let db = &stage.db;
     let (owner, member) = (&stage.owner, &stage.member);
     let page = stage.pages.restricted;
     db.set_page_grant(member, page, full(owner)).await?;
@@ -254,7 +256,8 @@ async fn who_gets_an_address_is_asked_under_the_lock_of_the_workspace() -> Resul
         let lines = log(&stage.test_db).await?.into_iter();
         anyhow::Ok(lines.filter(|line| line.contains("address_shown")).count())
     };
-    db.show_public_link_address(owner, page, link.id).await?;
+    db.show_public_link_address(owner, page, link.id, &opened)
+        .await?;
     assert_eq!(shown().await?, 1);
 
     hold(&stage, ACCESS_THAT_GOES).await?;
@@ -273,9 +276,12 @@ async fn who_gets_an_address_is_asked_under_the_lock_of_the_workspace() -> Resul
     // the database, where nobody outside sees them wait.
     let asking = {
         let other = Db::from_pool(stage.test_db.pool().clone());
-        let other = other.with_link_addresses(AddressKeeping::Kept);
         let owner = owner.clone();
-        start(async move { other.show_public_link_address(&owner, page, link.id).await })
+        start(async move {
+            other
+                .show_public_link_address(&owner, page, link.id, &opened)
+                .await
+        })
     };
     stage.test_db.until_waiting(1).await?;
     stage.test_db.open_door().await?;

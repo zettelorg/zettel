@@ -15,6 +15,7 @@ use zettel_collab::{
 use zettel_doc::engine::{ClientId, EditRefusal, OctoEngine, UpdateWeight};
 
 use super::accounts::Accounts;
+use super::alone::{Alone, Letters, next};
 use super::footprint::Footprint;
 use super::jobs::Done;
 use super::opening::OpenRoom;
@@ -78,6 +79,8 @@ pub(super) struct Live {
     /// What the room has to hear next, because of what it said.
     pub(super) next: VecDeque<Input>,
     storage: StorageState,
+    /// Somebody who has the room for themselves.
+    alone: Option<Alone>,
 }
 
 impl Live {
@@ -105,6 +108,7 @@ impl Live {
             jobs: JoinSet::new(),
             next: VecDeque::new(),
             storage: StorageState::Ok,
+            alone: None,
             rooms,
             handle,
         }
@@ -116,7 +120,7 @@ impl Live {
     }
 
     /// Goes on until the room ends.
-    pub(super) async fn run(&mut self, mut letters: mpsc::Receiver<ToRoom>) -> End {
+    pub(super) async fn run(&mut self, mut letters: Letters) -> End {
         let mut course = self.rooms.helm.follow();
         course.mark_changed();
         let mut changes = self.rooms.budgets.changes();
@@ -171,13 +175,14 @@ impl Live {
 
     async fn wait(
         &mut self,
-        letters: &mut mpsc::Receiver<ToRoom>,
+        letters: &mut Letters,
         course: &mut watch::Receiver<Course>,
         changes: &mut watch::Receiver<u64>,
     ) -> Event {
         let room = self.room.as_ref();
         let deadline = room.and_then(|room| room.next_deadline());
-        let at = [deadline, self.accounts.next_change()];
+        let alone = self.alone.as_mut().and_then(Alone::ends);
+        let at = [deadline, self.accounts.next_change(), alone];
         let at = at.into_iter().flatten().min();
         // While it reads its document again, everything stays where it is, and slows down whoever sends.
         let is_listening = room.is_some_and(|room| !room.is_waiting());
@@ -190,7 +195,7 @@ impl Live {
             () = self.handle.news() => Event::News,
             () = sleep_until(at) => Event::Time,
             Ok(()) = changes.changed() => Event::Time,
-            letter = letters.recv(), if is_listening => letter.map_or(Event::Nobody, Event::Letter),
+            letter = next(letters, &mut self.alone), if is_listening => letter.map_or(Event::Nobody, Event::Letter),
         }
     }
 
@@ -303,6 +308,10 @@ impl Live {
                 self.edit(plan, author, reply).await?;
                 self.weigh();
                 drop(loads);
+                Ok(())
+            }
+            ToRoom::Alone(alone) => {
+                self.alone = Some(alone.begins());
                 Ok(())
             }
             ToRoom::Words { range, reply } => {

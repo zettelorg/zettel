@@ -6,9 +6,6 @@ pub enum SkipReason {
     /// Its type has no counterpart.
     #[error("notes of this type are not supported")]
     UnsupportedType,
-    /// It is a script or widget for Trilium.
-    #[error("Trilium scripts are not imported")]
-    Script,
     /// It is protected, and the export holds only a placeholder.
     #[error("the note is protected, and the export does not contain its content")]
     Protected,

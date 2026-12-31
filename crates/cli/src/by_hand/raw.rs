@@ -114,7 +114,7 @@ pub(super) async fn run(
         repeat: known.map_or_else(|| Repeat::of_unknown(&method), Repeat::of),
         method,
         url,
-        body,
+        body: body.into(),
     };
     let delivered = client.exchange(&outgoing).await;
     let reply = match delivered.map_err(|error| after.unanswered(error))? {

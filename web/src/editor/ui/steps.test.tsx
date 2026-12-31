@@ -58,6 +58,11 @@ const pages: PageDirectory = {
   href: () => "",
   open: () => undefined,
   createSubpage: () => Promise.resolve(testId("PageId", 6)),
+  people: {
+    find: () => "Ben",
+    subscribe: () => () => undefined,
+    search: () => [{ id: testId("UserId", 2), name: "Ben", hint: "" }],
+  },
 };
 
 const files = () =>
@@ -264,6 +269,7 @@ const ROWS: Record<StepName, Row> = {
     },
   },
   pageLink: { open: [""], typed: "b [[clo", act: (page) => void press(page, "Enter") },
+  mention: { open: [""], typed: "b @be", act: (page) => void press(page, "Enter") },
   subpage: {
     open: [""],
     typed: "b /sub",

@@ -84,10 +84,10 @@ pub enum PublicLinkStanding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum PublicLinkAddress {
-    /// The server keeps it, sealed. Whoever has full access to the page can ask for it.
+    /// The server keeps it. Whoever has full access to the page can ask for it.
     Kept,
-    /// It was shown when it was made, and is kept nowhere: the link is from before addresses were kept, or
-    /// this server has no secret key to seal one with. A new address takes its place.
+    /// It was shown when it was made, and is kept nowhere: the link is from before every address was kept. A new
+    /// address takes its place, and is kept.
     ShownOnce,
 }
 
@@ -155,7 +155,7 @@ pub enum ShownAddress {
     Address {
         address: SecretUrl,
     },
-    /// The server cannot show it: nothing is kept of it, or what is kept does not open with the secret key that
+    /// The server cannot show it: nothing is kept of it, or it was sealed with another secret key than the one that
     /// the server has now. The second can happen to a link that is listed as `kept`. A new address can be made.
     ShownOnce,
 }
