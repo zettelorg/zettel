@@ -143,6 +143,18 @@ export async function holdSimilar(page: Page, items: () => Hit[], similar: () =>
   return open;
 }
 
+/** What the server says of pages that mean the same as `asked`. */
+export async function similarTo(
+  page: Page,
+  workspace_id: string,
+  asked: ReturnType<typeof searchFor>,
+) {
+  const { body } = await call(page, `POST ${W}/search`, { path: { workspace_id }, body: asked });
+  const similar = at(body, "similar");
+  const pages: unknown[] = Array.isArray(similar) ? similar : [];
+  return { meaning: read(body, "meaning"), similar: pages.map((found) => read(found, "id")) };
+}
+
 /** A search for some words, as the app sends one that nobody has narrowed by anything but tags. */
 export const searchFor = (text: string, tag_ids: string[] = []) => ({
   text,

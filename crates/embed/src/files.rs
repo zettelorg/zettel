@@ -84,3 +84,24 @@ fn checksum(file: &mut File) -> io::Result<String> {
     file.rewind()?;
     Ok(hex::encode(hash.finalize()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The container image has the same model, or it would not be opened there.
+    #[test]
+    fn the_image_has_this_model() {
+        let dockerfile = include_str!("../../../Dockerfile");
+        let from = format!("ARG MODEL=https://huggingface.co/{REPOSITORY}/resolve/{REVISION}\n");
+        assert!(dockerfile.contains(&from), "{from}");
+        for ModelFile { path, sha256, .. } in [NETWORK, WORDS] {
+            let added = format!(
+                "--checksum=sha256:{sha256} \\\n    ${{MODEL}}/{path} /layer/model/{path}\n"
+            );
+            assert!(dockerfile.contains(&added), "{added}");
+        }
+        let licence = include_str!("../../../deploy/model/LICENSE");
+        assert!(licence.contains(REPOSITORY) && licence.contains(REVISION));
+    }
+}

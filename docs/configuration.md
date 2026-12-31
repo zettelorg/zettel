@@ -1118,7 +1118,7 @@ below everything else, once somebody has stopped typing for a moment. The answer
 A search waits for them half a second at most, beyond what it takes for the words, and `meaning` says why there is nothing similar yet. Of several copies of a page there is one. It is not asked for a search with words in quotes, with a word to leave out, for titles
 only or by date: whoever searches like that wants exactly this.
 
-It is off by default, and the container image does not have the model.
+It is off by default. The container image has the model, so there `ZETTEL_MEANING=on` is all that it takes.
 
 ### `ZETTEL_MEANING`
 
@@ -1147,7 +1147,7 @@ does the memory for the search index, for imports and for exports.
 
 ### `ZETTEL_MEANING_MODEL`
 
-The folder with the model. In a copy of the sources, `mise run fetch:model` gets it into `models/bekko-embedding-v1-a25m`, 230 MB. The server compares the checksums, and takes no other
+The folder with the model. The container image has it in `/model`, with its licence, and sets this. In a copy of the sources, `mise run fetch:model` gets it into `models/bekko-embedding-v1-a25m`, 230 MB. The server compares the checksums, and takes no other
 model.
 
 - **Default:** none
@@ -1213,12 +1213,13 @@ else could take its requests while the database is away. [kubernetes.md](kuberne
 
 ## What the container image sets by itself
 
-| Name                     | Value               | Why                                                                                                 |
-| ------------------------ | ------------------- | --------------------------------------------------------------------------------------------------- |
-| `ZETTEL_BIND`            | `0.0.0.0:8080`      | Otherwise nobody outside of the container could reach the server                                    |
-| `ZETTEL_CACHE_DIR`       | `/var/cache/zettel` | The only place that the server writes to                                                            |
-| `MALLOC_ARENA_MAX`       | `2`                 | Without these two the server keeps memory that it does not use, and the system may end it for that. |
-| `MALLOC_MMAP_THRESHOLD_` | `131072`            | Without a container set both yourself, on Linux                                                     |
+| Name                     | Value               | Why                                                                                                         |
+| ------------------------ | ------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `ZETTEL_BIND`            | `0.0.0.0:8080`      | Otherwise nobody outside of the container could reach the server                                            |
+| `ZETTEL_CACHE_DIR`       | `/var/cache/zettel` | The only place that the server writes to                                                                    |
+| `ZETTEL_MEANING_MODEL`   | `/model`            | The model behind [search by meaning](#search-by-meaning) is there. It is read only with `ZETTEL_MEANING=on` |
+| `MALLOC_ARENA_MAX`       | `2`                 | Without these two the server keeps memory that it does not use, and the system may end it for that.         |
+| `MALLOC_MMAP_THRESHOLD_` | `131072`            | Without a container set both yourself, on Linux                                                             |
 
 It also sets `SSL_CERT_FILE` to the certificate authorities that are in the image. The server runs as the user 65532, never as root, and listens on port 8080. There is no shell in the
 image: [the commands of `zettel`](#the-commands-of-the-program) are all that can run in it.

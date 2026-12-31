@@ -78,9 +78,24 @@ RUN cargo build --release --locked -p zettel-server --bin zettel --features embe
 # The runtime image has no shell that could make a folder.
 RUN install --directory --mode 0700 --owner 65532 --group 65532 /cache/zettel
 
+# --- model: what search by meaning reads pages with, and its licence. It is off until somebody sets ZETTEL_MEANING=on.
+# These are the files and the revision of crates/embed/src/files.rs, which a test there compares. All of it is dated to the
+# beginning of time, so that the layer has the same bytes in each build: nobody gets 230 MB again for a new version.
+FROM rust:${RUST_VERSION}-slim-trixie AS model
+ARG MODEL=https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m/resolve/44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c
+ADD --chmod=0644 --checksum=sha256:d676a3d4f769e63de4bf6778068761eced1721f29b1b6909e94b3f9544e2edd3 \
+    ${MODEL}/onnx/model.onnx /layer/model/onnx/model.onnx
+ADD --chmod=0644 --checksum=sha256:8bd47075711f75a143d1b78e01a41cc65c1c591b00d3cfeffc23db07adce1392 \
+    ${MODEL}/tokenizer.json /layer/model/tokenizer.json
+COPY --chmod=0644 deploy/model/LICENSE /layer/model/LICENSE
+RUN find /layer -type d -exec chmod 0755 {} + && find /layer -exec touch --date=@0 {} +
+
 # --- runtime: distroless/cc = glibc + CA certificates, no shell, no package
 # manager, runs as uid 65532.
 FROM gcr.io/distroless/cc-debian13:nonroot AS runtime
+# Below everything that is new in each version.
+COPY --from=model /layer/ /
+ENV ZETTEL_MEANING_MODEL=/model
 COPY --from=builder /src/target/release/zettel /usr/local/bin/zettel
 # For the search indexes, which the server makes from the database. They are the only thing that it writes to a
 # disk. A named volume here gets the owner and the rights of this folder.
