@@ -1,125 +1,27 @@
-import { act, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
-import * as Y from "yjs";
+import { act, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
-import type { ThreadId } from "@/api/types";
 import { testId } from "@/test/ids";
 
 import { bodyOf } from "../../collab/body";
 import { closedToggles, flipToggle } from "../../flat/outlinePlugin";
+import { caret, caretAt, closePagesAfterEach, press, run, shown, typeText } from "../testing";
+
 import {
-  caret,
-  caretAt,
-  closePagesAfterEach,
-  openPage,
-  openPair,
-  press,
-  run,
-  shown,
-  typeText,
-  type OpenPage,
-} from "../testing";
-import type { CommentedText, MarkedWords, ShownThreads, TextComments, WordsLook } from "./talk";
-import { threadsOn } from "./words";
+  first,
+  second,
+  open,
+  looking,
+  mark,
+  highlights,
+  words,
+  bar,
+  comment,
+  lettersBetween,
+  placeIn,
+} from "./testing";
 
 closePagesAfterEach();
-
-const first = testId("ThreadId", 1);
-const second = testId("ThreadId", 2);
-
-/** The comments beside a text: what they were asked, and what they say of the threads. */
-function talk(begins: Partial<ShownThreads> = {}) {
-  const listeners = new Set<() => void>();
-  let shown: ShownThreads = {
-    mayWrite: true,
-    lookOf: () => "open",
-    doing: { is: "nothing" },
-    ...begins,
-  };
-  const texts: CommentedText[] = [];
-  const tell = (changes: Partial<ShownThreads>) => {
-    shown = { ...shown, ...changes };
-    act(() => listeners.forEach((listener) => listener()));
-  };
-  const written: MarkedWords[] = [];
-  const comments: TextComments = {
-    shown: () => shown,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    write: (words) => written.push(words),
-    open: vi.fn(),
-    attach: (text) => {
-      texts.push(text);
-      return () => texts.splice(texts.indexOf(text), 1);
-    },
-  };
-  const text = () => {
-    const [found] = texts;
-    if (found === undefined) throw new Error("The text is not there");
-    return found;
-  };
-  const words = () => {
-    const last = written.at(-1);
-    if (last === undefined) throw new Error("Nobody wants to comment");
-    return last;
-  };
-  return { comments, tell, text, words, written, listeners };
-}
-
-/** A page with comments beside it, once what draws them has come, as it does a moment after the page. */
-async function open(lines: readonly string[], begins?: Partial<ShownThreads>) {
-  const beside = talk(begins);
-  const page = openPage(lines, { ui: [{ comments: beside.comments }] });
-  await arrived();
-  return { page, ...beside };
-}
-
-const arrived = () =>
-  act(async () => {
-    await Promise.resolve();
-  });
-
-/** How the words of the threads look: those that are not named are like any others. */
-const looking =
-  (looks: Readonly<Partial<Record<ThreadId, WordsLook>>>): ShownThreads["lookOf"] =>
-  (thread) =>
-    looks[thread] ?? "quiet";
-
-/** Puts the mark of a thread on letters of a line, as the server does. */
-function mark({ editor }: OpenPage, thread: ThreadId, from: number, to: number): void {
-  const type = editor.schema.marks["comment"];
-  if (type === undefined) throw new Error("There is no mark for comments");
-  act(() => {
-    editor.view.dispatch(editor.state.tr.addMark(from, to, type.create({ threadId: thread })));
-    // What comes from the server is drawn from the start. This was written here, which nobody does.
-    editor.view.dispatch(editor.state.tr.setMeta("comments", true));
-  });
-}
-
-/** Every highlight of a thread, as its letters. */
-const highlights = (thread: ThreadId) =>
-  [...document.querySelectorAll(`[data-of="${thread}"]`)].map((one) => one.textContent);
-const words = (thread: ThreadId) => document.querySelector<HTMLElement>(`[data-of="${thread}"]`);
-const bar = () => within(screen.getByRole("toolbar"));
-const comment = () => userEvent.click(bar().getByRole("button", { name: "Comment" }));
-
-/** The letters between two places that were made for the server, as anybody else's document has them. */
-function lettersBetween({ doc }: OpenPage, start: string, end: string): string {
-  const at = (hex: string) => {
-    const bytes = Uint8Array.from(hex.match(/../g) ?? [], (two) => Number.parseInt(two, 16));
-    return Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(bytes), doc);
-  };
-  const [from, to] = [at(start), at(end)];
-  if (!(from?.type instanceof Y.XmlText) || to?.type !== from.type) return "not one text";
-  const letters: string[] = [];
-  for (let item = from.type._start; item !== null; item = item.right) {
-    if (!item.deleted && item.content instanceof Y.ContentString) letters.push(item.content.str);
-  }
-  return letters.join("").slice(from.index, to.index);
-}
 
 describe("a comment on marked text", () => {
   it("begins with the button of the bar: the words are known, stand out, and are no longer marked", async () => {
@@ -152,12 +54,49 @@ describe("a comment on marked text", () => {
     expect(between?.start).toMatch(/^(?:[0-9a-f]{2})+$/);
   });
 
-  it("has no place once its words are gone", async () => {
-    const { page, words: asked, text } = await open(["hello wide world"]);
-    caretAt(page, [0, 6], [0, 10]);
+  it("has no place once its words are gone, wherever else the page says the same", async () => {
+    const {
+      page,
+      words: asked,
+      text,
+    } = await open(["wide or wide", "as wide as that", "wide or wide"]);
+    caretAt(page, [0, 0], [0, 4]);
     await comment();
-    act(() => void page.editor.commands.deleteRange({ from: 7, to: 11 }));
+    act(() => void page.editor.commands.deleteRange({ from: 1, to: 5 }));
     expect(text().placesOf(asked())).toBeNull();
+    // Nor does what somebody writes in their place take the comment, though it be the same letters.
+    caretAt(page, [0, 0]);
+    typeText(page, "Tall");
+    expect(text().placesOf(asked())).toBeNull();
+  });
+
+  it("does not go to the only other place either, when its own whole line is deleted", async () => {
+    const { page, words: asked, text } = await open(["see you Tuesday", "Tuesday", "end"]);
+    caretAt(page, [0, 8], [0, 15]);
+    await comment();
+    const line = page.editor.state.doc.child(0).nodeSize;
+    act(() => void page.editor.commands.deleteRange({ from: 0, to: line }));
+    expect(shown(page)[0]).toBe("Tuesday");
+    expect(text().placesOf(asked())).toBeNull();
+  });
+
+  it("follows its words when their line is moved, split and joined, which writes them anew", async () => {
+    const { page, words: asked, text } = await open(["wide", "a wide b wide c", "end"]);
+    const now = () => {
+      const between = text().placesOf(asked());
+      const letters = lettersBetween(page, between?.start ?? "", between?.end ?? "");
+      const [line, offset] = placeIn(page, between?.start ?? "");
+      return [letters, line, offset];
+    };
+    caretAt(page, [1, 9], [1, 13]);
+    await comment();
+    press(page, "Mod-Shift-ArrowDown");
+    expect(shown(page)).toEqual(["wide", "end", "a wide b wide c"]);
+    expect(now()).toEqual(["wide", "a wide b wide c", 9]);
+    caretAt(page, [2, 7]);
+    press(page, "Enter");
+    expect(shown(page)).toEqual(["wide", "end", "a wide ", "b wide c"]);
+    expect(now()).toEqual(["wide", "b wide c", 2]);
   });
 
   it("marks the words again when it is given up", async () => {
@@ -326,62 +265,4 @@ it("writes nothing into the page by itself", async () => {
   tell({ lookOf: looking({ [first]: "read" }), doing: { is: "reading", thread: first } });
   tell({ lookOf: looking({}), doing: { is: "nothing" } });
   expect(bodyOf(page.doc).toJSON()).toBe(before);
-});
-
-describe("two people on one page", () => {
-  async function pair(lines: readonly string[]) {
-    const beside = talk();
-    const both = openPair(lines, [{ comments: beside.comments }]);
-    await arrived();
-    return { ...both, ...beside };
-  }
-  /** The letters of a page that have the mark of a thread. */
-  const marked = ({ editor }: OpenPage, thread: ThreadId): string => {
-    const found: string[] = [];
-    editor.state.doc.descendants((node) => {
-      if (threadsOn(node).includes(thread)) found.push(node.text ?? "");
-    });
-    return found.join("");
-  };
-
-  it("lose neither comment when both arrive on the same words at once", async () => {
-    const { a, b, sync } = await pair(["hello wide world"]);
-    mark(a, first, 1, 11);
-    mark(b, second, 7, 17);
-    sync();
-    for (const page of [a, b]) {
-      expect(marked(page, first)).toBe("hello wide");
-      expect(marked(page, second)).toBe("wide world");
-    }
-    expect(shown(a)).toEqual(shown(b));
-  });
-
-  it("keep the comment on its words while the other one types in them and around them", async () => {
-    const { a, b, sync } = await pair(["hello wide world"]);
-    mark(a, first, 7, 11);
-    caretAt(b, [0, 0]);
-    typeText(b, "Oh, ");
-    caretAt(b, [0, 12]);
-    typeText(b, "-");
-    sync();
-    expect(shown(a)).toEqual(["Oh, hello wi-de world"]);
-    expect(marked(a, first)).toBe("wi-de");
-    expect(marked(a, first)).toBe(marked(b, first));
-  });
-
-  it("have a comment on the words as they are by then, whatever the other one has done", async () => {
-    const { a, b, sync, words: asked, text } = await pair(["one", "hello wide world"]);
-    caretAt(a, [1, 6], [1, 10]);
-    act(() => void press(a, "Mod-Alt-m"));
-    expect(asked().quote).toBe("wide");
-    caretAt(b, [1, 0]);
-    typeText(b, "Oh, ");
-    caretAt(b, [0, 3]);
-    press(b, "Enter");
-    sync();
-    const between = text().placesOf(asked());
-    expect(lettersBetween(a, between?.start ?? "", between?.end ?? "")).toBe("wide");
-    // And the other one, who has the same letters, finds them at the same places.
-    expect(lettersBetween(b, between?.start ?? "", between?.end ?? "")).toBe("wide");
-  });
 });

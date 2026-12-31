@@ -4,18 +4,24 @@ import { type EditorState, Plugin } from "@tiptap/pm/state";
 
 import { limits } from "@/api/limits";
 import type { Inline, PageId, ThreadId, UserId } from "@/api/types";
-import { keepCommentDraft, keptCommentWords } from "@/api/comment-drafts";
+import { keepCommentDraft, keptCommentWords, type WrittenWords } from "@/api/comment-drafts";
+import { plainLine } from "@/api/comment-words";
 
 import { BaseKeys } from "../schema/baseKeys";
 import { setLink } from "../ui/format/marks";
-import { type PageDirectory, shownTitle } from "../ui/pages/directory";
+import type { PageDirectory } from "../ui/pages/directory";
 import { PageLinks } from "../ui/pages/pageViews";
-import { SOMEBODY } from "../ui/people/directory";
 import { addressBefore, NOT_TEXT, TypedLinks } from "../ui/text/typedLinks";
 import { contentOf, lettersIn, lineOf, saysSomething } from "./line";
 import { suggestions } from "./menu";
 import { commentSchema } from "./schema";
 import { Undo } from "./undo";
+
+/**
+ * Takes a comment that is to be sent: as the server takes it, and as the field had it at that
+ * moment, by which the draft of it is known later.
+ */
+export type Send = (said: Inline[], words: WrittenWords) => void;
 
 /** What a field for a comment is opened with. */
 export interface FieldOptions {
@@ -32,8 +38,8 @@ export interface FieldOptions {
   pages: PageDirectory | null;
   /** What a person is called for this reader, or `null` if they may not know. */
   people: (id: UserId) => string | null;
-  /** Enter, with the comment as the server takes it. Only for one that says something and fits. */
-  send: (said: Inline[]) => void;
+  /** Enter, with the comment. Only for one that says something and fits. */
+  send: Send;
   /** Escape. The words stay kept. */
   close: () => void;
 }
@@ -66,23 +72,6 @@ function saidIn(doc: Node): Inline[] {
 
 const peopleIn = (said: readonly Inline[]): number =>
   new Set(said.flatMap((piece) => (piece.type === "mention" ? [piece.user_id] : []))).size;
-
-/** What a comment says as plain text, with the names that whoever writes it sees. */
-const textOf = (said: readonly Inline[], { pages, people }: FieldOptions): string =>
-  said
-    .map((piece) => {
-      switch (piece.type) {
-        case "text":
-          return piece.text;
-        case "line_break":
-          return "\n";
-        case "mention":
-          return `@${people(piece.user_id) ?? SOMEBODY}`;
-        case "page_link":
-          return shownTitle(pages?.find(piece.page_id) ?? null);
-      }
-    })
-    .join("");
 
 const measures = new WeakMap<Node, Measure>();
 
@@ -149,16 +138,16 @@ function linkLastAddress(editor: Editor): void {
 }
 
 /** Sends what the field says, if that may be sent. Tells whether it was. */
-export function send(editor: Editor, to: (said: Inline[]) => void): boolean {
+export function send(editor: Editor, to: Send): boolean {
   linkLastAddress(editor);
   const { said, fits } = measureOf(editor.state);
-  if (fits) to(said);
+  if (fits) to(said, editor.getJSON());
   return fits;
 }
 
 interface KeysOptions {
   label: string;
-  send: (said: Inline[]) => void;
+  send: Send;
   close: () => void;
 }
 
@@ -231,8 +220,9 @@ export function openField(element: HTMLElement, options: FieldOptions): Editor {
   const start = startOf(editor, options);
   editor.chain().setMeta("addToHistory", false).setContent(start, { emitUpdate: false }).run();
   editor.on("update", () => {
-    const { place, page, thread } = options;
-    const text = textOf(measureOf(editor.state).said, options);
+    const { place, page, thread, pages, people } = options;
+    const names = { person: people, page: (id: PageId) => pages?.find(id)?.title ?? null };
+    const text = plainLine(measureOf(editor.state).said, names);
     const words = isEmpty(editor.state.doc) ? null : editor.getJSON();
     keepCommentDraft({ place, page, thread, text }, words);
   });

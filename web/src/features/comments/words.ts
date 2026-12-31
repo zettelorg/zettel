@@ -1,12 +1,6 @@
 import type { CommentAuthor, Thread, ThreadAnchor, ThreadState } from "@/api/types";
+import { nameOf } from "@/api/comment-words";
 import { programName } from "@/features/history";
-
-/** Whoever wrote a comment and is no longer in the workspace. */
-export const SOMEBODY_WHO_LEFT = "Somebody who left";
-
-/** The name of who wrote a comment, without the program that wrote it for them. */
-export const nameOf = (by: CommentAuthor): string =>
-  by.kind === "person" ? by.person.display_name : SOMEBODY_WHO_LEFT;
 
 /** " through Claude" for what a program wrote with somebody's token, as the history says it. */
 export const throughOf = (by: CommentAuthor): string =>

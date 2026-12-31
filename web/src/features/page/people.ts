@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Member, PageId, UserId, WorkspaceRole } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
@@ -49,6 +49,15 @@ export function offeredTo(
   }
 }
 
+/** The same names with those of `people`: the same map while there is no other name in it. */
+function withNames(
+  names: ReadonlyMap<UserId, string>,
+  people: readonly PersonEntry[],
+): ReadonlyMap<UserId, string> {
+  if (people.every(({ id, name }) => names.get(id) === name)) return names;
+  return new Map([...names, ...people.map(({ id, name }) => [id, name] as const)]);
+}
+
 /** Whom a guest sees all the same: who else is on the page, and who is named in its comments. */
 function useSeenHere(page: PageId): readonly PersonEntry[] {
   const present = usePresence(page);
@@ -84,20 +93,27 @@ export function usePeople(page: PageId): PeopleDirectory {
       known.some(({ id }) => id === me) ? known : [...known, { id: me, name: myName, hint: "" }],
     [known, me, myName],
   );
-  const now = useRef(people);
+  // A name that was seen stays known while the page is shown: a guest is told no other one, and
+  // "@Ben" in the text is not somebody else because Ben has closed the page.
+  const [names, setNames] = useState<ReadonlyMap<UserId, string>>(() =>
+    withNames(new Map(), people),
+  );
+  const allNames = withNames(names, people);
+  if (allNames !== names) setNames(allNames);
+  const now = useRef({ people, names });
   const listeners = useRef(new Set<() => void>());
   useEffect(() => {
-    now.current = people;
+    now.current = { people, names };
     for (const listener of [...listeners.current]) listener();
-  }, [people]);
+  }, [people, names]);
   return useMemo<PeopleDirectory>(
     () => ({
-      find: (id) => now.current.find((person) => person.id === id)?.name ?? null,
+      find: (id) => now.current.names.get(id) ?? null,
       subscribe: (listener) => {
         listeners.current.add(listener);
         return () => listeners.current.delete(listener);
       },
-      search: (query) => searchPeople(now.current, query),
+      search: (query) => searchPeople(now.current.people, query),
     }),
     [],
   );

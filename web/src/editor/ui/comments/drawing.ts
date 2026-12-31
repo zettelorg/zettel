@@ -8,8 +8,9 @@ import type { ThreadId } from "@/api/types";
 
 import { causedByYjs } from "../../schema/origin";
 import type { Drawing } from "../drawnLater";
-import { rangeOf } from "../kept";
+import type { Range } from "../kept";
 import { putBeside } from "./beside";
+import { placeOf } from "./found";
 import type { Doing, MarkedWords, TextComments, WordsLook } from "./talk";
 import { commentedText, nextThread, threadsAtCaret, threadsOn, writeOnWords } from "./words";
 
@@ -23,14 +24,39 @@ const looks: Record<WordsLook, Record<string, string> | null> = {
   read: { class: "commented", role: "mark", "data-read": "" },
 };
 
+/** A stretch of the text of one block that has the mark of a thread, counted from its beginning. */
+interface Marked extends Range {
+  thread: ThreadId;
+}
+
+const NONE: readonly Marked[] = [];
+
+/** What was read of each block. One that nobody has changed is the same node, and is not read again. */
+const read = new WeakMap<Node, readonly Marked[]>();
+
+function markedIn(block: Node): readonly Marked[] {
+  const known = read.get(block);
+  if (known !== undefined) return known;
+  const found: Marked[] = [];
+  block.descendants((node, pos) => {
+    if (!node.isText) return;
+    for (const thread of threadsOn(node)) {
+      found.push({ thread, from: pos + 1, to: pos + 1 + node.nodeSize });
+    }
+  });
+  const marked = found.length === 0 ? NONE : found;
+  read.set(block, marked);
+  return marked;
+}
+
 /**
- * The highlights on a piece of a line. **Each belongs to one thread, which this person can read and
- * which is open or being read**: where threads lie over each other there is one for each of them.
+ * The highlights on the text of a block. **Each belongs to one thread, which this person can read
+ * and which is open or being read**: where threads lie over each other there is one for each of them.
  * Whoever may only read the page has no caret in it: the words can take the focus themselves then.
  */
-function highlightsOn(node: Node, pos: number, comments: TextComments, isEditable: boolean) {
+function highlightsOn(block: Node, pos: number, comments: TextComments, isEditable: boolean) {
   const { lookOf } = comments.shown();
-  return threadsOn(node).flatMap((thread) => {
+  return markedIn(block).flatMap(({ thread, from, to }) => {
     const look = looks[lookOf(thread)];
     if (look === null) return [];
     // An element of its own: without a name for it, ProseMirror makes one of all that lie here.
@@ -40,7 +66,7 @@ function highlightsOn(node: Node, pos: number, comments: TextComments, isEditabl
       "data-of": thread,
       ...(!isEditable && { tabindex: "-1" }),
     };
-    return [Decoration.inline(pos, pos + node.nodeSize, attrs, HIGHLIGHT)];
+    return [Decoration.inline(pos + from, pos + to, attrs, HIGHLIGHT)];
   });
 }
 
@@ -55,42 +81,52 @@ function wordsOf(doing: Doing): MarkedWords | null {
   }
 }
 
-function drawAll(state: EditorState, comments: TextComments, editor: Editor): DecorationSet {
+function drawAll(state: EditorState, comments: TextComments, isEditable: boolean): DecorationSet {
   const { doc } = state;
   const found: Decoration[] = [];
-  doc.descendants((node, pos) => {
-    if (node.isText) found.push(...highlightsOn(node, pos, comments, editor.isEditable));
+  doc.forEach((block, pos) => {
+    if (markedIn(block) !== NONE) found.push(...highlightsOn(block, pos, comments, isEditable));
   });
-  const about = rangeOf(state, wordsOf(comments.shown().doing)?.kept ?? null);
+  const words = wordsOf(comments.shown().doing);
+  const about = words && placeOf(state, words);
   if (about) found.push(Decoration.inline(about.from, about.to, { class: "commented-now" }));
   return DecorationSet.create(doc, found);
 }
 
+/** Calls back for the blocks between the first and the last that are other ones than before. */
+function forEachChanged(before: Node, doc: Node, act: (block: Node, pos: number) => void): void {
+  const [old, now] = [before.children, doc.children];
+  const shared = Math.min(old.length, now.length);
+  let first = 0;
+  while (first < shared && old[first] === now[first]) first += 1;
+  let kept = 0;
+  while (kept < shared - first && old[old.length - 1 - kept] === now[now.length - 1 - kept])
+    kept += 1;
+  let pos = 0;
+  now.forEach((block, index) => {
+    if (index >= first && index < now.length - kept) act(block, pos);
+    pos += block.nodeSize;
+  });
+}
+
 /**
- * After a change that was made here: what is drawn moves with its text, and the highlights are read
- * again where something was written, such as a block that was moved with its comments.
+ * After a change that was made here: what is drawn moves with its text, and the highlights of each
+ * block that is another one now are drawn anew. A whole block and no less: what somebody types can
+ * cut the pieces of its line in other places than before, so a highlight that is there may lie over
+ * several of them.
  */
 function followed(
-  { mapping, doc }: Transaction,
+  { mapping, doc, before }: Transaction,
   was: DecorationSet,
   comments: TextComments,
   isEditable: boolean,
 ): DecorationSet {
   let now = was.map(mapping, doc);
-  mapping.maps.forEach((map, index) => {
-    const later = mapping.slice(index + 1);
-    map.forEach((_oldStart, _oldEnd, start, end) => {
-      const [from, to] = [later.map(start, -1), later.map(end, 1)];
-      doc.nodesBetween(from, to, (node, pos) => {
-        if (!node.isText) return;
-        const end = pos + node.nodeSize;
-        // It also finds those that only touch the piece, which are of its neighbours.
-        const old = now
-          .find(pos, end, (spec) => spec === HIGHLIGHT)
-          .filter((one) => one.from < end && one.to > pos);
-        now = now.remove(old).add(doc, highlightsOn(node, pos, comments, isEditable));
-      });
-    });
+  forEachChanged(before, doc, (block, pos) => {
+    const gone = now
+      .find(pos, pos + block.nodeSize, (spec) => spec === HIGHLIGHT)
+      .filter(({ from, to }) => from < pos + block.nodeSize && to > pos);
+    now = now.remove(gone).add(doc, highlightsOn(block, pos, comments, isEditable));
   });
   return now;
 }
@@ -161,7 +197,8 @@ export function commentDrawing(editor: Editor, comments: TextComments): Drawing 
     draw: (state, was) => {
       // What is typed here is in the shared document a moment later, so the places are counted. What
       // others write replaces whole blocks, and everything is looked up by its letters and marks.
-      if (!was || causedByYjs([was.tr])) return drawAll(state, comments, editor);
+      if (!was || causedByYjs([was.tr])) return drawAll(state, comments, editor.isEditable);
+      if (!was.tr.docChanged) return was.now;
       return followed(was.tr, was.now, comments, editor.isEditable);
     },
     begin: (again) => {

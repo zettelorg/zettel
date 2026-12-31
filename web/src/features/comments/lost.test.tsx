@@ -59,6 +59,26 @@ describe("words for a comment whose place is gone", () => {
     expect(hasDraft(`comment-draft:thread:${one.id}`)).toBe(false);
   });
 
+  it("are shown when somebody resolves the thread meanwhile, until it is open again", async () => {
+    const one = asked();
+    const server = threadServer([one]);
+    const { user, told } = await openPlan(server);
+    await user.click(await screen.findByRole("button", { name: "Answer…" }));
+    await waitFor(async () => expect(await field("Answer")).toHaveFocus());
+    await user.keyboard("The 15th");
+    server.resolve(one, ben);
+    told();
+    expect(await screen.findByText(/^You wrote the answer/)).toHaveTextContent(
+      "You wrote the answer “The 15th” to a thread that is resolved by now, which was not sent. Reopen the thread to go on.",
+    );
+    one.status = { state: "open" };
+    told();
+    await waitFor(() =>
+      expect(screen.queryByText(/^You wrote the answer/)).not.toBeInTheDocument(),
+    );
+    expect(hasDraft(`comment-draft:thread:${one.id}`)).toBe(true);
+  });
+
   it("are shown after a reload too: for a comment that was changed and is gone", async () => {
     const other = testId("CommentId", 40);
     typed(`comment:${other}`, "Or the 16th?", 1);

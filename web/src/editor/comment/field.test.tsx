@@ -126,7 +126,7 @@ describe("what is kept of a comment", () => {
     });
     expect(hasCommentDraft(PLACE)).toBe(false);
     typeText(field, "b");
-    dropCommentDraft(PLACE);
+    dropCommentDraft(PLACE, field.editor.getJSON());
     expect(hasCommentDraft(PLACE)).toBe(false);
   });
 
@@ -188,7 +188,7 @@ describe("what is kept of a comment whose place is gone", () => {
     });
     typeText(field, "soon");
     field.view.unmount();
-    expect(commentDraftsOf(PLAN)).toEqual([
+    expect(commentDraftsOf(PLAN)).toMatchObject([
       { place: "thread:four", page: PLAN, thread, text: "Ask @Ben\nsoon" },
     ]);
     expect(commentDraftsOf(testId("PageId", 8))).toEqual([]);

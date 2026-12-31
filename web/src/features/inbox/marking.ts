@@ -1,10 +1,11 @@
-import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { Notification, NotificationId, NotificationState, WorkspaceId } from "@/api/types";
 
-import { toldKey, type Told } from "./queries";
+import type { Told } from "./queries";
 
 const N = "/api/workspaces/{workspace_id}/notifications";
 
@@ -27,34 +28,41 @@ function marked(told: Notification, mark: Mark): Notification {
   return told.id <= mark.id ? { ...told, state: "read" } : told;
 }
 
-/** Shows it at once, in both lists. That of what is unread loses it as soon as it is asked for anew. */
-function showMarked(client: QueryClient, workspace: WorkspaceId, mark: Mark): void {
-  for (const which of ["all", "unread"] as const) {
-    client.setQueryData<Told>(toldKey(workspace, which), (told) =>
-      told === undefined
-        ? told
-        : {
-            ...told,
-            pages: told.pages.map((part) => ({
-              ...part,
-              items: part.items.map((one) => marked(one, mark)),
-            })),
-          },
-    );
-  }
-}
+/** The list with the marks that are on their way: the same list while there are none. */
+export const withMarks = (told: Told, marks: readonly Mark[]): Told =>
+  marks.length === 0
+    ? told
+    : {
+        ...told,
+        pages: told.pages.map((part) => ({
+          ...part,
+          items: part.items.map((one) => marks.reduce(marked, one)),
+        })),
+      };
+
+const NONE: readonly Mark[] = [];
 
 /**
- * Marks what was told as read, or as unread again. It is shown at once, and the lists and the number in the sidebar
- * are asked for again after the answer, so a refusal shows what is true. That a notification is not there any
- * more is no failure of it: its comment or its page has gone meanwhile.
+ * Marks what was told as read, or as unread again. **A mark is shown from the press on, until a list
+ * that was asked for after the answer says how it is**: `marks` are those on their way, in the order
+ * in which they were pressed, and lie over whatever list arrives meanwhile. So no older answer takes
+ * one back, however many are pressed, and a refusal shows what is true. That a notification is not
+ * there any more is no failure of it: its comment or its page has gone meanwhile.
  */
 export function useMark(workspace: WorkspaceId) {
   const client = useQueryClient();
-  return useMutation({
+  const [marks, setMarks] = useState(NONE);
+  const { mutate } = useMutation({
     mutationFn: (mark: Mark) => send(workspace, mark),
-    onMutate: (mark) => showMarked(client, workspace, mark),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.inbox(workspace) }),
+    onMutate: (mark) => setMarks((now) => [...now, mark]),
+    onSettled: async (_answer, _error, mark) => {
+      try {
+        await client.invalidateQueries({ queryKey: keys.inbox(workspace) });
+      } finally {
+        setMarks((now) => now.filter((one) => one !== mark));
+      }
+    },
     meta: { handles: ["not_found"] },
   });
+  return { marks, mark: mutate };
 }

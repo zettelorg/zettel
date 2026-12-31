@@ -2,14 +2,15 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { Thread, ThreadState } from "@/api/types";
+import type { Thread, ThreadId, ThreadState } from "@/api/types";
 import { EmptyState, IconButton, Tab, TabList, TabPanel, Tabs } from "@/ui";
 
 import { useDesk } from "./desk";
 import { LoadFailure } from "./entry";
 import { ThreadList } from "./list";
 import { More } from "./more";
-import { OnWords } from "./on-words";
+import type { OnWords } from "./desk";
+import { WordsField } from "./on-words";
 import { One } from "./one";
 import { threadsQuery } from "./queries";
 import { useReader, type Who } from "./reader";
@@ -112,8 +113,12 @@ export interface PanelProps {
   /** The page is in the trash: its comments are shown, and nothing is written. */
   frozen: boolean;
   talk: Talk;
+  /** Where a comment on marked words is written now. */
+  begun: OnWords;
   /** Shows something else in the panel, or closes it. */
   onShow: (view: PanelView) => void;
+  /** The comment that was begun in this turn has its thread. */
+  onMade: (turn: number, thread: ThreadId) => void;
 }
 
 /** What is in the panel under its name. */
@@ -122,7 +127,9 @@ function Shown({
   who,
   frozen,
   talk,
+  begun,
   onShow,
+  onMade,
   onAllShown,
 }: PanelProps & { onAllShown: () => void }) {
   const all = () => onShow({ is: "all" });
@@ -133,13 +140,14 @@ function Shown({
       return <One key={view.thread} view={view} who={who} frozen={frozen} onAll={all} />;
     case "words":
       return (
-        <OnWords
+        <WordsField
           key={view.turn}
           view={view}
+          place={begun}
           who={who}
           talk={talk}
           onAll={all}
-          onMade={(thread) => onShow({ is: "one", thread, focus: true })}
+          onMade={(thread) => onMade(view.turn, thread)}
           onClose={() => onShow({ is: "closed" })}
         />
       );

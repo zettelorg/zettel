@@ -252,6 +252,3 @@ export const BLOCK_CHOICES: readonly BlockChoice[] = [
 export const TEXT_CHOICES: readonly BlockChoice[] = BLOCK_CHOICES.filter(
   ({ make, group }) => make.is === "text" && group === "Basic blocks",
 );
-
-export const choiceOf = (id: string): BlockChoice | undefined =>
-  BLOCK_CHOICES.find((choice) => choice.id === id);

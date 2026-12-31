@@ -13,14 +13,14 @@ page reads it. Somebody with a public link never does.
 Words with a comment on them stand out while its thread is open. A press on them opens the thread, and so does the key with the caret in
 them. Where several threads lie on the same words, each more press opens the next one. The words above a thread lead back to the text.
 
-| What happens                                 | What you see                                                                  |
-| -------------------------------------------- | ----------------------------------------------------------------------------- |
-| Somebody writes in the words, or around them | the comment stays on its words, wherever they go                              |
-| The words are deleted                        | the thread stays, under **No longer in the text**, with what they said        |
-| They are deleted while you write about them  | your comment is not sent, and the field says so: copy it, or mark other words |
-| The thread is resolved                       | the words are words like any others, and the thread is under **Resolved**     |
-| Two people comment on the same words at once | both threads are there                                                        |
-| The page is not saved yet when you send      | the comment waits until it is, because the server has to know the letters     |
+| What happens                                 | What you see                                                                            |
+| -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Somebody writes in the words, or around them | the comment stays on its words, wherever they go                                        |
+| The words are deleted                        | the thread stays, under **No longer in the text**, with what they said                  |
+| They are deleted while you write about them  | your comment is not sent, and the field says so: copy it, or mark other words           |
+| The thread is resolved                       | the words are words like any others, and the thread is under **Resolved**               |
+| Two people comment on the same words at once | both threads are there                                                                  |
+| The page is not saved yet when you send      | the comment waits until it is, and shows so: **Change it** takes it back into its field |
 
 A comment can be about 5,000 characters of text at most, in 100 pieces, and one letter has 20 threads at most. Code takes no comment.
 
@@ -43,5 +43,5 @@ answers in a thread that you wrote in, or comments on a page that you made. Foll
 ## What you have typed
 
 What you type for a comment is kept in this browser until the server has it, or you empty the field. If its place is gone by then, because
-the thread, the comment or the page was deleted or closed to you, it is shown where that was, with **Copy comment** and **Put it away**.
+the thread, the comment or the page was deleted or closed to you, it is shown where that was, with **Copy comment** and **Put it away**. So is an answer to a thread that somebody has resolved meanwhile: reopen it to go on.
 Nothing else drops it but signing out.

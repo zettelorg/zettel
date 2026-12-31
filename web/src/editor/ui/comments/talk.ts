@@ -13,6 +13,8 @@ export interface MarkedWords {
   /** What they say, or their beginning: one line, to show what the comment is about. */
   quote: string;
   kept: Kept;
+  /** The whole line that they stood in, or `null` for words in several blocks. */
+  line: string | null;
 }
 
 /** How a thread was asked for: with the mouse the caret stays in the text, with a key the focus goes to the thread. */
