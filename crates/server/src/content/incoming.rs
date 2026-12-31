@@ -13,7 +13,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, HttpBody as _};
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts as _, Request};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
@@ -107,7 +107,10 @@ async fn may_write(parts: &mut Parts, state: &AppState) -> Result<(Scope, PageId
     Ok((scope, page_id))
 }
 
-/// Takes the bytes in. Of those that are larger than what other routes take there is one for each account.
+/// Takes the bytes in. Of those that are larger than what other routes take there is one for each account. Whoever sends without
+/// saying how much waits for that turn too, and keeps it only if it was much: a request can go on for long after this, for
+/// the files of its text, and nobody waits for one that has a few words. A tool says nothing in a header, and has all of
+/// it here.
 async fn receive(
     state: &AppState,
     account: UserId,
@@ -116,15 +119,22 @@ async fn receive(
 ) -> Result<Incoming, AppError> {
     let length = headers.get(header::CONTENT_LENGTH);
     let length = length.and_then(|length| length.to_str().ok()?.parse::<usize>().ok());
-    if length.is_none_or(|length| length > BODY_LIMIT) {
-        let turn = Some(Arc::new(sending(state, account).await?));
+    let length = length.or_else(|| usize::try_from(body.size_hint().exact()?).ok());
+    if length.is_none_or(is_large) {
+        let turn = sending(state, account).await?;
         let bytes = in_time(body).await?;
+        let turn = is_large(bytes.len()).then(|| Arc::new(turn));
         return Ok(Incoming { bytes, turn });
     }
     let mut request = Request::new(body);
     DefaultBodyLimit::max(WIRE_LIMITS.body_request_bytes).apply(&mut request);
     let bytes = Bytes::from_request(request, state).await?;
     Ok(Incoming { bytes, turn: None })
+}
+
+/// Whether other routes would not take so many bytes.
+fn is_large(bytes: usize) -> bool {
+    bytes > BODY_LIMIT
 }
 
 /// All of a body, if it comes fast enough.
