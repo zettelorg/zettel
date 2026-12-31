@@ -83,6 +83,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/authentik.md](docs/authentik.md): sign in with authentik, step by step, and how groups and people there stay in step with Zettel.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
+- [docs/import.md](docs/import.md): bring your notes in from Trilium, what becomes of code and images, and importing the same export again.
 - [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, in which nothing runs.
 - [docs/embeds.md](docs/embeds.md): previews of links and videos of other sites, and what they tell those sites.

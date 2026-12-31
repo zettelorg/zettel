@@ -118,6 +118,8 @@ pub enum Warning {
     FormulaAsText,
     /// A Mermaid diagram, kept as its source.
     DiagramAsCode,
+    /// A code note that Trilium ran, such as a widget. Its source is kept and does nothing here.
+    ScriptAsCode,
     /// A saved search, of which there is what it asks for.
     SearchAsText,
     /// A web view, of which there is the address.
@@ -333,6 +335,7 @@ impl Warning {
             | Self::CustomTaskState { .. }
             | Self::FormulaAsText
             | Self::DiagramAsCode
+            | Self::ScriptAsCode
             | Self::SearchAsText
             | Self::WebViewAsLink
             | Self::RenderedNoteAsLink
@@ -380,6 +383,7 @@ impl fmt::Display for Warning {
             Self::UnknownCallout { class } => write!(f, "unknown callout `{class}`"),
             Self::CustomTaskState { state } => write!(f, "`{state}` is not a standard to-do state"),
             Self::DiagramAsCode => f.write_str("a diagram was kept as its source"),
+            Self::ScriptAsCode => f.write_str("a script of Trilium was kept as its source"),
             Self::SearchAsText => f.write_str("a saved search was kept as text"),
             Self::WebViewAsLink => f.write_str("a web view became a link"),
             Self::RenderedNoteAsLink => f.write_str("what another note renders became a link"),

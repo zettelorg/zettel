@@ -115,12 +115,14 @@ fn what_will_be_lost_is_said_before() -> Result<()> {
     assert_eq!(warned("board0000000"), [(W::CollectionLayoutLost, 1)]);
     assert_eq!(warned("belowcanvas0"), [(W::ParentNotImported, 1)]);
     assert_eq!(warned("damaged00000"), [(W::DamagedContent, 1)]);
+    assert_eq!(warned("widget000000"), [(W::ScriptAsCode, 1)]);
+    assert_eq!(warned("backend00000"), []);
     assert_eq!(warned("missing00000"), [(W::MissingFile, 1)]);
 
     let report = &found.report;
     // The author, the relations, the names of files and layouts, what makes a note a program, and what a search or a web
     // view is about.
-    assert_eq!(report.kept_attributes, 10);
+    assert_eq!(report.kept_attributes, 11);
     let ReportedLabels::Shown { tags } = &report.labels else {
         panic!("{report:?}");
     };
