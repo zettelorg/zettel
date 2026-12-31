@@ -179,6 +179,20 @@ impl StoredAddress {
     }
 }
 
+/// What came of asking for the address of a link again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskedAddress {
+    /// It is given out, and the log of the workspace says so. Only [`Db::show_public_link_address`] makes one.
+    Given(PublicLinkSecret),
+    /// Nothing is kept of it.
+    NotKept,
+    /// The server could not open what is kept, so nobody has got anything.
+    DoesNotOpen,
+}
+
+/// How a server opens what is kept of an address. `None`: it cannot, or it is not the address of the link.
+pub type OpenAddress<'a> = &'a (dyn Fn(&StoredAddress) -> Option<PublicLinkSecret> + Sync);
+
 /// What was looked at in one part of the way through all links.
 #[derive(Debug, Clone, Default)]
 pub struct InspectedAddresses {
@@ -269,10 +283,10 @@ pub(super) async fn replace(
 }
 
 impl Db {
-    /// What is stored of the address of a link, for somebody with full access to its page who asks to see it
-    /// again. **The only way by which a kept address leaves for a request.** It decides under the lock of the
-    /// workspace, and writes down that the address was shown, because that hands out a secret: a line for each
-    /// time that somebody asks for one that is kept.
+    /// The address of a link, for somebody with full access to its page who asks to see it again. **The only way by
+    /// which a kept address leaves for a request.** It decides under the lock of the workspace, and has the server
+    /// `open` what is stored there: so an address that is given out always has its line in the log, in the same
+    /// transaction, and one that does not open has none.
     ///
     /// # Errors
     ///
@@ -284,11 +298,12 @@ impl Db {
         scope: &Scope,
         page: PageId,
         link: PublicLinkId,
-    ) -> Result<StoredAddress, DbError> {
+        open: OpenAddress<'_>,
+    ) -> Result<AskedAddress, DbError> {
         // A link that has ended goes for good first, in a transaction of its own: asking for its address is
         // refused, and what a refused transaction took away would come back with it.
         self.end_dead_links_of(scope.workspace_id()).await;
-        retry(|| self.show_public_link_address_once(scope, page, link)).await
+        retry(|| self.show_public_link_address_once(scope, page, link, open)).await
     }
 
     async fn show_public_link_address_once(
@@ -296,7 +311,8 @@ impl Db {
         scope: &Scope,
         page: PageId,
         link: PublicLinkId,
-    ) -> Result<StoredAddress, DbError> {
+        open: OpenAddress<'_>,
+    ) -> Result<AskedAddress, DbError> {
         scope.require_person()?;
         let mut tx = self.write_in(scope).await?;
         tx.live_page(page, MANAGING).await?;
@@ -312,13 +328,18 @@ impl Db {
         .bind(link.0)
         .fetch_optional(tx.conn())
         .await?;
-        let address = row.ok_or(NO_LINK)?.read()?;
-        if address.kept != KeptAddress::ShownOnce {
+        let stored = row.ok_or(NO_LINK)?.read()?;
+        let asked = if stored.kept == KeptAddress::ShownOnce {
+            AskedAddress::NotKept
+        } else if let Some(secret) = open(&stored) {
             tx.audit(&WorkspaceAudit::PublicLinkAddressShown { page, link })
                 .await?;
-        }
+            AskedAddress::Given(secret)
+        } else {
+            AskedAddress::DoesNotOpen
+        };
         tx.commit().await?;
-        Ok(address)
+        Ok(asked)
     }
 
     /// The next links on this way, up to `limit` of them, with what is kept of their addresses. `None` at the

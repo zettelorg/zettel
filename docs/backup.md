@@ -54,7 +54,8 @@ The search index needs no backup. It is in a volume of its own, `search-index`, 
 
 **Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there. If it has a `ZETTEL_SECRET_KEY`, keep that copy in
 another place than the backup: whoever has both can read the keys of your providers, gets the address of every public link, which opens its page, and can ask your sign-in
-provider about people as this server does. Without a `ZETTEL_SECRET_KEY` the addresses of public links are in the backup as they are.
+provider about people as this server does. Without a `ZETTEL_SECRET_KEY` the addresses of public links are in the backup as they are. Setting a key later does
+not change those that are there already: each stays readable in every new backup until its link gets a [new address](configuration.md#zettel_secret_key) or ends.
 
 ## Try a backup out
 
