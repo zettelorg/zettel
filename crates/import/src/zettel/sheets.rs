@@ -48,7 +48,7 @@ pub struct Sheet {
     pub parent: Option<usize>,
     /// Why it is there, if it was somewhere else.
     pub moved: Option<Moved>,
-    /// How many of its files the export could not take along.
+    /// How many of its files the archive does not have.
     pub lost_files: usize,
     /// Its Markdown or HTML, if the archive has that.
     pub text: Option<EntryPath>,
@@ -152,10 +152,13 @@ impl Gathered {
             return self.missing(&record, Lack::Damaged);
         }
         let first = self.files.len();
+        let mut absent = 0;
         for file in head.files {
             let Ok(entry) = EntryPath::parse(&file.path) else {
+                absent += 1;
                 continue;
             };
+            absent += usize::from(!archive.has_name(&entry));
             let known = archive.known(&entry);
             let text = known.as_ref().map_or(entry.as_str().len(), |_known| 0);
             self.hold(size_of::<PageFile>() + FOR_A_TABLE + text + file.file.name.as_str().len())?;
@@ -180,7 +183,9 @@ impl Gathered {
                 times: Some((head.created_at, head.updated_at)),
                 parent: None,
                 moved: None,
-                lost_files: self.lost_files.get(&head.id).copied().unwrap_or_default(),
+                // The export knows of those that went away while it was made. They are not in the archive either.
+                lost_files: (self.lost_files.get(&head.id).copied())
+                    .map_or(absent, |lost| lost.max(absent)),
                 text: text.and_then(|text| archive.known(&text)),
                 record: Some(record),
                 tags: head.tags,

@@ -297,3 +297,41 @@ fn a_bomb_is_still_refused() {
     let read = PageRecord::read_pieces(Metered::new(&mut &*vec![b' '; 40 << 20], room));
     assert!(matches!(read, Err(PageNotRead::NoRoom)), "{read:?}");
 }
+
+/// The releases up to 0.3.0 packed whatever a page said. Where a server takes only small files, the text for people is left
+/// out, and it is not what a page is made of.
+#[test]
+fn a_text_that_nobody_reads_refuses_no_export() {
+    let sheets = [Sheet::new(1, None, "Trip", vec![code("x".repeat(3 << 20))])];
+    let zip = packed_tightly(&written(&Setting::new(ExportFormat::Markdown), &sheets));
+    let small = Limits {
+        max_entry_bytes: 1 << 20,
+        ..Limits::default()
+    };
+    let mut export = open(zip.clone(), &small).unwrap();
+    let has_record = |sheet: &zettel_import::Sheet| sheet.record.is_some();
+    let place = export.sheets().iter().position(has_record).unwrap();
+    let read = export.page(place, PLENTY).unwrap().unwrap();
+    assert_eq!(read.blocks.unwrap().to_translate(), {
+        let PageContent::Whole { blocks } = &sheets[0].content else {
+            panic!("it is whole");
+        };
+        blocks.clone()
+    });
+    assert_eq!(export.archive().ignored().len(), 1);
+    // Of any other program it is a bomb.
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for (name, bytes) in unpacked(&zip) {
+        if name != "zettel/export.json" {
+            writer.start_file(name, options).unwrap();
+            writer.write_all(&bytes).unwrap();
+        }
+    }
+    let other = writer.finish().unwrap().into_inner();
+    let refused = Archive::open(Cursor::new(other), &small).err();
+    assert!(matches!(
+        refused,
+        Some(ArchiveError::ExpansionTooHigh { .. })
+    ));
+}

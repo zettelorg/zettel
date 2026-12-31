@@ -180,11 +180,19 @@ impl<'a, R> List<'a, R> {
     fn further_place(&self, clone: &ClonePlacement) -> Option<NewItem> {
         let original = self.export.tree().note(&clone.note)?;
         let of = self.parent(Some(&clone.note))?;
+        let mut tally = Tally::default();
+        if clone
+            .prefix
+            .as_ref()
+            .is_some_and(|it| !it.trim().is_empty())
+        {
+            tally.once(ImportWarning::PrefixLeftOut);
+        }
         Some(item(
             clone.note.as_str(),
             (&original.title, original.note_type.as_str()),
             self.parent(clone.parent.as_ref()),
-            (NewItemState::CloneOf(of), Tally::default()),
+            (NewItemState::CloneOf(of), tally),
         ))
     }
 
