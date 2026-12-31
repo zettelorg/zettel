@@ -109,7 +109,8 @@ the others that the usual list leaves out. Areas whose tools are in no list, in 
 of all tools that the token may use. The lists change what is shown, not what is allowed, and a call is checked in the
 same way whatever the assistant has read before.
 
-A long list comes in parts of about 40,000 characters, and each says how to get the next one.
+Every list is an object with `items` and `next`. A long one comes in parts of about 40,000 characters: if `next` is not `null`, the
+next part is asked for with it as `after`, and with all other arguments as before. `limit` asks for fewer items at once.
 
 `search_pages` gives up to 20 pages at a time, or fewer with `limit`, and of each only what it takes to choose one: the
 title, where it is, a piece of its text, when it was edited and its address. `read_page` has the rest.
