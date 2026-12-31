@@ -3,26 +3,29 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{NewProperty, Property, PropertyEdit, PropertyId, PropertyList, WorkspaceId};
+use zettel_api::{
+    ChangeProperty, NewProperty, Property, PropertyDraft, PropertyId, PropertyList, WorkspaceId,
+};
 
 use super::PropertyPath;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberWithFull, FullMember, PageScoped, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Lists the properties of the workspace, by name.
 ///
-/// The columns of databases are not among them: `get_database` has those. A guest, and a token for one
-/// space, get only those that a page has a value of which they can read.
+/// The columns of databases are not among them: `get_database` has those. `{"name": "Priority", "kind": "select", "options": […]}`:
+/// name a property in `change_page_properties` by its `name` or its `id`.
+///
+/// A guest, and a token for one space, get only those that a page has a value of which they can read. An admin also gets those
+/// that were deleted in the last 30 days, for `restore_property`.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/properties",
     tag = "properties",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-in-space" = json!(true)),
@@ -36,13 +39,15 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn list_properties(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
 ) -> Result<Json<PropertyList>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().properties(&scope).await?))
 }
 
 /// Makes a property of the workspace, which any page can have a value of.
+///
+/// `{"name": "Priority", "kind": "select", "options": ["High", "Low"]}`. A column of a database alone is made with `add_column`.
 ///
 /// Everybody in the workspace but guests can see its name. `conflict`: there is one with this name,
 /// whatever its case and its accents, or the name is "Tags", which the tags of the workspace have (`field`
@@ -52,7 +57,6 @@ pub(crate) async fn list_properties(
     path = "/api/workspaces/{workspace_id}/properties",
     tag = "properties",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("add")),
@@ -68,25 +72,26 @@ pub(crate) async fn list_properties(
     )
 )]
 pub(crate) async fn create_property(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
-    Body(_new): Body<NewProperty>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMember>,
+    Body(new): Body<NewProperty>,
 ) -> Result<(StatusCode, Json<Property>), AppError> {
-    Err(not_built())
+    let draft = PropertyDraft::try_from(new)?;
+    let made = state.db().create_property(&scope, &draft).await?;
+    Ok((StatusCode::CREATED, Json(made)))
 }
 
-/// Gives a property another name, or has a relation offer other pages, wherever the property stands.
+/// Gives a property another name, or has a relation offer the rows of another database, wherever the property stands.
 ///
-/// For a column of a database it takes `edit` on the database. A property of the workspace is changed by
+/// What is left out stays. For a column of a database it takes `edit` on the database. A property of the workspace is changed by
 /// everybody but guests. `conflict`: its home has another one with this name, whatever its case and its
 /// accents, or it is of the workspace and the name is "Tags" (`field` is `name`); or it is the tags of the
-/// workspace, which cannot be changed. `bad_request`: `set_offers` for a property that is no relation (`field` is `edit`).
+/// workspace, which cannot be changed. `bad_request`: `relates_to` for a property that is no relation, or that names no database.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}",
     tag = "properties",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
@@ -97,7 +102,7 @@ pub(crate) async fn create_property(
         ("workspace_id" = WorkspaceId, Path),
         ("property_id" = PropertyId, Path),
     ),
-    request_body = PropertyEdit,
+    request_body = ChangeProperty,
     responses(
         (status = 200, description = "The changed property", body = Property),
         Refusals,
@@ -105,27 +110,26 @@ pub(crate) async fn create_property(
     )
 )]
 pub(crate) async fn change_property(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PropertyPath {
-        property_id: _property,
-    }): PathParams<PropertyPath>,
-    Body(_edit): Body<PropertyEdit>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PropertyPath { property_id }): PathParams<PropertyPath>,
+    Body(change): Body<ChangeProperty>,
 ) -> Result<Json<Property>, AppError> {
-    Err(not_built())
+    change.check()?;
+    let changed = state.db().change_property(&scope, property_id, &change);
+    Ok(Json(changed.await?))
 }
 
 /// Deletes a property and its values on every page, also on those that the caller cannot see.
 ///
 /// It can be brought back for 30 days, and is gone for good then. For a column of
 /// a database it takes full access to the database. A property of the workspace is deleted by an admin.
-/// One that is not there stays away. `conflict`: it is the tags of the workspace.
+/// `conflict`: it is the tags of the workspace.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}",
     tag = "properties",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("full")),
         ("x-effect" = json!("destroy")),
@@ -142,13 +146,12 @@ pub(crate) async fn change_property(
     )
 )]
 pub(crate) async fn delete_property(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberWithFull>,
-    PathParams(PropertyPath {
-        property_id: _property,
-    }): PathParams<PropertyPath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberWithFull>,
+    PathParams(PropertyPath { property_id }): PathParams<PropertyPath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().delete_property(&scope, property_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Brings a deleted property back, with the values that the pages had of it.
@@ -161,7 +164,6 @@ pub(crate) async fn delete_property(
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/restore",
     tag = "properties",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("full")),
         ("x-effect" = json!("change")),
@@ -178,11 +180,10 @@ pub(crate) async fn delete_property(
     )
 )]
 pub(crate) async fn restore_property(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberWithFull>,
-    PathParams(PropertyPath {
-        property_id: _property,
-    }): PathParams<PropertyPath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberWithFull>,
+    PathParams(PropertyPath { property_id }): PathParams<PropertyPath>,
 ) -> Result<Json<Property>, AppError> {
-    Err(not_built())
+    let restored = state.db().restore_property(&scope, property_id).await?;
+    Ok(Json(restored))
 }

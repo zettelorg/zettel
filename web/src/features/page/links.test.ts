@@ -49,7 +49,13 @@ function follow<Value>(followed: Followed<Value>): Followed<Value> {
 const linksOf = (asked: AskedOfServer<ReadonlyMap<string, LinkPreview>>): string[] =>
   asked.is === "here" ? [...asked.value.keys()] : [asked.is];
 
-const INFO = { name: "Zettel", version: "1.0.0", link_previews: "on", embeds: "off" } as const;
+const INFO = {
+  name: "Zettel",
+  version: "1.0.0",
+  ui: null,
+  link_previews: "on",
+  embeds: "off",
+} as const;
 
 describe("what the server knows of the links of a page", () => {
   it("is asked for when a block follows it and not before, and then in every part", async () => {

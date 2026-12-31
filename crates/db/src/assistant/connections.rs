@@ -44,6 +44,17 @@ pub struct StoredConnection {
     pub workspace_daily_tokens: u32,
 }
 
+impl StoredConnection {
+    /// Whether what is sent over this connection goes to the same place in the same way as over `other`: whatever
+    /// was found out about the one is true for the other. A key that is entered again is sealed anew, and is
+    /// another one here also if it is the same.
+    #[must_use]
+    pub fn is_the_way_of(&self, other: &Self) -> bool {
+        let way = |it: &Self| (it.id, it.provider, it.address.clone(), it.key.clone());
+        way(self) == way(other)
+    }
+}
+
 /// What happens to the key that is stored.
 #[derive(Debug, Clone, Copy)]
 pub enum NewKey<'a> {
@@ -467,8 +478,9 @@ impl Db {
         tx.commit().await
     }
 
-    /// Notes what a check has found out about models. Those that nobody may use are left out, and so is
-    /// everything if the connection has another address by now. What is unknown takes nothing away.
+    /// Notes what a check has found out about models, and says whether it was about the connection as it is.
+    /// `checked` is that connection as the check found it: if another provider, address or key is there by now,
+    /// nothing is noted. Models that nobody may use are left out. What is unknown takes nothing away.
     ///
     /// # Errors
     ///
@@ -476,20 +488,18 @@ impl Db {
     pub async fn note_ai_models(
         &self,
         admin: &InstanceAdmin,
-        id: AiConnectionId,
-        address: &AiAddress,
+        checked: &StoredConnection,
         found: &[AiModel],
-    ) -> Result<(), DbError> {
-        retry(|| self.note_ai_models_once(admin, id, address, found)).await
+    ) -> Result<bool, DbError> {
+        retry(|| self.note_ai_models_once(admin, checked, found)).await
     }
 
     async fn note_ai_models_once(
         &self,
         admin: &InstanceAdmin,
-        id: AiConnectionId,
-        address: &AiAddress,
+        checked: &StoredConnection,
         found: &[AiModel],
-    ) -> Result<(), DbError> {
+    ) -> Result<bool, DbError> {
         let names: Vec<&str> = found.iter().map(|model| model.name.as_str()).collect();
         let tools: Vec<&str> = found.iter().map(|model| model.tools.as_str()).collect();
         let context = found
@@ -497,22 +507,26 @@ impl Db {
             .map(|model| model.context_tokens.map(i64::from));
         let context: Vec<Option<i64>> = context.collect();
         let mut tx = self.write(&admin.unnamed()).await?;
+        // Whoever changes the connection waits for this from here on.
         begin(&mut tx, admin).await?;
+        let now = connection_of(tx.conn(), checked.id).await?;
+        if !now.is_some_and(|now| now.is_the_way_of(checked)) {
+            return Ok(false);
+        }
         sqlx::query(
             "UPDATE ai_models m
                 SET tools = CASE f.tools WHEN 'unknown' THEN m.tools ELSE f.tools END,
                     context_tokens = coalesce(f.context_tokens, m.context_tokens)
-               FROM unnest($3::text[], $4::text[], $5::bigint[]) AS f (model, tools, context_tokens),
-                    ai_connections c
-              WHERE m.connection_id = $1 AND m.model = f.model AND c.id = $1 AND c.address = $2",
+               FROM unnest($2::text[], $3::text[], $4::bigint[]) AS f (model, tools, context_tokens)
+              WHERE m.connection_id = $1 AND m.model = f.model",
         )
-        .bind(id.0)
-        .bind(address.as_str())
+        .bind(checked.id.0)
         .bind(&names)
         .bind(&tools)
         .bind(&context)
         .execute(tx.conn())
         .await?;
-        tx.commit().await
+        tx.commit().await?;
+        Ok(true)
     }
 }

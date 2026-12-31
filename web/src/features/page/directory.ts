@@ -8,6 +8,7 @@ import type { PageDirectory, PageEntry } from "@/editor";
 import { pagePath, pageRef, type Tree, useTree } from "@/features/tree";
 
 import { shownName } from "./names";
+import { usePeople } from "./people";
 
 /** How many pages a search in the text of a page offers. */
 const OFFERED = 20;
@@ -54,6 +55,7 @@ export function usePageDirectory(page: PageId): PageDirectory {
   const tree = state.status === "ready" ? state.tree : null;
   const { id: workspace, slug } = useWorkspace();
   const router = useRouter();
+  const people = usePeople(page);
   const now = useRef(tree);
   const listeners = useRef(new Set<() => void>());
   useEffect(() => {
@@ -89,6 +91,7 @@ export function usePageDirectory(page: PageId): PageDirectory {
         });
         return made.id;
       },
+      people,
     };
-  }, [page, workspace, slug, router]);
+  }, [page, workspace, slug, router, people]);
 }

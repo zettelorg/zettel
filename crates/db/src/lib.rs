@@ -82,12 +82,12 @@ use std::time::Duration;
 use sqlx::PgPool;
 use tokio::sync::{Notify, Semaphore, broadcast};
 use tokio_util::task::TaskTracker;
-use zettel_api::PublicLinksSwitch;
+use zettel_api::{Offered, PublicLinksSwitch};
 
 use crate::body::Told;
 use crate::last_used::LastUsed;
 use crate::previews::StoredPreviews;
-use crate::public::{AddressKeeping, Opened};
+use crate::public::Opened;
 use crate::queue::Queue;
 use crate::removal::Removals;
 use crate::signal::Hub;
@@ -127,12 +127,12 @@ pub struct Db {
     public_links: PublicLinksSwitch,
     /// Where browsers find this server, such as `https://notes.example.org`.
     origin: Arc<str>,
-    /// Whether this server can show the address of a public link again.
-    addresses: AddressKeeping,
     /// Whether anybody is shown what was found behind a link.
     stored_previews: StoredPreviews,
     told: Told,
     new_workspaces: NewWorkspaceRules,
+    /// Whether this server has anything to do with AI, for whoever asks who they are.
+    ai: Offered,
     /// What time it is for the ids of comments.
     clock: Clock,
     /// The comment threads about words that this server is making.
@@ -168,11 +168,10 @@ impl Db {
             public_links: PublicLinksSwitch::On,
             // The addresses of pages are paths for a handle that nobody has told of its server.
             origin: Arc::default(),
-            // Nothing is shown again by a handle that nobody has told of a secret key.
-            addresses: AddressKeeping::ShownOnce,
             stored_previews: StoredPreviews::Shown,
             told: Told::default(),
             new_workspaces: NewWorkspaceRules::default(),
+            ai: Offered::On,
             clock: Clock::default(),
             placings: comments::Placings::default(),
             commits: TaskTracker::new(),
@@ -196,6 +195,13 @@ impl Db {
             origin: origin.into(),
             ..self
         }
+    }
+
+    /// The same handle for a server on which AI is turned on or off. It is told to everybody who signs in. Whoever
+    /// would send something asks the setting itself.
+    #[must_use]
+    pub fn with_ai(self, ai: Offered) -> Self {
+        Self { ai, ..self }
     }
 
     /// The same handle for a server whose clock says something else.

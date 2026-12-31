@@ -24,7 +24,8 @@ use crate::text::Clean;
 /// Requests that wait for an answer at the same time. The server takes fewer.
 const MAX_OPEN: usize = 64;
 
-const NO_MCP: &str = "ztl: this server does not offer MCP: it is too old, or its ZETTEL_MCP is off";
+const NO_MCP: &str = "ztl: this server does not offer MCP: it is too old, or its ZETTEL_MCP is off, \
+    or its ZETTEL_AI";
 
 pub(super) struct Bridge<'a> {
     client: &'a Client<'a>,

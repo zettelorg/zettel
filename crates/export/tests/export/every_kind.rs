@@ -159,7 +159,7 @@ fn every_kind_of_block_is_exported_and_read_back() {
     // of the picture, where the comment is, the merged cell, the unknown block.
     for archive in [&markdown, &html] {
         let record = &archive[&format!("zettel/pages/{}.json", page_id(1).0)];
-        let record = PageRecord::read(record.as_bytes()).unwrap();
+        let record = serde_json::from_slice::<PageRecord>(record.as_bytes()).unwrap();
         assert_eq!(
             record.content,
             PageContent::Whole {
@@ -167,7 +167,8 @@ fn every_kind_of_block_is_exported_and_read_back() {
             }
         );
         assert_eq!(record.title, title("Trip"));
-        let manifest = Manifest::read(archive["zettel/export.json"].as_bytes()).unwrap();
+        let manifest =
+            serde_json::from_slice::<Manifest>(archive["zettel/export.json"].as_bytes()).unwrap();
         assert_eq!(manifest.counts.pages, 2);
         assert_eq!(
             manifest.doc_schema_version,

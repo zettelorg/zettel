@@ -5,6 +5,7 @@ use anyhow::{Result, ensure};
 use zettel_e2e::{Stage, shipped};
 use zettel_test_support::fixtures::ISSUER;
 
+use crate::people::FINN;
 use crate::things::DROPPED_FILE;
 
 /// The data is read for years, and a session or a token that is over by then lets nobody in. No server gives one
@@ -12,6 +13,9 @@ use crate::things::DROPPED_FILE;
 const LASTING_SESSIONS: &str =
     "UPDATE sessions SET expires_at = '2100-01-01', last_seen_at = '2100-01-01'";
 const LASTING_TOKENS: &str = "UPDATE api_tokens SET expires_at = '2100-01-01'";
+
+/// A server deletes a notification after 180 days, and the test looks for these for longer.
+const LASTING_NOTIFICATIONS: &str = "UPDATE notifications SET created_at = '2100-01-01'";
 
 /// A server makes the secret of a public link itself. The link without a name that the owner made gets the hash of
 /// a secret that the test knows, and is the same link otherwise. What the server sealed is the address that it made,
@@ -27,16 +31,36 @@ const DROPPED_FILE_ROW: &str = "DELETE FROM files WHERE name = $1";
 const DROPPED_BLOB: &str = "DELETE FROM blobs b WHERE state = 'ready' AND NOT EXISTS
        (SELECT 1 FROM files f WHERE f.workspace_id = b.workspace_id AND f.blob_id = b.id)";
 
+/// Somebody connects the account that they have always had, where the list of the provider had made another one for
+/// them (`crates/db/src/sso/given_up.rs`). That one is disabled at once, and leaves its workspaces a moment later: the
+/// server was killed between the two.
+const GIVEN_UP: &str = "WITH unused AS (UPDATE users SET disabled_at = now() WHERE email = $1 RETURNING id),
+       own AS (SELECT id FROM users WHERE email = $2),
+       moved AS (UPDATE identities SET user_id = (SELECT id FROM own), name = NULL, made_by_list = FALSE
+                  WHERE user_id = (SELECT id FROM unused))
+       INSERT INTO sso_given_up (user_id, for_user_id) SELECT unused.id, own.id FROM unused, own";
+
+/// A thread about words of a page was deleted, and its mark is still in the text: the server takes it off a moment
+/// later, and was killed before. Here the words are gone as well, so the next server finds nothing to take off.
+const MARK_LEFT: &str =
+    "INSERT INTO comment_marks_left (workspace_id, page_id, thread_id, deleted_by)
+       SELECT workspace_id, page_id, uuidv7(), $2::uuid FROM page_doc WHERE page_id = $1::uuid";
+
 /// Runs all of it. A statement that changes nothing has lost what it was for.
 pub(crate) async fn write(stage: &Stage) -> Result<()> {
     let db = &stage.db;
     let link = shipped::link();
-    let changes: [(&'static str, &[&str]); 5] = [
+    let plan = stage.pages.root.0.to_string();
+    let (owner, member) = (stage.world.a.owner.id.0.to_string(), &stage.world.a.member);
+    let changes: [(&'static str, &[&str]); 8] = [
         (LASTING_SESSIONS, &[]),
         (LASTING_TOKENS, &[]),
+        (LASTING_NOTIFICATIONS, &[]),
         (KNOWN_LINK, &[link.expose()]),
         (DROPPED_FILE_ROW, &[DROPPED_FILE]),
         (DROPPED_BLOB, &[]),
+        (GIVEN_UP, &[FINN, &member.email]),
+        (MARK_LEFT, &[&plan, &owner]),
     ];
     for (sql, values) in changes {
         ensure!(db.run(sql, values).await? > 0, "it changed nothing: {sql}");

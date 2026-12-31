@@ -12,8 +12,8 @@ use zettel_db::{Db, Scope};
 use zettel_test_support::fixtures::{PageWorld, PublicLinks, Tree};
 
 use super::{
-    ALONE, FOR_EVER, address, end, end_all, is_no_page, log, new_address, publish, publish_as,
-    title, visitor,
+    ALONE, FOR_EVER, address, end, end_all, is_no_page, log, new_address, opened, publish,
+    publish_as, title, visitor,
 };
 use crate::support::{eventually, refused_as, scope, world};
 
@@ -163,7 +163,9 @@ async fn only_full_access_makes_changes_and_ends_a_link() -> Result<()> {
         let another = address(who, link.id).0;
         let renewed = db.renew_public_link(who, page, &another).await;
         assert_eq!(refused_as(renewed), Some(code));
-        let shown = db.show_public_link_address(who, page, link.id).await;
+        let shown = db
+            .show_public_link_address(who, page, link.id, &opened)
+            .await;
         assert_eq!(refused_as(shown), Some(code));
         assert_eq!(refused_as(end(&db, who, page, link).await), Some(code));
         assert_eq!(refused_as(end_all(&db, who, page).await), Some(code));

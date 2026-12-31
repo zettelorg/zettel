@@ -28,6 +28,64 @@ pub(super) struct Target {
     pub(super) label: Arc<str>,
 }
 
+/// How an attribute says where an element leads.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Pointer {
+    Address,
+    /// The id of a note alone.
+    NoteId,
+}
+
+/// What a reader sees of a link in code.
+#[derive(Debug, Clone, Copy)]
+enum Words {
+    None,
+    /// Among them its address.
+    Address,
+    Others,
+}
+
+/// What becomes of a link in code, which has no links.
+#[derive(Debug)]
+pub(super) enum InCode {
+    /// It is in the code, or was told of before.
+    Said,
+    /// It has no words, and led to a place in the same code.
+    Unseen,
+    /// It leads nowhere now, which is reported.
+    Lost,
+    /// It stands after the code.
+    Follows(Target),
+}
+
+impl Target {
+    /// The address outside of the export that a reader can use, also where it cannot be a link.
+    fn address(&self) -> Option<&str> {
+        if let Some(LinkTarget::External(url)) = self.link.as_deref() {
+            return Some(url.as_str());
+        }
+        if let Some(Warning::AddressAsText { address }) = &self.warning {
+            return Some(address);
+        }
+        None
+    }
+
+    /// What becomes of it in code, where its reader sees these words of it.
+    fn in_code(self, words: Words) -> InCode {
+        let is_kept = self.link.is_some() || self.address().is_some();
+        match (words, &self.warning) {
+            (Words::Address, _) => InCode::Said,
+            (Words::None | Words::Others, _) if is_kept => InCode::Follows(self),
+            // Highlighted code has such a mark on every line.
+            (Words::None, Some(Warning::AnchorLost)) => InCode::Unseen,
+            (Words::None, Some(Warning::LinkRemoved { .. })) => InCode::Lost,
+            (Words::None, _) if !self.label.is_empty() => InCode::Follows(self),
+            // The words of a link that leads nowhere are enough.
+            (Words::None | Words::Others, _) => InCode::Lost,
+        }
+    }
+}
+
 impl Converter<'_> {
     pub(super) fn link(&mut self, id: NodeId, style: &Style, flow: &mut Flow) {
         // Without an address it is a place to jump to, not a link.
@@ -61,6 +119,46 @@ impl Converter<'_> {
         let longest = EXCERPT_BYTES + address.len();
         if !self.dom.excerpt(id, longest).contains(address) {
             self.add_text(&format!("({address})"), None, style, flow);
+        }
+    }
+
+    /// What becomes of a link in code. Here alone is decided what is told of it: whatever is neither in the code already
+    /// nor seen by nobody is reported.
+    pub(super) fn link_in_code(&mut self, id: NodeId, pointer: Pointer, address: &str) -> InCode {
+        // The parser can repeat an element very often, and it is told of once.
+        if !self.said.insert(std::ptr::from_ref(address)) {
+            return InCode::Said;
+        }
+        let target = match pointer {
+            Pointer::NoteId => self.resolve(&format!("#root/{address}"), true),
+            Pointer::Address => self.target(id, address),
+        };
+        let words = self.words(id, &target);
+        let becomes = target.clone().in_code(words);
+        match &becomes {
+            InCode::Said | InCode::Unseen => {}
+            InCode::Lost => self.report(&target, id, address),
+            InCode::Follows(target) => {
+                self.report(target, id, address);
+                if target.link.is_some() {
+                    self.warn(Warning::LinkInCode);
+                }
+            }
+        }
+        becomes
+    }
+
+    fn words(&self, id: NodeId, target: &Target) -> Words {
+        if self.dom.is_blank(id) {
+            return Words::None;
+        }
+        let is_said = target.address().is_some_and(|url| {
+            let longest = EXCERPT_BYTES + url.len();
+            self.dom.excerpt(id, longest).contains(url)
+        });
+        match is_said {
+            true => Words::Address,
+            false => Words::Others,
         }
     }
 

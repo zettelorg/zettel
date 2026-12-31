@@ -20,7 +20,7 @@ const AGREE = "PUT /api/workspaces/{workspace_id}/assistant/agreement";
 const SETTINGS = "GET /api/workspaces/{workspace_id}/assistant/settings";
 const SWITCH = "PUT /api/workspaces/{workspace_id}/assistant/settings";
 const OPEN = "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/assistant";
-const OFF: AiStanding = { state: "off" };
+const OFF: AiStanding = { state: "off", why: "not_chosen" };
 const on = (agreement: Extract<AiStanding, { state: "on" }>["agreement"]): AiStanding => ({
   state: "on",
   model: "large",
@@ -58,6 +58,14 @@ function open(role: WorkspaceRole, handlers: MockHandlers = {}, spaces: readonly
 const row = (name: string) => screen.findByRole("row", { name: new RegExp(`^${name}`) });
 
 describe("the assistant of a workspace", () => {
+  it("is in no menu where the server has no AI, and its page says so", async () => {
+    const workspaces = [aWorkspace({ role: "owner" })];
+    open("owner", { "GET /api/session": () => signedIn({ workspaces, ai: "off" }) });
+    expect(await screen.findByText(/has turned every AI feature off/)).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Model" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Assistant" })).not.toBeInTheDocument();
+  });
+
   it("shows an admin what would be open before it is switched on", async () => {
     const sent: unknown[] = [];
     const { user } = open(

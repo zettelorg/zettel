@@ -89,7 +89,6 @@ fn content(note: &Note) -> Result<Content, SkipReason> {
         NoteType::Code if note.mime.starts_with(EDITOR_DATA_MIME) => {
             Err(SkipReason::UnsupportedType)
         }
-        NoteType::Code if is_script(note) => Err(SkipReason::Script),
         NoteType::Code => Ok(Content::Code),
         NoteType::File | NoteType::Image => Ok(Content::File),
         NoteType::Mermaid => Ok(Content::Diagram),
@@ -105,12 +104,4 @@ fn content(note: &Note) -> Result<Content, SkipReason> {
         | NoteType::ContentWidget
         | NoteType::Other(_) => Err(SkipReason::UnsupportedType),
     }
-}
-
-fn is_script(note: &Note) -> bool {
-    let has_environment = note
-        .mime
-        .split(';')
-        .any(|parameter| matches!(parameter.trim(), "env=frontend" | "env=backend"));
-    has_environment || note.is_script
 }

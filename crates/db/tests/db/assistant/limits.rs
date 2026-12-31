@@ -75,8 +75,8 @@ fn over(end: &GoOn) -> Result<(Limit, Timestamp)> {
     }
 }
 
-const TOO_LONG: TurnEnd = TurnEnd::Failed {
-    why: AiTurnFailure::TooLong,
+const TOO_SMALL: TurnEnd = TurnEnd::Failed {
+    why: AiTurnFailure::LimitTooSmall,
 };
 
 #[tokio::test]
@@ -289,7 +289,7 @@ async fn a_call_that_does_not_fit_into_what_is_left_of_the_day_is_not_made() -> 
     // More than a whole day has: that fits tomorrow as little as today.
     for about_to_send in [6_001, 2_000_000, u32::MAX] {
         let asked = t.db.go_on_with_ai_turn(&turn, |_| about_to_send).await?;
-        assert_eq!(end(&asked), Some(TOO_LONG), "{about_to_send}");
+        assert_eq!(end(&asked), Some(TOO_SMALL), "{about_to_send}");
     }
     assert_eq!(t.counted().await?, counted, "none of them took anything");
     // The day itself, to the token, is no more than it has.
@@ -353,9 +353,9 @@ async fn the_least_limit_lets_a_question_begin_and_no_call_be_made() -> Result<(
     t.limit(1, 3_000_000).await?;
     let turn = t.ask("When is the rent due?").await?;
     let asked = t.db.go_on_with_ai_turn(&turn, |_| 0).await?;
-    assert_eq!(end(&asked), Some(TOO_LONG));
+    assert_eq!(end(&asked), Some(TOO_SMALL));
     assert_eq!(t.counted().await?, []);
-    t.end(turn, TOO_LONG, "").await?;
+    t.end(turn, TOO_SMALL, "").await?;
     // Exactly what one call takes is a day of one call.
     t.limit(ONE_CALL, ONE_CALL).await?;
     let turn = t.ask("When is the rent due?").await?;

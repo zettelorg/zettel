@@ -18,6 +18,12 @@ fn conversation(w: &World) -> Vec<(&'static str, String)> {
     ]
 }
 
+fn turn(w: &World) -> Vec<(&'static str, String)> {
+    let mut path = conversation(w);
+    path.push(("turn_id", w.turn.clone()));
+    path
+}
+
 fn input(_: &World) -> Value {
     json!({
         "name": "At home",
@@ -86,7 +92,7 @@ pub(super) fn cases() -> Vec<Case> {
             path: in_workspace,
             query: no_query,
             body: |_| json!({ "origin": AssistantWorld::ORIGIN }),
-            caller: Caller::Member,
+            caller: Caller::Admin,
             success: StatusCode::NO_CONTENT,
         },
         Case {
@@ -160,6 +166,31 @@ pub(super) fn cases() -> Vec<Case> {
             body: |_| json!({ "title": "Rent and the rest" }),
             caller: Caller::Member,
             success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}/turns",
+            path: conversation,
+            query: no_query,
+            body: |w| json!({ "question": "And the deposit?", "instead_of": w.turn }),
+            caller: Caller::Member,
+            success: StatusCode::ACCEPTED,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}/turns/{turn_id}",
+            path: turn,
+            // It has ended, so nobody waits for more.
+            query: |_| "?seen=3".to_owned(),
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}/turns/{turn_id}/stop",
+            path: turn,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::NO_CONTENT,
         },
         Case {
             op: "DELETE /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}",

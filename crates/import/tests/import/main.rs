@@ -3,13 +3,16 @@
 mod analysis;
 mod archive;
 mod budget;
+mod code;
 mod hostile;
 mod html;
 mod links;
 mod loss;
+mod pictures;
 mod properties;
 mod special;
 mod support;
 mod text;
 mod tree;
 mod weight;
+mod zettel;

@@ -8,6 +8,7 @@ import { reportGaps } from "./report-math";
 import { Choices } from "./ReportChoices";
 import { Stale } from "./Waiting";
 import { Warnings } from "./Warnings";
+import { sourceWords } from "./source-words";
 import { typeName } from "./words";
 
 /** What comes along beside the notes, and what does not, as lines with their numbers. */
@@ -57,7 +58,7 @@ function alsoFigures(report: ImportReport, existing: number): Figure[] {
 
 const cell = "py-2 text-end tabular-nums";
 
-/** The notes by their type in Trilium: how many of each become pages, and how many do not. */
+/** The notes by their type in the export: how many of each become pages, and how many do not. */
 function Types({ report }: { report: ImportReport }) {
   return (
     <div className="max-w-[36rem] overflow-x-auto">
@@ -66,7 +67,7 @@ function Types({ report }: { report: ImportReport }) {
         <thead>
           <tr className="border-b border-line text-sm text-ink-muted">
             <th scope="col" className="py-2 text-start font-medium">
-              Type in Trilium
+              Type
             </th>
             <th scope="col" className="py-2 ps-4 text-end font-medium">
               Become pages
@@ -104,10 +105,11 @@ function Types({ report }: { report: ImportReport }) {
 /** The whole of it in one sentence, with numbers that add up. */
 export function Summary({ file, report }: { file: ImportFile; report: ImportReport }) {
   const strong = "font-semibold tabular-nums";
+  const words = sourceWords[report.source];
   return (
     <p className="max-w-[36rem] text-body leading-body text-balance">
       <ExportTitle file={file} first /> holds{" "}
-      <span className={strong}>{many(report.notes_in_export, "note", "notes")}</span>.{" "}
+      <span className={strong}>{many(report.notes_in_export, words.note, words.notes)}</span>.{" "}
       <span className={strong}>{counted(report.importable)}</span>{" "}
       {report.importable === 1 ? "becomes a page" : "become pages"}
       {report.skipped === 0 ? (
@@ -168,7 +170,7 @@ export function Report({ shown, status, stale }: ReportProps) {
           </Folded>
         </Part>
       )}
-      <Warnings warnings={report.warnings} title="What will differ from Trilium" />
+      <Warnings warnings={report.warnings} title="What will differ from the original" />
       <Choices shown={shown} status={status} stale={stale} />
     </div>
   );

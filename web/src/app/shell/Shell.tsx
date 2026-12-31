@@ -1,7 +1,10 @@
 import { Outlet, useParams, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
+import type { Offered, WorkspaceId, WorkspaceSummary } from "@/api/types";
 import { BodyNotices, loadEditor } from "@/editor";
+import { fetched } from "@/lib/fetched-code";
+import { storedNames } from "@/lib/storage";
 import { AppShell } from "@/ui";
 
 import { homeWorkspace } from "../landing";
@@ -11,13 +14,18 @@ import { useMe } from "../session";
 import { SidebarSlotTargets } from "../sidebar-slot";
 import { TopbarSlotTarget } from "../topbar-slot";
 import { AccountMenu } from "./AccountMenu";
+import { AskRow } from "./ask-row";
 import { AwayFinder } from "./away-finder";
 import { usePageIntent } from "./page-intent";
 import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
 import { HistoryButtons, usePlaceKept } from "./ways";
 
+const assistantCode = fetched(() => import("@/features/assistant"));
+
 /** How long the code of the editor waits for a quiet moment at most. */
 const IDLE_AT_LATEST_MS = 3000;
+
+const Assistant = lazy(async () => ({ default: (await assistantCode()).Assistant }));
 
 // With the other screens that come before a workspace, and loaded when somebody asks for it.
 const NewWorkspaceDialog = lazy(async () => ({
@@ -56,26 +64,61 @@ function useEditorAhead(): void {
   }, []);
 }
 
+interface Panel {
+  id: string;
+  label: string;
+}
+
 /**
- * The panel beside the screen, which is there while a screen asks for it (`PanelSlot`). What is
- * drawn in it is the screen's. `room` is what the shell gets as its panel, or nothing.
+ * The panel beside the screen, which is there while somebody asks for it (`PanelSlot`): the screen,
+ * or the assistant. What is drawn in it is theirs. `room` is what the shell gets as its panel, or
+ * nothing.
  */
 function usePanel() {
-  const [label, setLabel] = useState<string | null>(null);
+  // In the order in which they were asked for. The last one is shown.
+  const [asked, setAsked] = useState<readonly Panel[]>([]);
   const [target, setTarget] = useState<HTMLElement | null>(null);
-  const show = useCallback((name: string) => {
-    setLabel(name);
-    return () => setLabel(null);
+  const show = useCallback((id: string, label: string) => {
+    setAsked((all) => [...all, { id, label }]);
+    return () => setAsked((all) => all.filter((one) => one.id !== id));
   }, []);
-  const place = useMemo<PanelPlace>(() => ({ target, show }), [target, show]);
+  const top = asked.at(-1);
+  const shown = top?.id ?? null;
+  const place = useMemo<PanelPlace>(() => ({ target, shown, show }), [target, shown, show]);
   const room =
-    label === null
+    top === undefined
       ? {}
       : {
-          panelLabel: label,
+          panelLabel: top.label,
           panel: <div ref={setTarget} className="flex min-h-0 flex-1 flex-col" />,
         };
   return { place, room };
+}
+
+/**
+ * The assistant, for those who can have one. Its code is loaded when somebody opens it first, or when
+ * a question was being answered as this tab was loaded anew, and it stays on every screen from then
+ * on: a question goes on there. The panel is that of the open workspace.
+ */
+function useAssistant(workspace: WorkspaceSummary | undefined, server: Offered) {
+  const [openIn, setOpenIn] = useState<WorkspaceId | null>(null);
+  const [isWanted, setWanted] = useState(() => storedNames("asking:", "sessionStorage").length > 0);
+  const close = useCallback(() => setOpenIn(null), []);
+  const here = workspace === undefined || workspace.role === "guest" ? null : workspace.id;
+  if (server === "off") return { row: null, assistant: null };
+  const isShown = here !== null && openIn === here;
+  const toggle = () => {
+    setWanted(true);
+    setOpenIn(isShown ? null : here);
+  };
+  return {
+    row: here === null ? null : <AskRow open={isShown} onToggle={toggle} />,
+    assistant: isWanted && (
+      <Suspense>
+        <Assistant here={here} open={isShown} onClose={close} />
+      </Suspense>
+    ),
+  };
 }
 
 /**
@@ -101,6 +144,7 @@ export function Shell() {
   const [creating, setCreating] = useState(false);
   const newWorkspace = useCallback(() => setCreating(true), []);
   const panel = usePanel();
+  const { row, assistant } = useAssistant(open, me.ai);
   usePageIntent();
   useEditorAhead();
   usePlaceKept();
@@ -127,6 +171,7 @@ export function Shell() {
                       actionsPlace={setActions}
                       treePlace={setTree}
                       onNewWorkspace={newWorkspace}
+                      ask={row}
                     />
                   )}
                 </>
@@ -150,6 +195,7 @@ export function Shell() {
               <BodyNotices />
               <Outlet />
             </AppShell>
+            {assistant}
             {open === undefined && <AwayFinder workspace={home} />}
             {creating && (
               <Suspense>

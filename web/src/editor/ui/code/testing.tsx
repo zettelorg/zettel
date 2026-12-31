@@ -5,6 +5,8 @@ import * as Y from "yjs";
 
 import { openBody, pageBodyOptions } from "../../collab/body";
 import { madeId } from "../../schema/ids";
+import type { Tokenize } from "@/ui/shown/code/tokens";
+
 import { BlockPortals, createPortals } from "../blocks/portals";
 import { BlockViews } from "../blocks/views";
 import { sharedFormat } from "../format/lazy";
@@ -12,7 +14,8 @@ import { Layer } from "../layer";
 import { type OpenPage, pageFrom } from "../testing";
 import { SelectText } from "../text/selectText";
 import { codeBlockView } from "./CodeBlockView";
-import { CodeHighlight, type CodeHighlightOptions } from "./highlight";
+import { codeColours } from "./colours";
+import { codeHighlight } from "./highlight";
 import { CodeKeys } from "./keys";
 
 const open: OpenPage[] = [];
@@ -32,7 +35,8 @@ export function closeCodePagesAfterEach(): void {
 
 interface CodePageOptions {
   clientId?: number;
-  load?: CodeHighlightOptions["load"];
+  /** Fetches the grammars, in place of the way that every page has. */
+  load?: () => Promise<Tokenize>;
 }
 
 function openStored(page: Uint8Array, { clientId = 100, load }: CodePageOptions): OpenPage {
@@ -51,7 +55,7 @@ function openStored(page: Uint8Array, { clientId = 100, load }: CodePageOptions)
       BlockViews.configure({
         more: { codeBlock: codeBlockView(portals, { format: sharedFormat }) },
       }),
-      load ? CodeHighlight.configure({ load }) : CodeHighlight,
+      load ? codeHighlight(async () => codeColours(await load())) : codeHighlight(),
       CodeKeys,
       SelectText,
       Layer.configure({

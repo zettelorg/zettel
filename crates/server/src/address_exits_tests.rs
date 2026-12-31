@@ -1,6 +1,6 @@
-//! The address of a public link is kept sealed, and is opened for one route: the one that shows it again to a
-//! person with full access to its page. Rust cannot hold the rest of the server to that: whatever has the `Db` can
-//! call the function that reads a sealed address, and whatever has the `Vault` can open one. So this reads the
+//! The address of a public link is kept, sealed on a server with a secret key, and is opened for one route: the one
+//! that shows it again to a person with full access to its page. Rust cannot hold the rest of the server to that:
+//! whatever has the `Db` can call the function that reads what is kept, and whatever has the `Vault` can open it. So this reads the
 //! sources of everything that the server is made of, and has a list of each file that names one of those things.
 //! Whoever adds a line decides that one more place may have an address.
 
@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::sources;
 
-/// What a file has to name to read a sealed address from the database, to hold one, to open one, or to make the
+/// What a file has to name to read a kept address from the database, to hold one, to open one, or to make the
 /// pair of a hash and what is kept beside it.
 const NAMES: [&str; 8] = [
     "NewAddress::new",
@@ -41,9 +41,9 @@ fn named() -> BTreeMap<String, BTreeSet<&'static str>> {
 }
 
 #[test]
-fn a_sealed_address_is_read_and_opened_in_the_places_of_the_list() {
+fn a_kept_address_is_read_and_opened_in_the_places_of_the_list() {
     let listed = BTreeMap::from([
-        // The types, the statements and the two functions by which a sealed address leaves the database.
+        // The types, the statements and the two functions by which a kept address leaves the database.
         // `crates/db/tests/db/public/sealed.rs` holds that crate to this file.
         (
             "db/src/public/address.rs",
@@ -95,22 +95,19 @@ fn a_sealed_address_is_read_and_opened_in_the_places_of_the_list() {
     assert_eq!(named(), listed);
 }
 
-/// What opens a sealed address answers with a type that only the route for it takes apart.
+/// What opens a kept address answers with a type that only the route for it takes apart.
 #[test]
 fn an_opened_address_is_taken_apart_by_its_route_alone() {
     let takes_apart = |code: &str| {
         let lines = code.lines();
         let mut code = lines.filter(|line| !line.trim_start().starts_with("//"));
-        code.any(|line| line.contains("Opened::Secret"))
+        code.any(|line| line.contains("AskedAddress::Given"))
     };
     let sources = sources();
     let found = sources.iter().filter(|(_, code)| takes_apart(code));
     let found: BTreeSet<&str> = found.map(|(name, _)| name.as_str()).collect();
     assert_eq!(
         found,
-        BTreeSet::from([
-            "server/src/public/address.rs",
-            "server/src/public/manage.rs"
-        ])
+        BTreeSet::from(["db/src/public/address.rs", "server/src/public/manage.rs"])
     );
 }

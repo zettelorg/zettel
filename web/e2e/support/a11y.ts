@@ -26,7 +26,7 @@ import {
   workspaceId,
 } from "./app.ts";
 import { expectAccessible, expectAccessibleAtEverySize, sizes } from "./axe.ts";
-import { answerIn, resolveThread, startThread } from "./comments.ts";
+import { answerIn, resolveThread, startThread, startThreadOn } from "./comments.ts";
 import { join as joinFamily, makePage, ownSpace, pageAddress, teamSpace, within } from "./pages.ts";
 import { ana, type Made, type Screen, screens } from "./screens.ts";
 
@@ -125,10 +125,20 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
   const onPlan = { ...path, page_id: plan };
   await answerIn(page, onPlan, await startThread(page, onPlan, "Is that the 14th?"), "Yes.");
   await resolveThread(page, onPlan, await startThread(page, onPlan, "The date is in."));
+  // And on words of a page of its own.
+  const dates = await makePage(page, "Dates", general);
+  const onDates = { ...path, page_id: dates };
+  const text = await call(page, `PUT ${W}/pages/{page_id}/markdown`, {
+    path: onDates,
+    body: { mode: "replace", markdown: "We leave on Tuesday, if it does not rain." },
+  });
+  expect(text.status, JSON.stringify(text.body)).toBe(200);
+  const thread = await startThreadOn(page, onDates, "Tuesday", "Which one?");
   await importInto(page, path, general, plan);
   // Last, because no program may put a page where a public link shows it.
   const shared = await publish(page, path, { plan, budget, hidden: mine });
   return {
+    thread: `${pageAddress(dates)}#thread=${thread}`,
     tag: `/w/family/tags/${tag_id}`,
     invite: pathOf(read(invite.body, "link", "url")),
     page: pageAddress(plan),
@@ -223,6 +233,8 @@ async function makeWorld({ page, browser }: { page: Page; browser: Browser }): P
 
   // A member, a guest with one page, and somebody who left a page behind.
   const bobs = await joinFamily(page, browser, bob, "member");
+  // What Ana finds in her inbox.
+  await startThread(bobs, { ...path, page_id: idIn(made.loose) }, "Which notes are these?");
   const guests = await joinFamily(page, browser, gus, "guest");
   const shared = await call(page, `PUT ${W}/pages/{page_id}/access`, {
     path: { ...path, page_id: idIn(made.page) },

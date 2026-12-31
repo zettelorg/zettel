@@ -34,7 +34,7 @@ const writtenFrom = {
     "change_comment",
     "change_option",
     "change_page",
-    "change_page_property",
+    "change_page_properties",
     "change_property",
     "change_rows",
     "change_tag",

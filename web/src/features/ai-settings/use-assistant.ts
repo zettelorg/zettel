@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { assistantSettingsKeys } from "@/api/assistant-settings-keys";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import { spacesQuery } from "@/api/spaces";
@@ -23,7 +24,7 @@ export function useStanding() {
 export function useAssistantSettings() {
   const { id } = useWorkspace();
   return useQuery({
-    queryKey: keys.assistantSettings(id),
+    queryKey: assistantSettingsKeys.ofWorkspace(id),
     queryFn: ({ signal }) =>
       request(`GET ${W}/assistant/settings`, { path: { workspace_id: id } }, signal),
     meta: { handles: "all" },

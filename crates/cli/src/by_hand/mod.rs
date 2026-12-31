@@ -3,6 +3,7 @@
 mod about;
 mod completions;
 mod export;
+mod import;
 mod login;
 mod mcp;
 mod raw;
@@ -40,7 +41,7 @@ pub(crate) const INSTEAD: [(&str, Instead); 25] = [
     ("start_session", Instead::Command("login")),
     ("take_public_link", Instead::Browser),
     ("upload_file", Instead::Nothing),
-    ("upload_import", Instead::Nothing),
+    ("upload_import", Instead::Command("import")),
     ("watch_events", Instead::Nothing),
 ];
 
@@ -57,9 +58,10 @@ pub(crate) enum Instead {
     Browser,
 }
 
-pub(crate) fn commands() -> [Command; 7] {
+pub(crate) fn commands() -> [Command; 8] {
     [
         export::command(),
+        import::command(),
         login::login_command(),
         login::logout_command(),
         whoami::command(),
@@ -77,6 +79,7 @@ pub(crate) async fn run(
 ) -> Result<(), Problem> {
     match name {
         "export" => export::run(catalog, matches, form).await,
+        "import" => import::run(catalog, matches, form).await,
         "login" => login::login(catalog, matches, form).await,
         "logout" => login::logout(catalog, matches).await,
         "whoami" => whoami::run(catalog, matches, form).await,

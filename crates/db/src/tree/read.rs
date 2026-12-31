@@ -213,7 +213,7 @@ struct FullRow {
 }
 
 /// `page` as somebody sees it now, live or in the trash, and where it is, all in one statement.
-pub(super) async fn read_page(
+pub(crate) async fn read_page(
     conn: impl PgExecutor<'_>,
     scope: &Scope,
     page: PageId,
@@ -255,7 +255,7 @@ pub(super) async fn read_page(
 }
 
 /// Those of `ids` that are live and that somebody can see now, by id.
-pub(super) async fn read_nodes(
+pub(crate) async fn read_nodes(
     conn: impl PgExecutor<'_>,
     scope: &Scope,
     ids: Vec<Uuid>,

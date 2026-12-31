@@ -80,8 +80,6 @@ impl AppState {
         let cpu = Cpu::default();
         let fetcher = config.link_previews.fetcher();
         let db = db.with_new_workspaces(new_workspaces(&config));
-        let addresses = Addresses::new(config.secret_key.as_ref());
-        let db = db.with_link_addresses(addresses.keeping());
         // Where previews are turned off nobody is shown a stored one.
         let db = db.with_stored_previews(match fetcher {
             Some(_) => StoredPreviews::Shown,
@@ -92,12 +90,13 @@ impl AppState {
             search: Search::in_memory(db.clone(), cpu.clone()),
             cpu,
             assistant: Arc::new(Assistant::new(config.secret_key.as_ref())),
-            addresses: Arc::new(addresses),
+            addresses: Arc::new(Addresses::new(config.secret_key.as_ref())),
             files: Files::default(),
             exports: Exports::with(config.memory),
             content_turns: ContentTurns::default(),
             unread: Unread::with(config.memory),
             db: db
+                .with_ai(config.ai.into())
                 .with_public_links(config.public_links.into())
                 .with_origin(config.public_url.origin()),
             sso: sso.map(Arc::new),

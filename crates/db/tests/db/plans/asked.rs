@@ -530,6 +530,13 @@ pub(super) async fn asks_the_assistant(
         )
         .await?;
     anyhow::ensure!(matches!(next, Some(GoOn::Send(_))), "{next:?}");
+    let named = (1..=10).map(|n| filled.sheet(n));
+    let named = named.collect::<Result<_>>()?;
+    let there = round.ask(
+        ("the assistant", "the pages that one names"),
+        db.pages_for_ai_turn(&turn, &named),
+    );
+    anyhow::ensure!(there.await?.is_some_and(|there| !there.is_empty()));
     Ok(())
 }
 

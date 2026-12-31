@@ -250,6 +250,11 @@ impl Server {
         self.child.id().context("it has ended")
     }
 
+    /// Lets go of both of its outputs: from now on nobody reads what it writes, and each line fails.
+    pub async fn stop_reading(&mut self) {
+        self.output.stop_reading().await;
+    }
+
     /// Asks it to stop, as `docker stop` does.
     ///
     /// # Errors

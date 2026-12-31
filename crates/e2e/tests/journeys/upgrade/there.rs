@@ -52,12 +52,12 @@ fn lines(markdown: &str) -> Vec<&str> {
 
 /// The people of the first workspace on a later server, and its pages by their titles.
 pub(super) struct There<'a> {
-    server: &'a Server,
+    pub(super) server: &'a Server,
     db: &'a TestDb,
-    root: Person,
-    owner: Member,
-    member: Member,
-    guest: Member,
+    pub(super) root: Person,
+    pub(super) owner: Member,
+    pub(super) member: Member,
+    pub(super) guest: Member,
     guest_is: Me,
     pages: BTreeMap<String, PageId>,
 }
@@ -85,7 +85,7 @@ impl<'a> There<'a> {
         })
     }
 
-    fn page(&self, title: &str) -> Result<PageId> {
+    pub(super) fn page(&self, title: &str) -> Result<PageId> {
         let page = self.pages.get(title).copied();
         page.with_context(|| format!("the member sees no page {title}"))
     }
@@ -98,13 +98,13 @@ impl<'a> There<'a> {
     /// Every check with what it is about and the first data file that has it: an older file is not asked, since
     /// it never gets those rows. All the others run, so that one run says everything that is gone.
     pub(super) async fn missing(&self, small: Shipped) -> Vec<String> {
-        let checks: [(Shipped, &str, Check<'_>); 16] = [
+        let checks: [(Shipped, &str, Check<'_>); 20] = [
             (Shipped::V0_1, "the text of the plan", Box::pin(self.text())),
             (Shipped::V0_1, "its history", Box::pin(self.history())),
             (Shipped::V0_1, "its file", Box::pin(self.file())),
             (Shipped::V0_1, "its tag", Box::pin(self.tag())),
             (Shipped::V0_1, "the comments", Box::pin(self.comments())),
-            (Shipped::V0_1, "an empty inbox", Box::pin(self.inbox())),
+            (Shipped::V0_1, "the inbox", Box::pin(self.inbox_of(small))),
             (
                 Shipped::V0_1,
                 "the public link",
@@ -139,6 +139,18 @@ impl<'a> There<'a> {
                 Box::pin(self.unseen_words()),
             ),
             (Shipped::V0_1, "what is stored", Box::pin(self.sound())),
+            (Shipped::V0_3, "a kept address", Box::pin(self.kept_link())),
+            (
+                Shipped::V0_3,
+                "a conversation",
+                Box::pin(self.conversation()),
+            ),
+            (
+                Shipped::V0_3,
+                "who came by the list",
+                Box::pin(self.listed()),
+            ),
+            (Shipped::V0_3, "the rule of an admin", Box::pin(self.rule())),
         ];
         let mut missing = Vec::new();
         for (since, what, check) in checks {
@@ -234,6 +246,14 @@ impl<'a> There<'a> {
         let [question, answer] = expected;
         ensure!(said == [&question?, &answer?], "{said:?}");
         Ok(())
+    }
+
+    /// A server up to 0.1.1 told nobody of anything.
+    async fn inbox_of(&self, small: Shipped) -> Result<()> {
+        match small {
+            Shipped::Tree | Shipped::V0_1 => self.inbox().await,
+            Shipped::V0_3 => self.told().await,
+        }
     }
 
     /// **Nobody is told of a comment from before the upgrade.** A notification is made when a comment is written

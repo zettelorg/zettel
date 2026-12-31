@@ -4,7 +4,16 @@ import { describe, expect, it } from "vitest";
 import { pasteText, select } from "./fuzz/client";
 import { ben } from "./session/testing/fake-server";
 import { openView } from "./session/testing/view";
-import { notes, openApp, pageText, saveState, settle, shownEditor, typeAt } from "./testing/app";
+import {
+  notes,
+  openApp,
+  pageText,
+  plan,
+  saveState,
+  settle,
+  shownEditor,
+  typeAt,
+} from "./testing/app";
 
 describe("a page in the app", () => {
   it("shows a skeleton until the server says ready, and then its text, saved", async () => {
@@ -22,6 +31,13 @@ describe("a page in the app", () => {
     expect(screen.queryByRole("status", { name: "Loading the text" })).not.toBeInTheDocument();
     expect(saveState()).toBe("Saved");
     expect(await pageText()).toHaveAttribute("contenteditable", "true");
+  });
+
+  it("says nothing of saving to whoever may only read the page", async () => {
+    const app = await openApp({ at: { ...plan, level: "view" }, level: "view" });
+    expect(await pageText()).toHaveAttribute("contenteditable", "false");
+    await settle(app);
+    expect(saveState()).toBeNull();
   });
 
   it("says Saving while a change is on its way, and Saved only when the server has stored it", async () => {

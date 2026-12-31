@@ -12,7 +12,7 @@ use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use zettel_api::{Block, PageId, ParentRef};
 use zettel_collab::{Batch, LogSeq, SaveResult};
-use zettel_db::body::{NewSnapshot, PageContent, Projection};
+use zettel_db::body::{NewSnapshot, PageContent, Projection, Within};
 use zettel_doc::blocks::{read, seed};
 use zettel_doc::engine::{ClientId, DocEngine as _};
 use zettel_test_support::fixtures::{Tree, paragraph};
@@ -234,7 +234,11 @@ async fn a_large_page() -> Result<()> {
         })
         .await?;
         time(&mut took[4], async {
-            let projected = server.db().projected_body(&body).await?;
+            let projected = server
+                .db()
+                .projected_body(&body, usize::MAX)
+                .await?
+                .and_then(Within::whole);
             Ok(projected.context("not projected")?.blocks().await?)
         })
         .await?;

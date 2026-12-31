@@ -74,23 +74,23 @@ function withLink(pages: PageDirectory, page: PageId): OpenPage {
 }
 
 describe("a link to a page", () => {
-  it.each(["[[", "@"])(
-    "is asked for with %s, found by its title, and put where it was asked",
-    (sign) => {
-      const { pages } = workspace();
-      const page = openPage(["see "], { ui: [{ pages }] });
-      caretAt(page, [0, 4]);
-      typeText(page, `${sign}clo`);
-      const options = within(screen.getByRole("listbox", { name: "Pages" })).getAllByRole("option");
-      expect(options.map((option) => option.textContent)).toEqual(["Close codesEngineering"]);
-      press(page, "Enter");
-      expect(shown(page)).toEqual(["see  "]);
-      const [link] = links(page);
-      expect(link).toHaveTextContent("Close codes");
-      expect(link?.getAttribute("href")).toBe(`/w/family/p/${id("a").replaceAll("-", "")}`);
-      expect(page.editor.state.doc.child(0).child(1).attrs["pageId"]).toBe(id("a"));
-    },
-  );
+  it.each([
+    ["[[", "Pages"],
+    ["@", "People and pages"],
+  ])("is asked for with %s, found by its title, and put where it was asked", (sign, name) => {
+    const { pages } = workspace();
+    const page = openPage(["see "], { ui: [{ pages }] });
+    caretAt(page, [0, 4]);
+    typeText(page, `${sign}clo`);
+    const options = within(screen.getByRole("listbox", { name })).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["Close codesEngineering"]);
+    press(page, "Enter");
+    expect(shown(page)).toEqual(["see  "]);
+    const [link] = links(page);
+    expect(link).toHaveTextContent("Close codes");
+    expect(link?.getAttribute("href")).toBe(`/w/family/p/${id("a").replaceAll("-", "")}`);
+    expect(page.editor.state.doc.child(0).child(1).attrs["pageId"]).toBe(id("a"));
+  });
 
   it("shows the title the tree has now, and Untitled for a page without one", () => {
     const { pages, rename } = workspace();

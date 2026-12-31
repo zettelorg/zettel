@@ -1,10 +1,11 @@
-//! Labels of notes, which can become tags.
+//! Labels of notes, or the tags that pages had somewhere else. They can become tags.
 
 use std::collections::{HashMap, HashSet};
 
-use zettel_api::{ImportWarning, MOST_TAGS_ON_A_PAGE, StartImport, TagCandidate, TagId, TagName};
+use zettel_api::{
+    BlockColor, ImportWarning, MOST_TAGS_ON_A_PAGE, StartImport, TagCandidate, TagId, TagName,
+};
 use zettel_db::imports::ChosenTag;
-use zettel_import::Note;
 
 use super::tally::{Tally, count};
 
@@ -13,20 +14,40 @@ fn key(label: &TagName) -> String {
     label.as_str().to_lowercase()
 }
 
-/// The labels of a note that can be tags, in their order and each once, and how many of its other attributes
-/// there are.
-fn labels(note: &Note) -> (Vec<TagName>, usize) {
-    let mut seen = HashSet::new();
-    let mut labels = Vec::new();
-    let mut others = usize::try_from(note.other_attributes).unwrap_or(usize::MAX);
-    for label in &note.labels {
-        match TagName::try_from(label.to_string()) {
-            Ok(label) if seen.insert(key(&label)) => labels.push(label),
-            Ok(_again) => {}
-            Err(_no_name) => others += 1,
+/// What a note is labelled with.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Labelled {
+    /// What can be tags, in their order, each with the colour that it has had: no two with one key.
+    names: Vec<(TagName, Option<BlockColor>)>,
+    keys: HashSet<String>,
+    /// How many of them are not looked at.
+    cut: usize,
+    /// How many other attributes there are.
+    pub(super) others: usize,
+}
+
+impl Labelled {
+    /// As many as a workspace can have tags. Nobody has put more on a note, and whoever writes a file by hand could.
+    const MOST: usize = StartImport::MAX_TAGS;
+
+    /// Adds what is not there yet.
+    pub(super) fn add(&mut self, name: TagName, color: Option<BlockColor>) {
+        let key = key(&name);
+        if self.keys.contains(&key) {
+            return;
         }
+        if self.names.len() >= Self::MOST {
+            self.cut += 1;
+            return;
+        }
+        self.keys.insert(key);
+        self.names.push((name, color));
     }
-    (labels, others)
+
+    /// Counts tags that nobody can have.
+    pub(super) fn leave_out(&mut self, tags: usize) {
+        self.cut += tags;
+    }
 }
 
 /// How many notes have each label.
@@ -39,24 +60,27 @@ pub(super) struct Labels {
 
 impl Labels {
     /// Warns if a note has more than a page can have.
-    pub(super) fn check(note: &Note, tally: &mut Tally) {
-        let (labels, _) = labels(note);
-        let too_many = labels.len().saturating_sub(MOST_TAGS_ON_A_PAGE);
-        tally.add(ImportWarning::TagsLeftOut, too_many);
+    pub(super) fn check(note: &Labelled, tally: &mut Tally) {
+        let too_many = note.names.len().saturating_sub(MOST_TAGS_ON_A_PAGE);
+        tally.add(ImportWarning::TagsLeftOut, too_many + note.cut);
     }
 
     /// Counts those of a note.
-    pub(super) fn add(&mut self, note: &Note) {
-        let (labels, others) = labels(note);
-        self.others += others;
-        for name in labels {
-            let known = self.known.entry(key(&name));
-            known.or_insert(TagCandidate { name, pages: 0 }).pages += 1;
+    pub(super) fn add(&mut self, note: &Labelled) {
+        self.others += note.others;
+        for (name, color) in &note.names {
+            let known = self.known.entry(key(name));
+            let new = || TagCandidate {
+                name: name.clone(),
+                pages: 0,
+                color: *color,
+            };
+            known.or_insert_with(new).pages += 1;
         }
     }
 
-    /// Those that most notes have, and how many are left out.
-    pub(super) fn most_used(self) -> (Vec<TagCandidate>, usize) {
+    /// Those that most notes have, at most so many, and how many are left out.
+    pub(super) fn most_used(self, most: usize) -> (Vec<TagCandidate>, usize) {
         let mut labels: Vec<_> = self.known.into_values().collect();
         let by_use = |label: &TagCandidate| {
             (
@@ -65,8 +89,8 @@ impl Labels {
             )
         };
         labels.sort_by_cached_key(by_use);
-        let left_out = labels.len().saturating_sub(StartImport::MAX_TAGS);
-        labels.truncate(StartImport::MAX_TAGS);
+        let left_out = labels.len().saturating_sub(most);
+        labels.truncate(most);
         (labels, left_out)
     }
 }
@@ -86,13 +110,13 @@ impl Tags {
     }
 
     /// Those of a note: the first that a page can have.
-    pub(super) fn of(&self, note: &Note, tally: &mut Tally) -> Vec<TagId> {
+    pub(super) fn of(&self, note: &Labelled, tally: &mut Tally) -> Vec<TagId> {
         let mut seen = HashSet::new();
-        let (labels, _) = labels(note);
-        let tags = labels.iter().filter_map(|label| self.0.get(&key(label)));
+        let names = note.names.iter();
+        let tags = names.filter_map(|(label, _)| self.0.get(&key(label)));
         let mut tags: Vec<TagId> = tags.copied().filter(|tag| seen.insert(*tag)).collect();
         let too_many = tags.len().saturating_sub(MOST_TAGS_ON_A_PAGE);
-        tally.add(ImportWarning::TagsLeftOut, too_many);
+        tally.add(ImportWarning::TagsLeftOut, too_many + note.cut);
         tags.truncate(MOST_TAGS_ON_A_PAGE);
         tags
     }
@@ -111,10 +135,11 @@ mod tests {
     use zettel_import::{Export, Limits, NoteId};
     use zettel_test_support::trilium::{TriliumNote, export};
 
+    use super::super::trilium::labelled;
     use super::*;
 
     /// A note with these labels, and one with a value.
-    fn note(labels: impl IntoIterator<Item = String>) -> Result<Note> {
+    fn note(labels: impl IntoIterator<Item = String>) -> Result<Labelled> {
         let note = TriliumNote::text("a00000000000", "A", "").labelled("author", "Ana");
         let note = labels
             .into_iter()
@@ -122,7 +147,8 @@ mod tests {
         let zip = Cursor::new(export(&[note])?);
         let export = Export::open(zip, &Limits::default())?;
         let id = NoteId::parse("a00000000000")?;
-        export.tree().note(&id).cloned().context("no note")
+        let note = export.tree().note(&id).context("no note")?;
+        Ok(labelled(note))
     }
 
     fn many(count: usize) -> impl Iterator<Item = String> {
@@ -163,6 +189,24 @@ mod tests {
         Ok(())
     }
 
+    /// Whoever writes a file by hand can put any number on a page: the time is in proportion to it, and the report says it.
+    #[test]
+    fn more_labels_than_a_workspace_can_have_are_cut_and_counted() -> Result<()> {
+        let begun = std::time::Instant::now();
+        let mut labelled = Labelled::default();
+        for number in 0..300_000 {
+            labelled.add(TagName::try_from(format!("label{number}"))?, None);
+        }
+        labelled.leave_out(2);
+        assert_eq!(labelled.names.len(), StartImport::MAX_TAGS);
+        let mut tally = Tally::default();
+        Labels::check(&labelled, &mut tally);
+        assert_eq!(tally, left_out(300_002 - MOST_TAGS_ON_A_PAGE));
+        // Each compared with each would be a quarter of an hour.
+        assert!(begun.elapsed() < std::time::Duration::from_secs(60));
+        Ok(())
+    }
+
     #[test]
     fn labels_that_look_the_same_are_one() -> Result<()> {
         let same = ["Café", "cafe\u{301}", "CAFÉ", " café "].map(str::to_owned);
@@ -171,7 +215,7 @@ mod tests {
         labels.add(&note(same.into_iter().chain([too_long]))?);
         // The author, and the one that no tag can be called.
         assert_eq!(labels.others, 2);
-        let (tags, left_out) = labels.most_used();
+        let (tags, left_out) = labels.most_used(1_000);
         let tags: Vec<_> = tags
             .iter()
             .map(|tag| (tag.name.as_str(), tag.pages))
@@ -181,7 +225,7 @@ mod tests {
         let mut labels = Labels::default();
         labels.add(&note(many(1_200))?);
         labels.add(&note(["label1100".to_owned()])?);
-        let (tags, left_out) = labels.most_used();
+        let (tags, left_out) = labels.most_used(1_000);
         assert_eq!((tags.len(), left_out), (1_000, 200));
         assert_eq!((tags[0].name.as_str(), tags[0].pages), ("label1100", 2));
         Ok(())

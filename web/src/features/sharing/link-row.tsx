@@ -73,13 +73,10 @@ function Opened({ link }: { link: PublicLink }) {
   );
 }
 
-/**
- * Why the address of a link cannot be copied, and what to do about it. The sentences hold on a
- * server that keeps addresses and on one that does not: a new address is shown at least once.
- */
+/** Why the address of a link cannot be copied, and what to do about it. */
 const uncopied = {
   shown_once:
-    "Its address was shown once, when the link was made, and this server has not kept it. So it cannot be copied here. Whoever has the address can go on using it. If it is lost, make a new address: the old one then stops working.",
+    "This link is from before this server kept the addresses of links, so its address cannot be copied here. Whoever has the address can go on using it. Make a new address to have one that can be copied: the old one then stops working.",
   unreadable:
     "This server could not read the address that it keeps for this link, so it cannot be copied here. Whoever has the address can go on using it. Make a new address to have one that can be copied: the old one then stops working.",
 } as const;

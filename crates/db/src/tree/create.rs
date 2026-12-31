@@ -44,6 +44,25 @@ pub struct FirstText<'a> {
     pub files: &'a [&'a WaitsForPage],
 }
 
+/// Makes a page without a text and without tags, in the transaction of the caller, and announces it.
+///
+/// # Errors
+///
+/// As for `WorkspaceTx::place`, where the caller needs `edit`. Otherwise fails if a query fails.
+pub(crate) async fn make_page(tx: &mut WorkspaceTx, new: &PageDraft) -> Result<PageId, DbError> {
+    let (place, order) = tx.place(new.place, AccessLevel::Edit).await?;
+    let id = PageId::generate();
+    let draft = Draft {
+        id,
+        position: &position_in(tx, &place, order).await?,
+        title: &new.title,
+        icon: new.icon.as_ref(),
+    };
+    let list = insert(tx, &place, draft, EditedBy::Caller).await?;
+    announce_new(tx, [(id, list)]);
+    Ok(id)
+}
+
 /// Stores a page in `place`, with the access list that applies there. Announces nothing, because the page
 /// may get another list right away.
 pub(super) async fn insert(

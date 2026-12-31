@@ -2,8 +2,8 @@
 
 Everything that you can open leaves Zettel as files in one ZIP: the whole workspace, one space, or a page with the pages below it.
 The pages are Markdown, or HTML that every browser opens, in folders like the tree, each with a folder for its pictures and files. A
-folder `zettel/` has what neither of them can say, so that Zettel can read an export back without loss. It does not do that yet:
-this page describes the format, so that it can, and so that other programs can read it.
+folder `zettel/` has what neither of them can say, so that Zettel can read an export back without loss: [import.md](import.md) says how, also
+into another workspace or on another server. This page describes the format, so that other programs can read it too.
 
 ## Getting one
 
@@ -38,7 +38,8 @@ it. One export runs at a time for an account, and four on a server; whoever come
 come back. A reader who takes less than 16 KiB a second loses the connection, and so does an export after twelve hours.
 [limits.md](limits.md#exports) has these numbers, and how many pages a server can export at once. A link on another site begins no
 export in the browser of somebody who is signed in, where the browser says where a request comes from, as all current ones do: it
-would take their turn, so it is refused with the status 403 and the code `cross_origin`. An address that you type or keep as a bookmark works, and so does every program with a token.
+would take their turn. Whoever clicks one gets the app, where they can export what they want, and what a page asks for by itself is
+refused with the status 403 and the code `cross_origin`. An address that you type or keep as a bookmark works, and so does every program with a token.
 
 ## What is in it
 
@@ -138,7 +139,8 @@ and its title is `preview` or `embed`: `[Our plan for June](https://example.org/
 knows the block again by the title. What was fetched of the other site is not in the archive, and neither is its picture.
 
 Markdown has no word for how code and pictures look: whether the long lines of a block of code are broken, how wide a picture is and
-where on its line it is. The file of the page for Zettel has all of that (`long_lines`, `width` and `align`).
+where on its line it is. The file of the page for Zettel has all of that (`long_lines`, `width` and `align`). It has the properties of
+the page as well, and what a database is made of.
 
 ### HTML
 
@@ -184,7 +186,7 @@ version.
 | `exported`           | `{"what":"workspace"}`, `{"what":"space","space_id":…}` or `{"what":"page","page_id":…}`.                                                     |
 | `workspace`          | Its `id` and `name`.                                                                                                                          |
 | `spaces`             | The spaces that the reader can open: `id`, `kind`, `name`, `icon`, `position`, and `folder`, its folder at the top of the archive, or `null`. |
-| `tags`               | The tags that the pages in the archive have, each as `GET …/tags` gives it.                                                                   |
+| `tags`               | The tags that the pages in the archive have, each as `GET …/tags` gives it, also one that was made while the export ran.                      |
 | `people`             | Who made the pages, edited them last, is named on them or in their comments, as far as the reader can know: `user_id` and `display_name`.     |
 | `counts`             | `pages`, `files` and `file_bytes` that are in the archive.                                                                                    |
 | `left_out`           | What is missing: `why`, `page_id`, `title`, `path`, and `file` with its `id` and `name`, or `null`.                                           |
@@ -205,10 +207,17 @@ version.
 | `created_by`               | The id of the account that made it, or `null` once that is deleted.                                                             |
 | `edited_by`                | Who edited it last, and through what, as the tree of the API says it to this reader, or `null`.                                 |
 | `files`                    | Its files whose bytes are in the archive: what `GET …/files` says of each (`id`, `name`, `kind`, `size_bytes`), and its `path`. |
+| `properties`               | What it has of its properties: what `GET …/pages/{page_id}/properties` says, each with its kind, its options and its `value`.   |
+| `database`                 | `null`, or for a database its `columns` and its `views`, as `GET …/databases/{page_id}` says them.                              |
 | `content`                  | `{"state":"whole","blocks":[…]}` or `{"state":"damaged"}`.                                                                      |
 | `threads`                  | The threads of comments on the page, open and resolved ones together, oldest first. The last field.                             |
 
 Every page file has `threads`, also that of a page without any: `[]`. A file without the field says nothing about the comments of its page: the server that wrote it exported none. The releases `0.1.0` and `0.1.1` had comments and wrote no `threads`, and `app_version` in the manifest says which server wrote an archive. Such a file is read as a page with no threads, because none are in it.
+
+The rows of a database are the pages whose `parent_id` it is, and each has every column of it among its `properties`, with `null` where
+it has no value. A property, an option and a page in them are named by their ids, which are the same in all files of the archive. A
+page that a relation names and the reader cannot open is not there: `has_hidden` says that there was one. A file without `properties`
+is of a server up to `0.3.0`, which had none.
 
 `name` of a file is the name that it has in Zettel, also where its `path` has another one or ends in `.txt`. `blocks` are the blocks as `GET …/pages/{page_id}/body` gives them, with everything that Markdown loses: the id of each block,
 colours, the widths of columns, merged cells, the places of comments, the state of a task. A link in them names a page or a file by

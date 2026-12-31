@@ -3,13 +3,18 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
-use zettel_api::{Block, BlockContent, FileId, ImportWarning, Indent, PageId, PageTitle};
+use zettel_api::{
+    Block, BlockContent, FileId, Icon, ImportWarning, Indent, OtherName, PageId, PageTitle,
+    WIRE_LIMITS,
+};
 use zettel_db::body::NewBody;
+use zettel_db::imports::{ImportedThread, PageTimes};
 use zettel_doc::blocks::{ListNumbers, links, weigh};
 
 use super::blocks::{Draft, Unfit, WantedFile, Weight, change_files, line_to};
+use super::marks::share_threads;
 use super::tally::Tally;
-use crate::content::first_document;
+use crate::content::first_document_with_threads;
 
 /// How often smaller parts are tried when one does not fit in a document.
 const TRIES: u32 = 4;
@@ -27,6 +32,35 @@ pub(super) struct Part {
     pub(super) files: Vec<WantedFile>,
     /// If it was made already, to find out whether it can be.
     pub(super) body: Option<NewBody>,
+    pub(super) extras: Extras,
+}
+
+/// What a page has beside its text and its files.
+#[derive(Debug, Default)]
+pub(super) struct Extras {
+    pub(super) icon: Option<Icon>,
+    pub(super) other_names: Vec<OtherName>,
+    /// Those of the note, for each of its pages. `None` if the program does not say them.
+    pub(super) times: Option<PageTimes>,
+    /// Oldest first.
+    pub(super) threads: Vec<ImportedThread>,
+}
+
+impl Extras {
+    /// All of it belongs to the first page, but for the threads about words, which go where these are.
+    pub(super) fn put_on(self, parts: &mut [Part]) {
+        let threads = self.threads;
+        for part in &mut *parts {
+            part.extras.times = self.times;
+        }
+        if let Some(first) = parts.first_mut() {
+            first.extras = Self {
+                threads: Vec::new(),
+                ..self
+            };
+        }
+        share_threads(parts, threads);
+    }
 }
 
 /// What there is for the pages of a note.
@@ -55,6 +89,7 @@ pub(super) fn parts(
         blocks,
         files,
         memory,
+        was_a_page,
         ..
     } = draft;
     // The parts are copies.
@@ -66,6 +101,19 @@ pub(super) fn parts(
     let is_too_heavy = |block: &Block| weigh(std::slice::from_ref(block)) > most_of_page;
     if blocks.iter().any(is_too_heavy) {
         return Err(Unfit::TooLarge);
+    }
+    if was_a_page && weigh(&blocks) <= most_of_page && blocks.len() <= WIRE_LIMITS.page_blocks {
+        let mut found = Tally::default();
+        let mut parts = named(vec![blocks.clone()], title);
+        share_files(&mut parts, &files, &mut found);
+        match can_be_made(&mut parts, room, is_over) {
+            Ok(true) => {
+                tally.add_all(&found);
+                return Ok(parts);
+            }
+            Err(error) if !space.is_all => return Err(error),
+            Ok(false) | Err(_) => {}
+        }
     }
     let page = Weight::page_within(most_of_page);
     for try_number in 0..TRIES {
@@ -98,7 +146,7 @@ fn can_be_made(parts: &mut [Part], room: usize, is_over: &dyn Fn() -> bool) -> R
             return Err(Unfit::NoRoom);
         }
         if weight.is_large() {
-            let Ok(body) = first_document(&part.blocks) else {
+            let Ok(body) = first_document_with_threads(&part.blocks) else {
                 return Ok(false);
             };
             part.body = Some(body);
@@ -191,6 +239,7 @@ fn named(cut: Vec<Vec<Block>>, title: &PageTitle) -> Vec<Part> {
             blocks,
             files: Vec::new(),
             body: None,
+            extras: Extras::default(),
         })
         .collect();
     let next: Vec<Option<PageId>> = parts.iter().skip(1).map(|part| part.id).collect();

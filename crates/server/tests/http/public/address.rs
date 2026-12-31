@@ -8,6 +8,7 @@ use zettel_api::{
     TokenScope,
 };
 use zettel_server::{Config, SecretKey};
+use zettel_test_support::fixtures::Actor;
 
 use super::dialog::shown_again;
 use super::{Stage, keep_address, links, secret_in, visit};
@@ -144,9 +145,17 @@ fn with_key(digits: &str) -> Result<Config> {
     })
 }
 
-/// Without `ZETTEL_SECRET_KEY` a link is made and works, and its address is shown once.
+/// Reads the address of a link again at `app`, for somebody who may.
+async fn read_again(app: &App, actor: &Actor, at: &str) -> Result<Option<String>> {
+    let again = send(app, actor, Method::POST, at, Value::Null).await?;
+    assert_eq!(again.status, StatusCode::OK);
+    shown_again(&again)
+}
+
+/// Without `ZETTEL_SECRET_KEY`, which is how a new installation runs, an address is stored as it is and can be
+/// copied again, also once the server has got a key.
 #[tokio::test]
-async fn a_server_without_a_secret_key_keeps_no_address() -> Result<()> {
+async fn a_server_without_a_secret_key_shows_an_address_again() -> Result<()> {
     let stage = Stage::new().await?;
     let a = &stage.world.a;
     assert!(Config::for_tests().secret_key.is_none());
@@ -156,44 +165,48 @@ async fn a_server_without_a_secret_key_keeps_no_address() -> Result<()> {
     let made = send(&without, &a.owner, Method::POST, &all, wish).await?;
     assert_eq!(made.status, StatusCode::CREATED);
     let made: CreatedPublicLink = made.json()?;
-    assert_eq!(made.link.address, PublicLinkAddress::ShownOnce);
+    assert_eq!(made.link.address, PublicLinkAddress::Kept);
     let first = secret_in(made.address.expose())?;
-    assert!(visit(&without, first, "").await?.status.is_success());
-    let kept = "SELECT id::text FROM public_links WHERE address_sealed IS NOT NULL";
-    assert_eq!(stage.db.texts(kept, &[]).await?.len(), 0);
+    let sealed = "SELECT id::text FROM public_links WHERE address_sealed IS NOT NULL";
+    assert_eq!(stage.db.texts(sealed, &[]).await?.len(), 0);
 
+    // Copying changes nothing about the link, and is written down each time.
     let address = links(a, stage.pages.root, Some((made.link.id, READ)));
-    let again = send(&without, &a.owner, Method::POST, &address, Value::Null).await?;
-    assert_eq!((again.status, shown_again(&again)?), (StatusCode::OK, None));
-    let renew = links(a, stage.pages.root, Some((made.link.id, "/address")));
-    let renewed = send(&without, &a.owner, Method::POST, &renew, Value::Null).await?;
-    let renewed: CreatedPublicLink = renewed.json()?;
-    assert_eq!(renewed.link.address, PublicLinkAddress::ShownOnce);
+    for times in 1..=2 {
+        let again = read_again(&without, &a.owner, &address).await?;
+        assert_eq!(again.as_deref(), Some(first));
+        assert!(visit(&without, first, "").await?.status.is_success());
+        assert_eq!(shown_times(&stage).await?, times);
+    }
+    // It is in no list, and nobody else gets it.
+    let listed = send(&without, &a.owner, Method::GET, &all, Value::Null).await?;
+    assert!(!String::from_utf8(listed.body.to_vec())?.contains(first));
+    let refused = send(&without, &a.member, Method::POST, &address, Value::Null).await?;
+    hands_out_nothing(&refused, "an editor")?;
+
+    // The server gets a key: what is there still opens, and a new address is sealed in its place.
+    let again = read_again(&stage.app, &a.owner, &address).await?;
+    assert_eq!(again.as_deref(), Some(first));
+    let link = (stage.pages.root, made.link.id);
+    let second = keep_address(&stage.app, a, &a.owner, link).await?;
     let old = visit(&without, first, "").await?;
     assert_eq!(old.refused_as()?, (410, ApiErrorCode::LinkInvalid));
-    let second = secret_in(renewed.address.expose())?;
-    assert!(visit(&without, second, "").await?.status.is_success());
+    let plain = "SELECT id::text FROM public_links WHERE address_plain IS NOT NULL";
+    assert_eq!(stage.db.texts(sealed, &[]).await?.len(), 1);
+    assert_eq!(stage.db.texts(plain, &[]).await?.len(), 0);
 
-    // What a server with a key has kept is nothing that this one can show: it says so in the list, too.
-    let link = (stage.pages.restricted, stage.public.restricted_link);
-    let secret = keep_address(&stage.app, a, &a.member, link).await?;
-    assert_eq!(stage.db.texts(kept, &[]).await?.len(), 1);
-    let theirs = links(a, link.0, Some((link.1, READ)));
-    let again = send(&without, &a.member, Method::POST, &theirs, Value::Null).await?;
-    assert_eq!(shown_again(&again)?, None);
-    let listed = links(a, link.0, None);
-    let listed = send(&without, &a.member, Method::GET, &listed, Value::Null).await?;
-    let listed: PagePublicLinks = listed.json()?;
-    assert_eq!(listed.items[0].address, PublicLinkAddress::ShownOnce);
-    assert_eq!(shown_times(&stage).await?, 0);
-    assert!(visit(&without, &secret, "").await?.status.is_success());
-    // Neither can one with another key, though it keeps addresses.
+    // The key is taken away again, or is another one: the link works, and its address is not shown, nor does the
+    // log say that it was.
+    let before = shown_times(&stage).await?;
     let other = App::with_config(&stage.db, with_key("77")?);
-    let again = send(&other, &a.member, Method::POST, &theirs, Value::Null).await?;
-    assert_eq!(shown_again(&again)?, None);
+    for server in [&without, &other] {
+        assert_eq!(read_again(server, &a.owner, &address).await?, None);
+        assert!(visit(server, &second, "").await?.status.is_success());
+    }
+    assert_eq!(shown_times(&stage).await?, before);
     // The server that sealed it shows it.
-    let again = send(&stage.app, &a.member, Method::POST, &theirs, Value::Null).await?;
-    assert_eq!(shown_again(&again)?.as_deref(), Some(secret.as_str()));
+    let again = read_again(&stage.app, &a.owner, &address).await?;
+    assert_eq!(again.as_deref(), Some(second.as_str()));
     stage.db.close().await
 }
 

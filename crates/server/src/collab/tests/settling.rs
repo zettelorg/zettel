@@ -4,13 +4,14 @@ use std::time::Duration;
 
 use anyhow::Result;
 use tokio::time::Instant;
-use zettel_api::{AccessLevel, PageServerMessage, VersionCause};
+use zettel_api::{AccessLevel, PageServerMessage, UserId, VersionCause};
 use zettel_collab::{CloseReason, Generation, LogEntry, LogSeq, Note, Policy, StoredBody};
 use zettel_db::body::{Behind, Damage, Needs};
 use zettel_doc::engine::{ClientId, UnseenText};
 use zettel_test_support::{Browser, lines, passes};
 
 use super::rig::{Rig, Tab, ms};
+use crate::collab::TimeAlone;
 use crate::collab::settle::load;
 
 use super::page::Page;
@@ -48,6 +49,59 @@ async fn while_somebody_types_a_page_is_settled_every_ten_seconds() -> Result<()
         assert_eq!(page.revisions[0].cause, VersionCause::Auto);
         assert_eq!(page.snapshot, None, "the log is short");
     });
+    Ok(())
+}
+
+/// Somebody who replaces the text keeps a version, and takes it back if somebody else was faster. One that is made when
+/// the page settles would name only those who have written since that one, which is gone a moment later.
+#[tokio::test]
+async fn a_version_waits_until_one_that_may_be_taken_back_is_certain() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    let turn = rig.collab.version_turn(rig.bodies[0]).await;
+    let mut ana = rig.open(0, 1).await?;
+    ana.write("one").await?;
+    ana.saved().await?;
+    ana.listen(Duration::from_secs(20)).await?;
+    page(&rig, 0, |page| {
+        assert!(!page.projections.is_empty(), "what is read does not wait");
+        assert!(page.revisions.is_empty(), "a version rests on another one");
+    });
+    drop(turn);
+    ana.listen(Duration::from_secs(20)).await?;
+    page(&rig, 0, |page| assert_eq!(page.revisions.len(), 1));
+    Ok(())
+}
+
+/// Somebody has a page alone, and it settles meanwhile with memory that they or others may be waiting for. It waits for
+/// neither the room nor the turn: what there is to read is stored, and the memory and its place are free again.
+#[tokio::test]
+async fn a_page_that_settles_holds_no_memory_while_somebody_has_it_alone() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    let mut ana = rig.open(0, 1).await?;
+    ana.write("one").await?;
+    ana.saved().await?;
+    let body = rig.bodies[0];
+    let theirs = rig.collab.open(body, UserId::generate()).await.unwrap();
+    let memory = theirs.memory_for(100).await.unwrap();
+    let turn = rig.collab.version_turn(body).await;
+    let time = TimeAlone::default();
+    let alone = theirs.alone(memory, &time).await.unwrap();
+    ana.listen(Duration::from_secs(4)).await?;
+    page(&rig, 0, |page| {
+        assert!(!page.projections.is_empty(), "it waits for the room");
+        assert!(page.revisions.is_empty());
+    });
+    // For a page that needs all that there is, before anybody else goes on.
+    let (jobs, settling) = (&rig.rooms().pools.jobs, &rig.rooms().budgets.settling);
+    let all = tokio::time::timeout(ms(500), jobs.claim_bytes(jobs.size())).await;
+    assert!(
+        all.is_ok(),
+        "the memory is in the hand of somebody who waits"
+    );
+    assert_eq!(settling.available_permits(), 3);
+    drop((all, alone, turn));
+    ana.listen(Duration::from_secs(30)).await?;
+    page(&rig, 0, |page| assert_eq!(page.revisions.len(), 1));
     Ok(())
 }
 

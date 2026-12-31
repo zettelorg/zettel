@@ -1,5 +1,5 @@
 //! Looks at everything that is stored, and proves that each page opens, that each file is what was sent, that each
-//! comment can be read, and that each key of a provider and each address of a public link that is kept opens.
+//! comment and each view of a database can be read, and that each key of a provider and each address of a public link that is kept opens.
 //!
 //! It is what `zettel verify` does. It works beside a running server and on a restored backup, writes nothing,
 //! and has a few pages and one piece of a file in memory at a time, however many there are.
@@ -11,6 +11,7 @@
 
 mod addresses;
 mod comments;
+mod databases;
 mod files;
 mod keys;
 mod pages;
@@ -21,6 +22,7 @@ use std::collections::HashSet;
 use zettel_api::{AiConnectionId, PageId, PublicLinkId, WorkspaceId};
 use zettel_db::body::Damage;
 use zettel_db::comments::DamagedComment;
+use zettel_db::databases::DamagedDatabase;
 use zettel_db::files::{BlobDamage, FilePlace};
 use zettel_db::{Db, DbError, Totals, Walk, is_unreadable};
 
@@ -69,10 +71,12 @@ pub enum News {
     },
     /// A thread of a page has no comment, or what is stored of it or of a comment cannot be read.
     DamagedComment(DamagedComment),
+    /// A view of a database cannot be read, or a database has none.
+    DamagedDatabase(DamagedDatabase),
 }
 
 /// What became of things that are sealed with the secret key of the server: the keys of connections to
-/// providers, which belong to no workspace, and the addresses of public links.
+/// providers, which belong to no workspace, and addresses of public links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Sealed {
     /// None is stored.
@@ -133,9 +137,16 @@ pub struct Verified {
     pub damaged_comments: u64,
     /// Notifications about a comment that is not where they say. Nothing of a comment is lost with one.
     pub damaged_notifications: u64,
+    pub databases: u64,
+    /// Views that cannot be read, and databases without one.
+    pub damaged_databases: u64,
     pub keys: Sealed,
-    /// The addresses of public links that are kept to be shown again.
-    pub addresses: Sealed,
+    /// The addresses of public links that a server with a secret key has kept to show them again.
+    pub sealed_addresses: Sealed,
+    /// Those that one without a secret key has kept, as they are.
+    pub plain_addresses: u64,
+    /// Those of them that are not the address by which their link is found.
+    pub damaged_plain_addresses: u64,
 }
 
 impl Verified {
@@ -143,7 +154,9 @@ impl Verified {
     pub fn is_whole(&self) -> bool {
         let damaged = self.damaged_tables + self.damaged_pages + self.damaged_files;
         let damaged = damaged + self.damaged_comments + self.damaged_notifications;
-        self.disk == Disk::Sound && damaged + self.keys.damaged() + self.addresses.damaged() == 0
+        let damaged = damaged + self.damaged_databases + self.damaged_plain_addresses;
+        self.disk == Disk::Sound
+            && damaged + self.keys.damaged() + self.sealed_addresses.damaged() == 0
     }
 }
 
@@ -193,6 +206,7 @@ pub async fn verify(
     look.at_pages().await?;
     look.at_files().await?;
     look.at_comments().await?;
+    look.at_databases().await?;
     look.at_keys(secret_key).await?;
     look.at_addresses(secret_key).await?;
     Ok(look.found)

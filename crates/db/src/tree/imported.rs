@@ -5,7 +5,8 @@ use std::collections::hash_map::Entry;
 
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, PageId, PageOrder, PageTitle, ParentRef, Position, SpaceId,
+    AccessLevel, AccessListId, Icon, OtherName, PageId, PageOrder, PageTitle, ParentRef, Position,
+    SpaceId,
 };
 
 use super::announce::announce_new;
@@ -15,6 +16,7 @@ use super::position::between;
 use crate::access::list_in;
 use crate::codec::decode;
 use crate::editor::{EditedBy, edit_columns, edit_values};
+use crate::imports::PageTimes;
 use crate::write::WorkspaceTx;
 use crate::{DbError, Refusal};
 
@@ -23,6 +25,10 @@ use crate::{DbError, Refusal};
 pub(crate) struct ImportedPlace<'a> {
     pub(crate) id: PageId,
     pub(crate) title: &'a PageTitle,
+    pub(crate) icon: Option<&'a Icon>,
+    pub(crate) other_names: &'a [OtherName],
+    /// `None`: now.
+    pub(crate) times: Option<PageTimes>,
     /// The pages that it was below, the nearest first. It goes at the end of the first that is still there and
     /// that the importer can edit.
     pub(crate) above: &'a [PageId],
@@ -148,15 +154,33 @@ pub(crate) async fn insert_imported(
     }
     let ids: Vec<Uuid> = pages.iter().map(|page| page.id.0).collect();
     let titles: Vec<&str> = pages.iter().map(|page| page.title.as_str()).collect();
+    let icons: Vec<Option<&str>> = pages
+        .iter()
+        .map(|page| page.icon.map(Icon::as_str))
+        .collect();
+    // Each page has a list of its own, which one array for all of them cannot hold.
+    let names = pages
+        .iter()
+        .map(|page| serde_json::to_string(page.other_names));
+    let names: Vec<String> = names
+        .collect::<Result<_, _>>()
+        .map_err(|error| DbError::Internal(error.into()))?;
+    let times = pages.iter().map(|page| page.times);
+    let created: Vec<_> = times.clone().map(|at| at.map(PageTimes::created)).collect();
+    let updated: Vec<_> = times.map(|at| at.map(PageTimes::edited)).collect();
     let (author, via, token) = EditedBy::Import.values(tx.scope());
     sqlx::query(concat!(
         "INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title,
-                            created_by, ",
+                            icon, other_names, created_at, updated_at, created_by, ",
         edit_columns!(),
-        ") SELECT $1, new.id, new.space_id, new.parent_id, new.position, new.access_list_id, new.title, $2, ",
+        ") SELECT $1, new.id, new.space_id, new.parent_id, new.position, new.access_list_id, new.title,
+                  new.icon, ARRAY(SELECT jsonb_array_elements_text(new.names::jsonb)),
+                  coalesce(new.created_at, now()), coalesce(new.updated_at, now()), $2, ",
         edit_values!("$2", "$9", "$10"),
-        " FROM unnest($3::uuid[], $4::uuid[], $5::uuid[], $6::text[], $7::uuid[], $8::text[])
-                  AS new (id, space_id, parent_id, position, access_list_id, title)"
+        " FROM unnest($3::uuid[], $4::uuid[], $5::uuid[], $6::text[], $7::uuid[], $8::text[], $11::text[],
+                      $12::text[], $13::timestamptz[], $14::timestamptz[])
+                  AS new (id, space_id, parent_id, position, access_list_id, title, icon, names,
+                          created_at, updated_at)"
     ))
     .bind(tx.scope().workspace_id().0)
     .bind(author)
@@ -168,6 +192,10 @@ pub(crate) async fn insert_imported(
     .bind(titles)
     .bind(via)
     .bind(token)
+    .bind(icons)
+    .bind(names)
+    .bind(created)
+    .bind(updated)
     .execute(tx.conn())
     .await?;
     let made = pages.iter().map(|page| page.id);

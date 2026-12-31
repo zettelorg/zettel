@@ -38,6 +38,7 @@ calls! {
     GET_SESSION: () => zettel_api::SessionState = "get_session";
     GET_TOKEN: () => zettel_api::CurrentToken = "get_token";
     GET_PAGE: () => zettel_api::Page = "get_page";
+    GET_IMPORT: () => zettel_api::Import = "get_import";
     START_SESSION: zettel_api::LoginRequest => zettel_api::Me = "start_session";
     END_SESSION: () => () = "end_current_session";
 }
@@ -66,7 +67,7 @@ mod fits {
             })+
         };
     }
-    wire! { CurrentToken Info LoginRequest Me Page SessionState }
+    wire! { CurrentToken Import Info LoginRequest Me Page SessionState }
 
     pub(super) fn assert_fits(
         catalog: &Catalog,

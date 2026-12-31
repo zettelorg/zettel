@@ -91,6 +91,13 @@ pub(crate) async fn write(stage: &Stage) -> Result<()> {
         let linked = linked.get::<PageList>().await?.items;
         Ok(linked.iter().any(|page| page.id == pages.root))
     })
+    .await?;
+    // It is the last text of the budget that can be read, once its document is damaged.
+    let made = "SELECT page_id::text FROM page_projection WHERE page_id = $1::uuid";
+    let budget = pages.child.0.to_string();
+    until("the text of the budget is made", async || {
+        Ok(!stage.db.texts(made, &[&budget]).await?.is_empty())
+    })
     .await
 }
 

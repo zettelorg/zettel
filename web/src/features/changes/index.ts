@@ -16,5 +16,5 @@ export {
   type Refusals,
   type RefusalsAbout,
 } from "./refusals";
-export { inviteId, publicLinkId, tokenId, useRemake } from "./remake";
+export { inviteId, tokenId, useRemake } from "./remake";
 export { TypedBefore } from "./typed-before";

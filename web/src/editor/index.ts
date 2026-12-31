@@ -20,14 +20,24 @@ import type { SaveState } from "./session/save-state";
  */
 
 export type { CommentFieldProps } from "./comment/CommentField";
-export { dropCommentDraft, hasCommentDraft } from "./comment/draft";
+export type { Opening } from "./comment/opening";
 export { KeptOpen, type Elsewhere, type UnsavedWork } from "./session/board";
 export type { UnsentText } from "./session/copy-offer";
 export type { StopReason } from "./session/machine";
 export type { SaveState } from "./session/save-state";
 export type { PageBodyProps } from "./PageBody";
 export type { Maker } from "./session/view";
+export type {
+  AskedBy,
+  CommentedText,
+  Doing,
+  MarkedWords,
+  ShownThreads,
+  TextComments,
+  WordsLook,
+} from "./ui/comments/talk";
 export type { PageDirectory, PageEntry } from "./ui/pages/directory";
+export type { PeopleDirectory, PersonEntry } from "./ui/people/directory";
 export type { Asked as AskedOfServer, Followed, LinkSource } from "./ui/shown/link/links";
 
 type Chunk = typeof Code;

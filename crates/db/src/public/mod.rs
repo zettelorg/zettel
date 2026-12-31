@@ -23,8 +23,8 @@ mod switch;
 mod visitor;
 
 pub use address::{
-    AddressKeeping, InspectedAddresses, KeptAddress, LinkPlace, NewAddress, SealedAddress,
-    StoredAddress,
+    AskedAddress, InspectedAddresses, KeptAddress, LinkPlace, NewAddress, OpenAddress,
+    SealedAddress, StoredAddress,
 };
 pub(crate) use consent::{Publicities, Publicity};
 pub(crate) use ends::{end_dead_links, end_links_of, may_end_links};

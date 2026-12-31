@@ -298,6 +298,17 @@ fn white_space_at_the_ends_of_a_piece_is_taken_to_the_letter() {
     assert_quoted(&have, ("\ty = \"1\"", "\ty = 2"), "\ty = “1”", &want);
 }
 
+/// A backslash at the end of a line breaks it, so for whoever compares it is white space, also where it is a letter of
+/// code. At an end of a piece it is there to the letter, with all of the white space beside it.
+#[test]
+fn a_line_break_at_an_end_of_a_piece_is_white_space() {
+    let have = page(vec![(0, code(None, "a\\")), (0, paragraph("b"))]);
+    let want = page(vec![(0, code(None, "ac")), (0, paragraph("b"))]);
+    assert_exchanged(&have, ("\\\n```\n\nb", "c\n```\n\nb"), &want);
+    let error = exchange(&have, &[("\\\n  ```\n\nb", "c\n```\n\nb")]).unwrap_err();
+    assert_eq!(error, RewriteError::OtherEnds { piece: 1 });
+}
+
 /// How the new text would go with other white space than it was written for is a guess.
 #[test]
 fn a_piece_with_other_white_space_at_its_ends_changes_nothing() {

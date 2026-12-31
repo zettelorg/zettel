@@ -22,6 +22,22 @@ export async function startThread(page: Page, path: Where, words: string): Promi
   return read(body, "id");
 }
 
+/** Starts a thread about some words of the page, and answers with its id. */
+export async function startThreadOn(
+  page: Page,
+  path: Where,
+  quote: string,
+  words: string,
+): Promise<string> {
+  const { status, body } = await call(
+    page,
+    "POST /api/workspaces/{workspace_id}/pages/{page_id}/comments",
+    { path, body: { quote, markdown: words } },
+  );
+  expect(status, JSON.stringify(body)).toBe(201);
+  return read(body, "thread_id");
+}
+
 /** Answers in a thread in the name of the person of `page`. */
 export async function answerIn(page: Page, path: Where, thread_id: string, words: string) {
   const { status, body } = await call(page, `POST ${THREADS}/{thread_id}/comments`, {

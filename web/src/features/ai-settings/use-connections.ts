@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { keys } from "@/api/keys";
+import { assistantSettingsKeys } from "@/api/assistant-settings-keys";
 import { request } from "@/api/request";
 import type {
   AiConnection,
@@ -19,7 +19,7 @@ const isChecking = (overview: AiOverview | undefined) =>
 
 export function useConnections() {
   return useQuery({
-    queryKey: keys.adminAssistant,
+    queryKey: assistantSettingsKeys.ofServer,
     queryFn: ({ signal }) => request("GET /api/admin/assistant", {}, signal),
     refetchInterval: ({ state }) => (isChecking(state.data) ? POLL_MS : false),
     // The page says in its own place that it could not be loaded.
@@ -71,7 +71,7 @@ export function useSaveConnection(done: (connection: AiConnection) => void) {
     notDone: ({ input }: Saving) => `The connection “${input.name}” was not saved.`,
     known: () => saveRefusals,
     done: (connection) => done(connection),
-    settled: (_connection, error) => settle(client, error, keys.adminAssistant),
+    settled: (_connection, error) => settle(client, error, assistantSettingsKeys.ofServer),
   });
 }
 
@@ -93,7 +93,7 @@ export function useCheckConnection() {
     row: ({ connection }) => connection.id,
     notDone: ({ connection }) => `“${connection.name}” was not checked.`,
     known: () => refusals(["conflict", "Its key has to be entered again first."]),
-    settled: (_nothing, error) => settle(client, error, keys.adminAssistant),
+    settled: (_nothing, error) => settle(client, error, assistantSettingsKeys.ofServer),
   });
 }
 
@@ -105,6 +105,6 @@ export function useDeleteConnection() {
         path: { connection_id: id },
       }),
     notDone: ({ name }) => `The connection “${name}” was not deleted.`,
-    settled: (_nothing, error) => settle(client, error, keys.adminAssistant),
+    settled: (_nothing, error) => settle(client, error, assistantSettingsKeys.ofServer),
   });
 }

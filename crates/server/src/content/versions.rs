@@ -10,13 +10,13 @@ use zettel_api::{
     Block, CompareWith, KeptVersion, PageId, PartOf, RenameVersion, VersionBody, VersionChanges,
     VersionId, VersionList, VersionMarkdown, WorkspaceId,
 };
-use zettel_db::Scope;
-use zettel_db::body::{PageHistory, VersionText};
+use zettel_db::body::PageHistory;
 use zettel_doc::blocks::compare;
 use zettel_doc::markdown::Rendered;
 
-use super::memory::{Claim, Size, Work, claim, whose};
+use super::memory::{Claim, claim, whose};
 use super::reading::rendered;
+use super::share::{self, Weighed};
 use super::stored::{self, Content};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
@@ -38,17 +38,12 @@ pub(crate) struct With {
     with: Option<CompareWith>,
 }
 
-/// The memory that it takes to read a version and to make something of it.
-pub(super) fn takes(text: &VersionText) -> usize {
-    Work::Blocks.takes(Size::of_json(text.json()))
-}
-
 async fn blocks_of(
     state: &AppState,
-    scope: &Scope,
-    text: VersionText,
+    page: &PageHistory,
+    version: VersionId,
 ) -> Result<(Vec<Block>, Claim), AppError> {
-    let claim = claim(state, whose(scope), takes(&text)).await?;
+    let (text, claim) = share::version(state, page, version).await?;
     Ok((text.blocks().await?, claim))
 }
 
@@ -121,8 +116,7 @@ pub(crate) async fn get_version(
 ) -> Result<Json<VersionBody>, AppError> {
     let page = state.db().page_history(&scope, page_id).await?;
     let version = state.db().version(&page, version_id).await?.version;
-    let text = state.db().version_text(&page, version_id).await?;
-    let (blocks, _claim) = blocks_of(&state, &scope, text).await?;
+    let (blocks, _claim) = blocks_of(&state, &page, version_id).await?;
     Ok(Json(VersionBody { version, blocks }))
 }
 
@@ -160,8 +154,7 @@ pub(crate) async fn read_version(
 ) -> Result<Json<VersionMarkdown>, AppError> {
     let page = state.db().page_history(&scope, page_id).await?;
     let version = state.db().version(&page, version_id).await?.version;
-    let text = state.db().version_text(&page, version_id).await?;
-    let (blocks, claim) = blocks_of(&state, &scope, text).await?;
+    let (blocks, claim) = blocks_of(&state, &page, version_id).await?;
     let Rendered { markdown, lost, .. } = rendered(&state, &scope, blocks, claim).await?;
     Ok(Json(VersionMarkdown {
         version,
@@ -236,21 +229,20 @@ async fn with_the_one_before(
     page: &PageHistory,
     version: VersionId,
 ) -> Result<Pair, AppError> {
-    let db = state.db();
-    let before = db.version(page, version).await?.before;
-    let newer = db.version_text(page, version).await?;
+    let before = state.db().version(page, version).await?.before;
+    let newer = Weighed::of(state, page, version).await?;
     let older = match before {
-        Some(before) => Some(db.version_text(page, before).await?),
+        Some(before) => Some(Weighed::of(state, page, before).await?),
         None => None,
     };
-    let bytes = takes(&newer) + older.as_ref().map_or(0, takes);
+    let bytes = newer.takes() + older.as_ref().map_or(0, Weighed::takes);
     let claim = claim(state, whose(page.page().scope()), bytes).await?;
     Ok(Pair {
         older: match older {
-            Some(older) => older.blocks().await?,
+            Some(older) => older.blocks(state, page, &claim).await?,
             None => Vec::new(),
         },
-        newer: newer.blocks().await?,
+        newer: newer.blocks(state, page, &claim).await?,
         claim,
     })
 }
@@ -260,11 +252,11 @@ async fn with_the_page(
     page: &PageHistory,
     version: VersionId,
 ) -> Result<Pair, AppError> {
-    let older = state.db().version_text(page, version).await?;
-    let read = stored::read_to_change(state, page.page(), takes(&older)).await?;
+    let older = Weighed::of(state, page, version).await?;
+    let read = stored::read_to_change(state, page.page(), older.takes()).await?;
     let (Content { blocks: newer, .. }, claim) = read;
     Ok(Pair {
-        older: older.blocks().await?,
+        older: older.blocks(state, page, &claim).await?,
         newer,
         claim,
     })

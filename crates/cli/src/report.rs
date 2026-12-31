@@ -101,6 +101,7 @@ fn next_step(error: &ClientError) -> Option<&'static str> {
         | ClientError::Path(_)
         | ClientError::NoRoute(_)
         | ClientError::NoClient(_)
+        | ClientError::Unreadable { .. }
         // `Problem::Unsure` has said more than this.
         | ClientError::Repeated(_) => None,
     }

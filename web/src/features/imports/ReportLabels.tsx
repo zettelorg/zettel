@@ -6,13 +6,14 @@ import { Button, Checkbox, TextField } from "@/ui";
 
 import { counted, many } from "./numbers";
 import { Part, Prose } from "./parts";
+import type { sourceWords } from "./source-words";
 
 /** From this many on, the labels get a field to find one by. */
 const FIND_FROM = 12;
 /** As many labels as are drawn before somebody asks for all of them. */
 const FIRST_LABELS = 30;
 
-interface LabelProps extends TagCandidate {
+interface LabelProps extends Pick<TagCandidate, "name" | "pages"> {
   ticked: boolean;
   onTick: (name: string, on: boolean) => void;
 }
@@ -35,6 +36,8 @@ const Label = memo(function Label({ name, pages, ticked, onTick }: LabelProps) {
 });
 
 export interface TagsProps {
+  /** What they are called where they come from. */
+  words: (typeof sourceWords)[keyof typeof sourceWords]["tags"];
   candidates: readonly TagCandidate[];
   unticked: readonly string[];
   onTick: (name: string, on: boolean) => void;
@@ -47,7 +50,7 @@ export interface TagsProps {
  * thousand: the ones on most pages are drawn, and the rest when somebody asks for them or looks
  * for one, so that the button that starts the import is not a thousand stops away.
  */
-export function Tags({ candidates, unticked, onTick, onAll }: TagsProps) {
+export function Tags({ words, candidates, unticked, onTick, onAll }: TagsProps) {
   const list = useRef<HTMLUListElement>(null);
   const [wanted, setWanted] = useState("");
   const [all, setAll] = useState(false);
@@ -57,10 +60,9 @@ export function Tags({ candidates, unticked, onTick, onAll }: TagsProps) {
   const listed = all ? fitting : fitting.slice(0, FIRST_LABELS);
   const ticked = candidates.filter(({ name }) => !left.has(name)).length;
   return (
-    <Part title="Labels that become tags">
+    <Part title={words.title}>
       <Prose>
-        {many(candidates.length, "label is", "labels are")} on the notes of this export. The ticked
-        ones become tags on their pages.{" "}
+        {many(candidates.length, words.one, words.many)} {words.what}{" "}
         <span className="text-ink-muted">
           {ticked === candidates.length
             ? "All are ticked."
@@ -70,9 +72,9 @@ export function Tags({ candidates, unticked, onTick, onAll }: TagsProps) {
       <div className="flex max-w-[36rem] flex-wrap items-end gap-2">
         {candidates.length >= FIND_FROM && (
           <TextField
-            label="Find a label"
+            label={words.find}
             hideLabel
-            placeholder="Find a label"
+            placeholder={words.find}
             value={wanted}
             onValueChange={setWanted}
             autoComplete="off"
@@ -112,11 +114,7 @@ export function Tags({ candidates, unticked, onTick, onAll }: TagsProps) {
           The {FIRST_LABELS} that are on most pages are shown.
         </div>
       )}
-      <Prose muted>
-        Only labels without a value are listed. The labels that Trilium uses for itself are not
-        among them. Labels with a value and relations are kept with the import, and are not shown in
-        Zettel yet.
-      </Prose>
+      <Prose muted>{words.more}</Prose>
     </Part>
   );
 }

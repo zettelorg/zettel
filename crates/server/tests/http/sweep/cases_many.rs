@@ -15,10 +15,11 @@ pub(super) fn cases() -> Vec<Case> {
             path: edited_by_members,
             query: no_query,
             body: |w| {
-                let (row, status) = (w.databases.seeds, w.databases.status);
-                let edit = json!({ "edit": "set_option", "option_id": w.databases.doing });
-                let change = json!({ "property_id": status, "edit": edit });
-                json!({ "changes": [{ "page_id": row, "change": change }] })
+                let status = w.databases.status.0.to_string();
+                let seeds = json!({ "page_id": w.databases.seeds, "values": { status.clone(): w.databases.waiting } });
+                let beds =
+                    json!({ "page_id": w.databases.beds, "values": { status: "", "Estimate": 3 } });
+                json!({ "rows": [seeds, beds] })
             },
             caller: Caller::Member,
             success: StatusCode::OK,
@@ -26,7 +27,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/databases/{page_id}/csv",
             path: read_by_all,
-            query: |w| format!("?view={}", w.databases.shelf.0),
+            query: |w| format!("?view_id={}", w.databases.shelf.0),
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,

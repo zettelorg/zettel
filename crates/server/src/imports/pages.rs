@@ -4,20 +4,22 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek};
 
 use anyhow::Context as _;
-use zettel_api::{FileId, ImportWarning, ItemOrdinal, PageId, PageTitle, TagId, UnlinkedChoice};
+use zettel_api::{FileId, ImportWarning, Inline, ItemOrdinal, PageId, TagId, UnlinkedChoice};
 use zettel_db::body::FirstBody;
-use zettel_db::imports::{ImportedFile, ImportedPage, PageOutcome, PageText, PendingNote};
+use zettel_db::imports::{
+    ImportedComment, ImportedFile, ImportedPage, PageOutcome, PageText, PendingNote,
+};
 use zettel_doc::blocks::{held, links, weigh};
-use zettel_import::{Document, ImportError, Note};
+use zettel_import::ImportError;
 
-use super::blocks::{FileContent, Unfit, WantedFile, change_files, page};
+use super::blocks::{FileContent, WantedFile, change_files};
 use super::care::Care;
 use super::files::{Arrivals, Arrived};
-use super::parts::{Part, parts};
+use super::parts::Part;
 use super::session::{Session, Wishes};
 use super::tally::Tally;
-use super::whole::{Bounds, NoPages, Whole, around, chosen, space, surroundings, whole};
-use crate::content::first_document;
+use super::whole::{Bounds, NoPages, Whole, divided, whole};
+use crate::content::first_document_with_threads;
 
 /// How many notes become pages in one transaction, and with how many files, bytes, blocks and links to other pages. One
 /// that has more goes alone. While it is stored, others wait who make or move a page in the workspace.
@@ -37,7 +39,7 @@ pub(super) struct Drafted {
     pub(super) parts: Vec<Part>,
     tags: Vec<TagId>,
     outcome: PageOutcome,
-    tally: Tally,
+    pub(super) tally: Tally,
 }
 
 impl Drafted {
@@ -89,20 +91,34 @@ impl Batch {
                 .body
                 .as_ref()
                 .map_or(0, |body| body.snapshot.as_bytes().len());
-            self.bytes += body as u64;
+            // What is said about it is written with it.
+            let (comments, said) = said_on(part);
+            self.blocks += comments;
+            self.bytes += (body + said) as u64;
             // The blocks are there twice, and are written down once more on their way to the database.
-            self.memory += 3 * held(&part.blocks) + weigh(&part.blocks) / 2 + body;
+            self.memory += 3 * held(&part.blocks) + weigh(&part.blocks) / 2 + body + 3 * said;
         }
     }
+}
+
+/// How many comments there are on a page, and about how many bytes they take.
+fn said_on(part: &Part) -> (usize, usize) {
+    let threads = part.extras.threads.iter();
+    let comments = threads.flat_map(|thread| &thread.comments);
+    comments.fold((0, 0), |(count, bytes), comment| {
+        let line = comment.body.as_slice().iter().map(|inline| match inline {
+            Inline::Text { text, .. } => text.len(),
+            Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => 0,
+        });
+        let line = size_of_val(comment.body.as_slice()) + line.sum::<usize>();
+        (count + 1, bytes + size_of::<ImportedComment>() + line)
+    })
 }
 
 impl<R> Session<R> {
     /// How large a file is.
     pub(super) fn size(&self, file: &WantedFile) -> u64 {
-        match &file.content {
-            FileContent::Embedded(bytes) => bytes.len() as u64,
-            FileContent::Entry(entry) => self.export.archive().size_of(entry).unwrap_or_default(),
-        }
+        file.size_in(self.export.archive())
     }
 }
 
@@ -164,24 +180,28 @@ fn draft<R: Read + Seek>(
     ) = match made {
         Ok(whole) if whole.is_lost => (whole, PageOutcome::Failed),
         Ok(whole) => (whole, PageOutcome::Imported),
-        Err(NoPages::Unfit) => {
-            let original = original(session, ordinal, unlinked, bounds)?;
-            (original, PageOutcome::Failed)
-        }
+        Err(NoPages::Unfit) => match original(session, ordinal, unlinked, (care, bounds)) {
+            Ok(original) => (original, PageOutcome::Failed),
+            Err(NoPages::Export(error)) => return Err(error.into()),
+            Err(error @ (NoPages::Unfit | NoPages::NoRoom)) => {
+                return Err(MakeError::Bug(error.into()));
+            }
+        },
         Err(NoPages::NoRoom) => return Err(MakeError::NoRoom),
         Err(NoPages::Export(error)) => return Err(error.into()),
     };
     for part in &mut parts {
         if part.body.is_none() {
-            part.body = Some(first_document(&part.blocks)?);
+            part.body = Some(first_document_with_threads(&part.blocks)?);
         }
     }
     let before = pending.warnings.iter().copied();
     // How many are left out depends on which were chosen.
     let before = before.filter(|told| told.warning != ImportWarning::TagsLeftOut);
     tally.remember(&before.collect::<Vec<_>>());
-    let note = session
-        .note(ordinal)
+    let labelled = session
+        .export
+        .labelled(ordinal)
         .context("a note is not in the export any more")?;
     let page = session
         .places
@@ -191,7 +211,7 @@ fn draft<R: Read + Seek>(
         ordinal,
         page,
         above: session.places.above(ordinal, wishes.root),
-        tags: wishes.tags.of(note, &mut tally),
+        tags: wishes.tags.of(&labelled, &mut tally),
         parts,
         outcome,
         tally,
@@ -199,53 +219,49 @@ fn draft<R: Read + Seek>(
 }
 
 /// The page of a note whose content cannot be on one: it has the original as a file.
-fn original<R>(
-    session: &Session<R>,
+fn original<R: Read + Seek>(
+    session: &mut Session<R>,
     ordinal: ItemOrdinal,
     unlinked: &[String],
-    bounds: Bounds<'_>,
-) -> anyhow::Result<Whole> {
-    let note = session
-        .note(ordinal)
-        .context("a note is not in the export any more")?;
-    if let Ok(original) = with_original(session, note, unlinked, bounds) {
-        return Ok(original);
+    (care, bounds): (Care, Bounds<'_>),
+) -> Result<Whole, NoPages> {
+    match with_original(session, ordinal, unlinked, (care, bounds)) {
+        Err(NoPages::Unfit | NoPages::NoRoom) => {}
+        made => return made,
     }
     // There are so many of them that no page can have them.
-    let mut original = with_original(session, note, &[], bounds)?;
+    let mut original = with_original(session, ordinal, &[], (care, bounds))?;
     original
         .tally
         .add(ImportWarning::FilesLeftOut, unlinked.len());
     Ok(original)
 }
 
-fn with_original<R>(
-    session: &Session<R>,
-    note: &Note,
+fn with_original<R: Read + Seek>(
+    session: &mut Session<R>,
+    ordinal: ItemOrdinal,
     unlinked: &[String],
-    bounds: Bounds<'_>,
-) -> Result<Whole, Unfit> {
-    let around = around(session);
-    let surroundings = surroundings(session, &around, bounds.room / 3);
-    let mut draft = page(&Document::default(), chosen(note, unlinked), surroundings)?;
+    (care, bounds): (Care, Bounds<'_>),
+) -> Result<Whole, NoPages> {
+    let room = match care {
+        Care::None | Care::OneByOne => bounds.room,
+        // It could be what was said about it that cannot be stored.
+        Care::WithoutContent => 0,
+    };
+    let (export, beside) = session.split((room, session.is_all));
+    let (mut draft, extras) = export.without_content(ordinal, unlinked, beside)?;
     let mut tally = std::mem::take(&mut draft.tally);
     tally.once(ImportWarning::PageTooLarge);
-    let entry = note.data_file.as_ref();
-    if let Some(entry) = entry.filter(|entry| session.export.archive().contains(entry)) {
+    let export = &session.export;
+    for entry in export.originals(ordinal, session.max_file_bytes) {
         draft.begin_with(WantedFile {
             id: FileId::generate(),
             name: entry.file_name().to_owned(),
             content: FileContent::Entry(entry.clone()),
         });
     }
-    let title = PageTitle::nearest(&note.title);
     Ok(Whole {
-        parts: parts(
-            draft,
-            &title,
-            &mut tally,
-            (space(session, bounds), bounds.is_over),
-        )?,
+        parts: divided(session, ordinal, (draft, extras), (&mut tally, bounds))?,
         is_lost: true,
         tally,
     })
@@ -293,7 +309,7 @@ fn text(
     if !lost.is_empty() {
         tally.add(ImportWarning::DamagedFile, lost.len());
         change_files(&mut part.blocks, &lost);
-        part.body = Some(first_document(&part.blocks)?);
+        part.body = Some(first_document_with_threads(&part.blocks)?);
     }
     let mut files = Vec::with_capacity(part.files.len());
     for file in &part.files {
@@ -311,6 +327,10 @@ fn text(
     Ok(PageText {
         page,
         title: part.title,
+        icon: part.extras.icon,
+        other_names: part.extras.other_names,
+        times: part.extras.times,
+        threads: part.extras.threads,
         links: links(body.content.blocks()).pages.into_iter().collect(),
         body: FirstBody::new(body.snapshot, &body.content)?,
         files,

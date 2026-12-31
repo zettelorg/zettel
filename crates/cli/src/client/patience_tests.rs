@@ -129,7 +129,7 @@ async fn all_tries_together_take_as_long_as_is_said_and_no_longer() {
         for waits in [Waits::Person, Waits::AiClient] {
             let (took, tries) = takes(waits, each).await;
             assert!(
-                took <= waits.total() && tries > 1,
+                waits.total().is_none_or(|total| took <= total) && tries > 1,
                 "{waits:?} {each}: {took:?}"
             );
         }
@@ -259,4 +259,25 @@ async fn it_knows_what_the_tries_before_may_have_done() {
     }
     let ended = ends(named(), vec![done()]).await;
     assert_eq!(ended, (Err(Some(409)), Earlier::Nothing));
+}
+
+/// A file is as long on its way the second time as the first.
+#[tokio::test(start_paused = true)]
+async fn a_file_that_is_sent_again_has_all_the_time_that_it_takes() {
+    for (waits, arrives) in [(Waits::Upload, true), (Waits::Person, false)] {
+        let mut tries = 0;
+        let once = || {
+            tries += 1;
+            let is_first = tries == 1;
+            async move {
+                if is_first {
+                    return Ok(Err(reply(429, Some("rate_limited"))));
+                }
+                passes(600 * SECOND).await;
+                Ok(Ok(()))
+            }
+        };
+        let End { last, .. } = patiently(errand(named(), waits), once).await;
+        assert_eq!(matches!(last, Last::Answered(())), arrives, "{waits:?}");
+    }
 }

@@ -24,6 +24,8 @@ const COMPOSE: &str = include_str!("../../../compose.yaml");
 const DOCKERFILE: &str = include_str!("../../../Dockerfile");
 
 /// Reads the same sources, for another list.
+#[path = "text_exits_tests.rs"]
+mod text_exits;
 #[path = "ways_out_tests.rs"]
 mod ways_out;
 
@@ -222,6 +224,14 @@ fn defaults() -> BTreeMap<String, String> {
         ("DATABASE_URL", needed("DATABASE_URL")),
         ("RUST_LOG", "info".to_owned()),
         ("ZETTEL_BIND", bare.bind.to_string()),
+        (
+            "ZETTEL_AI",
+            match bare.ai {
+                Ai::On => "on",
+                Ai::Off => "off",
+            }
+            .to_owned(),
+        ),
         (
             "ZETTEL_CACHE_DIR",
             Path::new("/tmp").join(cache).display().to_string(),

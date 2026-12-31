@@ -4,13 +4,14 @@
 //! | ------------------------------------------ | ------------------------------------- |
 //! | the blocks of a document                   | [`read()`]                            |
 //! | nodes to insert                            | [`write()`]                           |
-//! | the first snapshot of a new document       | [`seed()`], [`seed_again()`]          |
+//! | the first snapshot of a new document       | [`seed()`], [`seed_with_threads()`], [`seed_again()`] |
 //! | the changes that make a page as wanted     | [`replace()`]                         |
 //! | the text of a page, for search             | [`SearchText`]                        |
 //! | the pages, files and people a page names   | [`links()`]                           |
 //! | the texts in a block, to change them       | [`lines_mut()`]                       |
 //! | a line that is one link, and as what shown | [`OneLink`], [`ShownAs`]              |
 //! | the numbers of the items of lists          | [`ListNumbers`]                       |
+//! | a block that this version can write        | [`known()`]                           |
 //! | the content of a copy of a page            | [`copy_of()`]                         |
 //! | what is different in two versions          | [`compare()`]                         |
 //! | an older version, for the page to have it  | [`bring_back()`]                      |
@@ -105,10 +106,10 @@ pub use links::{Links, links};
 pub use marked::{MarkedWords, marked};
 pub use numbers::{ListNumber, ListNumbers, ListPlace};
 pub use one_link::{OneLink, ShownAs};
-pub use people::without_people;
+pub use people::{SOMEBODY, without_people};
 pub use read::read;
-pub use replace::{replace, replace_among};
-pub use seed::{SeedError, seed, seed_again};
+pub use replace::{put_back_among, replace, replace_among};
+pub use seed::{SeedError, known, seed, seed_again, seed_with_threads};
 pub use size::held;
 pub use text::{SearchText, plain};
 pub use weight::{weigh, weigh_json};

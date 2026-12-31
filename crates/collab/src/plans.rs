@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use zettel_api::{Block, BlockId, BodyPoint, Indent, ThreadId, WIRE_LIMITS};
 use zettel_doc::blocks::{
-    COMMENT_RANGE, KnownThreads, WriteError, comment_mark, held, read, replace_among, write_inside,
+    COMMENT_RANGE, KnownThreads, WriteError, comment_mark, held, put_back_among, read,
+    replace_among, write_inside,
 };
 use zettel_doc::engine::{Beside, Edit, NodePath, TextRange, Tree};
 use zettel_doc::markdown::Names;
@@ -29,6 +30,9 @@ pub enum Planned {
     /// The page has not the one heading that the text was to go under. The answer is [`EditRefused::Changed`] then.
     NoSection(HeadingError),
 }
+
+/// What makes blocks out of a page, whose threads these are.
+type Changes = fn(&Tree, &[Block], &KnownThreads) -> Result<Vec<Edit>, WriteError>;
 
 impl Plan {
     /// Puts the mark of a comment thread on the text between two places, wherever that text is by the time the
@@ -128,9 +132,30 @@ impl Plan {
         known: KnownThreads,
         tell: impl FnOnce(Planned) + Send + 'static,
     ) -> Self {
+        Self::become_with(replace_among, read, (wanted, known), tell)
+    }
+
+    /// The same for an older version of the page, which is never refused for a block that this server does not know and
+    /// that cannot be moved: such a block stays where it is ([`put_back_among`]).
+    #[must_use]
+    pub fn bring_back(
+        read: BodyPoint,
+        wanted: Vec<Block>,
+        known: KnownThreads,
+        tell: impl FnOnce(Planned) + Send + 'static,
+    ) -> Self {
+        Self::become_with(put_back_among, read, (wanted, known), tell)
+    }
+
+    fn become_with(
+        edits: Changes,
+        read: BodyPoint,
+        (wanted, known): (Vec<Block>, KnownThreads),
+        tell: impl FnOnce(Planned) + Send + 'static,
+    ) -> Self {
         let plan = Self::new(held(&wanted), move |tree, _| {
             check_blocks(tree.children.len(), wanted.len())?;
-            told(replace_among(tree, &wanted, &known), tell)
+            told(edits(tree, &wanted, &known), tell)
         });
         plan.only_on(read)
     }

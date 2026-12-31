@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 
 use zettel_db::body::Damage;
 use zettel_db::comments::{CommentDamage, DamagedComment};
+use zettel_db::databases::DamagedDatabase;
 use zettel_db::files::{BlobDamage, FilePlace};
 use zettel_server::verify::{Disk, News, Sealed, Verified};
 
@@ -64,6 +65,13 @@ pub(super) fn line(news: &News) -> String {
             )
         }
         News::DamagedComment(damaged) => comment(damaged),
+        News::DamagedDatabase(DamagedDatabase { page, view }) => match view {
+            Some(view) => format!(
+                "View {} of the database {}: it cannot be read.",
+                view.0, page.0
+            ),
+            None => format!("Database {}: it has no view.", page.0),
+        },
     }
 }
 
@@ -136,6 +144,14 @@ pub(super) fn summary(found: &Verified) -> String {
             grouped(found.damaged_notifications)
         );
     }
+    if found.databases + found.damaged_databases > 0 {
+        let databases = judged(
+            found.damaged_databases,
+            "All of their views can be read.",
+            "Views that cannot be read or are missing",
+        );
+        let _ = writeln!(text, "Databases: {}. {databases}", grouped(found.databases));
+    }
     if found.waiting_pages > 0 {
         let _ = writeln!(
             text,
@@ -151,7 +167,11 @@ pub(super) fn summary(found: &Verified) -> String {
         );
     }
     text.push_str(&sealed(found.keys, &KEYS));
-    text.push_str(&sealed(found.addresses, &ADDRESSES));
+    text.push_str(&sealed(found.sealed_addresses, &ADDRESSES));
+    if found.plain_addresses > 0 {
+        let counts = (found.plain_addresses, found.damaged_plain_addresses);
+        text.push_str(&looked(PLAIN_ADDRESSES, counts, ADDRESSES_DO_NOT_OPEN));
+    }
     match found.disk {
         Disk::Sound => {}
         Disk::Failing => text.push_str(DISK_FAILS),
@@ -173,10 +193,13 @@ const KEYS: SealedWords = SealedWords {
 };
 
 const ADDRESSES: SealedWords = SealedWords {
-    what: "Addresses of public links that are kept",
+    what: "Addresses of public links, sealed",
     without_key: "A server without it shows none of them again, and the links work.",
     advice: ADDRESSES_DO_NOT_OPEN,
 };
+
+/// What a server without a secret key has kept.
+const PLAIN_ADDRESSES: &str = "Addresses of public links, stored as they are";
 
 /// Nothing for a server that has none of them.
 fn sealed(found: Sealed, words: &SealedWords) -> String {
@@ -188,13 +211,14 @@ fn sealed(found: Sealed, words: &SealedWords) -> String {
             grouped(stored),
             words.without_key
         ),
-        Sealed::Looked { stored, damaged } => {
-            let judged = judged(damaged, "All of them open.", "Do not open");
-            let advice = if damaged == 0 { "" } else { words.advice };
-            let stored = grouped(stored);
-            format!("{what}: {stored}. {judged}\n{advice}")
-        }
+        Sealed::Looked { stored, damaged } => looked(what, (stored, damaged), words.advice),
     }
+}
+
+fn looked(what: &str, (stored, damaged): (u64, u64), advice: &str) -> String {
+    let judged = judged(damaged, "All of them open.", "Do not open");
+    let advice = if damaged == 0 { "" } else { advice };
+    format!("{what}: {}. {judged}\n{advice}", grouped(stored))
 }
 
 fn judged(damaged: u64, good: &str, bad: &str) -> String {
@@ -251,8 +275,12 @@ mod tests {
         comments: 0,
         damaged_comments: 0,
         damaged_notifications: 0,
+        databases: 0,
+        damaged_databases: 0,
         keys: Sealed::None,
-        addresses: Sealed::None,
+        sealed_addresses: Sealed::None,
+        plain_addresses: 0,
+        damaged_plain_addresses: 0,
     };
 
     #[test]
@@ -344,6 +372,26 @@ mod tests {
     }
 
     #[test]
+    fn a_view_that_cannot_be_read_is_named_with_its_database() {
+        let found = Verified {
+            databases: 3,
+            damaged_databases: 1,
+            ..FOUND
+        };
+        assert!(!found.is_whole());
+        let said = summary(&found);
+        let counted = "\nDatabases: 3. Views that cannot be read or are missing: 1.\n";
+        assert!(said.ends_with(counted), "{said}");
+        let (page, view) = (PageId(Uuid::nil()), zettel_api::ViewId(Uuid::max()));
+        let one = |view| line(&News::DamagedDatabase(DamagedDatabase { page, view }));
+        assert_eq!(
+            one(Some(view)),
+            "View ffffffff-ffff-ffff-ffff-ffffffffffff of the database 00000000-0000-0000-0000-000000000000: it cannot be read."
+        );
+        assert!(one(None).ends_with("it has no view."));
+    }
+
+    #[test]
     fn whoever_has_a_failing_disk_is_told_what_to_do() {
         let found = Verified {
             disk: Disk::Failing,
@@ -394,6 +442,29 @@ mod tests {
             line(&News::DamagedKey { connection }),
             "Connection 00000000-0000-0000-0000-000000000000 to a provider of language models: its key does not open."
         );
+    }
+
+    #[test]
+    fn the_addresses_of_links_are_counted_as_they_are_stored() {
+        let found = Verified {
+            sealed_addresses: Sealed::NotLookedAt { stored: 2 },
+            plain_addresses: 3,
+            ..FOUND
+        };
+        assert!(found.is_whole());
+        let said = summary(&found);
+        let sealed = "\nAddresses of public links, sealed: 2. They are not looked at, because ZETTEL_SECRET_KEY is not set here.";
+        assert!(said.contains(sealed), "{said}");
+        let plain = "\nAddresses of public links, stored as they are: 3. All of them open.\n";
+        assert!(said.ends_with(plain), "{said}");
+        let damaged = Verified {
+            damaged_plain_addresses: 1,
+            ..found
+        };
+        assert!(!damaged.is_whole());
+        let said = summary(&damaged);
+        assert!(said.contains("stored as they are: 3. Do not open: 1.\n"));
+        assert!(said.ends_with(ADDRESSES_DO_NOT_OPEN), "{said}");
     }
 
     #[test]

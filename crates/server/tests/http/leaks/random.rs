@@ -16,6 +16,7 @@ use super::reads::{Tally, everything};
 use super::steps::{Gain, Step, Steps};
 use super::together::repeated;
 use super::truth::{FULL, Truth};
+use super::values;
 use crate::support::Answer;
 
 /// How often each kind of change was made, and refused.
@@ -166,7 +167,7 @@ async fn take(
             // How the thing is that the hidden one was to be taken off, and that is none of what is hidden.
             before.known(caller)
         } else {
-            repeated(step)
+            repeated(step).and(values::choices(before, caller, step))
         };
         names_only(&known, &answer)?;
         if let Some(twin) = twin {
@@ -235,8 +236,11 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
         let on_versions = (number % 8 == 7)
             .then(|| older.on_versions(&truth, &stage.callers))
             .flatten();
+        let on_values = (number % 4 == 1)
+            .then(|| older.on_values(&truth, &stage.callers))
+            .flatten();
         // There may be nothing to do it with, such as a page in the trash.
-        for (caller, mut step) in next.into_iter().chain(on_versions) {
+        for (caller, mut step) in next.into_iter().chain(on_versions).chain(on_values) {
             if may_publish(&step) && !steps.chance.one_in(3) {
                 step.uri += AGREED;
             }

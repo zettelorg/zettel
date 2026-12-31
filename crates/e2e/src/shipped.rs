@@ -71,3 +71,15 @@ pub const NEWCOMER: &str = "cleo@example.org";
 
 /// The page that the owner made, and what a program of the member's added to it with a token.
 pub const LIST: (&str, &str) = ("Packing list", "Sun cream");
+
+// From here on: what no data file up to 0.1.1 has.
+
+/// Who came by the list that the sign-in provider sends, and has never signed in.
+pub const LISTED: &str = "dora@example.org";
+
+/// The group of the provider that a rule from the browser is about. It makes whoever is in it a guest of the first
+/// workspace.
+pub const RULED_GROUP: &str = "tasters";
+
+/// The title of the member's conversation with the assistant, in which nothing was asked yet.
+pub const CONVERSATION: &str = "What to pack";

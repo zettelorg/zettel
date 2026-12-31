@@ -261,8 +261,12 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
             "properties: no index finds the rows of properties_home_fkey",
         ),
         (
-            "CREATE INDEX spaces_owner ON spaces (owner_id) WHERE owner_id IS NOT NULL",
-            "spaces.spaces_owner_fkey: an index finds its rows now, so take it off the list",
+            "DROP INDEX spaces_owner",
+            "spaces: no index finds the rows of spaces_owner_fkey",
+        ),
+        (
+            "CREATE INDEX blobs_store ON blobs (store_id)",
+            "blobs.blobs_store_id_fkey: an index finds its rows now, so take it off the list",
         ),
     ] {
         let db = TestDb::new().await?;

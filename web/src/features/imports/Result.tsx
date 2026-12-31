@@ -10,7 +10,7 @@ import { outcomeGap } from "./report-math";
 import { RootLink } from "./Running";
 import { useShow } from "./use-import";
 import { Warnings } from "./Warnings";
-import { problemWords } from "./words";
+import { problemWords } from "./problem-words";
 
 /** Leads back to the first step, to bring over another export. */
 function Another({ label }: { label: string }) {
@@ -68,8 +68,8 @@ export function Done({ shown, status }: DoneProps) {
           <RootLink page={root} />.
         </p>
         <Prose muted>
-          The export itself is not kept on the server. Keep your file, and Trilium, until you have
-          looked through the pages.
+          The export itself is not kept on the server. Keep your file, and the notes where they come
+          from, until you have looked through the pages.
         </Prose>
       </div>
       <Part title="What became of the notes">
@@ -96,7 +96,7 @@ export function Done({ shown, status }: DoneProps) {
           </Folded>
         </Part>
       )}
-      <Warnings warnings={outcome.warnings} title="What differs from Trilium" />
+      <Warnings warnings={outcome.warnings} title="What differs from the original" />
       <Kept shown={shown} mib={report.record_mib} />
       <Another label="Import another export" />
     </div>

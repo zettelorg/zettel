@@ -3,14 +3,16 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{NewOption, OptionEdit, OptionId, PropertyId, PropertyOption, WorkspaceId};
+use zettel_api::{
+    ChangeOption, ListPlace, NewOption, OptionEdit, OptionId, PropertyId, PropertyOption,
+    WorkspaceId,
+};
 
 use super::{OptionPath, PropertyPath};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Gives a select one more option.
@@ -25,7 +27,6 @@ use crate::{ApiError, AppState};
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/options",
     tag = "properties",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("add")),
@@ -44,26 +45,26 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn create_option(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PropertyPath {
-        property_id: _property,
-    }): PathParams<PropertyPath>,
-    Body(_new): Body<NewOption>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PropertyPath { property_id }): PathParams<PropertyPath>,
+    Body(new): Body<NewOption>,
 ) -> Result<(StatusCode, Json<PropertyOption>), AppError> {
-    Err(not_built())
+    let to = ListPlace::read(new.position, new.after_option_id)?.unwrap_or(ListPlace::Last);
+    let made = state.db().create_option(&scope, property_id, (&new, to));
+    Ok((StatusCode::CREATED, Json(made.await?)))
 }
 
 /// Gives an option another name, colour or place, on every page that has it.
 ///
-/// It takes what making one takes. `conflict`: the property has another option with this name, whatever
-/// its case (`field` is `name`). `bad_request`: `after` names no option of this property.
+/// What is left out stays. It takes what making one takes. `conflict`: the property has another option with this name, whatever
+/// its case (`field` is `name`). `bad_request`: `after_option_id` is no option of this
+/// property.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}",
     tag = "properties",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
@@ -75,7 +76,7 @@ pub(crate) async fn create_option(
         ("property_id" = PropertyId, Path),
         ("option_id" = OptionId, Path),
     ),
-    request_body = OptionEdit,
+    request_body = ChangeOption,
     responses(
         (status = 200, description = "The changed option", body = PropertyOption),
         Refusals,
@@ -83,15 +84,19 @@ pub(crate) async fn create_option(
     )
 )]
 pub(crate) async fn change_option(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(OptionPath {
-        property_id: _property,
-        option_id: _option,
+        property_id,
+        option_id,
     }): PathParams<OptionPath>,
-    Body(_edit): Body<OptionEdit>,
+    Body(change): Body<ChangeOption>,
 ) -> Result<Json<PropertyOption>, AppError> {
-    Err(not_built())
+    let edit = OptionEdit::try_from(change)?;
+    let changed = state
+        .db()
+        .change_option(&scope, (property_id, option_id), &edit);
+    Ok(Json(changed.await?))
 }
 
 /// Deletes an option and takes it off every page, also off those that the caller cannot see.
@@ -104,7 +109,6 @@ pub(crate) async fn change_option(
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}",
     tag = "properties",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("full")),
         ("x-effect" = json!("destroy")),
@@ -122,12 +126,16 @@ pub(crate) async fn change_option(
     )
 )]
 pub(crate) async fn delete_option(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberWithFull>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberWithFull>,
     PathParams(OptionPath {
-        property_id: _property,
-        option_id: _option,
+        property_id,
+        option_id,
     }): PathParams<OptionPath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state
+        .db()
+        .delete_option(&scope, (property_id, option_id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }

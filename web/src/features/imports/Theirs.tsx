@@ -9,7 +9,7 @@ import { counted, many } from "./numbers";
 import { Bar, Figures, Prose, StepHeading, type Figure } from "./parts";
 import { useCancel, useShow } from "./use-import";
 import { Stale } from "./Waiting";
-import { problemWords } from "./words";
+import { problemWords } from "./problem-words";
 
 /**
  * Somebody else's import, as an admin of the workspace sees it: that it is there, whose it is,

@@ -113,7 +113,9 @@ impl Checking<'_> {
             if value.is_null() && !required.clone().any(|it| it == name) {
                 continue;
             }
-            let field = schema["properties"].get(name);
+            // A map has names that people gave, and says what stands under each.
+            let any = Some(&schema["additionalProperties"]).filter(|it| it.is_object());
+            let field = schema["properties"].get(name).or(any);
             // Of a variant that is only tried: a name that nothing here has was refused before.
             let field = field.ok_or_else(|| path.refuse("belongs to something else"))?;
             self.value(field, value, &path)?;

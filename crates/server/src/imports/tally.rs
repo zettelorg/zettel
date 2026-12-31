@@ -126,6 +126,7 @@ fn word(warning: &Warning) -> ImportWarning {
         Warning::CustomTaskState { .. } => ImportWarning::CustomTaskState,
         Warning::FormulaAsText => ImportWarning::FormulaAsText,
         Warning::DiagramAsCode => ImportWarning::DiagramAsCode,
+        Warning::ScriptAsCode => ImportWarning::ScriptAsCode,
         Warning::SearchAsText => ImportWarning::SearchAsText,
         Warning::WebViewAsLink => ImportWarning::WebViewAsLink,
         Warning::RenderedNoteAsLink => ImportWarning::RenderedNoteAsLink,
@@ -140,6 +141,7 @@ fn word(warning: &Warning) -> ImportWarning {
         Warning::CheckboxLost => ImportWarning::CheckboxLost,
         Warning::LinkRemoved { .. } => ImportWarning::LinkRemoved,
         Warning::AddressAsText { .. } => ImportWarning::AddressAsText,
+        Warning::LinkInCode => ImportWarning::LinkInCode,
         Warning::AnchorLost => ImportWarning::AnchorLost,
         Warning::Truncated => ImportWarning::Truncated,
     }
@@ -148,7 +150,6 @@ fn word(warning: &Warning) -> ImportWarning {
 pub(super) fn skip(reason: &SkipReason) -> ImportSkip {
     match reason {
         SkipReason::UnsupportedType => ImportSkip::UnsupportedType,
-        SkipReason::Script => ImportSkip::Script,
         SkipReason::Protected => ImportSkip::Protected,
         SkipReason::UnsupportedFormat { .. } => ImportSkip::UnsupportedFormat,
         SkipReason::MissingFile => ImportSkip::MissingFile,

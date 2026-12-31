@@ -3,6 +3,7 @@
 use super::Converter;
 use super::dom::NodeId;
 use super::line::{Flow, Style, join_lines, text_block};
+use super::srcset;
 use super::style::declarations;
 use crate::document::{
     Block, EmbeddedImage, ImageAlign, ImageBlock, ImageSource, ImageWidth, Inline, TextKind,
@@ -13,10 +14,10 @@ use crate::text::shorten;
 use crate::tree::{Note, NoteType};
 use crate::warning::Warning;
 
-impl Converter<'_> {
+impl<'a> Converter<'a> {
     /// Every kind of image, wherever it is.
     pub(super) fn image(&mut self, id: NodeId, style: &Style, flow: &mut Flow) {
-        let address = self.dom.attribute(id, "src").unwrap_or_default();
+        let address = self.image_address(id);
         let alt = self.dom.attribute(id, "alt").unwrap_or_default();
         match image_source(self.links, address) {
             Found::Image(source) => flow.block(Block::Image(ImageBlock {
@@ -44,6 +45,35 @@ impl Converter<'_> {
             Found::Nothing => {
                 self.missing_image(address);
                 flow.word(alt, style);
+            }
+        }
+    }
+
+    /// Where the image is. `src` counts if it says anything. Otherwise it is the largest of what the image can be, or of
+    /// what the first `<source>` beside it says.
+    fn image_address(&self, id: NodeId) -> &'a str {
+        let dom = self.dom;
+        let src = dom.attribute(id, "src").unwrap_or_default();
+        if !src.trim().is_empty() {
+            return src;
+        }
+        let largest = |id| srcset::largest(dom.attribute(id, "srcset")?);
+        let picture = dom.node(id).and_then(|node| node.parent);
+        let picture = picture.filter(|parent| dom.tag(*parent) == "picture");
+        let beside = || {
+            let mut beside = dom.children(picture?);
+            beside.find_map(|id| largest(id).filter(|_| dom.tag(id) == "source"))
+        };
+        largest(id).or_else(beside).unwrap_or(src)
+    }
+
+    /// Its sources are other files of the image in it, so they are no loss. Without an image a browser shows nothing.
+    pub(super) fn picture(&mut self, id: NodeId, style: &Style, flow: &mut Flow) {
+        let dom = self.dom;
+        let has_image = dom.children(id).any(|child| dom.tag(child) == "img");
+        for child in dom.children(id) {
+            if !has_image || dom.tag(child) != "source" {
+                self.node(child, style, flow);
             }
         }
     }

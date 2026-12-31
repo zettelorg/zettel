@@ -34,12 +34,18 @@ type Listed = (
 
 const VERIFY: &str = "`zettel verify` looks through every row, and shows nothing to anybody";
 
-const NEITHER: [Listed; 21] = [
+const NEITHER: [Listed; 22] = [
     (
         "cleanup.rs",
         "text in fn clean_up",
         &["notifications"],
         "what a line in the log of the clean-up is called, and no statement",
+    ),
+    (
+        "comments/imported.rs",
+        "fn put_imported_threads",
+        &["comment_threads", "comments"],
+        "the INSERTs of the threads that come with a new page, which are there from their first moment",
     ),
     (
         "comments/inspect.rs",

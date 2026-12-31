@@ -16,7 +16,7 @@ use zettel_api::{
     ApiErrorCode, PageId, PublicLink, PublicLinkId, PublicLinkSecret, PublicLinkSettings,
     PublicReach,
 };
-use zettel_db::public::{KeptAddress, LinkPlace, LinksOfPage, NewAddress, Visitor};
+use zettel_db::public::{KeptAddress, LinkPlace, LinksOfPage, NewAddress, StoredAddress, Visitor};
 use zettel_db::{Db, DbError, Scope, SecretHash};
 use zettel_test_support::TestDb;
 
@@ -52,7 +52,19 @@ pub(super) fn address_with(
     (NewAddress::new(place, hash, kept), hash)
 }
 
-/// The same with nothing kept, as a server without a secret key makes it.
+/// Opens what is kept as a server would: the secret of a sealed one has the byte that the tests seal it as.
+pub(super) fn opened(stored: &StoredAddress) -> Option<PublicLinkSecret> {
+    match &stored.kept {
+        KeptAddress::Sealed(sealed) => {
+            let byte = sealed.as_bytes().first()?;
+            Some(PublicLinkSecret::from_bytes(&[*byte; 32]))
+        }
+        KeptAddress::Plain(secret) => Some(secret.clone()),
+        KeptAddress::ShownOnce => None,
+    }
+}
+
+/// The same with nothing kept, as a version made it that kept none.
 pub(super) fn address(scope: &Scope, link: PublicLinkId) -> (NewAddress, Hash) {
     address_with(scope, link, KeptAddress::ShownOnce)
 }

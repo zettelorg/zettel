@@ -30,4 +30,5 @@ tempfile = { workspace = true }
 time = { workspace = true, features = ["macros"] }
 utoipa = { workspace = true }
 uuid = { workspace = true }
+zettel-import = { workspace = true }
 zip = { workspace = true }

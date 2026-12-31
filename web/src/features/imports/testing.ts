@@ -34,6 +34,7 @@ const ben = testId("UserId", 2);
 export const root = aNode(40, { title: "Imported from Trilium" });
 
 export const report: ImportReport = {
+  source: "trilium",
   notes_in_export: 4300,
   importable: 4212,
   skipped: 88,

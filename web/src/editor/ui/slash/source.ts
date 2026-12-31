@@ -4,7 +4,7 @@ import type { Command, EditorState } from "@tiptap/pm/state";
 import { linkShowOf } from "../../schema/kinds";
 import { asOneStep } from "../steps";
 import type { Asked, Entry, Source } from "../suggest/suggest";
-import { BLOCK_CHOICES, type BlockChoice, choiceOf, type Make } from "./catalogue";
+import { BLOCK_CHOICES, type BlockChoice, type Make } from "./catalogue";
 import { find } from "./filter";
 import { insertLeaf, insertTable, makeText } from "./insert";
 
@@ -46,13 +46,16 @@ function offered(
   return state.selection.$from.depth > 1 ? possible.filter(fitsCell) : possible;
 }
 
-const toEntry = ({ id, label, hint, group, icon, shortcut }: BlockChoice): Entry => ({
+const toEntry = (
+  { id, label, group, look, shortcut, make }: BlockChoice,
+  makers: BlockMakers,
+): Entry => ({
   id,
   label,
-  hint,
   group,
-  icon,
+  look: { is: "block", block: look },
   shortcut,
+  pick: (asked, editor) => makeBlock(editor, make, asked, makers),
 });
 
 /** A block that the text can make by itself, as a command. */
@@ -90,10 +93,6 @@ export const slashSource = (
       const needed = outsideOf(make.is);
       if (needed !== null) prepare[needed]?.();
     }
-    return found.map(toEntry);
-  },
-  pick: (id, asked, editor) => {
-    const choice = choiceOf(id);
-    if (choice) makeBlock(editor, choice.make, asked, makers);
+    return found.map((choice) => toEntry(choice, makers));
   },
 });

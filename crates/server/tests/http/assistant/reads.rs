@@ -118,7 +118,10 @@ async fn nothing_that_a_client_sends_makes_a_request_the_assistants() -> Result<
 
 /// Where the sources of the server name the way of the assistant. Whatever sends a request this way is the one
 /// place that makes a request the assistant's: it gets its line here, with what it is.
-const NAMED_IN: [&str; 3] = [
+const NAMED_IN: [&str; 4] = [
+    // Makes it so: a request that the server itself makes for a question, with the session of whoever asked it. The
+    // router that it goes into is in the extensions of a request, which nobody fills from outside.
+    MAKES_IT,
     // Reads it from the extensions of a request, and makes the credential of it.
     "auth/principal.rs",
     // Refuses it whatever is not on the list of its routes, which is there.
@@ -126,6 +129,8 @@ const NAMED_IN: [&str; 3] = [
     // Lets it pass without a turn, which its person holds.
     "http/callers.rs",
 ];
+
+const MAKES_IT: &str = "assistant/inside.rs";
 
 fn sources(folder: &Path, found: &mut Vec<(String, String)>) -> Result<()> {
     for entry in std::fs::read_dir(folder)? {
@@ -156,8 +161,17 @@ fn only_the_listed_places_of_the_server_name_the_way_of_the_assistant() -> Resul
         }
         let (_, rest) = name.split_once("/src/").context("no source")?;
         naming.insert(rest.to_owned());
-        // A request becomes the assistant's by its extensions alone. Nothing here may put the way there
-        // for what came from outside: when something does, say here why it is the server's own request.
+        if rest == MAKES_IT {
+            // Once, around a clone of the application that no request from outside gets into.
+            let made = text.matches("Extension(").count();
+            let around = "Inside(app.clone().layer(assistant))";
+            ensure!(
+                made == 2 && text.contains(around),
+                "{name} makes more of it"
+            );
+            continue;
+        }
+        // A request becomes the assistant's by its extensions alone. Nothing else may put the way there.
         for making in [
             format!("Extension({way})"),
             format!("insert({way})"),

@@ -2,11 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::mem::discriminant;
 
 use crate::archive::{EntryPath, PathProblem};
 use crate::tree::NoteId;
 
-/// Most distinct warnings kept for one note; hostile markup could produce any number.
+/// Most warnings of one note that are kept each with its detail, such as an address: hostile markup could produce any
+/// number. Beyond them there is one for each kind, which counts all further ones of it.
 const MAX_PER_NOTE: usize = 200;
 
 /// Most warnings of one kind of list in a whole report.
@@ -118,6 +120,8 @@ pub enum Warning {
     FormulaAsText,
     /// A Mermaid diagram, kept as its source.
     DiagramAsCode,
+    /// A code note that Trilium ran, such as a widget. Its source is kept and does nothing here.
+    ScriptAsCode,
     /// A saved search, of which there is what it asks for.
     SearchAsText,
     /// A web view, of which there is the address.
@@ -171,10 +175,12 @@ pub enum Warning {
         /// The address.
         address: String,
     },
+    /// A link in code, which has no links. It follows the code, and the code is unchanged.
+    LinkInCode,
     /// A link to a place inside a page: it leads to the page, or is plain text if it was the same
     /// page.
     AnchorLost,
-    /// There were more kinds of warnings than are worth listing.
+    /// The metadata of the note has more warnings than are worth listing.
     Truncated,
 }
 
@@ -247,17 +253,35 @@ pub struct NoteWarning {
 }
 
 /// A warning, and how many times it applies within one note.
+///
+/// A note can have more different ones than are worth keeping. The first of each kind then stands for all further ones
+/// of it, whatever their details are, so the numbers of a kind add up to how many there are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CountedWarning {
     /// The warning.
     pub warning: Warning,
     /// How often.
     pub count: usize,
+    /// What was counted.
+    pub counted: Counted,
+}
+
+/// What a [`CountedWarning`] counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Counted {
+    /// This warning alone, with its details.
+    Same,
+    /// All further ones of its kind, whatever their details are. It is only the first of them.
+    Kind,
 }
 
 impl CountedWarning {
     pub(crate) fn once(warning: Warning) -> Self {
-        Self { warning, count: 1 }
+        Self {
+            warning,
+            count: 1,
+            counted: Counted::Same,
+        }
     }
 }
 
@@ -265,7 +289,9 @@ impl CountedWarning {
 #[derive(Debug, Default)]
 pub(crate) struct Warnings {
     counts: BTreeMap<Warning, usize>,
-    /// Counted apart, because the list of warnings can be cut short and this must not be.
+    /// What came when that was full: one for each kind.
+    further: Vec<CountedWarning>,
+    /// What the warnings say about lost content, added up: several kinds of them can be about one kind of loss.
     losses: BTreeMap<LossKind, usize>,
 }
 
@@ -275,11 +301,23 @@ impl Warnings {
             *self.losses.entry(kind).or_insert(0) += 1;
         }
         let is_full = self.counts.len() >= MAX_PER_NOTE && !self.counts.contains_key(&warning);
-        let warning = match is_full {
-            true => Warning::Truncated,
-            false => warning,
-        };
-        *self.counts.entry(warning).or_insert(0) += 1;
+        if is_full {
+            self.add_to_kind(warning);
+        } else {
+            *self.counts.entry(warning).or_insert(0) += 1;
+        }
+    }
+
+    fn add_to_kind(&mut self, warning: Warning) {
+        let kind = discriminant(&warning);
+        let mut known = self.further.iter_mut();
+        match known.find(|it| discriminant(&it.warning) == kind) {
+            Some(known) => known.count += 1,
+            None => self.further.push(CountedWarning {
+                counted: Counted::Kind,
+                ..CountedWarning::once(warning)
+            }),
+        }
     }
 
     /// The warnings, and what they say about lost content.
@@ -287,7 +325,12 @@ impl Warnings {
         let warnings = self
             .counts
             .into_iter()
-            .map(|(warning, count)| CountedWarning { warning, count })
+            .map(|(warning, count)| CountedWarning {
+                warning,
+                count,
+                counted: Counted::Same,
+            })
+            .chain(self.further)
             .collect();
         let losses = self
             .losses
@@ -333,6 +376,7 @@ impl Warning {
             | Self::CustomTaskState { .. }
             | Self::FormulaAsText
             | Self::DiagramAsCode
+            | Self::ScriptAsCode
             | Self::SearchAsText
             | Self::WebViewAsLink
             | Self::RenderedNoteAsLink
@@ -341,6 +385,7 @@ impl Warning {
             | Self::EmbedAsLink { .. }
             | Self::NoteImageAsLink { .. }
             | Self::AddressAsText { .. }
+            | Self::LinkInCode
             | Self::AnchorLost
             | Self::Truncated => None,
         }
@@ -380,6 +425,7 @@ impl fmt::Display for Warning {
             Self::UnknownCallout { class } => write!(f, "unknown callout `{class}`"),
             Self::CustomTaskState { state } => write!(f, "`{state}` is not a standard to-do state"),
             Self::DiagramAsCode => f.write_str("a diagram was kept as its source"),
+            Self::ScriptAsCode => f.write_str("a script of Trilium was kept as its source"),
             Self::SearchAsText => f.write_str("a saved search was kept as text"),
             Self::WebViewAsLink => f.write_str("a web view became a link"),
             Self::RenderedNoteAsLink => f.write_str("what another note renders became a link"),
@@ -400,8 +446,83 @@ impl fmt::Display for Warning {
             Self::CheckboxLost => f.write_str("the state of a checkbox is lost"),
             Self::LinkRemoved { address } => write!(f, "link to `{address}` was removed"),
             Self::AddressAsText { address } => write!(f, "the address `{address}` became text"),
+            Self::LinkInCode => f.write_str("a link in code follows the code"),
             Self::AnchorLost => f.write_str("a link into a page lost its exact target"),
             Self::Truncated => f.write_str("further warnings were left out"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    fn warning() -> impl Strategy<Value = Warning> {
+        (0..6_u8, 0..400_u32).prop_map(|(kind, detail)| {
+            let detail = detail.to_string();
+            match kind {
+                0 => Warning::LinkRemoved { address: detail },
+                1 => Warning::MissingImage { address: detail },
+                2 => Warning::CommentRemoved { text: detail },
+                3 => Warning::UnsupportedElement { element: detail },
+                4 => Warning::AnchorLost,
+                _ => Warning::LinkInCode,
+            }
+        })
+    }
+
+    /// How many of each kind there are, by one of them without what it is about.
+    fn by_kind<'a>(all: impl Iterator<Item = (&'a Warning, usize)>) -> Vec<usize> {
+        let mut kinds = [
+            Warning::LinkRemoved {
+                address: String::new(),
+            },
+            Warning::MissingImage {
+                address: String::new(),
+            },
+            Warning::CommentRemoved {
+                text: String::new(),
+            },
+            Warning::UnsupportedElement {
+                element: String::new(),
+            },
+            Warning::AnchorLost,
+            Warning::LinkInCode,
+        ]
+        .map(|kind| (discriminant(&kind), 0));
+        for (warning, count) in all {
+            for (kind, counted) in &mut kinds {
+                if *kind == discriminant(warning) {
+                    *counted += count;
+                }
+            }
+        }
+        kinds.into_iter().map(|(_, counted)| counted).collect()
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn each_kind_has_its_number_and_the_list_is_bounded(
+            all in prop::collection::vec(warning(), 0..1500),
+        ) {
+            let mut warnings = Warnings::default();
+            for warning in &all {
+                warnings.add(warning.clone());
+            }
+            let (listed, losses) = warnings.into_lists();
+            let added = by_kind(all.iter().map(|warning| (warning, 1)));
+            prop_assert_eq!(by_kind(listed.iter().map(|it| (&it.warning, it.count))), added);
+            let of_kinds = listed.iter().filter(|it| it.counted == Counted::Kind).count();
+            prop_assert!(listed.len() - of_kinds <= MAX_PER_NOTE && of_kinds <= 6);
+            let lost: usize = losses.iter().map(|loss| loss.count).sum();
+            prop_assert_eq!(lost, all.iter().filter(|it| it.loss().is_some()).count());
         }
     }
 }

@@ -6,8 +6,8 @@ use std::slice;
 use sqlx::PgExecutor;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, CommentBody, CommentId, CommentNames, PageId, PartOf, ThreadId,
-    ThreadList, ThreadState, ThreadWithComments, UserId,
+    AccessLevel, ApiErrorCode, CommentBody, CommentId, CommentNames, NamedInComments, PageId,
+    PartOf, Thread, ThreadId, ThreadList, ThreadState, ThreadWithComments, UserId,
 };
 use zettel_doc::markdown::Names;
 
@@ -15,6 +15,7 @@ use super::rows::{Kept, Row, gather, named, shown};
 use super::write::own_comment;
 use crate::access::{as_reader, list_of, readable_cte, readable_level};
 use crate::body::{names_of_people, titles_of};
+use crate::codec::decode;
 use crate::tree::{LivePage, PageAccess, part};
 use crate::write::WorkspaceTx;
 use crate::{Db, DbError, Refusal, Scope};
@@ -288,6 +289,24 @@ const UNPLACED: &str = threads_from!(
     "c.nth = 1 OR c.nth = c.total"
 );
 
+/// How many threads of the page `$5` are open, for the caller of [`as_reader`]: none if they do not have the level `$6`
+/// on it.
+const OPEN: &str = concat!(
+    readable_cte!(among list_of!("$5")),
+    " SELECT count(*) FROM ",
+    readable_threads!("$6"),
+    " WHERE p.workspace_id = $1 AND p.id = $5 AND t.state = 'open'"
+);
+
+/// A part of the threads of a page, as [`Db::threads_of`] gives it to somebody who goes through all of them.
+#[derive(Debug)]
+pub struct ThreadPart {
+    pub named: NamedInComments,
+    pub items: Vec<Thread>,
+    /// After which thread the next part begins, if there is one.
+    pub next: Option<ThreadId>,
+}
+
 /// The threads of a page that somebody asks for.
 #[derive(Debug, Clone, Copy)]
 enum Listed {
@@ -364,7 +383,7 @@ impl Db {
         page: PageId,
         which: Listed,
         wanted: PartOf<ThreadList>,
-    ) -> Result<ThreadList, DbError> {
+    ) -> Result<ThreadPart, DbError> {
         let state = match which {
             Listed::In(state) => Some(state.as_str()),
             Listed::InAnyState => None,
@@ -379,14 +398,24 @@ impl Db {
         let (threads, next) = part::cut(threads, wanted.limit, |thread| thread.id);
         let names = self.names_in(scope, &threads).await?;
         let items = threads.iter().map(|thread| thread.thread(&names));
-        Ok(ThreadList {
+        Ok(ThreadPart {
             named: shown(&names),
             items: items.collect::<Result<_, _>>()?,
             next,
         })
     }
 
-    /// The threads of a page that are in this state, oldest first: a part of them.
+    /// How many threads of a page are open, as far as the caller reads them now.
+    async fn open_threads(&self, scope: &Scope, page: PageId) -> Result<u32, DbError> {
+        let (open,): (i64,) = as_reader(OPEN, scope)
+            .bind(page.0)
+            .bind(TO_READ_COMMENTS.as_i16())
+            .fetch_one(&self.pool)
+            .await?;
+        decode(open)
+    }
+
+    /// The threads of a page that are in this state, oldest first: a part of them, with how many are open.
     /// Each has its first comment and its last.
     ///
     /// The statement is asked first, and by itself it gives a thread only to somebody who reads the page.
@@ -403,11 +432,18 @@ impl Db {
         state: ThreadState,
         wanted: PartOf<ThreadList>,
     ) -> Result<ThreadList, DbError> {
-        let part = self.listed(scope, page, Listed::In(state), wanted).await?;
+        let listed = self.listed(scope, page, Listed::In(state), wanted);
+        let (part, open_threads) = tokio::try_join!(listed, self.open_threads(scope, page))?;
         if part.items.is_empty() {
             self.page_with_comments(scope, page).await?;
         }
-        Ok(part)
+        let ThreadPart { named, items, next } = part;
+        Ok(ThreadList {
+            open_threads,
+            named,
+            items,
+            next,
+        })
     }
 
     /// The threads of a page in any state, oldest first, for somebody who has the page open and goes through
@@ -426,7 +462,7 @@ impl Db {
         &self,
         page: &PageAccess,
         wanted: PartOf<ThreadList>,
-    ) -> Result<ThreadList, DbError> {
+    ) -> Result<ThreadPart, DbError> {
         let (scope, page) = (page.scope(), page.page_id());
         let part = self.listed(scope, page, Listed::InAnyState, wanted).await?;
         if wanted.after.is_some() && part.items.is_empty() {

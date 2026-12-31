@@ -186,7 +186,8 @@ pub(super) async fn own_comment(
 }
 
 /// Writes down a new comment of the caller in a thread, with the program that they came by, and returns its
-/// id. The only statement that makes a comment, and the only place that makes the id of one.
+/// id. The only statement that makes a comment, and the only place that makes the id of one, but for the threads that
+/// come with a new page of an import (`imported.rs`).
 ///
 /// **Within a thread a later comment has the greater id.** The order in which a thread is shown is that of
 /// its ids, and so is who wrote before a comment, by which people are told of it. The id is made here, under

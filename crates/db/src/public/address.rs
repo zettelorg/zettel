@@ -1,21 +1,21 @@
 //! The address of a public link, kept so that it can be shown again.
 //!
 //! A visitor is found by the hash of the secret in the address, and nothing else is needed for that. Beside it
-//! the secret is stored sealed, with a key that is not in the database, for the one moment when somebody with
-//! full access to the page asks for the address again.
+//! the secret itself is stored for the moment when somebody with full access to the page asks for the address
+//! again: sealed on a server that has a secret key, and as it is on one that has none.
 //!
-//! **Every statement that names the column `address_sealed` is in this file**, and a sealed address leaves the
-//! crate by two functions: [`Db::show_public_link_address`], for the one route that shows an address again, and
-//! [`Db::inspect_link_addresses`], for `zettel verify`. `tests/db/public/sealed.rs` reads the sources to keep it so.
-//! No list, no export and no search has it, and its type has neither a `Serialize` nor a `Debug` that shows it.
+//! **Every statement that names the columns `address_sealed` and `address_plain` is in this file**, and what is
+//! kept leaves the crate by two functions: [`Db::show_public_link_address`], for the one route that shows an
+//! address again, and [`Db::inspect_link_addresses`], for `zettel verify`. `tests/db/public/sealed.rs` reads the
+//! sources to keep it so. No list, no export and no search has it, and no `Debug` shows it.
 
 use std::fmt;
 
+use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, PageId, PublicLinkAddress, PublicLinkId, PublicLinkSecret, PublicLinkSettings,
-    WorkspaceId,
+    ApiErrorCode, PageId, PublicLinkId, PublicLinkSecret, PublicLinkSettings, WorkspaceId,
 };
 
 use super::manage::{MANAGING, good_links};
@@ -59,58 +59,56 @@ impl fmt::Debug for SealedAddress {
 /// What is stored of an address beside the hash of its secret.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeptAddress {
+    /// By a server with a secret key.
     Sealed(SealedAddress),
-    /// Nothing. It was shown when it was made: by a version that kept none, or on a server without a secret key.
+    /// By a server without one.
+    Plain(PublicLinkSecret),
+    /// Nothing. It was shown when it was made, by a version that kept none.
     ShownOnce,
 }
 
 impl KeptAddress {
-    fn stored(sealed: Option<Vec<u8>>) -> Result<Self, DbError> {
-        match sealed {
-            None => Ok(Self::ShownOnce),
-            Some(sealed) => SealedAddress::new(sealed).map(Self::Sealed).ok_or_else(|| {
-                DbError::Internal(anyhow::anyhow!("a sealed address of another length"))
-            }),
+    fn stored(sealed: Option<Vec<u8>>, plain: Option<String>) -> Result<Self, DbError> {
+        match (sealed, plain) {
+            (None, None) => Ok(Self::ShownOnce),
+            (Some(sealed), None) => {
+                let sealed = SealedAddress::new(sealed);
+                sealed.map(Self::Sealed).ok_or_else(|| {
+                    DbError::Internal(anyhow::anyhow!("a sealed address of another length"))
+                })
+            }
+            (None, Some(plain)) => {
+                let plain = PublicLinkSecret::try_from(plain);
+                plain.map(Self::Plain).map_err(|error| {
+                    DbError::Internal(anyhow::Error::new(error).context("the address of a link"))
+                })
+            }
+            (Some(_), Some(_)) => Err(DbError::Internal(anyhow::anyhow!(
+                "an address that is kept twice"
+            ))),
         }
     }
 
-    fn to_store(&self) -> Option<&[u8]> {
+    /// For `address_sealed` and `address_plain`.
+    fn to_store(&self) -> (Option<Vec<u8>>, Option<String>) {
         match self {
-            Self::Sealed(sealed) => Some(sealed.as_bytes()),
-            Self::ShownOnce => None,
+            Self::Sealed(sealed) => (Some(sealed.as_bytes().to_vec()), None),
+            Self::Plain(secret) => (None, Some(secret.expose().to_owned())),
+            Self::ShownOnce => (None, None),
         }
     }
 }
 
-/// Whether this server can show an address again. It can with a secret key, which seals each new one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AddressKeeping {
-    Kept,
-    /// It has no secret key. What an earlier one sealed stays where it is, and opens for nobody.
-    ShownOnce,
-}
-
-impl AddressKeeping {
-    /// **What a link has of its address to show**, for everybody who is told about a link. `is_sealed` is whether
-    /// something is stored for it.
-    pub(super) fn of(self, is_sealed: bool) -> PublicLinkAddress {
-        match (self, is_sealed) {
-            (Self::Kept, true) => PublicLinkAddress::Kept,
-            (Self::Kept, false) | (Self::ShownOnce, _) => PublicLinkAddress::ShownOnce,
-        }
-    }
-}
-
-/// `is_sealed` of a link `l`, for [`AddressKeeping::of`].
-macro_rules! is_sealed {
+/// `is_kept` of a link `l`: whether anything is stored of its address to show it again.
+macro_rules! is_kept {
     () => {
-        "l.address_sealed IS NOT NULL AS is_sealed"
+        "(l.address_sealed IS NOT NULL OR l.address_plain IS NOT NULL) AS is_kept"
     };
 }
-pub(super) use is_sealed;
+pub(super) use is_kept;
 
 /// A new address for one link: the hash that its visitors are found by, and what is kept of it to show it again.
-/// The server makes both from one secret, in one place, and seals what it keeps for this link and no other.
+/// The server makes both from one secret, in one place, and what it seals is sealed for this link and no other.
 #[derive(Debug, Clone)]
 pub struct NewAddress {
     place: LinkPlace,
@@ -173,28 +171,61 @@ pub struct StoredAddress {
     pub kept: KeptAddress,
 }
 
+impl StoredAddress {
+    /// Whether it takes the secret key of the server to read it.
+    #[must_use]
+    pub fn is_sealed(&self) -> bool {
+        matches!(self.kept, KeptAddress::Sealed(_))
+    }
+}
+
+/// What came of asking for the address of a link again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskedAddress {
+    /// It is given out, and the log of the workspace says so. Only [`Db::show_public_link_address`] makes one.
+    Given(PublicLinkSecret),
+    /// Nothing is kept of it.
+    NotKept,
+    /// The server could not open what is kept, so nobody has got anything.
+    DoesNotOpen,
+}
+
+/// How a server opens what is kept of an address. `None`: it cannot, or it is not the address of the link.
+pub type OpenAddress<'a> = &'a (dyn Fn(&StoredAddress) -> Option<PublicLinkSecret> + Sync);
+
 /// What was looked at in one part of the way through all links.
 #[derive(Debug, Clone, Default)]
 pub struct InspectedAddresses {
     /// How many links there were.
     pub looked_at: u64,
-    /// Those that have something sealed.
-    pub sealed: Vec<StoredAddress>,
+    /// Those whose address is kept.
+    pub kept: Vec<StoredAddress>,
 }
 
-type StoredRow = (Uuid, Uuid, Uuid, Vec<u8>, Option<Vec<u8>>);
+#[derive(FromRow)]
+struct StoredRow {
+    workspace_id: Uuid,
+    id: Uuid,
+    page_id: Uuid,
+    secret_sha256: Vec<u8>,
+    address_sealed: Option<Vec<u8>>,
+    address_plain: Option<String>,
+}
 
-fn stored((workspace, link, page, hash, sealed): StoredRow) -> Result<StoredAddress, DbError> {
-    let hash = SecretHash::stored(&hash);
-    Ok(StoredAddress {
-        place: LinkPlace {
-            workspace: WorkspaceId(workspace),
-            link: PublicLinkId(link),
-        },
-        page: PageId(page),
-        hash: hash.ok_or_else(|| DbError::Internal(anyhow::anyhow!("a hash of another length")))?,
-        kept: KeptAddress::stored(sealed)?,
-    })
+impl StoredRow {
+    fn read(self) -> Result<StoredAddress, DbError> {
+        let hash = SecretHash::stored(&self.secret_sha256);
+        Ok(StoredAddress {
+            place: LinkPlace {
+                workspace: WorkspaceId(self.workspace_id),
+                link: PublicLinkId(self.id),
+            },
+            page: PageId(self.page_id),
+            hash: hash
+                .ok_or_else(|| DbError::Internal(anyhow::anyhow!("a hash of another length")))?,
+            kept: KeptAddress::stored(self.address_sealed, self.address_plain)?,
+        })
+    }
 }
 
 /// Stores a new link of `page` with its address. The caller keeps it.
@@ -205,16 +236,18 @@ pub(super) async fn insert(
     address: &NewAddress,
 ) -> Result<(), DbError> {
     let link = address.link_in(tx)?;
+    let (sealed, plain) = address.kept.to_store();
     sqlx::query(
-        "INSERT INTO public_links (workspace_id, id, page_id, secret_sha256, address_sealed, name, shows, ends_at,
-                                   made_by, kept_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)",
+        "INSERT INTO public_links (workspace_id, id, page_id, secret_sha256, address_sealed, address_plain, name, shows,
+                                   ends_at, made_by, kept_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)",
     )
     .bind(tx.scope().workspace_id().0)
     .bind(link.0)
     .bind(page.0)
     .bind(address.hash.as_bytes().to_vec())
-    .bind(address.kept.to_store().map(<[u8]>::to_vec))
+    .bind(sealed)
+    .bind(plain)
     .bind(settings.name.as_ref().map(|name| name.as_str().to_owned()))
     .bind(settings.shows.as_str())
     .bind(settings.ends_at.map(OffsetDateTime::from))
@@ -232,15 +265,17 @@ pub(super) async fn replace(
     address: &NewAddress,
 ) -> Result<(), DbError> {
     let link = address.link_in(tx)?;
+    let (sealed, plain) = address.kept.to_store();
     sqlx::query(
-        "UPDATE public_links SET secret_sha256 = $4, address_sealed = $5, kept_by = $6
+        "UPDATE public_links SET secret_sha256 = $4, address_sealed = $5, address_plain = $6, kept_by = $7
           WHERE workspace_id = $1 AND page_id = $2 AND id = $3",
     )
     .bind(tx.scope().workspace_id().0)
     .bind(page.0)
     .bind(link.0)
     .bind(address.hash.as_bytes().to_vec())
-    .bind(address.kept.to_store().map(<[u8]>::to_vec))
+    .bind(sealed)
+    .bind(plain)
     .bind(tx.scope().user_id().0)
     .execute(tx.conn())
     .await?;
@@ -248,16 +283,10 @@ pub(super) async fn replace(
 }
 
 impl Db {
-    /// The same handle for a server that can show the address of a link again, or cannot.
-    #[must_use]
-    pub fn with_link_addresses(self, addresses: AddressKeeping) -> Self {
-        Self { addresses, ..self }
-    }
-
-    /// What is stored of the address of a link, for somebody with full access to its page who asks to see it
-    /// again. **The only way by which a sealed address leaves for a request.** It decides under the lock of the
-    /// workspace, and writes down that the address was shown, because that hands out a secret: a line for each
-    /// time that something sealed is given to a server that can open it.
+    /// The address of a link, for somebody with full access to its page who asks to see it again. **The only way by
+    /// which a kept address leaves for a request.** It decides under the lock of the workspace, and has the server
+    /// `open` what is stored there: so an address that is given out always has its line in the log, in the same
+    /// transaction, and one that does not open has none.
     ///
     /// # Errors
     ///
@@ -269,11 +298,12 @@ impl Db {
         scope: &Scope,
         page: PageId,
         link: PublicLinkId,
-    ) -> Result<StoredAddress, DbError> {
+        open: OpenAddress<'_>,
+    ) -> Result<AskedAddress, DbError> {
         // A link that has ended goes for good first, in a transaction of its own: asking for its address is
         // refused, and what a refused transaction took away would come back with it.
         self.end_dead_links_of(scope.workspace_id()).await;
-        retry(|| self.show_public_link_address_once(scope, page, link)).await
+        retry(|| self.show_public_link_address_once(scope, page, link, open)).await
     }
 
     async fn show_public_link_address_once(
@@ -281,15 +311,16 @@ impl Db {
         scope: &Scope,
         page: PageId,
         link: PublicLinkId,
-    ) -> Result<StoredAddress, DbError> {
+        open: OpenAddress<'_>,
+    ) -> Result<AskedAddress, DbError> {
         scope.require_person()?;
         let mut tx = self.write_in(scope).await?;
         tx.live_page(page, MANAGING).await?;
         require_on(&mut tx).await?;
         // One that has ended since then is not found here either.
-        good_links(&mut tx, page, self.addresses).await?;
+        good_links(&mut tx, page).await?;
         let row: Option<StoredRow> = sqlx::query_as(
-            "SELECT workspace_id, id, page_id, secret_sha256, address_sealed FROM public_links
+            "SELECT workspace_id, id, page_id, secret_sha256, address_sealed, address_plain FROM public_links
               WHERE workspace_id = $1 AND page_id = $2 AND id = $3",
         )
         .bind(scope.workspace_id().0)
@@ -297,27 +328,23 @@ impl Db {
         .bind(link.0)
         .fetch_optional(tx.conn())
         .await?;
-        let address = stored(row.ok_or(NO_LINK)?)?;
-        let is_sealed = matches!(address.kept, KeptAddress::Sealed(_));
-        let shown = match self.addresses.of(is_sealed) {
-            PublicLinkAddress::Kept => {
-                tx.audit(&WorkspaceAudit::PublicLinkAddressShown { page, link })
-                    .await?;
-                address
-            }
-            // Nothing sealed leaves for a server that cannot open it.
-            PublicLinkAddress::ShownOnce => StoredAddress {
-                kept: KeptAddress::ShownOnce,
-                ..address
-            },
+        let stored = row.ok_or(NO_LINK)?.read()?;
+        let asked = if stored.kept == KeptAddress::ShownOnce {
+            AskedAddress::NotKept
+        } else if let Some(secret) = open(&stored) {
+            tx.audit(&WorkspaceAudit::PublicLinkAddressShown { page, link })
+                .await?;
+            AskedAddress::Given(secret)
+        } else {
+            AskedAddress::DoesNotOpen
         };
         tx.commit().await?;
-        Ok(shown)
+        Ok(asked)
     }
 
-    /// The next links on this way, up to `limit` of them, with what is sealed of their addresses. `None` at the
-    /// end of the way. For `zettel verify`, which asks whether the secret key of the server still opens each,
-    /// and has nobody signed in. Links that have ended and are not taken away yet are among them.
+    /// The next links on this way, up to `limit` of them, with what is kept of their addresses. `None` at the
+    /// end of the way. For `zettel verify`, which asks whether each is still the address of its link, and has
+    /// nobody signed in. Links that have ended and are not taken away yet are among them.
     ///
     /// # Errors
     ///
@@ -328,7 +355,7 @@ impl Db {
         limit: u32,
     ) -> Result<Option<InspectedAddresses>, DbError> {
         let rows: Vec<StoredRow> = sqlx::query_as(
-            "SELECT workspace_id, id, page_id, secret_sha256, address_sealed FROM public_links
+            "SELECT workspace_id, id, page_id, secret_sha256, address_sealed, address_plain FROM public_links
               WHERE (workspace_id, id) > ($1, $2) AND workspace_id <= $3
               ORDER BY workspace_id, id LIMIT $4",
         )
@@ -338,19 +365,15 @@ impl Db {
         .bind(i64::from(limit))
         .fetch_all(&self.pool)
         .await?;
-        let Some((workspace, link, ..)) = rows.last() else {
+        let Some(last) = rows.last() else {
             return Ok(None);
         };
-        walk.after = (*workspace, *link);
+        walk.after = (last.workspace_id, last.id);
         let looked_at = rows.len() as u64;
-        let all = rows.into_iter().map(stored);
-        let all = all.collect::<Result<Vec<_>, _>>()?;
-        let sealed = all.into_iter();
-        let sealed = sealed.filter(|address| matches!(address.kept, KeptAddress::Sealed(_)));
-        Ok(Some(InspectedAddresses {
-            looked_at,
-            sealed: sealed.collect(),
-        }))
+        let all = rows.into_iter().map(StoredRow::read);
+        let mut kept = all.collect::<Result<Vec<_>, _>>()?;
+        kept.retain(|address| address.kept != KeptAddress::ShownOnce);
+        Ok(Some(InspectedAddresses { looked_at, kept }))
     }
 }
 
@@ -366,18 +389,24 @@ mod tests {
         assert_eq!(format!("{kept:?}"), "Sealed(SealedAddress(..))");
         for other in [0, SealedAddress::BYTES - 1, SealedAddress::BYTES + 1] {
             assert_eq!(SealedAddress::new(vec![7; other]), None, "{other}");
-            assert!(KeptAddress::stored(Some(vec![7; other])).is_err());
+            assert!(KeptAddress::stored(Some(vec![7; other]), None).is_err());
         }
-        assert_eq!(KeptAddress::stored(None).unwrap(), KeptAddress::ShownOnce);
+        assert_eq!(
+            KeptAddress::stored(None, None).unwrap(),
+            KeptAddress::ShownOnce
+        );
     }
 
-    /// Without a secret key nothing can be shown, whatever is stored.
     #[test]
-    fn only_what_is_sealed_on_a_server_with_a_key_can_be_shown_again() {
-        use PublicLinkAddress::{Kept, ShownOnce};
-        assert_eq!(AddressKeeping::Kept.of(true), Kept);
-        assert_eq!(AddressKeeping::Kept.of(false), ShownOnce);
-        assert_eq!(AddressKeeping::ShownOnce.of(true), ShownOnce);
-        assert_eq!(AddressKeeping::ShownOnce.of(false), ShownOnce);
+    fn a_plain_address_is_not_shown_either_and_is_never_kept_beside_a_sealed_one() {
+        let secret = PublicLinkSecret::from_bytes(&[7; 32]);
+        let plain = || Some(secret.expose().to_owned());
+        let kept = KeptAddress::stored(None, plain()).unwrap();
+        assert_eq!(kept, KeptAddress::Plain(secret.clone()));
+        assert!(!format!("{kept:?}").contains(secret.expose()));
+        assert_eq!(kept.to_store(), (None, plain()));
+        assert!(KeptAddress::stored(None, Some("ab".to_owned())).is_err());
+        let sealed = Some(vec![7; SealedAddress::BYTES]);
+        assert!(KeptAddress::stored(sealed, plain()).is_err());
     }
 }

@@ -3,9 +3,9 @@
 use proptest::prelude::*;
 use zettel_api::{Block, BlockChange, BlockContent, Inline, Mark, MarkdownLoss};
 use zettel_doc::blocks::{
-    KnownThreads, bring_back, compare, count_letters, read, replace, replace_among,
+    KnownThreads, bring_back, compare, count_letters, put_back_among, read, replace, replace_among,
 };
-use zettel_doc::engine::{DocEngine as _, Element};
+use zettel_doc::engine::{DocEngine as _, Edit, Element, Node, NodePath, Tree};
 
 use crate::generate::any_page;
 use crate::support::{
@@ -193,6 +193,34 @@ fn a_block_that_nobody_can_write_stays_once() {
     assert_eq!(lost, [MarkdownLoss::UnknownBlock]);
 }
 
+/// The unknown blocks of a page, each with something in it that no editor writes: nobody can write one of them anew.
+fn with_foreign(mut page: Vec<Node>) -> Tree {
+    for node in &mut page {
+        if let Node::Element(element) = node
+            && !["textBlock", "codeBlock", "table"].contains(&element.name.as_str())
+        {
+            element.name = "canvas".to_owned();
+            element.children.push(Node::Foreign);
+        }
+    }
+    Tree::from(page)
+}
+
+/// Where each block that nobody can write anew is on the page, and whether any of the changes goes over it.
+fn is_left_alone(tree: &Tree, edits: &[Edit], place: usize) -> bool {
+    let goes_over = |edit: &Edit| match edit {
+        Edit::Replace { parent, range, .. } => *parent == NodePath::ROOT && range.contains(&place),
+        Edit::ReplaceAll { .. } => true,
+        Edit::Insert { .. }
+        | Edit::SetAttribute { .. }
+        | Edit::ReplaceText { .. }
+        | Edit::FormatText { .. }
+        | Edit::AddMark { .. }
+        | Edit::RemoveMark { .. } => false,
+    };
+    place < tree.children.len() && !edits.iter().any(goes_over)
+}
+
 /// The page still has both blocks with one id. Nothing is different then, whichever of them has it.
 #[test]
 fn a_page_with_an_id_twice_gets_its_own_version_back() {
@@ -234,6 +262,33 @@ proptest! {
         make(&mut page, &replace(&tree, &wanted).unwrap());
         let after = read(&page.tree().unwrap());
         prop_assert_eq!(without_ids(&after), without_ids(&wanted));
+    }
+
+    /// The same for blocks that cannot be moved, wherever the version has them: it is never refused, and each of them that is
+    /// still wanted stays where it is.
+    #[test]
+    fn a_version_comes_back_around_what_cannot_be_moved(
+        (now, turn) in (any_page(), 0_usize..20)
+    ) {
+        let tree = with_foreign(now);
+        prop_assume!(!tree.children.contains(&Node::Foreign));
+        let have = read(&tree);
+        let mut older = have.clone();
+        older.reverse();
+        older.rotate_left(turn % have.len().max(1));
+        let known = KnownThreads::default();
+        let (wanted, _) = bring_back(&have, older, &known);
+        let edits = put_back_among(&tree, &wanted, &known);
+        prop_assert!(edits.is_ok(), "{edits:?}");
+        let edits = edits.unwrap();
+        let nodes = tree.children.iter().enumerate();
+        let fixed = nodes.filter(
+            |(_, node)| matches!(node, Node::Element(it) if it.children.contains(&Node::Foreign)),
+        );
+        let stay = fixed.filter(|(place, _)| is_left_alone(&tree, &edits, *place));
+        // One without an id comes back as its text, and is not wanted then.
+        let unknown = |block: &&Block| matches!(block.content, BlockContent::Unsupported { .. });
+        prop_assert_eq!(stay.count(), wanted.iter().filter(unknown).count(), "{:?}", edits);
     }
 
     #[test]

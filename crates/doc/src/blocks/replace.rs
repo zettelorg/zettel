@@ -26,11 +26,13 @@ use crate::schema::{NodeKind, attribute, own_attribute_names};
 /// - A block with the same id is changed in place, and only where it is different: attribute by
 ///   attribute, cell by cell and word by word, so that whoever types in it at that moment keeps what
 ///   they type where they type it. It may have comments that the page has already, and no others.
-/// - A block that moved is removed, and a copy of it is put in with what is different.
+/// - A block that moved is removed, and a copy of it is put in with what is different. One that this version does not know,
+///   with content that no editor writes, cannot be copied: it stays, and the others move around it.
 /// - A wanted block without an id, or with one that is not in the page, counts as the one with the same
 ///   content, if there is one.
 /// - Very many changes in a very long page are one, which replaces everything from the first to the
-///   last of them. What did not change in between is put in as a copy.
+///   last of them. What did not change in between is put in as a copy. Around blocks that cannot be copied it is one
+///   for each stretch between two of them.
 /// - An indent that is larger in the document than it is shown is left alone if it still shows the
 ///   same.
 ///
@@ -40,7 +42,8 @@ use crate::schema::{NodeKind, attribute, own_attribute_names};
 ///
 /// # Errors
 ///
-/// When a block that is new or has changed has content that can only be read.
+/// When a block that is new or has changed has content that can only be read, or two blocks that cannot be copied are wanted
+/// in another order. Also when there are so many of these that no way around them is short enough.
 pub fn replace(current: &Tree, wanted: &[Block]) -> Result<Vec<Edit>, WriteError> {
     replace_among(current, wanted, &KnownThreads::default())
 }
@@ -58,6 +61,38 @@ pub fn replace_among(
     wanted: &[Block],
     known: &KnownThreads,
 ) -> Result<Vec<Edit>, WriteError> {
+    changes_to(current, wanted, known, (Unmovable::IsRefused, MAX_STEPS))
+}
+
+/// The same for an older version of the page, which [`bring_back`](super::bring_back()) has made of what can be written.
+/// Two blocks that cannot be copied stay in the order that they have, whatever that of the version is: nobody could put
+/// them into it, and to refuse would keep all of the version from coming back.
+///
+/// # Errors
+///
+/// As [`replace`], but not for that order.
+pub fn put_back_among(
+    current: &Tree,
+    wanted: &[Block],
+    known: &KnownThreads,
+) -> Result<Vec<Edit>, WriteError> {
+    changes_to(current, wanted, known, (Unmovable::Stays, MAX_STEPS))
+}
+
+/// What becomes of a block that cannot be copied and is wanted on the other side of another such block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unmovable {
+    IsRefused,
+    Stays,
+}
+
+/// `most`: the work that the changes may take the engine, while nobody can type ([`MAX_STEPS`]).
+fn changes_to(
+    current: &Tree,
+    wanted: &[Block],
+    known: &KnownThreads,
+    (unmovable, most): (Unmovable, usize),
+) -> Result<Vec<Edit>, WriteError> {
     let (places, have): (Vec<usize>, Vec<Block>) = placed(current).into_iter().unzip();
     // A merge can leave an id in a page twice. The second block with it counts as having none.
     let have = canonical(&have);
@@ -67,7 +102,19 @@ pub fn replace_among(
         .map(|place| element(&current.children[*place]))
         .collect();
     let can_stay = |pair: Pair| can_become(elements[pair.have], &have[pair.have], &want[pair.want]);
-    let Alignment { partner, stay } = align(&have, &want, can_stay);
+    let is_fixed = |at: usize| cannot_be_copied(elements[at], &have[at]);
+    let mut alignment = align(&have, &want, can_stay);
+    if unmovable == Unmovable::Stays {
+        let in_order = alignment.in_their_order(want.clone(), is_fixed);
+        if in_order != want {
+            want = canonical(&in_order);
+            let can_stay =
+                |pair: Pair| can_become(elements[pair.have], &have[pair.have], &want[pair.want]);
+            alignment = align(&have, &want, can_stay);
+        }
+    }
+    alignment.around(is_fixed);
+    let Alignment { partner, stay } = alignment;
     for (want, partner) in want.iter_mut().zip(&partner) {
         if let Some(have) = partner.map(|partner| &have[partner]) {
             want.id = want.id.take().or_else(|| have.id.clone());
@@ -94,10 +141,20 @@ pub fn replace_among(
         let nodes = page.new_nodes(0..page.want.len())?;
         return Ok(vec![Edit::ReplaceAll { nodes }]);
     }
-    if steps > MAX_STEPS {
-        return Ok(vec![page.rewrite()?]);
+    if steps <= most {
+        return Ok(edits);
     }
-    Ok(edits)
+    let is_fixed = |pair: &&Pair| cannot_be_copied(page.elements[pair.have], &have[pair.have]);
+    let fixed = page.stay.iter().filter(is_fixed);
+    let fixed: Vec<Pair> = fixed.copied().collect();
+    let Changes { edits, steps, .. } = page.rewrite(&fixed)?;
+    match fixed.first() {
+        Some(pair) if steps > most => {
+            let name = node_name(&page.have[pair.have].content).to_owned();
+            Err(ReadOnly::Unsupported { name }.at(pair.want))
+        }
+        Some(_) | None => Ok(edits),
+    }
 }
 
 fn element(node: &Node) -> Option<&Element> {
@@ -226,31 +283,73 @@ impl Page<'_> {
         Ok(())
     }
 
-    /// One change that covers all.
-    fn rewrite(&self) -> Result<Edit, WriteError> {
-        let (have, want) = (self.have.len(), self.want.len());
+    /// One change for each stretch between two blocks that are `fixed`, which stay as they are. Without any it is one
+    /// that covers all.
+    fn rewrite(&self, fixed: &[Pair]) -> Result<Changes<'_>, WriteError> {
+        let mut changes = Changes::new(&self.threads, self.nodes.len());
+        let mut below = Pair {
+            have: self.have.len(),
+            want: self.want.len(),
+        };
+        let mut stay = self.stay.as_slice();
+        for pair in fixed.iter().rev() {
+            let at = stay.partition_point(|other| other.have < pair.have);
+            let (above, between) = stay.split_at(at);
+            let between = between.get(1..).unwrap_or_default();
+            self.rewrite_between(Some(*pair), (below, between), &mut changes)?;
+            self.change(*pair, &mut changes)?;
+            (below, stay) = (*pair, above);
+        }
+        self.rewrite_between(None, (below, stay), &mut changes)?;
+        Ok(changes)
+    }
+
+    /// Everything between two blocks, but for what is the same at both ends. `stay`: those between them that can stay.
+    fn rewrite_between(
+        &self,
+        above: Option<Pair>,
+        (below, stay): (Pair, &[Pair]),
+        changes: &mut Changes<'_>,
+    ) -> Result<(), WriteError> {
+        let from = above.map_or(Pair { have: 0, want: 0 }, |above| Pair {
+            have: above.have + 1,
+            want: above.want + 1,
+        });
         let is_untouched = |pair: &Pair, place: Pair| *pair == place && self.is_unchanged(*pair);
-        let from_top = self.stay.iter().enumerate();
+        let from_top = stay.iter().enumerate();
         let top = from_top
-            .take_while(|(n, pair)| is_untouched(pair, Pair { have: *n, want: *n }))
-            .count();
-        let from_bottom = self.stay.iter().skip(top).rev().enumerate();
-        let bottom = from_bottom
             .take_while(|(n, pair)| {
                 let place = Pair {
-                    have: have - n - 1,
-                    want: want - n - 1,
+                    have: from.have + n,
+                    want: from.want + n,
                 };
                 is_untouched(pair, place)
             })
             .count();
-        let start = top.checked_sub(1).map_or(0, |last| self.places[last] + 1);
-        let end = self.places.get(have - bottom).copied();
-        Ok(Edit::Replace {
+        let from_bottom = stay.iter().skip(top).rev().enumerate();
+        let bottom = from_bottom
+            .take_while(|(n, pair)| {
+                let place = Pair {
+                    have: below.have - n - 1,
+                    want: below.want - n - 1,
+                };
+                is_untouched(pair, place)
+            })
+            .count();
+        let have = from.have + top..below.have - bottom;
+        let want = from.want + top..below.want - bottom;
+        if have.is_empty() && want.is_empty() {
+            return Ok(());
+        }
+        let last = have.start.checked_sub(1);
+        let start = last.map_or(0, |last| self.places[last] + 1);
+        let end = self.places.get(have.end).copied();
+        changes.push(Edit::Replace {
             parent: NodePath::ROOT,
             range: start..end.unwrap_or(self.nodes.len()),
-            nodes: self.new_nodes(top..want - bottom)?,
-        })
+            nodes: self.new_nodes(want)?,
+        });
+        Ok(())
     }
 
     /// Nodes for some of the wanted blocks.
@@ -355,6 +454,13 @@ impl Page<'_> {
     }
 }
 
+/// Whether nobody can put this block anywhere else: this version does not know what it is, so it is not written anew, and
+/// has content that the engine does not write.
+fn cannot_be_copied(element: Option<&Element>, block: &Block) -> bool {
+    matches!(block.content, BlockContent::Unsupported { .. })
+        && element.is_some_and(|element| element.children.iter().any(has_foreign))
+}
+
 fn has_foreign(node: &Node) -> bool {
     match node {
         Node::Element(element) => element.children.iter().any(has_foreign),
@@ -397,3 +503,7 @@ fn changed_attributes(
     let names = NodeKind::from_name(&element.name).map(own_attribute_names);
     names.into_iter().flatten().filter_map(change).collect()
 }
+
+#[cfg(test)]
+#[path = "replace_tests.rs"]
+mod tests;

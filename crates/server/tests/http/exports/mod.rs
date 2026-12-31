@@ -5,3 +5,5 @@ mod support;
 mod threads;
 mod what;
 mod who;
+
+pub(crate) use self::support::Unpacked;

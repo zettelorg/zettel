@@ -45,7 +45,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "POST /api/workspaces/{workspace_id}/properties",
             path: in_workspace,
             query: no_query,
-            body: |_| json!({ "name": "Effort", "kind": { "kind": "number" } }),
+            body: |_| json!({ "name": "Effort", "kind": "select", "options": ["Much"] }),
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },
@@ -53,7 +53,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "PATCH /api/workspaces/{workspace_id}/properties/{property_id}",
             path: column,
             query: no_query,
-            body: |_| json!({ "edit": "rename", "name": "State" }),
+            body: |_| json!({ "name": "State" }),
             caller: Caller::Member,
             success: StatusCode::OK,
         },
@@ -81,8 +81,8 @@ pub(super) fn cases() -> Vec<Case> {
             body: |w| {
                 json!({
                     "name": "Blocked",
-                    "color": { "color": "this", "is": "rose" },
-                    "to": { "to": "after", "option_id": w.databases.doing },
+                    "color": "rose",
+                    "after_option_id": w.databases.doing,
                 })
             },
             caller: Caller::Member,
@@ -92,7 +92,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "PATCH /api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}",
             path: option,
             query: no_query,
-            body: |_| json!({ "edit": "rename", "name": "Under way" }),
+            body: |_| json!({ "name": "Under way", "position": "last" }),
             caller: Caller::Member,
             success: StatusCode::OK,
         },
@@ -114,11 +114,19 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::OK,
         },
         Case {
-            op: "PATCH /api/workspaces/{workspace_id}/pages/{page_id}/properties/{property_id}",
-            // A property of the workspace, which a row of every database can have a value of.
-            path: |w| with_property(on_page(w, w.databases.seeds), w.databases.priority),
+            op: "PATCH /api/workspaces/{workspace_id}/pages/{page_id}/properties",
+            path: |w| on_page(w, w.databases.seeds),
             query: no_query,
-            body: |w| json!({ "edit": "set_option", "option_id": w.databases.low }),
+            body: |w| {
+                // A property of the workspace, which a row of every database can have a value of.
+                let priority = w.databases.priority.0.to_string();
+                json!({
+                    "values": { priority.clone(): w.databases.low, "Paid": false },
+                    "add": { "Goes with": [w.pages.child] },
+                    "remove": { "Kind": ["House"] },
+                    "expected": { priority: w.databases.high },
+                })
+            },
             caller: Caller::Member,
             success: StatusCode::OK,
         },

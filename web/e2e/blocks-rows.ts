@@ -23,6 +23,7 @@ import {
   withPicture,
 } from "./blocks-row.ts";
 import { HTML_ROWS } from "./blocks-rows-html.ts";
+import { NAMED_ROWS } from "./blocks-rows-named.ts";
 
 const bar = (page: Page) => page.getByRole("toolbar", { name: "Formatting" });
 const firstLink = (page: Page) => blocks(page).first().locator("a");
@@ -255,18 +256,7 @@ export const ROWS: Record<StepName, Row> = {
       expect((await shown(page)).slice(0, 2)).toEqual(["one", "image:"]);
     },
   },
-  pageLink: {
-    page: ["see [["],
-    late: "at once",
-    act: async (page) => {
-      await expect(page.getByRole("listbox", { name: "Pages" })).toBeVisible();
-      await page.keyboard.press("Enter");
-    },
-    then: async (page) => {
-      await expect(page.locator(".ProseMirror a.page-link")).toHaveCount(1);
-      await expect(blocks(page).first()).toHaveText(/^see .+ X$/);
-    },
-  },
+  ...NAMED_ROWS,
   // The page is made first: the letter is typed before its block arrives, and stays where it was.
   subpage: {
     page: ["one", "/sub"],

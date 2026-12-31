@@ -25,8 +25,7 @@ pub struct ConvertedNote {
     pub document: Document,
     /// What differs from the original.
     pub warnings: Vec<CountedWarning>,
-    /// The content that is missing from the document. Unlike the warnings, which are cut short if
-    /// there are very many, this is complete.
+    /// The content that is missing from the document, added up by what it is.
     pub losses: Vec<ContentLoss>,
     /// Links that became plain text, because their target is not in the export or is skipped.
     /// Every link to a note that is still in the document leads to a note that is imported, or to one that
@@ -137,10 +136,7 @@ fn made(
 ) -> Result<Option<ConvertedNote>, NoRoom> {
     Ok(match content {
         Content::Html => Some(html::convert(&text, note, links, room).ok_or(NoRoom)?),
-        Content::Code => Some(only(Block::Code(CodeBlock {
-            language: CodeLanguage::from_mime(&note.mime),
-            text,
-        }))),
+        Content::Code => Some(code(note, text)),
         Content::File => file(note, links).map(only),
         Content::Diagram => Some(special::diagram(text)),
         Content::Search => Some(special::search(note, text)),
@@ -168,6 +164,19 @@ fn only(block: Block) -> ConvertedNote {
             blocks: vec![block],
         },
         ..ConvertedNote::default()
+    }
+}
+
+/// Whatever it did in Trilium: code is only read here.
+fn code(note: &Note, text: String) -> ConvertedNote {
+    let ran = note.is_script && !text.is_empty();
+    let warning = ran.then(|| CountedWarning::once(Warning::ScriptAsCode));
+    ConvertedNote {
+        warnings: warning.into_iter().collect(),
+        ..only(Block::Code(CodeBlock {
+            language: CodeLanguage::from_mime(&note.mime),
+            text,
+        }))
     }
 }
 

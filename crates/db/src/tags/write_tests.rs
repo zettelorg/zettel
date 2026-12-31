@@ -92,7 +92,7 @@ async fn as_many_tags_are_made_at_once_as_there_is_room_for() -> Result<()> {
 
 #[test]
 fn the_colour_of_a_name_stays_the_same() -> Result<()> {
-    let color = |text: &str| anyhow::Ok(color_of(&TagName::try_from(text.to_owned())?));
+    let color = |text: &str| anyhow::Ok(color_of(TagName::try_from(text.to_owned())?.as_str()));
     assert_eq!(color("Soup")?, color("SOUP")?);
     let some = [
         "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n",

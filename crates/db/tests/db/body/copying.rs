@@ -8,7 +8,7 @@ use zettel_api::{
     ParentRef, PartOf, SubpageCopy,
 };
 use zettel_collab::fresh_document;
-use zettel_db::body::{BodyRef, FirstBody, PageContent};
+use zettel_db::body::{BodyRef, FirstBody, PageContent, Within};
 use zettel_db::tree::{CopiedText, CopyPlan};
 use zettel_db::{DbError, Refusal};
 use zettel_doc::blocks::{Copies, copy_of, links, read};
@@ -73,7 +73,11 @@ async fn copy(server: &Server, page: PageId) -> Result<PageId> {
 async fn blocks(server: &Server, page: PageId) -> Result<Vec<Block>> {
     let body = server.body(page).await?;
     let blocks = read(&tree_of(server, &body).await?);
-    let projected = server.db().projected_body(&body).await?;
+    let projected = server
+        .db()
+        .projected_body(&body, usize::MAX)
+        .await?
+        .and_then(Within::whole);
     let projected = projected.context("not projected")?;
     assert_eq!(projected.blocks().await?, blocks);
     Ok(blocks)

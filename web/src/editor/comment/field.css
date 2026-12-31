@@ -46,12 +46,6 @@
     pointer-events: none;
   }
 
-  .cmf-text .mention {
-    color: var(--ink-muted);
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
   .cmf-foot {
     display: flex;
     flex-wrap: wrap;

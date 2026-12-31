@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { deferred } from "@/test/deferred";
+import { drawn } from "@/test/drawn";
 
 import {
   aComment,
@@ -65,6 +66,35 @@ describe("the focus", () => {
     expect(await screen.findByText("Comment sent")).toBeInTheDocument();
     expect(await button("Add a comment…")).toBeInTheDocument();
     expect(elsewhere).toHaveFocus();
+  });
+
+  const refused = [
+    { what: "a new comment", opens: "Add a comment…", name: "Add a comment", words: "Shall we?" },
+    { what: "an answer", opens: "Answer…", name: "Answer", words: "Yes." },
+    { what: "a change", opens: null, name: "Change your comment", words: " Or not?" },
+  ].flatMap((one) => [
+    { ...one, goes: true, where: "stays where the person went" },
+    { ...one, goes: false, where: "comes to the field if they went nowhere" },
+  ]);
+  it.each(refused)("$where when $what is refused late", async ({ opens, name, words, goes }) => {
+    const server = threadServer([mine()]);
+    const answer = deferred();
+    server.hold(answer.promise);
+    server.refuse("conflict");
+    const { user } = await openPlan(server);
+    await screen.findByText("Is that the 14th?");
+    if (opens === null) await edit(user);
+    else await user.click(await button(opens));
+    await waitFor(async () => expect(await field(name)).toHaveFocus());
+    await user.keyboard(`${words}{Enter}`);
+    await screen.findByText(/Sending…/);
+    const elsewhere = await button(/^Comments/);
+    if (goes) elsewhere.focus();
+    answer.resolve();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await field(name);
+    await drawn();
+    await waitFor(async () => expect(goes ? elsewhere : await field(name)).toHaveFocus());
   });
 
   it("stays on the button of the top bar when the first thread is there", async () => {
@@ -160,7 +190,7 @@ describe("what fails", () => {
     const server = threadServer([mine(), aThread(2, [aComment(5, ben, "Late.")])]);
     server.inParts(1);
     const { user } = await openPlan(server);
-    await user.click(await button("Comments, more than 1 open"));
+    await user.click(await button("Comments, 2 open"));
     const side = within(await panel());
     server.down(true);
     await user.click(await side.findByRole("button", { name: "Load more" }));

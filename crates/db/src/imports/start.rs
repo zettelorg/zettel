@@ -1,31 +1,38 @@
 //! Starting an import that somebody has read the report of.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
+use serde::Deserialize;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Import, ImportId, ImportReport, Made, PageTitle, ReportedLabels,
-    StartImport, TagName, UnlinkedChoice, UserId, WorkspaceId, WorkspaceRole,
+    AccessLevel, ApiErrorCode, BlockColor, Import, ImportId, ImportReport, ImportSource, Made,
+    PageTitle, ReportedLabels, StartImport, TagName, UnlinkedChoice, UserId, WorkspaceId,
+    WorkspaceRole,
 };
 
 use super::job::{ChosenTag, ImportChoices};
 use super::list::{import_on, import_room};
 use crate::access::{as_person, as_reader, readable_cte};
 use crate::public::Publicity;
-use crate::tags::ensure_tags;
+use crate::tags::ensure_colored_tags;
 use crate::tree::insert_import_root;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
 
 /// What the page is called that everything is put under.
-const ROOT_TITLE: &str = "Imported from Trilium";
+fn root_title(source: ImportSource) -> PageTitle {
+    PageTitle::nearest(match source {
+        ImportSource::Trilium => "Imported from Trilium",
+        ImportSource::Zettel => "Imported from Zettel",
+    })
+}
 
 /// `known`: what earlier imports have of the pending notes of `$5`, whoever made them. `made`: those of them whose page
 /// is there and can be opened by the caller. `found`: for each note the newest of these.
 ///
-/// A page that they cannot open is as good as none, and nothing here says that it is there. Trilium gives every
-/// note an id that no other has, but for a few that each instance has, such as `root`. Two people who both
+/// A page that they cannot open is as good as none, and nothing here says that it is there. Every program
+/// gives a note an id that no other has. Trilium has a few that are the same in each instance, such as `root`. Two people who both
 /// import theirs would find each other's by those. So such an id only counts between two imports that have
 /// another note in common.
 ///
@@ -132,6 +139,19 @@ async fn seen(tx: &mut WorkspaceTx, import: ImportId) -> Result<WaitingRow, DbEr
 }
 
 impl WaitingRow {
+    /// Where the export comes from, as far as it is known.
+    fn source(&self) -> Result<ImportSource, DbError> {
+        #[derive(Deserialize)]
+        struct Said {
+            #[serde(default)]
+            source: ImportSource,
+        }
+        let said = self.report.as_deref().map(serde_json::from_str::<Said>);
+        let said = said.transpose();
+        let said = said.map_err(|error| DbError::Internal(error.into()))?;
+        Ok(said.map(|said| said.source).unwrap_or_default())
+    }
+
     /// The report, if the import waits.
     fn report(self) -> Result<ImportReport, DbError> {
         let report = self.report.filter(|_| self.status == "ready");
@@ -146,14 +166,16 @@ async fn chosen_tags(
     report: &ImportReport,
     chosen: &[TagName],
 ) -> Result<Vec<ChosenTag>, DbError> {
-    let offered: HashSet<&TagName> = match &report.labels {
-        ReportedLabels::Shown { tags } => tags.iter().map(|tag| &tag.name).collect(),
-        ReportedLabels::Private => HashSet::new(),
+    let offered: HashMap<&TagName, Option<BlockColor>> = match &report.labels {
+        ReportedLabels::Shown { tags } => tags.iter().map(|tag| (&tag.name, tag.color)).collect(),
+        ReportedLabels::Private => HashMap::new(),
     };
-    if !chosen.iter().all(|label| offered.contains(label)) {
-        return Err(Refusal::NO_SUCH_LABEL.into());
-    }
-    let tags = ensure_tags(tx, chosen).await?;
+    let colored = chosen
+        .iter()
+        .map(|label| Some((label, *offered.get(label)?)));
+    let colored: Option<Vec<_>> = colored.collect();
+    let colored = colored.ok_or(Refusal::NO_SUCH_LABEL)?;
+    let tags = ensure_colored_tags(tx, &colored).await?;
     let labels = chosen.iter().cloned();
     let tags = labels
         .zip(tags)
@@ -220,7 +242,7 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Member)?;
         let import_row = seen(&mut tx, import).await?;
-        let title = PageTitle::nearest(ROOT_TITLE);
+        let title = root_title(import_row.source()?);
         let root = insert_import_root(&mut tx, start.parent, &title).await;
         // Whoever cannot open the parent hears of nothing else. That an admin may not write there is not the
         // reason why they cannot start the import of somebody else.

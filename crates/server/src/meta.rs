@@ -113,6 +113,7 @@ pub(crate) async fn get_info(State(state): State<AppState>) -> Json<Info> {
     Json(Info {
         name: "zettel".to_owned(),
         version: VERSION.to_owned(),
+        ui: crate::spa::build().map(str::to_owned),
         link_previews: match state.fetcher() {
             Some(_) => Offered::On,
             None => Offered::Off,

@@ -28,6 +28,7 @@ mod steps;
 mod texts;
 mod together;
 mod truth;
+mod values;
 mod visitors;
 
 use anyhow::{Context as _, Result, ensure};
@@ -329,6 +330,9 @@ fn stage_is_varied(changes: &Changes) -> Result<()> {
         "duplicate",
         "name a version",
         "restore a version",
+        "set a value",
+        "make a row",
+        "drag a row",
     ] {
         let made = changes.get(what).is_some_and(|(made, _)| *made > 0);
         ensure!(made, "no `{what}` succeeded: {changes:?}");

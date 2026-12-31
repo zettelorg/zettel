@@ -23,7 +23,6 @@ export const keys = {
   adminSsoRules: ["admin", "sso-rules"],
   /** What the provider says by itself about people. */
   adminScim: ["admin", "scim"],
-  adminAssistant: ["admin", "assistant"],
   signInMethods: ["sign-in-methods"],
   /** What the server is and offers. It is the same for everybody. */
   info: ["info"],
@@ -65,7 +64,6 @@ export const keys = {
   publicLink: (w: WorkspaceId, p: PageId) => ["w", w, "public-link", p] as const,
   /** Every public link of the workspace, for its admins. */
   publicLinks: (w: WorkspaceId) => ["w", w, "public-links"] as const,
-  pageFiles: (w: WorkspaceId, p: PageId) => ["w", w, "page-files", p] as const,
   backlinks: (w: WorkspaceId, p: PageId) => ["w", w, "backlinks", p] as const,
   recovery: (w: WorkspaceId, p: PageId) => ["w", w, "recovery", p] as const,
   /** Everything about tags starts with this: the tags themselves, and which pages have them. */
@@ -91,9 +89,8 @@ export const keys = {
   imports: (w: WorkspaceId) => ["w", w, "imports"] as const,
   import: (w: WorkspaceId, i: ImportId) => ["w", w, "imports", i] as const,
   importItems: (w: WorkspaceId, i: ImportId) => ["w", w, "imports", i, "items"] as const,
-  /** What the assistant is for the reader. The settings of its admins start with this. */
+  /** What the assistant is for the reader. `assistantSettingsKeys` start with this. */
   assistant: (w: WorkspaceId) => ["w", w, "assistant"] as const,
-  assistantSettings: (w: WorkspaceId) => ["w", w, "assistant", "settings"] as const,
   search: (w: WorkspaceId) => ["w", w, "search"] as const,
   searchState: (w: WorkspaceId) => ["w", w, "search-state"] as const,
   trash: (w: WorkspaceId) => ["w", w, "trash"] as const,

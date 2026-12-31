@@ -168,7 +168,11 @@ async fn job(rooms: &Rooms, body: BodyRef, work: Work) -> Result<Settled, Troubl
         tracing::error!(?page, "a room has another document than the database");
         return Ok(Settled::News(SettleNews::Diverged));
     }
-    store_content(rooms, body, at, made.content, work.revision).await?;
+    let kept = store_content(rooms, body, at, made.content, work.revision).await?;
+    if kept == Version::Later {
+        // What there is to read is stored. The rest is done again with the version.
+        return Ok(Settled::News(SettleNews::Failed));
+    }
     let snapshot = made.snapshot.map(|snapshot| {
         snapshot.map(|snapshot| NewSnapshot {
             generation: id.generation,
@@ -254,26 +258,39 @@ fn make(content: &StoredBody, wants_snapshot: bool) -> Result<Made, LoadError> {
     })
 }
 
+/// What became of the version that was wished for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Version {
+    /// It is kept, or none was wished for.
+    Settled,
+    /// Somebody replaces the text just now, and may take a version back: this one would rest on that.
+    Later,
+}
+
 async fn store_content(
     rooms: &Rooms,
     body: BodyRef,
     at: Position,
     content: PageContent,
     wants_revision: bool,
-) -> Result<(), DbError> {
+) -> Result<Version, DbError> {
     // A copy costs nothing: the projection and the version share it.
     let version = wants_revision.then(|| content.clone());
     let projection = Projection { at, content };
     rooms.store.store_projection(body, projection).await?;
     let Some(content) = version else {
-        return Ok(());
+        return Ok(Version::Settled);
+    };
+    let Some(turn) = rooms.versions.free(body) else {
+        return Ok(Version::Later);
     };
     let revision = NewRevision {
         at,
         cause: VersionCause::Auto,
         content,
     };
-    rooms.store.capture_revision(body, revision).await.map(drop)
+    rooms.store.capture_revision(&turn, revision).await?;
+    Ok(Version::Settled)
 }
 
 async fn store_snapshot(

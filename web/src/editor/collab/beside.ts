@@ -111,7 +111,7 @@ export interface Torn {
 }
 
 /** So many letters in a row are a text, and not chance. */
-const TELLING = 8;
+export const TELLING = 8;
 /** So many are, if they are all that has gone: the same change has taken them away and written them. */
 export const TELLING_PART = 3;
 

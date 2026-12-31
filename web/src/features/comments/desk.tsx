@@ -3,9 +3,9 @@ import { createContext, use, useState } from "react";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { Comment, CommentId, Inline, Thread, ThreadId } from "@/api/types";
-import { dropCommentDraft } from "@/editor";
+import type { Comment, CommentId, DocAnchor, Inline, Thread, ThreadId } from "@/api/types";
 import { refusals, useChange, type Refusals } from "@/features/changes";
+import { dropCommentDraft, type WrittenWords } from "@/api/comment-drafts";
 
 import type { Where } from "./queries";
 import { answered, changed, isOpenHere, started } from "./store";
@@ -13,17 +13,45 @@ import { answered, changed, isOpenHere, started } from "./store";
 const P = "/api/workspaces/{workspace_id}/pages/{page_id}";
 const T = `${P}/threads/{thread_id}`;
 
-/** Where a comment is written: the page for a new thread, a thread for an answer, a comment to change it. */
+/**
+ * A comment on marked words has no place that is there before it. `draft`: where its words are kept
+ * while they are written and on their way, a name that no other comment gets. By it is told what
+ * becomes of the comment, whichever was begun last. `turn` is another number each time that somebody begins.
+ */
+export interface OnWords {
+  at: "words";
+  draft: string;
+  turn: number;
+}
+
+/** A comment as its field gave it: what the server is sent, and what was in the field then. */
+export interface Written {
+  said: Inline[];
+  words: WrittenWords;
+}
+
+/**
+ * Where a comment is written: the page or some words of it for a new thread, a thread for an
+ * answer, a comment to change it.
+ */
 export type Place =
   | { at: "page" }
+  | OnWords
   | { at: "thread"; thread: ThreadId }
   | { at: "comment"; thread: ThreadId; comment: CommentId };
 
-/** The name of a place, by which its words are kept and what becomes of them is told. */
+/** The same for the server, which has to know which words. */
+type Target =
+  | Exclude<Place, { at: "words" }>
+  | (OnWords & { between: { start: DocAnchor; end: DocAnchor } });
+
+/** The name of a place, by which its words are kept. */
 export function placeName({ page_id }: Where, place: Place): string {
   switch (place.at) {
     case "page":
       return `page:${page_id}`;
+    case "words":
+      return place.draft;
     case "thread":
       return `thread:${place.thread}`;
     case "comment":
@@ -32,27 +60,28 @@ export function placeName({ page_id }: Where, place: Place): string {
 }
 
 /** A comment on its way to the server. */
-interface Sent {
-  place: Place;
-  said: Inline[];
+interface Sent extends Written {
+  place: Target;
   /** What its field does once the server has it. */
-  onSent: () => void;
+  onSent: (made: Made) => void;
 }
 
-/** What the server made of it. */
+/** What the server made of it: a new thread, or a comment in one. */
 type Made =
-  | { at: "page"; thread: Thread }
+  | { at: "begun"; thread: Thread }
   | { at: "thread" | "comment"; thread: ThreadId; comment: Comment };
 
 async function send(where: Where, { place, said }: Pick<Sent, "place" | "said">): Promise<Made> {
   const body = { text: said };
   switch (place.at) {
-    case "page": {
+    case "page":
+    case "words": {
+      const about = place.at === "words" ? place.between : {};
       const thread = await request(`POST ${P}/threads`, {
         path: where,
-        body,
+        body: { ...about, ...body },
       });
-      return { at: "page", thread };
+      return { at: "begun", thread };
     }
     case "thread": {
       const path = { ...where, thread_id: place.thread };
@@ -70,7 +99,7 @@ async function send(where: Where, { place, said }: Pick<Sent, "place" | "said">)
 /** Puts what the server made where it belongs, before the lists are asked for again. */
 function keep(client: QueryClient, where: Where, made: Made): void {
   switch (made.at) {
-    case "page":
+    case "begun":
       started(client, where, made.thread);
       break;
     case "thread":
@@ -83,6 +112,7 @@ function keep(client: QueryClient, where: Where, made: Made): void {
 }
 
 const TRASHED = ["page_trashed", "The page is in the trash."] as const;
+const FORBIDDEN = ["forbidden", "You can no longer comment on this page."] as const;
 
 /**
  * Why a comment was not taken, in the words of the place it was written at. The server says
@@ -94,7 +124,17 @@ function sendRefusals(client: QueryClient, where: Where, place: Place): Refusals
     case "page":
       return refusals(
         ["conflict", "This page has as many threads as a page can have. Answer in one of them."],
-        ["forbidden", "You can no longer comment on this page."],
+        FORBIDDEN,
+        TRASHED,
+      );
+    case "words":
+      return refusals(
+        [
+          "conflict",
+          "These words are being changed, or have as many comments as they can have. Mark them again, or others.",
+        ],
+        ["bad_request", "These words take no comment. Mark less text, and none that is code."],
+        FORBIDDEN,
         TRASHED,
       );
     case "thread":
@@ -106,7 +146,7 @@ function sendRefusals(client: QueryClient, where: Where, place: Place): Refusals
             : "This thread was resolved. Reopen it to answer.",
         ],
         ["not_found", "This thread was deleted."],
-        ["forbidden", "You can no longer comment on this page."],
+        FORBIDDEN,
         TRASHED,
       );
     case "comment":
@@ -195,18 +235,18 @@ export function useDeskOf(where: Where, announce: (words: string) => void) {
         });
       });
     },
-    done: (made, { place, onSent }) => {
+    done: (made, { place, words: sent, onSent }) => {
       const name = nameOf(place);
       keep(client, where, made);
-      // The server has the words now: they are kept here no longer.
-      dropCommentDraft(name);
+      // The server has these words now. Whatever else is kept there by now was not sent.
+      dropCommentDraft(name, sent);
       setSending((now) => {
         const next = new Map(now);
         next.delete(name);
         return next;
       });
       announce(place.at === "comment" ? "Comment changed" : "Comment sent");
-      onSent();
+      onSent(made);
     },
     settled: asked,
   });
@@ -238,12 +278,16 @@ export function useDeskOf(where: Where, announce: (words: string) => void) {
     where,
     announce,
     /** Sends a comment from its place, and tells its field when the server has it. */
-    send: (place: Place, said: Inline[], onSent: () => void) =>
-      sends.mutate({ place, said, onSent }),
+    send: (place: Target, written: Written, onSent: Sent["onSent"]) =>
+      sends.mutate({ place, ...written, onSent }),
     /** What is on its way from a place, to draw pale. `null` when nothing is. */
     sending: (place: Place): Inline[] | null => sending.get(nameOf(place)) ?? null,
+    /** Whether the words that are kept under that name are on their way: nobody says that they were not sent. */
+    isOnItsWay: (draft: string): boolean => sending.has(draft),
     /** Why what was sent from a place was not taken. Its words are in the field again. */
     problem: (place: Place): string | null => failureOf(sends, nameOf(place)),
+    /** The same of the words that are kept under that name, for whoever shows them without their field. */
+    problemWith: (draft: string): string | null => failureOf(sends, draft),
     /** Does something to a thread or a comment, with nothing asked first. */
     act: (act: Act) => acts.mutate(act),
     /** The same for a dialog that asks first, waits, and says a refusal itself. */

@@ -3,7 +3,9 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{ApiErrorCode, Block, PageId, VersionCause};
 use zettel_collab::{Generation, LogSeq, Position, SaveResult, StartOverReason};
-use zettel_db::body::{NewBody, NewRevision, Opened, PageContent, Projection, Recovery, Restart};
+use zettel_db::body::{
+    NewBody, NewRevision, Opened, PageContent, Projection, Recovery, Restart, Within,
+};
 use zettel_db::{Committed, WorkspaceSignal};
 use zettel_doc::blocks::seed;
 use zettel_test_support::fixtures::paragraph;
@@ -113,8 +115,9 @@ async fn a_page_starts_over_from_exactly_the_state_that_was_read() -> Result<()>
     let body = server.body(page).await?;
     let projected = server
         .db()
-        .projected_body(&body)
+        .projected_body(&body, usize::MAX)
         .await?
+        .and_then(Within::whole)
         .context("projected")?;
     assert_eq!(projected.at, new.into());
     let told = signals.try_recv()?;
