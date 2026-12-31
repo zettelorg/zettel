@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CellSelection } from "@tiptap/pm/tables";
 
-import { type Client, type ClientOptions, run, select, type } from "../fuzz/client";
+import { type Client, type ClientOptions, linesOf, run, select, type } from "../fuzz/client";
 import { closeClientsAfterEach, openBlocks, outline, Pair } from "../fuzz/pair";
 import { block, type SeedBlock } from "../fuzz/seed";
 
@@ -150,6 +150,25 @@ describe("the keys that delete, in a table", () => {
     const client = openBlocks([block("x", "text"), table]);
     chosen(client, 0, 3);
     press(client, key);
+    expect(outline(client)).toBe("text");
+  });
+
+  it.each([
+    ["an empty row", { type: "tableRow" }],
+    [
+      "a cell that reaches below the last row",
+      {
+        type: "tableRow",
+        content: [{ type: "tableCell", attrs: { rowspan: 3 } }, { type: "tableCell" }],
+      },
+    ],
+  ])("take a table with %s as well", (_what, row) => {
+    const client = openBlocks([block("x", "text"), table]);
+    const { doc, schema, tr } = client.editor.state;
+    client.editor.view.dispatch(tr.insert(doc.content.size - 1, schema.nodeFromJSON(row)));
+    const count = linesOf(client.editor.state.doc).length - 1;
+    chosen(client, 0, count - 1);
+    press(client, "Delete");
     expect(outline(client)).toBe("text");
   });
 

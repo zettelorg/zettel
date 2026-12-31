@@ -18,6 +18,7 @@ admin remove-scim-access
 admin scim-settings
 admin sso-overview
 admin start-assistant-check <CONNECTION> (--model <MODEL> | --no-model)
+assistant cancel-text-help <PAGE> <HELP>
 assistant cancel-turn <CONVERSATION> <TURN>
 assistant confirm --origin <ORIGIN>
 assistant conversation <CONVERSATION> [--after <ID>] [--limit <LIMIT>]
@@ -30,7 +31,9 @@ assistant rename-conversation <CONVERSATION> --title <TITLE>
 assistant set-settings (--choice.… | --no-choice) [--choice.connection-id <CONNECTION>] [--choice.model <MODEL>]
 assistant set-space <SPACE> --assistant <open|closed>
 assistant settings
+assistant start-text-help <PAGE> [--before <JSON>...] [--blocks <JSON>...] [--instruction <INSTRUCTION>] [--language <LANGUAGE>] --task <improve|shorten|lengthen|correct|simplify|translate|summarise|continue|own>
 assistant start-turn <CONVERSATION> [--instead-of <ID>] --question <QUESTION>
+assistant text-help <PAGE> <HELP> [--seen <SEEN>]
 assistant turn <CONVERSATION> <TURN> [--seen <SEEN>]
 audit list [--after <ID>] [--limit <LIMIT>]
 comments add <PAGE> [--markdown <MARKDOWN>] [--quote <QUOTE>] [--text <JSON>...] [--thread-id <THREAD>]
@@ -45,16 +48,16 @@ comments thread <PAGE> <THREAD> [--after <ID>] [--limit <LIMIT>]
 databases add-column <PAGE> [--after-property-id <AFTER_PROPERTY>] [--kind <text|number|checkbox|date|select|multi_select|person|relation|url>] [--name <NAME>] [--options <OPTIONS>...] [--position <first|last>] [--property <PROPERTY>] [--relates-to <ID>]
 databases change-page-to <PAGE>
 databases change-rows <PAGE> --rows <JSON>...
-databases change-view <PAGE> <VIEW> [--after-view-id <AFTER_VIEW>] [--columns <JSON>...] [--date-property <DATE_PROPERTY>] [--expected-version <ID>] [--filter-groups <JSON>...] [--filters <JSON>...] [--fits <all|any>] [--folded <FOLDED>...] [--group-by <GROUP_BY>] [--layout <table|board|calendar>] [--name <NAME>] [--position <first|last>] [--sorts <JSON>...]
+databases change-view <PAGE> <VIEW> [--after-view-id <AFTER_VIEW>] [--column-order <COLUMN_ORDER>...] [--date-property <DATE_PROPERTY>] [--expected-version <ID>] [--filter-groups <JSON>...] [--filters <JSON>...] [--fits <all|any>] [--folded <FOLDED>...] [--group-by <GROUP_BY>] [--hidden <HIDDEN>...] [--layout <table|board|calendar>] [--name <NAME>] [--position <first|last>] [--sorts <JSON>...] [--widths <JSON>...]
 databases create [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--columns <JSON>...] [--icon <ICON>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>] --title <TITLE>
 databases create-row <PAGE> [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--icon <ICON>] [--position <first|last>] --title <TITLE> [--values <JSON>]
-databases create-view <PAGE> [--after-view-id <AFTER_VIEW>] [--columns <JSON>...] [--date-property <DATE_PROPERTY>] [--filter-groups <JSON>...] [--filters <JSON>...] [--fits <all|any>] [--folded <FOLDED>...] [--group-by <GROUP_BY>] [--layout <table|board|calendar>] --name <NAME> [--position <first|last>] [--sorts <JSON>...]
+databases create-view <PAGE> [--after-view-id <AFTER_VIEW>] [--column-order <COLUMN_ORDER>...] [--date-property <DATE_PROPERTY>] [--filter-groups <JSON>...] [--filters <JSON>...] [--fits <all|any>] [--folded <FOLDED>...] [--group-by <GROUP_BY>] [--hidden <HIDDEN>...] [--layout <table|board|calendar>] --name <NAME> [--position <first|last>] [--sorts <JSON>...] [--widths <JSON>...]
 databases delete-view <PAGE> <VIEW>
 databases get <PAGE>
 databases move-column <PAGE> <PROPERTY> [--after-property-id <AFTER_PROPERTY>] [--position <first|last>]
 databases move-row <PAGE> <ROW_PAGE> [--add <JSON>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--expected <JSON>] [--position <first|last>] [--remove <JSON>] [--values <JSON>]
 databases remove-column <PAGE> <PROPERTY>
-databases search-rows <PAGE> [--after <AFTER>] [--columns <JSON>...] [--date-property <DATE_PROPERTY>] [--filter-groups <JSON>...] [--filters <JSON>...] [--fits <all|any>] [--folded <FOLDED>...] [--from <FROM>] [--group <GROUP>] [--group-by <GROUP_BY>] [--layout <table|board|calendar>] [--limit <LIMIT>] [--page-ids <ID>...] [--sorts <JSON>...] [--to <TO>] [--today <TODAY>] [--view-id <VIEW>]
+databases search-rows <PAGE> [--after <AFTER>] [--columns <COLUMNS>...] [--date-property <DATE_PROPERTY>] [--filter-groups <JSON>...] [--filters <JSON>...] [--fits <all|any>] [--from <FROM>] [--group <GROUP>] [--group-by <GROUP_BY>] [--limit <LIMIT>] [--page-ids <ID>...] [--sorts <JSON>...] [--to <TO>] [--today <TODAY>] [--view-id <VIEW>]
 favorites list
 favorites remove <PAGE>
 favorites set <PAGE> --order.to <first|last|before|after> [--order.page-id <PAGE>]
@@ -122,16 +125,18 @@ pages write <PAGE> [--expected <EXPECTED>] [--files <JSON>...] [--heading <HEADI
 pages write-blocks <PAGE> --blocks <JSON>... [--expected <EXPECTED>] [--heading <HEADING>] --mode <append|replace>
 previews fetch <PAGE> --href <HREF>
 previews list <PAGE> [--after <ID>] [--limit <LIMIT>]
-properties change <PROPERTY> [--name <NAME>] [--relates-to <RELATES_TO>]
-properties change-option <PROPERTY> <OPTION> [--after-option-id <AFTER_OPTION>] [--color <grey|blue|green|amber|rose|violet>] [--name <NAME>] [--position <first|last>]
+properties change <PROPERTY> [--expected-name <EXPECTED_NAME>] [--expected-relates-to <EXPECTED_RELATES_TO>] [--name <NAME>] [--relates-to <RELATES_TO>]
+properties change-option <PROPERTY> <OPTION> [--after-option-id <AFTER_OPTION>] [--color <grey|blue|green|amber|rose|violet>] [--expected-color <grey|blue|green|amber|rose|violet>] [--expected-name <EXPECTED_NAME>] [--name <NAME>] [--position <first|last>]
 properties change-page <PAGE> [--add <JSON>] [--expected <JSON>] [--remove <JSON>] [--values <JSON>]
 properties create --kind <text|number|checkbox|date|select|multi_select|person|relation|url> --name <NAME> [--options <OPTIONS>...] [--relates-to <ID>]
 properties create-option <PROPERTY> [--after-option-id <AFTER_OPTION>] [--color <grey|blue|green|amber|rose|violet>] --name <NAME> [--position <first|last>]
 properties delete <PROPERTY>
 properties delete-option <PROPERTY> <OPTION>
+properties get <PROPERTY>
 properties list
 properties list-page <PAGE>
 properties restore <PROPERTY>
+properties restore-option <PROPERTY> <OPTION>
 search rebuild
 search state
 server health

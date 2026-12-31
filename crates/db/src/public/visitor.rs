@@ -219,8 +219,7 @@ impl Db {
     }
 
     /// The text of a page that the link shows, as it is stored since it was last settled. `None`: nobody has
-    /// written there, or it has not settled yet. `most` is how many bytes of JSON there is memory for: a longer text stays
-    /// in the database.
+    /// written there, or it has not settled yet. One with more than `most` bytes is not read: only how many it has.
     ///
     /// # Errors
     ///
@@ -231,12 +230,12 @@ impl Db {
         page: PageId,
         most: usize,
     ) -> Result<Option<Within<SettledBlocks>>, DbError> {
-        // `OFFSET 0`: it is written out once.
         let sql = concat!(
             shown_cte!("ARRAY[$7::uuid]"),
             "SELECT octet_length(written.json)::bigint,
                     CASE WHEN octet_length(written.json) <= $8::bigint THEN written.json END
                FROM shown JOIN page_projection b ON b.workspace_id = $1 AND b.page_id = shown.id
+              -- `OFFSET 0`: it is written out once, and not at each place that names it.
               CROSS JOIN LATERAL (SELECT b.blocks::text AS json OFFSET 0) written"
         );
         let found: Option<(i64, Option<String>)> = as_visitor(sql, visitor)
@@ -244,13 +243,11 @@ impl Db {
             .bind(i64::try_from(most).unwrap_or(i64::MAX))
             .fetch_optional(&self.pool)
             .await?;
-        let Some((bytes, json)) = found else {
-            return Ok(None);
-        };
-        Ok(Some(match json {
-            Some(json) => Within::Whole(SettledBlocks { json }),
-            None => Within::Longer(decode(bytes)?),
-        }))
+        Ok(match found {
+            None => None,
+            Some((_, Some(json))) => Some(Within::Whole(SettledBlocks { json })),
+            Some((bytes, None)) => Some(Within::Longer(decode(bytes)?)),
+        })
     }
 
     /// Those of `pages` that the link shows, in no order.

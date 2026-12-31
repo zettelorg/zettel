@@ -77,8 +77,13 @@ describe("what is kept about properties, live", () => {
     expect(stale()).toEqual(["on1", "database1", "rows1", "database2", "rows2"]);
   });
 
-  it("asks for everything when the properties are others", async () => {
-    await say({ type: "properties_changed" });
+  it("asks for the databases that show a property that is another one", async () => {
+    await say({ type: "properties_changed", database_ids: [page(2)] });
+    expect(stale()).toEqual(["properties", "on1", "on2", "database2", "rows2"]);
+  });
+
+  it("asks for everything when it can be any property", async () => {
+    await say({ type: "properties_changed", database_ids: null });
     expect(stale()).toEqual(all);
   });
 

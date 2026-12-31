@@ -51,6 +51,13 @@ fn a_group_is_one_word() {
         (RowGroup::Thing(option), option.to_string()),
     ] {
         let key = GroupKey::from(group);
+        let value = match group {
+            RowGroup::None => json!(""),
+            RowGroup::Thing(id) => json!(id),
+            RowGroup::Ticked => json!(true),
+            RowGroup::Unticked => json!(false),
+        };
+        assert_eq!(serde_json::to_value(group.value()).unwrap(), value);
         assert_eq!(serde_json::to_value(key).unwrap(), json!(text));
         assert_eq!(
             serde_json::from_value::<GroupKey>(json!(text)).unwrap(),
@@ -68,6 +75,23 @@ fn whoever_asks_for_rows_need_say_nothing() {
     let wrong = json!({ "from": "2026-05-02", "to": "2026-05-01" });
     let wrong: SearchRows = serde_json::from_value(wrong).unwrap();
     assert_eq!(wrong.days().unwrap_err().field, "from");
+    // What does nothing beside something else is said to nobody's harm, and refused all the same.
+    let page = PageId(Uuid::now_v7());
+    for (wrong, field) in [
+        (json!({ "page_ids": [page], "after": "abc" }), "after"),
+        (json!({ "page_ids": [page], "limit": 5 }), "limit"),
+        (
+            json!({ "from": "2026-05-01", "group_by": "Status" }),
+            "from",
+        ),
+        (json!({ "to": "2026-05-01", "group": "none" }), "from"),
+    ] {
+        let asked: SearchRows = serde_json::from_value(wrong.clone()).unwrap();
+        assert_eq!(asked.days().unwrap_err().field, field, "{wrong}");
+    }
+    let days = json!({ "from": "2026-05-01", "group_by": "" });
+    let days: SearchRows = serde_json::from_value(days).unwrap();
+    assert!(days.days().unwrap().is_some());
     for wrong in [json!({ "limit": 0 }), json!({ "limit": 1001 })] {
         assert!(serde_json::from_value::<SearchRows>(wrong).is_err());
     }

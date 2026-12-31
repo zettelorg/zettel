@@ -5,15 +5,16 @@
 
 use sqlx::PgConnection;
 use zettel_api::{
-    ApiErrorCode, Direction, FilterGroup, GroupKey, MAX_FILTERS, Pixels, Property, PropertyId,
-    PropertyKind, PropertyOrNone, PropertyRef, RowField, RowGroup, RowSort, RowSubject, RowTest,
-    SaidSetup, ShownColumn, ViewLayout, ViewSetup,
+    ApiErrorCode, ColumnWidth, Direction, FilterGroup, GroupKey, MAX_FILTERS, MissingInView,
+    Pixels, Property, PropertyId, PropertyKind, PropertyOrNone, PropertyRef, RowField, RowGroup,
+    RowSort, RowSubject, RowTest, SaidRows, SaidSetup, ViewLayout, ViewSetup,
 };
 
 use super::row_test::{
     Compared, Operand, Subject, Test, Tests, compared, groups_rows, is_sorted_by,
 };
-use crate::properties::KnownProperties;
+use super::things::{KnownThings, Wanted};
+use crate::properties::{KnownProperties, fold_names};
 use crate::{DbError, Named, Refusal, Scope};
 
 pub(super) const fn wrong(message: &'static str) -> Refusal {
@@ -34,6 +35,8 @@ impl Refusal {
         wrong("a board needs `group_by`: a select, a person or a checkbox").in_field("group_by");
     const CALENDAR_NEEDS_DATE: Self =
         wrong("a calendar needs `date_property`: a date").in_field("date_property");
+    const NO_WIDTH: Self =
+        wrong("a view has widths of its columns and, with `field`, of the `title`");
     const TOO_MANY_TESTS: Self =
         wrong("there are at most 50 filters, those in groups counted").in_field("filters");
 }
@@ -47,13 +50,45 @@ pub(crate) struct Resolved {
     pub(crate) tests: Tests,
     pub(crate) groups: Vec<Tests>,
     pub(crate) sorts: Vec<(Subject, Direction)>,
-    pub(crate) columns: Vec<(PropertyId, Option<Pixels>)>,
+    /// The columns that come first.
+    pub(crate) column_order: Vec<PropertyId>,
+    pub(crate) hidden: Vec<PropertyId>,
+    pub(crate) widths: Vec<(Wide, Pixels)>,
     pub(crate) folded: Vec<GroupKey>,
     /// Whether something is left out that its reader does not know.
     pub(crate) in_part: bool,
 }
 
+/// What has a width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wide {
+    Title,
+    Column(PropertyId),
+}
+
 impl Resolved {
+    /// What its layout cannot do without, and what it has not. Then it is shown as a table.
+    pub(crate) fn missing(&self) -> Option<MissingInView> {
+        match self.layout {
+            ViewLayout::Board if self.group_by.is_none() => Some(MissingInView::GroupBy),
+            ViewLayout::Calendar if self.date_property.is_none() => {
+                Some(MissingInView::DateProperty)
+            }
+            ViewLayout::Table | ViewLayout::Board | ViewLayout::Calendar => None,
+        }
+    }
+
+    /// The columns that it shows, of `all`: those that it names first, then the others in their order, a new one among them.
+    pub(crate) fn columns<'c>(&self, all: &'c KnownProperties) -> Vec<&'c Property> {
+        let first = self.column_order.iter().filter_map(|id| all.get(*id));
+        let others = all.columns();
+        let others = others.filter(|column| !self.column_order.contains(&column.id));
+        let shown = first.chain(others);
+        shown
+            .filter(|column| !self.hidden.contains(&column.id))
+            .collect()
+    }
+
     /// As it is stored and shown, with ids.
     pub(crate) fn said(&self) -> ViewSetup {
         let tests = |tests: &Tests| tests.tests.iter().map(Test::said).collect::<Vec<_>>();
@@ -69,19 +104,30 @@ impl Resolved {
                 direction: *direction,
             }
         });
-        let columns = self.columns.iter().map(|(id, width)| ShownColumn {
-            property: (*id).into(),
-            width: *width,
+        let widths = self.widths.iter().map(|(what, width)| {
+            let (property, field) = match what {
+                Wide::Title => (None, Some(RowField::Title)),
+                Wide::Column(id) => (Some((*id).into()), None),
+            };
+            ColumnWidth {
+                property,
+                field,
+                width: *width,
+            }
         });
+        let named = |ids: &[PropertyId]| ids.iter().map(|id| (*id).into()).collect();
         ViewSetup {
-            layout: self.layout,
+            // Without what it needs there is only a table.
+            layout: self.missing().map_or(self.layout, |_| ViewLayout::Table),
             group_by: self.group_by.map(|(id, _)| id),
             date_property: self.date_property,
             fits: self.tests.fits,
             filters: tests(&self.tests),
             filter_groups: groups.collect(),
             sorts: sorts.collect(),
-            columns: columns.collect(),
+            column_order: named(&self.column_order),
+            hidden: named(&self.hidden),
+            widths: widths.collect(),
             folded: self.folded.clone(),
         }
     }
@@ -95,17 +141,19 @@ impl Resolved {
 
 /// How somebody hears about what is not there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Reading {
+pub(crate) enum Reading {
     /// It is a request, and is refused in this field.
     Said(&'static str),
     /// It was stored, and is left out.
     Stored,
 }
 
-/// Finds what a setup names, among the columns of its database, for one caller.
+/// Finds what setups name, among the columns of their database, for one caller. Whatever has to be looked up for that is known
+/// already: see `things.rs`.
 pub(crate) struct Resolver<'a> {
     pub(super) scope: &'a Scope,
     columns: &'a KnownProperties,
+    pub(super) things: KnownThings,
 }
 
 pub(super) fn about(word: &str, field: &'static str, choices: Vec<String>) -> Named {
@@ -117,24 +165,95 @@ pub(super) fn about(word: &str, field: &'static str, choices: Vec<String>) -> Na
 }
 
 impl<'a> Resolver<'a> {
-    pub(crate) fn new(scope: &'a Scope, columns: &'a KnownProperties) -> Self {
-        Self { scope, columns }
+    /// For setups that are stored.
+    pub(crate) async fn of_stored(
+        conn: &mut PgConnection,
+        scope: &'a Scope,
+        columns: &'a KnownProperties,
+        setups: impl Iterator<Item = &ViewSetup> + Clone,
+    ) -> Result<Self, DbError> {
+        Self::find(conn, scope, columns, (setups, &SaidSetup::default())).await
+    }
+
+    /// For setups that are stored, and for what a request says.
+    pub(crate) async fn find(
+        conn: &mut PgConnection,
+        scope: &'a Scope,
+        columns: &'a KnownProperties,
+        (setups, said): (impl Iterator<Item = &ViewSetup> + Clone, &SaidSetup),
+    ) -> Result<Self, DbError> {
+        let names = fold_names(&mut *conn, named_in(said)).await?;
+        let things = KnownThings::with_names(names);
+        let mut found = Self {
+            scope,
+            columns,
+            things,
+        };
+        let mut wanted = Wanted::default();
+        for setup in setups {
+            let tests = setup.filter_groups.iter().flat_map(|group| &group.filters);
+            for test in setup.filters.iter().chain(tests) {
+                found.wants(test, Reading::Stored, &mut wanted);
+            }
+        }
+        let tests = said.rows.filters.iter().flatten();
+        let groups = said.rows.filter_groups.iter().flatten();
+        let inside = groups.flat_map(|group| &group.filters);
+        for (tests, field) in [
+            (tests.collect::<Vec<_>>(), "filters"),
+            (inside.collect(), "filter_groups"),
+        ] {
+            for test in tests {
+                found.wants(test, Reading::Said(field), &mut wanted);
+            }
+        }
+        found.look_up(conn, wanted).await?;
+        Ok(found)
+    }
+
+    /// Notes what a test names. Whatever is wrong about it is said when it is read.
+    fn wants(&self, test: &RowTest, how: Reading, wanted: &mut Wanted) {
+        let subject = self.subject((test.property.as_ref(), test.field), how);
+        if let Ok(Some((subject, _))) = subject
+            && let Ok(Compared::WithThings(words)) = compared(subject, test.is, test.value.as_ref())
+        {
+            wanted.add(subject, words, how);
+        }
     }
 
     /// `base` with whatever a request says in the place of what it has. What is not said is kept as it is, and what is said
     /// is found, or refused.
-    pub(crate) async fn said(
-        &self,
-        conn: &mut PgConnection,
-        base: Resolved,
-        said: &SaidSetup,
-    ) -> Result<Resolved, DbError> {
-        let mut now = Resolved {
-            layout: said.layout.unwrap_or(base.layout),
-            ..base
-        };
+    pub(crate) fn said(&self, base: Resolved, said: &SaidSetup) -> Result<Resolved, DbError> {
+        let mut now = self.said_rows(base, &said.rows)?;
+        now.layout = said.layout.unwrap_or(now.layout);
+        if let Some(columns) = &said.column_order {
+            now.column_order = self.named(columns, Reading::Said("column_order"))?;
+        }
+        if let Some(columns) = &said.hidden {
+            now.hidden = self.named(columns, Reading::Said("hidden"))?;
+        }
+        if let Some(widths) = &said.widths {
+            now.widths = self.widths(widths, Reading::Said("widths"))?;
+        }
+        if let Some(folded) = &said.folded {
+            now.folded.clone_from(folded);
+        }
+        // One that has lost something is still what it is. Whoever says something about that has to say all of it.
+        let is_about_it = said.layout.is_some()
+            || said.rows.group_by.is_some()
+            || said.rows.date_property.is_some();
+        match now.missing().filter(|_| is_about_it) {
+            None => Ok(now),
+            Some(MissingInView::GroupBy) => Err(Refusal::BOARD_NEEDS_GROUPS.into()),
+            Some(MissingInView::DateProperty) => Err(Refusal::CALENDAR_NEEDS_DATE.into()),
+        }
+    }
+
+    /// The same for what a request says about which rows there are.
+    pub(crate) fn said_rows(&self, base: Resolved, said: &SaidRows) -> Result<Resolved, DbError> {
+        let mut now = base;
         if let Some(property) = &said.group_by {
-            now.group_by = match self.one(conn, property, "group_by").await? {
+            now.group_by = match self.one(property, "group_by")? {
                 None => None,
                 Some(found) if groups_rows(found.kind) => Some((found.id, found.kind)),
                 Some(found) => {
@@ -144,7 +263,7 @@ impl<'a> Resolver<'a> {
             };
         }
         if let Some(property) = &said.date_property {
-            now.date_property = match self.one(conn, property, "date_property").await? {
+            now.date_property = match self.one(property, "date_property")? {
                 None => None,
                 Some(found) if found.kind == PropertyKind::Date => Some(found.id),
                 Some(found) => {
@@ -155,45 +274,27 @@ impl<'a> Resolver<'a> {
         }
         now.tests.fits = said.fits.unwrap_or(now.tests.fits);
         if let Some(filters) = &said.filters {
-            let how = Reading::Said("filters");
-            now.tests.tests = self.tests(conn, filters, how).await?.0;
+            now.tests.tests = self.tests(filters, Reading::Said("filters"))?.0;
         }
         if let Some(groups) = &said.filter_groups {
-            now.groups = self
-                .groups(conn, groups, Reading::Said("filter_groups"))
-                .await?
-                .0;
+            now.groups = self.groups(groups, Reading::Said("filter_groups"))?.0;
         }
         if now.all_tests().count() > MAX_FILTERS {
             return Err(Refusal::TOO_MANY_TESTS.into());
         }
         if let Some(sorts) = &said.sorts {
-            now.sorts = self.sorts(conn, sorts, Reading::Said("sorts")).await?;
+            now.sorts = self.sorts(sorts, Reading::Said("sorts"))?;
         }
-        if let Some(columns) = &said.columns {
-            now.columns = self.shown(conn, columns, Reading::Said("columns")).await?;
-        }
-        if let Some(folded) = &said.folded {
-            now.folded.clone_from(folded);
-        }
-        match now.layout {
-            ViewLayout::Board if now.group_by.is_none() => Err(Refusal::BOARD_NEEDS_GROUPS.into()),
-            ViewLayout::Calendar if now.date_property.is_none() => {
-                Err(Refusal::CALENDAR_NEEDS_DATE.into())
-            }
-            ViewLayout::Table | ViewLayout::Board | ViewLayout::Calendar => Ok(now),
-        }
+        Ok(now)
     }
 
     /// What is stored, without whatever of it is gone or unknown to the caller.
-    pub(crate) async fn stored(
-        &self,
-        conn: &mut PgConnection,
-        setup: &ViewSetup,
-    ) -> Result<Resolved, DbError> {
+    pub(crate) fn stored(&self, setup: &ViewSetup) -> Resolved {
         let how = Reading::Stored;
-        let (tests, hides) = self.tests(conn, &setup.filters, how).await?;
-        let (groups, hides_too) = self.groups(conn, &setup.filter_groups, how).await?;
+        // Only what a request says is refused.
+        let (tests, hides) = self.tests(&setup.filters, how).unwrap_or_default();
+        let groups = self.groups(&setup.filter_groups, how);
+        let (groups, hides_too) = groups.unwrap_or_default();
         let group_by = setup.group_by.and_then(|id| self.columns.get(id));
         let date = setup.date_property.and_then(|id| self.columns.get(id));
         let is_there = |key: &GroupKey| match key.group() {
@@ -203,7 +304,7 @@ impl<'a> Resolver<'a> {
                 None => property.kind == PropertyKind::Person,
             }),
         };
-        Ok(Resolved {
+        Resolved {
             layout: setup.layout,
             group_by: group_by.map(|property| (property.id, property.kind)),
             date_property: date.map(|property| property.id),
@@ -212,48 +313,78 @@ impl<'a> Resolver<'a> {
                 tests,
             },
             groups,
-            sorts: self.sorts(conn, &setup.sorts, how).await?,
-            columns: self.shown(conn, &setup.columns, how).await?,
+            sorts: self.sorts(&setup.sorts, how).unwrap_or_default(),
+            column_order: self.named(&setup.column_order, how).unwrap_or_default(),
+            hidden: self.named(&setup.hidden, how).unwrap_or_default(),
+            widths: self.widths(&setup.widths, how).unwrap_or_default(),
             folded: setup.folded.iter().copied().filter(is_there).collect(),
             in_part: hides || hides_too,
-        })
+        }
     }
 
     /// The property that is meant, or none if none is wanted.
-    async fn one(
+    fn one(
         &self,
-        conn: &mut PgConnection,
         property: &PropertyOrNone,
         field: &'static str,
     ) -> Result<Option<&'a Property>, DbError> {
         let Some(property) = property.property() else {
             return Ok(None);
         };
-        self.property(conn, property, Reading::Said(field)).await
+        self.property(property, Reading::Said(field))
     }
 
-    async fn property(
+    fn property(
         &self,
-        conn: &mut PgConnection,
         property: &PropertyRef,
         how: Reading,
     ) -> Result<Option<&'a Property>, DbError> {
-        // Whatever is stored names it by its id, and a request does as often.
-        if let Some(found) = property.id().and_then(|id| self.columns.get(id)) {
-            return Ok(Some(found));
-        }
         match how {
-            Reading::Stored => Ok(None),
+            // Whatever is stored names it by its id.
+            Reading::Stored => Ok(property.id().and_then(|id| self.columns.get(id))),
             Reading::Said(field) => {
-                let found = self.columns.meant_by(conn, &[(property, field)]).await?;
-                Ok(found.first().copied())
+                let folded = self.things.names.get(property.as_str());
+                let folded = folded.map_or("", String::as_str);
+                self.columns.meant((property, folded, field)).map(Some)
             }
         }
     }
 
-    async fn subject(
+    /// Each of these columns once.
+    pub(crate) fn named(
         &self,
-        conn: &mut PgConnection,
+        columns: &[PropertyRef],
+        how: Reading,
+    ) -> Result<Vec<PropertyId>, DbError> {
+        let mut found: Vec<PropertyId> = Vec::new();
+        for column in columns {
+            let property = self.property(column, how)?;
+            found.extend(property.map(|it| it.id).filter(|id| !found.contains(id)));
+        }
+        Ok(found)
+    }
+
+    fn widths(&self, widths: &[ColumnWidth], how: Reading) -> Result<Vec<(Wide, Pixels)>, DbError> {
+        let mut found: Vec<(Wide, Pixels)> = Vec::new();
+        for one in widths {
+            let subject = self.subject((one.property.as_ref(), one.field), how)?;
+            let what = match (subject, how) {
+                (Some((Subject::Property(id, _), _)), _) => Wide::Column(id),
+                (Some((Subject::Field(RowField::Title), _)), _) => Wide::Title,
+                (Some(_), Reading::Said(field)) => {
+                    return Err(Refusal::NO_WIDTH.in_field(field).into());
+                }
+                (None, _) | (Some(_), Reading::Stored) => continue,
+            };
+            // The last one counts, as in a map.
+            found.retain(|(there, _)| *there != what);
+            found.push((what, one.width));
+        }
+        Ok(found)
+    }
+
+    fn subject(
+        &self,
         (property, field): (Option<&PropertyRef>, Option<RowField>),
         how: Reading,
     ) -> Result<Option<(Subject, Option<&'a Property>)>, DbError> {
@@ -267,21 +398,16 @@ impl<'a> Resolver<'a> {
         Ok(match subject {
             RowSubject::Field(field) => Some((Subject::Field(field), None)),
             RowSubject::Property(property) => {
-                let found = self.property(conn, &property, how).await?;
+                let found = self.property(&property, how)?;
                 found.map(|it| (Subject::Property(it.id, it.kind), Some(it)))
             }
         })
     }
 
-    async fn groups(
-        &self,
-        conn: &mut PgConnection,
-        groups: &[FilterGroup],
-        how: Reading,
-    ) -> Result<(Vec<Tests>, bool), DbError> {
+    fn groups(&self, groups: &[FilterGroup], how: Reading) -> Result<(Vec<Tests>, bool), DbError> {
         let (mut all, mut hides) = (Vec::new(), false);
         for group in groups {
-            let (tests, hides_some) = self.tests(conn, &group.filters, how).await?;
+            let (tests, hides_some) = self.tests(&group.filters, how)?;
             hides |= hides_some;
             // Without a test it asks for nothing.
             if !tests.is_empty() {
@@ -295,24 +421,17 @@ impl<'a> Resolver<'a> {
     }
 
     /// The tests, and whether something in one of them is left out that the caller does not know.
-    async fn tests(
-        &self,
-        conn: &mut PgConnection,
-        tests: &[RowTest],
-        how: Reading,
-    ) -> Result<(Vec<Test>, bool), DbError> {
+    fn tests(&self, tests: &[RowTest], how: Reading) -> Result<(Vec<Test>, bool), DbError> {
         let (mut found, mut hides) = (Vec::new(), false);
         for test in tests {
             let subject = (test.property.as_ref(), test.field);
-            let Some((subject, property)) = self.subject(conn, subject, how).await? else {
+            let Some((subject, property)) = self.subject(subject, how)? else {
                 continue;
             };
-            let value = test.value.as_ref();
-            let compared = compared(subject, test.is, value);
-            let with = match (compared, how) {
+            let with = match (compared(subject, test.is, test.value.as_ref()), how) {
                 (Ok(Compared::With(with)), _) => with,
                 (Ok(Compared::WithThings(words)), _) => {
-                    let named = self.things(conn, (subject, property), words, how).await?;
+                    let named = self.meant((subject, property), words, how)?;
                     hides |= named.hides;
                     if named.are_gone {
                         continue;
@@ -334,16 +453,11 @@ impl<'a> Resolver<'a> {
         Ok((found, hides))
     }
 
-    async fn sorts(
-        &self,
-        conn: &mut PgConnection,
-        sorts: &[RowSort],
-        how: Reading,
-    ) -> Result<Vec<(Subject, Direction)>, DbError> {
+    fn sorts(&self, sorts: &[RowSort], how: Reading) -> Result<Vec<(Subject, Direction)>, DbError> {
         let mut found = Vec::new();
         for sort in sorts {
             let subject = (sort.property.as_ref(), sort.field);
-            let Some((subject, property)) = self.subject(conn, subject, how).await? else {
+            let Some((subject, property)) = self.subject(subject, how)? else {
                 continue;
             };
             match (is_sorted_by(subject), how) {
@@ -357,23 +471,21 @@ impl<'a> Resolver<'a> {
         }
         Ok(found)
     }
+}
 
-    /// Each column once.
-    async fn shown(
-        &self,
-        conn: &mut PgConnection,
-        columns: &[ShownColumn],
-        how: Reading,
-    ) -> Result<Vec<(PropertyId, Option<Pixels>)>, DbError> {
-        let mut found: Vec<(PropertyId, Option<Pixels>)> = Vec::new();
-        for column in columns {
-            let property = self.property(conn, &column.property, how).await?;
-            if let Some(property) = property
-                && found.iter().all(|(id, _)| *id != property.id)
-            {
-                found.push((property.id, column.width));
-            }
-        }
-        Ok(found)
-    }
+/// Every property that a request names somewhere in a setup.
+fn named_in(said: &SaidSetup) -> impl Iterator<Item = &PropertyRef> {
+    let rows = &said.rows;
+    let by = rows.group_by.iter().chain(&rows.date_property);
+    let by = by.filter_map(PropertyOrNone::property);
+    let groups = rows.filter_groups.iter().flatten();
+    let tests = groups.flat_map(|group| &group.filters);
+    let tests = rows.filters.iter().flatten().chain(tests);
+    let sorts = rows.sorts.iter().flatten();
+    let widths = said.widths.iter().flatten();
+    by.chain(tests.filter_map(|test| test.property.as_ref()))
+        .chain(sorts.filter_map(|sort| sort.property.as_ref()))
+        .chain(said.column_order.iter().flatten())
+        .chain(said.hidden.iter().flatten())
+        .chain(widths.filter_map(|width| width.property.as_ref()))
 }

@@ -8,6 +8,6 @@ import type { View } from "./View";
 export type ChangedView = { view: View, 
 /**
  * What was there before, of what the change made another one, with the version that the view has now. Send it as a
- * request to undo the change. Its place is not in it. Left out if nothing else was changed.
+ * request to undo the change. Its place is in it if the change moved it. Left out if nothing was changed.
  */
 was?: ChangeView, };

@@ -12,7 +12,7 @@ use zettel_doc::blocks::links;
 use super::text::{Known, for_visitors};
 use super::visitor::Visiting;
 use crate::app_error::AppError;
-use crate::content::settled;
+use crate::content::for_visitor;
 use crate::error::PublicRefusals;
 use crate::files::{Asked, Reader, Shown, answer};
 use crate::http::{PathParams, Query};
@@ -42,8 +42,8 @@ async fn page(
 ) -> Result<Response, AppError> {
     let db = state.db();
     let Visited { page: itself, path } = db.visited_page(visitor, page).await?;
-    let (blocks, _claim) = match settled(state, (visitor, visit.network), page).await? {
-        Some((text, claim)) => (text.blocks().await?, Some(claim)),
+    let (blocks, _claim) = match for_visitor(state, visitor, (visit.network, page)).await? {
+        Some((settled, claim)) => (settled.blocks().await?, Some(claim)),
         None => (Vec::new(), None),
     };
     let named = links(&blocks);

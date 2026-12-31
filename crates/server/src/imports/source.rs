@@ -11,13 +11,13 @@ use std::borrow::Cow;
 use std::io::{Read, Seek, Write};
 use std::ops::Range;
 
-use zettel_api::{ImportReport, ItemOrdinal, PageTitle, UserId};
+use zettel_api::{FileId, ImportReport, ItemOrdinal, PageTitle, UserId};
 use zettel_db::imports::NewItem;
 use zettel_import::{
     Archive, ArchiveError, EntryPath, Export, ImportError, Limits, Program, ZettelExport,
 };
 
-use super::blocks::{Draft, WantedFile};
+use super::blocks::{Draft, FileContent, WantedFile};
 use super::labels::Labelled;
 use super::parts::Extras;
 use super::session::{Places, index};
@@ -55,6 +55,56 @@ pub(super) struct Beside<'a> {
     pub(super) room: usize,
     /// Whether there will never be more.
     pub(super) is_all: bool,
+}
+
+/// What becomes of the comments on a page that has nothing of its content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Said {
+    /// They come along, as far as there is room.
+    Kept,
+    /// They are only counted: it could be one of them that cannot be stored.
+    Counted,
+}
+
+/// The files with the content of a note as it was exported, for a page that cannot have it.
+#[derive(Debug, Default)]
+pub(super) struct Originals<'a> {
+    pub(super) kept: Vec<&'a EntryPath>,
+    /// They are there, and larger than this server takes.
+    pub(super) too_large: Vec<&'a EntryPath>,
+}
+
+impl<'a> Originals<'a> {
+    /// Those of `entries` that the archive has.
+    pub(super) fn among<R>(
+        archive: &Archive<R>,
+        entries: impl IntoIterator<Item = &'a EntryPath>,
+        most_bytes: u64,
+    ) -> Self {
+        let mut originals = Self::default();
+        for entry in entries {
+            match archive.size_of(entry) {
+                Some(size) if size <= most_bytes => originals.kept.push(entry),
+                Some(_larger) => originals.too_large.push(entry),
+                None => {}
+            }
+        }
+        originals
+    }
+
+    /// Puts them at the top of a page. One that stays out leaves its name there.
+    pub(super) fn begin(&self, draft: &mut Draft) {
+        for entry in &self.too_large {
+            draft.begin_without(entry.file_name());
+        }
+        for entry in &self.kept {
+            draft.begin_with(WantedFile {
+                id: FileId::generate(),
+                name: entry.file_name().to_owned(),
+                content: FileContent::Entry((*entry).clone()),
+            });
+        }
+    }
 }
 
 /// Whether nobody waits any more for what is computed. Whatever goes through a list that a file has written asks this between
@@ -106,19 +156,22 @@ impl<R: Read + Seek> Source<R> {
         }
     }
 
-    /// The page of a note with nothing of its content but these attachments, and what was said about it.
+    /// The page of a note with nothing of its content but these attachments, and with what was `said` about it.
     pub(super) fn without_content(
         &mut self,
         ordinal: ItemOrdinal,
         unlinked: &[String],
-        beside: Beside<'_>,
+        (said, beside): (Said, Beside<'_>),
     ) -> Result<(Draft, Extras), NoPages> {
         match self {
+            // Nobody has said anything there.
             Self::Trilium(export) => {
                 let draft = trilium::without_content(export, ordinal, unlinked, beside)?;
                 Ok((draft, Extras::default()))
             }
-            Self::Zettel(export) => zettel::without_content(export, ordinal, unlinked, beside),
+            Self::Zettel(export) => {
+                zettel::without_content(export, ordinal, unlinked, (said, beside))
+            }
         }
     }
 
@@ -257,26 +310,19 @@ impl<R> Source<R> {
         }
     }
 
-    /// The files with the content of a note as it was exported, for a page that cannot have it: as far as they are there
-    /// and none is larger than `most_bytes`.
-    pub(super) fn originals(&self, ordinal: ItemOrdinal, most_bytes: u64) -> Vec<&EntryPath> {
+    /// The files with the content of a note as it was exported: as far as they are there.
+    pub(super) fn originals(&self, ordinal: ItemOrdinal, most_bytes: u64) -> Originals<'_> {
         let entries = match self {
             Self::Trilium(export) => {
                 let note = trilium::note(export, ordinal);
                 vec![note.and_then(|note| note.data_file.as_ref())]
             }
             Self::Zettel(export) => match export.sheets().get(index(ordinal)) {
-                // What people read first, and then all of it.
-                Some(sheet) => vec![sheet.record.as_ref(), sheet.text.as_ref()],
+                Some(sheet) => zettel::originals(sheet).to_vec(),
                 None => Vec::new(),
             },
         };
-        let entries = entries.into_iter().flatten();
-        let is_there = |entry: &&EntryPath| {
-            let size = self.archive().size_of(entry);
-            size.is_some_and(|size| size <= most_bytes)
-        };
-        entries.filter(is_there).collect()
+        Originals::among(self.archive(), entries.into_iter().flatten(), most_bytes)
     }
 
     /// Says which notes earlier imports have made, whatever program they come from: links to those stay.

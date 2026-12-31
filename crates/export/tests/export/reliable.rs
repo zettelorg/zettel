@@ -6,7 +6,7 @@ use std::io::{Cursor, Write as _};
 
 use proptest::prelude::*;
 use zettel_api::{Block, BlockContent, ExportFormat, Inline, LongLines, WIRE_LIMITS};
-use zettel_export::{MOST_RATIO, Metered, PageContent, PageRecord};
+use zettel_export::{MOST_RATIO, Metered, PageContent, PageNotRead, PageRecord};
 use zettel_import::{Archive, ArchiveError, ImportError, Limits, PageRoom, Program, ZettelExport};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
@@ -229,15 +229,18 @@ fn the_largest_pages_are_read_again() {
     is_read(written(&setting, &deep), &deep);
 }
 
-/// A text of eight megabytes with one thing said about it, and each of them longer than all that a request may bring.
+/// Two texts of seven megabytes and more, each longer than all that a request may bring, and a thread about the page. That
+/// one is written behind them, into a file whose length nobody knew when it was begun.
 #[test]
 fn a_page_of_the_largest_size_is_read_again() {
-    let sheets = [Sheet::new(
+    let mut long = Sheet::new(
         1,
         None,
         "Long",
         vec![code("ab\u{1}\"".repeat(2 << 20)), code("y".repeat(7 << 20))],
-    )];
+    );
+    long.threads = vec![thread(1, "Yes. ")];
+    let sheets = [long];
     let zip = written(&Setting::new(ExportFormat::Html), &sheets);
     is_read(zip, &sheets);
 }
@@ -292,5 +295,43 @@ fn a_bomb_is_still_refused() {
         ..PageRoom::of(1 << 20)
     };
     let read = PageRecord::read_pieces(Metered::new(&mut &*vec![b' '; 40 << 20], room));
-    assert!(read.is_err());
+    assert!(matches!(read, Err(PageNotRead::NoRoom)), "{read:?}");
+}
+
+/// The releases up to 0.3.0 packed whatever a page said. Where a server takes only small files, the text for people is left
+/// out, and it is not what a page is made of.
+#[test]
+fn a_text_that_nobody_reads_refuses_no_export() {
+    let sheets = [Sheet::new(1, None, "Trip", vec![code("x".repeat(3 << 20))])];
+    let zip = packed_tightly(&written(&Setting::new(ExportFormat::Markdown), &sheets));
+    let small = Limits {
+        max_entry_bytes: 1 << 20,
+        ..Limits::default()
+    };
+    let mut export = open(zip.clone(), &small).unwrap();
+    let has_record = |sheet: &zettel_import::Sheet| sheet.record.is_some();
+    let place = export.sheets().iter().position(has_record).unwrap();
+    let read = export.page(place, PLENTY).unwrap().unwrap();
+    assert_eq!(read.blocks.unwrap().to_translate(), {
+        let PageContent::Whole { blocks } = &sheets[0].content else {
+            panic!("it is whole");
+        };
+        blocks.clone()
+    });
+    assert_eq!(export.archive().ignored().len(), 1);
+    // Of any other program it is a bomb.
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for (name, bytes) in unpacked(&zip) {
+        if name != "zettel/export.json" {
+            writer.start_file(name, options).unwrap();
+            writer.write_all(&bytes).unwrap();
+        }
+    }
+    let other = writer.finish().unwrap().into_inner();
+    let refused = Archive::open(Cursor::new(other), &small).err();
+    assert!(matches!(
+        refused,
+        Some(ArchiveError::ExpansionTooHigh { .. })
+    ));
 }

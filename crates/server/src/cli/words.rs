@@ -6,6 +6,7 @@ use zettel_db::body::Damage;
 use zettel_db::comments::{CommentDamage, DamagedComment};
 use zettel_db::databases::DamagedDatabase;
 use zettel_db::files::{BlobDamage, FilePlace};
+use zettel_db::public::ClosedAddress;
 use zettel_server::verify::{Disk, News, Sealed, Verified};
 
 /// What to do about a key that does not open. Nothing of the key is said, and not what the connection is called.
@@ -15,12 +16,22 @@ pub(super) const KEYS_DO_NOT_OPEN: &str = "A key that does not open was sealed w
                                            again under Server admin, Assistant. No page and no file is lost by it.\n";
 
 /// What to do about the address of a public link that does not open. The link is not lost.
-pub(super) const ADDRESSES_DO_NOT_OPEN: &str = "An address that does not open was sealed with another \
+const ADDRESSES_DO_NOT_OPEN: &str = "An address that does not open was sealed with another \
                                                 ZETTEL_SECRET_KEY than the one that is set here, or it is not \
                                                 what was stored.\nThe link still works for whoever has its \
                                                 address, and the address cannot be copied again. Set the secret \
                                                 key that the server had when the link was made, or make a new \
                                                 address for the link under Share on its page.\n";
+
+/// For one that opens with the right key, and is not the address of its link.
+const SEALED_ADDRESSES_ARE_DAMAGED: &str = "An address that is damaged under the key that is set here opens with no \
+                                            other key either.\nThe link still works for whoever has its address. \
+                                            Make a new address for the link under Share on its page.\n";
+
+/// For one that was never sealed, so nothing is said about a key.
+const PLAIN_ADDRESSES_ARE_DAMAGED: &str = "An address that is stored as it is and does not open is not what was \
+                                           stored.\nThe link still works for whoever has its address. Make a new \
+                                           address for the link under Share on its page.\n";
 
 /// What to do then. The first instinct is to make a backup quickly, which would take the place of a good one.
 pub(super) const DISK_FAILS: &str = "A part of the disk cannot be read. Keep all backups that you have, and let no \
@@ -58,11 +69,9 @@ pub(super) fn line(news: &News) -> String {
                 connection.0
             )
         }
-        News::DamagedAddress { link, page } => {
-            format!(
-                "Public link {} of page {}: its address does not open.",
-                link.0, page.0
-            )
+        News::DamagedAddress { link, page, why } => {
+            let (link, page, wrong) = (link.0, page.0, wrong_with_address(*why));
+            format!("Public link {link} of page {page}: {wrong}.")
         }
         News::DamagedComment(damaged) => comment(damaged),
         News::DamagedDatabase(DamagedDatabase { page, view }) => match view {
@@ -103,6 +112,20 @@ fn wrong_with_page(damage: Damage) -> &'static str {
         Damage::Gap => "a part of its text is missing",
         Damage::Snapshot | Damage::Log => "its text cannot be read",
         Damage::Schema => "a newer version of Zettel wrote it, and this one cannot open it",
+    }
+}
+
+fn wrong_with_address(why: ClosedAddress) -> &'static str {
+    match why {
+        ClosedAddress::NotKept => "nothing is kept of its address",
+        ClosedAddress::NoKey => "its address is sealed, and ZETTEL_SECRET_KEY is not set here",
+        ClosedAddress::AnotherKey => {
+            "its address does not open with the ZETTEL_SECRET_KEY that is set here"
+        }
+        ClosedAddress::DamagedSealed => "its address opens, and is not the one of the link",
+        ClosedAddress::DamagedPlain => {
+            "its address is stored as it is, and is not the one of the link"
+        }
     }
 }
 
@@ -168,9 +191,20 @@ pub(super) fn summary(found: &Verified) -> String {
     }
     text.push_str(&sealed(found.keys, &KEYS));
     text.push_str(&sealed(found.sealed_addresses, &ADDRESSES));
+    let damaged = found.damaged_sealed_addresses;
+    if found.sealed_addresses.damaged() > damaged {
+        text.push_str(ADDRESSES_DO_NOT_OPEN);
+    }
+    if damaged > 0 {
+        text.push_str(SEALED_ADDRESSES_ARE_DAMAGED);
+    }
     if found.plain_addresses > 0 {
         let counts = (found.plain_addresses, found.damaged_plain_addresses);
-        text.push_str(&looked(PLAIN_ADDRESSES, counts, ADDRESSES_DO_NOT_OPEN));
+        text.push_str(&looked(
+            PLAIN_ADDRESSES,
+            counts,
+            PLAIN_ADDRESSES_ARE_DAMAGED,
+        ));
     }
     match found.disk {
         Disk::Sound => {}
@@ -195,7 +229,8 @@ const KEYS: SealedWords = SealedWords {
 const ADDRESSES: SealedWords = SealedWords {
     what: "Addresses of public links, sealed",
     without_key: "A server without it shows none of them again, and the links work.",
-    advice: ADDRESSES_DO_NOT_OPEN,
+    // It goes by why they do not open: see `summary`.
+    advice: "",
 };
 
 /// What a server without a secret key has kept.
@@ -279,6 +314,7 @@ mod tests {
         damaged_databases: 0,
         keys: Sealed::None,
         sealed_addresses: Sealed::None,
+        damaged_sealed_addresses: 0,
         plain_addresses: 0,
         damaged_plain_addresses: 0,
     };
@@ -464,7 +500,42 @@ mod tests {
         assert!(!damaged.is_whole());
         let said = summary(&damaged);
         assert!(said.contains("stored as they are: 3. Do not open: 1.\n"));
-        assert!(said.ends_with(ADDRESSES_DO_NOT_OPEN), "{said}");
+        assert!(said.ends_with(PLAIN_ADDRESSES_ARE_DAMAGED), "{said}");
+        assert!(!PLAIN_ADDRESSES_ARE_DAMAGED.contains("key"));
+    }
+
+    /// Another key is looked for only where one can help.
+    #[test]
+    fn an_address_that_does_not_open_has_the_advice_of_its_reason() {
+        let with = |damaged, under_the_key| {
+            let sealed_addresses = Sealed::Looked { stored: 4, damaged };
+            let found = Verified {
+                sealed_addresses,
+                damaged_sealed_addresses: under_the_key,
+                ..FOUND
+            };
+            assert!(!found.is_whole());
+            let said = summary(&found);
+            let (_, advice) = said.split_once("Do not open: ").unwrap();
+            advice[3..].to_owned()
+        };
+        assert_eq!(with(2, 0), ADDRESSES_DO_NOT_OPEN);
+        assert_eq!(with(2, 2), SEALED_ADDRESSES_ARE_DAMAGED);
+        let both = format!("{ADDRESSES_DO_NOT_OPEN}{SEALED_ADDRESSES_ARE_DAMAGED}");
+        assert_eq!(with(2, 1), both);
+
+        let (link, page) = (zettel_api::PublicLinkId(Uuid::nil()), PageId(Uuid::nil()));
+        let said = |why| line(&News::DamagedAddress { link, page, why });
+        let another = said(ClosedAddress::AnotherKey);
+        assert!(
+            another.ends_with(
+                "its address does not open with the ZETTEL_SECRET_KEY that is set here."
+            )
+        );
+        let sealed = said(ClosedAddress::DamagedSealed);
+        assert!(sealed.ends_with("its address opens, and is not the one of the link."));
+        let plain = said(ClosedAddress::DamagedPlain);
+        assert!(plain.ends_with("its address is stored as it is, and is not the one of the link."));
     }
 
     #[test]

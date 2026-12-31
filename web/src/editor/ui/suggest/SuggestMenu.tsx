@@ -7,13 +7,27 @@ import { floating, useFloating, type Where } from "../floating";
 import type { LazyFormat } from "../format/lazy";
 import { useStore } from "../store";
 import { useEditorValue } from "../useEditorValue";
-import { MENU_ID, openMenu, optionId, pick, type Source } from "./suggest";
+import { type Look, MENU_ID, openMenu, optionId, pick, type Source } from "./suggest";
 
 /** The sign that was typed to ask: the menu hangs below it. */
 const signOf: Where = (state) => {
   const open = openMenu(state);
   return open && { from: open.from, to: open.from };
 };
+
+/** What tells pages or people of one name apart. A block has a name of its own. */
+const apart = (look: Look): string => {
+  switch (look.is) {
+    case "block":
+      return "";
+    case "page":
+      return look.place;
+    case "person":
+      return look.hint;
+  }
+};
+
+const intoView = (line: HTMLElement | null): void => line?.scrollIntoView({ block: "nearest" });
 
 interface MenuProps {
   editor: Editor;
@@ -51,9 +65,10 @@ export function SuggestMenu({ editor, sources, lazy }: MenuProps) {
       {fetched.is === "here" ? (
         <fetched.parts.MenuLines editor={editor} open={open} />
       ) : (
-        open.entries.map(({ id, label: name }, index) => (
+        open.entries.map(({ id, label: name, look }, index) => (
           <div
             key={id}
+            ref={index === open.index ? intoView : undefined}
             id={optionId(index)}
             role="option"
             aria-selected={index === open.index}
@@ -66,6 +81,7 @@ export function SuggestMenu({ editor, sources, lazy }: MenuProps) {
             )}
           >
             {name}
+            {apart(look) !== "" && <span className="text-xs text-ink-muted"> {apart(look)}</span>}
           </div>
         ))
       )}

@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import type { Import, ImportLeft, ImportOutcome, ImportProblem, ImportReport } from "@/api/types";
 import { When } from "@/features/settings";
 import { Button, Callout } from "@/ui";
@@ -8,6 +10,7 @@ import { ExportTitle, Figures, Folded, Part, Prose, StepHeading, type Figure } f
 import { Record as Kept } from "./Record";
 import { outcomeGap } from "./report-math";
 import { RootLink } from "./Running";
+import { sourceWords } from "./source-words";
 import { useShow } from "./use-import";
 import { Warnings } from "./Warnings";
 import { problemWords } from "./problem-words";
@@ -24,27 +27,28 @@ function Another({ label }: { label: string }) {
 
 /** What became of the notes, each in exactly one line, and the whole they add up to. */
 function outcomeFigures(outcome: ImportOutcome, report: ImportReport): Figure[] {
+  const { notes, Notes } = sourceWords[report.source];
   const lines: (Figure & { n: number })[] = [
     { what: "Pages that were made", count: counted(outcome.imported), n: outcome.imported },
     {
-      what: "Notes that were here already",
+      what: `${Notes} that were here already`,
       note: "An earlier import had brought them over. Their pages were left as they are.",
       count: counted(outcome.existing),
       n: outcome.existing,
     },
     {
       what: "Pages without their text",
-      note: "The content of these notes could not be read, or no page can hold it. Their pages are there, with the original as a file if there is one.",
+      note: `The content of these ${notes} could not be read, or no page can hold it. Their pages are there, with the original as a file if there is one.`,
       count: counted(outcome.failed),
       n: outcome.failed,
     },
-    { what: "Notes that were left out", count: counted(outcome.skipped), n: outcome.skipped },
+    { what: `${Notes} that were left out`, count: counted(outcome.skipped), n: outcome.skipped },
   ];
   // A line about nothing says nothing, but for the pages that were made.
   const shown = lines.filter(({ n }, at) => at === 0 || n > 0);
   return [
     ...shown.map(({ what, note, count }) => ({ what, note, count })),
-    { what: "Notes in the export", count: counted(report.notes_in_export) },
+    { what: `${Notes} in the export`, count: counted(report.notes_in_export) },
   ];
 }
 
@@ -57,10 +61,11 @@ export interface DoneProps {
 export function Done({ shown, status }: DoneProps) {
   const { outcome, report, root_page_id: root } = status;
   const gap = outcomeGap(outcome, report);
+  const words = sourceWords[report.source];
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-3">
-        <StepHeading>Your notes are here</StepHeading>
+        <StepHeading>Your {words.notes} are here</StepHeading>
         <p className="max-w-[36rem] text-body leading-body text-pretty">
           <span className="font-semibold tabular-nums">{counted(outcome.imported)}</span>{" "}
           {outcome.imported === 1 ? "page was" : "pages were"} made from{" "}
@@ -68,11 +73,11 @@ export function Done({ shown, status }: DoneProps) {
           <RootLink page={root} />.
         </p>
         <Prose muted>
-          The export itself is not kept on the server. Keep your file, and the notes where they come
-          from, until you have looked through the pages.
+          The export itself is not kept on the server. Keep your file, and the {words.notes} where
+          they come from, until you have looked through the pages.
         </Prose>
       </div>
-      <Part title="What became of the notes">
+      <Part title={`What became of the ${words.notes}`}>
         <Figures figures={outcomeFigures(outcome, report)} />
         {gap !== null && (
           <Callout tone="warn" title="These numbers do not add up" className="max-w-[36rem]">
@@ -86,21 +91,28 @@ export function Done({ shown, status }: DoneProps) {
         </Part>
       )}
       {outcome.skipped > 0 && (
-        <Part title="Notes that were left out, and why">
+        <Part title={`${words.Notes} that were left out, and why`}>
           <Reasons counts={report.skipped_by} />
           <Folded
-            show={`Show the ${many(outcome.skipped, "note", "notes")} one by one`}
-            hide="Hide the notes"
+            show={`Show the ${many(outcome.skipped, words.note, words.notes)} one by one`}
+            hide={`Hide the ${words.notes}`}
           >
-            <Items of={shown.id} state="skipped" label="Notes that were left out" />
+            <Items of={shown.id} state="skipped" label={`${words.Notes} that were left out`} />
           </Folded>
         </Part>
       )}
       <Warnings warnings={outcome.warnings} title="What differs from the original" />
-      <Kept shown={shown} mib={report.record_mib} />
+      {/* Of an export of Zettel nothing is kept from the beginning. */}
+      {report.source === "trilium" && <Kept shown={shown} mib={report.record_mib} />}
       <Another label="Import another export" />
     </div>
   );
+}
+
+/** As long as there is something, and then that it is gone, for whoever has just deleted it. */
+function KeptOfLeft({ shown, mib }: { shown: Import; mib: number }) {
+  const [wasThere] = useState(mib > 0);
+  return wasThere && <Kept shown={shown} mib={mib} />;
 }
 
 /** What an import that did not get through has left behind, and that another one goes on from there. */
@@ -120,7 +132,7 @@ function Left({ shown, left }: { shown: Import; left: ImportLeft }) {
         If you import the same export again, the notes that have a page already are left as they
         are, and only the others are added.
       </Prose>
-      <Kept shown={shown} mib={null} />
+      <KeptOfLeft shown={shown} mib={left.record_mib} />
     </>
   );
 }

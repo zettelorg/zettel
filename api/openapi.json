@@ -2823,6 +2823,8 @@
           "space_access_changed",
           "private_space_returned",
           "tag_deleted",
+          "property_deleted",
+          "option_deleted",
           "assistant_switched_on",
           "assistant_switched_off",
           "assistant_taken_away",
@@ -2833,6 +2835,7 @@
           "access_taken_over",
           "public_link_created",
           "public_link_changed",
+          "public_link_taken",
           "public_link_renewed",
           "public_link_address_shown",
           "public_link_ended",
@@ -3670,6 +3673,14 @@
           "color": {
             "$ref": "#/components/schemas/BlockColor"
           },
+          "expected_color": {
+            "$ref": "#/components/schemas/BlockColor",
+            "description": "The same for `color`."
+          },
+          "expected_name": {
+            "$ref": "#/components/schemas/OptionName",
+            "description": "From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed."
+          },
           "name": {
             "$ref": "#/components/schemas/OptionName"
           },
@@ -3752,12 +3763,50 @@
         "additionalProperties": false,
         "description": "Changes of a property, wherever it stands: all of them, or none. What is left out stays.",
         "properties": {
+          "expected_name": {
+            "$ref": "#/components/schemas/PropertyName",
+            "description": "From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed."
+          },
+          "expected_relates_to": {
+            "$ref": "#/components/schemas/DatabaseOrNone",
+            "description": "The same for `relates_to`."
+          },
           "name": {
             "$ref": "#/components/schemas/PropertyName"
           },
           "relates_to": {
             "$ref": "#/components/schemas/DatabaseOrNone",
             "description": "Of a relation: the database whose rows it offers first; `\"\"` for none."
+          }
+        },
+        "type": "object"
+      },
+      "ChangePublicLink": {
+        "additionalProperties": false,
+        "description": "What to change about a public link. Say one of `name`, `shows` and `ends_at`, or several: all of them are changed,\nor none is. What is left out stays. `expected_name`, `expected_shows` and `expected_ends_at` say what may be\nreplaced, each beside the one that it is about. Left out, the last change wins.",
+        "properties": {
+          "ends_at": {
+            "$ref": "#/components/schemas/PublicLinkEnd",
+            "description": "`never` for a link that works until somebody ends it."
+          },
+          "expected_ends_at": {
+            "$ref": "#/components/schemas/PublicLinkEnd",
+            "description": "What `ends_at` may replace."
+          },
+          "expected_name": {
+            "$ref": "#/components/schemas/PublicLinkNameInput",
+            "description": "What `name` may replace."
+          },
+          "expected_shows": {
+            "$ref": "#/components/schemas/PublicReach",
+            "description": "What `shows` may replace."
+          },
+          "name": {
+            "$ref": "#/components/schemas/PublicLinkNameInput",
+            "description": "`\"\"` for none."
+          },
+          "shows": {
+            "$ref": "#/components/schemas/PublicReach"
           }
         },
         "type": "object"
@@ -3893,10 +3942,10 @@
             "$ref": "#/components/schemas/ViewId",
             "description": "Directly after this view."
           },
-          "columns": {
-            "description": "The columns to show, in this order. Without one, all columns of the database.",
+          "column_order": {
+            "description": "The columns that come first, in this order. All others come after them as the database has them, also a new one.",
             "items": {
-              "$ref": "#/components/schemas/ShownColumn"
+              "$ref": "#/components/schemas/PropertyRef"
             },
             "maxItems": 100,
             "type": "array"
@@ -3941,6 +3990,14 @@
             "$ref": "#/components/schemas/PropertyOrNone",
             "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none."
           },
+          "hidden": {
+            "description": "The columns that are not shown.",
+            "items": {
+              "$ref": "#/components/schemas/PropertyRef"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
           "layout": {
             "$ref": "#/components/schemas/ViewLayout"
           },
@@ -3957,6 +4014,14 @@
               "$ref": "#/components/schemas/RowSort"
             },
             "maxItems": 3,
+            "type": "array"
+          },
+          "widths": {
+            "description": "Of the columns and of the title: `[{\"field\": \"title\", \"width\": 320}]`. Any other is as wide as its kind usually is.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnWidth"
+            },
+            "maxItems": 101,
             "type": "array"
           }
         },
@@ -3996,6 +4061,30 @@
           "person",
           "before",
           "after"
+        ],
+        "type": "object"
+      },
+      "ChangedOption": {
+        "description": "An option after a change of it.",
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/BlockColor"
+          },
+          "id": {
+            "$ref": "#/components/schemas/OptionId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/OptionName"
+          },
+          "was": {
+            "$ref": "#/components/schemas/ChangeOption",
+            "description": "What was there before, of what the change made another one. Send it as a request to undo the change. Left out if nothing was\nchanged."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color"
         ],
         "type": "object"
       },
@@ -4171,15 +4260,97 @@
         ],
         "type": "object"
       },
+      "ChangedProperty": {
+        "description": "A property after a change of it.",
+        "properties": {
+          "database_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The database that it belongs to, with the `home` `database`. Left out otherwise."
+          },
+          "home": {
+            "$ref": "#/components/schemas/PropertyHome"
+          },
+          "id": {
+            "$ref": "#/components/schemas/PropertyId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PropertyKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/PropertyName"
+          },
+          "options": {
+            "description": "The options of a select, in their order. Left out for other kinds.",
+            "items": {
+              "$ref": "#/components/schemas/PropertyOption"
+            },
+            "type": "array"
+          },
+          "relates_to": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "Of a relation: the database whose rows it offers first. Left out if there is none that you can open."
+          },
+          "was": {
+            "$ref": "#/components/schemas/ChangeProperty",
+            "description": "What was there before, of what the change made another one. Send it as a request to undo the change. Left out if nothing\nwas changed."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "home"
+        ],
+        "type": "object"
+      },
+      "ChangedPublicLink": {
+        "description": "A public link as it is after a change.",
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/PublicLink"
+          },
+          "was": {
+            "$ref": "#/components/schemas/ChangePublicLink",
+            "description": "What was there before, beside what the change made of it. Send it as a change to undo this one, for as long as\nnobody has made another change to the same. Only there if something is another one now."
+          }
+        },
+        "required": [
+          "link"
+        ],
+        "type": "object"
+      },
+      "ChangedRow": {
+        "description": "The values of one of several rows that a request was about, as they are now.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "Of the page."
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/NamedValue"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "values"
+        ],
+        "type": "object"
+      },
       "ChangedRows": {
         "description": "Several rows after a change, in the order of the request.",
         "properties": {
           "rows": {
-            "description": "Each with the values that the request was about, and with what these were.",
             "items": {
-              "$ref": "#/components/schemas/ChangedValues"
+              "$ref": "#/components/schemas/ChangedRow"
             },
             "type": "array"
+          },
+          "was": {
+            "$ref": "#/components/schemas/ChangeRows",
+            "description": "What the rows had that the change made something else of. Send it as a request to undo the change. Left out if nothing was\nchanged."
           }
         },
         "required": [
@@ -4219,7 +4390,7 @@
           },
           "was": {
             "$ref": "#/components/schemas/ChangeView",
-            "description": "What was there before, of what the change made another one, with the version that the view has now. Send it as a\nrequest to undo the change. Its place is not in it. Left out if nothing else was changed."
+            "description": "What was there before, of what the change made another one, with the version that the view has now. Send it as a\nrequest to undo the change. Its place is in it if the change moved it. Left out if nothing was changed."
           }
         },
         "required": [
@@ -4284,6 +4455,27 @@
         "maxLength": 40,
         "minLength": 1,
         "type": "string"
+      },
+      "ColumnWidth": {
+        "additionalProperties": false,
+        "description": "How wide a view shows one column.",
+        "properties": {
+          "field": {
+            "$ref": "#/components/schemas/RowField",
+            "description": "Instead of a property: `title`."
+          },
+          "property": {
+            "$ref": "#/components/schemas/PropertyRef",
+            "description": "A column of the database, by its name or its id."
+          },
+          "width": {
+            "$ref": "#/components/schemas/Pixels"
+          }
+        },
+        "required": [
+          "width"
+        ],
+        "type": "object"
       },
       "Comment": {
         "description": "One comment of a thread.",
@@ -5031,6 +5223,35 @@
         "required": [
           "decision",
           "seen"
+        ],
+        "type": "object"
+      },
+      "DeletedOption": {
+        "description": "An option that was deleted and can still be brought back with `restore_option`, to every page that had it.",
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/BlockColor"
+          },
+          "deleted_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "goes_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "From then on it cannot be brought back."
+          },
+          "id": {
+            "$ref": "#/components/schemas/OptionId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/OptionName"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color",
+          "deleted_at",
+          "goes_at"
         ],
         "type": "object"
       },
@@ -5918,6 +6139,20 @@
         ],
         "type": "string"
       },
+      "HelpLanguage": {
+        "description": "A language, in the words of whoever asks for it: `French`, or `français`.",
+        "maxLength": 60,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "HelpWish": {
+        "description": "What somebody wants to have done with a text, in their own words. White space around it is removed.",
+        "format": "several-lines",
+        "maxLength": 2000,
+        "minLength": 1,
+        "type": "string"
+      },
       "HtmlHeight": {
         "description": "The height of what an HTML block shows, in pixels.",
         "format": "int32",
@@ -6246,6 +6481,12 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "record_mib": {
+                "description": "How much of the workspace what is kept of the export takes, in MiB, as in the report. 0: nothing is kept.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
               "root_page_id": {
                 "$ref": "#/components/schemas/PageId",
                 "description": "The page that they are under. Somebody may have deleted it since."
@@ -6254,6 +6495,7 @@
             "required": [
               "root_page_id",
               "made",
+              "record_mib",
               "is"
             ],
             "type": "object"
@@ -8754,6 +8996,14 @@
         ],
         "type": "object"
       },
+      "MissingInView": {
+        "description": "What a view cannot do without, and what is gone.",
+        "enum": [
+          "group_by",
+          "date_property"
+        ],
+        "type": "string"
+      },
       "MoveColumn": {
         "additionalProperties": false,
         "description": "Where a column goes: to one end, or directly after another one.",
@@ -8897,6 +9147,177 @@
             "type": "object"
           }
         },
+        "type": "object"
+      },
+      "MovedColumn": {
+        "description": "A database after a column of it was moved.",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/Property"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` once that account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deleted": {
+            "description": "As in `get_database`.",
+            "items": {
+              "$ref": "#/components/schemas/DeletedProperty"
+            },
+            "type": "array"
+          },
+          "detached": {
+            "description": "Whether it is in a page that you cannot open. Nothing says then which one that is.",
+            "type": "boolean"
+          },
+          "edited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Editor",
+                "description": "Who did that. `null` if nobody knows, or that account is gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "in_space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space that the page is in, at the top or further down. `null` if you cannot open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_public": {
+            "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PageKind"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "What you may do with the page."
+          },
+          "other_names": {
+            "description": "What else the page is called. Whoever can read the title can read these.",
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "type": "array"
+          },
+          "parent_page_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that it is in. `null` at the top of a space, and if it is `detached`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "description": "From the space down, without the page itself.",
+            "items": {
+              "$ref": "#/components/schemas/PathStep"
+            },
+            "type": "array"
+          },
+          "sort_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Position",
+                "description": "Compared as text, it says the order of the pages that are in the same page or at the top of the same space.\n`null` if you cannot open what the page is in, because it hints at pages there that you cannot see either."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "The space, if the page is at the top of one, and `null` if it is in another page: `in_space_id` says the space\nin any case. This one and `parent_page_id` say a place as `move_pages` takes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/PageState"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the title or the text was last edited. Moving or sharing the page does not change it."
+          },
+          "url": {
+            "description": "Where a browser opens the page.",
+            "type": "string"
+          },
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/View"
+            },
+            "type": "array"
+          },
+          "was": {
+            "$ref": "#/components/schemas/MoveColumn",
+            "description": "Where the column stood. Send it as a request to undo the change. Left out if it stands where it stood."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "detached",
+          "other_names",
+          "level",
+          "updated_at",
+          "is_public",
+          "state",
+          "created_at",
+          "path",
+          "url",
+          "columns",
+          "views",
+          "deleted"
+        ],
         "type": "object"
       },
       "MovedPage": {
@@ -9648,6 +10069,41 @@
         ],
         "type": "object"
       },
+      "NewTextHelp": {
+        "additionalProperties": false,
+        "description": "Asks for help with the text of a page.",
+        "properties": {
+          "before": {
+            "description": "What stands before the place where something new is to be written, for a task without marked text: the last of it\nis enough. At most `WIRE_LIMITS.help_before_chars`.",
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            },
+            "type": "array"
+          },
+          "blocks": {
+            "description": "The marked text, of its first and its last block only what is marked. With every task but `continue`, and `own`\ncan go without. At most `WIRE_LIMITS.help_text_chars`.",
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            },
+            "type": "array"
+          },
+          "instruction": {
+            "$ref": "#/components/schemas/HelpWish",
+            "description": "With `own`, and only there."
+          },
+          "language": {
+            "$ref": "#/components/schemas/HelpLanguage",
+            "description": "With `translate`, and only there."
+          },
+          "task": {
+            "$ref": "#/components/schemas/TextTask"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "type": "object"
+      },
       "NewThread": {
         "additionalProperties": false,
         "description": "A thread to start, with its first comment. With `start` and `end` it is about the words between these two places,\nand without them about the whole page. It says `markdown` or `text`, one of them.",
@@ -9676,10 +10132,10 @@
             "$ref": "#/components/schemas/ViewId",
             "description": "Directly after this view."
           },
-          "columns": {
-            "description": "The columns to show, in this order. Without one, all columns of the database.",
+          "column_order": {
+            "description": "The columns that come first, in this order. All others come after them as the database has them, also a new one.",
             "items": {
-              "$ref": "#/components/schemas/ShownColumn"
+              "$ref": "#/components/schemas/PropertyRef"
             },
             "maxItems": 100,
             "type": "array"
@@ -9720,6 +10176,14 @@
             "$ref": "#/components/schemas/PropertyOrNone",
             "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none."
           },
+          "hidden": {
+            "description": "The columns that are not shown.",
+            "items": {
+              "$ref": "#/components/schemas/PropertyRef"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
           "layout": {
             "$ref": "#/components/schemas/ViewLayout"
           },
@@ -9736,6 +10200,14 @@
               "$ref": "#/components/schemas/RowSort"
             },
             "maxItems": 3,
+            "type": "array"
+          },
+          "widths": {
+            "description": "Of the columns and of the title: `[{\"field\": \"title\", \"width\": 320}]`. Any other is as wide as its kind usually is.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnWidth"
+            },
+            "maxItems": 101,
             "type": "array"
           }
         },
@@ -11323,6 +11795,53 @@
         ],
         "type": "object"
       },
+      "PropertyDetails": {
+        "description": "A property by itself.",
+        "properties": {
+          "database_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The database that it belongs to, with the `home` `database`. Left out otherwise."
+          },
+          "deleted_options": {
+            "description": "Its options that were deleted in the last 30 days, the newest first. Only for whoever can bring them back.",
+            "items": {
+              "$ref": "#/components/schemas/DeletedOption"
+            },
+            "type": "array"
+          },
+          "home": {
+            "$ref": "#/components/schemas/PropertyHome"
+          },
+          "id": {
+            "$ref": "#/components/schemas/PropertyId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PropertyKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/PropertyName"
+          },
+          "options": {
+            "description": "The options of a select, in their order. Left out for other kinds.",
+            "items": {
+              "$ref": "#/components/schemas/PropertyOption"
+            },
+            "type": "array"
+          },
+          "relates_to": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "Of a relation: the database whose rows it offers first. Left out if there is none that you can open."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "home",
+          "deleted_options"
+        ],
+        "type": "object"
+      },
       "PropertyHome": {
         "description": "Where a property belongs, as far as the reader is told. It is the same for one reader wherever the property\nstands.",
         "enum": [
@@ -12482,6 +13001,11 @@
         ],
         "type": "string"
       },
+      "PublicLinkEnd": {
+        "description": "When a public link ends by itself: a moment such as `2027-01-31T22:59:59Z`, or `never`.",
+        "format": "moment-or-never",
+        "type": "string"
+      },
       "PublicLinkEnding": {
         "description": "Whether the reader may end a public link.",
         "enum": [
@@ -12500,6 +13024,14 @@
         "maxLength": 100,
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "PublicLinkNameInput": {
+        "description": "What to call a public link, or `\"\"` for no name.",
+        "format": "single-line",
+        "maxLength": 100,
+        "minLength": 0,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "PublicLinkPage": {
@@ -13372,6 +13904,10 @@
       "Row": {
         "description": "A row: its page, and its values in the columns that were asked for.",
         "properties": {
+          "after_page_id": {
+            "$ref": "#/components/schemas/PageId",
+            "description": "The row right before it in the list, or in its group. Only for `page_ids`, and left out for the first."
+          },
           "detached": {
             "description": "Whether it is in a page that you cannot open. Nothing says then which one that is.",
             "type": "boolean"
@@ -13443,6 +13979,10 @@
                 "type": "null"
               }
             ]
+          },
+          "position": {
+            "$ref": "#/components/schemas/ListEnd",
+            "description": "`first`, if none is before it. Only for `page_ids`."
           },
           "sort_key": {
             "oneOf": [
@@ -13868,16 +14408,21 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/RowPlace",
-                "description": "Where the group goes on: send it as `after`, together with this `group`. `null` if all of its rows are here, and for a\ngroup after the first 40 with rows, of which none are: ask for that `group` alone."
+                "description": "Where the group goes on: send it as `after`, together with this `group`. `null` if all of its rows are here, and for a\ngroup after the first 40 with rows, of which none are: ask for that `group` alone. Always `null` for `page_ids`."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/SaidValue",
+            "description": "What a row has of the property when it is in this group: the value to send with `move_row` for a row that is dragged here."
           }
         },
         "required": [
           "group",
+          "value",
           "count"
         ],
         "type": "object"
@@ -14598,16 +15143,16 @@
       },
       "SearchRows": {
         "additionalProperties": false,
-        "description": "Which rows of a database, and in what order. Without any of it: all rows, in the order that people gave them by hand.\nWith `view_id` it is what that view shows, and whatever else is said here stands in place of what the view says.",
+        "description": "Which rows of a database, and in what order. Without any of it: all rows, in the order that people gave them by hand.\nWith `view_id` it is what that view shows, and whatever else is said here stands in place of what the view says.\nWith `from` or `to` the rows are in no groups.",
         "properties": {
           "after": {
             "$ref": "#/components/schemas/RowPlace",
             "description": "The `next` of the answer before, or of one of its groups together with that `group`."
           },
           "columns": {
-            "description": "The columns to show, in this order. Without one, all columns of the database.",
+            "description": "The values to have of each row, in this order, by the names of the columns. Left out, all that the view shows.",
             "items": {
-              "$ref": "#/components/schemas/ShownColumn"
+              "$ref": "#/components/schemas/PropertyRef"
             },
             "maxItems": 100,
             "type": "array"
@@ -14636,14 +15181,6 @@
             "$ref": "#/components/schemas/Fits",
             "description": "Whether a row has to fit all of `filters` and `filter_groups`, or any one of them. `all` by default."
           },
-          "folded": {
-            "description": "The groups that are folded away.",
-            "items": {
-              "$ref": "#/components/schemas/GroupKey"
-            },
-            "maxItems": 100,
-            "type": "array"
-          },
           "from": {
             "$ref": "#/components/schemas/Day",
             "description": "Only rows whose `date_property` touches this day or a later one."
@@ -14656,15 +15193,12 @@
             "$ref": "#/components/schemas/PropertyOrNone",
             "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none."
           },
-          "layout": {
-            "$ref": "#/components/schemas/ViewLayout"
-          },
           "limit": {
             "$ref": "#/components/schemas/RowLimit",
             "description": "1 to 1000 rows; 100 by default."
           },
           "page_ids": {
-            "description": "Only those of these rows that belong to the list: for whoever hears that they have changed.",
+            "description": "Only these rows, as far as the list has them, each with where it stands: `after_page_id`, the row right before it, or\n`position` for the first. In groups that is within its group, and `count` and `groups` say how many there are now of\nall rows. For whoever hears that some have changed. It goes with neither `after` nor `limit`.",
             "items": {
               "$ref": "#/components/schemas/PageId"
             },
@@ -15032,24 +15566,6 @@
             "type": "object"
           }
         ]
-      },
-      "ShownColumn": {
-        "additionalProperties": false,
-        "description": "A column that a view shows.",
-        "properties": {
-          "property": {
-            "$ref": "#/components/schemas/PropertyRef",
-            "description": "By its name or its id."
-          },
-          "width": {
-            "$ref": "#/components/schemas/Pixels",
-            "description": "Left out, it is as wide as its kind usually is."
-          }
-        },
-        "required": [
-          "property"
-        ],
-        "type": "object"
       },
       "SignInMethods": {
         "description": "What the sign-in page offers.",
@@ -16244,6 +16760,137 @@
         ],
         "type": "object"
       },
+      "TextHelpId": {
+        "description": "Help with a text that somebody has asked for. The server knows it while somebody waits for it.",
+        "format": "id",
+        "type": "string"
+      },
+      "TextHelpNow": {
+        "description": "A suggestion as far as it has come.",
+        "properties": {
+          "blocks": {
+            "description": "The text that is suggested. A block that is still one of those that were sent has its id. While it is `running` this\nis the beginning.",
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            },
+            "type": "array"
+          },
+          "id": {
+            "$ref": "#/components/schemas/TextHelpId"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/AiRevision",
+            "description": "Send it as `seen` to hear of the next that comes."
+          },
+          "state": {
+            "$ref": "#/components/schemas/TextHelpState"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "blocks",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "TextHelpState": {
+        "description": "How far a suggestion has come.",
+        "oneOf": [
+          {
+            "description": "The model is still writing.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "running"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "done"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Whoever asked stopped it, or asked for something else.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "stopped"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It is longer than the model may write at once, and ends where that was.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "cut_off"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The model would not do it.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "declined"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "why": {
+                "$ref": "#/components/schemas/AiTurnFailure"
+              }
+            },
+            "required": [
+              "why",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "TextKind": {
         "description": "The kinds of blocks that are a line of text. The last two are a line that is one link, and are shown as\nsomething else than their text.",
         "enum": [
@@ -16274,6 +16921,21 @@
           "emphasis"
         ],
         "type": "object"
+      },
+      "TextTask": {
+        "description": "What to do with a text.",
+        "enum": [
+          "improve",
+          "shorten",
+          "lengthen",
+          "correct",
+          "simplify",
+          "translate",
+          "summarise",
+          "continue",
+          "own"
+        ],
+        "type": "string"
       },
       "Thread": {
         "description": "A conversation about a page, or about some words of it.",
@@ -16593,6 +17255,10 @@
           "token_name": {
             "$ref": "#/components/schemas/TokenName",
             "description": "What the token was called then. It may be gone."
+          },
+          "values_were": {
+            "$ref": "#/components/schemas/ChangeRows",
+            "description": "What pages had of their properties before the change, as `change_rows` takes it, with what the change made of it as\n`expected`: only pages that the reader can open, and none if it was more than 100,000 characters. Left out for everything\nelse."
           },
           "via": {
             "$ref": "#/components/schemas/TokenVia"
@@ -17407,12 +18073,12 @@
         "type": "string"
       },
       "View": {
-        "description": "A view of a database, for everybody who can open it. It names properties and options by their ids. What it names and is gone\nis left out. What it says about rows is what `search_rows` takes.",
+        "description": "A view of a database, for everybody who can open it. It names properties and options by their ids. What it names and is gone\nis left out, and is there again when somebody brings it back. What it says about rows is what `search_rows` takes.",
         "properties": {
-          "columns": {
-            "description": "Empty: all columns of the database.",
+          "column_order": {
+            "description": "The columns that come first, in this order. All others come after them as the database has them.",
             "items": {
-              "$ref": "#/components/schemas/ShownColumn"
+              "$ref": "#/components/schemas/PropertyRef"
             },
             "type": "array"
           },
@@ -17451,12 +18117,18 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PropertyId",
-                "description": "`null` if the rows are in no groups."
+                "description": "`null` if the rows are in no groups. A calendar shows none, and keeps it for when it is a board again."
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "hidden": {
+            "items": {
+              "$ref": "#/components/schemas/PropertyRef"
+            },
+            "type": "array"
           },
           "id": {
             "$ref": "#/components/schemas/ViewId"
@@ -17466,7 +18138,12 @@
             "type": "boolean"
           },
           "layout": {
-            "$ref": "#/components/schemas/ViewLayout"
+            "$ref": "#/components/schemas/ViewLayout",
+            "description": "`table` as well for a board or a calendar of which something is `missing`."
+          },
+          "missing": {
+            "$ref": "#/components/schemas/MissingInView",
+            "description": "What such a view had. It is what it was as soon as that is brought back, or is said anew. Left out if nothing is missing."
           },
           "name": {
             "$ref": "#/components/schemas/ViewName"
@@ -17479,7 +18156,14 @@
           },
           "version": {
             "$ref": "#/components/schemas/ViewVersion",
-            "description": "Another one after each change."
+            "description": "Another one after each change, but for one of its place."
+          },
+          "widths": {
+            "description": "Of the title too. Any other column is as wide as its kind usually is.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnWidth"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -17490,7 +18174,9 @@
           "filters",
           "filter_groups",
           "sorts",
-          "columns",
+          "column_order",
+          "hidden",
+          "widths",
           "folded",
           "version",
           "in_part"
@@ -17768,7 +18454,7 @@
             "type": "object"
           },
           {
-            "description": "What these pages, at most 100, have of their properties changed: ask for it again. Nothing else about\nthem did, so their nodes are as they were.",
+            "description": "What these pages, at most 100, have of their properties changed: ask for it again. Of their nodes only the date of the\nlast edit and who made it are other ones.",
             "properties": {
               "page_ids": {
                 "items": {
@@ -17790,8 +18476,18 @@
             "type": "object"
           },
           {
-            "description": "A property, an option, or a column or view of a database that the reader may know of was made, changed\nor deleted, or more than 100 values at once: ask again for what is on the screen.",
+            "description": "A property, an option, or a column or view of a database that the reader may know of was made, changed\nor deleted, or more than 100 values at once.",
             "properties": {
+              "database_ids": {
+                "description": "The databases that show it, of those that the reader can open: whoever has one of them on the screen asks for it again.\nNone for a property that no database shows. `null` if it can be any of them, or a page that is no row.",
+                "items": {
+                  "$ref": "#/components/schemas/PageId"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "type": {
                 "enum": [
                   "properties_changed"
@@ -22948,7 +23644,7 @@
         "x-token": "write"
       },
       "patch": {
-        "description": "`bad_request`: `after_property_id` is no column of this database. `page_trashed`: the database is in the trash.",
+        "description": "A view that says an order of its own with `column_order` keeps it. The answer has `was`, the place where the column stood:\nsend it as a request to undo the change. `bad_request`: `after_property_id` is no column of this database. `page_trashed`: the database is in the trash.",
         "operationId": "move_column",
         "parameters": [
           {
@@ -23000,11 +23696,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Database"
+                  "$ref": "#/components/schemas/MovedColumn"
                 }
               }
             },
-            "description": "The database, with its columns in their new order"
+            "description": "The database, with its columns in their new order, and where the column stood"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -23077,6 +23773,15 @@
             "schema": {
               "$ref": "#/components/schemas/ViewId"
             }
+          },
+          {
+            "description": "The day that the filters of the view mean by `today`, for whoever asks. Left out, it is the day in UTC",
+            "in": "query",
+            "name": "today",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Day"
+            }
           }
         ],
         "responses": {
@@ -23123,7 +23828,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/rows": {
       "patch": {
-        "description": "`{\"page_id\": \"…\", \"rows\": [{\"page_id\": \"…\", \"values\": {\"Status\": \"Done\"}}]}`, where the first `page_id` is the database. To undo\nit, send each `was` of the answer with the `id` that it is beside as `page_id`.\n\nIt takes `edit` on each row. `not_found`: a page is no row of this database that the caller can see. `bad_request`: a value does\nnot fit its property. `value_changed`: something has another value by now than `expected` says.\n`conflict`: a cell would hold more than 100 things.",
+        "description": "`{\"page_id\": \"…\", \"rows\": [{\"page_id\": \"…\", \"values\": {\"Status\": \"Done\"}}]}`, where the first `page_id` is the database. To undo\nit, send `was` of the answer as it is.\n\nIt takes `edit` on each row. `not_found`: a page is no row of this database that the caller can see. `bad_request`: a value does\nnot fit its property. `value_changed`: something has another value by now than `expected` says.\n`conflict`: a cell would hold more than 100 things.",
         "operationId": "change_rows",
         "parameters": [
           {
@@ -23411,7 +24116,7 @@
     },
     "/api/workspaces/{workspace_id}/databases/{page_id}/search": {
       "post": {
-        "description": "`{\"page_id\": \"…\", \"filters\": [{\"property\": \"Status\", \"is\": \"any_of\", \"value\": [\"Doing\"]}, {\"property\": \"Due\", \"is\": \"before\", \"value\":\n\"today\"}], \"sorts\": [{\"property\": \"Due\"}]}`. Without filters it gives every row. `count` says how many there are in all, and\n`next` goes in `after` for more.\n\nA POST, so that no address says what somebody filters by. A row that the caller cannot open is not there, and nothing says\nso. With `group_by`, or by a view that is a board, the answer has the first rows of each group, and `groups` how many each has.\nA row changes its place in the list with its values, and the next part goes on after the last row of the one before all the\nsame. `bad_request`: a filter or a sort names something that the caller does not know or does not fit its kind, or `after`\nis from another list. `not_found`: the page is no database, or there is no such view.",
+        "description": "`{\"page_id\": \"…\", \"filters\": [{\"property\": \"Status\", \"is\": \"any_of\", \"value\": [\"Doing\"]}, {\"property\": \"Due\", \"is\": \"before\", \"value\":\n\"today\"}], \"sorts\": [{\"property\": \"Due\"}]}`. Without filters it gives every row. `count` says how many there are in all, and\n`next` goes in `after` for more.\n\nA POST, so that no address says what somebody filters by. A row that the caller cannot open is not there, and nothing says\nso. With `group_by`, or by a view that has one, the answer has the first rows of each group, and `groups` how many each has, and\nthe `value` that a row has there. A calendar is in no groups. With `page_ids` it says where these rows stand now. A row changes its place in the list with its values, and the next part goes on after the last row of the one before all the\nsame. `bad_request`: a filter or a sort names something that the caller does not know or does not fit its kind, or `after`\nis from another list. `not_found`: the page is no database, or there is no such view.",
         "operationId": "search_rows",
         "parameters": [
           {
@@ -29832,8 +30537,8 @@
         "x-level": "full",
         "x-token": "none"
       },
-      "put": {
-        "description": "The address stays. The caller keeps the link from now on: it works for as long as they have full access to\nthe page. `not_found` also for a link that the page does not have.",
+      "patch": {
+        "description": "What is left out stays, and so does the address. The caller keeps the link from now on: it works for as long as\nthey have full access to the page. `value_changed`: it has another value by now than the `expected_…` beside it, and\nnothing is changed. To undo a change, send the `was` of the answer. `not_found` also for a link that the page does\nnot have.",
         "operationId": "change_public_link",
         "parameters": [
           {
@@ -29874,7 +30579,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PublicLinkSettings"
+                "$ref": "#/components/schemas/ChangePublicLink"
               }
             }
           },
@@ -29885,11 +30590,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicLink"
+                  "$ref": "#/components/schemas/ChangedPublicLink"
                 }
               }
             },
-            "description": "The link"
+            "description": "The link, and what was there before"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -29922,7 +30627,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Changes the name of a public link, what it shows, and when it ends.",
+        "summary": "Changes the name of a public link, what it shows, or when it ends.",
         "tags": [
           "sharing"
         ],
@@ -30678,6 +31383,262 @@
         "x-level": "edit",
         "x-mcp": "off",
         "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/text-help": {
+      "post": {
+        "description": "The answer comes afterwards: read it again and again with `seen` until it is not `running` any more. It is a suggestion:\nnothing on the page is changed, and nothing of it is stored. Only by this something goes to a provider: the text in the\nrequest, without the addresses of its links and without the names of people and pages in it, and the title of the page\nwhere something new is written.\n\nA person has one of these at a time in a workspace: another one stops it. `forbidden`: AI is turned off on this server,\nthe workspace has no assistant, the page is in a space that is closed to it, or the caller has not agreed to where their\ntext goes. `conflict`: it needs more than there is for a whole day. `rate_limited`: the caller or the workspace has used\nwhat they may in a day, and `Retry-After` says when there is more.",
+        "operationId": "start_text_help",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTextHelp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextHelpNow"
+                }
+              }
+            },
+            "description": "It is being written"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Asks for help with the text of a page: to improve it, to translate it, to go on from there.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "change",
+        "x-level": "edit",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}": {
+      "get": {
+        "description": "While it is `running`, send the `revision` of the last answer as `seen`: then the next one comes as soon as there is\nmore. Each has all of the text so far. What nobody reads for 90 seconds is stopped, and what has ended is there for as\nlong and then gone: `not_found`.",
+        "operationId": "get_text_help",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "help_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TextHelpId"
+            }
+          },
+          {
+            "description": "The `revision` of the last answer: this one comes when there is something new, or after ten seconds. Without\nit the answer comes at once.",
+            "in": "query",
+            "name": "seen",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AiRevision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextHelpNow"
+                }
+              }
+            },
+            "description": "The suggestion"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets help with a text as far as it has come.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}/stop": {
+      "post": {
+        "description": "What the model has written until then stays to be read for a while. Nothing more is asked of the provider.",
+        "operationId": "cancel_text_help",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "help_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TextHelpId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is not being written any more"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Stops help that is being written.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "change",
+        "x-token": "none"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/threads": {
@@ -32362,8 +33323,74 @@
         "x-level": "full",
         "x-token": "full"
       },
+      "get": {
+        "description": "`{\"property_id\": \"…\"}`. The id is in `get_database` for a column, in `list_page_properties` for a page and in\n`list_properties` for the workspace.\n\nWhoever can read a page that has a value of it, or the database that it belongs to, knows it. `deleted_options` are those of\nthe last 30 days, for `restore_option`: only for somebody who can bring them back.",
+        "operationId": "get_property",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PropertyId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyDetails"
+                }
+              }
+            },
+            "description": "The property"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Reads one property, with its options and with those that were deleted.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      },
       "patch": {
-        "description": "What is left out stays. For a column of a database it takes `edit` on the database. A property of the workspace is changed by\neverybody but guests. `conflict`: its home has another one with this name, whatever its case and its\naccents, or it is of the workspace and the name is \"Tags\" (`field` is `name`); or it is the tags of the\nworkspace, which cannot be changed. `bad_request`: `relates_to` for a property that is no relation, or that names no database.",
+        "description": "What is left out stays. The answer has `was`: send it as a request to undo the change. For a column of a database it takes\n`edit` on the database. A property of the workspace is changed by everybody but guests. `conflict`: its home has another one\nwith this name, whatever its case and its accents, or a database would have two columns called so, or it is of the workspace\nand the name is \"Tags\" (`field` is `name`); or it is the tags of the workspace, which cannot be changed. `value_changed`: it is\nnot what `expected_name` or `expected_relates_to` says. `bad_request`: `relates_to` for a property that is no relation, or that names no database.",
         "operationId": "change_property",
         "parameters": [
           {
@@ -32407,11 +33434,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Property"
+                  "$ref": "#/components/schemas/ChangedProperty"
                 }
               }
             },
-            "description": "The changed property"
+            "description": "The changed property, and what it was"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -32551,7 +33578,7 @@
     },
     "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}": {
       "delete": {
-        "description": "For a column of a database it takes full access to the database. An option of a property of the\nworkspace is deleted by an admin. One that is not there stays away. `conflict`: the property is the tags of the workspace, and a tag\nis deleted with `delete_tag`.",
+        "description": "It can be brought back for 30 days, with `restore_option`. For a column of a database it takes full access to the database. An\noption of a property of the workspace is deleted by an admin. One that is not there stays away. `conflict`: the property is\nthe tags of the workspace, and a tag is deleted with `delete_tag`, for good.",
         "operationId": "delete_option",
         "parameters": [
           {
@@ -32630,7 +33657,7 @@
         "x-token": "full"
       },
       "patch": {
-        "description": "What is left out stays. It takes what making one takes. `conflict`: the property has another option with this name, whatever\nits case (`field` is `name`). `bad_request`: `after_option_id` is no option of this\nproperty.",
+        "description": "What is left out stays. The answer has `was`: send it as a request to undo the change. It takes what making one takes.\n`conflict`: the property has another option with this name, whatever its case (`field` is `name`). `bad_request`:\n`after_option_id` is no option of this property. `value_changed`: it is not what `expected_name` or `expected_color` says.",
         "operationId": "change_option",
         "parameters": [
           {
@@ -32682,11 +33709,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PropertyOption"
+                  "$ref": "#/components/schemas/ChangedOption"
                 }
               }
             },
-            "description": "The changed option"
+            "description": "The changed option, and what it was"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -32728,6 +33755,94 @@
         "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}/restore": {
+      "post": {
+        "description": "It comes back as the last one of its property. `get_property` has those that can be brought back. It takes what deleting it\ntakes. A page that has another option of a `select` by now keeps that. `conflict`: the property has another option with this\nname by now (`field` is `name`), or 500 of them. `not_found`: it was deleted more than 30 days ago, or never.",
+        "operationId": "restore_option",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PropertyId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "option_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OptionId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOption"
+                }
+              }
+            },
+            "description": "The option"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Brings a deleted option back, to every page that had it.",
+        "tags": [
+          "properties"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "full",
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/properties/{property_id}/restore": {

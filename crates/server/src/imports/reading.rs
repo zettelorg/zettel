@@ -7,6 +7,7 @@ use zettel_db::imports::{ReadNote, UnreadNote};
 
 use super::blocks::{FileContent, WantedFile};
 use super::session::Session;
+use super::source::Said;
 use super::tally::Tally;
 use super::whole::{Bounds, NoPages, Whole, whole};
 
@@ -64,10 +65,11 @@ fn read<R: Read + Seek>(
             tally.once(ImportWarning::PageTooLarge);
             // Whoever reads the report knows as well what becomes of what was said about it.
             let (export, beside) = session.split((bounds.room, session.is_all));
-            let (draft, _extras) = export.without_content(ordinal, &[], beside)?;
+            let (draft, _extras) = export.without_content(ordinal, &[], (Said::Kept, beside))?;
             tally.add_all(&draft.tally);
             let originals = session.export.originals(ordinal, session.max_file_bytes);
-            let sizes = originals.into_iter();
+            tally.add(ImportWarning::FilesLeftOut, originals.too_large.len());
+            let sizes = originals.kept.into_iter();
             let sizes = sizes.filter_map(|file| session.export.archive().size_of(file));
             let note = ReadNote {
                 ordinal,

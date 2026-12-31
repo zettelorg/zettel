@@ -50,7 +50,7 @@ use crate::tenancy::{send, uri, world as two_workspaces};
 
 /// Gives every page, older version, space, file, tag, property, option, view, archive, imported note and person
 /// a name that is a mark, and every text that a page has as a value.
-const NAMES: [&str; 16] = [
+const NAMES: [&str; 18] = [
     "UPDATE users u SET display_name = 'PERSON-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM users) n WHERE n.id = u.id",
     "UPDATE pages p SET title = 'SECRET-' || n.number || '.', other_names = ARRAY['SECRET-' || n.number || '.']
@@ -93,6 +93,15 @@ const NAMES: [&str; 16] = [
         SET text_value = CASE type WHEN 'url' THEN 'https://example.org/' ELSE '' END || 'CELL-' || n.number || '.'
        FROM (SELECT ctid, row_number() OVER (ORDER BY page_id, property_id) AS number FROM property_values
               WHERE text_value IS NOT NULL) n WHERE n.ctid = v.ctid",
+    "UPDATE deleted_options o SET name = 'OPTION-' || 100000 + n.number || '.'
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM deleted_options) n WHERE n.id = o.id",
+    // A program of everybody who has a token has changed every value there is, as it has renamed every page.
+    "INSERT INTO token_activity_values (workspace_id, activity_id, page_id, property_id, was, became)
+     SELECT DISTINCT ON (a.id, v.property_id) v.workspace_id, a.id, v.page_id, v.property_id,
+            to_jsonb('CELL-' || 100000 + n.number || '.'), to_jsonb(coalesce(v.target_page_id::text, v.person_id::text, 'Other'))
+       FROM property_values v JOIN token_activity a ON a.workspace_id = v.workspace_id AND a.subject_id = v.page_id
+       JOIN (SELECT ctid, row_number() OVER (ORDER BY page_id, property_id, slot) AS number FROM property_values) n ON n.ctid = v.ctid
+      WHERE a.operation = 'change_page'",
     "UPDATE imports i SET file_name = 'ZIP-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM imports) n WHERE n.id = i.id",
     "UPDATE import_items i SET title = 'NOTE-' || n.number || '.'

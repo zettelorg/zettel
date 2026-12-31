@@ -96,6 +96,8 @@ fn params(chat: &Chat<'_>) -> Result<MessageCreateParams, Broken> {
     })?;
     Ok(match chat.calls {
         Calls::Allowed => params,
+        // Without tools there is nothing to choose, and a provider refuses who says so all the same.
+        Calls::NotNow if chat.tools.is_empty() => params,
         Calls::NotNow => params.tool_choice(BetaToolChoice::none()),
     })
 }

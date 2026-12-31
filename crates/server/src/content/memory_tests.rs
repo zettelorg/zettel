@@ -16,7 +16,7 @@ use zettel_test_support::until_equal;
 use super::*;
 use crate::Config;
 use crate::collab::load;
-use crate::content::share::settled;
+use crate::content::share::for_visitor;
 use crate::content::stored;
 use crate::content::testing::Stage;
 use crate::content::writing::Writing;
@@ -304,7 +304,7 @@ async fn a_visitor_reads_a_page_when_there_is_memory_for_it_and_not_before() -> 
         drop(first);
         anyhow::Ok(())
     };
-    let (read, changed) = tokio::join!(settled(state, (&visitor, network), root), meanwhile);
+    let (read, changed) = tokio::join!(for_visitor(state, &visitor, (network, root)), meanwhile);
     changed?;
     let (now, _claim) = read?.unwrap();
     assert_eq!(now.blocks().await?.len(), 1);

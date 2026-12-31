@@ -20,7 +20,7 @@ use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError};
 
 /// The tables that an import fills, each counted by a statement.
-const COUNTS: [&str; 7] = [
+const COUNTS: [&str; 9] = [
     "ANALYZE pages",
     "ANALYZE access_lists",
     "ANALYZE property_values",
@@ -28,6 +28,8 @@ const COUNTS: [&str; 7] = [
     "ANALYZE page_projection",
     "ANALYZE files",
     "ANALYZE blobs",
+    "ANALYZE comment_threads",
+    "ANALYZE comments",
 ];
 
 /// A note with everything that its page gets.
@@ -326,6 +328,8 @@ impl Db {
             ImportItemFilter::Imported,
             ImportItemFilter::Failed,
             ImportItemFilter::Existing,
+            // A note has no page there, and what is said about that place is as true as before.
+            ImportItemFilter::Clone,
         ];
         let warnings = self.warning_totals(job, &made).await?;
         Ok(ImportOutcome {

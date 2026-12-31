@@ -100,7 +100,9 @@ mod personal;
 mod place;
 mod previews;
 mod property;
+mod property_option;
 mod public;
+mod public_change;
 mod row_changes;
 mod rows;
 mod said_person;
@@ -109,6 +111,7 @@ mod scim;
 mod search;
 mod secret;
 mod sent_file;
+mod setup;
 mod several;
 mod sharing;
 mod signs;
@@ -117,6 +120,7 @@ mod sso;
 mod sso_rules;
 mod tags;
 mod text;
+mod text_help;
 mod time;
 mod token;
 mod trash;
@@ -182,8 +186,8 @@ pub use conversation::{
     AiTurnStanding, AiTurnState, NewAiConversation, NewAiTurn, kept_of_answer,
 };
 pub use database::{
-    ColumnAndPlace, ColumnDraft, Database, DatabaseDraft, DatabaseParts, MoveColumn, NewColumn,
-    NewDatabase, PageKind,
+    ColumnAndPlace, ColumnDraft, Database, DatabaseDraft, DatabaseParts, MoveColumn, MovedColumn,
+    NewColumn, NewDatabase, PageKind,
 };
 pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode, WrongBody, WrongField};
@@ -203,7 +207,8 @@ pub use ids::{
     AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AppSignInId,
     AuditEntryId, CommentId, ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId,
     NotificationId, OptionId, PageId, PropertyId, PublicLinkId, SessionId, SpaceId, SsoRuleId,
-    TagId, ThreadId, TokenActivityId, UserId, VersionId, ViewId, ViewVersion, WorkspaceId,
+    TagId, TextHelpId, ThreadId, TokenActivityId, UserId, VersionId, ViewId, ViewVersion,
+    WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -257,9 +262,12 @@ pub use previews::{
     LinkPreviewState, LinkPreviewUse, PreviewDescription, PreviewHost, PreviewTitle,
 };
 pub use property::{
-    ChangeOption, ChangeProperty, DatabaseOrNone, DeletedProperty, ListPlace, NewOption,
-    NewProperty, NewPropertyKind, OptionEdit, OptionName, Property, PropertyDraft, PropertyHome,
-    PropertyKind, PropertyList, PropertyName, PropertyOption, PropertyRef,
+    ChangeProperty, ChangedProperty, DatabaseOrNone, DeletedProperty, ListPlace, NewProperty,
+    NewPropertyKind, Property, PropertyDetails, PropertyDraft, PropertyHome, PropertyKind,
+    PropertyList, PropertyName, PropertyRef,
+};
+pub use property_option::{
+    ChangeOption, ChangedOption, DeletedOption, NewOption, OptionEdit, OptionName, PropertyOption,
 };
 pub use public::{
     CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
@@ -269,12 +277,18 @@ pub use public::{
     PublicTableCell, PublicTableRow, SetPublicLinks, ShownAddress, WorkspacePublicLink,
     WorkspacePublicLinks,
 };
+pub use public_change::{
+    ChangePublicLink, ChangedPublicLink, PublicLinkEdit, PublicLinkEnd, PublicLinkField,
+    PublicLinkNameInput,
+};
 pub use row_changes::{
-    ChangeRows, ChangedRows, MoveRow, NewRow, RowDraft, RowMove, RowPage, RowValues, RowWas,
+    ChangeRows, ChangedRow, ChangedRows, MoveRow, NewRow, RowDraft, RowMove, RowPage, RowValues,
+    RowWas,
 };
 pub use rows::{
     Comparison, Direction, FilterGroup, Fits, GroupKey, MAX_FILTERS, Row, RowField, RowGroup,
-    RowLimit, RowList, RowPlace, RowSort, RowSubject, RowTest, RowsGroup, SearchRows, ShownDays,
+    RowLimit, RowList, RowPlace, RowSort, RowStands, RowSubject, RowTest, RowsGroup, SearchRows,
+    ShownDays,
 };
 pub use said_person::{PersonByWord, SaidPerson};
 pub use saying::{
@@ -295,6 +309,7 @@ pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,
 };
 pub use sent_file::{AndFiles, FileContent, FileContentError, FileSource, NewFile, SentFile};
+pub use setup::{ColumnWidth, Pixels, PropertyOrNone, SaidRows, SaidSetup, WrongWidth};
 pub use several::{
     MovePages, MovedPages, PagesMove, PagesNow, PagesRestore, PagesTagging, PagesWere, PlacedPage,
     ReadersOfPages, SeveralPages, TagPages, TaggedPages, TagsOfPage, TrashPages, TrashedPages,
@@ -325,6 +340,10 @@ pub use text::{
     SINGLE_LINE_PATTERN, SpaceName, TakeoverReason, TextError, TokenName, WorkspaceName,
     WorkspaceSlug,
 };
+pub use text_help::{
+    HelpAsked, HelpLanguage, HelpWish, NewTextHelp, TextChange, TextHelpNow, TextHelpState,
+    TextTask,
+};
 pub use time::{Day, Timestamp};
 pub use token::{
     ApiToken, ApiTokenList, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime,
@@ -343,8 +362,8 @@ pub use version::{
     VersionNameInput,
 };
 pub use view::{
-    ChangeView, ChangedView, NewView, Pixels, PropertyOrNone, SaidSetup, ShownColumn, View,
-    ViewLayout, ViewName, ViewSeen, ViewSetup, WrongWidth,
+    ChangeView, ChangedView, MissingInView, NewView, View, ViewLayout, ViewName, ViewSeen,
+    ViewSetup,
 };
 pub use words::UnknownWord;
 pub use workspace::{NewWorkspace, UpdateWorkspace, WorkspaceRole, WorkspaceSummary};
@@ -442,6 +461,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     personal::export(&config)?;
     previews::export(&config)?;
     public::export(&config)?;
+    public_change::export(&config)?;
     sso::export(&config)?;
     sso_rules::export(&config)?;
     app_sign_in::export(&config)?;
@@ -456,6 +476,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     sent_file::export(&config)?;
     tags::export(&config)?;
     property::export(&config)?;
+    property_option::export(&config)?;
     value::export(&config)?;
     view::export(&config)?;
     row_changes::export(&config)?;
@@ -468,5 +489,6 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     search::export(&config)?;
     ai::export(&config)?;
     conversation::export(&config)?;
+    text_help::export(&config)?;
     event::export(&config)
 }

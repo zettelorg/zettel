@@ -293,12 +293,47 @@ impl TryFrom<MoveColumn> for ListPlace<PropertyId> {
     }
 }
 
+page_answer! {
+    /// A database after a column of it was moved.
+    pub struct MovedColumn {
+        pub columns: Vec<Property>,
+        pub views: Vec<View>,
+        /// As in `get_database`.
+        pub deleted: Vec<DeletedProperty>,
+        /// Where the column stood. Send it as a request to undo the change. Left out if it stands where it stood.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub was: Option<MoveColumn>,
+    }
+}
+
+impl MovedColumn {
+    #[must_use]
+    pub fn new(page: Page, parts: DatabaseParts, was: Option<ListPlace<PropertyId>>) -> Self {
+        let DatabaseParts {
+            columns,
+            views,
+            deleted,
+        } = parts;
+        let was = was.map(|place| {
+            let (position, after_property_id) = ListPlace::said(Some(place));
+            MoveColumn {
+                position,
+                after_property_id,
+            }
+        });
+        as_page_answer!(page; MovedColumn { columns, views, deleted, was })
+    }
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     PageKind::export_all(config)?;
     Database::export_all(config)?;
     NewDatabase::export_all(config)?;
     NewColumn::export_all(config)?;
-    MoveColumn::export_all(config)
+    MoveColumn::export_all(config)?;
+    MovedColumn::export_all(config)
 }
 
 #[cfg(test)]

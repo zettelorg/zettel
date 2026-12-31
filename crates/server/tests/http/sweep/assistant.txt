@@ -7,6 +7,7 @@ get_space_audience
 list_favorites
 list_files
 list_page_backlinks
+list_page_properties
 list_page_tree
 list_pages
 list_recent_pages

@@ -32,7 +32,7 @@ pub(crate) use markdown::parsed;
 pub(crate) use marking::{Words, start_thread_on, take_off};
 pub(crate) use memory::{Claim, ContentTurns, PATIENCE as MEMORY_PATIENCE};
 pub(crate) use names::NameBook;
-pub(crate) use share::settled;
+pub(crate) use share::for_visitor;
 pub(crate) use showing::{may_show, show};
 pub(crate) use stored::{Content, Found, read_for_export};
 

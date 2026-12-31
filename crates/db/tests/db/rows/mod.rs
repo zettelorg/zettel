@@ -1,5 +1,6 @@
 //! The rows of a database as one person may read them: filtered, sorted, grouped and counted.
 
+mod between;
 mod groups;
 mod list;
 mod model;

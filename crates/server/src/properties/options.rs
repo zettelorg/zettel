@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    ChangeOption, ListPlace, NewOption, OptionEdit, OptionId, PropertyId, PropertyOption,
-    WorkspaceId,
+    ChangeOption, ChangedOption, ListPlace, NewOption, OptionEdit, OptionId, PropertyId,
+    PropertyOption, WorkspaceId,
 };
 
 use super::{OptionPath, PropertyPath};
@@ -57,9 +57,9 @@ pub(crate) async fn create_option(
 
 /// Gives an option another name, colour or place, on every page that has it.
 ///
-/// What is left out stays. It takes what making one takes. `conflict`: the property has another option with this name, whatever
-/// its case (`field` is `name`). `bad_request`: `after_option_id` is no option of this
-/// property.
+/// What is left out stays. The answer has `was`: send it as a request to undo the change. It takes what making one takes.
+/// `conflict`: the property has another option with this name, whatever its case (`field` is `name`). `bad_request`:
+/// `after_option_id` is no option of this property. `value_changed`: it is not what `expected_name` or `expected_color` says.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}",
@@ -78,7 +78,7 @@ pub(crate) async fn create_option(
     ),
     request_body = ChangeOption,
     responses(
-        (status = 200, description = "The changed option", body = PropertyOption),
+        (status = 200, description = "The changed option, and what it was", body = ChangedOption),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -91,7 +91,7 @@ pub(crate) async fn change_option(
         option_id,
     }): PathParams<OptionPath>,
     Body(change): Body<ChangeOption>,
-) -> Result<Json<PropertyOption>, AppError> {
+) -> Result<Json<ChangedOption>, AppError> {
     let edit = OptionEdit::try_from(change)?;
     let changed = state
         .db()
@@ -101,9 +101,9 @@ pub(crate) async fn change_option(
 
 /// Deletes an option and takes it off every page, also off those that the caller cannot see.
 ///
-/// For a column of a database it takes full access to the database. An option of a property of the
-/// workspace is deleted by an admin. One that is not there stays away. `conflict`: the property is the tags of the workspace, and a tag
-/// is deleted with `delete_tag`.
+/// It can be brought back for 30 days, with `restore_option`. For a column of a database it takes full access to the database. An
+/// option of a property of the workspace is deleted by an admin. One that is not there stays away. `conflict`: the property is
+/// the tags of the workspace, and a tag is deleted with `delete_tag`, for good.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}",
@@ -138,4 +138,42 @@ pub(crate) async fn delete_option(
         .delete_option(&scope, (property_id, option_id))
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Brings a deleted option back, to every page that had it.
+///
+/// It comes back as the last one of its property. `get_property` has those that can be brought back. It takes what deleting it
+/// takes. A page that has another option of a `select` by now keeps that. `conflict`: the property has another option with this
+/// name by now (`field` is `name`), or 500 of them. `not_found`: it was deleted more than 30 days ago, or never.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}/restore",
+    tag = "properties",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("full")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("full")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("property_id" = PropertyId, Path),
+        ("option_id" = OptionId, Path),
+    ),
+    responses(
+        (status = 200, description = "The option", body = PropertyOption),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn restore_option(
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberWithFull>,
+    PathParams(OptionPath {
+        property_id,
+        option_id,
+    }): PathParams<OptionPath>,
+) -> Result<Json<PropertyOption>, AppError> {
+    let restored = state.db().restore_option(&scope, (property_id, option_id));
+    Ok(Json(restored.await?))
 }

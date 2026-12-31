@@ -2,25 +2,22 @@
 
 use sqlx::types::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ColumnAndPlace, ColumnDraft, Database, ListPlace, Made, PageId,
-    Position, Property, PropertyId, PropertyRef,
+    AccessLevel, ApiErrorCode, ColumnAndPlace, ColumnDraft, Database, DatabaseParts, ListPlace,
+    Made, MovedColumn, Page, PageId, Property, PropertyId, PropertyRef,
 };
 
-use super::read::{Structure, read_database};
-use crate::codec::decode;
-use crate::properties::{Here, KnownProperties, insert_property, knows_all, tell_of};
+use super::read::{Structure, read_parts};
+use crate::properties::{
+    Here, KnownProperties, columns_are_told_apart, fold_names, insert_property, knows_all,
+};
 use crate::tags::make_property;
-use crate::tree::{Other, Place, place, read_page};
+use crate::tree::{ListInOrder, read_page};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Constraint, Db, DbError, Named, Refusal, Scope};
 
 impl Refusal {
     const TOO_MANY_COLUMNS: Self =
         Self::new(ApiErrorCode::Conflict, "a database has at most 100 columns");
-    const IS_A_COLUMN: Self = Self::new(
-        ApiErrorCode::Conflict,
-        "the database has a column with this name already",
-    );
     const NO_COLUMN: Self = Self::new(ApiErrorCode::NotFound, "the database has no such column");
     const NOT_AFTER_THIS_COLUMN: Self = Self::new(
         ApiErrorCode::BadRequest,
@@ -33,27 +30,19 @@ impl Refusal {
     );
 }
 
-/// The columns of a database with their places. Nobody else changes them before the end of the transaction.
+/// The columns of a database, in their order.
 async fn columns_of(
     tx: &mut WorkspaceTx,
     database: PageId,
-) -> Result<Vec<Other<PropertyId>>, DbError> {
-    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+) -> Result<ListInOrder<PropertyId>, DbError> {
+    let sql = (
         "SELECT property_id, position FROM database_columns
           WHERE workspace_id = $1 AND database_id = $2 ORDER BY position, property_id",
-    )
-    .bind(tx.scope().workspace_id().0)
-    .bind(database.0)
-    .fetch_all(tx.conn())
-    .await?;
-    let columns = rows.into_iter().map(|(id, position)| {
-        Ok(Other {
-            id: PropertyId(id),
-            position: decode(position)?,
-            is_shown: true,
-        })
-    });
-    columns.collect()
+        "UPDATE database_columns c SET position = new.position
+           FROM unnest($3::uuid[], $4::text[]) AS new (id, position)
+          WHERE c.workspace_id = $1 AND c.database_id = $2 AND c.property_id = new.id",
+    );
+    ListInOrder::read(tx, database.0, sql).await
 }
 
 /// Refuses more columns than a database can have.
@@ -68,37 +57,11 @@ pub(crate) async fn has_room_for(
     Ok(())
 }
 
-/// Where a column goes among the others, which get new places if there is no room.
-async fn find_place(
-    tx: &mut WorkspaceTx,
-    database: PageId,
-    (others, to): (&[Other<PropertyId>], ListPlace<PropertyId>),
-) -> Result<Position, DbError> {
-    let Place {
-        position,
-        renumbered,
-    } = place(others, to, Refusal::NOT_AFTER_THIS_COLUMN)?;
-    if !renumbered.is_empty() {
-        let (ids, positions): (Vec<Uuid>, Vec<String>) = renumbered
-            .into_iter()
-            .map(|(id, position)| (id.0, String::from(position)))
-            .unzip();
-        sqlx::query(
-            "UPDATE database_columns c SET position = new.position
-               FROM unnest($3::uuid[], $4::text[]) AS new (id, position)
-              WHERE c.workspace_id = $1 AND c.database_id = $2 AND c.property_id = new.id",
-        )
-        .bind(tx.scope().workspace_id().0)
-        .bind(database.0)
-        .bind(ids)
-        .bind(positions)
-        .execute(tx.conn())
-        .await?;
-    }
-    Ok(position)
-}
-
-/// Makes a property a column of a database, which has it not.
+/// Makes a property a column of a database.
+///
+/// # Errors
+///
+/// `conflict` if it is one already, or if another one is called so. `bad_request` for one to go after that is none.
 pub(crate) async fn add_as_column(
     tx: &mut WorkspaceTx,
     database: PageId,
@@ -106,7 +69,10 @@ pub(crate) async fn add_as_column(
     to: ListPlace<PropertyId>,
 ) -> Result<(), DbError> {
     let others = columns_of(tx, database).await?;
-    let position = find_place(tx, database, (&others, to)).await?;
+    if others.has(property) {
+        return Err(Refusal::IS_A_COLUMN.into());
+    }
+    let position = others.find(tx, to, Refusal::NOT_AFTER_THIS_COLUMN).await?;
     sqlx::query(
         "INSERT INTO database_columns (workspace_id, database_id, property_id, home, position)
          SELECT $1, $2, id, home, $4 FROM properties WHERE workspace_id = $1 AND id = $3",
@@ -117,7 +83,7 @@ pub(crate) async fn add_as_column(
     .bind(position.as_str())
     .execute(tx.conn())
     .await?;
-    Ok(())
+    columns_are_told_apart(tx, property).await
 }
 
 /// The property of the workspace that somebody wants as a column.
@@ -125,10 +91,9 @@ async fn of_the_workspace(
     tx: &mut WorkspaceTx,
     (known, property): (&KnownProperties, &PropertyRef),
 ) -> Result<Property, DbError> {
-    let said = [(property, "property")];
-    let found = known.meant_by(tx.conn(), &said).await?;
-    let found = found.first().copied().cloned();
-    let found = found.ok_or(Refusal::UNKNOWN_PROPERTY.in_field("property"))?;
+    let folded = fold_names(tx.conn(), [property].into_iter()).await?;
+    let folded = folded.get(property.as_str()).map_or("", String::as_str);
+    let found = known.meant((property, folded, "property"))?.clone();
     // One of another database is known here by nothing but its id, and stays there.
     if found.database_id.is_some() {
         let named = Named::Said {
@@ -189,38 +154,12 @@ impl Db {
                 of_the_workspace(&mut tx, (&known, property)).await?.id
             }
         };
-        self.names_differ(&mut tx, database, property_id).await?;
         add_as_column(&mut tx, database, property_id, new.place).await?;
-        tell_of(&mut tx, (property_id, Some(database))).await?;
+        tell_database(&mut tx, database).await?;
         let known = KnownProperties::here(tx.conn(), &scope, here).await?;
         let made = known.get(property_id).cloned();
         tx.commit().await?;
         made.ok_or_else(|| DbError::Internal(anyhow::anyhow!("a new column is not there")))
-    }
-
-    /// Refuses a column that is called as one that is there, itself included: of two that are called alike, a name would mean
-    /// only one.
-    async fn names_differ(
-        &self,
-        tx: &mut WorkspaceTx,
-        database: PageId,
-        property: PropertyId,
-    ) -> Result<(), DbError> {
-        let taken: Option<bool> = sqlx::query_scalar(
-            "SELECT t.id = $3 FROM database_columns c
-               JOIN properties t ON t.workspace_id = $1 AND t.id = c.property_id
-              WHERE c.workspace_id = $1 AND c.database_id = $2
-                AND folded(t.name) = (SELECT folded(name) FROM properties WHERE workspace_id = $1 AND id = $3) LIMIT 1",
-        )
-        .bind(tx.scope().workspace_id().0)
-        .bind(database.0)
-        .bind(property.0)
-        .fetch_optional(tx.conn())
-        .await?;
-        match taken {
-            None => Ok(()),
-            Some(_) => Err(Refusal::IS_A_COLUMN.in_field("name").into()),
-        }
     }
 
     /// Moves a column among the others, for everybody.
@@ -234,7 +173,7 @@ impl Db {
         scope: &Scope,
         (database, property): (PageId, PropertyId),
         to: ListPlace<PropertyId>,
-    ) -> Result<Database, DbError> {
+    ) -> Result<MovedColumn, DbError> {
         retry(|| self.move_column_once(scope, (database, property), to)).await
     }
 
@@ -243,13 +182,13 @@ impl Db {
         scope: &Scope,
         (database, property): (PageId, PropertyId),
         to: ListPlace<PropertyId>,
-    ) -> Result<Database, DbError> {
+    ) -> Result<MovedColumn, DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.live_page(database, AccessLevel::Edit).await?;
         let mut others = columns_of(&mut tx, database).await?;
-        let at = others.iter().position(|column| column.id == property);
-        others.remove(at.ok_or(Refusal::NO_COLUMN)?);
-        let position = find_place(&mut tx, database, (&others, to)).await?;
+        let stood = others.take(property).ok_or(Refusal::NO_COLUMN)?;
+        let position = others.find(&mut tx, to, Refusal::NOT_AFTER_THIS_COLUMN);
+        let position = position.await?;
         sqlx::query(
             "UPDATE database_columns SET position = $4
               WHERE workspace_id = $1 AND database_id = $2 AND property_id = $3",
@@ -260,7 +199,10 @@ impl Db {
         .bind(position.as_str())
         .execute(tx.conn())
         .await?;
-        self.end_with_columns(tx, database).await
+        let stands = columns_of(&mut tx, database).await?.take(property);
+        let was = Some(stood).filter(|stood| Some(*stood) != stands);
+        let (page, parts) = self.end_with_columns(tx, database).await?;
+        Ok(MovedColumn::new(page, parts, was))
     }
 
     /// Takes a property of the workspace out of the columns. The pages keep their values of it. A column that is not there
@@ -307,7 +249,8 @@ impl Db {
         if gone.rows_affected() == 0 {
             return Err(Refusal::NO_COLUMN.into());
         }
-        self.end_with_columns(tx, database).await
+        let (page, parts) = self.end_with_columns(tx, database).await?;
+        Ok(Database::new(page, parts))
     }
 
     /// The end of a change to the columns that nobody but the database shows.
@@ -315,13 +258,13 @@ impl Db {
         &self,
         mut tx: WorkspaceTx,
         database: PageId,
-    ) -> Result<Database, DbError> {
+    ) -> Result<(Page, DatabaseParts), DbError> {
         tell_database(&mut tx, database).await?;
         let scope = tx.scope().clone();
         let page = read_page(tx.conn(), &scope, database).await?;
-        let now = read_database(tx.conn(), &scope, page).await?;
+        let parts = read_parts(tx.conn(), &scope, database).await?;
         tx.commit().await?;
-        Ok(now)
+        Ok((page, parts))
     }
 }
 
@@ -334,9 +277,11 @@ pub(super) async fn tell_database(tx: &mut WorkspaceTx, database: PageId) -> Res
             .fetch_optional(tx.conn())
             .await?;
     let list = list.ok_or(Constraint::PageUnknown.refusal())?;
+    let list = zettel_api::AccessListId(list);
     tx.signal(crate::WorkspaceSignal::PropertiesChanged {
         known: crate::KnownTo::Readers,
-        lists: vec![zettel_api::AccessListId(list)],
+        lists: vec![list],
+        databases: vec![(database, list)],
     });
     Ok(())
 }

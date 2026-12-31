@@ -203,16 +203,17 @@ struct LogLine {
     detail: Option<String>,
 }
 
-/// The link that a line about an address names by its id: one whose address was shown again, or made anew. A
+/// The link that a line names by its id: one whose address was shown again, or made anew, or that has another keeper. A
 /// page has several, so the line says which. The link may have ended since. An admin had its id from the list
 /// of links while it was there, and the id opens nothing.
 fn link_named(line: &LogLine) -> BTreeSet<Uuid> {
-    let about_address = [
+    let about_one = [
         AuditAction::PublicLinkAddressShown,
         AuditAction::PublicLinkRenewed,
+        AuditAction::PublicLinkTaken,
     ];
     let detail = line.detail.as_deref();
-    let detail = detail.filter(|_| about_address.contains(&line.action));
+    let detail = detail.filter(|_| about_one.contains(&line.action));
     detail.map(ids_in).unwrap_or_default()
 }
 
@@ -559,8 +560,17 @@ impl Truth {
         for line in self.log.iter().filter(|it| it.workspace == workspace) {
             known.ids.insert(line.id);
             let detail = line.detail.as_deref().unwrap_or_default();
-            // They knew of every tag.
-            let was_known = line.action == AuditAction::TagDeleted;
+            let reads_it = |page: Uuid| {
+                let page = self.page(page);
+                page.is_some_and(|page| self.on_page(caller, page) > 0)
+            };
+            // They knew of every tag, and of every property of the workspace. That of a database is for whoever can
+            // open it.
+            let was_known = line.action == AuditAction::TagDeleted
+                || (matches!(
+                    line.action,
+                    AuditAction::PropertyDeleted | AuditAction::OptionDeleted
+                ) && (line.subject).is_some_and(|id| id == workspace || reads_it(id)));
             if line.actor == Some(caller.user) || was_known {
                 known.marks.extend(marks(detail));
             }

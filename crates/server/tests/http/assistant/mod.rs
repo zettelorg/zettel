@@ -5,6 +5,7 @@ mod connections;
 mod conversations;
 mod questions;
 mod reads;
+pub(crate) mod texts;
 mod workspace;
 
 use anyhow::{Context as _, Result};

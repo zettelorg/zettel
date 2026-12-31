@@ -1,8 +1,8 @@
 //! All rows of a view for a file, some hundred at a time: a file can be longer than what anybody should keep in memory.
 
-use zettel_api::{NamedValue, PageId, PageTitle, Property, SaidSetup, ViewId};
+use zettel_api::{Day, NamedValue, PageId, PageTitle, Property, SaidSetup, ViewId};
 
-use super::list::{asked_for, every_row, shown_columns};
+use super::list::{asked_for, every_row};
 use crate::databases::Structure;
 use crate::properties::Values;
 use crate::tree::read_nodes;
@@ -37,7 +37,8 @@ pub struct SavedRow {
 }
 
 impl Db {
-    /// Finds the rows of a view that go into a file, or all rows of the database.
+    /// Finds the rows of a view that go into a file, or all rows of the database. `today` is the day that a filter means by it, or
+    /// else that in UTC.
     ///
     /// # Errors
     ///
@@ -45,16 +46,16 @@ impl Db {
     pub async fn rows_to_save(
         &self,
         page: &PageAccess,
-        view: Option<ViewId>,
+        (view, today): (Option<ViewId>, Option<Day>),
     ) -> Result<RowsToSave, DbError> {
         let (scope, database) = (page.scope(), page.page_id());
         let mut now = self.one_moment().await?;
         let structure = Structure::read(&mut now, scope, database).await?;
         let nothing = SaidSetup::default();
         let setup = asked_for(&mut now, scope, &structure, (view, &nothing)).await?;
-        let rows = every_row(&mut now, (scope, database), &structure, &setup).await?;
+        let rows = every_row(&mut now, (scope, database), &structure, (&setup, today)).await?;
         now.commit().await?;
-        let columns = shown_columns(&structure, &setup).into_iter().cloned();
+        let columns = setup.columns(&structure.columns).into_iter().cloned();
         Ok(RowsToSave {
             columns: columns.collect(),
             scope: scope.clone(),

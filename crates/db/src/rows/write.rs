@@ -168,6 +168,6 @@ impl Db {
             .collect();
         let rows = change_values(&mut tx, Some(database), &changes, SaidIn::Rows).await?;
         tx.commit().await?;
-        Ok(ChangedRows { rows })
+        Ok(ChangedRows::from(rows))
     }
 }

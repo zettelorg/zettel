@@ -9,7 +9,7 @@ import { blocksWith, Layout } from "./layout";
 import { guardOf } from "./guardOf";
 import type { MergeGuard } from "./mergeGuard";
 import { Rewritten } from "./rewritten";
-import { itemsIn, partOf, type Span } from "./spans";
+import { itemsIn, partOf, type Span, type SpanSet } from "./spans";
 
 /**
  * Letters and inline nodes of a page that something open is about, by where they were written. Yjs
@@ -83,23 +83,29 @@ interface Together extends Stretch {
   count: number;
 }
 
+/** What of the shared document has these letters in it. */
+function itemsOf(letters: SpanSet, doc: Y.Doc | null | undefined): Y.Item[] {
+  if (!doc) return [];
+  const structs = letters.spans().flatMap((span) => [...itemsIn(doc.store, span)]);
+  return structs.flatMap(({ struct }) => (struct instanceof Y.Item ? [struct] : []));
+}
+
 /**
  * Where the letters are now, from the first to the last of them. `null` once none is left. What
  * somebody has typed among them, in their line, is inside. A line that has come between them is not: if they
- * are torn apart, by a move of one of their lines, it is where most of them are.
+ * are torn apart, by a move of one of their lines, it is where most of them are. **Letters that are there twice are
+ * nowhere**, until one of the two goes: nobody can say which of them was meant.
  */
 export function placeOfLetters(state: EditorState, letters: Letters): Stretch | null {
   const [guard, blocks] = [guardOf(state), blocksIn(state)];
   if (!guard || !blocks) return null;
-  const live = trackerOf(guard).lineage.liveOf(letters);
-  const store = blocks[0]?.doc?.store;
-  const items = live
-    .spans()
-    .flatMap((span) => (store ? [...itemsIn(store, span)] : []))
-    .flatMap(({ struct }) => (struct instanceof Y.Item ? [struct] : []));
+  const { places: live, isTwice } = trackerOf(guard).lineage.liveOf(letters);
+  if (isTwice) return null;
   const layout = new Layout(state.doc, blocks, isAlive);
   const parts: Together[] = [];
-  const pieces = blocksWith(items, blocks).flatMap((index) => layout.in(index));
+  const pieces = blocksWith(itemsOf(live, blocks[0]?.doc), blocks).flatMap((index) =>
+    layout.in(index),
+  );
   for (const { pos, span } of pieces) {
     for (const { clock, len } of live.within(span)) {
       const from = pos + clock - span.clock;

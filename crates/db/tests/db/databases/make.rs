@@ -45,7 +45,10 @@ async fn a_database_is_there_with_its_columns_and_a_table() -> Result<()> {
     let [table] = made.views.as_slice() else {
         anyhow::bail!("one view: {:?}", made.views);
     };
-    assert_eq!((table.name.as_str(), table.columns.len()), ("Table", 0));
+    assert_eq!(
+        (table.name.as_str(), table.column_order.len()),
+        ("Table", 0)
+    );
     assert_eq!(found(&stage, &stage.member, made.id).await?, made);
     let access = stage.access(&stage.member, made.id).await?;
     let rows = stage
@@ -150,7 +153,10 @@ async fn a_copy_of_a_database_is_one_of_its_own() -> Result<()> {
     assert_eq!(names, ["All tasks", "By status"]);
     let status = new.columns.first().map(|column| column.id);
     assert_eq!(new.views[1].group_by, status);
-    assert_eq!(new.views[0].columns.len(), old.views[0].columns.len());
+    assert_eq!(
+        new.views[0].column_order.len(),
+        old.views[0].column_order.len()
+    );
     let access = stage.access(member, copy.id).await?;
     let sorted = serde_json::from_value(
         json!({ "sorts": [{ "field": "title", "direction": "descending" }] }),

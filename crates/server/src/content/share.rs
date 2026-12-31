@@ -3,7 +3,8 @@
 //! **This is the only place where a request reads the text of a page or of a version of it.** Each function here has a
 //! [`Claim`] before it asks for a text, says to the database how long that may be, and gives the text back together with
 //! the claim. So whoever waits for memory holds no text meanwhile, however many of them wait. A test reads the sources and
-//! has the list of files that ask for one (`text_exits_tests.rs`).
+//! has the list of files that ask for one (`text_exits_tests.rs`). It has one exception, which waits for no memory: what is
+//! left of a damaged page (`recovery.rs`), one page at a time on the whole server.
 
 use futures_util::future::BoxFuture;
 use zettel_api::{Block, PageId, VersionId};
@@ -135,24 +136,23 @@ pub(super) async fn version(
     }
 }
 
-/// The text of a page as somebody with a public link reads it, with the memory to make an answer of it, for which they wait
-/// in the line of their network. `None`: nobody has written there, or it has not settled yet.
-pub(crate) async fn settled(
+/// The blocks of a page that a public link shows, as they were settled last. `None`: there are none yet.
+pub(crate) async fn for_visitor(
     state: &AppState,
-    (visitor, network): (&Visitor, Network),
-    page: PageId,
+    visitor: &Visitor,
+    (network, page): (Network, PageId),
 ) -> Result<Option<(SettledBlocks, Claim)>, AppError> {
+    let whose = (visitor.workspace_id(), network);
     let ask = |most| -> Asked<'_, SettledBlocks> {
         Box::pin(state.db().visited_blocks(visitor, page, most))
     };
     let takes = |size| Work::Blocks.takes(size);
     let mut wanted = before_reading(None, takes);
     loop {
-        let whose = (visitor.workspace_id(), network);
         let share = claim_for_visitor(state, whose, wanted).await?;
         match json(&share, takes, (ask, SettledBlocks::json)).await? {
             None => return Ok(None),
-            Some(Enough::There(text)) => return Ok(Some((text, share))),
+            Some(Enough::There(blocks)) => return Ok(Some((blocks, share))),
             Some(Enough::Needs(more)) => wanted = more,
         }
     }

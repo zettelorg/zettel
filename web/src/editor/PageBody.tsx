@@ -19,7 +19,7 @@ import { pool } from "./session/pages";
 import type { Body, Session, View } from "./session/session";
 import type { Maker, Typing } from "./session/view";
 import "./session/session.css";
-import type { BlockUiOptions, PageDirectory, TextComments } from "./ui";
+import type { BlockUiOptions, PageDirectory, TextComments, TextHelp } from "./ui";
 import { pageFiles } from "./ui/files/pageFiles";
 import type { LinkSource } from "./ui/shown/link/links";
 import { pageLinks } from "./ui/shown/link/pageLinks";
@@ -36,6 +36,8 @@ export interface PageBodyProps {
   links: LinkSource;
   /** The comments on the page. The same object, as `pages` is. `null` where none are shown. */
   comments: TextComments | null;
+  /** Whoever helps with the text. The same object, as `pages` is. `null` where nobody does. */
+  help: TextHelp | null;
   /**
    * Who made the page, once the page itself has said: `null` until then. Of a page that turns out
    * to be gone, only whoever made it gets all of its text to copy.
@@ -324,14 +326,14 @@ function useGone(isGone: boolean, workspace: WorkspaceId, page: PageId): void {
   }, [isGone, client, workspace, page]);
 }
 
-function Open({ session, workspace, page, level, pages, links, comments }: OpenProps) {
+function Open({ session, workspace, page, level, pages, links, comments, help }: OpenProps) {
   const view = useSyncExternalStore(
     (listener) => session.subscribe(listener),
     () => session.view,
   );
   const around = useMemo(
-    () => ({ pages, comments, links: pageLinks(links), files: pageFiles(workspace, page) }),
-    [pages, comments, links, workspace, page],
+    () => ({ pages, comments, help, links: pageLinks(links), files: pageFiles(workspace, page) }),
+    [pages, comments, help, links, workspace, page],
   );
   const stopped = stoppedFor(view);
   const waiting = waitingFor(view);

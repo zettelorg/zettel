@@ -2,7 +2,9 @@
 
 mod manage;
 mod many_writers;
+mod names;
 mod options;
+mod undo;
 mod values;
 
 use anyhow::Result;

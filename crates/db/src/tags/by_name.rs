@@ -252,6 +252,11 @@ impl NamesOfTags {
         Ok(tags)
     }
 
+    /// Those that these names mean, as [`NamesOfTags::find_or_make`] finds them. A name that means none is left out.
+    pub(crate) fn meant_by(&self, names: &[TagName]) -> Vec<NamedTag> {
+        self.known.sort_out(names).0
+    }
+
     /// Whether there is a tag with this id that the caller can name.
     pub(crate) fn has(&self, id: TagId) -> bool {
         self.known.tags.iter().any(|tag| tag.id == id)
@@ -295,32 +300,35 @@ impl Db {
         if names.is_empty() {
             return Ok(Vec::new());
         }
-        tags_to_find(&self.pool, scope, (names, "tags")).await
+        let known = KnownTags::new(seen_by(&self.pool, scope).await?);
+        let mut found = Vec::new();
+        for name in names {
+            let meant = known.meant_by(name);
+            if meant.is_empty() {
+                let (name, alike) = (name.clone(), known.with_part(name));
+                return Err(Refusal::NO_SUCH_TAG.about(Named::UnknownTag { name, alike }));
+            }
+            found.extend(meant.iter().map(|tag| tag.id));
+        }
+        Ok(found)
     }
 }
 
-/// The same for a request that has the names in this field. See [`Db::tags_called`].
-pub(crate) async fn tags_to_find(
+/// The tags that each of these names means, in their order, of those that the caller may know of. None for a name that means
+/// none.
+pub(crate) async fn tags_meant(
     conn: impl PgExecutor<'_>,
     scope: &Scope,
-    (names, field): (&[TagName], &'static str),
-) -> Result<Vec<TagId>, DbError> {
-    let known = KnownTags::new(seen_by(conn, scope).await?);
-    let mut found = Vec::new();
-    for name in names {
-        let meant = known.meant_by(name);
-        if meant.is_empty() {
-            let (name, alike) = (name.clone(), known.with_part(name));
-            let named = if field == "tags" {
-                Named::UnknownTag { name, alike }
-            } else {
-                Named::Tag { name, field }
-            };
-            return Err(Refusal::NO_SUCH_TAG.about(named));
-        }
-        found.extend(meant.iter().map(|tag| tag.id));
+    names: &[TagName],
+) -> Result<Vec<Vec<TagId>>, DbError> {
+    if names.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(found)
+    let known = KnownTags::new(seen_by(conn, scope).await?);
+    let meant = names.iter().map(|name| known.meant_by(name));
+    Ok(meant
+        .map(|tags| tags.iter().map(|tag| tag.id).collect())
+        .collect())
 }
 
 /// Those of these tags that the caller may know of.

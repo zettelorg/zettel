@@ -240,3 +240,48 @@ fn a_list_ends_once_nobody_waits_for_it() -> Result<()> {
     assert_eq!(session.export.report(&is_over).importable, 10);
     Ok(())
 }
+
+/// The text is one loss, and what was said after the damage another.
+#[test]
+fn damage_behind_a_text_that_is_too_large_is_told_of() -> Result<()> {
+    let said = json!([
+        on_words(60, "Soup", vec![comment(by(80), words("yes"))]),
+        on_words(61, "Bread", vec![comment(by(80), words("no"))]),
+    ]);
+    let long = paragraph(words(&"long ".repeat(50_000)));
+    let mut entries = entries(&[(json!([]), json!([marked(60), long]), said)], &[]);
+    let record = format!("zettel/pages/{}.json", uuid(1));
+    let (_, bytes) = entries
+        .iter_mut()
+        .find(|(name, _)| *name == record)
+        .context("no page")?;
+    let second = uuid(61);
+    let cut = String::from_utf8(bytes.clone())?
+        .find(&second)
+        .context("no thread")?;
+    bytes.truncate(cut);
+    let mut session = session(zipped(entries)?)?;
+    // The long line alone is more than a page of this server can be.
+    session.most_of_page = 100_000;
+    let choices = zettel_db::imports::ImportChoices {
+        tags: Vec::new(),
+        unlinked_attachments: UnlinkedChoice::Leave,
+    };
+    let wishes = Wishes::new(PageId::generate(), &choices);
+    let pending = PendingNote {
+        ordinal: ItemOrdinal(0),
+        unlinked: Vec::new(),
+        warnings: Vec::new(),
+    };
+    let is_over = &|| false;
+    let bounds = Bounds {
+        room: PLENTY,
+        is_over,
+    };
+    let some = draft_some(&mut session, &wishes, &[pending], (Care::None, bounds))?;
+    let counts = some[0].tally.counts().into_iter();
+    let counts: Vec<_> = counts.map(|told| (told.warning, told.count)).collect();
+    assert!(counts.contains(&(W::PageTooLarge, 1)), "{counts:?}");
+    assert!(counts.contains(&(W::DamagedContent, 1)), "{counts:?}");
+    Ok(())
+}

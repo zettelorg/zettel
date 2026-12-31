@@ -1,6 +1,6 @@
-//! What the assistant asks while it answers somebody.
+//! What is asked before a call to the provider of the assistant.
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, bail, ensure};
 use zettel_api::{AiQuestion, NewAiConversation};
 use zettel_db::Scope;
 use zettel_db::assistant::{AskedTurn, GoOn};
@@ -32,13 +32,28 @@ pub(super) async fn asks(round: &mut Round, filled: &Filled, member: &Scope) -> 
             db.go_on_with_ai_turn(&turn, |_| 100),
         )
         .await?;
-    anyhow::ensure!(matches!(next, Some(GoOn::Send(_))), "{next:?}");
+    ensure!(matches!(next, Some(GoOn::Send(_))), "{next:?}");
+    let page = db.text_to_change(member, filled.sheet(7)?).await?;
+    let help = round.ask(
+        ("the assistant", "help with a text"),
+        db.begin_text_help(&page, |_| 100),
+    );
+    let (helping, _may) = match help.await? {
+        Some(Ok(begun)) => begun,
+        other => bail!("no help: {other:?}"),
+    };
+    round
+        .ask(
+            ("the assistant", "whether help goes on"),
+            db.is_text_help_over(&helping),
+        )
+        .await?;
     let named = (1..=10).map(|n| filled.sheet(n));
     let named = named.collect::<Result<_>>()?;
     let there = round.ask(
         ("the assistant", "the pages that one names"),
         db.pages_for_ai_turn(&turn, &named),
     );
-    anyhow::ensure!(there.await?.is_some_and(|there| !there.is_empty()));
+    ensure!(there.await?.is_some_and(|there| !there.is_empty()));
     Ok(())
 }

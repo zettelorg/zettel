@@ -14,6 +14,10 @@ use zettel_api::{
     UserId, WorkspaceId,
 };
 
+mod values;
+
+pub(crate) use values::{NotedValue, note_values};
+
 use super::read_all;
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
@@ -101,6 +105,8 @@ struct ActivityRow {
     new_icon: Option<String>,
     old_names: Option<Vec<String>>,
     new_names: Option<Vec<String>>,
+    /// Each as `(page, property, was, became)`, the values as JSON.
+    values_were: Option<String>,
     outcome: Option<String>,
     attempts: i32,
 }
@@ -132,6 +138,7 @@ impl TryFrom<ActivityRow> for TokenActivity {
                     names.into_iter().map(decode).collect()
                 })?,
             }),
+            values_were: row.values_were.as_deref().map(values::read).transpose()?,
             attempts: count(row.attempts)?,
             outcome: match row.outcome.as_deref() {
                 None => ActivityOutcome::Unknown,
@@ -375,6 +382,12 @@ impl Db {
                 readable_cte!(),
                 "SELECT a.id, a.at, a.token_id, a.token_name, a.via, a.operation, a.subject_id, a.page_count,
                         a.outcome, a.attempts,
+                        (SELECT json_agg(json_build_array(v.page_id, v.property_id, v.was, v.became))::text
+                           FROM token_activity_values v
+                           JOIN properties t ON t.workspace_id = $1 AND t.id = v.property_id AND t.deleted_at IS NULL
+                           JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
+                          WHERE v.workspace_id = $1 AND v.activity_id = a.id
+                            AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE) AS values_were,
                         (SELECT l.space_id FROM access_lists l
                           WHERE a.was_parent_id IS NULL AND l.workspace_id = $1
                             AND l.space_id = a.was_space_id AND l.page_id IS NULL

@@ -10,8 +10,8 @@ import { useDropRecord } from "./use-import";
 
 export interface RecordProps {
   shown: Import;
-  /** What it takes up, or `null` for an import that says nothing of it. */
-  mib: number | null;
+  /** What it takes up. 0: somebody has deleted it. */
+  mib: number;
 }
 
 /**
@@ -31,8 +31,7 @@ export function Record({ shown, mib }: RecordProps) {
           <Prose>
             An export of Trilium says more about a note than a page can show yet, such as labels
             with a value and relations. Zettel keeps that, so that it can become properties of the
-            pages later.
-            {mib !== null && ` It takes up ${many(mib, "MiB", "MiB")} of the workspace.`}
+            pages later. It takes up {many(mib, "MiB", "MiB")} of the workspace.
           </Prose>
           <div>
             <Button onClick={() => setAsking(true)}>Delete what is kept…</Button>

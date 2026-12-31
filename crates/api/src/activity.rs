@@ -8,7 +8,8 @@ use utoipa::ToSchema;
 use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
-    ApiErrorCode, ApiTokenId, Day, PageWas, ParentRef, Timestamp, TokenActivityId, TokenName,
+    ApiErrorCode, ApiTokenId, ChangeRows, Day, PageWas, ParentRef, Timestamp, TokenActivityId,
+    TokenName,
 };
 
 /// How a program reached the server: `rest` for a script or the command line, `mcp` for an AI client.
@@ -58,6 +59,13 @@ pub struct TokenActivity {
     /// made another one, with what it made of it as `expected_titles`, `expected_icon` and `expected_other_names`. `null` for everything else, for a page that is gone or that the reader cannot see, and for a
     /// change from before this was written down.
     pub was: Option<PageWas>,
+    /// What pages had of their properties before the change, as `change_rows` takes it, with what the change made of it as
+    /// `expected`: only pages that the reader can open, and none if it was more than 100,000 characters. Left out for everything
+    /// else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub values_were: Option<ChangeRows>,
     pub outcome: ActivityOutcome,
     /// How often, for a change that the token or the role of its owner did not allow: the refusals of one
     /// hour that are alike are one entry. Then `subject` is `null` unless it was the same every time. 1 for

@@ -2,9 +2,11 @@
 
 use anyhow::{Context as _, Result};
 use proptest::prelude::*;
-use zettel_import::{Block, ConvertedNote, LinkTarget, LossKind, Warning};
+use zettel_import::{Block, ConvertedNote, LinkTarget, LossKind, TextKind, Warning};
 
-use crate::support::{blocks, convert, convert_page, id, only_run, paragraph, target, warnings};
+use crate::support::{
+    block, blocks, convert, convert_page, id, only_run, paragraph, target, warnings,
+};
 
 /// The text of the one code block at the beginning, its language, and what follows it.
 fn first_code(note: &ConvertedNote) -> Result<(&str, Option<&str>, &[Block])> {
@@ -301,4 +303,94 @@ proptest! {
         let after = format!("{after:?}");
         prop_assert!(!after.contains("javascript:"), "{}", after);
     }
+}
+
+/// Without a `?>` nobody knows where it ends. What is behind it was written as text, and stays that.
+#[test]
+fn php_without_an_end_takes_nothing_that_is_no_code() -> Result<()> {
+    let after = "<p>then <a href=\"https://a.example/\">a link</a></p><img src=\"Home_photo.png\"><ul><li>last</li></ul>";
+    for (before, code) in [
+        ("<p><code><?php</code> opens it</p>", "<?php"),
+        ("<p><code><?= $a->b;</code> prints</p>", "<?= $a->b;"),
+        ("<p><b><?php</b> opens it</p>", "<?php"),
+        ("<p><?php echo 1;</p>", "<?php echo 1;"),
+        ("<ul><li><?php it's</li></ul>", "<?php it's"),
+        (
+            "<table><tr><td><?php a()</td><td>b</td></tr></table>",
+            "<?php a()",
+        ),
+        ("<h2>About <?php</h2>", "<?php"),
+        (
+            "<blockquote><?php $a = '<b';</blockquote>",
+            "<?php $a = '<b';",
+        ),
+        ("<?php echo 1;\n", "<?php echo 1;"),
+        ("<?php a() <br>", "<?php a()"),
+        ("<p><kbd><?php</kbd> and <kbd>?></kbd></p>", "<?php"),
+        (
+            "<p><b><?php</b> opens it, and <b>?></b> ends it</p>",
+            "<?php",
+        ),
+        ("<p><?php a() and <?php b() ?></p>", "<?php a() and"),
+    ] {
+        let note = convert(&format!("<p>first</p>{before}{after}"))?;
+        let text = note.document.plain_text();
+        assert!(text.contains(code), "{before}: {text}");
+        let blocks = &note.document.blocks;
+        let [.., link, Block::Image(_), item] = blocks.as_slice() else {
+            anyhow::bail!("{before}: {blocks:?}");
+        };
+        let Block::Text(link) = link else {
+            anyhow::bail!("{before}: {link:?}");
+        };
+        assert_eq!(link.line.len(), 2, "{before}");
+        assert_eq!(item, &block(TextKind::Bulleted, "last", Vec::new()));
+        assert!(!text.contains("href") && !text.contains("</"), "{text}");
+        assert_eq!(warnings(&note), [], "{before}");
+    }
+    Ok(())
+}
+
+/// With one it is whole, whatever it prints.
+#[test]
+fn php_that_prints_markup_stays_whole() -> Result<()> {
+    for code in [
+        "<?php echo '</p>'; if ($a<b && $c>d) echo \"<img src='x'>\"; ?>",
+        "<?php\n$x = <<<EOT\n<p>hi <b>you</b></p>\nEOT;\n?>",
+        "<?php echo 'it\\'s </div>' ?>",
+    ] {
+        let note = convert(&format!("<p>a</p>{code}<p>b</p>"))?;
+        let expected = [
+            (None, "a".to_owned()),
+            (Some("php"), code.to_owned()),
+            (None, "b".to_owned()),
+        ];
+        assert_eq!(outline(&note), expected, "{code}");
+    }
+    Ok(())
+}
+
+/// A tag that never ends swallows what is behind it, in a browser as well.
+#[test]
+fn words_that_only_look_like_a_tag_stay() -> Result<()> {
+    for (html, expected) in [
+        ("<p>if a <b and c</p><p>then</p>", "if a <b and c\nthen"),
+        (
+            "<p><a href=\"x>one two</a></p><p class=\"y\">three</p>",
+            "<a href=\"x>one two\nthree",
+        ),
+        ("<p>one <b", "one <b"),
+        ("<p>one <a href=\"two three", "one <a href=\"two three"),
+        // What a declaration looks like is not decided by its first word.
+        ("<p>a</p><p>b", "a\nb"),
+    ] {
+        let note = convert_page(html)?;
+        assert_eq!(note.document.plain_text(), expected, "{html}");
+        assert_eq!(warnings(&note), [], "{html}");
+    }
+    let note = convert("<p>a <?xml is how such a file begins</p><p>b</p>")?;
+    let hidden = "?xml is how such a file begins</p".to_owned();
+    let hidden = [Warning::CommentRemoved { text: hidden }];
+    assert_eq!(warnings(&note), hidden);
+    Ok(())
 }

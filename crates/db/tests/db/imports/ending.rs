@@ -33,6 +33,7 @@ async fn whoever_cancels_keeps_the_pages_that_are_there() -> Result<()> {
         left: ImportLeft::Pages {
             root_page_id: root,
             made: 1,
+            record_mib: 1,
         },
     };
     assert_eq!(stage.import(member, import).await?.status, cancelled);
@@ -126,6 +127,7 @@ async fn an_import_can_do_no_more_than_its_owner_can_now() -> Result<()> {
             left: ImportLeft::Pages {
                 root_page_id: root,
                 made: 0,
+                record_mib: 1,
             },
         };
         let admin = &stage.world.a.admin;

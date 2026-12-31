@@ -45,7 +45,7 @@ test.describe.configure({ mode: "serial" });
 /** What the tests learn on the way and need later. They run in order, on one server. */
 const known = { plan: "", budget: "", notes: "", address: "" };
 
-test("1. Ana makes a public link, and its address is shown to her once", async ({ page }) => {
+test("1. Ana makes a public link, and copies its address again", async ({ page }) => {
   await claim(page, ana, "Family");
   const general = { in: "space", space_id: await teamSpace(page, "General") } as const;
   known.plan = await makePage(page, "Plan", general);

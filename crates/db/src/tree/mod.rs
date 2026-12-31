@@ -37,7 +37,7 @@ pub(crate) use imported::{ImportedPlace, Landed, insert_import_root, insert_impo
 pub use locate::{PageAccess, PagePlace};
 pub use locked::{Container, LivePage, LockedSpace, PageInTrash};
 pub(crate) use moves::reorder;
-pub(crate) use order::{Order, Other, Place, place};
+pub(crate) use order::{ListInOrder, Other, Place, place};
 pub use page_ids::{PageIds, PageIdsError};
 pub use page_tree::{TreeFrom, WantedTree};
 pub(crate) use read::{NodeRow, linking_part, nodes, read_nodes, read_page, tagged_part};

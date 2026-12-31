@@ -345,6 +345,10 @@ fn soup() -> impl Strategy<Value = Vec<String>> {
     let piece = prop_oneof![
         2 => Just("@".to_owned()),
         1 => Just("<img src=nowhere alt=@>".to_owned()),
+        // They only look like tags.
+        1 => Just("<b @ ".to_owned()),
+        1 => Just("<a href=\"@ ".to_owned()),
+        1 => Just("<?php @ ".to_owned()),
         4 => tag.clone().prop_map(|tag| format!("<{tag}>")),
         2 => tag.prop_map(|tag| format!("</{}>", tag.split(' ').next().unwrap_or(tag))),
     ];

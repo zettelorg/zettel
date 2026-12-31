@@ -14,6 +14,7 @@ use crate::properties::{edits, set};
 
 const REGISTER: &str = "SELECT register::text FROM base WHERE $1 = ''";
 const ENTRY: &str = "SELECT id::text FROM entry WHERE n = $1::int";
+const NOTE: &str = "SELECT note::text FROM base WHERE $1 = ''";
 const LEVEL: &str = "SELECT level::text FROM base WHERE $1 = ''";
 
 async fn register(filled: &Filled) -> Result<PageId> {
@@ -57,6 +58,12 @@ pub(super) async fn reads(
         return Ok(());
     };
     round.ask((who, "a database"), db.database(&access)).await?;
+    for name in [LEVEL, NOTE] {
+        let id = PropertyId(filled.id(name, "").await?.context("there is one")?);
+        round
+            .ask((who, "one property"), db.property(scope, id))
+            .await?;
+    }
     for (what, body) in [
         ("rows", json!({})),
         (
@@ -71,6 +78,10 @@ pub(super) async fn reads(
             }),
         ),
         ("a board", json!({ "group_by": "Level" })),
+        (
+            "where some rows are",
+            json!({ "group_by": "Level", "page_ids": [entry(filled, "7").await?] }),
+        ),
         ("a board of people", json!({ "group_by": "Who" })),
         (
             "rows by a tag",
@@ -82,7 +93,7 @@ pub(super) async fn reads(
             .await?;
     }
     let file = round
-        .ask((who, "a file"), db.rows_to_save(&access, None))
+        .ask((who, "a file"), db.rows_to_save(&access, (None, None)))
         .await?;
     if let Some(mut file) = file {
         round

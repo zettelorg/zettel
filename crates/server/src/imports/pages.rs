@@ -12,11 +12,12 @@ use zettel_db::imports::{
 use zettel_doc::blocks::{held, links, weigh};
 use zettel_import::ImportError;
 
-use super::blocks::{FileContent, WantedFile, change_files};
+use super::blocks::{WantedFile, change_files};
 use super::care::Care;
 use super::files::{Arrivals, Arrived};
 use super::parts::Part;
 use super::session::{Session, Wishes};
+use super::source::Said;
 use super::tally::Tally;
 use super::whole::{Bounds, NoPages, Whole, divided, whole};
 use crate::content::first_document_with_threads;
@@ -243,23 +244,17 @@ fn with_original<R: Read + Seek>(
     unlinked: &[String],
     (care, bounds): (Care, Bounds<'_>),
 ) -> Result<Whole, NoPages> {
-    let room = match care {
-        Care::None | Care::OneByOne => bounds.room,
+    let said = match care {
+        Care::None | Care::OneByOne => Said::Kept,
         // It could be what was said about it that cannot be stored.
-        Care::WithoutContent => 0,
+        Care::WithoutContent => Said::Counted,
     };
-    let (export, beside) = session.split((room, session.is_all));
-    let (mut draft, extras) = export.without_content(ordinal, unlinked, beside)?;
+    let (export, beside) = session.split((bounds.room, session.is_all));
+    let (mut draft, extras) = export.without_content(ordinal, unlinked, (said, beside))?;
+    let originals = session.export.originals(ordinal, session.max_file_bytes);
+    originals.begin(&mut draft);
     let mut tally = std::mem::take(&mut draft.tally);
     tally.once(ImportWarning::PageTooLarge);
-    let export = &session.export;
-    for entry in export.originals(ordinal, session.max_file_bytes) {
-        draft.begin_with(WantedFile {
-            id: FileId::generate(),
-            name: entry.file_name().to_owned(),
-            content: FileContent::Entry(entry.clone()),
-        });
-    }
     Ok(Whole {
         parts: divided(session, ordinal, (draft, extras), (&mut tally, bounds))?,
         is_lost: true,

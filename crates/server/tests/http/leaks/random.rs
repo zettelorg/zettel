@@ -121,7 +121,7 @@ fn about_nothing(step: &Step, truth: &Truth, workspace: Uuid, caller: &Caller) -
         }
     }
     for id in ids_in(&format!("{} {body}", step.uri)) {
-        if truth.hides(workspace, caller, id) {
+        if truth.hides(workspace, caller, id) && !truth.properties.may_be_put_back(caller, id) {
             let (id, nothing) = (id.to_string(), Uuid::now_v7().to_string());
             twin.uri = twin.uri.replace(&id, &nothing);
             body = body.replace(&id, &nothing);

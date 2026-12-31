@@ -164,17 +164,11 @@ async fn rows_are_changed_together_or_not_at_all() -> Result<()> {
     let changed = change(&stage, member, both).await?;
     let ids: Vec<_> = changed.rows.iter().map(|row| row.id).collect();
     assert_eq!(ids, [made.beds, made.seeds]);
-    let rows = changed.rows.iter().map(|row| {
-        let was = row
-            .was
-            .as_ref()
-            .map(serde_json::to_value)
-            .transpose()?
-            .unwrap_or_default();
-        Ok(json!({ "page_id": row.id, "values": was["values"], "expected": was["expected"] }))
-    });
-    let back = rows.collect::<serde_json::Result<Vec<_>>>()?;
-    change(&stage, member, back.into()).await?;
+    // As it is, with every page in it.
+    let was = serde_json::to_value(changed.was)?;
+    let back = was["rows"].clone();
+    assert_eq!(back.as_array().map(Vec::len), Some(2));
+    change(&stage, member, back).await?;
     let values = stage.values(member, made.beds).await?;
     assert_eq!(values["Status"]["option"]["name"], "Waiting");
     assert!(values["Estimate"].is_null());

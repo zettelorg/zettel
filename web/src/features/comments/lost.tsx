@@ -9,6 +9,9 @@ import { request } from "@/api/request";
 import type { CommentId, ThreadState } from "@/api/types";
 import { type CommentDraft, commentDraftsOf } from "@/api/comment-drafts";
 
+import type { MarkedWords } from "@/editor";
+import { Button } from "@/ui";
+
 import { isOnWords } from "./begun";
 import { type OnWords, useDesk } from "./desk";
 import { KeptComment } from "./kept";
@@ -126,12 +129,32 @@ function whyLost(draft: CommentDraft, may: LostDraftsProps["may"], now: PlaceNow
   }
 }
 
+interface WaitsProps {
+  text: string;
+  quote: string;
+  onChange: () => void;
+}
+
+/** A comment that goes as soon as the page is saved, while its field is not on the screen. */
+const Waits = ({ text, quote, onChange }: WaitsProps) => (
+  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-muted">
+    <p role="status" className="min-w-0 wrap-anywhere">
+      Your comment “<bdi>{text}</bdi>” on “<bdi>{quote}</bdi>” is sent as soon as the page is saved.
+    </p>
+    <Button size="sm" onClick={onChange}>
+      Change it
+    </Button>
+  </div>
+);
+
 export interface LostDraftsProps {
   /** Whether there is a field for a comment on this page at all, or why there is none. */
   may: "write" | "trashed" | "no_right";
   /** The comment on marked words that was begun last, and whether its field is in the panel now. */
   begun: OnWords;
   isWritten: boolean;
+  /** Opens the field of a comment on marked words again. */
+  onGoOn: (words: MarkedWords, draft: string) => void;
 }
 
 /**
@@ -140,8 +163,8 @@ export interface LostDraftsProps {
  * Each stays until it is put away. While the server has not said what became of a place, nothing is
  * said of it, and of a comment that is on its way nobody says that it was not sent.
  */
-export function LostDrafts({ may, begun, isWritten }: LostDraftsProps) {
-  const { where, isOnItsWay, problemWith } = useDesk();
+export function LostDrafts({ may, begun, isWritten, onGoOn }: LostDraftsProps) {
+  const { where, isOnItsWay, problemWith, waiting, takeBack } = useDesk();
   const [, setPutAway] = useState(0);
   const drafts = commentDraftsOf(where.page_id);
   const places = drafts.map(({ place }) => place);
@@ -155,10 +178,20 @@ export function LostDrafts({ may, begun, isWritten }: LostDraftsProps) {
         ),
       ),
     enabled: drafts.length > 0,
+    // What is known of the others stays while the list of places is another one.
+    placeholderData: (before) => before,
     meta: { handles: "all" },
   });
   return drafts.map((draft) => {
     const { place } = draft;
+    const about = waiting(place)?.about ?? null;
+    if (about !== null && !(place === begun.draft && isWritten)) {
+      const change = () => {
+        takeBack(place);
+        onGoOn(about, place);
+      };
+      return <Waits key={place} text={draft.text} quote={about.quote} onChange={change} />;
+    }
     const why = whyLost(draft, may, now?.[place] ?? "there");
     if (why === null || (place === begun.draft && isWritten) || isOnItsWay(place)) return null;
     // Its field was closed before the server refused it, or before anybody knew what became of it.

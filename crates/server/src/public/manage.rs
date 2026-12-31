@@ -7,13 +7,14 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use time::OffsetDateTime;
 use zettel_api::{
-    AccessLevel, CreatedPublicLink, PageId, PagePublicLinks, PublicLink, PublicLinkId,
-    PublicLinkSecret, PublicLinkSettings, ShownAddress, WorkspaceId,
+    AccessLevel, ChangePublicLink, ChangedPublicLink, CreatedPublicLink, PageId, PagePublicLinks,
+    PublicLink, PublicLinkEdit, PublicLinkId, PublicLinkSecret, PublicLinkSettings, ShownAddress,
+    Timestamp, WorkspaceId,
 };
 use zettel_db::Scope;
 use zettel_db::public::{AskedAddress, LinkPlace, LinksOfPage, NewAddress};
 
-use super::address::address_of;
+use super::address::{address_of, closed_words};
 use crate::app_error::AppError;
 use crate::auth::{FullMemberSession, Scoped};
 use crate::error::Refusals;
@@ -50,8 +51,8 @@ fn with_address(
 }
 
 /// A link that has ended before it begins would only look like one.
-fn require_future(settings: &PublicLinkSettings) -> Result<(), AppError> {
-    let ends_at = settings.ends_at.map(OffsetDateTime::from);
+fn require_future(ends_at: Option<Timestamp>) -> Result<(), AppError> {
+    let ends_at = ends_at.map(OffsetDateTime::from);
     if ends_at.is_some_and(|at| at <= OffsetDateTime::now_utc()) {
         return Err(AppError::bad_request("ends_at", "this moment has passed"));
     }
@@ -123,7 +124,7 @@ pub(crate) async fn create_public_link(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Body(settings): Body<PublicLinkSettings>,
 ) -> Result<(StatusCode, Json<CreatedPublicLink>), AppError> {
-    require_future(&settings)?;
+    require_future(settings.ends_at)?;
     let db = state.db();
     db.page_access(&scope, page_id, AccessLevel::Full).await?;
     let (secret, address) = new_address(&state, &scope, PublicLinkId::generate())?;
@@ -165,12 +166,14 @@ pub(crate) async fn revoke_page_public_links(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Changes the name of a public link, what it shows, and when it ends.
+/// Changes the name of a public link, what it shows, or when it ends.
 ///
-/// The address stays. The caller keeps the link from now on: it works for as long as they have full access to
-/// the page. `not_found` also for a link that the page does not have.
+/// What is left out stays, and so does the address. The caller keeps the link from now on: it works for as long as
+/// they have full access to the page. `value_changed`: it has another value by now than the `expected_…` beside it, and
+/// nothing is changed. To undo a change, send the `was` of the answer. `not_found` also for a link that the page does
+/// not have.
 #[utoipa::path(
-    put,
+    patch,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}",
     tag = "sharing",
     extensions(
@@ -184,9 +187,9 @@ pub(crate) async fn revoke_page_public_links(
         ("page_id" = PageId, Path),
         ("link_id" = PublicLinkId, Path),
     ),
-    request_body = PublicLinkSettings,
+    request_body = ChangePublicLink,
     responses(
-        (status = 200, description = "The link", body = PublicLink),
+        (status = 200, description = "The link, and what was there before", body = ChangedPublicLink),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -195,11 +198,12 @@ pub(crate) async fn change_public_link(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
     PathParams(LinkPath { page_id, link_id }): PathParams<LinkPath>,
-    Body(settings): Body<PublicLinkSettings>,
-) -> Result<Json<PublicLink>, AppError> {
-    require_future(&settings)?;
+    Body(change): Body<ChangePublicLink>,
+) -> Result<Json<ChangedPublicLink>, AppError> {
+    let edit = PublicLinkEdit::try_from(change)?;
+    require_future(edit.new_end())?;
     let link = (page_id, link_id);
-    let link = state.db().change_public_link(&scope, link, &settings);
+    let link = state.db().change_public_link(&scope, link, &edit);
     Ok(Json(link.await?))
 }
 
@@ -317,14 +321,11 @@ pub(crate) async fn read_public_link_address(
         AskedAddress::Given(secret) => ShownAddress::Address {
             address: address_of(&state.config().public_url, &secret),
         },
-        AskedAddress::NotKept => ShownAddress::ShownOnce,
-        AskedAddress::DoesNotOpen => {
-            let (workspace, link) = (scope.workspace_id().0, link_id.0);
-            tracing::warn!(
-                %workspace, %link,
-                "the address of a public link does not open: ZETTEL_SECRET_KEY is another one than when it was \
-                 sealed, or is not set"
-            );
+        AskedAddress::Closed(why) => {
+            if let Some(why) = closed_words(why) {
+                let (workspace, link) = (scope.workspace_id().0, link_id.0);
+                tracing::warn!(%workspace, %link, "the address of a public link does not open: {why}");
+            }
             ShownAddress::ShownOnce
         }
     }))
