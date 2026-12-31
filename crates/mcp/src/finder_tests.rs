@@ -217,17 +217,19 @@ async fn refusal(with: &str, tool: &str, tools: &Tools, caller: &Caller) -> Opti
     (failure.field() != Some("nonsense")).then(|| failure.code().to_owned())
 }
 
-/// Whoever allows the tool that only reads has allowed nothing that changes anything. The other one runs every tool,
-/// whether a list has it or not.
+/// Whoever allows the tool that only reads has allowed nothing that changes anything. The other one runs every tool that
+/// has no line of its own: what a person has set for one that is in the list holds, whatever they allowed for this one.
 #[tokio::test]
 async fn one_runs_everything_and_the_other_only_what_reads() {
     let admin = caller(TokenScope::Admin);
     for tools in [tools(), tools_once_built()] {
         for tool in tools.all() {
             let name = tool.name();
+            let has_a_line = tool.effect() != Effect::Read && is_listed(tool, Shown::Core);
+            let expected = has_a_line.then(|| "bad_request".to_owned());
             assert_eq!(
                 refusal("run_tool", name, &tools, &admin).await,
-                None,
+                expected,
                 "{name}"
             );
             let by_the_reader = refusal("run_read_tool", name, &tools, &admin).await;
@@ -252,9 +254,12 @@ async fn one_runs_everything_and_the_other_only_what_reads() {
 async fn a_tool_that_is_run_by_another_makes_the_same_request() {
     let (tools, caller) = (tools_once_built(), caller(TokenScope::Admin));
     let id = "00000000-0000-7000-8000-000000000001";
-    // One that the list of all has in short, and one that no list has.
+    // One that only the list of all has, and one that no list has.
     for (name, arguments) in [
-        ("restore_pages", json!({ "page_ids": [id] })),
+        (
+            "duplicate_page",
+            json!({ "page_id": id, "subpages": "none" }),
+        ),
         ("change_page_to_database", json!({ "page_id": id })),
     ] {
         let by_another = FakeApi::default();
@@ -293,14 +298,14 @@ async fn both_run_what_they_may_with_its_own_arguments() {
     run(&tools(), ("run_read_tool", read), &caller, &fake)
         .await
         .unwrap();
-    let back = json!({ "page_ids": [id] });
-    let change = json!({ "name": "restore_pages", "arguments": back });
+    let copy = json!({ "page_id": id, "subpages": "none" });
+    let change = json!({ "name": "duplicate_page", "arguments": copy });
     run(&tools(), ("run_tool", change), &caller, &fake)
         .await
         .unwrap();
     let got = fake.got();
     assert!(got[0].ends_with(&format!("/pages/{id}/access")), "{got:?}");
-    assert!(got[1].ends_with("/pages/restore"), "{got:?}");
+    assert!(got[1].ends_with("/duplicate"), "{got:?}");
 }
 
 #[tokio::test]

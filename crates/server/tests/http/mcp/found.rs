@@ -69,16 +69,21 @@ async fn a_tool_that_no_list_has_is_run_by_another() -> Result<()> {
     scene.db.close().await
 }
 
-/// `run_tool` runs what a list has under its own name as well, at both addresses.
+/// What changes something and is in the list is run by its own name alone, at both addresses: a person can have set that their
+/// client asks before it, whatever they allowed for `run_tool`.
 #[tokio::test]
-async fn a_tool_of_the_list_is_run_by_another_too() -> Result<()> {
+async fn a_tool_of_the_list_that_changes_something_is_run_by_its_own_name() -> Result<()> {
     let scene = Scene::new().await?;
     let usual = scene.assistant(&scene.world.a.owner).await?;
     let all = usual.clone().with_options("?tools=all");
     ensure!(usual_list(&usual).await?.contains("trash_pages"));
     for (assistant, page) in [(&usual, scene.pages.child), (&all, scene.pages.extended)] {
-        let outer = json!({ "name": "trash_pages", "arguments": { "page_ids": [page] } });
-        assistant.call("run_tool", outer).await?.done()?;
+        let arguments = json!({ "page_ids": [page] });
+        let outer = json!({ "name": "trash_pages", "arguments": arguments });
+        let refused = assistant.call("run_tool", outer).await?;
+        ensure!(refused.code() == "bad_request", "{refused:?}");
+        ensure!(!trashed(&scene.db).await?.contains(&page.0.to_string()));
+        assistant.call("trash_pages", arguments).await?.done()?;
         ensure!(trashed(&scene.db).await?.contains(&page.0.to_string()));
     }
     scene.db.close().await

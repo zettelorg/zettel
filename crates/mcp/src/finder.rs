@@ -163,6 +163,7 @@ impl Finder {
                     return Err(Failure::bad_request(message, "name"));
                 };
                 may_run(runs, tool)?;
+                has_no_line_of_its_own(tool, shown)?;
                 tool.run(inner, api).await
             }
         }
@@ -182,8 +183,7 @@ pub(crate) fn runner_of(tool: &Tool) -> Runs {
     }
 }
 
-/// The one thing that is refused here: whoever allows the tool that only reads has allowed nothing else. What a
-/// token may not do is for the route to say.
+/// Whoever allows the tool that only reads has allowed nothing else. What a token may not do is for the route to say.
 fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
     match (runs, runner_of(tool)) {
         (Runs::Everything, _) | (Runs::OnlyReading, Runs::OnlyReading) => Ok(()),
@@ -194,6 +194,20 @@ fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
             Err(Failure::bad_request(message, "name"))
         }
     }
+}
+
+/// Whoever has set in their client that it asks before a tool changes something, or that it never runs it, has said that
+/// about its name. So a tool that their list has is run by that name and not by another one, which can have been allowed for
+/// good. Reading asks nobody.
+fn has_no_line_of_its_own(tool: &Tool, shown: Shown) -> Result<(), Failure> {
+    if tool.effect() == Effect::Read || !is_listed(tool, shown) {
+        return Ok(());
+    }
+    let message = format!(
+        "`{}` is in your list: call it by its own name, with the same arguments",
+        tool.name()
+    );
+    Err(Failure::bad_request(message, "name"))
 }
 
 /// What was found, or else what there is.
