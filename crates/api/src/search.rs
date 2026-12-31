@@ -461,8 +461,8 @@ pub struct FoundSpace {
 wire_list! {
     /// The pages that were found. There is no total: it would count pages that the reader cannot see.
     SearchResponse of SearchHit, after SearchCursor, at most 20, {
-        /// Spaces whose name fits the words, the best first, at most 5. Only in the first part of a search that is limited to
-        /// nothing, and left out if there are none.
+        /// Spaces whose name fits the words, the best first, at most 5. Only in the first part of a `complete` search that
+        /// is limited to nothing, and left out if there are none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         spaces: Vec<FoundSpace>,
         read_as: Vec<ReadAs>,

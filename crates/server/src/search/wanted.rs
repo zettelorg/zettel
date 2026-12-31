@@ -105,9 +105,18 @@ impl Wanted {
         !self.text.trim().is_empty()
     }
 
-    /// Whether it looks for words wherever its reader can, and this is the first part of what it finds.
-    pub(super) fn is_first_look_at_everything(&self) -> bool {
-        self.has_text() && self.after.is_none() && self.filters == PageFilters::default()
+    /// Whether spaces that are called so are named beside the pages: for the first part of what is found by words, wherever
+    /// its reader can look. Not while somebody types: they see their spaces beside the search, and each letter would read
+    /// all of them.
+    pub(super) fn asks_for_spaces(&self) -> bool {
+        let is_typed = match self.typing {
+            Typing::InProgress => false,
+            Typing::Finished => true,
+        };
+        is_typed
+            && self.has_text()
+            && self.after.is_none()
+            && self.filters == PageFilters::default()
     }
 
     /// The same filters for the index. `below` are the pages below those that a filter names.

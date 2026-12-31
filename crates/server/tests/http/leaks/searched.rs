@@ -14,7 +14,7 @@ use crate::support::Answer;
 
 /// For everything there is, by its name and by its id.
 pub(super) fn questions(truth: &Truth) -> Vec<(Option<Uuid>, Value)> {
-    let search = |text: &str, field: &str, named: Value| json!({ "text": text, "typing": "in_progress", field: named, "sort": "best" });
+    let search = |text: &str, field: &str, named: Value| json!({ "text": text, "typing": "complete", field: named, "sort": "best" });
     let words = ["", "SECRET", "secret", "SECRE", "SECRTE", "ROOM"].into_iter();
     let titles = truth.pages.iter().map(|page| page.title.as_str());
     let spaces = truth.spaces.iter().map(|space| space.name.as_str());

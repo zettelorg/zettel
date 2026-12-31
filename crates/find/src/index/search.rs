@@ -101,6 +101,7 @@ impl TitleIndex {
                 by: hit.by,
                 marks,
                 certainty: hit.certainty,
+                whole: step.stage.whole(&step.terms),
             })
         });
         hits.collect()

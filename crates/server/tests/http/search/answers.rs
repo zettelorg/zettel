@@ -284,23 +284,25 @@ async fn a_space_is_named_beside_the_pages_if_its_name_was_searched_for() -> Res
         let found = library.search(who, &search).await?.spaces;
         Ok(found.into_iter().map(|space| space.id).collect())
     };
-    let by_title = with(query("general"), &json!({ "title_only": true }));
-    for search in [query("general"), query("Genaral"), by_title] {
+    let typed = |text: &str| with(query(text), &json!({ "typing": "complete" }));
+    let by_title = with(typed("general"), &json!({ "title_only": true }));
+    for search in [typed("general"), typed("Genaral"), by_title] {
         assert_eq!(spaces(member, search.clone()).await?, [team], "{search}");
     }
-    // Neither for whoever cannot open it, nor for a search that is limited to something.
-    assert_eq!(spaces(&library.world.a.guest, query("general")).await?, []);
+    // Neither for whoever cannot open it, nor while somebody types, nor for a search that is limited to something.
+    assert_eq!(spaces(&library.world.a.guest, typed("general")).await?, []);
     for limits in [
+        json!({ "typing": "in_progress" }),
         json!({ "space_ids": [team] }),
         json!({ "created_by": ["me"] }),
         json!({ "text": "" }),
         json!({ "text": "soup" }),
     ] {
-        let search = with(query("general"), &limits);
+        let search = with(typed("general"), &limits);
         assert_eq!(spaces(member, search).await?, [], "{limits}");
     }
     // An answer without any has no word of them.
-    let without = library.ask(member, &query("soup")).await?;
+    let without = library.ask(member, &typed("soup")).await?;
     let without: serde_json::Value = without.json()?;
     assert!(without.get("spaces").is_none(), "{without}");
     library.close().await

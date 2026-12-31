@@ -15649,7 +15649,7 @@
             "type": "array"
           },
           "spaces": {
-            "description": "Spaces whose name fits the words, the best first, at most 5. Only in the first part of a search that is limited to\nnothing, and left out if there are none.",
+            "description": "Spaces whose name fits the words, the best first, at most 5. Only in the first part of a `complete` search that\nis limited to nothing, and left out if there are none.",
             "items": {
               "$ref": "#/components/schemas/FoundSpace"
             },

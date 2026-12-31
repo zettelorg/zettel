@@ -2,7 +2,7 @@
 
 use super::TitleIndex;
 use super::tests::{found, row};
-use crate::score::{Days, Visits};
+use crate::score::{Days, Visits, Whole};
 use crate::stage::Certainty;
 
 fn index(titles: &[&str]) -> TitleIndex {
@@ -37,6 +37,21 @@ fn a_guess_says_that_it_is_one() {
     assert_eq!(guesses(&index, "arden"), [(0, false), (1, false)]);
     // Another keyboard layout is a guess too.
     assert_eq!(guesses(&index, "rfhnf"), [(2, true)]);
+}
+
+/// A guess can be one for all that was typed.
+#[test]
+fn a_guess_says_whether_a_word_is_missing() {
+    let index = index(&["Recipes", "Family recipes", "Garden"]);
+    let wholes = |text: &str| -> Vec<_> {
+        let hits = index.search(text).into_iter();
+        hits.map(|hit| (hit.number, hit.whole)).collect()
+    };
+    assert_eq!(wholes("recipes"), [(0, Whole::Title), (1, Whole::AsTyped)]);
+    let respelled = [(0, Whole::Respelled), (1, Whole::Respelled)];
+    assert_eq!(wholes("recipies"), respelled);
+    let missing = [(0, Whole::WordMissing), (1, Whole::WordMissing)];
+    assert_eq!(wholes("soup recipes"), missing);
 }
 
 #[test]
