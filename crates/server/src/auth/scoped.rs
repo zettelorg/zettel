@@ -6,15 +6,14 @@ use axum::extract::{FromRequestParts, MatchedPath, Path};
 use axum::http::Method;
 use axum::http::request::Parts;
 use serde::Deserialize;
-use zettel_api::{ApiErrorCode, TokenScope, TokenVia, WorkspaceId, WorkspaceRole};
+use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
 use zettel_db::{Authority, Credential, DbError, Principal, Reach, Refusal, Scope};
 use zettel_ops::Effect;
-use zettel_tools::Approval;
 
-use super::principal::principal;
+use super::principal::arrival;
 use crate::app_error::AppError;
 use crate::openapi::operation;
-use crate::{AppState, activity, http, mcp};
+use crate::{AppState, activity, http};
 
 /// A member who passed the gate `G`. The workspace is the `{workspace_id}` in the path.
 ///
@@ -132,39 +131,29 @@ async fn enter<G: Gate>(
     state: &AppState,
     one_space: OneSpace,
 ) -> Result<Scope, AppError> {
-    let caller = principal(parts, state)
-        .await?
-        .ok_or(Refusal::SIGN_IN_FIRST)?;
+    // Something that is no id names no workspace.
+    let asked = Path::<InWorkspace>::from_request_parts(parts, state).await;
+    let asked = asked.ok().map(|Path(route)| route.workspace_id);
+    let arrival = arrival(parts, state, asked).await?;
+    let arrival = arrival.ok_or(Refusal::SIGN_IN_FIRST)?;
     // The routes of the assistant are a list, and it holds here as well as in front of every route.
-    if let Credential::Assistant { .. } = caller.credential() {
+    if let Credential::Assistant { .. } = arrival.caller().credential() {
         http::on_its_list(&parts.method, &parts.extensions)?;
     }
-    // Something that is no id names no workspace.
-    let Ok(Path(InWorkspace { workspace_id })) = Path::from_request_parts(parts, state).await
-    else {
-        return Err(Refusal::NO_WORKSPACE.into());
-    };
-    let scope = state.db().enter(&caller, workspace_id).await?;
-    let approval = parts.extensions.get::<Approval>();
-    let standing = match approval {
-        Some(approval) if approval.is_in_vain() => Standing::InVain,
-        Some(_) | None => Standing::Open,
-    };
-    if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space, standing) {
+    let (caller, scope) = state.db().let_in(arrival).await?;
+    if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space) {
         return Err(not_let_in(&caller, &scope, parts, state, refusal.into()).await);
     }
-    if let Err(error) = count_change(&caller, parts, state) {
+    if let Err(error) = count_sharing(&caller, parts, state) {
         return Err(not_let_in(&caller, &scope, parts, state, error).await);
     }
-    let scope = activity::begin(scope, parts, state).await?;
-    Ok(match parts.extensions.get::<Approval>() {
-        Some(approval) => mcp::asking(scope, approval),
-        None => scope,
-    })
+    activity::begin(scope, parts, state).await
 }
 
 /// Writes down that a program is not let in, and returns why. A change that it has made before, with the same
-/// request, is none that it was refused: that one may have taken away what it would need now.
+/// request, is none that it was refused: that one may have taken away what it would need now. If nobody can look whether
+/// there is one, that is the answer, because whoever sends a change again takes a refusal for the news that it was never
+/// made.
 async fn not_let_in(
     caller: &Principal,
     scope: &Scope,
@@ -173,7 +162,9 @@ async fn not_let_in(
     error: AppError,
 ) -> AppError {
     let code = match &error {
-        AppError::Database(DbError::Refused(refusal)) => refusal.code,
+        AppError::Database(DbError::Refused(refusal) | DbError::RefusedNamed { refusal, .. }) => {
+            refusal.code
+        }
         AppError::RateLimited { .. } => ApiErrorCode::RateLimited,
         AppError::Database(
             DbError::Unavailable(_)
@@ -185,39 +176,26 @@ async fn not_let_in(
         | AppError::PageBusy
         | AppError::SearchUnavailable(_)
         | AppError::Within { .. }
+        | AppError::About { .. }
+        | AppError::OfFile { .. }
+        | AppError::NotShown { .. }
+        | AppError::Told(_)
         | AppError::Internal(_) => return error,
     };
-    if let Ok(Some(_)) = state.db().done_already(caller).await {
-        return Refusal::DONE_ALREADY.into();
+    match state.db().done_already(caller).await {
+        Ok(Some(_)) => return Refusal::DONE_ALREADY.into(),
+        Ok(None) => {}
+        Err(failed) => return failed.into(),
     }
     activity::refused(scope, parts, state, code).await;
     error
 }
 
-/// What the endpoint for AI clients knows of a call before the gate does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Standing {
-    Open,
-    /// The tool that was called takes more than the token of this caller, whatever the route takes: it
-    /// agrees that other people read a page afterwards, which the route asks about only where that happens.
-    InVain,
-}
-
 /// Whether somebody who is in the workspace gets through the gate `G`: by their role, by what their
 /// credential may do, and by where it may go.
-fn pass<G: Gate>(
-    scope: &Scope,
-    method: &Method,
-    one_space: OneSpace,
-    standing: Standing,
-) -> Result<(), Refusal> {
+fn pass<G: Gate>(scope: &Scope, method: &Method, one_space: OneSpace) -> Result<(), Refusal> {
     scope.require(G::MIN_ROLE)?;
-    if standing == Standing::InVain {
-        return Err(Refusal::TOKEN_TOO_WEAK);
-    }
-    if !goes_far_enough(scope.authority(), G::TOKENS, method) {
-        return Err(scope.authority().too_weak());
-    }
+    goes_far_enough(scope.authority(), G::TOKENS, method)?;
     match (one_space, held_back(scope.reach())) {
         (OneSpace::IsNotEnough, Some(refusal)) => Err(refusal),
         (OneSpace::IsEnough, Some(_)) | (OneSpace::IsEnough | OneSpace::IsNotEnough, None) => {
@@ -235,9 +213,9 @@ fn held_back(reach: Reach) -> Option<Refusal> {
     }
 }
 
-/// Counts what somebody is about to change, if there is a limit for that: for AI clients, whatever it is, and for
-/// everybody, who may do what. Reading is free, also by a `POST` that only asks.
-fn count_change(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(), AppError> {
+/// Counts a change of who may do what, which has a limit for everybody. No other change is counted, also not one by an AI
+/// client: for those there is the limit on all requests with one token.
+fn count_sharing(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(), AppError> {
     let route = parts.extensions.get::<MatchedPath>();
     let route = route.map_or("", MatchedPath::as_str);
     let operation = operation(&parts.method, route)?;
@@ -245,33 +223,18 @@ fn count_change(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(
     if effect == Some(Effect::Share) {
         state.limits().share(caller.user_id())?;
     }
-    if let Credential::Token {
-        id,
-        via: TokenVia::Mcp,
-        ..
-    } = caller.credential()
-        && effect != Some(Effect::Read)
-    {
-        state.limits().change_by_ai(*id)?;
-    }
     Ok(())
 }
 
 /// Whether a credential passes `rule`. A session always does, and the assistant where a token does that
-/// only reads.
-fn goes_far_enough(authority: Authority, rule: TokenRule, method: &Method) -> bool {
-    let scope = match authority {
-        Authority::Session => return true,
-        Authority::Token(scope) => scope,
-        Authority::Assistant => TokenScope::Read,
-    };
-    let needed = match rule {
+/// only reads. Whoever does not is told which scope would.
+fn goes_far_enough(authority: Authority, rule: TokenRule, method: &Method) -> Result<(), Refusal> {
+    authority.reaches(match rule {
         TokenRule::Read => TokenScope::Read,
         TokenRule::ByMethod if matches!(*method, Method::GET | Method::HEAD) => TokenScope::Read,
         TokenRule::ByMethod => TokenScope::Write,
         TokenRule::Full => TokenScope::Full,
         TokenRule::Admin => TokenScope::Admin,
-        TokenRule::Never => return false,
-    };
-    scope >= needed
+        TokenRule::Never => return authority.is_a_person(),
+    })
 }

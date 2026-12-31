@@ -75,6 +75,7 @@ function useEnding<Input>(change: Confirmable<Input>, home: RefObject<HTMLElemen
 }
 
 interface QuestionsProps {
+  page: PageId;
   named: string;
   links: readonly PublicLink[];
   asking: Asking;
@@ -85,7 +86,7 @@ interface QuestionsProps {
 }
 
 /** The form and the questions of the list, one at a time. */
-function Questions({ named, links, asking, state, home, onClose }: QuestionsProps) {
+function Questions({ page, named, links, asking, state, home, onClose }: QuestionsProps) {
   const { make, change, renew } = state;
   const end = useEnding(state.end, home);
   const endAll = useEnding(state.endAll, home);
@@ -95,6 +96,7 @@ function Questions({ named, links, asking, state, home, onClose }: QuestionsProp
     case "new":
       return (
         <LinkForm
+          about={`new-link:${page}`}
           title="New public link"
           description={`Makes an address by which anybody can read ${named}, without an account. Nothing is sent: copy the address and give it to whoever should read the page.`}
           submitLabel="Make link"
@@ -102,13 +104,14 @@ function Questions({ named, links, asking, state, home, onClose }: QuestionsProp
           change={make}
           known={newLinkRefusals}
           unknown="We don't know if the link was made. Look at the list before you try again."
-          onSubmit={(settings) => make.mutate(settings)}
+          onSubmit={(settings) => make.mutateAsync(settings)}
           onClose={onClose}
         />
       );
     case "change":
       return (
         <LinkForm
+          about={`link:${asking.link.id}`}
           title={`Change ${called(asking.link)}`}
           description="Its address stays as it is. From now on you keep the link: it ends when you lose full access to this page."
           submitLabel="Save"
@@ -117,7 +120,7 @@ function Questions({ named, links, asking, state, home, onClose }: QuestionsProp
           known={linkRefusals}
           unknown="We don't know if the link was changed. Look at the list before you try again."
           onSubmit={(settings) =>
-            change.mutate({ link: asking.link, settings }, { onSuccess: onClose })
+            change.mutateAsync({ link: asking.link, settings }, { onSuccess: onClose })
           }
           onClose={onClose}
         />
@@ -164,6 +167,7 @@ function Questions({ named, links, asking, state, home, onClose }: QuestionsProp
 }
 
 interface ListProps {
+  page: PageId;
   /** The id of the heading that names the list. */
   heading: string;
   named: string;
@@ -176,7 +180,7 @@ interface ListProps {
 }
 
 /** The way to a new link, the links that are there, and what is asked about them. */
-function List({ heading, named, links, state, current, asking, onAsk }: ListProps) {
+function List({ page, heading, named, links, state, current, asking, onAsk }: ListProps) {
   const full = links.length >= limits.public_links_per_page;
   const newLink = useRef<HTMLButtonElement>(null);
   return (
@@ -220,6 +224,7 @@ function List({ heading, named, links, state, current, asking, onAsk }: ListProp
       {/* Not taken away while the list is out of date: a form would lose what was typed, and a
           question whose answer is on its way would never close, and be asked again later. */}
       <Questions
+        page={page}
         named={named}
         links={links}
         asking={asking}
@@ -277,9 +282,10 @@ function PublicLinksSection({ page, named, onShow }: PublicLinksSectionProps) {
       )}
       {data?.allowed === "yes" && (
         <List
+          page={page}
           heading={heading}
           named={named}
-          links={data.links}
+          links={data.items}
           state={state}
           current={!isOutOfDate(state.links)}
           asking={asking}

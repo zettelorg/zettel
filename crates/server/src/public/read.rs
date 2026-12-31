@@ -3,7 +3,9 @@
 use axum::extract::State;
 use axum::response::Response;
 use serde::Deserialize;
-use zettel_api::{FileDisposition, FileId, PageId, PublicLinkSecret, PublicPage, PublicPageList};
+use zettel_api::{
+    FileDisposition, FileId, PageId, PartOf, PublicLinkSecret, PublicPage, PublicPageList,
+};
 use zettel_db::public::Visited;
 use zettel_doc::blocks::links;
 
@@ -13,7 +15,7 @@ use crate::app_error::AppError;
 use crate::content::claim_for_visitor;
 use crate::error::PublicRefusals;
 use crate::files::{Asked, Reader, Shown, answer};
-use crate::http::{After, PathParams, Query};
+use crate::http::{PathParams, Query};
 use crate::{ApiError, AppState};
 
 /// `{page_id}`, with the secret left to [`Visiting`].
@@ -128,7 +130,7 @@ pub(crate) async fn get_public_page(
     page(&state, &visiting, page_id).await
 }
 
-/// Lists the pages directly below one that a public link shows, in their order, 200 at a time.
+/// Lists the pages directly below one that a public link shows, in their order.
 ///
 /// Nothing says whether there are others that the link does not show. `not_found` as for the page itself, and
 /// for an `after` that is not in the list any more. `link_invalid` as for the link itself.
@@ -140,7 +142,7 @@ pub(crate) async fn get_public_page(
     params(
         ("secret" = PublicLinkSecret, Path),
         ("page_id" = PageId, Path),
-        ("after" = Option<PageId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<PublicPageList>,
     ),
     responses(
         (status = 200, description = "One part of the pages", body = PublicPageList),
@@ -157,9 +159,9 @@ pub(crate) async fn list_public_pages(
         haste,
     }: Visiting,
     PathParams(PublicPath { page_id }): PathParams<PublicPath>,
-    Query(After { after }): Query<After>,
+    Query(part): Query<PartOf<PublicPageList>>,
 ) -> Result<Response, AppError> {
-    let below = state.db().visited_below(&visitor, page_id, after);
+    let below = state.db().visited_below(&visitor, page_id, part);
     state
         .unread()
         .answer((visit.network, &haste), &below.await?)

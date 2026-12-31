@@ -1,5 +1,6 @@
 //! Trying a write again.
 
+use std::hash::{BuildHasher as _, RandomState};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -10,6 +11,21 @@ use crate::DbError;
 /// How much of [`LIMIT_BEFORE_COMMIT`] has to be left for another attempt. With less it would most likely do
 /// its work only to be undone.
 const LEAST_FOR_ANOTHER: Duration = Duration::from_secs(2);
+
+/// How often a write is tried at most. A statement that brings Postgres down would do it as often.
+pub(super) const MOST_ATTEMPTS: u32 = 4;
+
+/// Between two attempts. Each time four times as long, and nobody waits exactly as long as somebody else: those who
+/// lost their connection together would meet again.
+const FIRST_PAUSE: Duration = Duration::from_millis(50);
+const LONGEST_PAUSE: Duration = Duration::from_secs(1);
+
+fn pause_after(attempt: u32) -> Duration {
+    let pause = FIRST_PAUSE * 4_u32.saturating_pow(attempt);
+    let more = RandomState::new().hash_one(attempt) % 512;
+    let more = u32::try_from(more).unwrap_or_default();
+    LONGEST_PAUSE.min(pause * (1024 + more) / 1024)
+}
 
 tokio::task_local! {
     /// When the first attempt of a [`retry`] began. A transaction that is opened outside of one has no
@@ -24,7 +40,11 @@ pub(super) fn began() -> Instant {
         .unwrap_or_else(|_outside| Instant::now())
 }
 
-/// Runs `attempt`, a whole transaction, again when Postgres undid it to resolve a deadlock.
+/// Runs `attempt`, a whole transaction, again when it is certain that nothing of it was stored and that it can
+/// succeed now: Postgres undid it to resolve a deadlock, or its connection was lost before its `COMMIT`. A `COMMIT` that
+/// was lost is another error (`Open::commit`) and ends this, and so does a wait that was as long as it may be.
+///
+/// So `attempt` stores nothing but by such a transaction, or what may be stored twice.
 ///
 /// All attempts together have the time of one, so [`WRITE_LIMIT`](super::WRITE_LIMIT) holds for the whole. When too little of it
 /// is left for another, the last failure is the answer: it is known then that nothing was stored.
@@ -45,13 +65,17 @@ where
     let began = began();
     let last_start = limit.saturating_sub(LEAST_FOR_ANOTHER);
     let attempts = async {
-        for _ in 0..2 {
-            match attempt().await {
-                Err(error) if error.is_retryable() && began.elapsed() < last_start => {
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
+        for number in 0..MOST_ATTEMPTS - 1 {
+            let error = match attempt().await {
+                Err(error) if error.is_retryable() || error.is_lost_connection() => error,
                 outcome => return outcome,
+            };
+            let pause = pause_after(number);
+            if began.elapsed() + pause >= last_start {
+                return Err(error);
             }
+            tracing::debug!(?error, "a write is tried again");
+            tokio::time::sleep(pause).await;
         }
         attempt().await
     };
@@ -67,7 +91,7 @@ mod tests {
     use sqlx::PgConnection;
     use zettel_test_support::TestDb;
 
-    use super::super::tests::{scope, world};
+    use super::super::tests::{mark, marked, next, scope, workspace_name, world};
     use super::*;
     use crate::Db;
     use crate::once::Unnamed;
@@ -101,8 +125,7 @@ mod tests {
         })
         .await;
         let began = began.into_inner()?;
-        assert_eq!(began.len(), 3);
-        assert_eq!(began, [began[0]; 3]);
+        assert_eq!(began, [began[0]; MOST_ATTEMPTS as usize]);
         // The next write has a clock of its own, whoever makes it.
         assert!(elsewhere? > began[0]);
         test_db.close().await
@@ -114,7 +137,7 @@ mod tests {
         let test_db = TestDb::new().await?;
         let db = Db::from_pool(test_db.pool().clone());
         let plenty = LEAST_FOR_ANOTHER + Duration::from_secs(60);
-        for (limit, attempts) in [(LEAST_FOR_ANOTHER, 1), (plenty, 3)] {
+        for (limit, attempts) in [(LEAST_FOR_ANOTHER, 1), (plenty, MOST_ATTEMPTS)] {
             let tries = AtomicU32::new(0);
             let gave_up: Result<(), DbError> = retry_within(limit, || async {
                 tries.fetch_add(1, Ordering::SeqCst);
@@ -126,5 +149,64 @@ mod tests {
             assert_eq!(tries.load(Ordering::SeqCst), attempts, "{limit:?}");
         }
         test_db.close().await
+    }
+
+    #[test]
+    fn each_pause_is_longer_and_none_is_very_long() {
+        for _ in 0..100 {
+            let pauses = [0, 1, 2, 9].map(pause_after);
+            assert!(pauses[0] >= FIRST_PAUSE, "{pauses:?}");
+            assert!(pauses.is_sorted(), "{pauses:?}");
+            assert_eq!(pauses[3], LONGEST_PAUSE);
+        }
+    }
+
+    /// Postgres ends the session, as when it is stopped. The rename and its announcement come once.
+    #[tokio::test]
+    async fn a_write_that_loses_its_connection_before_its_commit_is_made_once() -> Result<()> {
+        let (test_db, world, db) = world().await?;
+        let owner = scope(&db, &world.a.owner, world.a.id).await?;
+        let mut signals = db.signals();
+        let tries = AtomicU32::new(0);
+        let written: Result<(), DbError> = retry(|| async {
+            let mut tx = db.write_in(&owner).await?;
+            sqlx::query("UPDATE workspaces SET name = name || '!' WHERE id = $1")
+                .bind(world.a.id.0)
+                .execute(tx.conn())
+                .await?;
+            tx.signal(mark(1));
+            if tries.fetch_add(1, Ordering::SeqCst) == 0 {
+                sqlx::query("SELECT pg_terminate_backend(pg_backend_pid())")
+                    .execute(tx.conn())
+                    .await?;
+            }
+            tx.commit().await
+        })
+        .await;
+        written?;
+        assert_eq!(tries.load(Ordering::SeqCst), 2);
+        assert_eq!(workspace_name(&db, world.a.id).await?, "Workspace a!");
+        assert_eq!(next(&mut signals).await?, marked(world.a.id, 1));
+        assert!(signals.try_recv().is_err(), "it was announced twice");
+        test_db.close().await
+    }
+
+    /// Nobody knows whether it is there, and whoever waited for a connection has waited long enough.
+    #[tokio::test]
+    async fn neither_a_lost_commit_nor_a_wait_that_was_too_long_is_tried_again() {
+        for error in [
+            || DbError::OutcomeUnknown(sqlx::Error::from(std::io::Error::other("lost")).into()),
+            || sqlx::Error::PoolTimedOut.into(),
+            || sqlx::Error::PoolClosed.into(),
+        ] {
+            let tries = AtomicU32::new(0);
+            let gave_up: Result<(), DbError> = retry(|| async {
+                tries.fetch_add(1, Ordering::SeqCst);
+                Err(error())
+            })
+            .await;
+            assert!(gave_up.is_err());
+            assert_eq!(tries.load(Ordering::SeqCst), 1);
+        }
     }
 }

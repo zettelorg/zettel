@@ -1,6 +1,7 @@
 //! A schema in fewer words that mean the same: a model has the list of tools before it all the time.
 
 use serde_json::{Value, json};
+use zettel_api::ID_FORMAT;
 
 pub(crate) fn shorten(schema: &mut Value) {
     match schema {
@@ -21,15 +22,25 @@ pub(crate) fn shorten(schema: &mut Value) {
         }
     }
     merge_variants(schema);
+    leave_out_that_there_is_no_more(schema);
 }
 
-/// `page_id` needs nobody to say that it is a page, and an id. The route reads it as one, whatever is here.
+/// An object with fields has no others, and `check` holds a call to that. Only the arguments themselves say so in words.
+fn leave_out_that_there_is_no_more(schema: &mut Value) {
+    if let Some(schema) = schema.as_object_mut()
+        && schema.contains_key("properties")
+        && schema.get("additionalProperties") == Some(&Value::Bool(false))
+    {
+        schema.remove("additionalProperties");
+    }
+}
+
+/// `page_id` needs nobody to say that it is an id. The route reads it as one, whatever is here.
 fn leave_out_what_the_name_says(name: &str, field: &mut Value) {
     if let Some(field) = field.as_object_mut()
         && name.ends_with("_id")
-        && field.get("format").is_some_and(|it| it == "uuid")
+        && field.get("format").is_some_and(|it| it == ID_FORMAT)
     {
-        field.remove("description");
         field.remove("format");
     }
 }
@@ -126,11 +137,11 @@ mod tests {
     }
 
     #[test]
-    fn an_id_is_not_described_by_what_it_is_called() {
-        let id = json!({ "type": "string", "format": "uuid", "description": "A page." });
+    fn an_id_says_where_it_comes_from_and_not_that_it_is_one() {
+        let id = json!({ "type": "string", "format": ID_FORMAT, "description": "A page." });
         let mut schema = json!({ "properties": { "page_id": id, "after": id } });
         shorten(&mut schema);
-        let bare = json!({ "type": "string" });
+        let bare = json!({ "type": "string", "description": "A page." });
         assert_eq!(
             schema,
             json!({ "properties": { "page_id": bare, "after": id } })

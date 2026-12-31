@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { SsoRuleEdit, SsoRulePreview } from "@/api/types";
 import { refusals, settle, useChange } from "@/features/settings";
@@ -9,7 +10,7 @@ import { refusals, settle, useChange } from "@/features/settings";
 export function useSsoRules() {
   return useQuery({
     queryKey: keys.adminSsoRules,
-    queryFn: ({ signal }) => request("GET /api/admin/sso/rules", {}, signal),
+    queryFn: ({ signal }) => itemsOf(request("GET /api/admin/sso/rules", {}, signal)),
     // The page says in its own place that they could not be loaded.
     meta: { handles: "all" },
   });

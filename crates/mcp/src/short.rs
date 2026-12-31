@@ -1,7 +1,6 @@
 //! A tool in short, for the lists. Every tool of a list is read by a model in each conversation, or by its client,
-//! whether anybody needs it or not. So only those for searching, reading, writing and making pages are there with
-//! all that can be said about them. Of the others a model has to know that they exist, what they do, and what plain
-//! arguments they take. `find_tools` gives the rest for one that is wanted, so no description has to be cut to make
+//! whether anybody needs it or not. So only the usual ones are there whole (`whole.rs`). Of the others a model has to know
+//! that they exist, what they do, and what plain arguments they take. `find_tools` gives the rest for one that is wanted, so no description has to be cut to make
 //! room for another tool.
 //!
 //! What is left out is said to be left out, and nothing here is what a call is checked against.
@@ -12,6 +11,7 @@ use serde_json::{Map, Value, json};
 use zettel_tools::{JsonObject, Tool};
 
 use crate::definition::{OF_STRANGERS, Words, words_of};
+use crate::whole::for_a_list;
 
 /// What an argument is made of stays if it has no more characters than this.
 const FEW: usize = 200;
@@ -22,13 +22,11 @@ const A_FEW_WORDS: usize = 60;
 const MORE: &str = "`find_tools` with this name has the rest.";
 const FIELDS: &str = "`find_tools` has its fields.";
 
-/// Arguments that many tools have. The instructions of the server or an earlier answer say what they are for.
-/// Every tool of a list repeats these, so an example of a line is only in what `find_tools` gives.
-const SAID_ELSEWHERE: [(&str, &str); 3] = [
-    ("consequence", "Omit to get it."),
-    ("continue", "The `more` of an answer."),
-    ("destination", "Omit to get it."),
-];
+/// An argument that many tools have, in few words: an earlier answer says what it is for.
+const SAID_ELSEWHERE: (&str, &str) = ("after", "The `next` of an answer.");
+
+/// The end of a name that says what the argument is. `find_tools` says where it comes from.
+const AN_ID: &str = "_id";
 
 /// The text and the arguments of a tool.
 pub(crate) fn in_short(tool: &Tool) -> (String, Arc<JsonObject>) {
@@ -40,25 +38,28 @@ pub(crate) fn in_short(tool: &Tool) -> (String, Arc<JsonObject>) {
         (Words::AlsoOfStrangers, Some(with_it)) => with_it,
         (Words::AlsoOfStrangers, None) | (Words::OfTheWorkspace, _) => first,
     };
-    // The second sentence of those that agree to something is what they are for.
-    let stays = whole.len() <= first.len() + A_FEW_WORDS || tool.agrees_to_new_readers();
-    let text = if stays {
+    let text = if whole.len() <= first.len() + A_FEW_WORDS {
         whole.to_owned()
     } else {
         format!("{first} {MORE}")
     };
-    (text, Arc::new(without_fields(tool.schema())))
+    let schema = for_a_list(tool.schema().as_ref().clone());
+    (text, Arc::new(without_fields(&schema)))
 }
 
 /// The same arguments, those that have many fields without them.
 fn without_fields(schema: &JsonObject) -> JsonObject {
     let arguments = schema.get("properties").and_then(Value::as_object);
     let arguments = arguments.into_iter().flatten().map(|(name, argument)| {
-        let known = SAID_ELSEWHERE.iter().find(|(other, _)| other == name);
-        let argument = match known {
-            Some((_, about)) => json!({ "description": about, "type": "string" }),
-            None if has_fields(argument) => named_only(argument),
-            None => argument.clone(),
+        let (said, about) = SAID_ELSEWHERE;
+        let argument = if name == said {
+            json!({ "description": about, "type": "string" })
+        } else if has_fields(argument) {
+            named_only(argument)
+        } else if name.ends_with(AN_ID) {
+            json!({ "type": argument["type"] })
+        } else {
+            argument.clone()
         };
         (name.clone(), argument)
     });

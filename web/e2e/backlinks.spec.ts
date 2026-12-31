@@ -82,7 +82,7 @@ test("2. the list follows a new title and a new link without a reload, and shows
 
   const renamed = await call(page, `PATCH ${W}/pages/{page_id}`, {
     path: { workspace_id: await workspaceId(page, "family"), page_id: known.notes },
-    body: { edit: "set_title", title: "Notes of the week" },
+    body: { title: "Notes of the week" },
   });
   expect(renamed.status).toBe(200);
   await expect(linked(bobs).getByRole("link")).toHaveText(["Notes of the week"]);
@@ -121,7 +121,7 @@ test("3. a page that goes to the trash is gone from the list without a reload", 
   const trashed = await call(page, `POST ${W}/pages/{page_id}/trash`, {
     path: { workspace_id: await workspaceId(page, "family"), page_id: known.notes },
   });
-  expect(trashed.status).toBe(204);
+  expect(trashed.status).toBe(200);
   await expect(linked(page).getByRole("link")).toHaveText(["Presents"]);
   await stays();
 });

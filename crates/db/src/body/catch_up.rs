@@ -8,6 +8,7 @@ use zettel_collab::{Generation, LogEntry, LogSeq, LogView, Position, StoredUpdat
 
 use super::BodyRef;
 use super::column::{entry, generation, generation_column, seq, seq_column};
+use crate::steps::statement;
 use crate::{Db, DbError};
 
 /// One part of the log.
@@ -59,7 +60,7 @@ impl Db {
         point: &BodyPoint,
     ) -> Result<Option<LogView>, DbError> {
         let point = Position::from(*point);
-        let row: Option<ViewRow> = sqlx::query_as(
+        let row = sqlx::query_as(
             "SELECT d.generation, d.snapshot_seq, d.snapshot_writer,
                     (SELECT max(u.seq) FROM page_doc_update u
                       WHERE u.workspace_id = d.workspace_id AND u.page_id = d.page_id
@@ -74,9 +75,8 @@ impl Db {
         )
         .bind(body.workspace.0)
         .bind(body.page.0)
-        .bind(seq_column(point.seq))
-        .fetch_optional(&self.pool)
-        .await?;
+        .bind(seq_column(point.seq));
+        let row: Option<ViewRow> = statement(row.fetch_optional(&self.pool)).await?;
         row.map(|row| row.view(point.seq)).transpose()
     }
 
@@ -92,7 +92,7 @@ impl Db {
         after: LogSeq,
     ) -> Result<LogPage, DbError> {
         // Adding up the lengths does not read the entries: those that are too much stay where they are.
-        let rows: Vec<EntryRow> = sqlx::query_as(
+        let rows = sqlx::query_as(
             "SELECT d.generation = $3 AS is_current, d.snapshot_seq, e.seq, e.data, e.writer
                FROM page_doc d
                LEFT JOIN LATERAL (
@@ -111,9 +111,8 @@ impl Db {
         .bind(body.workspace.0)
         .bind(body.page.0)
         .bind(generation_column(generation)?)
-        .bind(seq_column(after))
-        .fetch_all(&self.pool)
-        .await?;
+        .bind(seq_column(after));
+        let rows: Vec<EntryRow> = statement(rows.fetch_all(&self.pool)).await?;
         log_page(rows, seq_column(after))
     }
 }

@@ -1,7 +1,8 @@
 import { errorCode, errorMessage } from "@/api/errors";
+import { allParts, itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import { routeUrl } from "@/api/route";
-import type { FileId, FileList, PageId, StoredFile, WorkspaceId } from "@/api/types";
+import type { FileId, PageId, WorkspaceId } from "@/api/types";
 import { uploadFile } from "@/api/upload";
 import { showToast } from "@/ui";
 
@@ -36,24 +37,19 @@ export function pageFiles(workspace: WorkspaceId, page: PageId): FileStore {
         throw error;
       }
     },
-    list: async () => {
-      const files: StoredFile[] = [];
-      let after: FileId | null = null;
-      do {
-        // Each part names the file that the next one starts after.
-        const part: FileList = await request(
-          "GET /api/workspaces/{workspace_id}/pages/{page_id}/files",
-          { path, query: { after } },
-        );
-        files.push(...part.files);
-        after = part.next;
-      } while (after !== null);
-      return files;
-    },
+    list: () =>
+      allParts((after: FileId | null) =>
+        request("GET /api/workspaces/{workspace_id}/pages/{page_id}/files", {
+          path,
+          query: { after },
+        }),
+      ),
     copy: (from, files) =>
-      request("POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy", {
-        path,
-        body: { from_page_id: from, file_ids: [...files] },
-      }),
+      itemsOf(
+        request("POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy", {
+          path,
+          body: { from_page_id: from, file_ids: [...files] },
+        }),
+      ),
   };
 }

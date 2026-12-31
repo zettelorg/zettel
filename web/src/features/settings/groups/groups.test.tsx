@@ -2,8 +2,11 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { draftsOf } from "@/lib/drafts";
 import { apiFailure, mockApi } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
@@ -71,6 +74,42 @@ describe("making and changing a group", () => {
     ]);
   });
 
+  it("has what was typed again when the dialog was closed by a slip, and not after Cancel", async () => {
+    const user = userEvent.setup();
+    serve("admin");
+    renderApp(path);
+    const open = async () => {
+      await user.click(await screen.findByRole("button", { name: "New group" }));
+      return within(await screen.findByRole("dialog", { name: "New group" }));
+    };
+    await user.type((await open()).getByLabelText("Name"), "Reviewers");
+    await user.keyboard("{Escape}");
+    const again = await open();
+    expect(again.getByLabelText("Name")).toHaveValue("Reviewers");
+    await user.click(again.getByRole("button", { name: "Cancel" }));
+    expect((await open()).getByLabelText("Name")).toHaveValue("");
+  });
+
+  it("begins empty after the group was made, although the dialog was closed before the answer", async () => {
+    const user = userEvent.setup();
+    const answered = deferred();
+    serve("admin", {
+      [`POST ${W}/groups`]: async ({ body }) => {
+        await answered.promise;
+        return aGroup({ id: testId("GroupId", 3), name: body.name });
+      },
+    });
+    const { unmount } = renderApp(path);
+    await user.click(await screen.findByRole("button", { name: "New group" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New group" }));
+    await user.type(dialog.getByLabelText("Name"), "Reviewers");
+    await user.click(dialog.getByRole("button", { name: "Create group" }));
+    unmount();
+    expect(draftsOf("form-draft")).toHaveLength(1);
+    answered.resolve();
+    await waitFor(() => expect(draftsOf("form-draft")).toEqual([]));
+  });
+
   it("says next to the field that the name is taken, and keeps the dialog", async () => {
     const user = userEvent.setup();
     serve("admin", { [`POST ${W}/groups`]: () => apiFailure("conflict", { field: "name" }) });
@@ -110,8 +149,8 @@ describe("making and changing a group", () => {
     let removed = false;
     mockApi({
       "GET /api/session": () => (removed ? signedIn({ workspaces: [] }) : anaAs("admin")),
-      [`GET ${W}/groups`]: () => (removed ? apiFailure("not_found") : []),
-      [`GET ${W}/members`]: () => (removed ? apiFailure("not_found") : []),
+      [`GET ${W}/groups`]: () => (removed ? apiFailure("not_found") : listOf([])),
+      [`GET ${W}/members`]: () => (removed ? apiFailure("not_found") : listOf([])),
       [`POST ${W}/groups`]: () => {
         removed = true;
         return apiFailure("not_found");

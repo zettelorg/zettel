@@ -1,45 +1,9 @@
-=== add_comment
-Adds a comment to a thread of a page. `find_tools` with this name has the rest.
-
-{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
-{
-  "additionalProperties": false,
-  "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "page_id": {
-      "type": "string"
-    },
-    "text": {
-      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped. `find_tools` has its fields.",
-      "type": "array"
-    },
-    "thread_id": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "page_id",
-    "thread_id",
-    "text"
-  ],
-  "type": "object"
-}
-
 === add_group_member
 Puts a member of the workspace in a group, which gives them everything that is shared with it. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "group_id": {
       "type": "string"
     },
@@ -57,23 +21,18 @@ Puts a member of the workspace in a group, which gives them everything that is s
 === change_comment
 Changes what a comment says, for whoever wrote it. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "comment_id": {
       "type": "string"
     },
-    "destination": {
-      "description": "Omit to get it.",
+    "markdown": {
+      "description": "A comment in Markdown: paragraphs of text with bold, italic, code and links, mentions as\n`[@Name](zettel:user/<id>)` and pages as `[Title](zettel:page/<id>)`. No headings, lists, tables or pictures.",
       "type": "string"
     },
     "page_id": {
       "type": "string"
-    },
-    "text": {
-      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped. `find_tools` has its fields.",
-      "type": "array"
     },
     "thread_id": {
       "type": "string"
@@ -82,8 +41,7 @@ Changes what a comment says, for whoever wrote it. `find_tools` with this name h
   "required": [
     "page_id",
     "thread_id",
-    "comment_id",
-    "text"
+    "comment_id"
   ],
   "type": "object"
 }
@@ -91,15 +49,9 @@ Changes what a comment says, for whoever wrote it. `find_tools` with this name h
 === change_member_role
 Changes a member's role; an `admin` manages people, groups, spaces and settings. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "role": {
       "description": "What a member may do in a workspace, from least to most. A role never opens a page: page access\nis granted page by page and space by space.",
       "enum": [
@@ -121,46 +73,32 @@ Changes a member's role; an `admin` manages people, groups, spaces and settings.
   "type": "object"
 }
 
-=== change_page
-Changes the title, the icon or the other names of a page. `find_tools` with this name has the rest.
-
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{
-  "additionalProperties": false,
-  "properties": {
-    "body": {
-      "description": "One change to a page. `find_tools` has its fields.",
-      "type": "object"
-    },
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "page_id": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "page_id",
-    "body"
-  ],
-  "type": "object"
-}
-
 === change_space
-Renames a space, changes its icon, or moves it among the others. `find_tools` with this name has the rest.
+Renames a space, changes its icon and moves it among the others: one of them, or several at once. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "body": {
-      "description": "One change to a space. `find_tools` has its fields.",
-      "type": "object"
+    "after_space_id": {
+      "type": "string"
     },
-    "destination": {
-      "description": "Omit to get it.",
+    "before_space_id": {
+      "type": "string"
+    },
+    "icon": {
+      "description": "`\"\"` takes the icon away.",
+      "type": "string"
+    },
+    "name": {
+      "description": "What a space is called: a single line. White space around it is removed.",
+      "type": "string"
+    },
+    "position": {
+      "description": "Puts it before all other team spaces, or after them.",
+      "enum": [
+        "first",
+        "last"
+      ],
       "type": "string"
     },
     "space_id": {
@@ -168,25 +106,31 @@ Renames a space, changes its icon, or moves it among the others. `find_tools` wi
     }
   },
   "required": [
-    "space_id",
-    "body"
+    "space_id"
   ],
   "type": "object"
 }
 
 === change_tag
-Gives a tag another name or colour, on every page that has it. `find_tools` with this name has the rest.
+Gives a tag another name, another colour, or both, on every page that has it. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "body": {
-      "description": "One change to a tag, on every page that has it. `find_tools` has its fields.",
-      "type": "object"
+    "color": {
+      "description": "The colours of callouts, text and tags.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
     },
-    "destination": {
-      "description": "Omit to get it.",
+    "name": {
+      "description": "What a tag is called: a single line. White space around it is removed. Two tags of a workspace may\nnot differ in case only.",
       "type": "string"
     },
     "tag_id": {
@@ -194,8 +138,7 @@ Gives a tag another name or colour, on every page that has it. `find_tools` with
     }
   },
   "required": [
-    "tag_id",
-    "body"
+    "tag_id"
   ],
   "type": "object"
 }
@@ -205,17 +148,10 @@ Copies files of another page to this one. `find_tools` with this name has the re
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "file_ids": {
       "description": "1 to 100.",
       "items": {
-        "description": "A file on a page.",
-        "format": "uuid",
         "type": "string"
       },
       "type": "array"
@@ -239,18 +175,10 @@ Copies files of another page to this one. `find_tools` with this name has the re
 Creates an empty group. `find_tools` with this name has the rest.
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
 {
-  "additionalProperties": false,
   "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "name": {
       "description": "What a group is called: a single line. White space around it is removed.",
-      "maxLength": 100,
-      "minLength": 1,
       "type": "string"
     }
   },
@@ -261,19 +189,13 @@ Creates an empty group. `find_tools` with this name has the rest.
 }
 
 === create_space
-Makes a team space, to which the caller has full access.
+Makes a team space, to which the caller has full access. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "everyone": {
-      "description": "What everyone in the workspace but guests may do in it; `null` for invited people only.\nWhat someone may do with a page, from least to most. Each level includes the ones before it, and `full`\nalso shares, restricts and deletes for good.",
+      "description": "What everyone in the workspace but guests may do in it; each level includes the ones before it. Left out, only you and\nwhom you let in can open it.",
       "enum": [
         "view",
         "comment",
@@ -283,16 +205,11 @@ Makes a team space, to which the caller has full access.
       "type": "string"
     },
     "icon": {
-      "description": "The emoji in front of a page or a space.",
-      "format": "emoji",
-      "maxLength": 16,
-      "minLength": 1,
+      "description": "An emoji. Left out, it has none.",
       "type": "string"
     },
     "name": {
       "description": "What a space is called: a single line. White space around it is removed.",
-      "maxLength": 100,
-      "minLength": 1,
       "type": "string"
     }
   },
@@ -307,10 +224,9 @@ Makes a tag that is on no page yet. `find_tools` with this name has the rest.
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "color": {
-      "description": "Left out, it goes by the name: the same name always gets the same one.\nThe colours of callouts, text and tags.",
+      "description": "Left out, it goes by the name: the same name always gets the same one.",
       "enum": [
         "grey",
         "blue",
@@ -321,14 +237,8 @@ Makes a tag that is on no page yet. `find_tools` with this name has the rest.
       ],
       "type": "string"
     },
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "name": {
       "description": "What a tag is called: a single line. White space around it is removed. Two tags of a workspace may\nnot differ in case only.",
-      "maxLength": 100,
-      "minLength": 1,
       "type": "string"
     }
   },
@@ -338,50 +248,13 @@ Makes a tag that is on no page yet. `find_tools` with this name has the rest.
   "type": "object"
 }
 
-=== create_thread
-Starts a comment thread about a page or about some words of it, with its first comment. `find_tools` with this name has the rest.
-
-{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
-{
-  "additionalProperties": false,
-  "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "page_id": {
-      "type": "string"
-    },
-    "target": {
-      "description": "What a new thread is about. `find_tools` has its fields.",
-      "type": "object"
-    },
-    "text": {
-      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped. `find_tools` has its fields.",
-      "type": "array"
-    }
-  },
-  "required": [
-    "page_id",
-    "target",
-    "text"
-  ],
-  "type": "object"
-}
-
 === delete_comment
 Deletes a comment: one's own, or anybody's with full access to the page. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "comment_id": {
-      "type": "string"
-    },
-    "consequence": {
-      "description": "Omit to get it.",
       "type": "string"
     },
     "page_id": {
@@ -402,15 +275,9 @@ Deletes a comment: one's own, or anybody's with full access to the page. `find_t
 === delete_group
 Deletes a group, and with it the access it gave. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "group_id": {
       "type": "string"
     }
@@ -424,15 +291,9 @@ Deletes a group, and with it the access it gave. `find_tools` with this name has
 === delete_page
 Deletes a page in the trash for good, with the pages below it. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "page_id": {
       "type": "string"
     }
@@ -446,15 +307,9 @@ Deletes a page in the trash for good, with the pages below it. `find_tools` with
 === delete_space
 Deletes an empty space. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "space_id": {
       "type": "string"
     }
@@ -468,15 +323,9 @@ Deletes an empty space. `find_tools` with this name has the rest.
 === delete_tag
 Deletes a tag and takes it off every page, also off those that the caller cannot see.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "tag_id": {
       "type": "string"
     }
@@ -490,15 +339,9 @@ Deletes a tag and takes it off every page, also off those that the caller cannot
 === delete_thread
 Deletes a comment thread with everything that was said in it, whoever said it. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "page_id": {
       "type": "string"
     },
@@ -518,17 +361,12 @@ Copies a page with its text and files next to the original, with or without the 
 
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "page_id": {
       "type": "string"
     },
     "subpages": {
-      "description": "What happens to the pages below one that is duplicated: `none` leaves them out, `all` copies them too,\nbut for those with a restricted access list of their own.",
+      "description": "`all` copies the pages below it too, but for those with a restricted access list. Left out, it is `none`.",
       "enum": [
         "none",
         "all"
@@ -537,8 +375,7 @@ Copies a page with its text and files next to the original, with or without the 
     }
   },
   "required": [
-    "page_id",
-    "subpages"
+    "page_id"
   ],
   "type": "object"
 }
@@ -546,20 +383,33 @@ Copies a page with its text and files next to the original, with or without the 
 === get_notification_count
 Gets how many notifications the caller has not read in the workspace. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {},
-  "required": [],
+  "type": "object"
+}
+
+=== get_page
+Gets a page without its content, also when it is in the trash.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
   "type": "object"
 }
 
 === get_page_access
 Tells who has access to a page, and why. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "page_id": {
       "type": "string"
@@ -574,9 +424,8 @@ Tells who has access to a page, and why. `find_tools` with this name has the res
 === get_page_audience
 How many people can read a page, and how many of them are guests. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "page_id": {
       "type": "string"
@@ -591,9 +440,8 @@ How many people can read a page, and how many of them are guests. `find_tools` w
 === get_page_blocks
 Gets the content of a page as blocks. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "page_id": {
       "type": "string"
@@ -608,9 +456,8 @@ Gets the content of a page as blocks. `find_tools` with this name has the rest.
 === get_page_recovery
 Gets the last content of a damaged page that can still be read. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "page_id": {
       "type": "string"
@@ -625,20 +472,17 @@ Gets the last content of a damaged page that can still be read. `find_tools` wit
 === get_search_state
 Shows the state of the search index of the workspace.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {},
-  "required": [],
   "type": "object"
 }
 
 === get_space_access
 Tells who has access to a space, and with it to every page in it that has no access list of its own.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "space_id": {
       "type": "string"
@@ -653,9 +497,8 @@ Tells who has access to a space, and with it to every page in it that has no acc
 === get_space_audience
 How many people can read a new page at the top of a space, and how many of them are guests. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "space_id": {
       "type": "string"
@@ -668,20 +511,18 @@ How many people can read a new page at the top of a space, and how many of them 
 }
 
 === get_thread
-Gets a comment thread with what was said in it, oldest first and 50 comments at a time. `find_tools` with this name has the rest.
+Gets a comment thread with what was said in it, oldest first. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "after": {
-      "description": "The `next` of the part before this one; left out for the first part",
-      "format": "uuid",
+      "description": "The `next` of an answer.",
       "type": "string"
     },
-    "continue": {
-      "description": "The `more` of an answer.",
-      "type": "string"
+    "limit": {
+      "description": "1 to 50 items; 50 by default",
+      "type": "integer"
     },
     "page_id": {
       "type": "string"
@@ -697,14 +538,22 @@ Gets a comment thread with what was said in it, oldest first and 50 comments at 
   "type": "object"
 }
 
+=== get_token
+The API token of this request, with its workspace and whose it is. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {},
+  "type": "object"
+}
+
 === get_version
 Gets an older version of a page as blocks.
 
 Its pictures and files are still files of the page.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "page_id": {
       "type": "string"
@@ -723,9 +572,8 @@ Its pictures and files are still files of the page.
 === get_version_changes
 Compares an older version of a page with the one before it, or with the page now, block by block. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "page_id": {
       "type": "string"
@@ -752,26 +600,18 @@ Compares an older version of a page with the one before it, or with the page now
 === get_workspace
 The workspace, and the caller's role in it.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {},
-  "required": [],
   "type": "object"
 }
 
 === inherit_page_access
 Removes a page's own access list, so that whoever can open what is above it can open the page. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "page_id": {
       "type": "string"
     }
@@ -783,57 +623,50 @@ Removes a page's own access list, so that whoever can open what is above it can 
 }
 
 === list_audit
-What was changed in the workspace, and by whom, newest first, 100 at a time.
+What was changed in the workspace, and by whom, newest first.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "before": {
-      "description": "The `next` of the page before this one; left out for the first page",
-      "format": "uuid",
+    "after": {
+      "description": "The `next` of an answer.",
       "type": "string"
     },
-    "continue": {
-      "description": "The `more` of an answer.",
-      "type": "string"
+    "limit": {
+      "description": "1 to 100 items; 100 by default",
+      "type": "integer"
     }
   },
-  "required": [],
   "type": "object"
 }
 
 === list_favorites
 Lists the caller's favourites in their order. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "continue": {
-      "description": "The `more` of an answer.",
+    "after": {
+      "description": "The `next` of an answer.",
       "type": "string"
     }
   },
-  "required": [],
   "type": "object"
 }
 
 === list_files
-Lists up to 500 files of a page, oldest first.
+Lists the files of a page, oldest first.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "after": {
-      "description": "The `next` of the part before this one, which is the last id of the part before; left out for the first part",
-      "format": "uuid",
+      "description": "The `next` of an answer.",
       "type": "string"
     },
-    "continue": {
-      "description": "The `more` of an answer.",
-      "type": "string"
+    "limit": {
+      "description": "1 to 500 items; 500 by default",
+      "type": "integer"
     },
     "page_id": {
       "type": "string"
@@ -848,66 +681,58 @@ Lists up to 500 files of a page, oldest first.
 === list_groups
 The groups of the workspace, by name.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "continue": {
-      "description": "The `more` of an answer.",
+    "after": {
+      "description": "The `next` of an answer.",
       "type": "string"
     }
   },
-  "required": [],
   "type": "object"
 }
 
 === list_invites
 Invites to the workspace, newest first. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "continue": {
-      "description": "The `more` of an answer.",
+    "after": {
+      "description": "The `next` of an answer.",
       "type": "string"
     }
   },
-  "required": [],
   "type": "object"
 }
 
 === list_members
-The people in the workspace, by name.
+Lists the people in this workspace by name, each with the `user_id` that others take.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "continue": {
-      "description": "The `more` of an answer.",
+    "after": {
+      "description": "The `next` of an answer.",
       "type": "string"
     }
   },
-  "required": [],
   "type": "object"
 }
 
 === list_notifications
-Lists what the caller was told in the workspace, newest first and 50 at a time. `find_tools` with this name has the rest.
+Lists what the caller was told in the workspace, newest first. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "before": {
-      "description": "The `next` of the part before this one; left out for the newest",
-      "format": "uuid",
+    "after": {
+      "description": "The `next` of an answer.",
       "type": "string"
     },
-    "continue": {
-      "description": "The `more` of an answer.",
-      "type": "string"
+    "limit": {
+      "description": "1 to 50 items; 50 by default",
+      "type": "integer"
     },
     "state": {
       "description": "Only those in this state; all if left out",
@@ -918,25 +743,22 @@ Lists what the caller was told in the workspace, newest first and 50 at a time. 
       "type": "string"
     }
   },
-  "required": [],
   "type": "object"
 }
 
 === list_page_backlinks
-Lists the pages that link to a page, by id and 100 at a time. `find_tools` with this name has the rest.
+Lists the pages that link to a page, by id. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "after": {
-      "description": "The `next` of the part before this one; left out for the first part",
-      "format": "uuid",
+      "description": "The `next` of an answer.",
       "type": "string"
     },
-    "continue": {
-      "description": "The `more` of an answer.",
-      "type": "string"
+    "limit": {
+      "description": "1 to 100 items; 100 by default",
+      "type": "integer"
     },
     "page_id": {
       "type": "string"
@@ -951,19 +773,16 @@ Lists the pages that link to a page, by id and 100 at a time. `find_tools` with 
 === list_pages
 Gets up to 100 pages by their ids, without their content. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "continue": {
-      "description": "The `more` of an answer.",
+    "after": {
+      "description": "The `next` of an answer.",
       "type": "string"
     },
     "ids": {
       "description": "1 to 100 ids, with commas between them",
       "items": {
-        "description": "A page.",
-        "format": "uuid",
         "type": "string"
       },
       "type": "array"
@@ -976,22 +795,20 @@ Gets up to 100 pages by their ids, without their content. `find_tools` with this
 }
 
 === list_previews
-Lists what the server has found behind links on a page, oldest first and 100 at a time.
+Lists what the server has found behind links on a page, oldest first.
 
 The title and the description of each are words of other sites. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":true}
+{"readOnlyHint":true,"openWorldHint":true}
 {
-  "additionalProperties": false,
   "properties": {
     "after": {
-      "description": "The `next` of the part before this one; left out for the first part",
-      "format": "uuid",
+      "description": "The `next` of an answer.",
       "type": "string"
     },
-    "continue": {
-      "description": "The `more` of an answer.",
-      "type": "string"
+    "limit": {
+      "description": "1 to 100 items; 100 by default",
+      "type": "integer"
     },
     "page_id": {
       "type": "string"
@@ -1003,21 +820,51 @@ The title and the description of each are words of other sites. `find_tools` wit
   "type": "object"
 }
 
-=== list_tagged_pages
-Lists the pages that have a tag, by id and 100 at a time. `find_tools` with this name has the rest.
+=== list_recent_pages
+Lists the pages the caller opened last, newest first. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "after": {
-      "description": "The `next` of the part before this one; left out for the first part",
-      "format": "uuid",
+      "description": "The `next` of an answer.",
       "type": "string"
     },
-    "continue": {
-      "description": "The `more` of an answer.",
+    "limit": {
+      "description": "1 to 200 items; 200 by default",
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}
+
+=== list_spaces
+Lists the spaces the caller can open, team spaces first, in their order.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "after": {
+      "description": "The `next` of an answer.",
       "type": "string"
+    }
+  },
+  "type": "object"
+}
+
+=== list_tagged_pages
+Lists the pages that have a tag, by id. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "after": {
+      "description": "The `next` of an answer.",
+      "type": "string"
+    },
+    "limit": {
+      "description": "1 to 100 items; 100 by default",
+      "type": "integer"
     },
     "tag_id": {
       "type": "string"
@@ -1032,72 +879,32 @@ Lists the pages that have a tag, by id and 100 at a time. `find_tools` with this
 === list_tags
 Lists the tags of the workspace, by name. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "continue": {
-      "description": "The `more` of an answer.",
+    "after": {
+      "description": "The `next` of an answer.",
       "type": "string"
     },
     "name": {
       "description": "Only the tags that have this in their name, whatever its case and accents",
-      "format": "single-line",
-      "maxLength": 500,
-      "minLength": 0,
       "type": "string"
     }
   },
-  "required": [],
   "type": "object"
 }
 
 === list_tags_on_page
 Lists the tags on a page, by name.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
-  "properties": {
-    "continue": {
-      "description": "The `more` of an answer.",
-      "type": "string"
-    },
-    "page_id": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "page_id"
-  ],
-  "type": "object"
-}
-
-=== list_threads
-Lists the comment threads of a page, oldest first and 25 at a time. `find_tools` with this name has the rest.
-
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
-{
-  "additionalProperties": false,
   "properties": {
     "after": {
-      "description": "The `next` of the part before this one; left out for the first part",
-      "format": "uuid",
-      "type": "string"
-    },
-    "continue": {
-      "description": "The `more` of an answer.",
+      "description": "The `next` of an answer.",
       "type": "string"
     },
     "page_id": {
-      "type": "string"
-    },
-    "state": {
-      "description": "The threads in this state; `open` if left out",
-      "enum": [
-        "open",
-        "resolved"
-      ],
       "type": "string"
     }
   },
@@ -1108,42 +915,36 @@ Lists the comment threads of a page, oldest first and 25 at a time. `find_tools`
 }
 
 === list_trashed_pages
-Lists what the caller can see of the trash, newest first and 500 pages at a time.
+Lists what the caller can see of the trash, newest first.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "after": {
-      "description": "The `next` of the part before this one; left out for the first part",
-      "format": "trash-cursor",
+      "description": "The `next` of an answer.",
       "type": "string"
     },
-    "continue": {
-      "description": "The `more` of an answer.",
-      "type": "string"
+    "limit": {
+      "description": "1 to 500 items; 500 by default",
+      "type": "integer"
     }
   },
-  "required": [],
   "type": "object"
 }
 
 === list_versions
-Lists up to 50 older versions of a page, newest first. `find_tools` with this name has the rest.
+Lists the older versions of a page, newest first. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "before": {
-      "description": "The `next` of the part before this one; left out for the first part",
-      "maxLength": 48,
-      "minLength": 48,
+    "after": {
+      "description": "The `next` of an answer.",
       "type": "string"
     },
-    "continue": {
-      "description": "The `more` of an answer.",
-      "type": "string"
+    "limit": {
+      "description": "1 to 50 items; 50 by default",
+      "type": "integer"
     },
     "page_id": {
       "type": "string"
@@ -1155,75 +956,11 @@ Lists up to 50 older versions of a page, newest first. `find_tools` with this na
   "type": "object"
 }
 
-=== move_page
-Moves a page, and everything below it, to another place. `find_tools` with this name has the rest.
-
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{
-  "additionalProperties": false,
-  "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "order": {
-      "description": "Left out, it goes to the end.\nWhere a page goes among its siblings. `find_tools` has its fields.",
-      "type": "object"
-    },
-    "page_id": {
-      "type": "string"
-    },
-    "parent": {
-      "description": "What a page is put in: the top of a space, or another page. `find_tools` has its fields.",
-      "type": "object"
-    }
-  },
-  "required": [
-    "page_id",
-    "parent"
-  ],
-  "type": "object"
-}
-
-=== move_page_changing_access
-Moves a page, and everything below it, to another place.
-
-It is like `move_page`, but it agrees that other people can see the page afterwards.
-
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
-{
-  "additionalProperties": false,
-  "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "order": {
-      "description": "Left out, it goes to the end.\nWhere a page goes among its siblings. `find_tools` has its fields.",
-      "type": "object"
-    },
-    "page_id": {
-      "type": "string"
-    },
-    "parent": {
-      "description": "What a page is put in: the top of a space, or another page. `find_tools` has its fields.",
-      "type": "object"
-    }
-  },
-  "required": [
-    "page_id",
-    "parent"
-  ],
-  "type": "object"
-}
-
 === read_version
 Reads an older version of a page as Markdown. `find_tools` with this name has the rest.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
     "page_id": {
       "type": "string"
@@ -1242,32 +979,18 @@ Reads an older version of a page as Markdown. `find_tools` with this name has th
 === rebuild_search
 Makes the search index of the workspace anew, in the background. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
-  "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    }
-  },
-  "required": [],
+  "properties": {},
   "type": "object"
 }
 
 === remove_group_member
 Takes someone out of a group, so that they lose everything that is shared only with the group. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "group_id": {
       "type": "string"
     },
@@ -1285,22 +1008,14 @@ Takes someone out of a group, so that they lose everything that is shared only w
 === rename_group
 Renames a group. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "group_id": {
       "type": "string"
     },
     "name": {
       "description": "What a group is called: a single line. White space around it is removed.",
-      "maxLength": 100,
-      "minLength": 1,
       "type": "string"
     }
   },
@@ -1314,26 +1029,12 @@ Renames a group. `find_tools` with this name has the rest.
 === rename_version
 Gives an older version of a page a name, or takes the name away. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "name": {
-      "oneOf": [
-        {
-          "description": "`null` takes the name away, which has to be said: the version may be deleted then.\nWhat somebody calls a version of a page: a single line. White space around it is removed. Two versions\nmay have the same one.",
-          "maxLength": 100,
-          "minLength": 1,
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "description": "`\"\"` takes the name away. The version may be deleted then, like any other without one.",
+      "type": "string"
     },
     "page_id": {
       "type": "string"
@@ -1355,19 +1056,11 @@ Renames the workspace.
 
 Its address stays the same.
 
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "name": {
       "description": "What a workspace is called: a single line. White space around it is removed.",
-      "maxLength": 100,
-      "minLength": 1,
       "type": "string"
     }
   },
@@ -1377,102 +1070,14 @@ Its address stays the same.
   "type": "object"
 }
 
-=== restore_page
-Takes a page out of the trash, with the pages that went there together with it. `find_tools` with this name has the rest.
-
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{
-  "additionalProperties": false,
-  "properties": {
-    "body": {
-      "description": "Where a page goes when it leaves the trash. `find_tools` has its fields.",
-      "type": "object"
-    },
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "page_id": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "page_id",
-    "body"
-  ],
-  "type": "object"
-}
-
-=== restore_page_changing_access
-Takes a page out of the trash, with the pages that went there together with it.
-
-It is like `restore_page`, but it agrees that other people can see the page afterwards.
-
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
-{
-  "additionalProperties": false,
-  "properties": {
-    "body": {
-      "description": "Where a page goes when it leaves the trash. `find_tools` has its fields.",
-      "type": "object"
-    },
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "page_id": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "page_id",
-    "body"
-  ],
-  "type": "object"
-}
-
-=== restore_version
-Puts the text of a page back as an older version has it. `find_tools` with this name has the rest.
-
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{
-  "additionalProperties": false,
-  "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "page_id": {
-      "type": "string"
-    },
-    "version_id": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "page_id",
-    "version_id"
-  ],
-  "type": "object"
-}
-
 === restrict_page
-Gives a page an access list that stands alone, so that access to what is above it no longer counts.
+Gives a page an access list that stands alone, so that access to what is above it no longer counts. `find_tools` with this name has the rest.
 
-`page_trashed`: the page is in the trash.
-
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "keep": {
-      "description": "Who keeps access when a page gets a list that stands alone: `only_me`, or `current_people`, who are\neveryone who can open it now, with the level they have.",
+      "description": "`only_me`, or `current_people`: everyone who can open it now, with the level they have. Left out, it is\n`current_people`.",
       "enum": [
         "only_me",
         "current_people"
@@ -1484,8 +1089,7 @@ Gives a page an access list that stands alone, so that access to what is above i
     }
   },
   "required": [
-    "page_id",
-    "keep"
+    "page_id"
   ],
   "type": "object"
 }
@@ -1493,14 +1097,9 @@ Gives a page an access list that stands alone, so that access to what is above i
 === set_notification_state
 Sets whether the caller has read one of their notifications, and answers how many are unread then. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "notification_id": {
       "type": "string"
     },
@@ -1523,17 +1122,11 @@ Sets whether the caller has read one of their notifications, and answers how man
 === set_notifications_read
 Sets a notification of the caller and every older one as read, and answers how many are unread then. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "through": {
       "description": "Something that one person was told in a workspace. Later ones have greater ids.",
-      "format": "uuid",
       "type": "string"
     }
   },
@@ -1543,66 +1136,48 @@ Sets a notification of the caller and every older one as read, and answers how m
   "type": "object"
 }
 
-=== set_page_access
-Shares a page with someone, changes their level, or stops sharing it with them. `find_tools` with this name has the rest.
-
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
-{
-  "additionalProperties": false,
-  "properties": {
-    "change": {
-      "description": "`find_tools` has its fields.",
-      "type": "object"
-    },
-    "consequence": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "grantee": {
-      "description": "Who a page or a space is shared with. `find_tools` has its fields.",
-      "type": "object"
-    },
-    "page_id": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "page_id",
-    "change",
-    "grantee"
-  ],
-  "type": "object"
-}
-
 === set_space_access
 Gives someone access to a space, changes their level, or takes it away. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{"anthropic/requiresUserInteraction":true}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "change": {
-      "description": "`find_tools` has its fields.",
-      "type": "object"
-    },
-    "consequence": {
-      "description": "Omit to get it.",
+    "email": {
+      "description": "A member, by their email address.",
       "type": "string"
     },
-    "grantee": {
-      "description": "Who a page or a space is shared with. `find_tools` has its fields.",
-      "type": "object"
+    "everyone": {
+      "description": "`true` for everybody in the workspace but guests.",
+      "type": "boolean"
+    },
+    "group_id": {
+      "type": "string"
+    },
+    "level": {
+      "description": "Each level includes the ones before it. `none` takes away what they have here, not what a group or everyone has.",
+      "enum": [
+        "none",
+        "view",
+        "comment",
+        "edit",
+        "full"
+      ],
+      "type": "string"
+    },
+    "person": {
+      "description": "A member, by their whole name.",
+      "type": "string"
     },
     "space_id": {
+      "type": "string"
+    },
+    "user_id": {
       "type": "string"
     }
   },
   "required": [
     "space_id",
-    "change",
-    "grantee"
+    "level"
   ],
   "type": "object"
 }
@@ -1610,14 +1185,9 @@ Gives someone access to a space, changes their level, or takes it away. `find_to
 === set_thread_state
 Sets the state of a comment thread: resolved, or open again. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
     "page_id": {
       "type": "string"
     },
@@ -1641,131 +1211,30 @@ Sets the state of a comment thread: resolved, or open again. `find_tools` with t
   "type": "object"
 }
 
-=== tag_page
-Puts a tag on a page. `find_tools` with this name has the rest.
-
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{
-  "additionalProperties": false,
-  "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "page_id": {
-      "type": "string"
-    },
-    "tag_id": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "page_id",
-    "tag_id"
-  ],
-  "type": "object"
-}
-
-=== trash_several_pages
-Puts several pages and everything below them in the trash, all of them or none. `find_tools` with this name has the rest.
-
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-{
-  "additionalProperties": false,
-  "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "page_ids": {
-      "description": "1 to 100. One that is below another one of them goes along with that, and comes back with it.",
-      "items": {
-        "description": "A page.",
-        "format": "uuid",
-        "type": "string"
-      },
-      "type": "array"
-    }
-  },
-  "required": [
-    "page_ids"
-  ],
-  "type": "object"
-}
-
-=== untag_page
-Takes a tag off a page. `find_tools` with this name has the rest.
-
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
-{
-  "additionalProperties": false,
-  "properties": {
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "page_id": {
-      "type": "string"
-    },
-    "tag_id": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "page_id",
-    "tag_id"
-  ],
-  "type": "object"
-}
-
-=== upload_file
-Uploads a file to a page. `find_tools` with this name has the rest.
-
-{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
-{
-  "additionalProperties": false,
-  "properties": {
-    "content": {
-      "description": "The file as base64, up to 700 KiB of it",
-      "maxLength": 955736,
-      "type": "string"
-    },
-    "destination": {
-      "description": "Omit to get it.",
-      "type": "string"
-    },
-    "name": {
-      "description": "What the file is called",
-      "format": "file-name",
-      "maxLength": 255,
-      "minLength": 1,
-      "type": "string"
-    },
-    "page_id": {
-      "type": "string"
-    }
-  },
-  "required": [
-    "page_id",
-    "name",
-    "content"
-  ],
-  "type": "object"
-}
-
 === write_page_blocks
-Writes blocks at the end of a page, or in place of all that is there. `find_tools` with this name has the rest.
+Writes blocks at the end of a page or under a heading, or in place of all that is there. `find_tools` with this name has the rest.
 
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"openWorldHint":false}
 {
-  "additionalProperties": false,
   "properties": {
-    "body": {
-      "description": "What to do with the content of a page. A block that has the id of one on the page takes its place; one\nwithout an id is new, unless it equals a block that is there. `find_tools` has its fields.",
-      "type": "object"
+    "blocks": {
+      "description": "`find_tools` has its fields.",
+      "type": "array"
     },
-    "destination": {
-      "description": "Omit to get it.",
+    "expected": {
+      "description": "The `version` that you have read: nothing is written if the page has another one by now. Left out, it is written\nwhatever is there.",
+      "type": "string"
+    },
+    "heading": {
+      "description": "What a heading of the page says. The blocks go to the end of what stands under it. Left out, they go to the end\nof the page.",
+      "type": "string"
+    },
+    "mode": {
+      "description": "`append` adds blocks, and `replace` makes them all there is.",
+      "enum": [
+        "append",
+        "replace"
+      ],
       "type": "string"
     },
     "page_id": {
@@ -1774,7 +1243,8 @@ Writes blocks at the end of a page, or in place of all that is there. `find_tool
   },
   "required": [
     "page_id",
-    "body"
+    "blocks",
+    "mode"
   ],
   "type": "object"
 }

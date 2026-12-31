@@ -41,6 +41,7 @@ fn a_connection_is_opened_in_the_places_of_the_list() {
         // The database, which the admin names.
         "db/src/connect.rs",
         "db/src/body/lock.rs",
+        "db/src/reach.rs",
         // The provider of single sign-on, which the admin names.
         "oidc/src/http.rs",
         // The provider of language models, which an admin of the server names. `network.rs` looks that name up and
@@ -53,6 +54,32 @@ fn a_connection_is_opened_in_the_places_of_the_list() {
         "server/src/serve.rs",
         // `zettel health` asks this server itself.
         "server/src/cli/health.rs",
+    ]);
+    assert_eq!(found, listed);
+}
+
+/// Whoever has the fetcher can have this server go to an address of somebody's choice, by the rules that hold for all. What
+/// the asker then learns is for each of these to decide.
+#[test]
+fn an_address_of_somebody_is_fetched_in_the_places_of_the_list() {
+    let sources = sources();
+    let asks = |code: &str| {
+        let lines = code.lines();
+        let mut code = lines.filter(|line| !line.trim_start().starts_with("//"));
+        code.any(|line| line.contains(".fetcher()"))
+    };
+    let found = sources.iter().filter(|(_, code)| asks(code));
+    let found: BTreeSet<&str> = found.map(|(name, _)| name.as_str()).collect();
+    let listed = BTreeSet::from([
+        // Makes it, by the settings.
+        "server/src/state.rs",
+        // Only whether there is one: that is whether previews are on.
+        "server/src/meta.rs",
+        "server/src/previews/routes.rs",
+        // A person at a browser asks, and learns only whether it worked.
+        "server/src/previews/worker.rs",
+        // A person or a program asks, and gets the file, or hears why not.
+        "server/src/files/fetch.rs",
     ]);
     assert_eq!(found, listed);
 }

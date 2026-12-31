@@ -69,6 +69,7 @@ impl Db {
             other @ (DbError::Unavailable(_)
             | DbError::Constraint { .. }
             | DbError::Refused(_)
+            | DbError::RefusedNamed { .. }
             | DbError::Internal(_)) => other,
         })
     }

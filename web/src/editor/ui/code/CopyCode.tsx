@@ -2,14 +2,13 @@ import type { Editor } from "@tiptap/core";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { copyOutcome, copyText, type CopyOutcome } from "@/lib/clipboard";
 import { IconButton, Tooltip } from "@/ui";
 
-type Outcome = "none" | "copied" | "selected" | "refused";
+type Outcome = CopyOutcome | "refused";
 
 const SAID: Record<Outcome, string> = {
-  none: "",
-  copied: "Copied",
-  selected: "Press Ctrl+C, or Cmd+C on a Mac, to copy.",
+  ...copyOutcome,
   refused: "Not copied",
 };
 
@@ -18,16 +17,6 @@ const SHOWN: readonly Outcome[] = ["selected", "refused"];
 
 /** How long the button says what it did. */
 const SAID_FOR = 2000;
-
-/** `false` when the browser refuses. It offers no clipboard at all to a page without HTTPS. */
-async function copy(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export interface CopyCodeProps {
   editor: Editor;
@@ -70,7 +59,7 @@ export function CopyCode({ editor, code, onSelect }: CopyCodeProps) {
   }, [outcome]);
   const onCopy = async () => {
     const before = placeOf(editor);
-    if (await copy(code)) {
+    if (await copyText(code)) {
       setOutcome("copied");
       return;
     }

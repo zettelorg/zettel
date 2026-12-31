@@ -22,7 +22,8 @@ pub(super) const NOBODY: Refusal = Refusal::new(
 const NO_SUBJECT: Refusal = Refusal::new(
     ApiErrorCode::BadRequest,
     "externalId has to be there, and it has to be what the provider calls the person in its ID tokens (`sub`)",
-);
+)
+.in_field("externalId");
 const ANOTHER_SUBJECT: Refusal = Refusal::new(
     ApiErrorCode::Conflict,
     "externalId is who somebody is, and does not change: make another person, and delete this one",
@@ -53,13 +54,28 @@ impl TryFrom<PersonRow> for ScimPerson {
     }
 }
 
-/// Everybody on the list of `$1`: with the id `$2`, the subject `$3` or the name `$4`, if one of them is there.
+/// How a statement about people on the list of `$1` begins. `$which` says who is meant.
 macro_rules! listed {
-    () => {
-        " FROM scim_people WHERE issuer = $1 AND is_listed AND ($2::uuid IS NULL OR id = $2)
-             AND ($3::text IS NULL OR subject = $3) AND ($4::text IS NULL OR lower(user_name) = lower($4))"
+    ($which:literal) => {
+        concat!(
+            "SELECT id, subject, user_name, name, email, is_active
+               FROM scim_people WHERE issuer = $1 AND is_listed AND ",
+            $which
+        )
     };
 }
+
+/// Two statements about these people, with [`ScimWanted::value`] as `$2`: how many there are, and `$4` of them after the
+/// first `$3`. Each kind of question has its own, or Postgres reads the whole list for one person.
+macro_rules! pieces {
+    ($which:literal) => {
+        (
+            concat!("SELECT count(*) FROM (", listed!($which), ") found"),
+            concat!(listed!($which), " ORDER BY id OFFSET $3 LIMIT $4"),
+        )
+    };
+}
+
 impl Db {
     /// Puts somebody on the list. If they are there already, also if the provider had deleted them, that is them, and they
     /// change: a provider that makes its list anew finds everybody again.
@@ -198,33 +214,25 @@ impl Db {
         wanted: &ScimWanted,
         (after, most): (u32, u32),
     ) -> Result<ScimPage<ScimPerson>, DbError> {
-        let (id, external, named) = match wanted {
-            ScimWanted::All => (None, None, None),
-            ScimWanted::Id(id) => (Some(*id), None, None),
-            ScimWanted::External(id) => (None, Some(id.as_str()), None),
-            ScimWanted::Named(name) => (None, None, Some(name.as_str())),
+        let (count, piece) = match wanted {
+            ScimWanted::All => pieces!("$2::text IS NULL"),
+            ScimWanted::Id(_) => pieces!("id = $2::text::uuid"),
+            ScimWanted::External(_) => pieces!("subject = $2"),
+            ScimWanted::Named(_) => pieces!("lower(user_name) = lower($2)"),
         };
         let mut conn = self.pool.acquire().await?;
-        let total: i64 = sqlx::query_scalar(concat!("SELECT count(*)", listed!()))
+        let total: i64 = sqlx::query_scalar(count)
             .bind(&caller.issuer)
-            .bind(id)
-            .bind(external)
-            .bind(named)
+            .bind(wanted.value())
             .fetch_one(&mut *conn)
             .await?;
-        let rows: Vec<PersonRow> = sqlx::query_as(concat!(
-            "SELECT id, subject, user_name, name, email, is_active",
-            listed!(),
-            " ORDER BY id OFFSET $5 LIMIT $6"
-        ))
-        .bind(&caller.issuer)
-        .bind(id)
-        .bind(external)
-        .bind(named)
-        .bind(i64::from(after))
-        .bind(i64::from(most))
-        .fetch_all(&mut *conn)
-        .await?;
+        let rows: Vec<PersonRow> = sqlx::query_as(piece)
+            .bind(&caller.issuer)
+            .bind(wanted.value())
+            .bind(i64::from(after))
+            .bind(i64::from(most))
+            .fetch_all(&mut *conn)
+            .await?;
         let items = rows.into_iter().map(ScimPerson::try_from);
         Ok(ScimPage {
             total: total.unsigned_abs(),
@@ -303,16 +311,11 @@ async fn person(
     caller: &ScimCaller,
     id: Uuid,
 ) -> Result<ScimPerson, DbError> {
-    let row: Option<PersonRow> = sqlx::query_as(concat!(
-        "SELECT id, subject, user_name, name, email, is_active",
-        listed!()
-    ))
-    .bind(&caller.issuer)
-    .bind(id)
-    .bind(None::<&str>)
-    .bind(None::<&str>)
-    .fetch_optional(conn)
-    .await?;
+    let row: Option<PersonRow> = sqlx::query_as(listed!("id = $2"))
+        .bind(&caller.issuer)
+        .bind(id)
+        .fetch_optional(conn)
+        .await?;
     row.ok_or(NOBODY)?.try_into()
 }
 

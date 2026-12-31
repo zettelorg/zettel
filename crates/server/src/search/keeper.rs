@@ -11,6 +11,7 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use tokio::time::Instant;
 use zettel_api::PageId;
+use zettel_db::in_time;
 use zettel_index::{Broken, Cause, Index};
 
 use super::copy::{Copy, Difference, Role, Store, Trouble};
@@ -136,6 +137,12 @@ impl Keeper {
             Some(Job::Compare) => self.compare().await.map_err(Failed::Live)?,
             Some(Job::Rebuild) => self.begin_next().await.map_err(Failed::Next)?,
             Some(Job::Read(pages)) => self.read(pages).await.map_err(Failed::Live)?,
+            Some(Job::Hurry(pages)) => {
+                self.read(pages).await.map_err(Failed::Live)?;
+                // Others would never see the end of an import while somebody changes and searches all the time. The
+                // desk may have more to do, so this is no reason to rest.
+                self.go_on().await?;
+            }
             None => return self.go_on().await,
         }
         Ok(After::GoOn)
@@ -234,8 +241,9 @@ impl Keeper {
             }
         }
         let workspace = self.desk.workspace;
-        self.shared.db.have_compared(workspace, unread, since);
+        // First whoever can read a missing page is told. Nobody waits any more for their own ones after the other.
         self.tell_standing();
+        self.shared.db.have_compared(workspace, unread, since);
         self.desk.tell();
         read
     }
@@ -452,7 +460,7 @@ impl Keeper {
     }
 
     async fn are_missing(&mut self, pages: &[PageId]) {
-        let lists = self.shared.db.lists_of(self.desk.workspace, pages).await;
+        let lists = in_time(self.shared.db.lists_of(self.desk.workspace, pages)).await;
         match (lists, &mut self.live) {
             (Ok(pages), Some(live)) => live.copy.backlog.extend(pages),
             // Then nobody can search either. The comparison finds the same pages.

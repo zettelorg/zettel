@@ -86,6 +86,9 @@ impl<E: DocEngine> Room<E> {
             let bytes = row.update.as_bytes().len();
             self.settling.saved(bytes, row.seq, self.now);
         }
+        if self.peers.is_empty() && batch.tickets().next().is_some() {
+            self.settling.is_opened_for_an_edit();
+        }
     }
 
     /// Who gets which part of the batch.

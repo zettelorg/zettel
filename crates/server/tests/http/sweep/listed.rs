@@ -9,7 +9,7 @@ use super::{
     cases_assistant, cases_bodies, cases_comments, cases_databases, cases_exports, cases_files,
     cases_identity, cases_imports, cases_inbox, cases_live, cases_many, cases_pages,
     cases_previews, cases_properties, cases_public, cases_rows, cases_search, cases_spaces,
-    cases_sso, cases_tags, cases_tenancy, cases_versions,
+    cases_sso, cases_tags, cases_tenancy, cases_tree, cases_versions,
 };
 
 #[test]
@@ -21,6 +21,7 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_sso::cases(),
         cases_spaces::cases(),
         cases_pages::cases(),
+        cases_tree::cases(),
         cases_previews::cases(),
         cases_live::cases(),
         cases_bodies::cases(),

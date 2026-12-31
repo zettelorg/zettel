@@ -4,10 +4,12 @@ use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::body::left_out;
 use crate::lists::a_few;
 use crate::newtypes::{is_forbidden, is_invisible};
+use crate::parts::wire_list;
 use crate::text::wire_text;
-use crate::{FileId, PageId};
+use crate::{FileId, PageId, WebLink};
 
 wire_text! {
     /// What a file is called: a single line without `/` and `\`, which become `_`, as do control
@@ -69,12 +71,41 @@ pub struct StoredFile {
     pub size_bytes: u32,
 }
 
-/// Up to 500 files of a page, oldest first.
+/// A file that was put on a page just now.
+// Only `zettel_doc::markdown::uploaded` makes one: it writes the line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct FileList {
-    pub files: Vec<StoredFile>,
-    /// The last id of this part, to ask for the next one with; `null` on the last part.
-    pub next: Option<FileId>,
+pub struct UploadedFile {
+    pub id: FileId,
+    pub name: FileName,
+    pub kind: FileKind,
+    pub size_bytes: u32,
+    /// The line of Markdown that shows it, for the text of its page: `![name](zettel:file/<id>)` for an image, and
+    /// `[name](zettel:file/<id>)` for any other file.
+    pub markdown: String,
+}
+
+/// Whether a page shows a file that is put on it, as its last block. If not, a block has to name the file first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct ShowFile(pub bool);
+
+/// Has the server fetch a file from the web and put it on a page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct FetchFile {
+    /// The address of the file, not of a page that shows it.
+    pub url: WebLink,
+    /// What the file is called. Left out, it is what the other server says, or else the end of the address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub name: Option<FileName>,
+    /// Left out, the page does not show the file yet.
+    #[serde(default, deserialize_with = "left_out")]
+    pub show: ShowFile,
+}
+
+wire_list! {
+    /// The files of a page, oldest first.
+    FileList of StoredFile, after FileId, at most 500
 }
 
 /// Files of another page to put on this one as well.
@@ -102,6 +133,11 @@ pub struct CopiedFile {
     pub file: StoredFile,
 }
 
+wire_list! {
+    /// The copies, in the order of the request.
+    CopiedFileList of CopiedFile, whole
+}
+
 /// What a browser does with a file.
 ///
 /// - `inline`: shows it, if it is an image, a sound or a video.
@@ -116,9 +152,12 @@ pub enum FileDisposition {
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     FileName::export_all(config)?;
     StoredFile::export_all(config)?;
+    UploadedFile::export_all(config)?;
+    ShowFile::export_all(config)?;
+    FetchFile::export_all(config)?;
     FileList::export_all(config)?;
     CopyFiles::export_all(config)?;
-    CopiedFile::export_all(config)?;
+    CopiedFileList::export_all(config)?;
     FileDisposition::export_all(config)
 }
 
@@ -173,6 +212,29 @@ mod tests {
         ] {
             let name = FileName::nearest(raw).map(String::from);
             assert_eq!(name, expected, "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_file_from_the_web_needs_only_its_address() {
+        let read = |json: serde_json::Value| serde_json::from_value::<FetchFile>(json).ok();
+        let least = read(json!({ "url": "https://example.org/a.png" })).unwrap();
+        assert_eq!((&least.name, least.show), (&None, ShowFile(false)));
+        let null = read(json!({ "url": "https://example.org/a.png", "name": null, "show": null }));
+        assert_eq!(null.as_ref(), Some(&least));
+        let named = json!({ "url": "http://example.org/", "name": " a/b.txt ", "show": true });
+        let named = read(named).unwrap();
+        assert_eq!(named.name.as_ref().map(FileName::as_str), Some("a_b.txt"));
+        assert_eq!(named.show, ShowFile(true));
+        for wrong in [
+            json!({}),
+            json!({ "url": "" }),
+            json!({ "url": "example.org/a.png" }),
+            json!({ "url": "zettel:file/x" }),
+            json!({ "url": "file:///etc/passwd" }),
+            json!({ "url": "https://example.org/", "name": ".." }),
+        ] {
+            assert_eq!(read(wrong.clone()), None, "{wrong}");
         }
     }
 

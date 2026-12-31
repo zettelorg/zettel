@@ -5,8 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    CopyableLink, CreatedInvite, Invite, InviteId, InviteToken, NewInvite, SecretUrl, Timestamp,
-    WorkspaceId,
+    CopyableLink, CreatedInvite, InviteId, InviteList, InviteToken, NewInvite, SecretUrl,
+    Timestamp, WorkspaceId,
 };
 use zettel_db::SecretHash;
 
@@ -51,15 +51,15 @@ pub(crate) fn link(state: &AppState, token: &InviteToken, expires_at: Timestamp)
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "The invites", body = [Invite]),
+        (status = 200, description = "The invites", body = InviteList),
         Refusals,
     )
 )]
 pub(crate) async fn list_invites(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<WorkspaceAdmin>,
-) -> Result<Json<Vec<Invite>>, AppError> {
-    Ok(Json(state.db().invites(&scope).await?))
+) -> Result<Json<InviteList>, AppError> {
+    Ok(Json(state.db().invites(&scope).await?.into()))
 }
 
 /// Makes an invite: a link that lets one person join.

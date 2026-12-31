@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::Result;
-use zettel_api::{AuditAction, BlockColor, Grantee};
+use zettel_api::{AuditAction, BlockColor, Grantee, PartOf};
 use zettel_test_support::fixtures::{Tags, Tree};
 
 use super::{ids, tagged, told_of_a_tag, touched};
@@ -31,7 +31,7 @@ async fn a_deleted_tag_is_on_no_page_and_the_pages_are_as_they_were() -> Result<
     assert_eq!(touched(&stage, &mut known).await?, BTreeSet::new());
 
     // It cannot be brought back, so it is written down who did it.
-    let log = db.audit(admin, None).await?.entries;
+    let log = db.audit(admin, PartOf::default()).await?.items;
     let log = log.iter().map(|entry| {
         let by = entry.actor.as_ref().map(|actor| actor.user_id);
         let subject = entry.subject.as_deref().unwrap_or_default();
@@ -48,7 +48,7 @@ async fn a_deleted_tag_is_on_no_page_and_the_pages_are_as_they_were() -> Result<
     // Whoever deletes one twice changes nothing.
     db.delete_tag(admin, tags.internal).await?;
     assert!(signals.try_recv().is_err());
-    assert_eq!(db.audit(admin, None).await?.entries.len(), 2);
+    assert_eq!(db.audit(admin, PartOf::default()).await?.items.len(), 2);
     stage.close().await
 }
 

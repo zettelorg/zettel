@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, ensure};
 use futures_util::future::try_join_all;
 use zettel_api::{
-    DuplicatePage, DuplicatedPage, MarkdownBody, PageBody, PageId, ParentRef, SubpageCopy,
-    TextExchange, WriteMarkdown, WrittenMarkdown,
+    DuplicatePage, DuplicatedPage, MarkdownBody, MarkdownWrite, PageBody, PageId, ParentRef,
+    SubpageCopy, TextExchange, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{Member, Stage, until};
 use zettel_test_support::fixtures::{Bodies, Tree, paragraph};
@@ -55,9 +55,12 @@ async fn exchange_at(
     let piece = TextExchange {
         old: format!("Paragraph {number}:"),
         new: format!("Section {number}:"),
+        all: false,
     };
-    let pieces = vec![piece];
-    let exchange = WriteMarkdown::Exchange { pieces, expected };
+    let exchange = WriteMarkdown::from(MarkdownWrite::Exchange {
+        pieces: vec![piece],
+        expected: Some(expected),
+    });
     let write = member.call("write_page", &[&page]).body(&exchange);
     write.get::<WrittenMarkdown>().await?;
     Ok(())
@@ -65,7 +68,7 @@ async fn exchange_at(
 
 async fn write(member: &Member, page: PageId, markdown: String) -> Result<()> {
     let write = member.call("write_page", &[&page]);
-    let write = write.body(&WriteMarkdown::Append { markdown });
+    let write = write.body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
     write.get::<WrittenMarkdown>().await?;
     Ok(())
 }
@@ -237,7 +240,7 @@ async fn a_copy_of_a_thousand_pages() -> Result<()> {
         )?;
         let below = "SELECT count(*)::text FROM pages p JOIN page_doc d ON d.page_id = p.id
                       WHERE p.parent_id = $1::uuid";
-        let copy = copied.page.node.id.0.to_string();
+        let copy = copied.id.0.to_string();
         let below = stage.db.texts(below, &[&copy]).await?;
         let below = below.into_iter().flatten().next();
         ensure!(below.context("no rows")? == "999");

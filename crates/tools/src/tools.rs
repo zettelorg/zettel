@@ -1,29 +1,28 @@
 //! Every tool, made from what the document says about the routes.
 
-use std::fmt;
 use std::sync::Arc;
 
-use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 use zettel_api::TokenScope;
-use zettel_ops::{Catalog, Effect, Exposure, Operation, OperationId, TokenNeed};
+use zettel_ops::{AFTER, Catalog, Effect, Exposure, LIMIT, Operation, OperationId, TokenNeed};
 
 use crate::api::Api;
-use crate::approval::{self, Approval, Standing};
 use crate::check::check;
-use crate::consent::Consent;
-use crate::destination;
-use crate::excerpt::{self, CONTINUE};
-use crate::failure::{Failure, ToolProblem};
+use crate::comments;
+use crate::excerpt::{self, Long};
+use crate::failure::Failure;
 use crate::file;
 use crate::hits;
 use crate::input::{Call, Fault, Input};
+use crate::page;
 use crate::reply::Reply;
+use crate::tool_call::ToolCall;
+use crate::tree;
 use crate::{Caller, JsonObject};
 
-/// Answers about one page, with the line that a change of it has to have as its destination.
-const WITH_DESTINATION: [&str; 3] = ["create_page", "get_page", "read_page"];
+/// Between two paragraphs of a text.
+const PARAGRAPH: &str = "\n\n";
 
 /// A route that no tool can be made of.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -39,34 +38,20 @@ pub struct Tools {
     all: Vec<Tool>,
 }
 
-/// One route, as a tool. A route that asks for consent is two.
+/// One route, as a tool.
 #[derive(Debug)]
 pub struct Tool {
-    name: String,
+    /// What it does, when to use it, and how.
+    use_of: String,
+    /// The same, and all else that there is to say.
     text: String,
     route: Operation,
-    effect: Effect,
     needs: TokenScope,
-    reached: Reached,
-    in_space: bool,
     input: Input,
-    consent: Consent,
-    /// The field of its answer that has a list.
-    list: Option<String>,
-}
-
-/// How a client gets to a tool.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reached {
-    /// It is one of the few that a model has before it all the time.
-    InCore,
-    /// There are too many of these to show them all. It can be found, and be run by another tool.
-    ByFinding,
-    /// Whatever shares, deletes for good, or changes something with a token that may do more than write. A
-    /// person decides about each call of it: whoever allows a tool that runs others for good must not have
-    /// allowed this. So a list shows it under its own name, with a mark that says so, and where `zettel-mcp`
-    /// leaves one out of its short list, the tool that runs it there has the mark.
-    ByName,
+    /// How it gives the list that its answer is, if that can be too long.
+    list: Option<Long>,
+    shows_comments: bool,
+    asks_the_web: bool,
 }
 
 impl Tools {
@@ -78,16 +63,14 @@ impl Tools {
     pub fn read(catalog: &Catalog) -> Result<Self, NotATool> {
         let mut all = Vec::new();
         for route in catalog.operations() {
-            let Some((reached, needs)) = reach(route) else {
+            let Some(needs) = offered(route) else {
                 continue;
             };
             let not_a_tool = |fault| NotATool {
                 id: route.id.clone(),
                 fault,
             };
-            let tool = Tool::usual(catalog, route, reached, needs).map_err(not_a_tool)?;
-            all.extend(tool.agreeing(catalog).map_err(not_a_tool)?);
-            all.push(tool);
+            all.push(Tool::of(catalog, route, needs).map_err(not_a_tool)?);
         }
         all.sort_by(|one, other| one.name().cmp(other.name()));
         Ok(Self { all })
@@ -105,80 +88,61 @@ impl Tools {
     }
 }
 
-/// How a client gets to a route, and with which scope. `None` for one that is no tool.
-fn reach(route: &Operation) -> Option<(Reached, TokenScope)> {
-    let reached = match route.tool {
-        Exposure::Core => Reached::InCore,
-        Exposure::Listed => Reached::ByFinding,
-        Exposure::ByName => Reached::ByName,
+/// The scope that a route takes as a tool. `None` for one that is none.
+fn offered(route: &Operation) -> Option<TokenScope> {
+    match route.tool {
+        Exposure::Core | Exposure::Listed => {}
         Exposure::Off(_) => return None,
-    };
-    let needs = match route.token {
-        TokenNeed::Read => TokenScope::Read,
-        TokenNeed::Write => TokenScope::Write,
-        TokenNeed::Full => TokenScope::Full,
-        TokenNeed::Admin => TokenScope::Admin,
-        TokenNeed::NotAsked | TokenNeed::Refused => return None,
-    };
-    Some((reached, needs))
+    }
+    match route.token {
+        TokenNeed::Read => Some(TokenScope::Read),
+        TokenNeed::Write => Some(TokenScope::Write),
+        TokenNeed::Full => Some(TokenScope::Full),
+        TokenNeed::Admin => Some(TokenScope::Admin),
+        TokenNeed::NotAsked | TokenNeed::Refused => None,
+    }
 }
 
 impl Tool {
-    fn usual(
-        catalog: &Catalog,
-        route: &Operation,
-        reached: Reached,
-        needs: TokenScope,
-    ) -> Result<Self, Fault> {
-        let input = Input::of(route, route.effect, catalog.schemas())?;
+    fn of(catalog: &Catalog, route: &Operation, needs: TokenScope) -> Result<Self, Fault> {
+        let mut others = catalog.operations().iter();
+        let by_address = (route.id.as_str() == file::UPLOAD)
+            .then(|| others.find(|other| other.id.as_str() == file::FETCH))
+            .flatten();
+        let input = Input::of(route, by_address, catalog.schemas())?;
         let mut tool = Self {
-            name: route.id.to_string(),
+            use_of: String::new(),
             text: String::new(),
             route: route.clone(),
-            effect: route.effect,
             needs,
-            reached,
-            in_space: route.in_space,
-            consent: Consent::Withheld,
             list: excerpt::list_in(route),
+            shows_comments: comments::are_in(route, catalog.schemas()),
+            asks_the_web: [Some(route), by_address]
+                .into_iter()
+                .flatten()
+                .any(|route| file::asks_the_web(route, catalog.schemas())),
             input,
         };
-        tool.text = tool.described();
+        (tool.use_of, tool.text) = tool.described();
         Ok(tool)
-    }
-
-    /// The same route with consent to a change of who can read the page, if it asks for that. It shares, so
-    /// it is reached and allowed like everything that does.
-    fn agreeing(&self, catalog: &Catalog) -> Result<Option<Self>, Fault> {
-        if !self.input.asks_for_consent() {
-            return Ok(None);
-        }
-        let effect = Effect::Share;
-        let mut tool = Self {
-            name: agreeing_name(&self.route.id),
-            text: String::new(),
-            route: self.route.clone(),
-            effect,
-            needs: self.needs.max(TokenScope::Full),
-            reached: Reached::ByName,
-            in_space: false,
-            consent: Consent::Given,
-            list: None,
-            input: Input::of(&self.route, effect, catalog.schemas())?,
-        };
-        tool.text = tool.described();
-        Ok(Some(tool))
     }
 
     #[must_use]
     pub fn name(&self) -> &str {
-        &self.name
+        self.route.id.as_str()
     }
 
     /// What it does, for a model: in one sentence, and then its conditions.
     #[must_use]
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// What a model has to know before it calls it: what it does, when it is the right one, how it is called and what its
+    /// answer is good for. The beginning of [`Tool::text`], which also has every condition and every error.
+    #[must_use]
+    pub fn use_of(&self) -> &str {
+        &self.use_of
     }
 
     /// Its arguments, as a JSON Schema. The fields of every object are in the order of their names.
@@ -194,7 +158,7 @@ impl Tool {
 
     #[must_use]
     pub fn effect(&self) -> Effect {
-        self.effect
+        self.route.effect
     }
 
     /// The least scope with which it can succeed.
@@ -203,65 +167,67 @@ impl Tool {
         self.needs
     }
 
+    /// Whether it is one of the few that a model has before it all the time.
     #[must_use]
-    pub fn reached(&self) -> Reached {
-        self.reached
+    pub fn is_core(&self) -> bool {
+        self.route.tool == Exposure::Core
+    }
+
+    /// Whether its answer can have comments in it, which a model gets as Markdown alone.
+    #[cfg(test)]
+    pub(crate) fn shows_comments(&self) -> bool {
+        self.shows_comments
+    }
+
+    /// Whether a call can make this server ask an address on the web that the model chooses.
+    #[must_use]
+    pub fn asks_the_web(&self) -> bool {
+        self.asks_the_web
     }
 
     /// Whether a token for one space may call it.
     #[must_use]
     pub fn in_space(&self) -> bool {
-        self.in_space
+        self.route.in_space
     }
 
     /// Whether a call can succeed with this token. The route decides whether it does.
     #[must_use]
     pub fn is_for(&self, caller: &Caller) -> bool {
-        self.needs <= caller.scope && (caller.reach.is_none() || self.in_space)
+        self.needs <= caller.scope() && (caller.reach.is_none() || self.in_space())
     }
 
-    /// Whether it is one of the tools that only exist here, beside the one of its route.
-    #[must_use]
-    pub fn agrees_to_new_readers(&self) -> bool {
-        self.consent == Consent::Given
-    }
-
-    /// See [`Tool::text`].
-    fn described(&self) -> String {
+    /// See [`Tool::use_of`] and [`Tool::text`]. What is said here about a tool that answers in another way than its route
+    /// stands in the place of the first paragraph of the route, which is for programs then.
+    fn described(&self) -> (String, String) {
         let Operation {
             id,
             summary,
             details,
             ..
         } = &self.route;
-        let about_consent = match (self.input.asks_for_consent(), self.consent) {
-            (false, _) => None,
-            (true, Consent::Withheld) => Some(format!(
-                "It never agrees to a change of who can see the page: that takes `{}` and a token that may \
-                 share.",
-                agreeing_name(id)
-            )),
-            (true, Consent::Given) => Some(format!(
-                "It is like `{id}`, but it agrees that other people can see the page afterwards."
-            )),
+        let ours = match id.as_str() {
+            _ if self.input.takes_a_file() => Some(file::ABOUT),
+            hits::SEARCH => Some(hits::ABOUT),
+            page::READ => Some(page::ABOUT),
+            tree::TREE => Some(tree::ABOUT),
+            _ => None,
         };
-        let about_file = self.input.takes_a_file().then(file::about);
-        let about_hits = (id.as_str() == hits::SEARCH).then(|| hits::ABOUT.to_owned());
-        let ours = [about_consent, about_file, about_hits];
-        let ours = ours.iter().map(Option::as_ref);
-        let details = match self.consent {
-            Consent::Withheld => Some(details),
-            Consent::Given => None,
+        let (first, rest) = match ours {
+            Some(ours) => (ours, details.as_str()),
+            None => details.split_once(PARAGRAPH).unwrap_or((details, "")),
         };
-        let parts = [Some(summary), details].into_iter().chain(ours);
-        let parts = parts.flatten().filter(|part| !part.is_empty());
-        let parts: Vec<&str> = parts.map(String::as_str).collect();
-        parts.join("\n\n")
+        let paragraphs = |parts: [&str; 2]| {
+            let parts = parts.into_iter().filter(|part| !part.is_empty());
+            parts.collect::<Vec<_>>().join(PARAGRAPH)
+        };
+        let use_of = paragraphs([summary, first]);
+        let text = paragraphs([&use_of, rest]);
+        (use_of, text)
     }
 
     pub(crate) fn call(&self, arguments: JsonObject, workspace: Uuid) -> Result<Call, Failure> {
-        self.input
-            .call(&self.route, arguments, workspace, self.consent)
+        self.input.call(&self.route, arguments, workspace)
     }
 
     /// Does what the model asked for, as `api` lets it.
@@ -270,36 +236,6 @@ impl Tool {
     ///
     /// What the route refuses, and arguments that are not what the schema says. Both are for the model to read.
     pub async fn run(&self, arguments: JsonObject, api: &Api<'_>) -> Result<Reply, Failure> {
-        self.run_as(arguments, api, Standing::Open).await
-    }
-
-    /// Asks the route for something that no call can do with the token of this caller, so that it is
-    /// written down where every refused attempt is. Nothing is done, and whatever comes back is not the
-    /// answer: who calls this knows it already.
-    pub async fn try_in_vain(&self, arguments: JsonObject, api: &Api<'_>) {
-        if self.run_as(arguments, api, Standing::InVain).await.is_ok() {
-            tracing::error!(
-                tool = self.name(),
-                "a route did what its caller may never do"
-            );
-        }
-    }
-
-    async fn run_as(
-        &self,
-        mut arguments: JsonObject,
-        api: &Api<'_>,
-        standing: Standing,
-    ) -> Result<Reply, Failure> {
-        let line = approval::argument(self.effect);
-        if let Some(line) = line {
-            // Without the line nothing is changed, and the answer says it. So it is no error of its own.
-            // Many programs send what they leave out as `null`.
-            let said = arguments.entry(line).or_insert(Value::Null);
-            if said.is_null() {
-                *said = approval::ASK.into();
-            }
-        }
         let mut arguments = Value::Object(arguments);
         // Of several wrong ones the first is named, by the order of their names.
         arguments.sort_all_objects();
@@ -307,94 +243,49 @@ impl Tool {
         let Value::Object(mut arguments) = arguments else {
             return Err(Failure::internal());
         };
-        let approval = line.map(|line| {
-            let said = arguments.remove(line).unwrap_or_default();
-            Approval::new(self.name(), said.as_str().unwrap_or_default(), standing)
-        });
-        let from = arguments.remove(CONTINUE).filter(|from| !from.is_null());
-        let mut call = self.call(arguments, api.caller.workspace_id.0)?;
-        call.approval.clone_from(&approval);
-        let page = call.page;
-        let answer = api.send(call).await;
-        let is_question = approval.as_ref().is_some_and(Approval::is_question);
-        let missing = approval.and_then(|approval| approval.missing());
-        if let (Some(argument), Some(line)) = (line, missing) {
-            return Err(not_approved(argument, line, is_question));
+        let by = ToolCall::new(self.name());
+        if self.route.id.as_str() == tree::TREE {
+            return Ok(tree::read(self, arguments, (api, &by)).await?.into());
         }
-        let answer = if self.route.id.as_str() == hits::SEARCH {
-            answer.map(hits::shorten)
-        } else {
-            answer
-        };
-        let answer = match &self.list {
-            Some(list) => excerpt::cut(answer?, list, from.as_ref())?,
-            None => answer?,
-        };
-        Ok(self.with_destination(answer, page, api).await)
+        if self.route.id.as_str() == page::READ {
+            page::ask_for_a_part(&mut arguments);
+        }
+        match self.list {
+            None => self.ask(arguments, (api, &by)).await,
+            Some(Long::Cut) => {
+                let from = arguments.remove(AFTER).filter(|from| !from.is_null());
+                excerpt::cut(self.ask(arguments, (api, &by)).await?, from.as_ref())
+            }
+            Some(Long::AskForFewer) => loop {
+                let answer = self.ask(arguments.clone(), (api, &by)).await?;
+                let Some(fewer) = excerpt::fewer(&answer) else {
+                    return Ok(answer);
+                };
+                arguments.insert(LIMIT.to_owned(), fewer.into());
+            },
+        }
     }
 
-    /// Only for a program that may write: nobody else has a use for the line. If it cannot be had, the
-    /// answer goes without it.
-    async fn with_destination(
+    /// Asks the route once, for an answer as a model gets it.
+    async fn ask(
         &self,
-        mut answer: Reply,
-        page: Option<Uuid>,
-        api: &Api<'_>,
-    ) -> Reply {
-        let is_wanted = api.caller.scope >= TokenScope::Write
-            && WITH_DESTINATION.contains(&self.route.id.as_str());
-        if !is_wanted {
-            return answer;
-        }
-        // A new page is not in the path.
-        let new = || serde_json::from_slice(answer.get("node")?).ok();
-        let Some(page) = page.or_else(|| new().map(|New { id }| id)) else {
-            return answer;
+        arguments: JsonObject,
+        (api, by): (&Api<'_>, &ToolCall),
+    ) -> Result<Reply, Failure> {
+        let call = self.call(arguments, api.caller.workspace_id.0)?;
+        let answer = match self.effect() {
+            Effect::Read => api.read(&call, by).await?,
+            Effect::Add | Effect::Change | Effect::Share | Effect::Destroy => {
+                api.change(&call, by).await?
+            }
         };
-        if let Ok(line) = destination::of_page(page, api).await {
-            answer.insert("destination", line);
-        }
-        answer
-    }
-}
-
-/// What the answer says about a page that was made just now.
-#[derive(Debug, Deserialize)]
-struct New {
-    id: Uuid,
-}
-
-/// The change was made, looked at, and undone.
-fn not_approved(argument: &str, line: String, is_question: bool) -> Failure {
-    let (problem, why) = if is_question {
-        (
-            ToolProblem::DestinationNeeded,
-            "this is what the change does",
-        )
-    } else {
-        (
-            ToolProblem::DestinationChanged,
-            "what was sent is not what the change does, or not any more",
-        )
-    };
-    let message = format!(
-        "nothing was changed yet: {why}. The line is in this answer, as `{argument}`. If that is what the person \
-         wants, call again with it, word for word"
-    );
-    let failure = Failure::new(problem, message);
-    failure.and("field", argument).and(argument, line)
-}
-
-fn agreeing_name(id: &OperationId) -> String {
-    format!("{id}_changing_access")
-}
-
-impl fmt::Display for Reached {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::InCore => "core",
-            Self::ByFinding => "listed",
-            Self::ByName => "by name",
+        let answer = match self.route.id.as_str() {
+            hits::SEARCH => hits::shorten(answer),
+            _ => page::with_path_in_words(answer),
+        };
+        Ok(match self.shows_comments {
+            true => comments::as_markdown(answer),
+            false => answer,
         })
     }
 }

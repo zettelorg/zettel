@@ -74,10 +74,8 @@ describe("the quick note", () => {
         query: {},
         body: {
           // Neither the team space nor the private space of somebody else, though both are listed first.
-          parent: { in: "space", space_id: inFamily.id },
-          order: { to: "last" },
+          space_id: inFamily.id,
           title: "Milk and bread",
-          icon: null,
         },
       },
     ]);
@@ -109,7 +107,7 @@ describe("the quick note", () => {
       },
       [BODY]: async () => {
         await text.promise;
-        return { version: aPageVersion("1") };
+        return { version: aPageVersion("1"), undo_version_id: null };
       },
     });
     const { user, note, router } = await open();
@@ -238,7 +236,7 @@ describe("a note that the server did not take", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("does not claim either way when no answer came, and says where to look", async () => {
+  it("does not claim either way when no answer came, and says that it can be saved again", async () => {
     serve([family], {
       [PAGES]: () => {
         throw new TypeError("Failed to fetch");
@@ -250,7 +248,9 @@ describe("a note that the server did not take", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("We don't know if this went through.");
-    expect(alert).toHaveTextContent("Look in your private space before you save again");
+    expect(alert).toHaveTextContent(
+      "Save again without changing it: the note is not there twice then.",
+    );
     expect(alert).not.toHaveTextContent("Not saved");
     expect(note).toHaveValue("Call the plumber");
   });

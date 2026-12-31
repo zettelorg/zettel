@@ -1,6 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 
 import { parseId } from "@/api/boundary";
+import { parentRefOf } from "@/api/place";
 import type { PageId, PageNode, ParentRef } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { pageQuery } from "@/features/sharing";
@@ -24,18 +25,6 @@ export type Named =
 export interface About {
   subject: string | null;
   moved_from: ParentRef | null;
-}
-
-/** What a page is in, as a move names it. */
-function placeOf({ placement, space_id }: PageNode): ParentRef | null {
-  switch (placement.at) {
-    case "root":
-      return space_id === null ? null : { in: "space", space_id };
-    case "child":
-      return { in: "page", page_id: placement.parent_id };
-    case "detached":
-      return null;
-  }
 }
 
 function idsOf(lines: readonly About[]): PageId[] {
@@ -71,12 +60,13 @@ export function usePageNames(lines: readonly About[]): (id: string | null) => Na
     if (page === null) return { known: "no" };
     const live = inTree?.get(page);
     if (live !== undefined) {
-      return { known: "yes", node: live, place: placeOf(live), trashed: false };
+      return { known: "yes", node: live, place: parentRefOf(live), trashed: false };
     }
     const answer = asked[missing.indexOf(page)];
     if (answer === undefined || answer.isPending) return { known: "not_yet" };
     if (answer.data === undefined) return { known: "no" };
-    const { node, state } = answer.data;
-    return { known: "yes", node, place: placeOf(node), trashed: state.state === "trashed" };
+    const { data } = answer;
+    const trashed = data.state.state === "trashed";
+    return { known: "yes", node: data, place: parentRefOf(data), trashed };
   };
 }

@@ -1,9 +1,7 @@
 //! A line that is one link, shown as a preview or a player: when it is one, and that it keeps its words.
 
 use zettel_api::{Block, BlockContent, Inline, Mark, WebLink};
-use zettel_doc::blocks::{
-    Extent, OneLink, SearchText, ShownAs, bring_back, links, read, replace, write,
-};
+use zettel_doc::blocks::{OneLink, SearchText, ShownAs, bring_back, links, read, replace, write};
 use zettel_doc::engine::{Attributes, DocEngine as _, Edit, Element, MarkName, Node, TextRun};
 
 use crate::support::{
@@ -269,30 +267,6 @@ fn a_version_that_is_brought_back_has_the_words_of_its_link_again() {
     assert_eq!(read(&after), older);
     let line = vec![Node::Text(vec![bold(linked(WORDS, TRIP))])];
     assert_eq!(children(&after.children[0]), line);
-}
-
-#[test]
-fn the_kind_is_what_has_changed_between_a_line_and_its_preview() {
-    let line = BlockContent::Paragraph {
-        text: line_of(WORDS, TRIP),
-    };
-    let shown =
-        |shown: ShownAs, address: &str| [block("a", 0, shown.around(line_of(WORDS, address)))];
-    let before = [block("a", 0, line)];
-    let after = shown(ShownAs::Preview, TRIP);
-    let extent = Extent::between(&before, &after);
-    let expected = Extent {
-        blocks: 1,
-        changed: 1,
-        formatted: 1,
-        ..Extent::default()
-    };
-    assert_eq!(extent, expected);
-    let player = shown(ShownAs::Embed, TRIP);
-    assert_eq!(Extent::between(&after, &player), expected);
-    let elsewhere = shown(ShownAs::Preview, "https://example.org/trip2");
-    let extent = Extent::between(&after, &elsewhere);
-    assert_eq!((extent.led_elsewhere, extent.formatted), (1, 0));
 }
 
 #[test]

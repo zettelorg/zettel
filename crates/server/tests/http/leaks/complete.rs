@@ -8,9 +8,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::archives;
-use super::known::ids_in;
+use super::known::{ids_in, names_only};
+use super::page_tree;
 use super::people::{Caller, Stage};
-use super::reads::names_only;
 use super::truth::{Truth, VIEW};
 
 /// The id and the level of everything in a list.
@@ -67,13 +67,14 @@ pub(super) async fn complete(
         .collect();
     let tree = list("/tree").await?;
     ensure!(tree["next"].is_null(), "the tree has more parts");
-    let tree = levels(&tree["pages"])?;
+    let tree = levels(&tree["items"])?;
     // All of them but the rows of a database that lists them itself.
     let listed = live
         .iter()
         .filter(|(page, _)| !truth.databases.lists(truth, caller, **page));
     let listed: BTreeMap<_, _> = listed.map(|(id, level)| (*id, level.clone())).collect();
     ensure!(tree == listed, "the tree is {tree:?} and not {listed:?}");
+    page_tree::is_whole(stage, workspace, caller, live.keys().copied()).await?;
     let export = format!("/api/workspaces/{workspace}/export");
     let export = caller.get(&stage.app, &export).await?;
     if caller.is_assistant {
@@ -83,8 +84,7 @@ pub(super) async fn complete(
     }
 
     // The server that has made all changes: its index is behind some of them.
-    let search =
-        json!({ "text": "SECRET TEXT", "typing": "in_progress", "filters": [], "sort": "best" });
+    let search = json!({ "text": "SECRET TEXT", "typing": "in_progress", "sort": "best" });
     let uri = format!("/api/workspaces/{workspace}/search");
     let found = caller
         .send(&stage.app, http::Method::POST, &uri, &search)
@@ -101,7 +101,7 @@ pub(super) async fn complete(
         .filter(|page| page.trash_root == Some(page.id) || hidden_above(page))
         .map(|page| (page.id, word(level(page))))
         .collect();
-    let trash = levels(&list("/trash").await?["pages"])?;
+    let trash = levels(&list("/trash").await?["items"])?;
     ensure!(
         trash == trashed,
         "the trash is {trash:?} and not {trashed:?}"
@@ -111,7 +111,7 @@ pub(super) async fn complete(
         .filter(|space| space.workspace == workspace && truth.on_space(caller, space) >= VIEW)
         .map(|space| (space.id, word(truth.on_space(caller, space))))
         .collect();
-    let spaces = levels(&list("/spaces").await?)?;
+    let spaces = levels(&list("/spaces").await?["items"])?;
     ensure!(spaces == mine, "the spaces are {spaces:?} and not {mine:?}");
 
     // Whoever knows of a tag finds all pages with it that they can read.
@@ -125,7 +125,7 @@ pub(super) async fn complete(
         "the tags are {tags:?} and not {expected:?}"
     );
     for tag in known {
-        let found = levels(&list(&format!("/tags/{}/pages", tag.id)).await?["pages"])?;
+        let found = levels(&list(&format!("/tags/{}/pages", tag.id)).await?["items"])?;
         let has_it = |(page, _): &(&Uuid, &String)| tag.pages.contains(page);
         let expected = live.iter().filter(has_it);
         let expected: BTreeMap<_, _> = expected.map(|(id, level)| (*id, level.clone())).collect();

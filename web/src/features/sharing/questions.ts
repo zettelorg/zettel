@@ -42,7 +42,7 @@ const isFull = (level: AccessLevel | null) => level !== null && atLeastLevel(lev
 
 /** The level a change leaves on its line, or `null` when it takes the line off the list. */
 function levelAfter({ grant }: Granting): AccessLevel | null {
-  return grant.change.change === "set" ? grant.change.level : null;
+  return grant.level === "none" ? null : grant.level;
 }
 
 /** The higher of two levels, where `null` is no access at all. */

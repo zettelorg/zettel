@@ -6,7 +6,6 @@ use zettel_api::{
     WorkspaceSummary,
 };
 
-use crate::approval::Named;
 use crate::codec::decode;
 use crate::write::retry;
 use crate::{Actor, Db, DbError, InstanceAudit, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
@@ -57,7 +56,8 @@ pub(super) async fn end_workspace(
             .await?;
     if slug != confirm.as_str() {
         let wrong = "`confirm` is not the address of this workspace";
-        return Err(Refusal::new(ApiErrorCode::BadRequest, wrong).into());
+        let wrong = Refusal::new(ApiErrorCode::BadRequest, wrong);
+        return Err(wrong.in_field("confirm").into());
     }
     let pages = decode(count_pages(conn, workspace).await?)?;
     sqlx::query("UPDATE workspaces SET deleted_at = now() WHERE id = $1")
@@ -119,12 +119,6 @@ impl Db {
     ) -> Result<WorkspaceSummary, DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Admin)?;
-        if tx.needs_approval() {
-            let name = "SELECT name FROM workspaces WHERE id = $1";
-            let name = sqlx::query_scalar::<_, String>(name).bind(scope.workspace_id().0);
-            let name = decode(name.fetch_one(tx.conn()).await?)?;
-            tx.tell_name(Named::Workspace(name)).await?;
-        }
         tx.tell_subject(scope.workspace_id().0);
         let slug: String =
             sqlx::query_scalar("UPDATE workspaces SET name = $2 WHERE id = $1 RETURNING slug")

@@ -3,16 +3,16 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
-use zettel_api::{AccessLevel, Grantee, PageId, PageKind, PageNode, Placement};
+use zettel_api::{AccessLevel, Grantee, PageId, PageKind, PageNode, PartOf, Placement};
 use zettel_db::{Db, PageIds, Scope};
 use zettel_test_support::fixtures::{DatabaseWorld, PageWorld, Tree};
 
 use crate::support::{scope, world};
 
 async fn nodes(db: &Db, reader: &Scope) -> Result<Vec<PageNode>> {
-    let part = db.tree_page(reader, None).await?;
+    let part = db.tree_page(reader, PartOf::default()).await?;
     assert_eq!(part.next, None);
-    Ok(part.pages)
+    Ok(part.items)
 }
 
 async fn ids(db: &Db, reader: &Scope) -> Result<BTreeSet<PageId>> {
@@ -54,7 +54,7 @@ async fn whoever_reads_a_database_gets_it_without_its_rows() -> Result<()> {
         parent_id: pages.child,
     };
     assert_eq!(
-        (tasks.kind, tasks.placement),
+        (tasks.kind, tasks.placement()),
         (PageKind::Database, below_child)
     );
     let others = tree.iter().filter(|node| node.kind == PageKind::Database);
@@ -93,9 +93,9 @@ async fn the_walk_over_every_page_has_the_rows_that_the_tree_leaves_out() -> Res
         (&a.guest, vec![made.novel]),
     ] {
         let reader = scope(&db, person, a.id).await?;
-        let part = db.every_page(&reader, None).await?;
+        let part = db.every_page(&reader, PartOf::default()).await?;
         assert_eq!(part.next, None);
-        let every: BTreeSet<_> = part.pages.iter().map(|node| node.id).collect();
+        let every: BTreeSet<_> = part.items.iter().map(|node| node.id).collect();
         let mut expected = ids(&db, &reader).await?;
         expected.extend(rows);
         assert_eq!(every, expected);
@@ -127,7 +127,7 @@ async fn a_row_of_a_database_that_its_reader_cannot_open_stays_in_the_tree() -> 
     let row = now.iter().find(|node| node.id == made.payroll);
     let row = row.context("it is shared with the guest")?;
     assert_eq!(
-        (row.kind, row.placement, row.space_id, &row.position),
+        (row.kind, row.placement(), row.in_space_id, &row.sort_key),
         (PageKind::Page, Placement::Detached, None, &None)
     );
     let all: BTreeSet<_> = now.iter().map(|node| node.id).collect();

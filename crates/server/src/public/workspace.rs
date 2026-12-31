@@ -3,15 +3,15 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{PublicLinkId, SetPublicLinks, WorkspaceId, WorkspacePublicLinks};
+use zettel_api::{PartOf, SetPublicLinks, WorkspaceId, WorkspacePublicLinks};
 
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::{Scoped, WorkspaceAdminSession};
 use crate::error::Refusals;
-use crate::http::{Before, Body, Query};
+use crate::http::{Body, Query};
 
-/// Lists the public links of the workspace, newest first, 100 at a time.
+/// Lists the public links of the workspace, newest first.
 ///
 /// The page of a link is named only to an admin who can open it.
 #[utoipa::path(
@@ -21,7 +21,7 @@ use crate::http::{Before, Body, Query};
     extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("none"))),
     params(
         ("workspace_id" = WorkspaceId, Path),
-        ("before" = Option<PublicLinkId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<WorkspacePublicLinks>,
     ),
     responses(
         (status = 200, description = "One part of the links", body = WorkspacePublicLinks),
@@ -31,9 +31,9 @@ use crate::http::{Before, Body, Query};
 pub(crate) async fn list_public_links(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<WorkspaceAdminSession>,
-    Query(Before { before }): Query<Before<PublicLinkId>>,
+    Query(part): Query<PartOf<WorkspacePublicLinks>>,
 ) -> Result<Json<WorkspacePublicLinks>, AppError> {
-    Ok(Json(state.db().public_links(&scope, before).await?))
+    Ok(Json(state.db().public_links(&scope, part).await?))
 }
 
 /// Sets whether the workspace has public links at all.

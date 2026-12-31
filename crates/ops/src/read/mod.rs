@@ -1,12 +1,13 @@
 //! From the document to operations.
 
 mod content;
+mod lists;
 
 use serde_json::Value;
-use utoipa::openapi::OpenApi;
 use utoipa::openapi::path::{self, PathItem};
+use utoipa::openapi::{Deprecated, OpenApi};
 
-use crate::effect::{Audience, Effect, Exposure, Level, TokenNeed};
+use crate::effect::{Audience, Effect, Exposure, Level, Reason, TokenNeed, Wish};
 use crate::names::{Group, OperationId, command};
 use crate::operation::{Answer, Method, NOT_BUILT, Operation, PathTemplate};
 use crate::problem::{Broken, Problem};
@@ -114,8 +115,14 @@ impl Route<'_> {
         let token = self.token(audience);
         let level = self.word("x-level", Level::read);
         let in_space = self.flag("x-in-space", &true.into());
-        let is_core = self.flag("x-mcp", &"core".into());
+        let wish = self.word("x-mcp", Wish::read);
         let is_built = !self.flag(NOT_BUILT, &true.into());
+        let is_deprecated = self.operation.deprecated == Some(Deprecated::True);
+        let left_out = match (is_built, is_deprecated) {
+            (false, _) => Some(Reason::NotBuilt),
+            (true, true) => Some(Reason::Deprecated),
+            (true, false) => None,
+        };
 
         let answer = self.kept(content::answer(self.operation, self.schemas));
         let is_redirect = matches!(answer, Some((_, Answer::Redirect)));
@@ -131,11 +138,7 @@ impl Route<'_> {
         let (token, effect, group) = (token?, effect?, group?);
         let body = body?;
         let (status, answer) = answer?;
-        let answer = self.kept(content::in_parts(
-            answer,
-            (&parameters, &body),
-            self.schemas,
-        ))?;
+        let answer = self.kept(lists::list(answer, (&parameters, &body), self.schemas))?;
         let id = OperationId::new(id);
         let operation = Operation {
             verb: command(&id, &group),
@@ -151,14 +154,15 @@ impl Route<'_> {
             effect,
             in_space,
             is_built,
-            tool: Exposure::of(token, effect, (&body, &answer), is_core, is_built),
+            is_deprecated,
+            tool: Exposure::of(token, effect, (&body, &answer), wish, left_out),
             parameters,
             body,
             status,
             answer,
             refusals: content::refusals(self.operation),
         };
-        let broken = rules::alone(&operation, is_core, self.schemas);
+        let broken = rules::alone(&operation, wish, self.schemas);
         self.broken.extend(broken);
         Some(operation)
     }

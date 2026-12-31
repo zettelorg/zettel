@@ -34,10 +34,10 @@ function paragraph(line: string): Block {
 /**
  * What is sent to put `blocks` into the page of a note: they take the place of what is there, so
  * a text that is sent twice is there once. `expected` is the version of the page that was read
- * for it, and nothing is written over another one. `null` is for a page that was made a moment
- * ago, which nobody else has seen.
+ * for it, and nothing is written over another one. There is no way to leave it out: also a page that
+ * was made for this note can have been found and written in before its text comes.
  */
-export function textOf(blocks: Block[], expected: PageVersion | null): WriteBody {
+export function textOf(blocks: Block[], expected: PageVersion): WriteBody {
   return { mode: "replace", blocks, expected };
 }
 
@@ -66,6 +66,9 @@ export function isTextOf(there: readonly Block[], note: readonly Block[]): boole
   );
 }
 
+/** How long the version of a page is, as it is sent. */
+const VERSION_CHARS = 48;
+
 const whole = new Intl.NumberFormat("en");
 
 /**
@@ -88,7 +91,9 @@ export function mustFit(blocks: Block[]): void {
     const [most, has] = [whole.format(limits.page_blocks), whole.format(blocks.length)];
     throw new NotSaved(`A page holds ${most} paragraphs, and this text has ${has}.`);
   }
-  const bytes = new TextEncoder().encode(JSON.stringify(textOf(blocks, null))).length;
+  // As `textOf` makes it, with the room that a version takes.
+  const sized = { mode: "replace", blocks, expected: "0".repeat(VERSION_CHARS) };
+  const bytes = new TextEncoder().encode(JSON.stringify(sized)).length;
   if (bytes > limits.body_request_bytes) {
     throw new NotSaved("This text is too long for one page.");
   }

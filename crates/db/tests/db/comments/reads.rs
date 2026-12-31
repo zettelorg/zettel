@@ -2,8 +2,9 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, CommentAuthor, EditedThrough, Inline, PageId, RestrictKeep, Thread, ThreadAnchor,
-    ThreadId, ThreadList, ThreadState, ThreadStatus, ThreadWithComments, TokenScope,
+    ApiErrorCode, CommentAuthor, EditedThrough, InParts, Inline, PageId, PartOf, RestrictKeep,
+    Thread, ThreadAnchor, ThreadId, ThreadList, ThreadState, ThreadStatus, ThreadWithComments,
+    TokenScope,
 };
 use zettel_db::{Db, DbError, PageAccess, Scope};
 use zettel_test_support::fixtures::{CommentWorld, Comments, words};
@@ -23,9 +24,9 @@ async fn whoever_opens_a_page_reads_its_threads() -> Result<()> {
         .thread(view, &a.owner, &words("Milk"))
         .await?;
     for reader in [&stage.owner, &stage.admin, &stage.member, &stage.guest] {
-        let open = db.threads(reader, page, OPEN, None).await?;
+        let open = db.threads(reader, page, OPEN, PartOf::default()).await?;
         assert_eq!(open.next, None);
-        let [thread] = open.threads.as_slice() else {
+        let [thread] = open.items.as_slice() else {
             anyhow::bail!("{open:?}");
         };
         assert_eq!((thread.id, thread.page_id), (comments.open, page));
@@ -47,13 +48,21 @@ async fn whoever_opens_a_page_reads_its_threads() -> Result<()> {
         assert_eq!(named, both);
         assert_eq!(open.named.pages, []);
 
-        let whole = db.thread(reader, (page, comments.open), None).await?;
+        let whole = db
+            .thread(reader, (page, comments.open), PartOf::default())
+            .await?;
         assert_eq!(&whole.thread, thread);
-        let ids: Vec<_> = whole.comments.iter().map(|comment| comment.id).collect();
+        let ids: Vec<_> = whole.items.iter().map(|comment| comment.id).collect();
         assert_eq!(ids, [comments.question, comments.answer]);
         assert_eq!(whole.named, open.named);
         // With no more than `view`.
-        assert_eq!(db.threads(reader, view, OPEN, None).await?.threads.len(), 1);
+        assert_eq!(
+            db.threads(reader, view, OPEN, PartOf::default())
+                .await?
+                .items
+                .len(),
+            1
+        );
     }
     stage.close().await
 }
@@ -70,8 +79,10 @@ async fn a_resolved_thread_says_who_resolved_it_and_names_only_what_its_reader_m
         (&stage.guest, false),
     ] {
         let resolved = ThreadState::Resolved;
-        let list = db.threads(reader, pages.extended, resolved, None).await?;
-        let [thread] = list.threads.as_slice() else {
+        let list = db
+            .threads(reader, pages.extended, resolved, PartOf::default())
+            .await?;
+        let [thread] = list.items.as_slice() else {
             anyhow::bail!("{list:?}");
         };
         assert_eq!(thread.id, comments.resolved);
@@ -93,7 +104,11 @@ async fn a_resolved_thread_says_who_resolved_it_and_names_only_what_its_reader_m
         };
         assert_eq!(linked, expected);
         let whole = db
-            .thread(reader, (pages.extended, comments.resolved), None)
+            .thread(
+                reader,
+                (pages.extended, comments.resolved),
+                PartOf::default(),
+            )
             .await?;
         assert_eq!(whole.named, list.named);
         let people = list.named.people.len();
@@ -109,8 +124,14 @@ async fn asked(
     page: PageId,
     thread: ThreadId,
 ) -> (Option<ApiErrorCode>, Option<ApiErrorCode>) {
-    let list = stage.db.threads(reader, page, OPEN, None).await;
-    let one = stage.db.thread(reader, (page, thread), None).await;
+    let list = stage
+        .db
+        .threads(reader, page, OPEN, PartOf::default())
+        .await;
+    let one = stage
+        .db
+        .thread(reader, (page, thread), PartOf::default())
+        .await;
     (refused_as(list), refused_as(one))
 }
 
@@ -133,22 +154,36 @@ async fn whoever_cannot_open_a_page_learns_nothing_of_its_threads() -> Result<()
         let hidden = asked(&stage, reader, pages.restricted, comments.secret).await;
         assert_eq!(hidden, (not_found, not_found));
         // As for a page that is not there, and for a thread that is not.
-        let unknown = db.thread(reader, (nowhere, comments.secret), None).await;
+        let unknown = db
+            .thread(reader, (nowhere, comments.secret), PartOf::default())
+            .await;
         let hidden = db
-            .thread(reader, (pages.restricted, comments.secret), None)
+            .thread(
+                reader,
+                (pages.restricted, comments.secret),
+                PartOf::default(),
+            )
             .await;
         assert_eq!(refusal(hidden), refusal(unknown));
     }
     let member = &stage.member;
     let secret = db
-        .thread(member, (pages.restricted, comments.secret), None)
+        .thread(
+            member,
+            (pages.restricted, comments.secret),
+            PartOf::default(),
+        )
         .await?;
-    assert_eq!(text_of(&secret.comments[0]), CommentWorld::SECRET);
+    assert_eq!(text_of(&secret.items[0]), CommentWorld::SECRET);
     // A thread is on its page and on no other.
     let moved = db
-        .thread(member, (pages.extended, comments.secret), None)
+        .thread(member, (pages.extended, comments.secret), PartOf::default())
         .await;
-    let none = db.thread(member, (pages.extended, ThreadId::generate()), None);
+    let none = db.thread(
+        member,
+        (pages.extended, ThreadId::generate()),
+        PartOf::default(),
+    );
     assert_eq!(refused_as(moved), not_found);
     assert_eq!(refused_as(none.await), not_found);
     // The program reads the page that adds people to its space, and the member's read token everything of theirs.
@@ -166,12 +201,14 @@ async fn whoever_cannot_open_a_page_learns_nothing_of_its_threads() -> Result<()
 async fn the_threads_of_a_page_in_the_trash_are_read_with_it() -> Result<()> {
     let (stage, comments) = commented().await?;
     let (db, trashed) = (&stage.db, stage.pages.trashed);
-    let list = db.threads(&stage.member, trashed, OPEN, None).await?;
-    assert_eq!(list.threads.len(), 1);
-    let old = db
-        .thread(&stage.member, (trashed, comments.old), None)
+    let list = db
+        .threads(&stage.member, trashed, OPEN, PartOf::default())
         .await?;
-    assert_eq!(text_of(&old.comments[0]), CommentWorld::OLD);
+    assert_eq!(list.items.len(), 1);
+    let old = db
+        .thread(&stage.member, (trashed, comments.old), PartOf::default())
+        .await?;
+    assert_eq!(text_of(&old.items[0]), CommentWorld::OLD);
     stage.close().await
 }
 
@@ -180,18 +217,22 @@ async fn a_list_goes_on_after_the_last_thread_of_a_part() -> Result<()> {
     let (stage, comments) = commented().await?;
     let (db, a, page) = (&stage.db, &stage.world.a, stage.pages.extended);
     let fixture = Comments::new(&stage.test_db, a);
-    let part = ThreadList::PART;
+    let part = usize::from(ThreadList::MOST);
     let mut all = vec![comments.open];
     for number in 0..part {
         let line = words(&format!("Thread {number}"));
         all.push(fixture.thread(page, &a.member, &line).await?.0);
     }
-    let first = db.threads(&stage.guest, page, OPEN, None).await?;
-    let ids: Vec<_> = first.threads.iter().map(|thread| thread.id).collect();
+    let first = db
+        .threads(&stage.guest, page, OPEN, PartOf::default())
+        .await?;
+    let ids: Vec<_> = first.items.iter().map(|thread| thread.id).collect();
     assert_eq!(ids, all[..part], "oldest first");
     assert_eq!(first.next, Some(all[part - 1]));
-    let rest = db.threads(&stage.guest, page, OPEN, first.next).await?;
-    let ids: Vec<_> = rest.threads.iter().map(|thread| thread.id).collect();
+    let rest = db
+        .threads(&stage.guest, page, OPEN, PartOf::behind(first.next))
+        .await?;
+    let ids: Vec<_> = rest.items.iter().map(|thread| thread.id).collect();
     assert_eq!((ids.as_slice(), rest.next), (&all[part..], None));
     stage.close().await
 }
@@ -203,25 +244,34 @@ async fn a_thread_goes_on_after_the_last_comment_of_a_part() -> Result<()> {
     let (stage, _) = commented().await?;
     let (db, a, page) = (&stage.db, &stage.world.a, stage.pages.extended);
     let fixture = Comments::new(&stage.test_db, a);
-    let part = ThreadWithComments::PART;
+    let part = usize::from(ThreadWithComments::MOST);
     let (thread, first) = fixture.thread(page, &a.member, &words("One")).await?;
     let mut all = vec![first];
-    let ids =
-        |whole: &ThreadWithComments| whole.comments.iter().map(|it| it.id).collect::<Vec<_>>();
+    let ids = |whole: &ThreadWithComments| whole.items.iter().map(|it| it.id).collect::<Vec<_>>();
     for number in 1..=part {
         // A thread that is just one part long ends there.
-        let whole = db.thread(&stage.guest, (page, thread), None).await?;
+        let whole = db
+            .thread(&stage.guest, (page, thread), PartOf::default())
+            .await?;
         assert_eq!((ids(&whole), whole.next), (all.clone(), None), "{number}");
         let line = words(&format!("Comment {number}"));
         all.push(fixture.answer((page, thread), &a.guest, &line).await?);
     }
-    let begins = db.thread(&stage.guest, (page, thread), None).await?;
+    let begins = db
+        .thread(&stage.guest, (page, thread), PartOf::default())
+        .await?;
     assert_eq!(ids(&begins), all[..part]);
     assert_eq!(begins.next, Some(all[part - 1]));
-    let ends = db.thread(&stage.guest, (page, thread), begins.next).await?;
+    let ends = db
+        .thread(&stage.guest, (page, thread), PartOf::behind(begins.next))
+        .await?;
     assert_eq!((ids(&ends), ends.next), (vec![all[part]], None));
     let behind = db
-        .thread(&stage.guest, (page, thread), Some(all[part]))
+        .thread(
+            &stage.guest,
+            (page, thread),
+            PartOf::behind(Some(all[part])),
+        )
         .await?;
     assert_eq!((ids(&behind), behind.next), (Vec::new(), None));
     for whole in [&begins, &ends, &behind] {
@@ -256,16 +306,18 @@ async fn the_statement_itself_gives_no_thread_to_somebody_who_cannot_read_its_pa
         &confined,
     ] {
         for state in ThreadState::ALL {
-            let list = db.threads(reader, pages.restricted, *state, None).await;
+            let list = db
+                .threads(reader, pages.restricted, *state, PartOf::default())
+                .await;
             assert_eq!(refused_as(list), not_found, "{state:?}");
         }
         for after in [None, Some(comments.secret_comment)] {
-            let one = db.thread(reader, at, after).await;
+            let one = db.thread(reader, at, PartOf::behind(after)).await;
             assert_eq!(refused_as(one), not_found);
         }
     }
-    let whole = db.thread(&stage.member, at, None).await?;
-    assert_eq!(whole.comments.len(), 1);
+    let whole = db.thread(&stage.member, at, PartOf::default()).await?;
+    assert_eq!(whole.items.len(), 1);
     stage.close().await
 }
 
@@ -273,8 +325,8 @@ async fn the_statement_itself_gives_no_thread_to_somebody_who_cannot_read_its_pa
 async fn in_any_state(db: &Db, page: &PageAccess) -> Result<Vec<Thread>> {
     let (mut all, mut after) = (Vec::new(), None);
     loop {
-        let part = db.threads_of(page, after).await?;
-        all.extend(part.threads);
+        let part = db.threads_of(page, PartOf::behind(after)).await?;
+        all.extend(part.items);
         match part.next {
             Some(next) => after = Some(next),
             None => return Ok(all),
@@ -288,8 +340,10 @@ async fn in_each_state(db: &Db, reader: &Scope, page: PageId) -> Result<Vec<Thre
     for state in ThreadState::ALL {
         let mut after = None;
         loop {
-            let part = db.threads(reader, page, *state, after).await?;
-            all.extend(part.threads);
+            let part = db
+                .threads(reader, page, *state, PartOf::behind(after))
+                .await?;
+            all.extend(part.items);
             match part.next {
                 Some(next) => after = Some(next),
                 None => break,
@@ -312,7 +366,7 @@ async fn all_threads_of_a_page_are_those_of_its_list_and_none_once_it_is_closed(
     let fixture = Comments::new(&stage.test_db, a);
     // More than one part, and every third one is resolved.
     let mut on_child = Vec::new();
-    for number in 0..ThreadList::PART + 5 {
+    for number in 0..usize::from(ThreadList::MOST) + 5 {
         let line = words(&format!("Thread {number}"));
         let (thread, _) = fixture.thread(pages.child, &a.member, &line).await?;
         if number % 3 == 0 {
@@ -360,19 +414,24 @@ async fn all_threads_of_a_page_are_those_of_its_list_and_none_once_it_is_closed(
     let both = [comments.open, comments.resolved];
     assert_eq!(ids(in_any_state(db, &extended).await?), both);
 
-    let first = db.threads_of(&before, None).await?;
-    assert_eq!(first.next, Some(on_child[ThreadList::PART - 1]));
+    let first = db.threads_of(&before, PartOf::default()).await?;
+    assert_eq!(
+        first.next,
+        Some(on_child[usize::from(ThreadList::MOST) - 1])
+    );
     db.restrict_page(&stage.owner, pages.child, RestrictKeep::OnlyMe)
         .await?;
-    let closed = db.threads_of(&before, None).await?;
-    assert_eq!((closed.threads.len(), closed.next), (0, None));
+    let closed = db.threads_of(&before, PartOf::default()).await?;
+    assert_eq!((closed.items.len(), closed.next), (0, None));
     assert_eq!(closed.named.people, []);
-    let further = db.threads_of(&before, first.next).await;
+    let further = db.threads_of(&before, PartOf::behind(first.next)).await;
     assert_eq!(refused_as(further), Some(ApiErrorCode::NotFound));
     // The owner reads it still, and after the last thread there is nothing, which is no refusal.
     let theirs = db.page_access(&stage.owner, pages.child, VIEW).await?;
-    let end = db.threads_of(&theirs, on_child.last().copied()).await?;
-    assert_eq!((end.threads.len(), end.next), (0, None));
+    let end = db
+        .threads_of(&theirs, PartOf::behind(on_child.last().copied()))
+        .await?;
+    assert_eq!((end.items.len(), end.next), (0, None));
     stage.close().await
 }
 
@@ -395,8 +454,10 @@ async fn a_comment_says_through_what_it_came_and_names_nobody_who_left() -> Resu
         (&stage.member, Some("Script")),
         (&stage.owner, Some("Script")),
     ] {
-        let whole = db.thread(reader, (page, comments.open), None).await?;
-        let last = whole.comments.last().context("no comment")?;
+        let whole = db
+            .thread(reader, (page, comments.open), PartOf::default())
+            .await?;
+        let last = whole.items.last().context("no comment")?;
         assert_eq!(last.id, said.id);
         let CommentAuthor::Person {
             person,
@@ -407,15 +468,17 @@ async fn a_comment_says_through_what_it_came_and_names_nobody_who_left() -> Resu
         };
         assert_eq!((person.user_id, by), (a.member.id, &through(name)?));
         // At a browser.
-        let CommentAuthor::Person { through: None, .. } = &whole.comments[0].by else {
+        let CommentAuthor::Person { through: None, .. } = &whole.items[0].by else {
             anyhow::bail!("{whole:?}");
         };
     }
     let member = a.member.id.0.to_string();
     let left = "DELETE FROM memberships WHERE user_id = $1::uuid";
     stage.test_db.run(left, &[&member]).await?;
-    let whole = db.thread(&stage.guest, (page, comments.open), None).await?;
-    let authors: Vec<_> = whole.comments.iter().map(author).collect();
+    let whole = db
+        .thread(&stage.guest, (page, comments.open), PartOf::default())
+        .await?;
+    let authors: Vec<_> = whole.items.iter().map(author).collect();
     assert_eq!(authors, [None, Some(a.guest.id), None]);
     assert_eq!(whole.thread.first.by, CommentAuthor::Gone);
     let named: Vec<_> = whole

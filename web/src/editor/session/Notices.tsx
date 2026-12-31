@@ -75,6 +75,10 @@ const words = {
     title: NO_PAGE,
     text: "This is its text as this tab had it. Copy what you need.",
   },
+  reloaded: {
+    title: "These edits may not have been saved",
+    text: "The page was loaded anew, or its tab went, before the server had said that it has them. If they are not on the page, copy them, and add them again.",
+  },
   unreadable: {
     title: NOT_SAVED,
     text: "The text of the page cannot be read at the moment. This is what the server did not get.",

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { UnsavedTitle } from "@/features/tree";
+
 import { Kept } from "./kept";
 import { SAVE_AFTER_MS } from "./title-state";
 import { TitleSession, type Told } from "./title-session";
@@ -15,6 +17,7 @@ interface Asked {
 function serve(title = "Plan") {
   const asked: Asked[] = [];
   const told: Told[] = [];
+  const kept: (UnsavedTitle | null)[] = [];
   const session = new TitleSession(title, {
     send: ({ title: sent }, signal) =>
       new Promise<string>((answer, refuse) => {
@@ -26,8 +29,9 @@ function serve(title = "Plan") {
       return { kind: "refused", why: error instanceof Error ? error.message : "" };
     },
     tell: (one) => told.push(one),
+    keep: (one) => kept.push(one),
   });
-  return { session, asked, told, titles: () => asked.map((one) => one.title) };
+  return { session, asked, told, kept, titles: () => asked.map((one) => one.title) };
 }
 
 /** Lets what follows an answer happen. */
@@ -174,6 +178,48 @@ describe("a title that cannot be saved", () => {
         theirs: null,
       },
     ]);
+  });
+});
+
+describe("what the browser keeps of a title", () => {
+  it("follows every key, and is forgotten once the server has it", async () => {
+    const { session, asked, kept } = serve();
+    session.typed("Plan B");
+    expect(kept.at(-1)).toEqual({ title: "Plan B", known: ["Plan"] });
+    session.flush();
+    asked[0]?.answer();
+    await settled();
+    expect(kept.at(-1)).toBeNull();
+  });
+
+  it("stays when the title is handed back, and is sent by whoever comes back to it", async () => {
+    const { session, asked, kept } = serve();
+    session.typed("Plan B");
+    session.leave();
+    asked[0]?.refuse(new TypeError("Failed to fetch"));
+    await settled();
+    const left = kept.at(-1) ?? null;
+    expect(left).toMatchObject({ title: "Plan B" });
+
+    const later = serve();
+    later.session.restore(left);
+    expect(later.session.shown()).toBe("Plan B");
+    expect(later.titles()).toEqual(["Plan B"]);
+  });
+
+  it("is forgotten without a word when the server has it already", () => {
+    const { session, kept, titles } = serve("Plan B");
+    session.restore({ title: "Plan B", known: ["Plan"] });
+    expect(kept).toEqual([null]);
+    expect(titles()).toEqual([]);
+  });
+
+  it("is written down no more once the person is gone from the tab", () => {
+    const { session, kept } = serve();
+    session.end();
+    session.typed("Plan B");
+    session.restore({ title: "Plan B", known: ["Plan"] });
+    expect(kept).toEqual([]);
   });
 });
 

@@ -2,16 +2,16 @@
 
 use axum::Json;
 use axum::extract::State;
-use zettel_api::{AccessLevel, PageId, PageList, WorkspaceId};
+use zettel_api::{AccessLevel, PageId, PageList, PartOf, WorkspaceId};
 
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{After, PathParams, Query};
+use crate::http::{PathParams, Query};
 use crate::pages::PagePath;
 
-/// Lists the pages that link to a page, by id and 100 at a time.
+/// Lists the pages that link to a page, by id.
 ///
 /// Only those that the caller can see, and none that is in the trash. A new link is there after some
 /// seconds.
@@ -28,7 +28,7 @@ use crate::pages::PagePath;
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
-        ("after" = Option<PageId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<PageList>,
     ),
     responses(
         (status = 200, description = "One part of the pages", body = PageList),
@@ -39,8 +39,8 @@ pub(crate) async fn list_page_backlinks(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Query(After { after }): Query<After>,
+    Query(part): Query<PartOf<PageList>>,
 ) -> Result<Json<PageList>, AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::View);
-    Ok(Json(state.db().backlinks(&page.await?, after).await?))
+    Ok(Json(state.db().backlinks(&page.await?, part).await?))
 }

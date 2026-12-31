@@ -1,7 +1,16 @@
 import { databases } from "./done-before-databases";
 import { asked, link, never, nothing, secret, type Again, type Change } from "./done-before-kinds";
 import { ApiError, DoneBefore } from "./errors";
-import { comment, linkPreview, linksOf, linkWithAddress, thread, type Ask } from "./found-again";
+import {
+  comment,
+  linkPreview,
+  linksOf,
+  linkWithAddress,
+  tagsOf,
+  thread,
+  type Ask,
+} from "./found-again";
+import { itemsOf } from "./list";
 import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
@@ -55,9 +64,11 @@ async function conversation(
   workspace_id: WorkspaceId,
   conversation_id: AiConversationId | undefined,
 ) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/assistant/conversations", {
-    path: { workspace_id },
-  });
+  const all = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/assistant/conversations", {
+      path: { workspace_id },
+    }),
+  );
   return all.find(({ id }) => id === conversation_id);
 }
 
@@ -68,20 +79,26 @@ async function page(ask: Ask, workspace_id: WorkspaceId, page_id: PageId | undef
 }
 
 async function space(ask: Ask, workspace_id: WorkspaceId, space_id: SpaceId | undefined) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/spaces", { path: { workspace_id } });
+  const all = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/spaces", { path: { workspace_id } }),
+  );
   return all.find(({ id }) => id === space_id);
 }
 
 async function group(ask: Ask, workspace_id: WorkspaceId, group_id: GroupId | undefined) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/groups", { path: { workspace_id } });
+  const all = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/groups", { path: { workspace_id } }),
+  );
   return all.find(({ id }) => id === group_id);
 }
 
 async function tag(ask: Ask, workspace_id: WorkspaceId, tag_id: TagId | undefined) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/tags", {
-    path: { workspace_id },
-    query: { name: null },
-  });
+  const all = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/tags", {
+      path: { workspace_id },
+      query: { name: null },
+    }),
+  );
   return all.find(({ id }) => id === tag_id);
 }
 
@@ -93,6 +110,15 @@ const samePage = ({
   ask: Ask;
   input: { path: { workspace_id: WorkspaceId; page_id: PageId } };
 }) => page(ask, path.workspace_id, path.page_id);
+
+/**
+ * Who can do more or less than before is not known any more, and no screen says it: each asks for the list of who has
+ * access again.
+ */
+const accessChanged = () => Promise.resolve({ readers: null });
+
+/** The same after a change to the line of one person or group. */
+const levelSet = () => Promise.resolve({ now: null });
 
 /** How the server writes a title that was sent. */
 const asTitle = (text: string) => text.trim().normalize("NFC");
@@ -106,8 +132,9 @@ const asTitle = (text: string) => text.trim().normalize("NFC");
 const editedPage: Again<"PATCH /api/workspaces/{workspace_id}/pages/{page_id}"> = async (done) => {
   const now = await samePage(done);
   const { body } = done.input;
-  if (now === undefined || body.edit !== "set_title" || body.expected === undefined) return now;
-  if (asTitle(now.node.title) === asTitle(body.title)) return now;
+  if (now === undefined || body.title === undefined || body.expected_titles === undefined)
+    return now;
+  if (asTitle(now.title) === asTitle(body.title)) return now;
   const message = "the page has another title by now";
   return new ApiError(409, message, { code: "title_changed", message, field: null, made: null });
 };
@@ -154,7 +181,8 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": nothing,
-  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": ({ ask, input }) =>
+    tagsOf(ask, input.path),
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
     nothing,
@@ -162,7 +190,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/tags/{tag_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/tokens/{token_id}": nothing,
   "PATCH /api/admin/users/{user_id}": async ({ ask, input }) => {
-    const all = await ask("GET /api/admin/users", {});
+    const all = await itemsOf(ask("GET /api/admin/users", {}));
     return all.find(({ id }) => id === input.path.user_id);
   },
   "PATCH /api/me": async ({ ask }) => {
@@ -179,7 +207,9 @@ const answers: { [Route in Change]: Again<Route> } = {
     group(ask, path.workspace_id, path.group_id),
   "PATCH /api/workspaces/{workspace_id}/members/{user_id}": async ({ ask, input }) => {
     const { workspace_id, user_id } = input.path;
-    const all = await ask("GET /api/workspaces/{workspace_id}/members", { path: { workspace_id } });
+    const all = await itemsOf(
+      ask("GET /api/workspaces/{workspace_id}/members", { path: { workspace_id } }),
+    );
     return all.find((member) => member.user_id === user_id);
   },
   "PATCH /api/workspaces/{workspace_id}/pages/{page_id}": editedPage,
@@ -222,18 +252,26 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": nothing,
   "POST /api/workspaces/{workspace_id}/pages": ({ ask, input, made }) =>
     page(ask, input.path.workspace_id, idOf.page(made)),
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": nothing,
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": nothing,
+  // Several pages are moved, brought back and tagged at once by programs alone.
+  "POST /api/workspaces/{workspace_id}/pages/move": never,
+  "POST /api/workspaces/{workspace_id}/pages/restore": never,
+  "POST /api/workspaces/{workspace_id}/pages/tags": never,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": accessChanged,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": accessChanged,
+  // For programs: a person starts a thread, or answers in one.
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/comments": never,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate": async (done) => {
     const copy = await page(done.ask, done.input.path.workspace_id, idOf.page(done.made));
     const skipped_restricted = done.made?.kind === "copy" ? done.made.skipped_restricted : 0;
-    return copy && { page: copy, skipped_restricted };
+    return copy && { ...copy, skipped_restricted };
   },
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/body/recover": never,
   // Which copy is of which file cannot be known any more, so they are made anew. The first ones take no
   // room and are seen nowhere, because no block names them.
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy": ({ ask, input }) =>
     ask("POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy", input),
+  // For programs. The app sends the bytes of a file, from the machine of whoever has it.
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/files/fetch": never,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": secret,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/link-previews": ({
@@ -262,7 +300,7 @@ const answers: { [Route in Change]: Again<Route> } = {
     input,
     made,
   }) => comment(ask, input.path, idOf.comment(made)),
-  "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": nothing,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": samePage,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore": asked,
   "POST /api/workspaces/{workspace_id}/search": never,
   "POST /api/workspaces/{workspace_id}/search/rebuild": ({ ask, input: { path } }) =>
@@ -272,13 +310,25 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/tags": ({ ask, input, made }) =>
     tag(ask, input.path.workspace_id, idOf.tag(made)),
   "POST /api/workspaces/{workspace_id}/tokens": secret,
-  "POST /api/workspaces/{workspace_id}/trash": nothing,
+  "POST /api/workspaces/{workspace_id}/trash": async ({ ask, input: { path, body } }) => {
+    // What went there last comes first.
+    const query = { after: null };
+    const { items: pages } = await ask("GET /api/workspaces/{workspace_id}/trash", { path, query });
+    const [there, along] = [pages.map(({ id }) => id), body.page_ids];
+    return {
+      pages: pages.filter(({ id }) => along.includes(id)),
+      went_along: along.filter((id) => !there.includes(id)),
+    };
+  },
   "PUT /api/me/password": asked,
   "PUT /api/admin/assistant/connections/{connection_id}": ({ ask, input }) =>
     connection(ask, input.path.connection_id),
   "PUT /api/workspaces/{workspace_id}/assistant/agreement": nothing,
   "PUT /api/workspaces/{workspace_id}/assistant/settings": nothing,
-  "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": nothing,
+  "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": ({
+    ask,
+    input: { path },
+  }) => group(ask, path.workspace_id, path.group_id),
   "PUT /api/workspaces/{workspace_id}/notifications/read": ({ ask, input: { path } }) =>
     ask("GET /api/workspaces/{workspace_id}/notifications/count", { path }),
   "PUT /api/workspaces/{workspace_id}/notifications/{notification_id}/state": ({
@@ -288,7 +338,7 @@ const answers: { [Route in Change]: Again<Route> } = {
     ask("GET /api/workspaces/{workspace_id}/notifications/count", {
       path: { workspace_id: path.workspace_id },
     }),
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": nothing,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": levelSet,
   // The text of a page is written by its editor, over a socket. These are for programs.
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": never,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
@@ -297,19 +347,28 @@ const answers: { [Route in Change]: Again<Route> } = {
     ask,
     input: { path },
   }) => (await linksOf(ask, path)).find((link) => link.id === path.link_id),
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}": ({
-    ask,
-    input: { path },
-  }) => comment(ask, path, path.comment_id),
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": ({ ask, input }) =>
+    tagsOf(ask, input.path),
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
+    async ({ ask, input: { path } }) => {
+      const now = await comment(ask, path, path.comment_id);
+      // What it said before is lost with the answer. No screen shows it.
+      return now && { comment: now, was: { kind: "unreadable" } };
+    },
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/state": async ({
     ask,
     input: { path },
   }) => (await thread(ask, path, path.thread_id))?.thread,
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": nothing,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": async ({
+    ask,
+    input: { path },
+  }) => {
+    const route = "GET /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}";
+    return (await ask(route, { path })).version;
+  },
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
   "PUT /api/workspaces/{workspace_id}/public-links": nothing,
-  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": nothing,
+  "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": levelSet,
   "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/assistant": ({ ask, input }) =>
     space(ask, input.path.workspace_id, input.path.space_id),
 };

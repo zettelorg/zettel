@@ -5,7 +5,8 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
-    AiConversation, AiConversationId, AiConversationTurns, ApiErrorCode, WIRE_LIMITS,
+    AiConversation, AiConversationId, AiConversationList, AiConversationTurns, ApiErrorCode,
+    InParts, WIRE_LIMITS,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{AssistantWorld, PageWorld, Tree, World};
@@ -77,13 +78,13 @@ async fn a_member_makes_renames_and_deletes_conversations_of_their_own() -> Resu
     assert_eq!(made.title.as_str(), "What is due this week");
 
     let listed = send(app, &a.member, Method::GET, &all, Value::Null).await?;
-    let listed: Vec<AiConversation> = listed.json()?;
+    let listed = listed.json::<AiConversationList>()?.items;
     // The one that was used last first.
     let ids: Vec<_> = listed.iter().map(|it| it.id).collect();
     assert_eq!(ids, [made.id, stage.conversation]);
     // The owner has none, and is not told that somebody has.
     let theirs = send(app, &a.owner, Method::GET, &all, Value::Null).await?;
-    assert_eq!(theirs.json::<Vec<AiConversation>>()?, []);
+    assert_eq!(theirs.json::<AiConversationList>()?.items, []);
 
     let one = stage.one(made.id);
     for (title, field) in [("", "title"), ("two\nlines", "title")] {
@@ -101,7 +102,7 @@ async fn a_member_makes_renames_and_deletes_conversations_of_their_own() -> Resu
     let empty: AiConversationTurns = send(app, &a.member, Method::GET, &one, Value::Null)
         .await?
         .json()?;
-    assert_eq!((empty.turns.len(), empty.earlier), (0, None));
+    assert_eq!((empty.items.len(), empty.next), (0, None));
 
     // Somebody else is told what the member is told about one that nobody has.
     let nobody_has = stage.one(AiConversationId::generate());
@@ -133,7 +134,7 @@ async fn an_answer_is_read_as_text_with_the_pages_that_it_rests_on() -> Result<(
     let stage = Stage::new().await?;
     let read = stage.read("").await?;
     assert_eq!(read["conversation"]["title"], "Rent");
-    let turn = &read["turns"][0];
+    let turn = &read["items"][0];
     assert_eq!(turn["question"], "When is the rent due?");
     assert_eq!(turn["state"], json!({ "state": "done" }));
     assert_eq!(turn["standing"], "kept");
@@ -169,7 +170,7 @@ async fn an_answer_is_read_as_text_with_the_pages_that_it_rests_on() -> Result<(
                     FROM next, ai_sources s";
     assert_eq!(stage.db.run(next, &[]).await?, 1);
     let read = stage.read("").await?;
-    let shorter = &read["turns"][1];
+    let shorter = &read["items"][0];
     let source = json!({ "number": 1, "page": page, "from_earlier": true });
     assert_eq!(shorter["sources"], json!([source]));
     let cite = json!({ "type": "cite", "number": 1 });
@@ -186,7 +187,7 @@ async fn a_page_that_the_reader_has_lost_is_told_as_hidden_without_its_title() -
     let child = stage.pages.child.0.to_string();
     let hidden = async |why: &str| {
         let answer = stage.read("").await?;
-        let turn = &answer["turns"][0];
+        let turn = &answer["items"][0];
         let kinds = [&turn["sources"][0]["page"], &turn["looked_up"][1]["page"]];
         for page in kinds {
             ensure!(*page == json!({ "kind": "hidden" }), "{why}: {page}");
@@ -218,13 +219,13 @@ async fn a_page_that_the_reader_has_lost_is_told_as_hidden_without_its_title() -
         hidden(why).await?;
         ensure!(stage.db.run(put_back, &[&list]).await? == 1, "{put_back}");
         let back = stage.read("").await?;
-        assert_eq!(back["turns"][0]["sources"][0]["page"]["kind"], "readable");
+        assert_eq!(back["items"][0]["sources"][0]["page"]["kind"], "readable");
     }
     // A space that is closed to the assistant is still the member's to read.
     let closed = "UPDATE spaces SET assistant = 'closed'";
     stage.db.run(closed, &[]).await?;
     let read = stage.read("").await?;
-    assert_eq!(read["turns"][0]["sources"][0]["page"]["kind"], "readable");
+    assert_eq!(read["items"][0]["sources"][0]["page"]["kind"], "readable");
     stage.db.close().await
 }
 
@@ -239,7 +240,7 @@ async fn an_answer_that_was_made_to_carry_text_somewhere_has_no_address_in_it() 
         <https://example.net/auto> [[s1]] [[s9]]";
     stage.answered(hostile).await?;
     let read = stage.read("").await?;
-    let answer = &read["turns"][0]["answer"];
+    let answer = &read["items"][0]["answer"];
 
     // Every string that has the address in it is text that a person reads, and nothing else has one.
     fn walk(value: &Value, under: &str, found: &mut Vec<(String, String)>) {
@@ -290,7 +291,7 @@ async fn a_long_conversation_is_read_in_parts_from_its_end() -> Result<()> {
                   FROM ai_turns t, generate_series(2, 45) n ORDER BY n";
     assert_eq!(stage.db.run(more, &[]).await?, 44);
     let questions = |part: &Value| {
-        let turns = part["turns"].as_array().cloned().unwrap_or_default();
+        let turns = part["items"].as_array().cloned().unwrap_or_default();
         let asked = turns.into_iter().map(|turn| turn["question"].to_string());
         asked.collect::<Vec<_>>()
     };
@@ -300,28 +301,28 @@ async fn a_long_conversation_is_read_in_parts_from_its_end() -> Result<()> {
     assert_eq!(asked.len(), 20);
     assert_eq!(
         (asked[0].as_str(), asked[19].as_str()),
-        (r#""Question 26""#, r#""Question 45""#)
+        (r#""Question 45""#, r#""Question 26""#)
     );
-    let earlier = last["earlier"].as_str().context("there are more")?;
-    assert_eq!(earlier, last["turns"][0]["id"]);
+    let next = last["next"].as_str().context("there are more")?;
+    assert_eq!(next, last["items"][19]["id"]);
 
-    let middle = stage.read(&format!("?before={earlier}")).await?;
+    let middle = stage.read(&format!("?after={next}")).await?;
     let asked = questions(&middle);
     assert_eq!(
         (asked[0].as_str(), asked[19].as_str()),
-        (r#""Question 6""#, r#""Question 25""#)
+        (r#""Question 25""#, r#""Question 6""#)
     );
-    let earlier = middle["earlier"].as_str().context("there are more")?;
-    let first = stage.read(&format!("?before={earlier}")).await?;
+    let next = middle["next"].as_str().context("there are more")?;
+    let first = stage.read(&format!("?after={next}")).await?;
     let asked = questions(&first);
     assert_eq!(asked.len(), 5);
-    assert_eq!(asked[0], r#""When is the rent due?""#);
-    assert_eq!(first["earlier"], Value::Null);
+    assert_eq!(asked[4], r#""When is the rent due?""#);
+    assert_eq!(first["next"], Value::Null);
     // The sources of a part are those of its turns.
-    assert_eq!(first["turns"][0]["sources"][0]["number"], 1);
-    assert_eq!(middle["turns"][0]["sources"], json!([]));
+    assert_eq!(first["items"][4]["sources"][0]["number"], 1);
+    assert_eq!(middle["items"][0]["sources"], json!([]));
 
-    let uri = stage.one(stage.conversation) + "?before=soon";
+    let uri = stage.one(stage.conversation) + "?after=soon";
     let member = &stage.world.a.member;
     let bad = send(&stage.app, member, Method::GET, &uri, Value::Null).await?;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{bad:?}");
@@ -336,15 +337,15 @@ const MORE: &str = "INSERT INTO ai_turns (workspace_id, id, conversation_id, que
                       FROM ai_turns t, generate_series(2, $1::int) n
                      WHERE t.question = 'When is the rent due?' ORDER BY n";
 
-/// The first and the last question of a part, and where the one before it ends.
+/// The oldest and the newest question of a part, and where the next one begins.
 fn ends(part: &Value) -> Result<(String, String, Option<String>)> {
-    let turns = part["turns"].as_array().context("no turns")?;
+    let turns = part["items"].as_array().context("no turns")?;
     let asked = |turn: Option<&Value>| {
         let question = turn.and_then(|turn| turn["question"].as_str());
         question.map(str::to_owned).context("no question")
     };
-    let earlier = part["earlier"].as_str().map(str::to_owned);
-    Ok((asked(turns.first())?, asked(turns.last())?, earlier))
+    let next = part["next"].as_str().map(str::to_owned);
+    Ok((asked(turns.last())?, asked(turns.first())?, next))
 }
 
 /// A part has as many questions as weigh no more than it may: an answer by its characters, and whatever it
@@ -353,10 +354,8 @@ fn ends(part: &Value) -> Result<(String, String, Option<String>)> {
 async fn a_part_of_a_conversation_is_no_longer_than_it_may_weigh() -> Result<()> {
     let stage = Stage::new().await?;
     let part = WIRE_LIMITS.assistant_part_chars;
-    let (turns, each) = (
-        WIRE_LIMITS.assistant_part_turns,
-        part / WIRE_LIMITS.assistant_part_turns,
-    );
+    let turns = usize::from(AiConversationTurns::MOST);
+    let each = part / turns;
     let more = (turns + 6).to_string();
     stage.db.run(MORE, &[&more, &each.to_string()]).await?;
     // As many as a part has at most, which together weigh exactly what it may.
@@ -369,15 +368,15 @@ async fn a_part_of_a_conversation_is_no_longer_than_it_may_weigh() -> Result<()>
     // One character more, and the oldest of them waits for the next part.
     let longer = "UPDATE ai_turns SET answer = answer || 'x' WHERE question = 'Question 26'";
     stage.db.run(longer, &[]).await?;
-    let (first, _, earlier) = ends(&stage.read("").await?)?;
+    let (first, _, next) = ends(&stage.read("").await?)?;
     assert_eq!(first, "Question 8");
-    let earlier = earlier.context("there are more")?;
-    let (first, last, earlier) = ends(&stage.read(&format!("?before={earlier}")).await?)?;
+    let next = next.context("there are more")?;
+    let (first, last, next) = ends(&stage.read(&format!("?after={next}")).await?)?;
     assert_eq!(
         (first.as_str(), last.as_str()),
         ("When is the rent due?", "Question 7")
     );
-    assert_eq!(earlier, None);
+    assert_eq!(next, None);
 
     // A question that names many pages is as heavy as a long answer. The last one comes whatever it weighs.
     let heavy = "WITH heavy AS (
@@ -392,13 +391,13 @@ async fn a_part_of_a_conversation_is_no_longer_than_it_may_weigh() -> Result<()>
                      FROM heavy, generate_series(1, 300) n";
     assert_eq!(stage.db.run(heavy, &[]).await?, 300);
     let last = stage.read("").await?;
-    let (first, _, earlier) = ends(&last)?;
+    let (first, _, next) = ends(&last)?;
     assert_eq!(
-        (first.as_str(), last["turns"].as_array().map(Vec::len)),
+        (first.as_str(), last["items"].as_array().map(Vec::len)),
         ("Everything", Some(1))
     );
-    let earlier = earlier.context("there are more")?;
-    let (_, last, _) = ends(&stage.read(&format!("?before={earlier}")).await?)?;
+    let next = next.context("there are more")?;
+    let (_, last, _) = ends(&stage.read(&format!("?after={next}")).await?)?;
     assert_eq!(last, "Question 26");
     stage.db.close().await
 }
@@ -448,7 +447,7 @@ async fn the_largest_part_of_a_conversation_is_as_large_as_it_is_said_to_be() ->
     ensure!(read.status == StatusCode::OK, "{}", read.status);
     let size = read.body.len();
     let turns: AiConversationTurns = read.json()?;
-    let turn = turns.turns.first().context("no turn")?;
+    let turn = turns.items.first().context("no turn")?;
     assert_eq!((turn.sources.len(), turn.looked_up.len()), (600, 200));
     let text = String::from_utf8_lossy(&read.body);
     assert_eq!(text.matches(r#""type":"cite""#).count(), 300);

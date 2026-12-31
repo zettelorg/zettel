@@ -310,7 +310,7 @@ fn small_types_are_written_out_and_shared_ones_are_defined_once() {
     assert_eq!(
         written.schema,
         object(&json!({
-            "color": { "type": "string", "enum": ["red"], "description": "Of the fur.\nThe color." },
+            "color": { "type": "string", "enum": ["red"], "description": "Of the fur." },
             "once": object(&json!({ "x-ray": { "type": "string" } })),
             "one": { "$ref": "#/$defs/Twice" },
             "other": { "$ref": "#/$defs/Twice", "description": "Another." },
@@ -329,7 +329,7 @@ fn writing_out_a_type_that_contains_itself_ends() {
     let written = schemas.written_out(&at(&schemas, "Body"));
     let block = json!({ "$ref": "#/$defs/Block" });
     assert_eq!(written.schema["properties"]["root"], block);
-    assert_eq!(written.schema["properties"]["id"]["format"], "uuid");
+    assert_eq!(written.schema["properties"]["id"]["format"], "id");
     assert_eq!(written.defs.len(), 1);
     assert_eq!(
         written.defs["Block"]["properties"]["children"]["items"],
@@ -341,7 +341,7 @@ fn writing_out_a_type_that_contains_itself_ends() {
     assert_eq!(itself.defs, written.defs);
 }
 
-/// Consent to a change of access is a tool of its own, but it is made from the same type as this.
+/// Its words are there for a command and for a tool, so whoever moves a page can say which one they mean.
 #[test]
 fn moving_a_page_can_be_asked_for_and_accepted() {
     let file = include_str!("../../../api/openapi.json");
@@ -440,7 +440,7 @@ fn a_type_that_hides_something_is_refused() {
             inline,
         ),
         (
-            object(&json!({ "id": { "type": "string", "format": "uuid" } })),
+            object(&json!({ "id": { "type": "string", "format": "id" } })),
             "Pet: has an id without a type",
         ),
         (

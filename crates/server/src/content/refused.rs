@@ -2,11 +2,12 @@
 
 use std::sync::LazyLock;
 
-use zettel_api::ApiErrorCode;
-use zettel_collab::{CloseReason, EditRefused};
+use zettel_api::{ApiErrorCode, HeadingWords, MarkdownExtent};
+use zettel_collab::{CloseReason, EditRefused, QuoteRefused};
 use zettel_db::{DbError, Refusal};
 use zettel_doc::blocks::{COMMENT_RANGE, WriteError};
 use zettel_doc::engine::EditRefusal;
+use zettel_doc::words::HeadingError;
 
 use super::stored::PAGE_DAMAGED;
 use crate::app_error::AppError;
@@ -16,6 +17,44 @@ pub(super) const BODY_CHANGED: Refusal = Refusal::new(
     "the page is not the version that was read any more: read it again",
 );
 
+/// For somebody who would replace a text with a version that says nothing of how much of it they know: they were given a
+/// part of it, or changed something without having read the rest, or a name in it is another one by now.
+pub(super) const NOT_ALL_READ: Refusal = Refusal::new(
+    ApiErrorCode::BodyChanged,
+    "this version does not stand for all of the text as it is now: change pieces with `exchange`, or leave `expected` \
+     out: the text before is kept as a version",
+);
+
+/// For somebody who reads a page in parts.
+pub(super) const CHANGED_BETWEEN_PARTS: Refusal = Refusal::new(
+    ApiErrorCode::BodyChanged,
+    "the page is not the version of the part that was read before any more, so this part does not go on from there: begin \
+     again with part 1, or leave `expected` out if it matters little what is missing or twice between the two",
+);
+
+/// Whether somebody goes on from `before` with what stands under this heading, or with the page for `None`. Each has parts
+/// of its own, by the same numbers, so whoever forgets the heading would get another text and take it for the rest.
+pub(super) fn goes_on(
+    before: MarkdownExtent,
+    heading: Option<&HeadingWords>,
+) -> Result<(), AppError> {
+    let (field, message) = match (before, heading) {
+        (MarkdownExtent::Section, Some(_))
+        | (MarkdownExtent::Page | MarkdownExtent::PartOfPage, None) => return Ok(()),
+        (MarkdownExtent::Section, None) => (
+            "heading",
+            "this version is of what stands under a heading, whose parts are not those of the page: send the same \
+             `heading` with each `part`, or leave `expected` out to read the page",
+        ),
+        (MarkdownExtent::Page | MarkdownExtent::PartOfPage, Some(_)) => (
+            "expected",
+            "this version is of the page, and what stands under a heading has parts and a version of its own: leave \
+             `expected` out for its first part, and send the version that comes with that for the next",
+        ),
+    };
+    Err(AppError::bad_request(field, message))
+}
+
 pub(super) const TOO_LARGE: Refusal = Refusal::new(
     ApiErrorCode::PayloadTooLarge,
     "the page would get too large",
@@ -24,6 +63,13 @@ pub(super) const TOO_LARGE: Refusal = Refusal::new(
 pub(super) const TOO_MUCH_TO_READ: Refusal = Refusal::new(
     ApiErrorCode::PayloadTooLarge,
     "this server has not enough memory to read that at once: send it in smaller parts",
+);
+
+/// For a piece that is meant wherever it is. Whoever sent it cannot send less of it.
+pub(super) const TOO_MANY_PLACES_AT_ONCE: Refusal = Refusal::new(
+    ApiErrorCode::PayloadTooLarge,
+    "this server has not enough memory to change the text in so many places at once: leave out `all`, and say a few \
+     places at a time, each with some of the text around it",
 );
 
 const TOO_MANY_BLOCKS: Refusal = Refusal::new(
@@ -47,35 +93,56 @@ static WORDS_FULL: LazyLock<String> = LazyLock::new(|| {
     format!("some of these words have {most} comment threads, which is the most")
 });
 
-/// What is wrong with the words that somebody wants to comment on.
-fn about_target(message: &str) -> AppError {
-    AppError::BadRequest {
-        message: message.to_owned(),
-        field: Some("target".to_owned()),
+/// How somebody has said which words they want to comment on, for what is wrong with that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WordsBy {
+    /// With `start` and `end`.
+    Places,
+    /// With `quote`.
+    Quote,
+}
+
+impl WordsBy {
+    /// What is wrong with these words.
+    fn wrong(self, message: impl Into<String>) -> AppError {
+        let field = match self {
+            Self::Places => "start",
+            Self::Quote => "quote",
+        };
+        AppError::bad_request(field, message)
     }
 }
 
 /// For two ends of which one is no place in a document.
 pub(super) fn no_place() -> AppError {
-    about_target(
+    WordsBy::Places.wrong(
         "`start` and `end` are places in the text, as an editor names the ends of a selection",
     )
 }
 
+/// Why the words that somebody has quoted are not found.
+pub(super) fn not_quoted(why: QuoteRefused) -> AppError {
+    match why {
+        QuoteRefused::Quote(error) => WordsBy::Quote.wrong(error.to_string()),
+        QuoteRefused::Page(why) => refused(why, Reached::Nothing),
+    }
+}
+
 /// Why the words of a new comment thread were not marked. Then the page is as it was, and the thread is not
 /// there.
-pub(super) fn not_marked(why: EditRefused) -> AppError {
+pub(super) fn not_marked(why: EditRefused, words: WordsBy) -> AppError {
     let about_words = match &why {
         EditRefused::Refused(EditRefusal::RangeGone) => Some(WORDS_GONE.into()),
         EditRefused::Refused(EditRefusal::TooManyMarks { .. }) => Some(AppError::refused(
             ApiErrorCode::Conflict,
             WORDS_FULL.as_str(),
         )),
-        EditRefused::Refused(EditRefusal::EmptyRange) => Some(about_target(
-            "there is no text between `start` and `end` that takes a comment",
-        )),
-        EditRefused::Refused(EditRefusal::RangeTooLong { most }) => Some(about_target(&format!(
-            "a comment is about at most {} characters in {} pieces of text: select less",
+        EditRefused::Refused(EditRefusal::EmptyRange) => Some(words.wrong(match words {
+            WordsBy::Places => "there is no text between `start` and `end` that takes a comment",
+            WordsBy::Quote => "there is no text in the quote that takes a comment",
+        })),
+        EditRefused::Refused(EditRefusal::RangeTooLong { most }) => Some(words.wrong(format!(
+            "a comment is about at most {} characters in {} pieces of text: take fewer words",
             most.units, most.texts,
         ))),
         // What a mark is refused for as any other edit is.
@@ -101,6 +168,27 @@ pub(super) fn not_marked(why: EditRefused) -> AppError {
     about_words.unwrap_or_else(|| refused(why, Reached::Nothing))
 }
 
+/// What a heading was named for: to read what stands under it, or to put a text there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HeadingFor {
+    Reading,
+    Writing,
+}
+
+/// For a heading that the page has not, or more than once.
+pub(super) fn no_heading(why: &HeadingError, named_for: HeadingFor) -> AppError {
+    let otherwise = match (why, named_for) {
+        (HeadingError::Missing { .. }, _) => "",
+        (HeadingError::Ambiguous { .. }, HeadingFor::Reading) => {
+            "\nWhere it is the same, leave out `heading` and read the page, or the heading above the one that is meant."
+        }
+        (HeadingError::Ambiguous { .. }, HeadingFor::Writing) => {
+            "\nWhere it is the same, exchange a piece of the section that is meant, for that piece with the new text behind it."
+        }
+    };
+    AppError::bad_request("heading", format!("{why}{otherwise}"))
+}
+
 /// How far a change has come when the room said no.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Reached {
@@ -117,10 +205,7 @@ pub(super) fn cannot_write() -> AppError {
 
 /// A block that can only be read. Which one it is, the message says.
 pub(super) fn unwritable(error: &WriteError) -> AppError {
-    AppError::BadRequest {
-        message: error.to_string(),
-        field: Some("blocks".to_owned()),
-    }
+    AppError::bad_request("blocks", error.to_string())
 }
 
 pub(super) fn refused(why: EditRefused, reached: Reached) -> AppError {
@@ -194,6 +279,8 @@ fn ended(why: CloseReason) -> AppError {
 
 #[cfg(test)]
 mod tests {
+    use zettel_doc::words::QuoteError;
+
     use super::*;
     use crate::ApiError;
 
@@ -218,37 +305,44 @@ mod tests {
     #[test]
     fn words_that_take_no_comment_are_refused_by_what_is_wrong_with_them() {
         let most = zettel_doc::blocks::COMMENT_RANGE;
-        for (refusal, expected, field) in [
-            (EditRefusal::RangeGone, ApiErrorCode::Conflict, None),
+        for (refusal, expected, is_about_them) in [
+            (EditRefusal::RangeGone, ApiErrorCode::Conflict, false),
             (
                 EditRefusal::TooManyMarks { most },
                 ApiErrorCode::Conflict,
-                None,
+                false,
             ),
-            (
-                EditRefusal::EmptyRange,
-                ApiErrorCode::BadRequest,
-                Some("target"),
-            ),
+            (EditRefusal::EmptyRange, ApiErrorCode::BadRequest, true),
             (
                 EditRefusal::RangeTooLong { most },
                 ApiErrorCode::BadRequest,
-                Some("target"),
+                true,
             ),
         ] {
-            let error = not_marked(EditRefused::Refused(refusal.clone()));
-            assert_eq!(about(&error).as_deref(), field, "{refusal:?}");
-            assert_eq!(ApiError::from(error).code(), expected, "{refusal:?}");
+            for (words, field) in [(WordsBy::Places, "start"), (WordsBy::Quote, "quote")] {
+                let error = not_marked(EditRefused::Refused(refusal.clone()), words);
+                let field = is_about_them.then_some(field);
+                assert_eq!(about(&error).as_deref(), field, "{refusal:?}");
+                assert_eq!(ApiError::from(error).code(), expected, "{refusal:?}");
+            }
         }
-        let busy = ApiError::from(not_marked(EditRefused::Busy));
+        let busy = ApiError::from(not_marked(EditRefused::Busy, WordsBy::Quote));
         assert_eq!(busy.code(), ApiErrorCode::PageBusy);
-        assert_eq!(about(&no_place()).as_deref(), Some("target"));
+        assert_eq!(about(&no_place()).as_deref(), Some("start"));
+    }
+
+    #[test]
+    fn a_quote_that_is_not_found_is_about_the_quote_and_a_busy_page_is_not() {
+        let gone = not_quoted(QuoteError::NoText.into());
+        assert_eq!(about(&gone).as_deref(), Some("quote"));
+        let busy = not_quoted(EditRefused::Busy.into());
+        assert_eq!(ApiError::from(busy).code(), ApiErrorCode::PageBusy);
     }
 
     /// The part of the request that an error is about.
     fn about(error: &AppError) -> Option<String> {
         if let AppError::BadRequest { field, .. } = error {
-            field.clone()
+            Some(field.clone())
         } else {
             None
         }

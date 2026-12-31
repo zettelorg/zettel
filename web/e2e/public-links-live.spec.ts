@@ -47,7 +47,7 @@ async function shows(page: Page, page_id: string, reach: Reach): Promise<void> {
   const on = await path(page, page_id);
   const listed = await call(page, `GET ${P}/public-links`, { path: on });
   const changed = await call(page, `PUT ${P}/public-links/{link_id}`, {
-    path: { ...on, link_id: read(listed.body, "links", "0", "id") },
+    path: { ...on, link_id: read(listed.body, "items", "0", "id") },
     body: { name: "Press", shows: reach, ends_at: null },
   });
   expect(changed.status, JSON.stringify(changed.body)).toBe(200);
@@ -58,11 +58,11 @@ async function share(admin: Page, page_id: string, other: Page, level: "view" | 
   const shared = await call(admin, `PUT ${P}/access`, {
     path: await path(admin, page_id),
     body: {
-      grantee: { kind: "user", user_id: (await whoAmI(other)).id },
-      change: { change: "set", level },
+      user_id: (await whoAmI(other)).id,
+      level,
     },
   });
-  expect(shared.status, JSON.stringify(shared.body)).toBe(204);
+  expect(shared.status, JSON.stringify(shared.body)).toBe(200);
 }
 
 test("1. whoever has a page open sees that it becomes public and stops being public, without a reload", async ({
@@ -210,7 +210,7 @@ test("4. the question before a restore names the page whose link shows the old p
 }) => {
   await signIn(page, ana);
   const trashed = await call(page, `POST ${P}/trash`, { path: await path(page, known.budget) });
-  expect(trashed.status).toBe(204);
+  expect(trashed.status).toBe(200);
   await page.goto("/w/family/trash");
   await page.getByRole("button", { name: "Restore Budget" }).click();
   const question = page.getByRole("alertdialog", { name: "Make “Budget” public?" });
@@ -232,7 +232,7 @@ test("5. the list in the settings offers an admin no ending that the server woul
     path: await path(page, wishes),
     body: { keep: "only_me" },
   });
-  expect(restricted.status).toBe(204);
+  expect(restricted.status).toBe(200);
   const dans = await join(page, browser, dan, "admin");
   await share(page, wishes, dans, "edit");
   const { id: link_id } = await link(page, wishes, "page");
@@ -280,7 +280,7 @@ test("6. the address of a new link stays on the screen, unasked, while the addre
   // And once more when the page gets another title, from whomever.
   const renamed = await call(page, `PATCH ${P}`, {
     path: await path(page, letters),
-    body: { edit: "set_title", title: "Letters to Lisbon" },
+    body: { title: "Letters to Lisbon" },
   });
   expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
   await expect(page).toHaveURL(/\/p\/letters-to-lisbon-[0-9a-f]{32}$/);
@@ -324,7 +324,7 @@ test("7. somebody else with full access takes a link over, and it shows what was
   expect((await sent).postData()).toBeNull();
   await expect(linkRow(part, "Board")).toContainText("Kept by you.");
   const now = await call(page, `GET ${P}/public-links`, { path: on });
-  expect(read(now.body, "links", "0", "settings", "shows")).toBe("page");
-  expect(read(now.body, "links", "0", "kept_by", "display_name")).toBe("Eva");
+  expect(read(now.body, "items", "0", "settings", "shows")).toBe("page");
+  expect(read(now.body, "items", "0", "kept_by", "display_name")).toBe("Eva");
   await evas.context().close();
 });

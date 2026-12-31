@@ -4,7 +4,7 @@
 //! one that and "Fi". So the first can come late, and does no harm.
 
 use anyhow::Result;
-use zettel_api::{ApiErrorCode, KnownTitles, Page, PageEdit, PageId, PageTitle};
+use zettel_api::{ApiErrorCode, ChangedPage, KnownTitles, PageEdit, PageId, PageTitle};
 use zettel_db::{Db, DbError, Scope};
 
 use super::support::{Stage, announced, refusal, same_list};
@@ -17,10 +17,9 @@ fn change(title: &str, known: &[&str]) -> Result<PageEdit> {
         .iter()
         .map(|title| PageTitle::try_from((*title).to_owned()));
     let known: Vec<PageTitle> = known.collect::<Result<_, _>>()?;
-    Ok(PageEdit::SetTitle {
-        title: PageTitle::try_from(title.to_owned())?,
-        expected: Some(KnownTitles::try_from(known)?),
-    })
+    let title = PageTitle::try_from(title.to_owned())?;
+    let known = KnownTitles::try_from(known)?;
+    Ok(PageEdit::of_title(title, Some(known)))
 }
 
 async fn title(stage: &Stage, page: PageId) -> Result<String> {
@@ -95,7 +94,7 @@ async fn at_once(
     who: [&Scope; 2],
     page: PageId,
     [first, second]: [&PageEdit; 2],
-) -> [Result<Page, DbError>; 2] {
+) -> [Result<ChangedPage, DbError>; 2] {
     let [one, other] = servers;
     let (first, second) = tokio::join!(
         one.edit_page(who[0], page, first),
@@ -144,7 +143,7 @@ async fn of_two_people_at_once_one_is_told_that_there_is_another_title() -> Resu
         there = match done {
             [Ok(won), lost] | [lost, Ok(won)] => {
                 assert_eq!(refused_as(lost), TITLE_CHANGED);
-                won.node.title.into()
+                won.title.into()
             }
             [Err(one), Err(other)] => panic!("{one:?}, {other:?}"),
         };

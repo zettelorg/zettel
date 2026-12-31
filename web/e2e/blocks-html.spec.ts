@@ -17,6 +17,7 @@ import { expectSaved } from "./coedit-page.ts";
 import { call, expectFits, read, workspaceId } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { pageIdOf } from "./support/pages.ts";
+import { searchFor } from "./support/search.ts";
 
 const actions = (page: Page) => page.getByRole("button", { name: "HTML actions" });
 const height = (page: Page) => page.getByRole("slider", { name: "Height" });
@@ -215,7 +216,7 @@ test("a program reads and writes it as Markdown, and a search finds what it show
     path,
     body: {
       mode: "exchange",
-      pieces: [{ old: "Lighthouse", new: "Harbour" }],
+      pieces: [{ old: "Lighthouse", new: "Harbour", all: false }],
       expected: read(text.body, "version"),
     },
   });
@@ -224,7 +225,7 @@ test("a program reads and writes it as Markdown, and a search finds what it show
   const find = async (words: string) => {
     const { body } = await call(page, "POST /api/workspaces/{workspace_id}/search", {
       path: { workspace_id: path.workspace_id },
-      body: { text: words, typing: "complete", filters: [], sort: "best" },
+      body: searchFor(words),
     });
     return JSON.stringify(body).includes(id);
   };

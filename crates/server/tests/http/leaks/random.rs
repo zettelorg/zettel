@@ -10,10 +10,11 @@ use uuid::Uuid;
 use zettel_test_support::fixtures::AssistantWorld;
 
 use super::chance::Chance;
-use super::known::{Known, ids_in};
-use super::people::{Caller, Stage};
-use super::reads::{Tally, everything, names_only};
+use super::known::{ids_in, marks, names_only};
+use super::people::{Caller, Readers, Stage};
+use super::reads::{Tally, everything};
 use super::steps::{Gain, Step, Steps};
+use super::together::repeated;
 use super::truth::{FULL, Truth};
 use crate::support::Answer;
 
@@ -54,7 +55,13 @@ const AGREED: &str = "?public=accept";
 fn may_publish(step: &Step) -> bool {
     matches!(
         step.what,
-        "move" | "inherit" | "restore" | "restore elsewhere"
+        "move"
+            | "inherit"
+            | "restore"
+            | "restore elsewhere"
+            | "move two"
+            | "restore two"
+            | "restore two elsewhere"
     )
 }
 
@@ -81,19 +88,51 @@ fn nothing_became_public(
     Ok(())
 }
 
+/// The same request about something that is not there.
+struct Twin {
+    step: Step,
+    /// What stands in the place of what: the ids, and the names of tags, that `caller` does not know of.
+    instead: Vec<(String, String)>,
+}
+
+impl Twin {
+    /// The answer to the first request, with the words of this one where it repeats what was sent.
+    fn answer(&self, answer: &Answer) -> Result<String> {
+        let mut text = std::str::from_utf8(&answer.body)?.to_owned();
+        for (hidden, nothing) in &self.instead {
+            text = text.replace(hidden, nothing);
+        }
+        Ok(text)
+    }
+}
+
 /// The same request about ids that nothing has, wherever it names something that `caller` cannot open.
-fn about_nothing(step: &Step, truth: &Truth, workspace: Uuid, caller: &Caller) -> Option<Step> {
+fn about_nothing(step: &Step, truth: &Truth, workspace: Uuid, caller: &Caller) -> Option<Twin> {
     let mut twin = step.clone();
     let mut body = step.body.to_string();
+    let mut instead = Vec::new();
+    let named = marks(&body);
+    for tag in truth.tags.iter().filter(|tag| named.contains(&tag.name)) {
+        if step.what == "tag two" && truth.hides(workspace, caller, tag.id) {
+            let nothing = "TAG-999999.".to_owned();
+            body = body.replace(&tag.name, &nothing);
+            instead.push((tag.name.clone(), nothing));
+        }
+    }
     for id in ids_in(&format!("{} {body}", step.uri)) {
         if truth.hides(workspace, caller, id) {
             let (id, nothing) = (id.to_string(), Uuid::now_v7().to_string());
             twin.uri = twin.uri.replace(&id, &nothing);
             body = body.replace(&id, &nothing);
+            instead.push((id, nothing));
         }
     }
     twin.body = serde_json::from_str(&body).ok()?;
-    (twin.uri != step.uri || twin.body != step.body).then_some(twin)
+    let is_another = twin.uri != step.uri || twin.body != step.body;
+    is_another.then_some(Twin {
+        step: twin,
+        instead,
+    })
 }
 
 async fn send(stage: &Stage, caller: &Caller, step: &Step) -> Result<Answer> {
@@ -123,11 +162,18 @@ async fn take(
             before.is_unchanged_in(&after),
             "it was refused, or is about something hidden, and changed something"
         );
-        names_only(&Known::default(), &answer)?;
+        let known = if is_nothing_done && answer.status.is_success() {
+            // How the thing is that the hidden one was to be taken off, and that is none of what is hidden.
+            before.known(caller)
+        } else {
+            repeated(step)
+        };
+        names_only(&known, &answer)?;
         if let Some(twin) = twin {
-            let nothing = send(stage, caller, &twin).await?;
+            let nothing = send(stage, caller, &twin.step).await?;
+            let is_same = nothing.body == twin.answer(&answer)?.as_bytes();
             ensure!(
-                (nothing.status, &nothing.body) == (answer.status, &answer.body),
+                nothing.status == answer.status && is_same,
                 "what is hidden can be told from nothing: {answer:?} and {nothing:?}"
             );
         }
@@ -147,7 +193,8 @@ async fn take(
     Ok(after)
 }
 
-/// One world, in which `count` things happen.
+/// One world, in which `count` things happen. Everybody reads everything in the middle and at the end: that is what takes the
+/// time, and not the changes.
 pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Result<Tally> {
     let mut stage = Stage::new().await?;
     let pages = super::furnish(&stage.db, &stage.world.a).await?;
@@ -175,12 +222,13 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
     truth.databases.has_a_row_alone(&truth, &stage.callers)?;
     let mut tally = Tally::default();
     for number in 0..count {
-        let kind = steps.chance.of(&[0, 0, 0, 1, 1, 2, 3, 4]).copied();
+        let kind = steps.chance.of(&[0, 0, 0, 1, 1, 2, 3, 4, 5]).copied();
         let next = match kind {
             Some(0) => steps.on_pages(&truth, &stage.callers),
             Some(1) => steps.on_access(&truth, &stage.callers),
             Some(3) => steps.on_tags(&truth, &stage.callers),
             Some(4) => steps.on_texts(&truth, &stage.callers),
+            Some(5) => steps.on_several(&truth, &stage.callers),
             Some(_) | None => steps.on_people(&truth, &stage.callers),
         };
         // Beside the others, which are the same ones as without them.
@@ -202,12 +250,18 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
                 )
             })?;
         }
-        if number % 40 == 39 || number + 1 == count {
+        if number + 1 == count / 2 || number + 1 == count {
             // What the server does by itself would change what is there while it is read, which takes minutes on a slow
             // machine.
             stage.close_rooms().await?;
             truth = truth.next(&stage.db).await?;
-            let read = everything(&stage, steps.workspace, &truth, &mut tally).await;
+            let read = everything(
+                (&stage, Readers::Everybody),
+                steps.workspace,
+                &truth,
+                &mut tally,
+            )
+            .await;
             read.with_context(|| format!("world {seed}, after step {number}"))?;
             let asked = super::links::everybody_asks(&stage, steps.workspace, &truth).await;
             asked.with_context(|| format!("world {seed}, addresses after step {number}"))?;

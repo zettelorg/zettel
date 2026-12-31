@@ -5,14 +5,14 @@ import type { Page } from "@/api/types";
 
 import { addressOf, editing, open, P, plan, roadmap, serve, titleField } from "../testing";
 
-const rocket: Page = { ...plan, node: { ...plan.node, icon: "🚀" } };
+const rocket: Page = { ...plan, icon: "🚀" };
 
 describe("the icon of a page", () => {
   it("is chosen from the emoji, shown at once in the head and in the sidebar, and sent", async () => {
     // jsdom paints nothing, so every emoji counts as one this device draws.
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     const served = editing(plan, serve({ pages: [roadmap, plan] }));
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     await titleField();
     await user.click(screen.getByRole("button", { name: "Add icon" }));
     // Also the first time, when the picker's code arrives after its popup has opened.
@@ -28,19 +28,19 @@ describe("the icon of a page", () => {
     await user.click(first);
     expect(await screen.findByRole("button", { name: "Change icon, 😀" })).toBeInTheDocument();
     expect(screen.getByRole("treeitem", { name: "Plan" })).toHaveTextContent("😀");
-    await waitFor(() => expect(served.sent).toEqual([{ edit: "set_icon", icon: "😀" }]));
+    await waitFor(() => expect(served.sent).toEqual([{ icon: "😀" }]));
     expect(screen.queryByRole("searchbox", { name: "Search emoji" })).not.toBeInTheDocument();
   });
 
   it("is taken away again from the same place", async () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     const served = editing(plan, serve({ pages: [roadmap, rocket] }));
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     await titleField();
     await user.click(screen.getByRole("button", { name: "Change icon, 🚀" }));
     await user.click(await screen.findByRole("button", { name: "Remove" }));
     expect(await screen.findByRole("button", { name: "Add icon" })).toBeInTheDocument();
-    await waitFor(() => expect(served.sent).toEqual([{ edit: "clear_icon" }]));
+    await waitFor(() => expect(served.sent).toEqual([{ icon: "" }]));
   });
 
   it("is put back when no answer comes about the new one, which may have been taken", async () => {
@@ -51,7 +51,7 @@ describe("the icon of a page", () => {
         throw new TypeError("Failed to fetch");
       },
     });
-    const { user } = await open(addressOf(plan.node), served);
+    const { user } = await open(addressOf(plan), served);
     await titleField();
     await user.click(screen.getByRole("button", { name: "Change icon, 🚀" }));
     await user.click(await screen.findByRole("button", { name: "Remove" }));
@@ -63,8 +63,8 @@ describe("the icon of a page", () => {
   });
 
   it("is shown to a reader, who cannot change it", async () => {
-    const readable: Page = { ...rocket, node: { ...rocket.node, level: "view" } };
-    await open(addressOf(plan.node), serve({ pages: [roadmap, readable] }));
+    const readable: Page = { ...rocket, level: "view" };
+    await open(addressOf(plan), serve({ pages: [roadmap, readable] }));
     await screen.findByRole("heading", { level: 1, name: "Plan" });
     expect(screen.getByRole("main")).toHaveTextContent("🚀");
     expect(screen.queryByRole("button", { name: /icon/i })).not.toBeInTheDocument();

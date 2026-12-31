@@ -5,11 +5,12 @@ import type { SpaceId } from "./SpaceId";
 /**
  * Where a token may go. Chosen when it is made, and never changed.
  *
- * A program that reads everything and writes somewhere can carry a private page to where other
- * people read it. One for a single space cannot: whoever reads what it writes can also read
- * everything it reads.
- *
  * A field that does not belong to the kind is refused: whoever names a space next to `workspace`
  * must not get a token for everything.
  */
-export type TokenReach = { "kind": "space", space_id: SpaceId, } | { "kind": "workspace", mcp: McpWrites, };
+export type TokenReach = { "kind": "space", space_id: SpaceId, } | { "kind": "workspace", 
+/**
+ * Leave it out of a request: a token for AI clients that only read has the scope `read`. An answer always has it, and
+ * has `refused` for a token with which AI clients only read although its scope is more.
+ */
+mcp?: McpWrites, };

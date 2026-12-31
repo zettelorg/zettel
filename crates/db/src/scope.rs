@@ -1,71 +1,42 @@
 //! Membership in one workspace.
 
+mod enter;
+
 use std::sync::Arc;
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AccessLevel, ApiTokenId, PublicConsent, PublicLinksSwitch, SessionId, SpaceId, TokenScope,
-    TokenVia, UserId, WorkspaceId, WorkspaceRole,
+    AccessLevel, ApiTokenId, PublicConsent, PublicLinksSwitch, SessionId, SpaceId, TokenPower,
+    TokenScope, TokenVia, UserId, WorkspaceId, WorkspaceRole,
 };
 use zettel_collab::Through;
 
 use crate::access::names_people;
-use crate::approval::{Approver, Deed};
 use crate::assistant::assistant_may_ask;
 use crate::audit::via_of;
 use crate::codec::decode;
 use crate::principal::reach_of_token;
+use crate::signal::{Author, Means};
 use crate::tenancy::ActivityLine;
-use crate::{Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
+use crate::{Authority, DbError, NamedChange, Reach, Refusal};
 
-/// How far the credential of a request goes, whatever the person behind it may do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Authority {
-    /// A person at a browser, who may do all they may do.
-    Session,
-    /// A program, with the scope of its API token.
-    Token(TokenScope),
-    /// The assistant of the server, which looks something up for the person who asked it. It reads, and
-    /// nothing else: `Scope::may_write` says so to whatever would write.
-    Assistant,
-}
-
-impl Authority {
-    /// The highest level that it allows on any page.
-    pub(crate) fn ceiling(self) -> AccessLevel {
-        match self {
-            Self::Token(TokenScope::Read) | Self::Assistant => AccessLevel::View,
-            Self::Token(TokenScope::Write) => AccessLevel::Edit,
-            Self::Session | Self::Token(TokenScope::Full | TokenScope::Admin) => AccessLevel::Full,
-        }
-    }
-
-    /// What a credential is told that does not go as far as its person does.
-    #[must_use]
-    pub fn too_weak(self) -> Refusal {
-        match self {
-            // A person at a browser is held back by their role alone.
-            Self::Session => Refusal::ROLE_TOO_LOW,
-            Self::Token(_) => Refusal::TOKEN_TOO_WEAK,
-            Self::Assistant => Refusal::ASSISTANT_ONLY_READS,
-        }
-    }
-}
-
-/// A member of a workspace. Its fields are private and only [`Db::enter`] makes one, so holding it
+/// A member of a workspace. Its fields are private and only [`Db::enter`] and [`Db::let_in`] (`enter.rs`) make one, so holding it
 /// proves the membership. Every function that touches a workspace's rows takes one.
+///
+/// [`Db::enter`]: crate::Db::enter
+/// [`Db::let_in`]: crate::Db::let_in
 #[derive(Debug, Clone)]
 pub struct Scope {
     workspace_id: WorkspaceId,
     user_id: UserId,
     role: WorkspaceRole,
     entered_with: EnteredWith,
-    /// Who has to agree to what this caller changes, before it is committed.
-    approver: Option<Arc<dyn Approver>>,
     /// How this caller names what they ask for.
     change: Option<NamedChange>,
     /// Whether public links open anything on this server.
     public_links: PublicLinksSwitch,
+    /// Where browsers find this server.
+    origin: Arc<str>,
     /// What this caller says to a page that a public link would show after what they do.
     publishing: PublicConsent,
 }
@@ -116,18 +87,29 @@ enum EnteredWith {
     Session(SessionId),
     Token {
         id: ApiTokenId,
-        scope: TokenScope,
+        power: TokenPower,
         space: Option<SpaceId>,
         via: TokenVia,
         /// What is written down about the change it is making.
         activity: Option<ActivityLine>,
     },
-    /// The assistant, which looks something up for the person of this session. Only [`Db::enter`] makes this,
+    /// The assistant, which looks something up for the person of this session. Only `Db::admit` makes this,
     /// after it has asked whether the assistant may work for them here.
     Assistant(SessionId),
     /// Nothing: it is good in this very transaction, for which an invite is the reason. Such a scope opens no
     /// other one.
     Joining,
+}
+
+/// What a caller came in with: one session or one token of theirs. Whatever goes on in its name is refused once it has ended,
+/// also while the same person has another one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CameWith {
+    Session(SessionId),
+    Token(ApiTokenId),
+    Assistant(SessionId),
+    /// It is good in one transaction alone.
+    AnInvite,
 }
 
 impl Scope {
@@ -158,6 +140,7 @@ impl Scope {
             Authority::Session => WorkspaceRole::Owner,
             Authority::Token(TokenScope::Admin) => WorkspaceRole::Admin,
             Authority::Token(TokenScope::Read | TokenScope::Write | TokenScope::Full)
+            | Authority::HeldToReading
             | Authority::Assistant => WorkspaceRole::Member,
         };
         self.role.min(highest)
@@ -167,7 +150,7 @@ impl Scope {
     pub fn authority(&self) -> Authority {
         match self.entered_with {
             EnteredWith::Session(_) | EnteredWith::Joining => Authority::Session,
-            EnteredWith::Token { scope, .. } => Authority::Token(scope),
+            EnteredWith::Token { power, .. } => power.into(),
             EnteredWith::Assistant(_) => Authority::Assistant,
         }
     }
@@ -201,12 +184,31 @@ impl Scope {
         names_people(self.reach())
     }
 
+    /// Whether the caller may know who is in the workspace, as the list of the members says it: a guest may not, nor a
+    /// credential that does not go everywhere.
+    pub(crate) fn knows_members(&self) -> bool {
+        !self.is_confined() && self.require(WorkspaceRole::Member).is_ok()
+    }
+
     /// The program that edits something for this person, if it is one.
     #[must_use]
     pub(crate) fn through(&self) -> Option<Through> {
         match self.entered_with {
             EnteredWith::Session(_) | EnteredWith::Joining | EnteredWith::Assistant(_) => None,
             EnteredWith::Token { id, via, .. } => Some(Through { via, token: id }),
+        }
+    }
+
+    /// The caller as whoever changes something here, or looks for what they have changed.
+    pub(crate) fn author(&self) -> Author {
+        let with = match self.entered_with {
+            EnteredWith::Session(_) | EnteredWith::Joining => Means::Browser,
+            EnteredWith::Token { id, .. } => Means::Token(id),
+            EnteredWith::Assistant(_) => Means::Assistant,
+        };
+        Author {
+            account: self.user_id,
+            with,
         }
     }
 
@@ -226,15 +228,6 @@ impl Scope {
         }
     }
 
-    /// The same caller, whose changes `approver` has to agree to.
-    #[must_use]
-    pub fn asking(self, approver: Arc<dyn Approver>) -> Self {
-        Self {
-            approver: Some(approver),
-            ..self
-        }
-    }
-
     /// The same caller, with what they say to a page that a public link would show after what they do. A program
     /// cannot agree to that, whatever it says.
     #[must_use]
@@ -249,7 +242,7 @@ impl Scope {
     pub(crate) fn agrees_to_publish(&self) -> bool {
         match self.authority() {
             Authority::Session => self.publishing == PublicConsent::Accept,
-            Authority::Token(_) | Authority::Assistant => false,
+            Authority::Token(_) | Authority::HeldToReading | Authority::Assistant => false,
         }
     }
 
@@ -257,50 +250,63 @@ impl Scope {
         self.public_links
     }
 
-    pub(crate) fn change(&self) -> Option<NamedChange> {
+    /// What the address of a page begins with for this caller. Nothing for whoever is told of nobody, because they are not
+    /// told either where this server is: a path leads to the page as well.
+    pub(crate) fn origin(&self) -> &str {
+        if self.names_people() {
+            &self.origin
+        } else {
+            ""
+        }
+    }
+
+    /// How this caller names what they ask for, if they do.
+    #[must_use]
+    pub fn change(&self) -> Option<NamedChange> {
         self.change
     }
 
+    /// The same caller with this name for what they do.
+    pub(crate) fn naming(self, change: Option<NamedChange>) -> Self {
+        Self { change, ..self }
+    }
+
     /// The same caller, for a transaction that is not the change that they ask for but comes before it: it
-    /// takes room, or asks somebody. It must not store the name of the change, which may still fail.
+    /// takes room, for example. The change may still fail, so this must neither store its name nor say in the line
+    /// about it that it was done.
     #[must_use]
     pub(crate) fn beforehand(&self) -> Self {
+        let entered_with = match self.entered_with {
+            EnteredWith::Token {
+                id,
+                power,
+                space,
+                via,
+                activity: _,
+            } => EnteredWith::Token {
+                id,
+                power,
+                space,
+                via,
+                activity: None,
+            },
+            other
+            @ (EnteredWith::Session(_) | EnteredWith::Joining | EnteredWith::Assistant(_)) => other,
+        };
         Self {
+            entered_with,
             change: None,
             ..self.clone()
         }
     }
 
-    /// Whether somebody has to agree to what this caller changes.
     #[must_use]
-    pub fn needs_approval(&self) -> bool {
-        self.approver.is_some()
-    }
-
-    /// See [`Approver::look_of_title`].
-    pub(crate) fn look_of_title(&self, title: &str) -> String {
-        let approver = self.approver.as_ref();
-        approver.map_or_else(|| title.to_owned(), |it| it.look_of_title(title))
-    }
-
-    /// See [`Approver::look_of_name`].
-    pub(crate) fn look_of_name(&self, name: &str) -> String {
-        let approver = self.approver.as_ref();
-        approver.map_or_else(|| name.to_owned(), |it| it.look_of_name(name))
-    }
-
-    /// Whether a transaction that did `deed` may be committed. Without a deed nobody can agree to it.
-    pub(crate) fn approves(&self, deed: Option<&Deed>) -> Result<(), DbError> {
-        let Some(approver) = &self.approver else {
-            return Ok(());
-        };
-        let deed = deed.ok_or_else(|| {
-            DbError::Internal(anyhow::anyhow!("a change does not say what it does"))
-        })?;
-        if approver.approves(deed) {
-            Ok(())
-        } else {
-            Err(Refusal::NOT_APPROVED.into())
+    pub fn came_with(&self) -> CameWith {
+        match self.entered_with {
+            EnteredWith::Session(id) => CameWith::Session(id),
+            EnteredWith::Token { id, .. } => CameWith::Token(id),
+            EnteredWith::Assistant(id) => CameWith::Assistant(id),
+            EnteredWith::Joining => CameWith::AnInvite,
         }
     }
 
@@ -328,49 +334,42 @@ impl Scope {
     ///
     /// # Errors
     ///
-    /// [`Refusal::ROLE_TOO_LOW`], or what [`Authority::too_weak`] says.
+    /// [`Refusal::ROLE_TOO_LOW`], or what [`Authority::reaches`] and [`Authority::is_a_person`] say.
     pub fn require(&self, role: WorkspaceRole) -> Result<(), Refusal> {
         if self.role < role {
-            Err(Refusal::ROLE_TOO_LOW)
-        } else if self.acting_role() < role {
-            Err(self.authority().too_weak())
-        } else {
-            Ok(())
+            return Err(Refusal::ROLE_TOO_LOW);
+        }
+        if self.acting_role() >= role {
+            return Ok(());
+        }
+        // Nothing holds a member back below their role, whatever they came in with.
+        match role {
+            WorkspaceRole::Guest | WorkspaceRole::Member | WorkspaceRole::Admin => {
+                self.authority().reaches(TokenScope::Admin)
+            }
+            WorkspaceRole::Owner => self.authority().is_a_person(),
         }
     }
 
     /// Whether a person at a browser asks. Public links are for nobody else: no program makes a page public,
     /// and none is handed the address of one.
     pub(crate) fn require_person(&self) -> Result<(), Refusal> {
-        match self.authority() {
-            Authority::Session => Ok(()),
-            Authority::Token(_) | Authority::Assistant => Err(self.authority().too_weak()),
-        }
+        self.authority().is_a_person()
     }
 
     /// Whether the credential may change anything. `write_in` asks this itself; a write that needs no
     /// lock has to. The assistant never may: whatever it would change, a person does at a browser.
     pub(crate) fn may_write(&self) -> Result<(), Refusal> {
-        match self.authority() {
-            Authority::Token(TokenScope::Read) | Authority::Assistant => {
-                Err(self.authority().too_weak())
-            }
-            Authority::Session
-            | Authority::Token(TokenScope::Write | TokenScope::Full | TokenScope::Admin) => Ok(()),
-        }
+        self.authority().reaches(TokenScope::Write)
     }
 
     /// Whether the credential goes as far as sharing something.
     ///
     /// # Errors
     ///
-    /// What [`Authority::too_weak`] says.
+    /// What [`Authority::reaches`] says.
     pub fn may_share(&self) -> Result<(), Refusal> {
-        if self.ceiling() == AccessLevel::Full {
-            Ok(())
-        } else {
-            Err(self.authority().too_weak())
-        }
+        self.authority().reaches(TokenScope::Full)
     }
 
     /// Someone who becomes a member right now, at a browser, or in whose name an invite is accepted. Only
@@ -385,9 +384,10 @@ impl Scope {
             user_id,
             role,
             entered_with: EnteredWith::Joining,
-            approver: None,
             change: None,
             public_links: PublicLinksSwitch::On,
+            // Nobody reads a page with it: that takes one from `Db::enter`.
+            origin: Arc::default(),
             publishing: PublicConsent::Ask,
         }
     }
@@ -406,7 +406,7 @@ impl Scope {
     ///   Revoking a token and leaving the workspace are writes in the workspace themselves.
     ///
     /// Refuses as [`Refusal::SIGN_IN_FIRST`] what is not valid any more, as [`Refusal::NO_WORKSPACE`] someone
-    /// who has left, and the assistant as [`Db::enter`] does.
+    /// who has left, and the assistant as [`Db::enter`](crate::Db::enter) does.
     pub(crate) async fn hold(&self, conn: &mut PgConnection) -> Result<Self, DbError> {
         let role = match self.entered_with {
             EnteredWith::Session(id) => hold_session(conn, self.workspace_id, id).await?,
@@ -499,76 +499,4 @@ pub(crate) async fn hold_session(
 fn held_role(row: Option<Option<String>>) -> Result<Option<WorkspaceRole>, DbError> {
     let role = row.ok_or(Refusal::SIGN_IN_FIRST)?;
     role.as_deref().map(decode).transpose()
-}
-
-impl Db {
-    /// Lets a caller into a workspace.
-    ///
-    /// # Errors
-    ///
-    /// [`Refusal::NO_WORKSPACE`] if there is no such workspace, the caller is not a member, or the
-    /// caller is an API token for another one. For the assistant also [`Refusal::ASSISTANT_OFF`] and
-    /// [`Refusal::ASSISTANT_NOT_AGREED`]. Otherwise fails if the query fails.
-    pub async fn enter(
-        &self,
-        principal: &Principal,
-        workspace: WorkspaceId,
-    ) -> Result<Scope, DbError> {
-        let entered_with = match principal.credential() {
-            Credential::Session { id, .. } => EnteredWith::Session(*id),
-            Credential::Token { workspace_id, .. } if *workspace_id != workspace => {
-                return Err(Refusal::NO_WORKSPACE.into());
-            }
-            Credential::Token {
-                id,
-                scope,
-                space,
-                via,
-                ..
-            } => EnteredWith::Token {
-                id: *id,
-                scope: *scope,
-                space: *space,
-                via: *via,
-                activity: None,
-            },
-            Credential::Assistant { session } => EnteredWith::Assistant(*session),
-        };
-        let role: Option<String> = sqlx::query_scalar(
-            "SELECT m.role FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2",
-        )
-        .bind(workspace.0)
-        .bind(principal.user_id().0)
-        .fetch_optional(&self.pool)
-        .await?;
-        let role = role.ok_or(Refusal::NO_WORKSPACE)?;
-        match entered_with {
-            EnteredWith::Assistant(_) => {
-                assistant_may_ask(&self.pool, workspace, principal.user_id()).await?;
-            }
-            EnteredWith::Session(_) | EnteredWith::Token { .. } | EnteredWith::Joining => {}
-        }
-        Ok(Scope {
-            workspace_id: workspace,
-            user_id: principal.user_id(),
-            role: decode(role.as_str())?,
-            entered_with,
-            approver: None,
-            change: principal.change(),
-            public_links: self.public_links,
-            publishing: PublicConsent::Ask,
-        })
-    }
-
-    /// The caller as they are in the workspace now. For what has been going on for a while, such as a download
-    /// or an export: whoever was let in an hour ago may have left since.
-    ///
-    /// # Errors
-    ///
-    /// [`Refusal::SIGN_IN_FIRST`] for a session or a token that is not valid any more, and
-    /// [`Refusal::NO_WORKSPACE`] for someone who has left. Otherwise fails if a query fails.
-    pub async fn enter_again(&self, scope: &Scope) -> Result<Scope, DbError> {
-        let mut conn = self.pool.acquire().await?;
-        scope.hold(&mut conn).await
-    }
 }

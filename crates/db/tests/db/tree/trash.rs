@@ -3,8 +3,8 @@
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, PageId, PageState, ParentRef,
-    Placement, RestorePage, RestorePlace, TrashPages, TrashedPage,
+    AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, NewPlace, PageId, PageMove,
+    PageRestore, PageState, ParentRef, PartOf, Placement, RestorePlace, SeveralPages, TrashedPage,
 };
 use zettel_db::{PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
@@ -14,13 +14,13 @@ use crate::support::refused_as;
 
 const ASK: AccessChangeConsent = AccessChangeConsent::Ask;
 const ACCEPT: AccessChangeConsent = AccessChangeConsent::Accept;
-const ORIGINAL: RestorePage = RestorePage::Original;
+const ORIGINAL: PageRestore = PageRestore::Original;
 
-fn into(parent: ParentRef, access_change: AccessChangeConsent) -> RestorePage {
-    RestorePage::Into {
-        parent,
+fn into(parent: ParentRef, access_change: AccessChangeConsent) -> PageRestore {
+    PageRestore::Into(PageMove {
+        place: NewPlace::last_in(parent),
         access_change,
-    }
+    })
 }
 
 fn back(after: AccessListId, page_ids: &[PageId]) -> WorkspaceSignal {
@@ -30,7 +30,7 @@ fn back(after: AccessListId, page_ids: &[PageId]) -> WorkspaceSignal {
 
 /// The line of the trash for `page`, as `reader` sees it.
 async fn line(stage: &Stage, reader: &Scope, page: PageId) -> Result<Option<TrashedPage>> {
-    let trash = stage.db.trash(reader, None).await?.pages;
+    let trash = stage.db.trash(reader, PartOf::default()).await?.items;
     Ok(trash.into_iter().find(|line| line.id == page))
 }
 
@@ -68,9 +68,8 @@ async fn everything_below_goes_along_and_its_readers_are_told() -> Result<()> {
     stage.close().await
 }
 
-fn together(page_ids: &[PageId]) -> TrashPages {
-    let page_ids = page_ids.to_vec();
-    TrashPages { page_ids }
+fn together(page_ids: &[PageId]) -> Result<SeveralPages> {
+    Ok(SeveralPages::try_from(page_ids.to_vec())?)
 }
 
 /// One below another one goes along with it, and comes back with it. One that is named twice is one.
@@ -79,8 +78,19 @@ async fn several_go_together_and_those_below_them_go_along() -> Result<()> {
     let stage = Stage::new().await?;
     let (db, pages, member) = (&stage.db, &stage.pages, &stage.member);
     let mut signals = db.signals();
-    let several = together(&[pages.child, pages.diary, pages.root, pages.diary]);
-    db.trash_pages(member, &several).await?;
+    let several = together(&[pages.child, pages.diary, pages.root, pages.diary])?;
+    let trashed = db.trash_pages(member, &several).await?;
+    assert_eq!(trashed.went_along, [pages.child]);
+    // The others stand in the answer as the list of the trash has them, in the order in which they were named.
+    let mut lines = Vec::new();
+    for page in [pages.diary, pages.root] {
+        lines.push(
+            line(&stage, member, page)
+                .await?
+                .context("it is not there")?,
+        );
+    }
+    assert_eq!(trashed.pages, lines);
     // Every reader hears of it once.
     let told = announced(&mut signals)?;
     let root = gone(pages.team.list, &[pages.root, pages.child]);
@@ -100,29 +110,56 @@ async fn several_go_together_and_those_below_them_go_along() -> Result<()> {
     stage.close().await
 }
 
+/// A program that may only go into one space cannot take away what it does not see. The person can.
+#[tokio::test]
+async fn a_confined_program_trashes_only_what_it_sees() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages) = (&stage.db, &stage.pages);
+    let program = stage.program_for(pages.team.id).await?;
+    for page in [pages.child, pages.root] {
+        let trashed = db.trash_page(&program, page).await;
+        let refusal = refusal(trashed).context("it was trashed")?;
+        assert_eq!(refusal.code, ApiErrorCode::Forbidden);
+    }
+    let leaf = stage
+        .create(&program, NewPlace::last_in(below(pages.child)), "Leaf")
+        .await?;
+    let together = together(&[leaf.id, pages.child])?;
+    let refusal =
+        refusal(db.trash_pages(&program, &together).await).context("they were trashed")?;
+    assert_eq!(refusal.code, ApiErrorCode::Forbidden);
+    db.trash_page(&program, leaf.id).await?;
+    let trashed = db.trash_page(&stage.member, pages.child).await?;
+    // The answer is what there is to say about the page from then on.
+    assert_eq!(trashed.id, pages.child);
+    assert!(matches!(trashed.state, PageState::Trashed { .. }));
+    assert_eq!(Some(trashed), stage.read(&stage.member, pages.child).await);
+    stage.close().await
+}
+
 #[tokio::test]
 async fn several_go_only_if_each_of_them_may() -> Result<()> {
     let stage = Stage::new().await?;
     let (db, pages) = (&stage.db, &stage.pages);
     let unknown = PageId::generate();
     let several = |other| together(&[pages.child, other]);
-    let refused = db.trash_pages(&stage.member, &several(unknown)).await;
+    let refused = db.trash_pages(&stage.member, &several(unknown)?).await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::NotFound));
     // Nobody learns that a page is there which they cannot open.
     let ask = |page| together(&[page]);
-    let hidden = refusal(db.trash_pages(&stage.guest, &ask(pages.root)).await);
-    let missing = refusal(db.trash_pages(&stage.guest, &ask(unknown)).await);
+    let hidden = refusal(db.trash_pages(&stage.guest, &ask(pages.root)?).await);
+    let missing = refusal(db.trash_pages(&stage.guest, &ask(unknown)?).await);
     assert!(hidden.is_some());
     assert_eq!(hidden, missing);
     assert!(is_live(&stage, pages.child).await?);
     // The guest reads the one, and may not change it.
     let refused = db
-        .trash_pages(&stage.guest, &together(&[pages.extended]))
+        .trash_pages(&stage.guest, &together(&[pages.extended])?)
         .await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
 
     db.trash_page(&stage.member, pages.diary).await?;
-    let refused = db.trash_pages(&stage.member, &several(pages.diary)).await;
+    let refused = db.trash_pages(&stage.member, &several(pages.diary)?).await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::PageTrashed));
     assert!(is_live(&stage, pages.child).await?);
     stage.close().await
@@ -218,7 +255,7 @@ async fn a_page_is_restored_to_another_place_by_itself() -> Result<()> {
     let to = into(below(pages.root), ASK);
     let restored = db.restore_page(member, page, &to).await?;
     let parent_id = pages.root;
-    assert_eq!(restored.node.placement, Placement::Child { parent_id });
+    assert_eq!(restored.placement(), Placement::Child { parent_id });
     assert_eq!(restored.state, PageState::Live);
     let team = pages.team.list;
     let told = [back(team, &[page]), changed(team, team, &[page])];
@@ -255,7 +292,7 @@ async fn the_trash_is_no_way_around_the_rules_of_a_move() -> Result<()> {
     let restored = db
         .restore_page(owner, pages.child, &into(to, ACCEPT))
         .await?;
-    assert_eq!(restored.node.space_id, Some(pages.empty.id));
+    assert_eq!(restored.in_space_id, Some(pages.empty.id));
     let told = announced(&mut signals)?;
     assert!(
         told.contains(&access_moved(pages.team.list, pages.empty.list)),
@@ -266,7 +303,7 @@ async fn the_trash_is_no_way_around_the_rules_of_a_move() -> Result<()> {
     let restricted = stage.read(member, pages.restricted).await;
     let restricted = restricted.context("it is still theirs")?;
     assert_eq!(restricted.state, PageState::Live);
-    assert_eq!(restricted.node.placement, Placement::Detached);
+    assert_eq!(restricted.placement(), Placement::Detached);
     stage.close().await
 }
 
@@ -340,7 +377,7 @@ async fn a_page_goes_back_to_a_place_that_the_caller_cannot_see() -> Result<()> 
         .restore_page(&stage.member, pages.shared, &ORIGINAL)
         .await?;
     assert_eq!(
-        (restored.node.space_id, restored.state),
+        (restored.in_space_id, restored.state),
         (None, PageState::Live)
     );
     let tree = Tree::new(&stage.test_db, &stage.world.a);
@@ -359,7 +396,7 @@ async fn a_page_goes_back_to_a_place_that_the_caller_cannot_see() -> Result<()> 
     let restored = db
         .restore_page(&stage.admin, below_minutes, &ORIGINAL)
         .await?;
-    assert_eq!(restored.node.placement, Placement::Detached);
+    assert_eq!(restored.placement(), Placement::Detached);
     stage.close().await
 }
 
@@ -385,13 +422,13 @@ async fn a_hidden_page_goes_along_and_its_reader_gets_it_back() -> Result<()> {
     assert_eq!(refused_as(refused), Some(ApiErrorCode::ParentTrashed));
     let to = into(pages.private.top(), ASK);
     let restored = db.restore_page(member, pages.restricted, &to).await?;
-    assert_eq!(restored.node.level, FULL);
+    assert_eq!(restored.level, FULL);
     assert!(!is_live(&stage, pages.child).await?);
     // What went to the trash with it does not take it back there.
     db.restore_page(member, pages.root, &ORIGINAL).await?;
     let page = stage.read(member, pages.restricted).await;
     let page = page.context("it is theirs")?;
-    assert_eq!(page.node.space_id, Some(pages.private.id));
+    assert_eq!(page.in_space_id, Some(pages.private.id));
     stage.close().await
 }
 
@@ -406,7 +443,7 @@ async fn a_program_for_one_space_restores_nothing_out_of_it() -> Result<()> {
     db.trash_page(&stage.member, pages.diary).await?;
     let elsewhere = db.restore_page(&program, pages.diary, &ORIGINAL).await;
     assert_eq!(refused_as(elsewhere), Some(ApiErrorCode::NotFound));
-    let trash = db.trash(&program, None).await?.pages;
+    let trash = db.trash(&program, PartOf::default()).await?.items;
     assert_eq!(
         trash.iter().map(|page| page.id).collect::<Vec<_>>(),
         [pages.trashed]
@@ -429,18 +466,18 @@ async fn a_long_trash_comes_in_parts_without_gaps() -> Result<()> {
     let many = sqlx::query(many).bind(pages.empty.list.0);
     many.execute(stage.test_db.pool()).await?;
 
-    let first = db.trash(owner, None).await?;
+    let first = db.trash(owner, PartOf::default()).await?;
     let place = first.next.context("there is more")?;
-    let last = first.pages.last().context("it has pages")?;
+    let last = first.items.last().context("it has pages")?;
     assert_eq!((place.at(), place.page_id()), (last.at, last.id));
     // It goes on there, also when that page is gone by then.
     db.delete_page(owner, last.id).await?;
-    let second = db.trash(owner, first.next).await?;
-    let third = db.trash(owner, second.next).await?;
-    assert_eq!((first.pages.len(), second.pages.len()), (500, 500));
+    let second = db.trash(owner, PartOf::behind(first.next)).await?;
+    let third = db.trash(owner, PartOf::behind(second.next)).await?;
+    assert_eq!((first.items.len(), second.items.len()), (500, 500));
     // `Old plan` is there as well.
-    assert_eq!((third.pages.len(), third.next), (2, None));
-    let all = [first.pages, second.pages, third.pages].concat();
+    assert_eq!((third.items.len(), third.next), (2, None));
+    let all = [first.items, second.items, third.items].concat();
     let order = |page: &TrashedPage| (std::cmp::Reverse(page.at), page.id);
     assert!(all.is_sorted_by(|a, b| order(a) < order(b)));
 
@@ -454,7 +491,7 @@ async fn a_long_trash_comes_in_parts_without_gaps() -> Result<()> {
         .bind(pages.empty.list.0)
         .bind(PageId::generate().0);
     only.execute(stage.test_db.pool()).await?;
-    let only = db.trash(owner, None).await?;
-    assert_eq!((only.pages.len(), only.next), (500, None));
+    let only = db.trash(owner, PartOf::default()).await?;
+    assert_eq!((only.items.len(), only.next), (500, None));
     stage.close().await
 }

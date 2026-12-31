@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import type { GroupInput } from "../src/api/types.ts";
 import {
   at,
   call,
@@ -8,11 +9,13 @@ import {
   fetchAs,
   fillAccount,
   fillSignIn,
+  itemsIn,
   keep,
   listen,
   newPerson,
   ORIGIN,
   pathOf,
+  type Plain,
   read,
   setupLink,
   signIn,
@@ -137,9 +140,7 @@ test("3 to 5. Bob joins Family by the invite, and learns nothing of the other wo
   // Both are members now. The list is the server's; the screen that shows it has tests of its own.
   const members = await call(page, `GET ${W}/members`, { path: { workspace_id: known.family } });
   expect(members.status).toBe(200);
-  const names = (Array.isArray(members.body) ? members.body : []).map((one: unknown) =>
-    read(one, "display_name"),
-  );
+  const names = itemsIn(members.body).map((one) => read(one, "display_name"));
   expect(names).toEqual(["Ana", "Bob"]);
   await page.goto("/w/family/settings/members");
   await expect(
@@ -289,7 +290,7 @@ test("8. Bob's read token reads Family and nothing else, until his account is di
     body: {
       name: "backup",
       scope: "read",
-      reach: { kind: "workspace", mcp: "refused" },
+      reach: { kind: "workspace" },
       lifetime: "week",
     },
   });
@@ -303,7 +304,8 @@ test("8. Bob's read token reads Family and nothing else, until his account is di
   const readable = await keep(bobHeard, await withToken.get(familyAddress));
   expect(readable.status()).toBe(200);
   expect(await readable.text()).toContain("Family");
-  const group = await withToken.post(`${familyAddress}/groups`, { data: { name: "Parents" } });
+  const parents: Plain<GroupInput> = { name: "Parents" };
+  const group = await withToken.post(`${familyAddress}/groups`, { data: parents });
   expect((await keep(bobHeard, group)).status()).toBe(403);
   const hidden = await keep(bobHeard, await withToken.get(`/api/workspaces/${known.other}`));
   expect(hidden.status()).toBe(404);

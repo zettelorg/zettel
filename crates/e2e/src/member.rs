@@ -5,9 +5,9 @@ use std::net::SocketAddr;
 use anyhow::{Context as _, Result};
 use reqwest::header::HeaderName;
 use zettel_api::{
-    AccessLevel, CreatedApiToken, GrantChange, Grantee, McpWrites, NewApiToken, NewPage, Page,
-    PageId, PageNode, PageOrder, ParentRef, SetGrant, TokenLifetime, TokenReach, TokenScope,
-    TreePage, WorkspaceEvent, WorkspaceId,
+    AccessLevel, CreatedApiToken, GrantChange, GrantWish, Grantee, LevelSet, NewApiToken, NewPage,
+    NewPlace, Page, PageDraft, PageId, PageNode, ParentRef, SetAccess, SetGrant, TokenLifetime,
+    TokenReach, TokenScope, TreePage, WorkspaceEvent, WorkspaceId,
 };
 use zettel_test_support::page_client::Address;
 use zettel_test_support::socket::{self, Client};
@@ -113,19 +113,17 @@ impl Member {
     ///
     /// Fails if it is refused, or not answered.
     pub async fn write_page(&self, parent: ParentRef, title: &str) -> Result<PageId, CallError> {
-        let page = NewPage {
-            parent,
-            order: PageOrder::Last,
+        let page = NewPage::from(PageDraft {
+            place: NewPlace::last_in(parent),
             title: title.to_owned().try_into().context("a title")?,
             icon: None,
-            markdown: None,
-        };
+            tags: Vec::new(),
+        });
         let page: Page = self.call("create_page", &[]).body(&page).get().await?;
-        Ok(page.node.id)
+        Ok(page.id)
     }
 
-    /// Makes an API token for the whole workspace, as the settings page does, and returns its secret. AI
-    /// clients may write with it.
+    /// Makes an API token for the whole workspace, as the settings page does, and returns its secret.
     ///
     /// # Errors
     ///
@@ -135,15 +133,10 @@ impl Member {
         name: &str,
         scope: TokenScope,
     ) -> Result<CreatedApiToken, CallError> {
-        let mcp = match scope {
-            // There is nothing to allow.
-            TokenScope::Read => McpWrites::Refused,
-            TokenScope::Write | TokenScope::Full | TokenScope::Admin => McpWrites::Allowed,
-        };
         let token = NewApiToken {
             name: typed(name)?,
             scope,
-            reach: TokenReach::Workspace { mcp },
+            reach: TokenReach::EVERYWHERE,
             lifetime: TokenLifetime::Week,
         };
         self.call("create_token", &[]).body(&token).get().await
@@ -162,10 +155,9 @@ impl Member {
     ) -> Result<(), CallError> {
         let change = GrantChange::Set { level };
         let grant = SetGrant { grantee, change };
-        self.call("set_page_access", &[&page])
-            .body(&grant)
-            .done()
-            .await
+        let grant = SetAccess::from(GrantWish::from(grant));
+        let share = self.call("set_page_access", &[&page]).body(&grant);
+        share.get::<LevelSet>().await.map(drop)
     }
 
     /// Every page they can see, to the end of the tree.
@@ -182,7 +174,7 @@ impl Member {
                 call = call.query("after", after.0.to_string());
             }
             let part: TreePage = call.get().await?;
-            pages.extend(part.pages);
+            pages.extend(part.items);
             after = part.next;
             if after.is_none() {
                 return Ok(pages);

@@ -29,6 +29,7 @@ use super::person::ProviderPerson;
 use crate::identity::disabling::disable_account;
 use crate::identity::locks::lock_enabled;
 use crate::once::Unnamed;
+use crate::steps::{in_time, statement};
 use crate::tenancy::{finish_people, has_other_owners, take_out};
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAudit, Readers, Refusal, WorkspaceAudit};
@@ -129,27 +130,26 @@ pub(crate) async fn keep_after_all(conn: &mut PgConnection, user: UserId) -> Res
 
 impl Db {
     /// Lets every account that was given up leave the workspaces that it is in. Run it again and again: one that is the
-    /// only owner of a workspace leaves it as soon as somebody else is one.
+    /// only owner of a workspace leaves it as soon as somebody else is one. Each workspace is a step of its own.
     ///
     /// # Errors
     ///
     /// Fails if a query fails. What is done stays done.
     pub async fn empty_given_up(&self) -> Result<(), DbError> {
-        let places: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        let places = sqlx::query_as(
             "SELECT m.workspace_id, m.user_id FROM sso_given_up g JOIN memberships m ON m.user_id = g.user_id
               ORDER BY m.user_id, m.workspace_id",
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        );
+        let places: Vec<(Uuid, Uuid)> = statement(places.fetch_all(&self.pool)).await?;
         for (workspace, user) in places {
-            retry(|| self.leave_once(WorkspaceId(workspace), UserId(user))).await?;
+            let leaving = retry(|| self.leave_once(WorkspaceId(workspace), UserId(user)));
+            in_time(leaving).await?;
         }
-        sqlx::query(
+        let over = sqlx::query(
             "DELETE FROM sso_given_up g
               WHERE NOT EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = g.user_id)",
-        )
-        .execute(&self.pool)
-        .await?;
+        );
+        statement(over.execute(&self.pool)).await?;
         Ok(())
     }
 

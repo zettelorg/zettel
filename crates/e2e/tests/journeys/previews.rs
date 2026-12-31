@@ -1,14 +1,15 @@
-//! Previews of links on a real server, to a site on this machine: in the way of whoever runs both at home.
+//! Previews of links and files by their address on a real server, from a site on this machine: in the way of whoever runs both at home.
 
 use std::pin::pin;
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
 use zettel_api::{
-    LinkPreview, LinkPreviewList, LinkPreviewState, PageId, PreviewTitle, WriteMarkdown,
-    WrittenMarkdown,
+    ApiErrorCode, ChangeKey, CreatedPage, FileKind, FileList, LinkPreview, LinkPreviewList,
+    LinkPreviewState, MarkdownBody, MarkdownWrite, PageId, PreviewTitle, UploadedFile,
+    WriteMarkdown, WrittenMarkdown,
 };
-use zettel_e2e::{Member, Settings, Site, Stage, rounds, until};
+use zettel_e2e::{Member, Settings, Site, Stage, refused, rounds, until};
 use zettel_test_support::TestDb;
 
 use crate::imports::gate;
@@ -18,7 +19,7 @@ use crate::imports::gate;
 async fn paste(who: &Member, page: PageId, href: &str) -> Result<LinkPreview> {
     let markdown = format!("[a link]({href})");
     let write = who.call("write_page", &[&page]);
-    let write = write.body(&WriteMarkdown::Append { markdown });
+    let write = write.body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
     write.get::<WrittenMarkdown>().await?;
     ask(who, page, href).await
 }
@@ -30,7 +31,7 @@ async fn ask(who: &Member, page: PageId, href: &str) -> Result<LinkPreview> {
 
 async fn seen(who: &Member, page: PageId) -> Result<Vec<LinkPreview>> {
     let list = who.call("list_previews", &[&page]);
-    Ok(list.get::<LinkPreviewList>().await?.previews)
+    Ok(list.get::<LinkPreviewList>().await?.items)
 }
 
 async fn until_done(who: &Member, page: PageId) -> Result<Vec<LinkPreview>> {
@@ -107,6 +108,94 @@ async fn a_link_to_this_machine_leads_nowhere_as_a_server_is_set_up_at_first() -
         );
     }
     assert_eq!(site.asked(), 0);
+    stage.end().await
+}
+
+/// The other way to the same machine: whole, as a file on the page. Everybody who may write there has it from then on.
+#[tokio::test]
+async fn a_file_on_a_machine_at_home_goes_on_a_page_by_its_address() -> Result<()> {
+    let site = Site::start().await?;
+    let mut stage = at_home(&site).await?;
+    let member = stage.member(&stage.world.a.member)?;
+    let page = stage.pages.child;
+    let key = ChangeKey::generate();
+    let fetch = async |member: &Member| {
+        let body = json!({ "url": site.link("picture"), "name": "door.png", "show": true });
+        let call = member.call("fetch_file", &[&page]).body(&body);
+        call.key(key).get::<UploadedFile>().await
+    };
+    let file = fetch(&member).await?;
+    assert_eq!(file.kind, FileKind::Image);
+    let bytes = member.call("download_file", &[&page, &file.id]).bytes();
+    assert_eq!(bytes.await?, Site::PICTURE);
+    let log = stage.server.log();
+    assert!(!log.contains(&site.address().to_string()), "{log}");
+
+    // It is on the page after a crash as well, once, and the same request is known.
+    stage.server.kill().await?;
+    stage.server = stage.server.settings().clone().start().await?;
+    let member = stage.member(&stage.world.a.member)?;
+    let again = refused(fetch(&member).await)?;
+    assert_eq!(again, ApiErrorCode::AlreadyDone);
+    let read = member.call("read_page", &[&page]);
+    let text = read.get::<MarkdownBody>().await?.markdown;
+    assert_eq!(text.matches(&file.markdown).count(), 1, "{text}");
+    assert_eq!(site.asked(), 1);
+    let verified = stage.server.settings().run(&["verify"]).await?;
+    assert_eq!(verified.code, 0, "{verified:?}");
+    stage.end().await
+}
+
+/// A page with its text and its files is one request and one commit, so all of it is there after a crash, and the same request
+/// makes nothing again. A text for a page that is there brings its files too.
+#[tokio::test]
+async fn a_page_that_was_made_with_its_files_has_them_after_a_crash() -> Result<()> {
+    let site = Site::start().await?;
+    let mut stage = at_home(&site).await?;
+    let member = stage.member(&stage.world.a.member)?;
+    let files = json!([
+        { "url": site.link("picture"), "name": "door.png" },
+        { "content": "aGVsbG8h", "name": "hello.txt" },
+    ]);
+    let title = "Our door";
+    let new = json!({
+        "parent_page_id": stage.pages.root, "title": title, "markdown": "It is green: [so](file:1)", "files": files,
+    });
+    let key = ChangeKey::generate();
+    let make = async |member: &Member| {
+        let call = member.call("create_page", &[]).body(&new).key(key);
+        call.get::<CreatedPage>().await
+    };
+    let page = make(&member).await?.id;
+    let write = member.call("write_page", &[&page]);
+    let write = write.body(&json!({ "mode": "append", "files": files }));
+    let written = write.get::<WrittenMarkdown>().await?;
+    assert_eq!(written.files.len(), 2);
+
+    stage.server.kill().await?;
+    stage.server = stage.server.settings().clone().start().await?;
+    let member = stage.member(&stage.world.a.member)?;
+    let again = refused(make(&member).await)?;
+    assert_eq!(again, ApiErrorCode::AlreadyDone);
+    let text = member.call("read_page", &[&page]);
+    let text = text.get::<MarkdownBody>().await?.markdown;
+    let list = member.call("list_files", &[&page]);
+    let list = list.get::<FileList>().await?.items;
+    assert_eq!(list.len(), 4);
+    for file in list {
+        let address = format!("(zettel:file/{})", file.id.0);
+        assert_eq!(text.matches(&address).count(), 1, "{text}");
+        let bytes = member.call("download_file", &[&page, &file.id]).bytes();
+        let sent: &[u8] = match file.kind {
+            FileKind::Image => Site::PICTURE,
+            FileKind::Document | FileKind::Audio | FileKind::Video => b"hello!",
+        };
+        assert_eq!(bytes.await?, sent);
+    }
+    let made = "SELECT id::text FROM pages WHERE title = $1";
+    assert_eq!(stage.db.texts(made, &[title]).await?.len(), 1);
+    let verified = stage.server.settings().run(&["verify"]).await?;
+    assert_eq!(verified.code, 0, "{verified:?}");
     stage.end().await
 }
 

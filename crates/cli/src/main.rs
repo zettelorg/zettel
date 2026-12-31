@@ -26,6 +26,7 @@ mod path;
 mod problem;
 mod profile;
 mod question;
+mod readers;
 mod report;
 mod server;
 mod stop;

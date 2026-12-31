@@ -8,10 +8,12 @@ use zettel_api::{LastGoodBody, PageVersion};
 use zettel_collab::Generation;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
-use super::column::{generation_column, in_time, point};
+use super::column::{generation_column, point};
 use super::json::read_blocks;
+use super::looking::begin_with_nothing_typed;
 use super::{BodyRef, Writer};
 use crate::codec::decode;
+use crate::steps::in_time;
 use crate::{Db, DbError};
 
 /// What is wrong with a stored body.
@@ -80,7 +82,7 @@ impl Db {
         damaged: DamagedBody,
     ) -> Result<bool, DbError> {
         in_time(async {
-            let mut tx = self.body_pool.begin().await?;
+            let mut tx = begin_with_nothing_typed(&self.body_pool).await?;
             writer.hold(&mut tx).await?;
             let marked = sqlx::query(
                 "UPDATE page_doc SET damage = COALESCE(damage, $4)

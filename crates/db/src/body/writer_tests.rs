@@ -388,7 +388,7 @@ async fn migrate_waits_for_a_server_that_is_stopping() -> Result<()> {
 async fn a_server_of_the_version_before(test_db: &TestDb) -> Result<Started> {
     let url = test_db.url();
     let options = read_url(&url)?;
-    let waiting = Waiting::connect(&url, &options).await?;
+    let waiting = Waiting::connect(&url, &options, SHORT).await?;
     let db = connect_pools(options).await?;
     let began = Instant::now();
     let own = {

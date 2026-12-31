@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use std::slice;
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, ImageAlign, Inline, LongLines,
-    Mark, TableCell, TableRow, TextKind, ThreadId, TodoState,
+    Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, ImageAlign, Indent, Inline,
+    LongLines, Mark, TableCell, TableRow, TextKind, ThreadId, TodoState,
 };
 
 use super::comment::comment_mark;
@@ -100,7 +100,21 @@ impl ReadOnly {
 ///
 /// When a block has content that can only be read.
 pub fn write(blocks: &[Block]) -> Result<Vec<Node>, WriteError> {
-    let blocks = canonical(blocks);
+    write_inside(blocks, Indent::MIN)
+}
+
+/// The same for blocks that are put inside of something on a page, such as a toggle: `depth` is the indent of what is
+/// directly in there. How deep the blocks are in one another is said by their own indents, from 0.
+///
+/// # Errors
+///
+/// As [`write()`].
+pub fn write_inside(blocks: &[Block], depth: Indent) -> Result<Vec<Node>, WriteError> {
+    let mut blocks = canonical(blocks);
+    for block in &mut blocks {
+        let indent = block.indent.get().saturating_add(depth.get());
+        block.indent = Indent::try_from(indent).unwrap_or(Indent::MAX);
+    }
     let blocks = blocks.iter().enumerate();
     let threads = Threads::new();
     blocks

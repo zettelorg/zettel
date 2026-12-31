@@ -44,7 +44,7 @@ describe("what the index of titles is told about a change of the tree", () => {
   });
 
   it("nothing about a page that only got an icon, or another place among its siblings", () => {
-    const after = buildTree([aNode(1), aNode(2, { icon: "🌱" }), aNode(3, { position: null })]);
+    const after = buildTree([aNode(1), aNode(2, { icon: "🌱" }), aNode(3, { sort_key: null })]);
     expect(titleChanges(before, after)).toEqual({ changed: [], removed: [] });
   });
 

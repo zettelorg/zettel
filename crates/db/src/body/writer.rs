@@ -1,5 +1,6 @@
 //! Which server may write bodies, and starting one.
 
+use std::pin::pin;
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
@@ -9,9 +10,10 @@ use uuid::Uuid;
 use zettel_collab::WriterEpoch;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
-use super::lock::{Asks, PATIENCE, Patience, ServerLock, Waiting};
-use crate::connect::{NEWER, Tables, connect_one, connect_pools, read_url};
+use super::lock::{Asks, OF_A_COMMAND, PATIENCE, Patience, ServerLock, Waiting};
+use crate::connect::{NEWER, Tables, Use, connect_pools, read_url};
 use crate::error::is_locked;
+use crate::reach::reach;
 use crate::{Db, DbError};
 
 /// The right to write bodies, for as long as nobody starts another server on the same database. Every
@@ -77,7 +79,13 @@ impl Writer {
         .bind(self.epoch.0)
         .execute(&mut *tx)
         .await?;
-        tx.commit().await
+        saying(
+            limit,
+            "waiting until the copies of the database have the start of this server. Are the other machines there that \
+             synchronous_standby_names of Postgres is about?",
+            tx.commit(),
+        )
+        .await
     }
 }
 
@@ -98,6 +106,9 @@ pub struct Started {
 
 /// Connects to `database_url` as the only server of this database.
 ///
+/// It waits up to 5 minutes for Postgres to answer, and says every 5 s why it does not. What waiting cannot help with,
+/// such as a wrong password, ends it at once.
+///
 /// It waits up to 30 s for the server before it, and says every 5 s what for: first for its lock, and then for
 /// what it is still storing, because a server can have lost its lock without knowing it. Then it stores a new
 /// epoch, and applies the migrations after that: the old one cannot save any more once the tables change under
@@ -115,7 +126,7 @@ pub async fn start(database_url: &str) -> anyhow::Result<Started> {
 
 pub(super) async fn start_with(database_url: &str, patience: Patience) -> anyhow::Result<Started> {
     let options = read_url(database_url)?;
-    let waiting = Waiting::connect(database_url, &options).await?;
+    let waiting = Waiting::connect(database_url, &options, patience).await?;
     let db = connect_pools(options).await?;
     let began = Instant::now();
     // The connection of the pool goes back at the end of this block: before the wait for the lock, and before
@@ -131,7 +142,8 @@ pub(super) async fn start_with(database_url: &str, patience: Patience) -> anyhow
 
 /// Brings the database at `database_url` up to date and starts no server: for `zettel migrate`.
 ///
-/// It asks for the lock as [`start`] does, and as patiently, so it changes nothing beside a server that runs.
+/// It waits for Postgres for some seconds only, because somebody sits before it. It asks for the lock as [`start`] does,
+/// and as patiently, so it changes nothing beside a server that runs.
 /// Where a migration is to apply, it does to the database what a start does, in the same order: a server that
 /// has lost its lock without knowing it can save no text once the tables have changed. Where none is, it changes
 /// no row at all, so that a backup which is brought here to be looked at stays what it was. Tables of a newer
@@ -142,13 +154,13 @@ pub(super) async fn start_with(database_url: &str, patience: Patience) -> anyhow
 /// Fails as [`start`] does. A server that runs on this database is one of the reasons, or another `zettel migrate`
 /// that is at work in it, and then nothing is changed.
 pub async fn migrate(database_url: &str) -> anyhow::Result<()> {
-    migrate_with(database_url, PATIENCE).await
+    migrate_with(database_url, OF_A_COMMAND).await
 }
 
 pub(super) async fn migrate_with(database_url: &str, patience: Patience) -> anyhow::Result<()> {
     let options = read_url(database_url)?;
-    let waiting = Waiting::connect(database_url, &options).await?;
-    let mut other = connect_one(options).await?;
+    let waiting = Waiting::connect(database_url, &options, patience).await?;
+    let mut other = reach(database_url, &options, Use::Changes, patience.reach).await?;
     let began = Instant::now();
     let own = waiting.own_session(&mut other).await?;
     other.close().await.context("closing a connection")?;
@@ -174,12 +186,14 @@ async fn take_over(
     let is_first: bool = sqlx::query_scalar("SELECT to_regclass('server_writer') IS NULL")
         .fetch_one(lock.conn())
         .await?;
+    // It can take long by itself, and as long as the copies of the database are away.
+    let what = "bringing the tables up to date";
     if is_first {
-        lock.migrate().await?;
+        saying(patience.say, what, lock.migrate()).await?;
     }
     let writer = new_epoch(lock.conn(), began, patience).await?;
     if !is_first {
-        lock.migrate().await?;
+        saying(patience.say, what, lock.migrate()).await?;
     }
     forgive_newer_schema(lock.conn()).await?;
     Ok(writer)
@@ -209,6 +223,17 @@ async fn new_epoch(
         tracing::warn!(%holders, "waiting for what another server is writing in this database");
     }
     Ok(writer)
+}
+
+/// Does this for as long as it takes, and writes into the log every now and then what it waits for.
+async fn saying<T>(every: Duration, what: &str, work: impl Future<Output = T>) -> T {
+    let mut work = pin!(work);
+    loop {
+        match tokio::time::timeout(every, &mut work).await {
+            Ok(done) => return done,
+            Err(_elapsed) => tracing::warn!("{what}"),
+        }
+    }
 }
 
 /// The sessions that have the right to write, and how long their transactions are open.

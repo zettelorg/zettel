@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::{
     BlockId, CellText, CommentBody, CommentQuote, Database, FileName, ID_ALPHABET, Indent,
     LinkHref, OtherName, PageEdit, PropertyName, PublicLinkName, PublicLinkSettings, RowFilter,
-    RowsChange, SearchRequest, SearchText, TagName, TrashPages, ValueEdit, ViewSetup,
+    RowsChange, SearchRequest, SearchText, SeveralPages, TagName, ValueEdit, ViewSetup,
 };
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
@@ -36,7 +36,8 @@ pub struct WireLimits {
     pub other_names: usize,
     pub other_name_chars: usize,
     pub search_text_chars: usize,
-    pub search_filters: usize,
+    /// How many tags, pages, spaces or people each list of a search names at most.
+    pub search_named: usize,
     /// Of the id of a block or a mention in a document.
     pub id_chars: usize,
     /// The characters that such an id is made of. Whoever edits a page makes ids and reads them.
@@ -81,15 +82,13 @@ pub struct WireLimits {
     /// How many public links one page has at most.
     pub public_links_per_page: usize,
     pub public_link_name_chars: usize,
-    /// Pages that one request puts in the trash together.
-    pub trash_pages: usize,
+    /// Pages that one request moves, puts in the trash or changes otherwise together.
+    pub several_pages: usize,
     /// Characters of one answer of the assistant, as its model wrote it.
     pub assistant_answer_chars: usize,
-    /// Questions with their answers in one part of a conversation,
-    pub assistant_part_turns: usize,
-    /// and what they weigh together at most, in characters: every answer as its model wrote it, and 700 for
-    /// each page that it rests on and each thing that was looked up for it. One question is always sent,
-    /// whatever it weighs.
+    /// What the questions with their answers in one part of a conversation weigh together at most, in characters:
+    /// every answer as its model wrote it, and 700 for each page that it rests on and each thing that was looked up
+    /// for it. One question is always sent, whatever it weighs.
     pub assistant_part_chars: usize,
 }
 
@@ -111,7 +110,7 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     other_names: PageEdit::MAX_OTHER_NAMES,
     other_name_chars: OtherName::MAX_CHARS,
     search_text_chars: SearchText::MAX_CHARS,
-    search_filters: SearchRequest::MAX_FILTERS,
+    search_named: SearchRequest::MAX_NAMED,
     id_chars: BlockId::MAX_CHARS,
     id_alphabet: ID_ALPHABET,
     comment_range_units: 5_000,
@@ -135,9 +134,8 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     row_changes: RowsChange::MAX_CHANGES,
     public_links_per_page: PublicLinkSettings::MAX_PER_PAGE,
     public_link_name_chars: PublicLinkName::MAX_CHARS,
-    trash_pages: TrashPages::MAX_PAGES,
+    several_pages: SeveralPages::MAX,
     assistant_answer_chars: 200_000,
-    assistant_part_turns: 20,
     assistant_part_chars: 200_000,
 };
 
@@ -157,10 +155,7 @@ mod tests {
         let write = schema(crate::WriteMarkdown::schema());
         let most = u64::try_from(WIRE_LIMITS.body_request_bytes).unwrap();
         assert_eq!(longest(&exchange["properties"]["new"]), Some(most));
-        assert_eq!(
-            longest(&write["oneOf"][0]["properties"]["markdown"]),
-            Some(most)
-        );
+        assert_eq!(longest(&write["properties"]["markdown"]), Some(most));
         // The request that makes a page is one of the usual size, which the server says to be 1 MiB.
         let new = schema(crate::NewPage::schema());
         assert_eq!(longest(&new["properties"]["markdown"]), Some(1 << 20));
@@ -182,7 +177,7 @@ mod tests {
             "other_names": 10,
             "other_name_chars": 200,
             "search_text_chars": 500,
-            "search_filters": 20,
+            "search_named": 20,
             "id_chars": 200,
             "id_alphabet": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
             "comment_range_units": 5_000,
@@ -206,9 +201,8 @@ mod tests {
             "row_changes": 100,
             "public_links_per_page": 20,
             "public_link_name_chars": 100,
-            "trash_pages": 100,
+            "several_pages": 100,
             "assistant_answer_chars": 200_000,
-            "assistant_part_turns": 20,
             "assistant_part_chars": 200_000,
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);

@@ -7,6 +7,7 @@ import type { WorkspaceRole } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { renderApp } from "@/test/render-app";
 import { settle } from "@/test/rest";
 
@@ -48,7 +49,7 @@ describe("who is in a group", () => {
     const { user, dialog, api } = await openMembers("admin", {
       [`PUT ${W}/groups/{group_id}/members/{user_id}`]: async () => {
         await added.promise;
-        return null;
+        return aGroup();
       },
       [`DELETE ${W}/groups/{group_id}/members/{user_id}`]: () => ({ afterwards: "stays_out" }),
     });
@@ -82,7 +83,7 @@ describe("who is in a group", () => {
     let asked = 0;
     const { user, dialog } = await openMembers("admin", {
       [`PUT ${W}/groups/{group_id}/members/{user_id}`]: async ({ path: { user_id } }) => {
-        if (user_id !== testId("UserId", 2)) return null;
+        if (user_id !== testId("UserId", 2)) return aGroup();
         await first.promise;
         return apiFailure("forbidden");
       },
@@ -90,7 +91,9 @@ describe("who is in a group", () => {
       // the changes, and not what the server says afterwards.
       [`GET ${W}/groups`]: () => {
         asked += 1;
-        return asked === 1 ? [aGroup({ member_ids: [ana, cy] })] : new Promise(() => undefined);
+        return asked === 1
+          ? listOf([aGroup({ member_ids: [ana, cy] })])
+          : new Promise(() => undefined);
       },
     });
 
@@ -111,7 +114,7 @@ describe("who is in a group", () => {
     const { user, dialog, api } = await openMembers("admin", {
       [`PUT ${W}/groups/{group_id}/members/{user_id}`]: async ({ path: { user_id } }) => {
         await (user_id === testId("UserId", 2) ? first : second).promise;
-        return null;
+        return aGroup();
       },
     });
 
@@ -137,7 +140,7 @@ describe("who is in a group", () => {
         asked += 1;
         // The first answer is the page's. The second is asked for before Ben is ticked.
         if (asked === 2) await stale.promise;
-        return [aGroup({ member_ids: [ana, cy] })];
+        return listOf([aGroup({ member_ids: [ana, cy] })]);
       },
       [`PUT ${W}/groups/{group_id}/members/{user_id}`]: () => new Promise(() => undefined),
     });
@@ -210,7 +213,7 @@ describe("who is in a group", () => {
     const user = userEvent.setup();
     const api = mockApi({
       "GET /api/session": () => anaAs("admin"),
-      [`GET ${W}/groups`]: () => [aGroup({ member_ids: [ana] })],
+      [`GET ${W}/groups`]: () => listOf([aGroup({ member_ids: [ana] })]),
       [`GET ${W}/members`]: () => apiFailure("unavailable"),
     });
     renderApp(path);
@@ -224,7 +227,7 @@ describe("who is in a group", () => {
     expect(within(dialog).queryByText(/matches/)).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText("Filter people")).not.toBeInTheDocument();
 
-    api.mock({ [`GET ${W}/members`]: () => [...family] });
+    api.mock({ [`GET ${W}/members`]: () => listOf([...family]) });
     await user.click(within(dialog).getByRole("button", { name: "Try again" }));
     expect(await within(dialog).findByRole("checkbox", { name: "Ana" })).toBeChecked();
   });
@@ -248,7 +251,7 @@ describe("who is in a group", () => {
     const { user, dialog, api, change } = await openMembers("admin", {
       [`PUT ${W}/groups/{group_id}/members/{user_id}`]: () => {
         change([aGroup({ member_ids: [ana, cy, testId("UserId", 2)] })]);
-        return null;
+        return aGroup();
       },
     });
     await user.click(within(dialog).getByRole("checkbox", { name: "Ben" }));

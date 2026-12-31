@@ -4,7 +4,9 @@ use reqwest::header::{self, HeaderMap};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url};
 use zettel_ops::Media;
 
-use super::{Client, ClientError, Failed, MAX_ANSWER, MAX_REFUSAL, Reply};
+use super::{
+    Client, ClientError, Errand, MAX_ANSWER, MAX_REFUSAL, Repeat, Reply, Waits, patiently,
+};
 
 /// An answer whose body has not been read yet.
 pub(crate) struct Incoming {
@@ -14,10 +16,10 @@ pub(crate) struct Incoming {
 
 impl Incoming {
     /// Sends a request once, and waits for the answer to begin.
-    pub(super) async fn of(request: RequestBuilder, address: &str) -> Result<Self, Failed> {
+    pub(super) async fn of(request: RequestBuilder, address: &str) -> Result<Self, ClientError> {
         let sent = request.send().await;
         Ok(Self {
-            response: sent.map_err(|error| Failed::new(error, address))?,
+            response: sent.map_err(|error| ClientError::lost(error, address))?,
             address: address.to_owned(),
         })
     }
@@ -41,11 +43,11 @@ impl Incoming {
     /// that it is whole is a failure.
     pub(crate) async fn piece(&mut self) -> Result<Option<impl AsRef<[u8]> + use<>>, ClientError> {
         let piece = self.response.chunk().await;
-        piece.map_err(|error| Failed::new(error, &self.address).error)
+        piece.map_err(|error| ClientError::lost(error, &self.address))
     }
 
     /// Reads all of it into memory, whatever its status is.
-    pub(super) async fn whole(mut self) -> Result<Reply, Failed> {
+    pub(super) async fn whole(mut self) -> Result<Reply, ClientError> {
         let status = self.status();
         let headers = std::mem::take(self.response.headers_mut());
         let limit = if status.is_success() {
@@ -56,14 +58,13 @@ impl Incoming {
         let mut body = Vec::new();
         loop {
             let piece = self.response.chunk().await;
-            let piece = piece.map_err(|error| Failed::new(error, &self.address))?;
+            let piece = piece.map_err(|error| ClientError::lost(error, &self.address))?;
             let Some(piece) = piece else {
                 break;
             };
             if body.len() + piece.len() > limit {
                 let address = self.address;
-                let error = ClientError::TooLarge { address, limit };
-                return Err(Failed { error, lost: false });
+                return Err(ClientError::TooLarge { address, limit });
             }
             body.extend_from_slice(&piece);
         }
@@ -80,7 +81,7 @@ impl Client<'_> {
     /// it is asked for again as any other request that does.
     pub(crate) async fn download(&self, url: &Url, kind: Media) -> Result<Incoming, ClientError> {
         let address = self.address_of_server();
-        let once = async || {
+        let once = || async {
             let request = self.request(Method::GET, url.clone());
             let request = request.header(header::ACCEPT, kind.to_string());
             let incoming = Incoming::of(request, &address).await?;
@@ -89,6 +90,14 @@ impl Client<'_> {
             }
             Ok(Err(incoming.whole().await?))
         };
-        self.patiently(true, once).await
+        let errand = Errand {
+            repeat: Repeat::Reads,
+            waits: Waits::Person,
+            address: &address,
+        };
+        match self.answer(patiently(errand, once).await) {
+            Ok(incoming) => Ok(incoming),
+            Err(error) => Err(self.with_version(error).await),
+        }
     }
 }

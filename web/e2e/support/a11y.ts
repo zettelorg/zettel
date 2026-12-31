@@ -11,6 +11,7 @@ import {
   type Page,
 } from "@playwright/test";
 
+import type { MovePage, NewPage } from "../../src/api/types.ts";
 import {
   call,
   claim,
@@ -18,6 +19,7 @@ import {
   newPerson,
   ORIGIN,
   pathOf,
+  type Plain,
   read,
   setupLink,
   whoAmI,
@@ -25,7 +27,7 @@ import {
 } from "./app.ts";
 import { expectAccessible, expectAccessibleAtEverySize, sizes } from "./axe.ts";
 import { answerIn, resolveThread, startThread } from "./comments.ts";
-import { join as joinFamily, makePage, ownSpace, pageAddress, teamSpace } from "./pages.ts";
+import { join as joinFamily, makePage, ownSpace, pageAddress, teamSpace, within } from "./pages.ts";
 import { ana, type Made, type Screen, screens } from "./screens.ts";
 
 const bob = { name: "Bob", email: "bob@example.org", password: "tr0ub4dor and three more" };
@@ -83,14 +85,14 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
     const trashed = await call(page, `POST ${W}/pages/{page_id}/trash`, {
       path: { ...path, page_id },
     });
-    expect(trashed.status).toBe(204);
+    expect(trashed.status).toBe(200);
   }
   const mine = await makePage(page, "Presents", general);
   const restricted = await call(page, `POST ${W}/pages/{page_id}/access/restrict`, {
     path: { ...path, page_id: mine },
     body: { keep: "only_me" },
   });
-  expect(restricted.status).toBe(204);
+  expect(restricted.status).toBe(200);
   const invite = await call(page, `POST ${W}/invites`, {
     path,
     body: { role: "member", label: "Dora", lifetime: "week" },
@@ -99,13 +101,13 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
   const { id: user_id } = await whoAmI(page);
   const member = { ...path, group_id: read(group.body, "id"), user_id };
   const added = await call(page, `PUT ${W}/groups/{group_id}/members/{user_id}`, { path: member });
-  expect(added.status).toBe(204);
+  expect(added.status).toBe(200);
   const token = await call(page, `POST ${W}/tokens`, {
     path,
     body: {
       name: "Backup",
       scope: "read",
-      reach: { kind: "workspace", mcp: "refused" },
+      reach: { kind: "workspace" },
       lifetime: "week",
     },
   });
@@ -118,7 +120,7 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
   const tagged = await call(page, `PUT ${W}/pages/{page_id}/tags/{tag_id}`, {
     path: { ...path, page_id: plan, tag_id },
   });
-  expect(tagged.status).toBe(204);
+  expect(tagged.status).toBe(200);
   // On the page that everybody looks at: a thread with an answer, and one that is resolved.
   const onPlan = { ...path, page_id: plan };
   await answerIn(page, onPlan, await startThread(page, onPlan, "Is that the 14th?"), "Yes.");
@@ -162,7 +164,7 @@ async function publish(
   ].join("\n\n");
   const written = await call(page, `PUT ${W}/pages/{page_id}/markdown`, {
     path: { ...path, page_id: budget },
-    body: { mode: "replace", markdown, expected: null },
+    body: { mode: "replace", markdown },
   });
   expect(written.status, JSON.stringify(written.body)).toBe(200);
   const link = await call(page, `POST ${W}/pages/{page_id}/public-links`, {
@@ -198,14 +200,13 @@ async function importInto(
     extraHTTPHeaders: { authorization: `Bearer ${read(token.body, "secret")}` },
   });
   const pages = `/api/workspaces/${path.workspace_id}/pages`;
-  const order = { to: "last" };
   const made = await program.post(pages, {
-    data: { parent: space, order, title: "Imported", icon: null },
+    data: { ...within(space), title: "Imported" } satisfies Plain<NewPage>,
   });
   expect(made.status(), await made.text()).toBe(201);
   const body: unknown = await made.json();
-  const moved = await program.post(`${pages}/${read(body, "node", "id")}/move`, {
-    data: { parent: { in: "page", page_id: below }, order, access_change: "ask" },
+  const moved = await program.post(`${pages}/${read(body, "id")}/move`, {
+    data: { parent_page_id: below, access_change: "ask" } satisfies Plain<MovePage>,
   });
   expect(moved.status(), await moved.text()).toBe(200);
   await program.dispose();
@@ -226,11 +227,11 @@ async function makeWorld({ page, browser }: { page: Page; browser: Browser }): P
   const shared = await call(page, `PUT ${W}/pages/{page_id}/access`, {
     path: { ...path, page_id: idIn(made.page) },
     body: {
-      grantee: { kind: "user", user_id: (await whoAmI(guests)).id },
-      change: { change: "set", level: "comment" },
+      user_id: (await whoAmI(guests)).id,
+      level: "comment",
     },
   });
-  expect(shared.status).toBe(204);
+  expect(shared.status).toBe(200);
   const dans = await joinFamily(page, browser, dan, "member");
   await makePage(dans, "Diary", { in: "space", space_id: await ownSpace(dans) });
   const { id: user_id } = await whoAmI(dans);

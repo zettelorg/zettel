@@ -2,6 +2,7 @@
 
 mod failing;
 mod life;
+mod silent;
 mod turns;
 mod visitors;
 
@@ -138,7 +139,7 @@ impl Stage {
     async fn seen(&self, who: &Actor, page: PageId) -> Result<Vec<LinkPreview>> {
         let address = self.address(page, "link-previews");
         let answer = self.app.call(Method::GET, &address).cookie(who);
-        Ok(answer.send().await?.json::<LinkPreviewList>()?.previews)
+        Ok(answer.send().await?.json::<LinkPreviewList>()?.items)
     }
 
     /// The preview of a link once the server is done with it.

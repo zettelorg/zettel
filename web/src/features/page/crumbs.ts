@@ -13,8 +13,7 @@ export interface Crumb {
 
 /** The space a page is in, as a crumb, if the reader can open it. */
 function spaceCrumb(top: PageNode, spaces: readonly Space[], me: UserId): Crumb | null {
-  // A detached page has a parent the reader may not see. Nothing says where it really is.
-  if (top.placement.at !== "root") return null;
+  // Only a page at the top of a space names it here. One that is in a page the reader may not see says no more.
   const space = spaces.find(({ id }) => id === top.space_id);
   if (space === undefined) return null;
   return { key: space.id, name: spaceLabel(space, me), page: null };

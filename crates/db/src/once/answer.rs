@@ -2,9 +2,9 @@
 
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::{Made, UserId, WorkspaceId};
+use zettel_api::{ChangeKey, Made, UserId, WorkspaceId};
 
-use super::NamedChange;
+use super::{NamedChange, hash_of};
 use crate::access::{as_reader, goes_everywhere};
 use crate::comments::{TO_READ_COMMENTS, readable_comments, readable_threads};
 use crate::tags::seen_tags;
@@ -65,20 +65,12 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// Fails if a query fails.
+    /// [`DbError::OutcomeUnknown`] if nobody knows it yet. Otherwise fails if a query fails.
     pub async fn done_already(&self, caller: &Principal) -> Result<Option<DoneAlready>, DbError> {
-        let Some(NamedChange { key, request }) = caller.change() else {
+        let Some(change) = caller.change() else {
             return Ok(None);
         };
-        let row: Option<DoneRow> = sqlx::query_as(
-            "SELECT made_kind, made_id, made_in, made_count FROM done_changes
-              WHERE user_id = $1 AND key_sha256 = $2 AND request_sha256 = $3",
-        )
-        .bind(caller.user_id().0)
-        .bind(key.as_slice())
-        .bind(request.as_slice())
-        .fetch_optional(&self.pool)
-        .await?;
+        let row = self.done_row(caller.user_id(), change).await?;
         let Some(row) = row else { return Ok(None) };
         let made = match row.made() {
             Some((made, workspace)) if self.can_see(caller, made, workspace).await? => Some(made),
@@ -93,11 +85,13 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// Fails if the query fails.
+    /// As for [`Db::done_already`].
     pub async fn done_already_by_somebody(
         &self,
-        NamedChange { key, request }: NamedChange,
+        change: NamedChange,
     ) -> Result<Option<DoneAlready>, DbError> {
+        self.places.is_over(change)?;
+        let NamedChange { key, request } = change;
         let is_done: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM done_changes
                              WHERE key_sha256 = $1 AND request_sha256 = $2)",
@@ -107,6 +101,52 @@ impl Db {
         .fetch_one(&self.pool)
         .await?;
         Ok(is_done.then_some(DoneAlready { made: None }))
+    }
+
+    /// The same for a sender who is not known and whose request does not say all that tells it from another one, such as
+    /// its workspace. The key alone has to do: nobody but them has it, and they have it for one change.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::done_already`].
+    pub async fn done_already_with_key(
+        &self,
+        key: ChangeKey,
+    ) -> Result<Option<DoneAlready>, DbError> {
+        self.places.is_key_over(key)?;
+        let is_done: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM done_changes WHERE key_sha256 = $1)")
+                .bind(hash_of(key).as_slice())
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(is_done.then_some(DoneAlready { made: None }))
+    }
+
+    async fn done_row(
+        &self,
+        user: UserId,
+        change: NamedChange,
+    ) -> Result<Option<DoneRow>, DbError> {
+        self.places.is_over(change)?;
+        let NamedChange { key, request } = change;
+        let row = sqlx::query_as(
+            "SELECT made_kind, made_id, made_in, made_count FROM done_changes
+              WHERE user_id = $1 AND key_sha256 = $2 AND request_sha256 = $3",
+        );
+        let row = row.bind(user.0);
+        let row = row.bind(key.as_slice()).bind(request.as_slice());
+        Ok(row.fetch_optional(&self.pool).await?)
+    }
+
+    /// What was made under this name, whether or not it is still there: for whoever goes on with it, as after a step before a
+    /// change ([`NamedChange::step`]).
+    pub(crate) async fn made_by(
+        &self,
+        user: UserId,
+        name: NamedChange,
+    ) -> Result<Option<Made>, DbError> {
+        let row = self.done_row(user, name).await?;
+        Ok(row.and_then(DoneRow::made).map(|(made, _)| made))
     }
 
     async fn can_see(

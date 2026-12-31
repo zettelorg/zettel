@@ -6,14 +6,7 @@ import { keys } from "@/api/keys";
 import { UNKNOWN, wasRefused } from "@/api/outcome";
 import { request } from "@/api/request";
 import { ownSpace, spacesQuery } from "@/api/spaces";
-import type {
-  ApiErrorCode,
-  Block,
-  PageId,
-  PageVersion,
-  UserId,
-  WorkspaceSummary,
-} from "@/api/types";
+import type { ApiErrorCode, Block, PageId, UserId, WorkspaceSummary } from "@/api/types";
 
 import type { Begun, Draft } from "./draft";
 import { isBlank, isTextOf, mustFit, NotSaved, paragraphsOf, textOf, titleOf } from "./note";
@@ -51,14 +44,9 @@ async function begin({ client, me, workspace, draft }: Saving): Promise<Begun> {
   try {
     const made = await request("POST /api/workspaces/{workspace_id}/pages", {
       path: { workspace_id: workspace.id },
-      body: {
-        parent: { in: "space", space_id: space.id },
-        order: { to: "last" },
-        title: titleOf(draft),
-        icon: null,
-      },
+      body: { space_id: space.id, title: titleOf(draft) },
     });
-    return { workspace: workspace.id, page: made.node.id, title: made.node.title, sent: [] };
+    return { workspace: workspace.id, page: made.id, title: made.title, sent: [] };
   } catch (error) {
     // The space may be another one by now: the next try asks.
     void client.invalidateQueries({ queryKey: keys.spaces(workspace.id) });
@@ -81,28 +69,23 @@ function isOwn(there: readonly Block[], { sent }: Begun): boolean {
 }
 
 /**
- * Puts the text into the page of a note. A page that an earlier try made is read first: nobody
- * knows whether that try's text arrived, and the page may have been opened and written in since.
- * If the note is there as it is now, nothing is sent. If something is there that the note never
+ * Puts the text into the page of a note. The page is read first, always. One of an earlier try may
+ * have that try's text. And one that this try was given can be older than it looks: when the answer
+ * to an earlier request got lost, the server gives the page that it made then (`namedOnce`), and
+ * whoever went to look for it may have written in it. If the note is there as it is now, nothing is sent. If something is there that the note never
  * sent, the page is left as it is.
  */
 async function putText({ draft, keep }: Saving, begun: Begun, blocks: Block[]): Promise<void> {
   const path = { workspace_id: begun.workspace, page_id: begun.page };
-  let expected: PageVersion | null = null;
-  if (draft.begun !== null) {
-    const there = await request("GET /api/workspaces/{workspace_id}/pages/{page_id}/body", {
-      path,
-    });
-    if (isTextOf(there.blocks, blocks)) return;
-    if (!isOwn(there.blocks, begun)) throw new OtherText();
-    expected = there.version;
-  }
+  const there = await request("GET /api/workspaces/{workspace_id}/pages/{page_id}/body", { path });
+  if (isTextOf(there.blocks, blocks)) return;
+  if (!isOwn(there.blocks, begun)) throw new OtherText();
   // Kept before it is sent: it may arrive without anybody hearing of it.
   const sent = [...begun.sent.filter((text) => text !== draft.text), draft.text];
   keep({ ...begun, sent: sent.slice(-SENT_KEPT) });
   await request("PUT /api/workspaces/{workspace_id}/pages/{page_id}/body", {
     path,
-    body: textOf(blocks, expected),
+    body: textOf(blocks, there.version),
   });
 }
 
@@ -134,7 +117,8 @@ export async function saveNote(saving: Saving): Promise<Saved> {
   mustFit(blocks);
   const begun = draft.begun ?? (await begin(saving));
   keep(begun);
-  // A page that was made just now is empty. One of an earlier try may have that try's text.
+  // A page that was made just now needs no text to be a title alone. One of an earlier try may have
+  // that try's text, which goes when the note has none any more.
   if (blocks.length > 0 || draft.begun !== null) {
     try {
       await putText(saving, begun, blocks);
@@ -155,7 +139,10 @@ export function whyNot(error: unknown, begun: boolean): string {
   if (begun) {
     return "The page was made, but its text may not be in it yet. Save again to put it there.";
   }
+  if (errorCode(error) === "already_done") {
+    return "Not saved again. A page was made for this note when you saved it before: look for it in your private space, it may have no text yet. Save once more to make another page.";
+  }
   if (behaviourOf(error) === "sign_in") return "Not saved. Sign in again, and then save.";
   if (wasRefused(error)) return `Not saved. ${problemOf(error, { inputs: {} })?.message ?? ""}`;
-  return `${UNKNOWN} Look in your private space before you save again, so that the note is not there twice.`;
+  return `${UNKNOWN} Save again without changing it: the note is not there twice then.`;
 }

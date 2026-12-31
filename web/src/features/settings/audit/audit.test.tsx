@@ -26,7 +26,7 @@ describe("the audit log of a workspace", () => {
   it("tells each entry as a sentence, with the names the entries bring", async () => {
     mockApi({
       "GET /api/session": () => anaAs("admin"),
-      [`GET ${W}/audit`]: () => ({ entries: [first, second], next: null }),
+      [`GET ${W}/audit`]: () => ({ items: [first, second], next: null }),
     });
     renderApp(path);
 
@@ -46,9 +46,9 @@ describe("the audit log of a workspace", () => {
     const api = mockApi({
       "GET /api/session": () => anaAs("owner"),
       [`GET ${W}/audit`]: ({ query }) =>
-        query["before"] === undefined
-          ? { entries: [first, second], next: second.id }
-          : { entries: [third], next: null },
+        query["after"] === undefined
+          ? { items: [first, second], next: second.id }
+          : { items: [third], next: null },
     });
     renderApp(path);
 
@@ -60,7 +60,7 @@ describe("the audit log of a workspace", () => {
     expect(screen.getAllByRole("row")).toHaveLength(4);
     expect(api.calls(`GET ${W}/audit`)).toEqual([
       { path: { workspace_id }, query: {}, body: null },
-      { path: { workspace_id }, query: { before: second.id }, body: null },
+      { path: { workspace_id }, query: { after: second.id }, body: null },
     ]);
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument(),
@@ -73,8 +73,8 @@ describe("the audit log of a workspace", () => {
     mockApi({
       "GET /api/session": () => anaAs("owner"),
       [`GET ${W}/audit`]: ({ query }) =>
-        query["before"] === undefined
-          ? { entries: [first], next: first.id }
+        query["after"] === undefined
+          ? { items: [first], next: first.id }
           : apiFailure("unavailable"),
     });
     renderApp(path);
@@ -94,7 +94,7 @@ describe("the audit log of a workspace", () => {
     });
     mockApi({
       "GET /api/session": () => anaAs("admin"),
-      [`GET ${W}/audit`]: () => ({ entries: [byProgram, second], next: null }),
+      [`GET ${W}/audit`]: () => ({ items: [byProgram, second], next: null }),
     });
     renderApp(path);
 
@@ -109,7 +109,7 @@ describe("the audit log of a workspace", () => {
   it("says that an account was deleted when the entry cannot name it", async () => {
     mockApi({
       "GET /api/session": () => anaAs("admin"),
-      [`GET ${W}/audit`]: () => ({ entries: [{ ...first, subject_name: null }], next: null }),
+      [`GET ${W}/audit`]: () => ({ items: [{ ...first, subject_name: null }], next: null }),
     });
     renderApp(path);
     expect(
@@ -122,7 +122,7 @@ describe("the audit log of a workspace", () => {
   it("says what will be listed while nothing is", async () => {
     mockApi({
       "GET /api/session": () => anaAs("admin"),
-      [`GET ${W}/audit`]: () => ({ entries: [], next: null }),
+      [`GET ${W}/audit`]: () => ({ items: [], next: null }),
     });
     renderApp(path);
     expect(await screen.findByText("Nothing has been logged yet")).toBeInTheDocument();

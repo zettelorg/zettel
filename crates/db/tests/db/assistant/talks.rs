@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AiConversationId, AiConversationTitle, ApiErrorCode, ChangeKey, Made, NewAiConversation,
-    TokenScope, WorkspaceRole,
+    PartOf, TokenScope, WorkspaceRole,
 };
 use zettel_db::assistant::MOST_CONVERSATIONS;
 use zettel_db::{Db, DoneAlready, NamedChange, Refusal, Scope};
@@ -24,7 +24,10 @@ async fn told(db: &Db, scope: &Scope, conversation: AiConversationId) -> Result<
         instead_of: None,
     };
     Ok(vec![
-        refusal(db.ai_conversation(scope, conversation, None).await)?,
+        refusal(
+            db.ai_conversation(scope, conversation, PartOf::default())
+                .await,
+        )?,
         refusal(
             db.rename_ai_conversation(scope, conversation, &title("Mine")?)
                 .await,
@@ -55,7 +58,9 @@ async fn a_conversation_is_there_for_its_person_and_for_nobody_else() -> Result<
     // The same person in another workspace does not have it there.
     let elsewhere = scope(db, &t.world.both, t.world.b.id).await?;
     let of_both = talk(db, &both, "Mine").await?;
-    let wrong_place = db.ai_conversation(&elsewhere, of_both, None).await;
+    let wrong_place = db
+        .ai_conversation(&elsewhere, of_both, PartOf::default())
+        .await;
     assert_eq!(refusal(wrong_place)?, Refusal::NO_CONVERSATION);
     db.delete_ai_conversation(&both, of_both).await?;
 
@@ -63,10 +68,10 @@ async fn a_conversation_is_there_for_its_person_and_for_nobody_else() -> Result<
     let program = token_scope(&t.test_db, db, a, &a.member, TokenScope::Admin).await?;
     assert_eq!(
         told(db, &program, t.conversation).await?,
-        [Refusal::TOKEN_TOO_WEAK; 4]
+        [Refusal::TAKES_A_PERSON; 4]
     );
     let listed = db.ai_conversations(&program).await;
-    assert_eq!(refusal(listed)?, Refusal::TOKEN_TOO_WEAK);
+    assert_eq!(refusal(listed)?, Refusal::TAKES_A_PERSON);
     // Nor the assistant itself, which reads pages for its person.
     let found = db.assistant_by_session(&session_hash(&a.member)?).await?;
     let assistant = db.enter(&found.context("not signed in")?, a.id).await?;
@@ -144,12 +149,16 @@ async fn conversations_go_with_the_membership_and_stay_while_somebody_is_a_guest
     db.change_role(&t.owner, member, WorkspaceRole::Guest)
         .await?;
     let as_guest = scope(db, &a.member, a.id).await?;
-    let hidden = db.ai_conversation(&as_guest, t.conversation, None).await;
+    let hidden = db
+        .ai_conversation(&as_guest, t.conversation, PartOf::default())
+        .await;
     assert_eq!(refused_as(hidden), Some(ApiErrorCode::Forbidden));
     db.change_role(&t.owner, member, WorkspaceRole::Member)
         .await?;
     let back = scope(db, &a.member, a.id).await?;
-    let kept = db.ai_conversation(&back, t.conversation, None).await?;
+    let kept = db
+        .ai_conversation(&back, t.conversation, PartOf::default())
+        .await?;
     assert_eq!(kept.turns.len(), 2);
 
     assert_eq!(t.kept().await?, [Some("2 2 2 0 1".to_owned())]);

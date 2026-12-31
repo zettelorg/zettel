@@ -22,7 +22,7 @@ impl Ways {
     /// On a thread that `by` begins on `page`.
     async fn open(app: &App, a: &Fixture, by: &Actor, page: PageId) -> Result<Self> {
         let all = threads(a, page);
-        let new = json!({ "target": { "on": "page" }, "text": line("Who brings the map?") });
+        let new = json!({ "text": line("Who brings the map?") });
         let begun: Value = send(app, by, Method::POST, &all, new).await?.json()?;
         let id = |value: &Value| value.as_str().map(str::to_owned).context("no id");
         let answers = format!("{all}/{}/comments", id(&begun["id"])?);
@@ -32,11 +32,7 @@ impl Ways {
 
     fn each(&self, text: &Value) -> [(Method, &str, Value); 3] {
         [
-            (
-                Method::POST,
-                self.all.as_str(),
-                json!({ "target": { "on": "page" }, "text": text }),
-            ),
+            (Method::POST, self.all.as_str(), json!({ "text": text })),
             (Method::POST, self.answers.as_str(), json!({ "text": text })),
             (Method::PUT, self.own.as_str(), json!({ "text": text })),
         ]
@@ -139,7 +135,7 @@ async fn the_comments_of_a_thread_come_in_parts() -> Result<()> {
         let part = send(&app, &a.guest, Method::GET, &at, Value::Null).await?;
         assert_eq!(part.status, StatusCode::OK);
         let part: Value = part.json()?;
-        let comments = ids(&part["comments"])?;
+        let comments = ids(&part["items"])?;
         assert!(
             !comments.is_empty() && comments.len() <= 50,
             "{}",
@@ -167,7 +163,7 @@ async fn the_comments_of_a_thread_come_in_parts() -> Result<()> {
         .await?
         .json()?;
     assert_eq!(
-        (&behind["comments"], &behind["next"]),
+        (&behind["items"], &behind["next"]),
         (&json!([]), &Value::Null)
     );
     db.close().await
@@ -198,7 +194,7 @@ async fn a_comment_that_cannot_be_read_says_so_and_can_go() -> Result<()> {
         let listed = send(&app, &a.guest, Method::GET, &all, Value::Null).await?;
         assert_eq!(listed.status, StatusCode::OK, "{body}");
         let listed: Value = listed.json()?;
-        let open = &listed["threads"][0];
+        let open = &listed["items"][0];
         assert_eq!(open["first"]["said"]["kind"], json!("text"), "{body}");
         assert_eq!(
             open["last"]["said"],
@@ -215,7 +211,7 @@ async fn a_comment_that_cannot_be_read_says_so_and_can_go() -> Result<()> {
         .await?;
         assert_eq!(whole.status, StatusCode::OK, "{body}");
         let whole: Value = whole.json()?;
-        let damaged = &whole["comments"][1];
+        let damaged = &whole["items"][1];
         assert_eq!(damaged["said"], json!({ "kind": "unreadable" }), "{body}");
         // Who wrote it and when is sound, and is told.
         assert_eq!(damaged["id"], json!(comments.answer.0.to_string()));
@@ -230,7 +226,9 @@ async fn a_comment_that_cannot_be_read_says_so_and_can_go() -> Result<()> {
     let again = json!({ "text": line("Since Tuesday.") });
     let healed = send(&app, &a.guest, Method::PUT, &answer, again).await?;
     assert_eq!(healed.status, StatusCode::OK);
-    assert_eq!(healed.json::<Value>()?["said"]["kind"], json!("text"));
+    let healed: Value = healed.json()?;
+    assert_eq!(healed["comment"]["said"]["kind"], json!("text"));
+    assert_eq!(healed["was"], json!({ "kind": "unreadable" }));
     // Or somebody with full access takes it away, and its author can as well.
     assert_eq!(spoil(comments.answer, "[]").await?, 1);
     let gone = send(&app, &a.owner, Method::DELETE, &answer, Value::Null).await?;

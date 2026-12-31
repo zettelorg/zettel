@@ -4,9 +4,9 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessLevel, ApiErrorCode, ApiTokenSecret, CommentBody, GroupName, Inline, InviteRole,
-    InviteViewer, NewApiToken, NewThread, NotificationState, RestrictKeep, SpaceAssistant,
-    SpaceEdit, SpaceOrder, TakeoverReason, ThreadTarget, TokenLifetime, TokenName, TokenScope,
-    WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    InviteViewer, NewApiToken, NotificationState, PartOf, RestrictKeep, SpaceAssistant, SpaceOrder,
+    TakeoverReason, TokenLifetime, TokenName, TokenScope, WorkspaceName, WorkspaceRole,
+    WorkspaceSlug,
 };
 use zettel_db::{Db, Invitee, Scope};
 use zettel_test_support::TestDb;
@@ -14,7 +14,7 @@ use zettel_test_support::fixtures::{Fixture, PageWorld, PublicWorld, World, word
 
 use super::invites::{invite, link, made};
 use super::{EVERYWHERE, code, furnish, tenant_rows};
-use crate::access::{new_space, person, set};
+use crate::access::{new_space, person, reorder, set};
 use crate::support::{scope, session, world};
 
 /// Gives the owner of both workspaces an API token, a place in a group and an open invite in this one.
@@ -44,7 +44,7 @@ const LEFT: &str = "INSERT INTO comment_marks_left (workspace_id, page_id, threa
      SELECT workspace_id, page_id, gen_random_uuid(), created_by FROM comment_threads";
 
 /// A new thread that mentions the owner and the member of each workspace, and whoever is in both.
-fn to_everybody(world: &World) -> Result<NewThread> {
+fn to_everybody(world: &World) -> Result<CommentBody> {
     let (a, b) = (&world.a, &world.b);
     let everybody = [
         a.owner.id,
@@ -56,10 +56,7 @@ fn to_everybody(world: &World) -> Result<NewThread> {
     let mut text = words("Everybody: ");
     let mentions = everybody.iter();
     text.extend(mentions.map(|&user_id| Inline::Mention { id: None, user_id }));
-    Ok(NewThread {
-        target: ThreadTarget::Page,
-        text: CommentBody::try_from(text)?,
-    })
+    Ok(CommentBody::try_from(text)?)
 }
 
 /// In each workspace its admin begins a thread on `root` and mentions people of both. Whoever made the page and
@@ -137,10 +134,12 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
 
     // What is said in one workspace tells nobody in the other, whoever it mentions, and what somebody was told
     // there is not in their inbox here: not to read, and not to mark.
-    let theirs = db.notifications(&elsewhere, None, None).await?;
-    let theirs = theirs.notifications.first().context("nothing there")?.id;
-    let mine = db.notifications(&both, None, None).await?;
-    let [mine] = &mine.notifications[..] else {
+    let theirs = db
+        .notifications(&elsewhere, None, PartOf::default())
+        .await?;
+    let theirs = theirs.items.first().context("nothing there")?.id;
+    let mine = db.notifications(&both, None, PartOf::default()).await?;
+    let [mine] = &mine.items[..] else {
         anyhow::bail!("{mine:?}");
     };
     assert_eq!(mine.page.page_id, pages.root);
@@ -152,8 +151,8 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     db.set_notification_state(&both, mine.id, read).await?;
     let new = to_everybody(&world)?;
     let more = db.create_thread(&owner, pages.root, &new).await?;
-    let newest = db.notifications(&both, None, None).await?;
-    let newest = newest.notifications.first().context("nothing here")?.id;
+    let newest = db.notifications(&both, None, PartOf::default()).await?;
+    let newest = newest.items.first().context("nothing here")?.id;
     db.set_notifications_read(&both, newest).await?;
     let _ = db.delete_thread(&owner, (pages.root, more.id)).await?;
     b.after("comments and what is told of them").await?;
@@ -173,8 +172,7 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     let new = new_space("Kitchen", Some(AccessLevel::Edit))?;
     let space = db.create_space(&both, &new).await?.id;
     let order = SpaceOrder::First;
-    db.edit_space(&both, space, &SpaceEdit::Reorder { order })
-        .await?;
+    db.edit_space(&both, space, &reorder(order)).await?;
     let guest = person(&world.a.guest);
     db.set_space_grant(&both, space, set(guest, AccessLevel::View))
         .await?;

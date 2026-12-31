@@ -3,11 +3,11 @@
 
 use std::collections::BTreeSet;
 
-use zettel_ops::{Answer, Catalog, Effect, Operation};
+use zettel_ops::{Answer, Catalog, Effect, Kind, Operation};
 
 use crate::arguments::WORKSPACE;
 use crate::client::ClientError;
-use crate::lists::{is_simple_read, items};
+use crate::lists::{Lists, is_simple_read, items};
 use crate::path::Segment;
 use crate::problem::Problem;
 
@@ -62,7 +62,7 @@ fn check(catalog: &Catalog, operation: &Operation, path: &[(&str, Segment)]) -> 
         }
         at = above;
     }
-    // Of several lists the one with what the operation answers with: a new page is not in the trash.
+    // Of several lists the one with what the operation answers with.
     let schemas = catalog.schemas();
     let made = match &operation.answer {
         Answer::Json(shape) => schemas.reachable(shape.schema()),
@@ -77,6 +77,23 @@ fn check(catalog: &Catalog, operation: &Operation, path: &[(&str, Segment)]) -> 
         has_it && it.path.placeholders().all(|name| name == WORKSPACE)
     });
     all.map(|it| line(it, path))
+        .or_else(|| lists_it(catalog, operation))
+}
+
+/// The command of the same group that lists what has an id like the thing that `operation` answers with: of a page that is
+/// the tree, and not the trash.
+fn lists_it(catalog: &Catalog, operation: &Operation) -> Option<String> {
+    let Answer::Json(shape) = &operation.answer else {
+        return None;
+    };
+    let fields = catalog.schemas().fields(shape.schema())?.all;
+    let id = fields.into_iter().find(|field| field.name == "id")?;
+    let Kind::Id(id) = id.kind else {
+        return None;
+    };
+    Lists::new(catalog)
+        .beside(&id, operation)
+        .map(str::to_owned)
 }
 
 /// The commands of the same group that only read and need nothing but what is in the path.
@@ -114,6 +131,7 @@ mod tests {
             ("add_group_member", Some("ztl groups list")),
             ("create_page", Some("ztl pages list-tree")),
             ("move_page", Some("ztl pages get 7")),
+            ("trash_pages", Some("ztl pages list-trashed")),
             ("delete_page", Some("ztl pages get 7")),
             ("set_page_access", Some("ztl sharing page-access 7")),
             ("create_token", Some("ztl tokens list")),
@@ -121,6 +139,8 @@ mod tests {
             ("change_member_role", Some("ztl members list")),
             ("rename_workspace", Some("ztl workspaces get")),
             ("change_password", None),
+            // Only an admin of the server may list them all.
+            ("create_workspace", None),
         ] {
             let operation = catalog.find(id).unwrap();
             let names = operation.path.placeholders();

@@ -7,8 +7,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    AiConversation, AiConversationEdit, AiConversationId, AiConversationTurns, AiLookup, AiPage,
-    AiSource, AiTurn, AiTurnId, NewAiConversation, PageId, PageNode, WorkspaceId,
+    AiConversation, AiConversationEdit, AiConversationId, AiConversationList, AiConversationTurns,
+    AiLookup, AiPage, AiSource, AiTurn, NewAiConversation, PageId, PageNode, PartOf, WorkspaceId,
 };
 use zettel_db::assistant::{Lookup, StoredConversation, StoredTurn};
 
@@ -25,12 +25,6 @@ pub(crate) struct ConversationPath {
     conversation_id: AiConversationId,
 }
 
-/// `?before=`
-#[derive(Debug, Deserialize)]
-pub(crate) struct Before {
-    before: Option<AiTurnId>,
-}
-
 /// Lists the caller's conversations with the assistant in this workspace, the one that was used last first.
 ///
 /// There are at most 500. Nobody else gets them, whatever they are in the workspace.
@@ -43,15 +37,15 @@ pub(crate) struct Before {
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "The caller's conversations", body = [AiConversation]),
+        (status = 200, description = "The caller's conversations", body = AiConversationList),
         Refusals,
     )
 )]
 pub(crate) async fn list_assistant_conversations(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
-) -> Result<Json<Vec<AiConversation>>, AppError> {
-    Ok(Json(state.db().ai_conversations(&scope).await?))
+) -> Result<Json<AiConversationList>, AppError> {
+    Ok(Json(state.db().ai_conversations(&scope).await?.into()))
 }
 
 /// Begins a conversation with the assistant, in which nothing is asked yet.
@@ -85,8 +79,9 @@ pub(crate) async fn create_assistant_conversation(
     Ok((StatusCode::CREATED, Json(made)))
 }
 
-/// Gets one of the caller's conversations with the last of its questions and their answers: up to 20, and fewer
-/// when they are long.
+/// Gets one of the caller's conversations with its questions and their answers, the newest first.
+///
+/// A part has fewer than were asked for when they are long.
 ///
 /// An answer names the pages that it rests on by numbers. Each of them is as the caller may know it now: one that
 /// they cannot open any more has neither an id nor a title.
@@ -98,7 +93,7 @@ pub(crate) async fn create_assistant_conversation(
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("conversation_id" = AiConversationId, Path),
-        ("before" = Option<AiTurnId>, Query, description = "The `earlier` of the part after this one, which is its first id; left out for the last questions"),
+        PartOf<AiConversationTurns>,
     ),
     responses(
         (status = 200, description = "The conversation", body = AiConversationTurns),
@@ -109,10 +104,10 @@ pub(crate) async fn get_assistant_conversation(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
     PathParams(ConversationPath { conversation_id }): PathParams<ConversationPath>,
-    Query(Before { before }): Query<Before>,
+    Query(part): Query<PartOf<AiConversationTurns>>,
 ) -> Result<Json<AiConversationTurns>, AppError> {
     let db = state.db();
-    let stored = db.ai_conversation(&scope, conversation_id, before).await?;
+    let stored = db.ai_conversation(&scope, conversation_id, part).await?;
     // Reading Markdown takes the processor a while when an answer is long.
     let shown = state.cpu().run(Lane::Interactive, move || shown(stored));
     Ok(Json(shown.await?))
@@ -235,9 +230,9 @@ fn shown(stored: StoredConversation) -> AiConversationTurns {
     let readable = Readable(pages.collect());
     AiConversationTurns {
         conversation: stored.conversation,
-        turns: (stored.turns.into_iter())
+        items: (stored.turns.into_iter())
             .map(|turn| readable.turn(turn))
             .collect(),
-        earlier: stored.earlier,
+        next: stored.next,
     }
 }

@@ -25,7 +25,7 @@ fn through_the_group(
     let (mut best, mut next) = (None, Some(list));
     while let Some(list) = next.and_then(|list| forest.lists.get(&list)) {
         for member in members {
-            let is_guest = *member == forest.guest;
+            let is_guest = forest.is_guest(*member);
             for (to, level) in &list.grants {
                 if *to == group || (*to == Grantee::Everyone && !is_guest) {
                     let highest = if is_guest {

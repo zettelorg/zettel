@@ -8,15 +8,15 @@
 //! **It decides about no permission.** Whether a call is allowed is decided where it is for everybody else, by
 //! the route.
 //!
-//! What it adds is for the case that the caller is a model which has just read what a stranger wrote:
+//! What it adds is for the case that the caller is a model:
 //!
-//! - what shares or deletes for good is marked as something that only a call by its own name may reach
-//!   ([`Reached`]),
-//! - agreeing that other people can read a page is a tool of its own (`consent.rs`),
-//! - whatever changes something says what it does, and that has to be true ([`Approval`]),
+//! - a change that the server could not make for a moment, or cannot say of whether it was made, is sent again and
+//!   made once (`repeat.rs`),
 //! - nothing goes into a call that its definition does not know, and nothing that is endless (`check.rs`),
 //! - characters that show nothing are shown (`text.rs`),
-//! - a file is written as base64, and a search says less about each page (`file.rs`, `hits.rs`).
+//! - a file is written as base64 or named by its address, in one tool for both routes, a long page is read in parts, a search
+//!   says less about each page, a comment is Markdown alone, and the tree is one text (`file.rs`, `page.rs`, `hits.rs`,
+//!   `comments.rs`, `tree.rs`).
 //!
 //! An answer can have many megabytes. It is passed on as the bytes that the route has sent ([`Reply`]), and
 //! nothing is made of them but the piece that goes out next (`written.rs`).
@@ -24,34 +24,35 @@
 //! How a model gets to know of the tools is not decided here: the MCP endpoint is one way (`zettel-mcp`).
 
 mod api;
-mod approval;
 mod brief;
 mod caller;
 mod check;
-mod consent;
-mod destination;
+mod comments;
 mod excerpt;
 mod failure;
 mod file;
 mod hits;
 mod input;
+mod page;
+mod repeat;
 mod reply;
 #[cfg(test)]
 mod testing;
 mod text;
+mod tool_call;
 mod tools;
-pub mod words;
+mod tree;
 mod written;
 
 pub use api::Api;
-pub use approval::Approval;
 pub use caller::Caller;
 pub use failure::{Failure, ToolProblem};
-pub use file::MOST_CHARS_OF_A_FILE;
 pub use input::Fault;
+pub use repeat::MOST_TIME;
 pub use reply::Reply;
 pub use text::capped;
-pub use tools::{NotATool, Reached, Tool, Tools};
+pub use tool_call::ToolCall;
+pub use tools::{NotATool, Tool, Tools};
 pub use written::{Length, as_text};
 
 /// The arguments of a call, or the schema of them.

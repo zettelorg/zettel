@@ -53,8 +53,8 @@ export function Subpages({ node, editable }: SubpagesProps) {
           <ul>
             {pages.map((page) => (
               <li key={page.id}>
-                {/* The server gives every page its position: without one it is not made yet. */}
-                {page.position === null ? (
+                {/* The server gives every page its sort key: without one it is not made yet. */}
+                {page.sort_key === null ? (
                   <span aria-busy="true" className={`${row} opacity-60`}>
                     <Glyph icon={page.icon} />
                     <Title title={page.title} />

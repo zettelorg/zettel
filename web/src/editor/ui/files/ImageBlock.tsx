@@ -1,5 +1,5 @@
 import { Image as ImageIcon, ImageOff } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import type { FileId } from "@/api/types";
 import { Icon } from "@/ui";
@@ -37,7 +37,8 @@ const UNDESCRIBED = "Image without a description";
 
 /**
  * The words for a picture, for those who cannot see it. Written when the field is left, as a step
- * of undo of its own.
+ * of undo of its own, and also when the field goes without being left: with its page, or with the
+ * window.
  */
 function Description({ part }: { part: FilePartProps }) {
   const alt = altOf(part);
@@ -49,6 +50,19 @@ function Description({ part }: { part: FilePartProps }) {
       part.setAttribute("description", "alt", draft === "" ? null : draft);
     setDraft(null);
   };
+  const latest = useRef(keep);
+  useLayoutEffect(() => {
+    latest.current = keep;
+  });
+  // Before the editor goes with the page, which is why this cannot wait for an effect.
+  useLayoutEffect(() => {
+    const go = () => latest.current();
+    window.addEventListener("pagehide", go);
+    return () => {
+      window.removeEventListener("pagehide", go);
+      go();
+    };
+  }, []);
   const decide = (kept: boolean) => {
     isDecided.current = true;
     if (kept) keep();

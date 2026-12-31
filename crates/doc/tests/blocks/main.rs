@@ -12,8 +12,6 @@ mod copy;
 #[cfg(test)]
 mod editor_pages;
 #[cfg(test)]
-mod extent;
-#[cfg(test)]
 mod generate;
 #[cfg(test)]
 mod history;
@@ -25,6 +23,10 @@ mod markdown;
 mod markdown_hostile;
 #[cfg(test)]
 mod markdown_loss;
+#[cfg(test)]
+mod markdown_pieces;
+#[cfg(test)]
+mod markdown_pieces_properties;
 #[cfg(test)]
 mod markdown_properties;
 #[cfg(test)]
@@ -48,6 +50,8 @@ mod properties;
 #[cfg(test)]
 mod read;
 #[cfg(test)]
+mod remarks;
+#[cfg(test)]
 mod replace;
 #[cfg(test)]
 mod shown_links;
@@ -63,5 +67,7 @@ mod text;
 mod tidy;
 #[cfg(test)]
 mod weight;
+#[cfg(test)]
+mod words;
 #[cfg(test)]
 mod write;

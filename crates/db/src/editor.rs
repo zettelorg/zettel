@@ -3,12 +3,10 @@
 //! that it had.
 
 use uuid::Uuid;
-use zettel_api::{AccessLevel, EditedThrough, Editor, PageId, Person, TokenName, TokenVia};
-use zettel_collab::Through;
+use zettel_api::{AccessLevel, EditedThrough, Editor, Person, TokenName, TokenVia};
 
-use crate::DbError;
 use crate::codec::decode;
-use crate::write::WorkspaceTx;
+use crate::{DbError, Scope};
 
 /// The word for pages that an import has made.
 const IMPORT: &str = "import";
@@ -65,51 +63,54 @@ pub(crate) fn editor(person: Option<Person>, how: How, reader: AccessLevel) -> O
     person.map(|person| Editor { person, through })
 }
 
-/// What is written down beside a page about its last edit.
-#[derive(Debug, Clone, Copy)]
-enum Written {
-    /// By the caller: with this program, or at a browser.
-    ByCaller(Option<Through>),
-    ByImport,
+/// Who edits pages in a transaction: the caller, with this program or at a browser, or an import of theirs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EditedBy {
+    Caller,
+    Import,
 }
 
-/// Writes down that the caller has made these pages or changed their titles just now.
-pub(crate) async fn edited_by_caller(
-    tx: &mut WorkspaceTx,
-    pages: &[PageId],
-) -> Result<(), DbError> {
-    let through = tx.scope().through();
-    write(tx, pages, Written::ByCaller(through)).await
-}
-
-/// The same for pages that an import of the caller has made.
-pub(crate) async fn made_by_import(tx: &mut WorkspaceTx, pages: &[PageId]) -> Result<(), DbError> {
-    write(tx, pages, Written::ByImport).await
-}
-
-async fn write(tx: &mut WorkspaceTx, pages: &[PageId], how: Written) -> Result<(), DbError> {
-    let (via, token) = match how {
-        Written::ByCaller(through) => (
-            through.map(|it| it.via.as_str()),
-            through.map(|it| it.token.0),
-        ),
-        Written::ByImport => (Some(IMPORT), None),
+/// The columns of `pages` about its last edit, for a statement of a workspace that writes a page. Whatever makes a page or
+/// changes its title writes them with it, in the one statement: [`edit_values`] in the same order.
+macro_rules! edit_columns {
+    () => {
+        "edited_by, edited_via, edited_token"
     };
-    let pages: Vec<Uuid> = pages.iter().map(|page| page.0).collect();
-    sqlx::query(
-        "UPDATE pages
-            SET edited_by = $3, edited_via = $4,
-                edited_token = (SELECT name FROM api_tokens WHERE workspace_id = $1 AND id = $5)
-          WHERE workspace_id = $1 AND id = ANY($2)",
-    )
-    .bind(tx.scope().workspace_id().0)
-    .bind(pages)
-    .bind(tx.scope().user_id().0)
-    .bind(via)
-    .bind(token)
-    .execute(tx.conn())
-    .await?;
-    Ok(())
+}
+
+/// The values of [`edit_columns`], bound as [`EditedBy::values`] gives them.
+macro_rules! edit_values {
+    ($by:literal, $via:literal, $token:literal) => {
+        concat!($by, ", ", $via, ", ", $crate::editor::token_name!($token))
+    };
+}
+
+/// What the owner of the token `$token` calls it now, or `NULL`: it is written down, so that it is known when the token is
+/// gone.
+macro_rules! token_name {
+    ($token:literal) => {
+        concat!(
+            "(SELECT name FROM api_tokens WHERE workspace_id = $1 AND id = ",
+            $token,
+            ")"
+        )
+    };
+}
+pub(crate) use {edit_columns, edit_values, token_name};
+
+impl EditedBy {
+    /// Whoever it is, the word for the program, and its token.
+    pub(crate) fn values(self, scope: &Scope) -> (Uuid, Option<&'static str>, Option<Uuid>) {
+        let through = scope.through();
+        let (via, token) = match self {
+            Self::Caller => (
+                through.map(|it| it.via.as_str()),
+                through.map(|it| it.token.0),
+            ),
+            Self::Import => (Some(IMPORT), None),
+        };
+        (scope.user_id().0, via, token)
+    }
 }
 
 #[cfg(test)]

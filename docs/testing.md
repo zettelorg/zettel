@@ -100,8 +100,8 @@ stage.end().await                                        // it stops cleanly, an
   answer is `Told`: done, refused, or nothing, which is never the same as refused.
 - **`Wire`** stands between two programs. It cuts connections, delays them, or loses exactly one answer or one `COMMIT`.
 - **`Tap`** stands before the server and knows requests. It breaks the connection of the one that is meant, at one exact
-  `Moment`, and writes down how often each came: `journeys/once.rs` counts with it that a change is sent once, and
-  `journeys/sent_again.rs` sends it again, as a browser does by itself, and counts that it is made once.
+  `Moment`, and writes down how often each came: `journeys/once.rs` counts with it that nobody sends a change
+  twice but `ztl`, and `journeys/sent_again.rs` sends it again, as `ztl` and a browser do by themselves, and counts that it is made once.
 - **`OwnPostgres`** is a Postgres that a test kills and starts again. It writes to its disk like a real one, and needs
   Docker even if `ZETTEL_TEST_DATABASE_URL` is set.
 - **`Writer`** (`tests/journeys/writing/`) changes pages at random and keeps a book of what was answered. Whatever
@@ -148,8 +148,9 @@ ZETTEL_MEMORY_SECONDS=300 mise run test:memory
 Plain `cargo test` does not run setup scripts, so these tests fail there with a message that says so.
 
 **Another Postgres.** The docker daemon may be a remote one (`DOCKER_HOST`, with TLS), as long as the ports that it publishes can be reached on that host.
-Or set `ZETTEL_TEST_DATABASE_URL` to the address of any Postgres, for somebody who may make databases there, such as
-`postgres://postgres:postgres@postgres:5432/postgres`. No container is started then, and only the template is made anew. Two runs
+Or set `ZETTEL_TEST_DATABASE_URL` to the address of any Postgres, for a superuser, such as
+`postgres://postgres:postgres@postgres:5432/postgres`: the tests make databases there, and one has Postgres tell how it does each statement, which
+it does for nobody else. No container is started then, and only the template is made anew. Two runs
 must not share one such server at the same time.
 
 If a container is ever left behind, because the machine crashed or its watcher was killed, this removes it:
@@ -157,6 +158,15 @@ If a container is ever left behind, because the machine crashed or its watcher w
 ```sh
 docker rm -f $(docker ps -aq --filter label=zettel.test-support=nextest-postgres)
 ```
+
+**A new statement for a reader.** Whatever `crates/db` asks with `as_reader`, `as_person`, `as_assistant_of` or `as_visitor` is also asked in
+`crates/db/tests/db/plans/asked.rs`, or in `parts.rs` beside it if the answer comes in parts. The test there has a workspace with 9,000 pages, and
+fails for a line of the sources that it never comes by. It compares three things:
+
+- **The work** with a plan for the values of a statement and with the one plan for all values that a server uses. The second must not be far more.
+- **A later part** of a list with the first one. It must not be more work.
+- **The rows** of a statement that names the access lists that it asks about (`readable_cte!(among …)`) with those that it gives when it asks about all
+  of them. They differ if a list is not named, and then somebody would miss a page that they can read. For this, ask for a page where that list counts.
 
 ## A backup
 
@@ -211,7 +221,13 @@ file with the name of the last migration. Give that file a variant of `Shipped` 
 run the tests of upgrades (`mise run test:rust:e2e`), and commit the list, the file and the variant together. From then
 on those migrations cannot change, and that file is never made again or edited: it is what a server of that release
 left. A release without a new migration needs no new file and no new variant: the script finds that the newest
-migration has shipped, checks the list, and leaves everything as it is.
+migration has shipped, checks the list, and leaves the data as it is.
+
+**The API of the release** is kept by the same command, as `crates/e2e/shipped/openapi.json`: the document of the tag that
+`.release-please-manifest.json` names. `crates/ops/tests/since_release` compares it with the one of today. A route, a parameter, a field, a
+variant or a word that is gone, one that has to be sent now, and a value of another type would break what people have written for that release,
+so the test fails for each that is not in `accepted.rs` there, with the reason why it has to go. What can stay a while is marked as `deprecated`
+instead: it works as before, no AI assistant is shown it, and `ztl` says so in its help. After a release that list is empty again.
 
 The script fills the server of the checkout, so the checkout has to have the schema of the release. If a migration has
 landed since, run it in a checkout of the release's tag and bring `crates/e2e/shipped/` over.

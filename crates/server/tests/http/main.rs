@@ -20,6 +20,7 @@ mod me;
 mod meta;
 mod openapi;
 mod operations;
+mod outages;
 mod pages;
 mod personal;
 mod policies;

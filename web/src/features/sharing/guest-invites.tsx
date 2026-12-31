@@ -3,17 +3,19 @@ import { useId, useState } from "react";
 import { REMAKE } from "@/api/errors";
 import { messageAt } from "@/api/form-problem";
 import { unknownOutcome } from "@/api/outcome";
-import type { GuestLevel, Invite, InviteLifetime, PageId } from "@/api/types";
+import type { Invite, PageId } from "@/api/types";
 import {
   Confirm,
   Failures,
   FormDialog,
   lifetimeOptions,
+  lifetimeOrder,
   problemIn,
   RowMenu,
   When,
   type Secret,
 } from "@/features/settings";
+import { useFormDraft } from "@/lib/form-draft";
 import { MenuItem, Select, Tag, TextField } from "@/ui";
 
 import { guestLevels, levelMeans, levelNames } from "./levels";
@@ -46,9 +48,13 @@ export function GuestInviteDialog({
   onCreated,
   onClose,
 }: GuestInviteDialogProps) {
-  const [level, setLevel] = useState<GuestLevel>("view");
-  const [label, setLabel] = useState(email);
-  const [lifetime, setLifetime] = useState<InviteLifetime>("week");
+  // For another address it is another invite: what was typed for the last one stays with that.
+  const draft = useFormDraft(`guest:${page}:${email}`, (kept) => ({
+    level: kept.choice("level", guestLevels, "view"),
+    label: kept.text("label", email),
+    lifetime: kept.choice("lifetime", lifetimeOrder, "week"),
+  }));
+  const { level, label, lifetime } = draft.fields;
   const create = useCreateGuestInvite(page, onCreated);
   const problem = problemIn(create.error, { inputs: { label: "label" } }, modeRefusals);
   return (
@@ -58,20 +64,21 @@ export function GuestInviteDialog({
       submitLabel={create.remakes ? REMAKE : "Create invite"}
       pending={create.isPending}
       error={unknownOutcome(create.error) ?? messageAt(problem, "form")}
-      onSubmit={() => create.mutate({ level, label: label.trim(), lifetime })}
+      onSubmit={() => draft.storedBy(create.mutateAsync({ level, label: label.trim(), lifetime }))}
       onClose={onClose}
+      draft={draft}
     >
       <Select
         label="The guest"
         value={level}
-        onValueChange={setLevel}
+        onValueChange={(next) => draft.change({ level: next })}
         options={levelOptions}
         description={levelMeans[level]}
       />
       <TextField
         label="Note"
         value={label}
-        onValueChange={setLabel}
+        onValueChange={(next) => draft.change({ label: next })}
         maxLength={100}
         autoComplete="off"
         description="Tells this invite from others in the list. Only people with full access to the page see it."
@@ -80,7 +87,7 @@ export function GuestInviteDialog({
       <Select
         label="The link works for"
         value={lifetime}
-        onValueChange={setLifetime}
+        onValueChange={(next) => draft.change({ lifetime: next })}
         options={lifetimeOptions}
       />
     </FormDialog>

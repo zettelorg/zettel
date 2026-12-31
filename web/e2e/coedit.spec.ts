@@ -178,13 +178,13 @@ test("7. Bob may only read for a while: his text takes no typing then, says noth
     path,
     body: { keep: "current_people" },
   });
-  expect(own.status, JSON.stringify(own.body)).toBe(204);
+  expect(own.status, JSON.stringify(own.body)).toBe(200);
   const everybodyMay = async (level: "view" | "edit") => {
     const set = await call(anas, `PUT ${P}/access`, {
       path,
-      body: { grantee: { kind: "everyone" }, change: { change: "set", level } },
+      body: { everyone: true, level },
     });
-    expect(set.status, JSON.stringify(set.body)).toBe(204);
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
   };
   await settled(here());
   await caretAtEndOf(bobs, 2);

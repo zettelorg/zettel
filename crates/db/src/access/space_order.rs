@@ -11,11 +11,37 @@ use crate::tree::{LockedSpace, Other, Place, place};
 use crate::write::WorkspaceTx;
 use crate::{DbError, Refusal, WorkspaceSignal};
 
+/// The order in which people see spaces, for an `ORDER BY` and to compare the rows of `spaces` by: team spaces in
+/// their order, and then the private ones.
+macro_rules! in_order_of_spaces {
+    ($space:literal) => {
+        concat!(
+            $space,
+            ".kind = 'private', ",
+            $space,
+            ".position, ",
+            $space,
+            ".id"
+        )
+    };
+}
+pub(crate) use in_order_of_spaces;
+
 /// For a space that does not exist and for one that the caller cannot open: they must not be told apart.
 const NO_NEIGHBOUR: Refusal = Refusal::new(
     ApiErrorCode::BadRequest,
-    "`order` does not name another team space that you can open",
+    "`before_space_id` or `after_space_id` does not name another team space that you can open",
 );
+
+/// The same about what the request names it with.
+const fn no_neighbour(order: SpaceOrder) -> Refusal {
+    match order {
+        // These name none.
+        SpaceOrder::First | SpaceOrder::Last => NO_NEIGHBOUR.in_field("position"),
+        SpaceOrder::Before { .. } => NO_NEIGHBOUR.in_field("before_space_id"),
+        SpaceOrder::After { .. } => NO_NEIGHBOUR.in_field("after_space_id"),
+    }
+}
 
 /// Every team space of the workspace in its order, hidden ones included. Nothing of them goes in an
 /// answer.
@@ -57,7 +83,7 @@ pub(super) async fn reorder(
     let Place {
         position,
         renumbered,
-    } = place(&others, order, NO_NEIGHBOUR)?;
+    } = place(&others, order, no_neighbour(order))?;
     let mut changed = renumbered;
     changed.push((space.space_id(), position));
     if changed.len() > 1 {

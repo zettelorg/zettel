@@ -47,6 +47,74 @@ async fn what_cannot_be_taken_back_is_asked_about() {
     assert_eq!(server.changes().len(), 2);
 }
 
+/// A server that refuses whatever it has to ask about, as the real one does if other people could see the page then.
+async fn shared_there() -> Fake {
+    Fake::start(|request, _| {
+        if request.line.starts_with("GET ") || request.body.contains(r#""access_change":"accept""#)
+        {
+            return json(200, &page("Soup"));
+        }
+        error(409, "access_would_change", "other people can see it", None)
+    })
+    .await
+}
+
+/// Whoever types a command may not know who reads what there. The server knows, and they are asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_is_asked_if_other_people_could_see_a_page() {
+    let server = shared_there().await;
+    let home = Home::with_token(&server);
+    for command in [
+        format!("pages move {ID} --space-id {ID}"),
+        format!("pages restore {ID} --space-id {ID}"),
+    ] {
+        let before = server.changes().len();
+        let mut terminal = home.at_terminal(&command);
+        terminal.wait_for("Go on? [y/N] ");
+        let screen = terminal.screen();
+        for line in [
+            "This changes who can see the page.\n",
+            "  page: \"Soup\"\n",
+            &format!("  space-id: {ID}\n"),
+        ] {
+            assert!(screen.contains(line), "{line} is not in {screen}");
+        }
+        terminal.types("n\n");
+        assert_eq!(terminal.ends(), 1);
+        assert_eq!(server.changes().len(), before + 1);
+
+        let mut terminal = home.at_terminal(&command);
+        terminal.wait_for("Go on? [y/N] ");
+        terminal.types("y\n");
+        assert_eq!(terminal.ends(), 0);
+        let sent = server.changes().split_off(before + 1);
+        let [asked, agreed] = sent.as_slice() else {
+            panic!("{sent:?}");
+        };
+        assert!(asked.body.contains(r#""access_change":"ask""#), "{asked:?}");
+        assert!(agreed.body.contains(r#""access_change":"accept""#));
+        // It is another change than the one that was refused.
+        assert_ne!(asked.header("change-key"), agreed.header("change-key"));
+    }
+}
+
+/// A script says it with either of two flags, and hears what to say if it has not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_says_that_other_people_may_see_a_page() {
+    let server = shared_there().await;
+    let home = Home::with_token(&server);
+    let command = format!("pages move {ID} --space-id {ID}");
+    let ran = home.run(&command).await;
+    assert!(ran.failed(6).contains("--access-change accept"), "{ran:?}");
+    for yes in ["--access-change accept", "--yes"] {
+        home.run(&format!("{command} {yes}")).await.printed();
+    }
+    // Whoever has said `ask` has the answer, at a terminal too.
+    let mut terminal = home.at_terminal(&format!("{command} --access-change ask"));
+    assert_eq!(terminal.ends(), 6);
+    assert_eq!(server.changes().len(), 4);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_question_shows_what_is_agreed_to() {
     let server = Fake::always(204, "").await;
@@ -55,47 +123,64 @@ async fn a_question_shows_what_is_agreed_to() {
     home.keep_session(&server.address);
     let secret = home.path("secret");
     home.write("secret", "s3cret");
-    home.write(
-        "body",
-        r#"{ "grantee": { "kind": "everyone" }, "change": { "change": "set", "level": "full" } }"#,
-    );
+    home.write("body", r#"{ "everyone": true, "level": "full" }"#);
     let body = home.path("body");
     let (secret, body) = (secret.display(), body.display());
     for (command, lines) in [
         (
-            "sharing set-page-access ID --change.change set --change.level full --grantee.kind everyone".to_owned(),
-            vec!["change.change: set", "change.level: full", "grantee.kind: everyone"],
+            "sharing set-page-access ID --everyone true --level full".to_owned(),
+            vec!["everyone: true", "level: full"],
         ),
         (
             format!("sharing set-page-access ID --body {body}"),
-            vec!["change.level: full", "grantee.kind: everyone"],
+            vec!["everyone: true", "level: full"],
         ),
-        ("members change-role ID --role owner".to_owned(), vec!["role: owner"]),
         (
-            "tokens create --name Script --scope admin --lifetime year --reach.kind workspace \
-             --reach.mcp allowed".to_owned(),
-            vec!["scope: admin", "lifetime: year", "reach.kind: workspace", "reach.mcp: allowed", "name: Script"],
+            "members change-role ID --role owner".to_owned(),
+            vec!["role: owner"],
         ),
-        ("spaces create --name x --no-icon --no-everyone".to_owned(), vec!["everyone: nothing"]),
-        ("workspaces delete --confirm family".to_owned(), vec!["confirm: family"]),
+        (
+            "tokens create --name Script --scope admin --lifetime year --reach.kind workspace"
+                .to_owned(),
+            vec![
+                "scope: admin",
+                "lifetime: year",
+                "reach.kind: workspace",
+                "name: Script",
+            ],
+        ),
+        (
+            "spaces create --name x --everyone view".to_owned(),
+            vec!["everyone: view"],
+        ),
+        (
+            "workspaces delete --confirm family".to_owned(),
+            vec!["confirm: family"],
+        ),
         (
             format!("session reset-password --token-file {secret} --password-file {secret}"),
             vec!["password: (not shown)", "token: (not shown)"],
         ),
         (
             format!("raw PUT /api/workspaces/W/pages/P/access --body {body}"),
-            vec!["PUT /api/workspaces/W/pages/P/access", "change.level: full"],
+            vec!["PUT /api/workspaces/W/pages/P/access", "level: full"],
         ),
         (
             format!("raw DELETE /api/new?a=b --body {body}"),
-            vec!["DELETE /api/new?a=b", "grantee: (this ztl does not know what this is)"],
+            vec![
+                "DELETE /api/new?a=b",
+                "everyone: (this ztl does not know what this is)",
+            ],
         ),
     ] {
         let mut terminal = home.at_terminal(&command.replace("ID", ID));
         terminal.wait_for("Go on? [y/N] ");
         let screen = terminal.screen();
         for line in lines {
-            assert!(screen.contains(&format!("  {line}\n")), "{line} is not in {screen}");
+            assert!(
+                screen.contains(&format!("  {line}\n")),
+                "{line} is not in {screen}"
+            );
         }
         assert!(!screen.contains("s3cret"), "{screen}");
         terminal.types("n\n");

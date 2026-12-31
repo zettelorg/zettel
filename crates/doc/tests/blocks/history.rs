@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 use zettel_api::{Block, BlockChange, BlockContent, Inline, Mark, MarkdownLoss};
 use zettel_doc::blocks::{
-    Extent, KnownThreads, bring_back, compare, count_letters, read, replace, replace_among,
+    KnownThreads, bring_back, compare, count_letters, read, replace, replace_among,
 };
 use zettel_doc::engine::{DocEngine as _, Element};
 
@@ -236,7 +236,6 @@ proptest! {
         prop_assert_eq!(without_ids(&after), without_ids(&wanted));
     }
 
-    /// The list and the numbers that a person approves a change by come to the same.
     #[test]
     fn a_comparison_has_all_of_both_versions((older, newer) in (any_page(), any_page())) {
         let older = read(&page(older).tree().unwrap());
@@ -253,13 +252,7 @@ proptest! {
         // An id that is there twice counts once.
         prop_assert_eq!(without_ids(&shown), without_ids(&tidy(&newer)));
 
-        let count = |fits: fn(&BlockChange) -> bool| changes.iter().filter(|it| fits(it)).count();
-        let extent = Extent::between(&older, &newer);
-        prop_assert_eq!(extent.gone, count(|it| matches!(it, BlockChange::Removed { .. })));
-        prop_assert_eq!(extent.new, count(|it| matches!(it, BlockChange::Added { .. })));
-        prop_assert_eq!(extent.moved, count(|it| matches!(it, BlockChange::Moved { .. })));
-        prop_assert_eq!(extent.changed, count(|it| matches!(it, BlockChange::Changed { .. })));
-        let same = count(|it| matches!(it, BlockChange::Same { .. }));
-        prop_assert_eq!(same + extent.gone + extent.moved + extent.changed, older.len());
+        let of_the_older = changes.iter().filter(|it| !matches!(it, BlockChange::Added { .. }));
+        prop_assert_eq!(of_the_older.count(), older.len());
     }
 }

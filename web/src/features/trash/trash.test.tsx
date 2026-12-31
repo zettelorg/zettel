@@ -58,7 +58,7 @@ describe("the trash", () => {
     const user = userEvent.setup();
     let fail = true;
     serve([plan], {
-      [`GET ${W}/trash`]: () => (fail ? apiFailure("unavailable") : { pages: [plan], next: null }),
+      [`GET ${W}/trash`]: () => (fail ? apiFailure("unavailable") : { items: [plan], next: null }),
     });
     renderApp(path);
     expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load the trash\./);
@@ -130,7 +130,7 @@ describe("restoring a page", () => {
     await waitFor(() => expect(api.calls(`POST ${P}/restore`)).toHaveLength(1));
     expect(api.calls(`POST ${P}/restore`)[0]).toMatchObject({
       path: { workspace_id, page_id: plan.id },
-      body: { to: "original" },
+      body: { access_change: "ask" },
     });
     // Still in the trash, as far as anybody knows.
     expect(await row("Plan")).toBeInTheDocument();
@@ -157,8 +157,8 @@ describe("restoring a page", () => {
 
     await waitFor(() => expect(api.calls(`POST ${P}/restore`)).toHaveLength(1));
     expect(api.calls(`POST ${P}/restore`)[0]?.body).toEqual({
-      to: "into",
-      parent: { in: "space", space_id: general },
+      space_id: general,
+      position: "last",
       access_change: "ask",
     });
   });
@@ -166,7 +166,7 @@ describe("restoring a page", () => {
   it("asks for a place when the server says the page above is in the trash too", async () => {
     const { api } = serve([plan], {
       [`POST ${P}/restore`]: ({ body }) =>
-        body.to === "original" ? apiFailure("parent_trashed") : aPage(),
+        body.space_id === undefined ? apiFailure("parent_trashed") : aPage(),
     });
     const user = userEvent.setup();
     await show();
@@ -178,8 +178,8 @@ describe("restoring a page", () => {
 
     await waitFor(() => expect(api.calls(`POST ${P}/restore`)).toHaveLength(2));
     expect(api.calls(`POST ${P}/restore`)[1]?.body).toEqual({
-      to: "into",
-      parent: { in: "space", space_id: privateSpace.id },
+      space_id: privateSpace.id,
+      position: "last",
       access_change: "ask",
     });
   });
@@ -205,7 +205,7 @@ describe("restoring a page", () => {
   it("asks before a place that changes who can open the page, and sends the consent", async () => {
     const { api } = serve([budget], {
       [`POST ${P}/restore`]: ({ body }) =>
-        body.to === "into" && body.access_change === "ask"
+        body.space_id !== undefined && body.access_change === "ask"
           ? apiFailure("access_would_change")
           : aPage(),
     });
@@ -227,8 +227,8 @@ describe("restoring a page", () => {
 
     await waitFor(() => expect(api.calls(`POST ${P}/restore`)).toHaveLength(2));
     expect(api.calls(`POST ${P}/restore`)[1]?.body).toEqual({
-      to: "into",
-      parent: { in: "space", space_id: general },
+      space_id: general,
+      position: "last",
       access_change: "accept",
     });
   });

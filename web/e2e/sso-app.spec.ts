@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { claim, newPerson, ORIGIN, read, whoAmI } from "./support/app.ts";
+import type { ClaimAppSession } from "../src/api/types.ts";
+import { claim, newPerson, ORIGIN, type Plain, read, whoAmI } from "./support/app.ts";
 import { expectAccessibleAtEverySize } from "./support/axe.ts";
 import {
   known,
@@ -74,7 +75,7 @@ async function startApp(purpose: "sign_in" | "again" = "sign_in"): Promise<TheAp
     told,
     claim: async (code) => {
       const answer = await window.post("/api/auth/app/session", {
-        data: { purpose, code, verifier },
+        data: { purpose, code, verifier } satisfies Plain<ClaimAppSession>,
       });
       const end: unknown = await answer.json();
       return end;

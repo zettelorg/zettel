@@ -18,6 +18,7 @@ import type { UploadWatch } from "@/api/upload";
 import { uploadImport } from "@/api/upload";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aNode } from "@/test/pages";
 import { aWorkspace } from "@/test/people";
 import { whenTestEnds } from "@/test/rest";
@@ -148,7 +149,7 @@ export const skipped = (n: number, changes: Partial<ImportItem> = {}): ImportIte
 export function importServer(imports: readonly Import[] = [], items: readonly ImportItem[] = []) {
   const all = new Map(imports.map((one) => [one.id, one]));
   const handlers: MockHandlers = {
-    [`GET ${W}/imports`]: () => [...all.values()],
+    [`GET ${W}/imports`]: () => listOf([...all.values()]),
     [`GET ${W}/imports/{import_id}`]: ({ path: { import_id } }) =>
       all.get(import_id) ?? apiFailure("not_found"),
     [`GET ${W}/imports/{import_id}/items`]: ({ query }): ImportItems => {

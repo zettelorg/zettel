@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { listOf } from "@/test/lists";
 
 import { keys } from "./api/keys";
 import type { PendingConnection } from "./api/types";
@@ -73,14 +74,14 @@ describe("where a path leads", () => {
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () =>
         signedIn({ instance_role: "admin", workspaces: [aWorkspace({ role: "owner" })] }),
-      "GET /api/admin/sso/rules": () => [],
+      "GET /api/admin/sso/rules": () => listOf([]),
       "GET /api/admin/sso": () => ({ password: "everyone", providers: [], unlinked: [] }),
       ...emptySettings,
       ...emptySharing,
       "GET /api/workspaces/{workspace_id}/pages/{page_id}": () => aPage({ title: "Budget" }),
       "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": () => null,
-      "GET /api/workspaces/{workspace_id}/favorites": () => [],
-      "GET /api/workspaces/{workspace_id}/recent": () => [],
+      "GET /api/workspaces/{workspace_id}/favorites": () => listOf([]),
+      "GET /api/workspaces/{workspace_id}/recent": () => listOf([]),
     });
     renderApp(path);
     const heading = await screen.findByRole("heading", { level: 1, name: title });

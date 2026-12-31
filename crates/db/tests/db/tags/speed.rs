@@ -5,7 +5,7 @@ use anyhow::{Context as _, Result, ensure};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
-use zettel_api::{PageId, TagEdit, TagId};
+use zettel_api::{PageId, PartOf, TagEdit, TagId};
 use zettel_db::Db;
 use zettel_test_support::fixtures::Tags;
 use zettel_test_support::until;
@@ -100,10 +100,14 @@ async fn only_what_is_shown_or_changed_is_read() -> Result<()> {
     let (a, all) = (&stage.world.a, i64::from(PAGES));
     let owner = scope(&db, &a.owner, a.id).await?;
     let guest = scope(&db, &a.guest, a.id).await?;
-    let middle: Uuid = sqlx::query_scalar("SELECT id FROM pages WHERE position = 'd010000'")
-        .fetch_one(&pool)
-        .await?;
-    let middle = PageId(middle);
+    // One for each round: what the rounds before have left of a page counts as well, until Postgres clears it away, and
+    // on a busy machine that is not before the end.
+    let pages: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM pages WHERE position >= 'd010000' ORDER BY position LIMIT 14",
+    )
+    .fetch_all(&pool)
+    .await?;
+    let mut pages = pages.into_iter().map(PageId);
     end_all_others(&stage, &pool).await?;
     // Before the first `ANALYZE`, the ids of all pages with a tag are sorted.
     for (knows, part_of_many) in [("nothing", 2 * all), ("everything", 1000)] {
@@ -112,6 +116,7 @@ async fn only_what_is_shown_or_changed_is_read() -> Result<()> {
         }
         // Postgres settles on a plan for all values after five times.
         for round in 0..7 {
+            let middle = pages.next().context("too few pages")?;
             let mut before = counter.read().await?;
             let mut costs = async |what: &str, most: i64| {
                 let now = counter.read().await?;
@@ -131,22 +136,29 @@ async fn only_what_is_shown_or_changed_is_read() -> Result<()> {
             assert_eq!(db.tags(&guest).await?.len(), 0);
             costs("the tags for a guest", 5 * all).await?;
             for after in [None, Some(middle)] {
-                let part = db.tagged_pages(&owner, common, after).await?;
-                assert_eq!(part.pages.len(), 100);
+                let part = db
+                    .tagged_pages(&owner, common, PartOf::behind(after))
+                    .await?;
+                assert_eq!(part.items.len(), 100);
                 costs("a part of the pages with a tag", part_of_many).await?;
             }
-            assert_eq!(db.tagged_pages(&owner, rare, None).await?.pages.len(), 3);
+            assert_eq!(
+                db.tagged_pages(&owner, rare, PartOf::default())
+                    .await?
+                    .items
+                    .len(),
+                3
+            );
             costs("the few pages with a tag", 100).await?;
-            // A few rows, and the versions of them that the rounds before have left: Postgres clears those away when
-            // it gets to it, which is later on a busy machine. Far from the 20,000 that a wrong statement reads.
+            // A few rows. Far from the 20,000 that a wrong statement reads.
             let access = db.page_access(&owner, middle, VIEW).await?;
-            costs("the page", 40).await?;
+            costs("the page", 25).await?;
             assert_eq!(ids(&db.tags_on_page(&access).await?), [common]);
-            costs("the tags of a page", 40).await?;
+            costs("the tags of a page", 15).await?;
             db.tag_page(&owner, middle, rare).await?;
-            costs("tagging", 30).await?;
+            costs("tagging", 15).await?;
             db.untag_page(&owner, middle, rare).await?;
-            costs("untagging", 30).await?;
+            costs("untagging", 20).await?;
             let name = new(&format!("Common {knows} {round}"))?.name;
             db.edit_tag(&owner, common, &TagEdit::Rename { name })
                 .await?;

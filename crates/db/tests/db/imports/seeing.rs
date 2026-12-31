@@ -3,7 +3,7 @@
 use anyhow::Result;
 use zettel_api::{
     ImportFile, ImportItemFilter, ImportItemState, ImportSkip, ImportStatus, ImportWarning,
-    ImportedNote, ItemOrdinal, ReportedLabels, WarningCount,
+    ImportedNote, ItemOrdinal, PartOf, ReportedLabels, WarningCount,
 };
 use zettel_db::imports::{NewItem, NewItemState};
 use zettel_db::{DbError, Refusal};
@@ -40,7 +40,7 @@ async fn an_admin_sees_that_there_is_an_import_and_not_what_it_is_about() -> Res
     for who in [&people.member, &people.admin, &people.owner] {
         let is_own = who.id == people.member.id;
         let scope = stage.scope(who).await?;
-        let listed = stage.db.imports(&scope).await?;
+        let listed = stage.db.imports(&scope, PartOf::default()).await?.items;
         assert_eq!(listed, [stage.db.import(&scope, import).await?]);
         assert_eq!(
             listed[0].by.as_ref().map(|by| by.user_id),
@@ -52,7 +52,7 @@ async fn an_admin_sees_that_there_is_an_import_and_not_what_it_is_about() -> Res
         assert_eq!(report.labels == ReportedLabels::Private, !is_own);
         let items = stage
             .db
-            .import_items(&scope, import, (None, None), None)
+            .import_items(&scope, import, (None, None), PartOf::default())
             .await?
             .items;
         assert_eq!(items.len(), 4);
@@ -68,13 +68,13 @@ async fn an_admin_sees_that_there_is_an_import_and_not_what_it_is_about() -> Res
     let theirs = stage.ready(&people.owner, &notes()).await?;
     for (who, hidden) in [(&people.guest, import), (&people.member, theirs)] {
         let scope = stage.scope(who).await?;
-        let listed = stage.db.imports(&scope).await?;
+        let listed = stage.db.imports(&scope, PartOf::default()).await?.items;
         assert!(listed.iter().all(|import| import.id != hidden));
         let unknown = stage.db.import(&scope, hidden).await;
         assert!(matches!(unknown, Err(DbError::Refused(Refusal::NO_IMPORT))));
         let unknown = stage
             .db
-            .import_items(&scope, hidden, (None, None), None)
+            .import_items(&scope, hidden, (None, None), PartOf::default())
             .await;
         assert!(matches!(unknown, Err(DbError::Refused(Refusal::NO_IMPORT))));
         let cancelled = stage.db.cancel_import(&scope, hidden).await;
@@ -91,7 +91,7 @@ async fn items_say_where_a_note_is_and_come_in_parts() -> Result<()> {
     let scope = stage.scope(member).await?;
     let items = stage
         .db
-        .import_items(&scope, import, (None, None), None)
+        .import_items(&scope, import, (None, None), PartOf::default())
         .await?;
     assert_eq!(items.next, None);
     let places: Vec<_> = items.items.iter().map(|item| item.note.clone()).collect();
@@ -120,12 +120,15 @@ async fn items_say_where_a_note_is_and_come_in_parts() -> Result<()> {
         anyhow::Ok(ordinals.collect::<Vec<_>>())
     };
     let pending = Some(ImportItemFilter::Pending);
-    assert_eq!(ordinals((pending, None), None).await?, [0, 2]);
-    assert_eq!(ordinals((pending, None), Some(ItemOrdinal(0))).await?, [2]);
-    let color = Some(ImportWarning::ColorChanged);
-    assert_eq!(ordinals((None, color), None).await?, [2]);
+    assert_eq!(ordinals((pending, None), PartOf::default()).await?, [0, 2]);
     assert_eq!(
-        ordinals((None, Some(ImportWarning::LayoutLost)), None).await?,
+        ordinals((pending, None), PartOf::behind(Some(ItemOrdinal(0)))).await?,
+        [2]
+    );
+    let color = Some(ImportWarning::ColorChanged);
+    assert_eq!(ordinals((None, color), PartOf::default()).await?, [2]);
+    assert_eq!(
+        ordinals((None, Some(ImportWarning::LayoutLost)), PartOf::default()).await?,
         [0; 0]
     );
 
@@ -137,7 +140,7 @@ async fn items_say_where_a_note_is_and_come_in_parts() -> Result<()> {
     let scope = stage.scope(owner).await?;
     let first = stage
         .db
-        .import_items(&scope, import, (None, None), None)
+        .import_items(&scope, import, (None, None), PartOf::default())
         .await?;
     assert_eq!(
         (first.items.len(), first.next),
@@ -145,14 +148,14 @@ async fn items_say_where_a_note_is_and_come_in_parts() -> Result<()> {
     );
     let last = stage
         .db
-        .import_items(&scope, import, (None, None), first.next)
+        .import_items(&scope, import, (None, None), PartOf::behind(first.next))
         .await?;
     assert_eq!((last.items.len(), last.next), (1, None));
     stage.end().await
 }
 
 #[tokio::test]
-async fn the_newest_hundred_imports_are_listed() -> Result<()> {
+async fn imports_come_in_parts_newest_first() -> Result<()> {
     let stage = Stage::new().await?;
     let member = &stage.world.a.member;
     let last = stage.ready(member, &notes()).await?;
@@ -160,7 +163,19 @@ async fn the_newest_hundred_imports_are_listed() -> Result<()> {
                SELECT workspace_id, ('00000000-0000-7000-8000-' || lpad(n::text, 12, '0'))::uuid,
                       'cancelled', 'old.zip', created_by FROM imports, generate_series(1, 200) AS n";
     stage.test_db.run(old, &[]).await?;
-    let listed = stage.db.imports(&stage.scope(member).await?).await?;
-    assert_eq!((listed.len(), listed[0].id), (100, last));
+    let scope = stage.scope(member).await?;
+    let (mut found, mut sizes, mut after) = (Vec::new(), Vec::new(), None);
+    loop {
+        let part = stage.db.imports(&scope, PartOf::behind(after)).await?;
+        sizes.push(part.items.len());
+        found.extend(part.items.into_iter().map(|import| import.id));
+        after = part.next;
+        if after.is_none() {
+            break;
+        }
+    }
+    assert_eq!(sizes, [100, 100, 1]);
+    assert_eq!(found[0], last);
+    assert!(found.is_sorted_by(|newer, older| newer.0 > older.0));
     stage.end().await
 }

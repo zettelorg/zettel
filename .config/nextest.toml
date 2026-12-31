@@ -67,6 +67,12 @@ test-group = "e2e"
 filter = "rdeps(zettel-test-support) - package(zettel-test-support) - package(zettel-cli)"
 test-group = "postgres"
 
+# Each of these keeps four processors busy: they read everything there is as everybody, on several threads. Counted as one
+# they would all run at once, and wait for each other.
+[[profile.default.overrides]]
+filter = "package(zettel-server) and binary(http) and test(/^(leaks|mcp::carry)::/)"
+threads-required = 4
+
 # These read 16,000 pages into a database and then into an index, which takes most of a minute beside others.
 [[profile.default.overrides]]
 filter = "package(zettel-server) and binary(search)"
@@ -75,6 +81,11 @@ slow-timeout = { period = "60s", terminate-after = 4 }
 # Worlds with random changes. With fewer of them some kinds of change never happen.
 [[profile.default.overrides]]
 filter = "package(zettel-server) and test(=leaks::whatever_happens_nobody_learns_what_they_cannot_open)"
+slow-timeout = { period = "60s", terminate-after = 4 }
+
+# It fills a database twice, and asks everything that this crate asks for a reader: 14 seconds with a machine to itself.
+[[profile.default.overrides]]
+filter = "package(zettel-db) and test(/^plans::/)"
 slow-timeout = { period = "60s", terminate-after = 4 }
 
 # For `mise run test:rust:e2e` and `mise run test:leaks`, where ZETTEL_E2E_ROUNDS and ZETTEL_LEAK_WORLDS may make a
@@ -108,7 +119,7 @@ setup = "programs"
 
 # The overrides of the default profile hold here too, and what they allow is less than what a runner needs.
 [[profile.ci.overrides]]
-filter = "package(zettel-server) and (binary(search) or test(=leaks::whatever_happens_nobody_learns_what_they_cannot_open))"
+filter = "(package(zettel-server) and (binary(search) or test(=leaks::whatever_happens_nobody_learns_what_they_cannot_open))) or (package(zettel-db) and test(/^plans::/))"
 slow-timeout = { period = "60s", terminate-after = 12 }
 
 # These say that nobody has to wait while hundreds of connections are open. With other tests beside them they would

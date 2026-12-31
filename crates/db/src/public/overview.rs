@@ -4,8 +4,8 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    PageId, PagePublicLinks, PublicAbove, PublicLink, PublicLinkEnding, PublicLinkId,
-    PublicLinkPage, PublicLinkSettings, PublicLinkStanding, WorkspacePublicLink,
+    NoNext, PageId, PagePublicLinks, PartOf, PublicAbove, PublicLink, PublicLinkEnding,
+    PublicLinkId, PublicLinkPage, PublicLinkSettings, PublicLinkStanding, WorkspacePublicLink,
     WorkspacePublicLinks, WorkspaceRole,
 };
 
@@ -17,9 +17,6 @@ use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::tree::part;
 use crate::{Db, DbError, PageAccess, Refusal, Scope};
-
-/// How many links one part of the list has. The API says so too, at [`WorkspacePublicLinks`].
-const PART: u16 = 100;
 
 /// What [`LinkRow`] reads from `public_links l`, with the two joins that it needs.
 macro_rules! link_columns {
@@ -184,12 +181,13 @@ impl Db {
         let links = own.into_iter().map(|row| row.read(self.addresses));
         Ok(PagePublicLinks {
             allowed,
-            links: links.collect::<Result<_, _>>()?,
             above: read_all(above)?,
+            items: links.collect::<Result<_, _>>()?,
+            next: NoNext,
         })
     }
 
-    /// The public links of a workspace, the newest first: the first 100, or those from before `before`. A page that
+    /// The public links of a workspace, the newest first: a part of them. A page that
     /// the caller cannot open is not named.
     ///
     /// # Errors
@@ -198,7 +196,7 @@ impl Db {
     pub async fn public_links(
         &self,
         scope: &Scope,
-        before: Option<PublicLinkId>,
+        wanted: PartOf<WorkspacePublicLinks>,
     ) -> Result<WorkspacePublicLinks, DbError> {
         scope.require(WorkspaceRole::Admin)?;
         self.end_dead_links_of(scope.workspace_id()).await;
@@ -219,18 +217,18 @@ impl Db {
             " ORDER BY l.id DESC LIMIT $6"
         );
         let rows = as_reader::<ListedRow>(sql, scope)
-            .bind(before.map_or(Uuid::max(), |link| link.0))
-            .bind(part::limit(PART));
+            .bind(part::before(wanted.after.map(|link| link.0)))
+            .bind(part::limit(wanted.limit));
         let (allowed, rows) =
             tokio::try_join!(self.public_links_allowed(scope.workspace_id()), async {
                 Ok(rows.fetch_all(&self.pool).await?)
             },)?;
         let links = rows.into_iter().map(|row| row.read(self.addresses));
         let links: Vec<WorkspacePublicLink> = links.collect::<Result<_, _>>()?;
-        let (links, next) = part::cut(links, PART, |listed| listed.link.id);
+        let (items, next) = part::cut(links, wanted.limit, |listed| listed.link.id);
         Ok(WorkspacePublicLinks {
             allowed,
-            links,
+            items,
             next,
         })
     }

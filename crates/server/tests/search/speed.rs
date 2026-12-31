@@ -82,13 +82,13 @@ impl Library {
     async fn first(&self, text: &str) -> Result<Option<String>> {
         let (answer, _) = self.ana.search(text).await?;
         Ok(answer
-            .hits
+            .items
             .first()
-            .map(|hit| hit.page.title.as_str().to_owned()))
+            .map(|hit| hit.title.as_str().to_owned()))
     }
 
     async fn rename(&self, page: &str, title: &str) -> Result<()> {
-        let edit = serde_json::json!({ "edit": "set_title", "title": title });
+        let edit = serde_json::json!({ "title": title });
         let request = axum::http::Request::builder()
             .method("PATCH")
             .uri(format!(

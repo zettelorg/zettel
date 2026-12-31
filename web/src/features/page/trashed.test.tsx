@@ -12,14 +12,14 @@ import { aPublicLink, general } from "@/test/sharing";
 import { addressOf, open, P, plan, roadmap, serve, trashed, W } from "./testing";
 
 const inTrash = trashed(plan);
-const withLevel = (level: Page["node"]["level"]): Page => ({
+const withLevel = (level: Page["level"]): Page => ({
   ...inTrash,
-  node: { ...inTrash.node, level },
+  level,
 });
 
 async function openTrashed(page: Page = inTrash, served = serve({ pages: [roadmap, page] })) {
-  served.api.mock({ [`GET ${W}/trash`]: () => ({ pages: [], next: null }) });
-  const app = await open(addressOf(page.node, "plan"), served);
+  served.api.mock({ [`GET ${W}/trash`]: () => ({ items: [], next: null }) });
+  const app = await open(addressOf(page, "plan"), served);
   await screen.findByText("This page is in the trash");
   return { ...app, served };
 }
@@ -69,7 +69,7 @@ describe("a page in the trash", () => {
       expect(screen.getByRole("heading", { level: 1, name: "Plan" })).toHaveFocus(),
     );
     expect(screen.getByText("This page was restored from the trash.")).toBeInTheDocument();
-    expect(served.api.calls(`POST ${P}/restore`)[0]?.body).toEqual({ to: "original" });
+    expect(served.api.calls(`POST ${P}/restore`)[0]?.body).toEqual({ access_change: "ask" });
     expect(await screen.findByText("Restored “Plan”")).toBeInTheDocument();
   });
 
@@ -81,7 +81,12 @@ describe("a page in the trash", () => {
         served.change(plan);
         return plan;
       },
-      [`GET ${P}/public-links`]: () => ({ allowed: "yes", links: [aPublicLink()], above: [] }),
+      [`GET ${P}/public-links`]: () => ({
+        allowed: "yes",
+        items: [aPublicLink()],
+        next: null,
+        above: [],
+      }),
     });
     await user.click(screen.getByRole("button", { name: "Restore" }));
     const question = await screen.findByRole("alertdialog", { name: "Make “Plan” public?" });
@@ -94,7 +99,7 @@ describe("a page in the trash", () => {
     expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue("Plan");
     expect(served.api.calls(`POST ${P}/restore`)[1]).toMatchObject({
       query: { public: "accept" },
-      body: { to: "original" },
+      body: { access_change: "ask" },
     });
   });
 
@@ -112,7 +117,7 @@ describe("a page in the trash", () => {
     served.api.mock({
       [`POST ${P}/restore`]: ({ body }) => {
         sent.push(body);
-        if (body.to === "original") return apiFailure("parent_trashed");
+        if (body.space_id === undefined) return apiFailure("parent_trashed");
         served.change(plan);
         return plan;
       },
@@ -127,8 +132,8 @@ describe("a page in the trash", () => {
     await user.click(within(dialog).getByRole("button", { name: "Restore here" }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toEqual({
-      to: "into",
-      parent: { in: "space", space_id: general },
+      space_id: general,
+      position: "last",
       access_change: "ask",
     });
     expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue("Plan");
@@ -172,7 +177,7 @@ describe("a page in the trash", () => {
     await user.click(within(question).getByRole("button", { name: "Delete for good" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/trash"));
     // Something asks for the page once more, and it goes from the screen when the server says "not found".
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     await waitFor(() => expect(document.body).not.toHaveTextContent("Plan"));
     session.resolve();
     expect(await screen.findByRole("heading", { level: 1, name: "Trash" })).toBeInTheDocument();
@@ -182,7 +187,7 @@ describe("a page in the trash", () => {
   it("offers nothing on an answer that could not be asked for again", async () => {
     const { served } = await openTrashed();
     served.api.mock({ [`GET ${P}`]: () => apiFailure("unavailable") });
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     expect(await screen.findByText(/This page could not be reloaded/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Plan" })).toBeInTheDocument();

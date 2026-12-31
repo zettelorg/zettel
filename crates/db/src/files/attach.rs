@@ -45,7 +45,7 @@ impl Db {
     /// As for `WorkspaceTx::live_page`, where the caller needs `edit` on `to`; [`Refusal::NO_PAGE`] if they
     /// cannot read `from` any more; [`Refusal::NO_FILE`] if one of the files is not on `from`,
     /// [`Refusal::PAGE_IS_FULL`], and
-    /// [`Refusal::TOKEN_TOO_WEAK`] for a program that may not share, unless whoever is allowed to read `to`
+    /// `forbidden` for a program that may not share, unless whoever is allowed to read `to`
     /// is allowed to read `from` too. Otherwise fails if a query fails.
     pub async fn copy_files(
         &self,
@@ -104,8 +104,6 @@ impl Db {
         .bind(from.scope().user_id().0)
         .execute(tx.conn())
         .await?;
-        tx.tell_files(from.page_id(), to.page_id(), copies.len())
-            .await?;
         tx.tell_made(Made::Files {
             page_id: to.page_id(),
             copied: u32::try_from(copies.len()).unwrap_or(u32::MAX),

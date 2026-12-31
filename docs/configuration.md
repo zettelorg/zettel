@@ -333,8 +333,25 @@ Error: DATABASE_URL is not a Postgres URL. If the password has a /, ? or # in it
 - **A direct connection, or a pooler that keeps sessions apart.** With PgBouncer that is `pool_mode = session`, and with CloudNativePG a `Pooler` with
   `poolMode: session`. With `transaction` it does not start.
 - **A network that you trust.** Zettel speaks to Postgres without encryption, so an address that insists on TLS does not work.
-- **Up to 29 connections.** Postgres allows 100 unless somebody has changed that.
+- **Up to 29 connections.** Postgres allows 100 unless somebody has changed that. While it waits for its copies on other machines, up to 20 more
+  stay open there, until those machines are back.
 - **One server.** A second one on the same database waits for half a minute, and stops.
+- **If Postgres copies itself to other machines,** Zettel calls something saved once Postgres does. With `synchronous_standby_names` that is when the other machines have it too, and while they
+  are away nothing is called saved. People can still read then, and what they type waits in their browser. Without it, what people were told is saved can be lost with the first machine.
+
+### What makes Postgres faster
+
+Zettel says by itself how Postgres is to plan what it is asked (`jit`, `random_page_cost` and `plan_cache_mode`, for its own connections), so there is
+nothing to set for that. The rest is up to you:
+
+- **Keep it close.** Zettel asks one thing after the other, a few for a page that somebody opens and a dozen for a change, and most answers take
+  Postgres less than half a millisecond. From another data centre, the way there and back is all that people wait for.
+- **`shared_buffers`:** Postgres takes 128 MB unless it is told otherwise. [Its manual](https://www.postgresql.org/docs/18/runtime-config-resource.html#GUC-SHARED-BUFFERS)
+  advises a quarter of the memory, on a machine with 1 GB or more that is for Postgres alone.
+- **`wal_compression = lz4`:** the log that Postgres writes before anything counts as saved gets smaller. It was 40 % less for 2,500 pages that were changed right
+  after a checkpoint. That is less to write to the disk, and less to send to the copies on other machines.
+
+Leave `fsync` and `full_page_writes` on, whatever a guide says. They cost time, and without them a machine that loses its power can lose the whole database.
 
 ### What it says when Postgres is the reason
 
@@ -357,8 +374,9 @@ DATABASE_URL=postgres://zettel:password@db.example.org:5432/zettel?sslmode=requi
 Error: sslmode in DATABASE_URL, or PGSSLMODE, asks for TLS, and Zettel can speak to Postgres only without it. If you trust the network in between, take it out or set it to disable
 ```
 
-Nothing answers at that address. It tries for some seconds. The host or the port is wrong, a firewall is in between, or Postgres is not running. If a firewall swallows what
-is sent, there is nothing below the first line:
+Nothing answers at that address. The host or the port is wrong, a firewall is in between, or Postgres is not running. After a power cut Postgres can be there later than Zettel. So the
+server tries for 5 minutes before it ends, and says in its log why it waits: at once, and then about every 5 seconds, as `waiting for Postgres: ` with the same words. A command such as
+`zettel migrate` tries for some seconds. If a firewall swallows what is sent, there is nothing below the first line:
 
 ```text
 Error: nothing answers at db.example.org:5432, where DATABASE_URL leads. Is Postgres running there, and can this machine reach it?
@@ -374,15 +392,16 @@ Another server still runs on this database, or [`zettel migrate`](#zettel-migrat
 Error: another Zettel server is running on this database, or `zettel migrate` is at work in it. Stop the server first, or wait for `zettel migrate` to end: two servers would overwrite what people type
 ```
 
-Below `connecting to DATABASE_URL` and `Caused by` there can also be:
+Below `Caused by` there can also be the following. The server waits for the first two in the same way, and the others end it at once:
 
-| It says                                                                                     | which means                                                                              |
-| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `failed to lookup address information: Name or service not known`                           | There is no host with this name, as far as this machine knows.                           |
-| `password authentication failed for user "zettel"`                                          | The user or the password is wrong.                                                       |
-| `database "zettel" does not exist`                                                          | Postgres is there, and the database is not. Make it: Zettel only makes the tables in it. |
-| `permission denied for schema public`                                                       | The user may not make tables. Let it own the database.                                   |
-| `migration 20990101000000 was previously applied but is missing in the resolved migrations` | A newer Zettel has changed this database. Update, or put a backup back.                  |
+| It says                                                                                     | which means                                                                                |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `failed to lookup address information: Name or service not known`                           | There is no host with this name, as far as this machine knows.                             |
+| `this Postgres takes no changes now`                                                        | It is a copy of another one, or was replaced by one. The address has to lead to the first. |
+| `password authentication failed for user "zettel"`                                          | The user or the password is wrong.                                                         |
+| `database "zettel" does not exist`                                                          | Postgres is there, and the database is not. Make it: Zettel only makes the tables in it.   |
+| `permission denied for schema public`                                                       | The user may not make tables. Let it own the database.                                     |
+| `migration 20990101000000 was previously applied but is missing in the resolved migrations` | A newer Zettel has changed this database. Update, or put a backup back.                    |
 
 ## Who gets in
 
@@ -710,20 +729,20 @@ Error: ZETTEL_MCP="no" must be on or off, or true or false
 ## What comes from other sites
 
 A link on a page can become a small preview. For that this server fetches the page behind the link, once, when somebody who may edit asks for it, and keeps a title, a description, the name of the server that answered and a
-picture. Whoever reads the page gets those from Zettel, and never meets the other site. A video or a map is different: the reader's own browser loads it from the other site, after a press. [embeds.md](embeds.md) describes both.
+picture. Whoever reads the page gets those from Zettel, and never meets the other site. And a program that may write on a page, such as an AI assistant or `ztl`, can name the address of a file, which this server then fetches whole and puts on the page, also together with a text that it writes. A video or a map is different: the reader's own browser loads it from the other site, after a press. [embeds.md](embeds.md) describes both.
 
 ### `ZETTEL_LINK_PREVIEWS`
 
-Whether this server fetches what links lead to.
+Whether this server fetches what links lead to, and files by their address.
 
 - **Default:** `on`, for addresses that begin with `https://`
-- **Values:** `on`, `off` or `with-http`. `true` and `false` mean the first two. With `off` nobody can ask for a preview, and nobody is shown one that is stored or given its picture: not a member, not a program with a token, not a visitor of a public link. They are kept, and shown again with `on`. With `with-http` pages without encryption are fetched too, and whoever is on
+- **Values:** `on`, `off` or `with-http`. `true` and `false` mean the first two. With `off` nobody can ask for a preview, and nobody is shown one that is stored or given its picture: not a member, not a program with a token, not a visitor of a public link. They are kept, and shown again with `on`. Nor can anybody have a file fetched then: uploading one still works. With `with-http` pages without encryption are fetched too, and whoever is on
   the way can change what comes.
 - **Example:** `ZETTEL_LINK_PREVIEWS=off`
 - **Depends on:** nothing. The server needs a way out to the internet. It uses no proxy, whatever `HTTPS_PROXY` says.
 
 It only goes to addresses that anybody on the internet can reach, and never into its own network: neither by a number, nor by a name that leads there, nor when another site sends it on. It fetches six at a time, two for one person, and gives up
-after some seconds or megabytes. A site gets to know the address of this server, and that some server of Zettel asks. An admin sees in the API how much was fetched for whom (`GET /api/admin/link-previews`), without the links. Neither are they in the log. If this machine cannot say which of its
+after some seconds or megabytes. A file may be as large as an upload ([limits.md](limits.md)), has to begin within 15 seconds and then to come as fast as an upload. Its server has to say how large it is or where it ends, unless the address begins with `https://`: otherwise half of it could not be told from all of it. One person can ask for 300 files at once and for one every two seconds after that. Three of them come at a time, the others wait for up to half an hour, and what somebody uploads meanwhile waits for none of them. A site gets to know the address of this server, and that some server of Zettel asks. An admin sees in the API how much was fetched for whom (`GET /api/admin/link-previews`), without the links. Neither are they in the log. If this machine cannot say which of its
 own addresses it would connect from, it fetches nothing, because it cannot tell either whether an address is its own, and the log has a warning.
 
 ```console
@@ -733,7 +752,7 @@ Error: ZETTEL_LINK_PREVIEWS="http" must be on, off or with-http
 
 ### `ZETTEL_LINK_PREVIEWS_ALLOW`
 
-What this server may fetch although it is not public, for links to services in your own network.
+What this server may fetch although it is not public, for links to services in your own network and files on them.
 
 - **Default:** none
 - **Values:** a list with commas. Each entry is one of these:
@@ -748,8 +767,7 @@ What this server may fetch although it is not public, for links to services in y
 
 An entry that is none of these stops the server at its start, with the entry and what a right one looks like. It never starts with half of a list.
 
-**Know what this opens.** Everybody who can write on a page of this server can then have it fetch these addresses, and read the title, the description and the picture of whatever answers there, also of what they could not reach from their own
-machine. A guest who may edit one page is enough. For a family that is fine. For a server with strangers on it, it is not. The log says at each start that the list is not empty.
+**Know what this opens.** Everybody who can write on a page of this server can then have it fetch these addresses, and read what answers there, also of what they could not reach from their own machine: the title, the description and the picture as a preview, and all of it as a file on a page. A guest who may edit one page is enough. For a family that is fine. For a server with strangers on it, it is not. The log says at each start that the list is not empty.
 
 - **Not only links that name such an address.** Any page on the internet, also one of their own with `https`, can send the server on to an address of the list, without encryption too, and can name any picture there as its picture, such as that
   of a camera.
@@ -757,6 +775,7 @@ machine. A guest who may edit one page is enough. For a family that is fine. For
 - Each fetch is a plain request (`GET`) that the service sees as one of this server. A service that acts on such a request, or that trusts every machine of its network without a password, does so for them.
 - Whoever asks sees whether something came, and how long a machine took that answered. So they can find out which machines of the list answer on a port that the list opens. A machine whose port is shut and an address that
   nobody has look the same to them.
+- Whoever asks for a file is also told why none came: that nothing answers there, for example, or what it answered. Whether a name is unknown or leads into a private network is not told apart, so nobody finds out which names your name server knows.
 - What is in the list is fetched without encryption as well. For the internet that changes nothing: a public address is fetched as without a list, also with `every-address`, and also where it is written inside an address of IPv6.
 - An address of IPv4 that is written as one of IPv6, `::ffff:10.0.0.5`, is `10.0.0.5` to every entry. A range of IPv6, such as `::/0`, opens no address of IPv4.
 - A service with a certificate of its own making needs `http://`, or the server has to know the certificate: `SSL_CERT_FILE`.
@@ -1046,8 +1065,11 @@ For whatever watches over your machines, without signing in:
 | Address       | It answers                                                                                                                      |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `/api/health` | 200 as long as the server runs. `status` is `ok`, or `degraded` if the database does not answer. Restarting would not help then |
-| `/api/ready`  | 200 if people can work, and 503 while the database does not answer                                                              |
+| `/api/ready`  | 200 if people can work, also while the database is busy, and 503 while it does not answer or takes no changes                   |
 | `/api/info`   | the version                                                                                                                     |
+
+On Kubernetes, `/api/health` is right for the readiness probe too, and `/api/ready` is for monitoring only: there is one Zettel, so nobody
+else could take its requests while the database is away. [kubernetes.md](kubernetes.md#what-the-chart-does) says more.
 
 ## What the container image sets by itself
 
@@ -1137,7 +1159,7 @@ They are in the database, in the only row of the table `instance_settings`. Ther
 On Kubernetes with CloudNativePG, this allows files of 1 GiB:
 
 ```sh
-kubectl exec zettel-db-1 --container postgres -- psql --dbname zettel --command 'UPDATE instance_settings SET max_file_bytes = 1024 * 1024 * 1024'
+kubectl exec "$(kubectl get cluster zettel-db --output jsonpath='{.status.currentPrimary}')" --container postgres -- psql --dbname zettel --command 'UPDATE instance_settings SET max_file_bytes = 1024 * 1024 * 1024'
 ```
 
 ## The commands of the program

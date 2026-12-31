@@ -20,7 +20,7 @@ use crate::tenancy::{send, uri};
 impl Stage {
     async fn versions(&self, page: PageId) -> Result<Vec<KeptVersion>> {
         let list = self.ask(self.member(), Method::GET, (page, "/versions"), Value::Null);
-        Ok(list.await?.json::<VersionList>()?.versions)
+        Ok(list.await?.json::<VersionList>()?.items)
     }
 
     async fn version(
@@ -297,7 +297,7 @@ async fn a_restore_keeps_what_was_there_and_can_be_undone() -> Result<()> {
     let log = uri(a, "/audit");
     let log = send(&stage.app, &a.owner, Method::GET, &log, Value::Null);
     let log: zettel_api::AuditPage = log.await?.json()?;
-    let mut lines = log.entries.iter();
+    let mut lines = log.items.iter();
     let line = lines.find(|line| line.action == AuditAction::PageVersionRestored);
     let line = line.context("it is not in the log")?;
     let actor = line.actor.as_ref().context("by nobody")?;

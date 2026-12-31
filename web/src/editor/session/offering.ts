@@ -3,7 +3,15 @@ import type * as Y from "yjs";
 import type { PageId } from "@/api/types";
 
 import { bodyOf } from "../collab/body";
-import { type CopyOffer, textToOffer, unsentIn, type UnsentText, wholeText } from "./copy-offer";
+import {
+  type CopyOffer,
+  textToOffer,
+  unsentIn,
+  type UnsentLines,
+  unsentLinesIn,
+  type UnsentText,
+  wholeText,
+} from "./copy-offer";
 import { givesUp } from "./given-up";
 import type { OfferReason } from "./machine";
 import type { Maker } from "./view";
@@ -36,6 +44,8 @@ export class Offering {
   private following: OfferReason | null = null;
   /** The revision that the offer was last made at: reading a long page at every key is too much. */
   private madeAt = -1;
+  /** The lines as they were read last, of which document, and at which revision. */
+  private read: { doc: Y.Doc; revision: number; lines: UnsentLines | null } | null = null;
 
   constructor(host: OfferHost) {
     this.host = host;
@@ -45,6 +55,20 @@ export class Offering {
   get unsent(): UnsentText | null {
     const updates = this.host.updates();
     return updates.length === 0 ? null : unsentIn(bodyOf(this.host.doc()), updates);
+  }
+
+  /**
+   * The words of it line by line, for whoever writes them down. Asked for every few seconds while
+   * something is unsent, so the document is read only when something in it has changed.
+   */
+  get lines(): UnsentLines | null {
+    const [doc, revision] = [this.host.doc(), this.host.revision()];
+    if (this.read?.doc !== doc || this.read.revision !== revision) {
+      const updates = this.host.updates();
+      const lines = updates.length === 0 ? null : unsentLinesIn(bodyOf(doc), updates);
+      this.read = { doc, revision, lines };
+    }
+    return this.read.lines;
   }
 
   /** Whether the document that is about to go has its unsent changes in an offer that stays. */

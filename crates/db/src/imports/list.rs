@@ -8,8 +8,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     Import, ImportFile, ImportId, ImportItem, ImportItemFilter, ImportItemState, ImportItems,
-    ImportLeft, ImportReport, ImportRoom, ImportStatus, ImportWarning, ImportedNote, ItemOrdinal,
-    PageId, ReportedLabels, UserId, WorkspaceRole,
+    ImportLeft, ImportList, ImportReport, ImportRoom, ImportStatus, ImportWarning, ImportedNote,
+    ItemOrdinal, PageId, PartOf, ReportedLabels, UserId, WorkspaceRole,
 };
 
 use super::over::WAITS;
@@ -18,12 +18,6 @@ use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::tree::part;
 use crate::{Db, DbError, Refusal, Scope};
-
-/// How many items one part of the list has. The API says so too, at [`ImportItems`].
-const PART: u16 = 500;
-
-/// How many imports are listed. The others are over for a long time.
-const LISTED: i64 = 100;
 
 const MIB: i64 = 1 << 20;
 
@@ -204,7 +198,7 @@ const ITEMS: &str = "SELECT n.ordinal, n.title, above.title AS above, n.note_typ
             AND above.import_id = n.import_id AND above.ordinal = n.parent_ordinal
       WHERE i.workspace_id = $1 AND (i.created_by = $2 OR $3) AND i.id = $4
         AND i.status NOT IN ('uploading', 'analysing')
-        AND ($5::text IS NULL OR n.state = $5) AND ($6::integer IS NULL OR n.ordinal > $6)
+        AND ($5::text IS NULL OR n.state = $5) AND n.ordinal > $6
         AND ($7::text IS NULL OR n.warnings @> jsonb_build_array(jsonb_build_object('warning', $7)))
       ORDER BY n.ordinal LIMIT $8";
 
@@ -294,20 +288,28 @@ async fn with_existing(
 }
 
 impl Db {
-    /// The caller's imports, the newest 100 first. An admin gets those of everybody, without what they are about.
+    /// The caller's imports, newest first: a part of them. An admin gets those of everybody, without what they are about.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn imports(&self, scope: &Scope) -> Result<Vec<Import>, DbError> {
-        let rows =
-            as_viewer::<ImportRow>(imports!("ORDER BY i.id DESC LIMIT $4"), scope).bind(LISTED);
+    pub async fn imports(
+        &self,
+        scope: &Scope,
+        wanted: PartOf<ImportList>,
+    ) -> Result<ImportList, DbError> {
+        let part = imports!("AND i.id < $4 ORDER BY i.id DESC LIMIT $5");
+        let rows = as_viewer::<ImportRow>(part, scope)
+            .bind(part::before(wanted.after.map(|import| import.0)))
+            .bind(part::limit(wanted.limit));
         let mut conn = self.pool.acquire().await?;
-        let mut imports = Vec::new();
-        for row in rows.fetch_all(&mut *conn).await? {
-            imports.push(with_existing(&mut conn, scope, row).await?);
+        let rows = rows.fetch_all(&mut *conn).await?;
+        let (rows, next) = part::cut(rows, wanted.limit, |row| ImportId(row.id));
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(with_existing(&mut conn, scope, row).await?);
         }
-        Ok(imports)
+        Ok(ImportList { items, next })
     }
 
     /// One of the imports that [`Db::imports`] lists.
@@ -321,7 +323,7 @@ impl Db {
         import_on(&mut conn, scope, import).await
     }
 
-    /// The items of one of the caller's imports: the first 500, or those that follow `after`. An import that
+    /// The items of one of the caller's imports: a part of them. An import that
     /// is not analysed yet has none.
     ///
     /// # Errors
@@ -332,25 +334,25 @@ impl Db {
         scope: &Scope,
         import: ImportId,
         (state, warning): (Option<ImportItemFilter>, Option<ImportWarning>),
-        after: Option<ItemOrdinal>,
+        wanted: PartOf<ImportItems>,
     ) -> Result<ImportItems, DbError> {
-        let after = after.map(|after| i32::try_from(after.0).unwrap_or(i32::MAX));
+        // They count from 0.
+        let after = wanted
+            .after
+            .map_or(-1, |after| i32::try_from(after.0).unwrap_or(i32::MAX));
         let rows = as_viewer::<ItemRow>(ITEMS, scope)
             .bind(import.0)
             .bind(state.map(ImportItemFilter::as_str))
             .bind(after)
             .bind(warning.map(ImportWarning::as_str))
-            .bind(part::limit(PART));
+            .bind(part::limit(wanted.limit));
         let rows = rows.fetch_all(&self.pool).await?;
         if rows.is_empty() {
             // Either there are none, or it is not theirs to know.
             self.import(scope, import).await?;
         }
-        let (rows, next) = part::cut(rows, PART, |row| row.ordinal);
-        let next = next.map(decode::<_, u32>).transpose()?;
-        Ok(ImportItems {
-            items: read_all(rows)?,
-            next: next.map(ItemOrdinal),
-        })
+        let items: Vec<ImportItem> = read_all(rows)?;
+        let (items, next) = part::cut(items, wanted.limit, |item| item.ordinal);
+        Ok(ImportItems { items, next })
     }
 }

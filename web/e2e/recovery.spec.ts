@@ -95,11 +95,11 @@ test("3. a reader sees the version and cannot recover it; who may change the pag
   const shared = await call(page, `PUT ${P}/access`, {
     path: { workspace_id: await workspaceId(page, "family"), page_id: pageIdOf(page) },
     body: {
-      grantee: { kind: "user", user_id: (await whoAmI(guests)).id },
-      change: { change: "set", level: "view" },
+      user_id: (await whoAmI(guests)).id,
+      level: "view",
     },
   });
-  expect(shared.status).toBe(204);
+  expect(shared.status).toBe(200);
   await guests.goto(new URL(page.url()).pathname);
   await expect(recovery(guests)).toBeVisible();
   await expect(version(guests)).toContainText("Eggs");

@@ -3,7 +3,8 @@
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, Grantee, PageId, PageOrder, PageState, Placement, RestorePage, RestorePlace,
+    ApiErrorCode, Grantee, NewPlace, PageId, PageRestore, PageState, PartOf, Placement,
+    RestorePlace,
 };
 use zettel_test_support::fixtures::Tree;
 
@@ -82,12 +83,12 @@ async fn pages_of_other_people_stay_in_the_trash() -> Result<()> {
     tree.grant(list, Grantee::User { user_id }, EDIT).await?;
     let salaries = below(pages.restricted);
     let early = stage
-        .create(member, salaries, PageOrder::Last, "Early")
+        .create(member, NewPlace::last_in(salaries), "Early")
         .await?;
     let late = stage
-        .create(member, salaries, PageOrder::Last, "Late")
+        .create(member, NewPlace::last_in(salaries), "Late")
         .await?;
-    let (early, late) = (early.node.id, late.node.id);
+    let (early, late) = (early.id, late.id);
     db.trash_page(member, early).await?;
     db.trash_page(owner, pages.root).await?;
     let mut signals = db.signals();
@@ -104,7 +105,7 @@ async fn pages_of_other_people_stay_in_the_trash() -> Result<()> {
     }
     assert_eq!(told.len(), 4, "{told:?}");
 
-    let trash = db.trash(member, None).await?.pages;
+    let trash = db.trash(member, PartOf::default()).await?.items;
     let mut shown: Vec<_> = trash
         .iter()
         .map(|page| (page.title.as_str(), page.restore))
@@ -125,22 +126,22 @@ async fn pages_of_other_people_stay_in_the_trash() -> Result<()> {
     assert_eq!(kept, ["Mine", "Salaries"]);
     // The owner sees what they may edit, and is told of nothing else that is left.
     assert_eq!(stage.read(owner, pages.restricted).await, None);
-    let trash = db.trash(owner, None).await?.pages;
+    let trash = db.trash(owner, PartOf::default()).await?.items;
     let mut shown: Vec<_> = trash.iter().map(|page| page.title.as_str()).collect();
     shown.sort_unstable();
     assert_eq!(shown, ["Mine", "Old plan"]);
 
-    let restored = db.restore_page(member, pages.restricted, &RestorePage::Original);
+    let restored = db.restore_page(member, pages.restricted, &PageRestore::Original);
     let restored = restored.await?;
     assert_eq!(
-        (restored.node.placement, restored.node.level),
+        (restored.placement(), restored.level),
         (Placement::Root, FULL)
     );
     for (page, is_live) in [(late, true), (early, false)] {
         let page = stage.read(member, page).await.context("it is theirs")?;
         assert_eq!(page.state == PageState::Live, is_live, "{page:?}");
     }
-    db.restore_page(member, early, &RestorePage::Original)
+    db.restore_page(member, early, &PageRestore::Original)
         .await?;
     assert_eq!(stage.titles(salaries).await?, ["Early", "Late"]);
     stage.close().await
@@ -157,10 +158,10 @@ async fn a_part_of_what_went_to_the_trash_goes_by_itself() -> Result<()> {
     // The member's page was below that one, and is the only one that went to the top.
     let restricted = stage.read(&stage.member, pages.restricted).await;
     assert_eq!(
-        restricted.map(|page| page.node.placement),
+        restricted.map(|page| page.placement()),
         Some(Placement::Root)
     );
-    db.restore_page(owner, pages.root, &RestorePage::Original)
+    db.restore_page(owner, pages.root, &PageRestore::Original)
         .await?;
     assert_eq!(stage.titles(below(pages.root)).await?, ["Notes for Gus"]);
     let restricted = stage.read(&stage.member, pages.restricted).await;

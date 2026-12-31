@@ -10,11 +10,11 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    AuditAction, MarkdownLoss, PageId, PageVersion, RestoredVersion, Timestamp, VersionCause,
-    VersionId, WorkspaceId,
+    AuditAction, MarkdownLoss, PageId, PageVersion, RestoredVersion, VersionCause, VersionId,
+    WorkspaceId,
 };
-use zettel_db::body::{TextChange, VersionText};
-use zettel_doc::blocks::{Extent, KnownThreads, bring_back, held};
+use zettel_db::body::VersionText;
+use zettel_doc::blocks::{KnownThreads, bring_back, held};
 
 use super::memory::Claim;
 use super::stored::Content;
@@ -28,10 +28,11 @@ use crate::{ApiError, AppState, Lane};
 
 /// Puts the text of a page back as an older version has it.
 ///
-/// What is there now is kept as a version first, which is in `kept`: restore that one to undo this. People who have the
-/// page open see it at once, and what they type meanwhile stays. The title does not change. `page_damaged`: the
-/// content of the page has to be recovered first. `payload_too_large`: the page would get too large. `page_busy`
-/// (429): nothing was changed, and the same can be sent again.
+/// Undoes a `write_page` with the `undo_version_id` of its answer. The `kept` of this answer undoes this.
+///
+/// The title and the place stay as they are. People who have the page open see it at once, and what they type meanwhile
+/// stays. `page_damaged`: the content of the page has to be recovered first. `payload_too_large`: the page would get too
+/// large. `page_busy` (429): nothing was changed, and the same can be sent again.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore",
@@ -42,6 +43,7 @@ use crate::{ApiError, AppState, Lane};
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -70,7 +72,6 @@ pub(crate) async fn restore_version(
     let writing = Writing::begin_with(&state, &scope, page_id, receipt).await?;
     let restoring = Restoring {
         state: &state,
-        from: db.version(&page, version_id).await?.version.at,
         text: db.version_text(&page, version_id).await?,
     };
     let Replaced { at, kept, note } = writing.replace(Expected::Any, &restoring).await?;
@@ -83,7 +84,6 @@ pub(crate) async fn restore_version(
 
 struct Restoring<'a> {
     state: &'a AppState,
-    from: Timestamp,
     text: VersionText,
 }
 
@@ -92,10 +92,6 @@ impl Change for Restoring<'_> {
     type Note = BTreeSet<MarkdownLoss>;
 
     const KEPT: VersionCause = VersionCause::BeforeRestore;
-
-    fn told(&self, extent: Extent) -> TextChange {
-        TextChange::Restore(self.from, extent)
-    }
 
     fn takes(&self) -> usize {
         takes(&self.text)

@@ -59,7 +59,7 @@ async fn a_visitor_gets_the_same_with_and_without_notifications() -> Result<()> 
             { "type": "mention", "id": null, "user_id": a.owner.id.0 },
             { "type": "mention", "id": null, "user_id": a.admin.id.0 },
         ]);
-        let new = json!({ "target": { "on": "page" }, "text": text });
+        let new = json!({ "text": text });
         let threads = uri(a, &format!("/pages/{}/threads", at.0));
         let begun = send(&stage.app, &a.member, Method::POST, &threads, new).await?;
         assert_eq!(begun.status, StatusCode::CREATED);
@@ -81,11 +81,11 @@ async fn a_visitor_gets_the_same_with_and_without_notifications() -> Result<()> 
     )
     .await?;
     let told: NotificationList = told.json()?;
-    assert_eq!(told.notifications.len(), 2);
+    assert_eq!(told.items.len(), 2);
     let unread = seen(&stage).await?;
     assert_eq!(unread, before, "with notifications that nobody has read");
 
-    let through = json!({ "through": told.notifications[0].id.0 });
+    let through = json!({ "through": told.items[0].id.0 });
     let marked = send(
         &stage.app,
         &a.owner,

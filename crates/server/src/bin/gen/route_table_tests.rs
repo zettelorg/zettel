@@ -86,15 +86,6 @@ export type ApiRoutes = {
 }
 
 #[test]
-fn an_array_of_a_type_is_an_array() {
-    let list = json!({ "type": "array", "items": reference("Page") });
-    assert_eq!(
-        line("get /api/pages", json!({ "responses": answers(&list) })),
-        r#""GET /api/pages": { path: null; query: null; body: null; response: Page[] };"#
-    );
-}
-
-#[test]
 fn a_204_answers_with_null() {
     let responses = json!({ "204": { "description": "" } });
     assert_eq!(
@@ -127,6 +118,7 @@ fn parameters_follow_the_path_and_an_optional_one_may_be_null() {
             parameter("path", "user_id", true, &reference("UserId")),
             parameter("query", "ids", true, &ids),
             parameter("query", "after", false, &reference("PageId")),
+            parameter("query", "limit", false, &reference("PageId")),
             parameter("path", "workspace_id", true, &reference("WorkspaceId")),
         ],
         "responses": answers(&reference("Page")),
@@ -135,7 +127,7 @@ fn parameters_follow_the_path_and_an_optional_one_may_be_null() {
         line("get /api/w/{workspace_id}/u/{user_id}", operation),
         "\"GET /api/w/{workspace_id}/u/{user_id}\": { \
          path: { workspace_id: WorkspaceId; user_id: UserId }; \
-         query: { ids: PageId[]; after: PageId | null }; body: null; response: Page };"
+         query: { ids: PageId[]; after: PageId | null; limit?: PageId | null }; body: null; response: Page };"
     );
 }
 

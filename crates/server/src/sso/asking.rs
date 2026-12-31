@@ -13,7 +13,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 use zettel_db::sso::{Asking, GroupRules, Heard, LEASE, Refused, SealedRefreshToken};
-use zettel_db::{Db, DbError};
+use zettel_db::{Db, DbError, in_time};
 use zettel_oidc::{LONGEST_REFRESH, Person, RefreshToken, Refreshed, Unrefreshed};
 
 use super::person::Newcomer;
@@ -196,10 +196,11 @@ impl Asker {
 
     async fn next(&self, turns: &mut Turns) -> Result<Option<Asking>, DbError> {
         if turns.watched_until <= Instant::now() {
-            self.db.watch_over_tokens().await?;
+            in_time(self.db.watch_over_tokens()).await?;
             turns.watched_until = Instant::now() + LOOK_AGAIN;
         }
-        self.db.ask_about(&self.provider.config().issuer).await
+        let issuer = &self.provider.config().issuer;
+        in_time(self.db.ask_about(issuer)).await
     }
 
     async fn ask(&self, asking: &Asking) -> Came {
@@ -210,7 +211,8 @@ impl Asker {
                 "ZETTEL_SECRET_KEY does not open what the sign-in provider is asked with about somebody. Their next \
                  sign-in brings another one"
             );
-            self.unstored.store(|| self.db.give_token_up(asking)).await;
+            let store = || in_time(self.db.give_token_up(asking));
+            self.unstored.store(store).await;
             return Came::ToNothing;
         };
         match self
@@ -225,21 +227,25 @@ impl Asker {
                 Came::Well
             }
             Ok(Refreshed::Refused) => {
-                let refused = self.unstored.store(|| self.db.was_refused(asking)).await;
+                let store = || in_time(self.db.was_refused(asking));
+                let refused = self.unstored.store(store).await;
                 log_refusal(asking, refused);
                 Came::Well
             }
             Err(Unrefreshed::NotAsked(error)) => {
-                self.unstored.store(|| self.db.was_not_asked(asking)).await;
+                let store = || in_time(self.db.was_not_asked(asking));
+                self.unstored.store(store).await;
                 Came::Trouble(error.to_string())
             }
             Err(Unrefreshed::Unanswered(error)) => {
-                self.unstored.store(|| self.db.got_no_answer(asking)).await;
+                let store = || in_time(self.db.got_no_answer(asking));
+                self.unstored.store(store).await;
                 Came::Trouble(error.to_string())
             }
             Err(Unrefreshed::Unusable { error, next }) => {
                 let next = sealed(vault, next.as_ref(), asking);
-                let store = || self.db.was_answered_badly(asking, next.as_ref());
+                let next = next.as_ref();
+                let store = || in_time(self.db.was_answered_badly(asking, next));
                 self.unstored.store(store).await;
                 Came::Trouble(error.to_string())
             }
@@ -260,7 +266,8 @@ impl Asker {
         let admins = config.admin_group.as_deref();
         let store = || {
             let known = groups.as_ref().ok().copied();
-            self.db.still_there(asking, &said, (known, admins))
+            let said = &said;
+            in_time(self.db.still_there(asking, said, (known, admins)))
         };
         if self.unstored.store(store).await != Some(Heard::InTime) {
             return;
@@ -269,7 +276,7 @@ impl Asker {
         let settings = config.group_rules();
         let Some(all) = self
             .unstored
-            .store(|| self.db.sso_rules_with(settings))
+            .store(|| in_time(self.db.sso_rules_with(settings)))
             .await
         else {
             return;
@@ -282,7 +289,8 @@ impl Asker {
         }
         // What the rules name and nobody has made is said when somebody signs in.
         let user = asking.user_id();
-        if let Err(error) = self.db.follow_groups(user, rules, groups).await {
+        let following = self.db.follow_groups(user, rules, groups);
+        if let Err(error) = following.await {
             tracing::warn!(?error, user = %user.0, "the groups of somebody are not followed yet");
         }
     }
@@ -328,6 +336,7 @@ impl Unstored {
                 Err(
                     error @ (DbError::Constraint { .. }
                     | DbError::Refused(_)
+                    | DbError::RefusedNamed { .. }
                     | DbError::Internal(_)),
                 ) => {
                     tracing::error!(?error, "what the sign-in provider said was not stored");

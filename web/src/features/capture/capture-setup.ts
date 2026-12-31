@@ -9,6 +9,7 @@ import { readStored, writeStored } from "@/lib/storage";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { aBlock, aPageVersion } from "@/test/history";
 import { testId, testSlug } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aNode, aSpace } from "@/test/pages";
 import { aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
@@ -68,28 +69,34 @@ export function blockId(n: number): BlockId {
 export const onPage = (...lines: string[]): Block[] =>
   lines.map((text, at) => ({ ...aBlock(text), id: blockId(at + 1) }));
 
-/** The text of a page as one request sets it: these lines, each a new paragraph, in place of all. */
+/**
+ * The text of a page as one request sets it: these lines, each a new paragraph, in place of the page
+ * that was read, in which nothing is written.
+ */
 export const asText = (...lines: string[]) => ({
   mode: "replace",
-  expected: null,
+  expected: EMPTY_PAGE,
   blocks: lines.map((text) => aBlock(text)),
 });
 
 /** A page as it is read, in which nothing is written yet. */
 export const EMPTY_PAGE = aPageVersion("e");
 
+/** What the server says of such a page. */
+export const untouched = () => ({ version: EMPTY_PAGE, blocks: [] });
+
 /** A server on which Ana is in `workspaces`, and which makes every page that it is asked for. */
 export function serve(workspaces: WorkspaceSummary[] = [family], more: MockHandlers = {}) {
   let made = FIRST - 1;
   return mockApi({
     "GET /api/session": () => signedIn({ workspaces }),
-    [SPACES]: ({ path }) => listed.get(path.workspace_id) ?? [],
+    [SPACES]: ({ path }) => listOf(listed.get(path.workspace_id) ?? []),
     [PAGES]: ({ body }) => {
       made += 1;
       return aPage(aNode(made, { title: body.title }));
     },
-    [BODY]: () => ({ version: aPageVersion("0") }),
-    [READ]: () => ({ version: EMPTY_PAGE, blocks: [] }),
+    [BODY]: () => ({ version: aPageVersion("0"), undo_version_id: null }),
+    [READ]: untouched,
     ...more,
   });
 }

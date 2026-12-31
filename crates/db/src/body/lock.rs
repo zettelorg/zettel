@@ -20,7 +20,8 @@ use tokio::time::Instant;
 use super::sessions::require_sessions;
 use super::writer::{Writer, stored_epoch};
 use crate::DbError;
-use crate::connect::{SIGN_OF_LIFE, Tables, connect_first, refuse_old_server, tables_of};
+use crate::connect::{ReadOnly, SIGN_OF_LIFE, Tables, Use, refuse_old_server, tables_of};
+use crate::reach::{FOR_A_COMMAND, FOR_A_SERVER, reach};
 
 /// "ZETTEL". The key is per database.
 const LOCK: i64 = 99_253_814_052_172;
@@ -38,18 +39,29 @@ pub(crate) fn known_migrations() -> Vec<(i64, Vec<u8>)> {
         .collect()
 }
 
-/// How long whoever asks for the lock waits for the server that has it to end, and how often it says so.
+/// How long whoever wants the lock waits: for Postgres, and then for the server that has the lock to end, and how often
+/// it says so.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Patience {
+    /// For Postgres to answer at all.
+    pub(super) reach: Duration,
     pub(super) limit: Duration,
     pub(super) say: Duration,
     pub(super) ask: Duration,
 }
 
+/// Of a server that starts. Nobody sits before it, and it is of no use to anybody without Postgres.
 pub(super) const PATIENCE: Patience = Patience {
+    reach: FOR_A_SERVER,
     limit: Duration::from_secs(30),
     say: Duration::from_secs(5),
     ask: Duration::from_millis(250),
+};
+
+/// Of `zettel migrate`, which somebody has typed.
+pub(super) const OF_A_COMMAND: Patience = Patience {
+    reach: FOR_A_COMMAND,
+    ..PATIENCE
 };
 
 /// Has Postgres end the lock's session some 20 s after the machine at the other end has vanished: the first
@@ -102,9 +114,10 @@ impl Waiting {
     pub(super) async fn connect(
         database_url: &str,
         options: &PgConnectOptions,
+        patience: Patience,
     ) -> anyhow::Result<Self> {
         let options = options.clone().options(VANISHED);
-        let conn = connect_first(database_url, &options).await?;
+        let conn = reach(database_url, &options, Use::Changes, patience.reach).await?;
         Ok(Self { conn, options })
     }
 
@@ -186,9 +199,18 @@ pub enum TakenBack {
 }
 
 /// Asks for the lock without waiting. Whoever has it already gets it again.
+///
+/// A copy of the database gives it to anybody who asks: it keeps locks of its own. So whoever is connected to one, or to
+/// a server that was just replaced by one, has not got the lock, whatever that says.
 async fn try_lock(conn: &mut PgConnection) -> Result<bool, DbError> {
-    let locked = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)");
-    Ok(locked.bind(LOCK).fetch_one(conn).await?)
+    let locked = sqlx::query_as(
+        "SELECT pg_try_advisory_lock($1), current_setting('transaction_read_only')::bool",
+    );
+    let (is_held, is_read_only): (bool, bool) = locked.bind(LOCK).fetch_one(conn).await?;
+    if is_read_only {
+        return Err(sqlx::Error::from(ReadOnly).into());
+    }
+    Ok(is_held)
 }
 
 impl ServerLock {
@@ -245,7 +267,8 @@ impl ServerLock {
     ///
     /// # Errors
     ///
-    /// Fails if the connection does not answer in time, or does not hold the lock. That may be somebody
+    /// Fails if the connection does not answer in time, does not hold the lock, or leads to a server that takes no
+    /// changes any more. The lock may be somebody
     /// else's by now: stop saving, and call [`ServerLock::take_back`].
     pub async fn check(&mut self) -> Result<(), DbError> {
         if in_time(try_lock(&mut self.conn)).await? {
@@ -256,7 +279,8 @@ impl ServerLock {
     }
 
     /// Asks once for the lock without waiting for it, and compares the epoch. It uses the old connection if
-    /// that answers again, because then its session still has the lock, and else a new one.
+    /// that answers again, because then its session still has the lock, and else a new one. It takes a new one as well
+    /// if the old one leads to a server that takes no changes any more: another one has taken its place.
     ///
     /// # Errors
     ///
@@ -289,6 +313,7 @@ async fn ask(conn: &mut PgConnection, writer: &Writer) -> Result<TakenBack, DbEr
     })
 }
 
+/// Sooner than `crate::steps::in_time`: until this is known, nothing is saved.
 async fn in_time<T>(answer: impl Future<Output = Result<T, DbError>>) -> Result<T, DbError> {
     let answer = tokio::time::timeout(SIGN_OF_LIFE, answer).await;
     answer.unwrap_or_else(|late| Err(DbError::Unavailable(late.into())))

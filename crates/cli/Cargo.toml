@@ -39,6 +39,7 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 # `pty`: some tests sit at a terminal.
 rustix = { workspace = true, features = ["pty"] }
-tokio = { workspace = true, features = ["process"] }
+# `test-util`: the tests move the clock instead of waiting.
+tokio = { workspace = true, features = ["process", "test-util"] }
 utoipa = { workspace = true }
 zettel-test-support = { workspace = true }

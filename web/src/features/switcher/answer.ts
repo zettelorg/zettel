@@ -261,8 +261,8 @@ export function textRows({ question, state, listed, gone }: TextInput): TextRows
   const stale = answerTo(question, state) === null;
   const group = question.filters.length > 0 ? "results" : "text";
   const rows: Row[] = answer.hits
-    .filter(({ page }) => !listed.has(page.id) && !gone.has(page.id))
-    .map((hit) => ({ kind: "text", group, key: hit.page.id, hit, stale }));
+    .filter(({ id }) => !listed.has(id) && !gone.has(id))
+    .map((hit) => ({ kind: "text", group, key: hit.id, hit, stale }));
   if (!stale && answer.next !== null) {
     const label = state.more ? "Looking for more…" : "More results";
     rows.push({ kind: "more", group, key: "more:text", label, busy: state.more });

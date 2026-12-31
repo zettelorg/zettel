@@ -8,7 +8,7 @@ use uuid::{NoContext, Timestamp, Uuid};
 use crate::newtypes::wire_id;
 
 wire_id! {
-    /// An account.
+    /// An account: the `user_id` of a person in `list_members`.
     UserId
 }
 wire_id! {
@@ -24,7 +24,7 @@ wire_id! {
     WorkspaceId
 }
 wire_id! {
-    /// A group of members.
+    /// A group of members, from `list_groups`.
     GroupId
 }
 wire_id! {
@@ -40,11 +40,11 @@ wire_id! {
     SsoRuleId
 }
 wire_id! {
-    /// A space.
+    /// A space, from `list_spaces` or `get_page_tree`.
     SpaceId
 }
 wire_id! {
-    /// A page.
+    /// From `search_pages` or `get_page_tree`.
     PageId
 }
 wire_id! {
@@ -68,7 +68,7 @@ wire_id! {
 }
 
 wire_id! {
-    /// A file on a page.
+    /// A file on a page, from `list_files`.
     FileId
 }
 
@@ -78,7 +78,7 @@ wire_id! {
 }
 
 wire_id! {
-    /// A tag.
+    /// A tag, from `list_tags`.
     TagId
 }
 
@@ -103,7 +103,7 @@ wire_id! {
 }
 
 wire_id! {
-    /// An older version of a page.
+    /// A version of a page: an `undo_version_id`, or one of `list_versions`.
     VersionId
 }
 
@@ -113,12 +113,12 @@ wire_id! {
 }
 
 wire_id! {
-    /// A comment thread. The words that it is about carry it as a mark.
+    /// A comment thread, from `list_threads`. The words that it is about carry it as a mark.
     ThreadId
 }
 
 wire_id! {
-    /// One comment of a thread. Later ones have greater ids.
+    /// One comment of a thread, from `get_thread`. Later ones have greater ids.
     CommentId
 }
 

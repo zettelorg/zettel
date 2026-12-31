@@ -8,6 +8,7 @@ use zettel_api::{ImportId, ImportOutcome, ImportProblem, WorkspaceId, WorkspaceR
 
 use super::{ImportJob, Progress};
 use crate::once::Unnamed;
+use crate::steps::{in_time, statement};
 use crate::write::retry;
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -134,7 +135,7 @@ async fn end(
 /// begin another one.
 pub(super) async fn end_for_sure(db: &Db, which: Which<'_>, fate: Fate<'_>) {
     loop {
-        match db.end_import(which, fate).await {
+        match in_time(db.end_import(which, fate)).await {
             Ok(_) => return,
             // Until the server stops.
             Err(DbError::Unavailable(_)) if !db.commits.is_closed() => {
@@ -242,9 +243,9 @@ impl Db {
              ) DELETE FROM blobs b USING dropped
                 WHERE b.workspace_id = dropped.workspace_id AND b.id = dropped.archive_id",
         )
-        .bind(WAITS.as_secs_f64())
-        .execute(&self.pool)
-        .await?;
-        Ok(dropped.rows_affected())
+        .bind(WAITS.as_secs_f64());
+        Ok(statement(dropped.execute(&self.pool))
+            .await?
+            .rows_affected())
     }
 }

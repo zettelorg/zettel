@@ -18,10 +18,10 @@ use rmcp::model::{
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use tokio_util::sync::CancellationToken;
+use zettel_api::FileContent;
 use zettel_ops::Catalog;
-use zettel_tools::{
-    Api, Caller, Failure, MOST_CHARS_OF_A_FILE, NotATool, Reply, Tool, ToolProblem, Tools, capped,
-};
+use zettel_tools::{Api, Caller, Failure, NotATool, Reply, Tool, Tools, capped};
 
 use crate::definition::listed;
 use crate::envelope::{Envelope, fill};
@@ -34,7 +34,7 @@ use crate::options::Options;
 const BODY_LIMIT: usize = 1024 * 1024;
 
 /// The largest file that a tool takes fits, with everything that is around it.
-const _: () = assert!(MOST_CHARS_OF_A_FILE + 64 * 1024 < BODY_LIMIT);
+const _: () = assert!(FileContent::MAX_CHARS + 64 * 1024 < BODY_LIMIT);
 
 /// How long a client may keep the list of tools and what the server says about itself: they are the same
 /// for a token as long as the server runs.
@@ -54,14 +54,22 @@ const VERSIONS: &[ProtocolVersion] = &[
 /// Every request needs a [`Caller`] and [`Options`] in its extensions. What does not have them is answered
 /// with an error, so nobody is let in by forgetting them.
 ///
+/// `stopping` is cancelled when the server stops: a change that it cannot make any more is answered at once then.
+///
 /// # Errors
 ///
 /// If a route cannot be made into a tool.
-pub fn service(api: Router, catalog: &Catalog, version: &str) -> Result<MethodRouter, NotATool> {
+pub fn service(
+    api: Router,
+    catalog: &Catalog,
+    version: &str,
+    stopping: CancellationToken,
+) -> Result<MethodRouter, NotATool> {
     let zettel = Zettel {
         api,
         tools: Arc::new(Tools::read(catalog)?),
         version: version.into(),
+        stopping,
     };
     // Whoever builds this checks `Origin` before anybody gets here, and more strictly: `rmcp` takes an
     // origin without a port for one with any port. It reads `Host` as well, but behind a proxy that can be
@@ -82,6 +90,7 @@ struct Zettel {
     api: Router,
     tools: Arc<Tools>,
     version: Arc<str>,
+    stopping: CancellationToken,
 }
 
 /// What the server found out about a request before it came here.
@@ -134,14 +143,6 @@ impl Zettel {
                 let tools = (&*self.tools, options.tools);
                 finder.run(arguments, tools, api).await
             }
-            // The route would refuse it as well, but only if other people really could read the page then.
-            // So it is told that this call is in vain: it refuses, and writes down that it was tried, which
-            // is what the owner of the token most wants to know.
-            Named::Tool(tool) if tool.agrees_to_new_readers() && !tool.is_for(api.caller) => {
-                tool.try_in_vain(arguments, api).await;
-                let message = "this takes a token that may share, for the whole workspace";
-                Err(Failure::new(ToolProblem::NotWithThisToken, message))
-            }
             // Whether it is in the list of this caller does not matter: the route decides.
             Named::Tool(tool) => tool.run(arguments, api).await,
         }
@@ -166,7 +167,7 @@ impl ServerHandler for Zettel {
         request: InitializeRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<InitializeResult, ErrorData> {
-        let text = instructions(&self.tools, Admitted::of(&context)?.caller);
+        let text = instructions(Admitted::of(&context)?.caller);
         let result = self.negotiate_initialize(&request)?;
         context.peer.set_peer_info(request);
         Ok(result.with_instructions(text))
@@ -176,7 +177,7 @@ impl ServerHandler for Zettel {
         &self,
         context: RequestContext<RoleServer>,
     ) -> Result<DiscoverResult, ErrorData> {
-        let text = instructions(&self.tools, Admitted::of(&context)?.caller);
+        let text = instructions(Admitted::of(&context)?.caller);
         let info = self.get_info().with_instructions(text);
         let mut result = DiscoverResult::from_server_info(VERSIONS.to_vec(), info);
         result.ttl_ms = FRESH_FOR_MS;
@@ -222,6 +223,7 @@ impl ServerHandler for Zettel {
                 router: &self.api,
                 caller,
                 outer,
+                stopping: &self.stopping,
             };
             let arguments = request.arguments.unwrap_or_default();
             self.answer(named, arguments, &api, options).await

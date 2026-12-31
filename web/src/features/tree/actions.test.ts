@@ -6,6 +6,8 @@ import { AnswerLost } from "@/api/outcome";
 import { PATIENCE } from "@/lib/patience";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
+import { pageInTrash, whereIs } from "@/test/pages";
 
 import { treeActions, type MoveQuestion, type TreeActions } from "./actions";
 import { TreeStore } from "./store";
@@ -19,10 +21,11 @@ const P = "/api/workspaces/{workspace_id}/pages";
 
 function aPage(node: PageNode): Page {
   return {
-    node,
+    ...node,
     state: { state: "live" },
     created_by: null,
     created_at: testTime("2026-12-01T09:00:00Z"),
+    ...whereIs(node),
   };
 }
 
@@ -76,14 +79,13 @@ describe("create", () => {
     expect(titles(1)).toEqual(["", "Page 4"]);
     expect([...store.view().pending.values()]).toEqual(["create"]);
     expect(api.calls(`POST ${P}`)[0]?.body).toEqual({
-      parent: below(1),
-      order: { to: "first" },
+      parent_page_id: page(1),
+      position: "first",
       title: "",
-      icon: null,
     });
     expect(opened).not.toHaveBeenCalled();
 
-    const node = aChild(9, 1, { title: "", position: aChild(0, 1).position });
+    const node = aChild(9, 1, { title: "", sort_key: aChild(0, 1).sort_key });
     answer.release(aPage(node));
     await expect(made).resolves.toEqual(aPage(node));
     expect(
@@ -93,7 +95,7 @@ describe("create", () => {
         .map(({ id }) => id),
     ).toEqual([page(9), page(4)]);
     expect(store.view().pending.size).toBe(0);
-    expect(opened).toHaveBeenCalledExactlyOnceWith(node);
+    expect(opened).toHaveBeenCalledExactlyOnceWith(aPage(node));
   });
 
   it("takes the placeholder away when the server refuses, and opens nothing", async () => {
@@ -110,20 +112,20 @@ describe("rename and icon", () => {
   it.each([
     {
       name: "a new title",
-      run: () => actions.rename.mutateAsync({ page: page(2), title: "Two" }),
-      body: { edit: "set_title", title: "Two" },
+      run: () => actions.rename.mutateAsync({ page: page(2), title: "Two", known: ["Page 2"] }),
+      body: { title: "Two", expected_titles: ["Page 2"] },
       answer: aNode(2, { title: "Two" }),
     },
     {
       name: "a new icon",
       run: () => actions.setIcon.mutateAsync({ page: page(2), icon: "🌱" }),
-      body: { edit: "set_icon", icon: "🌱" },
+      body: { icon: "🌱" },
       answer: aNode(2, { icon: "🌱" }),
     },
     {
       name: "no icon",
       run: () => actions.clearIcon.mutateAsync({ page: page(2) }),
-      body: { edit: "clear_icon" },
+      body: { icon: "" },
       answer: aNode(2),
     },
   ])("sends $name and shows it at once", async ({ run, body, answer }) => {
@@ -147,7 +149,7 @@ describe("rename and icon", () => {
 
   it("shows the old title again when the server refuses", async () => {
     mockApi({ [`PATCH ${P}/{page_id}`]: () => apiFailure("forbidden") });
-    actions.rename.mutate({ page: page(2), title: "Two" });
+    actions.rename.mutate({ page: page(2), title: "Two", known: ["Page 2"] });
     expect(titles()).toEqual(["Page 1", "Two", "Page 3"]);
     await settled();
     expect(titles()).toEqual(["Page 1", "Page 2", "Page 3"]);
@@ -159,19 +161,22 @@ describe("rename and icon", () => {
       [`PATCH ${P}/{page_id}`]: () =>
         replies[api.calls(`PATCH ${P}/{page_id}`).length - 1]?.promise ?? aPage(aNode(1)),
     });
-    actions.rename.mutate({ page: page(2), title: "T" });
-    actions.rename.mutate({ page: page(2), title: "Tw" });
-    actions.rename.mutate({ page: page(3), title: "Three" });
+    actions.rename.mutate({ page: page(2), title: "T", known: ["Page 2"] });
+    actions.rename.mutate({ page: page(2), title: "Tw", known: ["Page 2", "T"] });
+    actions.rename.mutate({ page: page(3), title: "Three", known: ["Page 3"] });
     await settled();
     expect(titles()).toEqual(["Page 1", "Tw", "Three"]);
     expect(api.calls(`PATCH ${P}/{page_id}`).map(({ body }) => body)).toEqual([
-      { edit: "set_title", title: "T" },
-      { edit: "set_title", title: "Three" },
+      { title: "T", expected_titles: ["Page 2"] },
+      { title: "Three", expected_titles: ["Page 3"] },
     ]);
 
     replies[0]?.release(aPage(aNode(2, { title: "T" })));
     await settled();
-    expect(api.calls(`PATCH ${P}/{page_id}`)[2]?.body).toEqual({ edit: "set_title", title: "Tw" });
+    expect(api.calls(`PATCH ${P}/{page_id}`)[2]?.body).toEqual({
+      title: "Tw",
+      expected_titles: ["Page 2", "T"],
+    });
     expect(titles()).toEqual(["Page 1", "Tw", "Three"]);
   });
 });
@@ -193,10 +198,10 @@ describe("move", () => {
     expect(store.view().pending.get(page(3))).toBe("move");
     expect(api.calls(`POST ${P}/{page_id}/move`)[0]).toMatchObject({
       path: { page_id: page(3) },
-      body: { parent: below(1), order: move.order, access_change: "ask" },
+      body: { after_page_id: page(4), access_change: "ask" },
     });
 
-    reply.release(aPage(aChild(3, 1, { position: aChild(5, 1).position })));
+    reply.release(aPage(aChild(3, 1, { sort_key: aChild(5, 1).sort_key })));
     await done;
     expect(titles(1)).toEqual(["Page 4", "Page 3"]);
     expect(store.view().pending.size).toBe(0);
@@ -225,7 +230,7 @@ describe("move", () => {
     expect(refused).not.toHaveBeenCalled();
 
     api.mock({
-      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { position: aChild(5, 1).position })),
+      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { sort_key: aChild(5, 1).sort_key })),
     });
     await actions.accept(question);
     expect(api.calls(`POST ${P}/{page_id}/move`)[1]).toMatchObject({
@@ -233,6 +238,23 @@ describe("move", () => {
       body: { access_change: "accept" },
     });
     expect(titles(1)).toEqual(["Page 4", "Page 3"]);
+  });
+
+  it("moves the page nowhere if the one beside it has gone somewhere else before the yes", async () => {
+    const api = mockApi({ [`POST ${P}/{page_id}/move`]: () => apiFailure("access_would_change") });
+    await expect(actions.move.mutateAsync(move)).rejects.toThrow();
+    const [question] = ask.mock.calls[0] ?? [];
+    if (question === undefined) throw new Error("nobody was asked");
+    api.mock({ [`POST ${P}/{page_id}/move`]: () => apiFailure("bad_request") });
+    await expect(actions.accept(question)).rejects.toThrow();
+    // The yes was for this parent, and the server is told so.
+    expect(api.calls(`POST ${P}/{page_id}/move`)[1]?.body).toEqual({
+      parent_page_id: page(1),
+      after_page_id: page(4),
+      access_change: "accept",
+    });
+    expect(titles()).toEqual(["Page 1", "Page 2", "Page 3"]);
+    expect(refused).toHaveBeenCalledOnce();
   });
 
   it("asks before a move puts the page where a public link shows it, and moves nothing until then", async () => {
@@ -249,7 +271,7 @@ describe("move", () => {
     expect(refused).not.toHaveBeenCalled();
 
     api.mock({
-      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { position: aChild(5, 1).position })),
+      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { sort_key: aChild(5, 1).sort_key })),
     });
     await actions.accept(question);
     expect(api.calls(`POST ${P}/{page_id}/move`)[1]).toMatchObject({
@@ -277,7 +299,7 @@ describe("move", () => {
     expect(ask).toHaveBeenCalledExactlyOnceWith(second);
 
     api.mock({
-      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { position: aChild(5, 1).position })),
+      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { sort_key: aChild(5, 1).sort_key })),
     });
     await actions.accept(second);
     expect(api.calls(`POST ${P}/{page_id}/move`)[1]).toMatchObject({
@@ -297,7 +319,7 @@ describe("move", () => {
     expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(1);
 
     api.mock({ [`POST ${P}/{page_id}/move`]: () => aPage(aChild(2, 3)) });
-    first.release(aPage(aChild(3, 1, { position: aChild(5, 1).position })));
+    first.release(aPage(aChild(3, 1, { sort_key: aChild(5, 1).sort_key })));
     await vi.waitFor(() => expect(store.view().ops).toEqual([]));
     expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(2);
     expect(titles(3)).toEqual(["Page 2"]);
@@ -306,7 +328,7 @@ describe("move", () => {
 
 describe("trash and duplicate", () => {
   it("keeps a page in the tree, marked, until the server has moved it to the trash with what is below", async () => {
-    const reply = held<null>();
+    const reply = held<Page>();
     const api = mockApi({ [`POST ${P}/{page_id}/trash`]: () => reply.promise });
     const done = actions.trash.mutateAsync({ page: page(1) });
     await settled();
@@ -317,7 +339,7 @@ describe("trash and duplicate", () => {
       page_id: page(1),
     });
 
-    reply.release(null);
+    reply.release(pageInTrash(page(1)));
     await done;
     expect(titles()).toEqual(["Page 2", "Page 3"]);
     expect(store.view().tree.byId.has(page(4))).toBe(false);
@@ -326,7 +348,7 @@ describe("trash and duplicate", () => {
   it("shows a copy once the server has made it", async () => {
     const copy = aNode(8, { title: "Page 2 (copy)" });
     const api = mockApi({
-      [`POST ${P}/{page_id}/duplicate`]: () => ({ page: aPage(copy), skipped_restricted: 2 }),
+      [`POST ${P}/{page_id}/duplicate`]: () => ({ ...aPage(copy), skipped_restricted: 2 }),
     });
     const made = await actions.duplicate.mutateAsync({ page: page(2), subpages: "all" });
     expect(api.calls(`POST ${P}/{page_id}/duplicate`)[0]?.body).toEqual({ subpages: "all" });
@@ -342,9 +364,9 @@ describe("a change whose answer never comes", () => {
       const api = mockApi({
         [`PATCH ${P}/{page_id}`]: () => new Promise<Page>(() => undefined),
         "GET /api/workspaces/{workspace_id}/tree": () => aPart([aNode(2, { title: "Two" })]),
-        "GET /api/workspaces/{workspace_id}/spaces": () => [],
+        "GET /api/workspaces/{workspace_id}/spaces": () => listOf([]),
       });
-      const sent = actions.rename.mutateAsync({ page: page(2), title: "Two" });
+      const sent = actions.rename.mutateAsync({ page: page(2), title: "Two", known: ["Page 2"] });
       const outcome = expect(sent).rejects.toBeInstanceOf(AnswerLost);
       await vi.advanceTimersByTimeAsync(PATIENCE - 1);
       expect(store.view().ops).toHaveLength(1);

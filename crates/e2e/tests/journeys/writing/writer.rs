@@ -8,20 +8,21 @@ use serde_json::json;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, CreatedPublicLink, DuplicatePage,
-    DuplicatedPage, Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageId,
-    PageOrder, ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestorePage,
-    RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, Thread, TokenScope, UserId,
+    AccessChangeConsent, AccessChanged, AccessLevel, AddedComment, ApiErrorCode, BlockColor,
+    ChangePage, ChangeTag, CreatedPage, CreatedPublicLink, DuplicatePage, DuplicatedPage, Grantee,
+    Group, GroupInput, KeptVersion, MarkdownWrite, MovePage, NewPlace, NewTag, Page, PageEdit,
+    PageId, PageMove, ParentRef, PublicLinkSettings, PublicReach, RenameVersion, RestrictKeep,
+    RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, TagsOfPage, Thread, TokenScope, UserId,
     VersionId, VersionList, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{
-    Assistant, Call, CallError, Member, Person, Speaks, Stage, refused, typed, until,
+    Assistant, Call, CallError, Commit, Member, Person, Speaks, Stage, Wire, refused, typed, until,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, AssistantWorld, Fixture, TestSpace, Tree};
 
 use super::assistant::{self, Hands, MODELS, Notes};
-use super::book::{Book, Change, Made, TagChange, line_of};
+use super::book::{Book, Change, Made, TagChange, line_of, with_a_file};
 use super::by_assistant;
 use super::picture::PICTURE;
 use super::rules::{self, Rules};
@@ -176,9 +177,10 @@ impl Writer {
         Ok(self)
     }
 
-    /// Makes a change of every kind while `lose_answer` sees to it that the server never learns how its
-    /// `COMMIT` went. It is given what the transaction of each change says: the id of whoever asks for it,
-    /// as it is sent to Postgres. Returns what became of each.
+    /// Makes a change of every kind while the `COMMIT` of each is lost, or its answer, so that the server never learns how
+    /// it went. The wire knows it by what its transaction says: the id of whoever asks for it, as it is sent to Postgres.
+    /// Returns what became of each that nobody made again. For an assistant the server does that by itself, under the
+    /// same name, and says that it is done: then it is there, and once.
     ///
     /// Not every transaction says who asks: one that makes a tag for somebody at a browser does not. One
     /// of a change that has a name stores that name first, with the id. So they name their changes from
@@ -186,7 +188,7 @@ impl Writer {
     pub(crate) async fn lose_every_answer(
         &mut self,
         db: &TestDb,
-        lose_answer: impl Fn(&[u8]),
+        (wire, commit): (&Wire, Commit),
     ) -> Result<Vec<Fate>> {
         self.member.name_changes();
         if let Some((root, _)) = &mut self.root {
@@ -210,7 +212,15 @@ impl Writer {
                 let other = self.book.change(Book::OVER_WITH_THE_ANSWER, &mut dice);
                 self.book = self.book.after(other, self.send(other).await?);
             };
-            lose_answer(self.asks_for(change).0.as_bytes());
+            wire.set(commit.of(self.asks_for(change).0.as_bytes()));
+            if self.is_for_the_assistant(change) {
+                let made = self.send(change).await;
+                let made = made.with_context(|| format!("{change:?}, {commit:?}"))?;
+                wire.has_failed().await?;
+                self.book = self.book.after(change, made);
+                self.compare(db).await?;
+                continue;
+            }
             let code = refused(self.send(change).await)?;
             ensure!(code == ApiErrorCode::OutcomeUnknown, "{change:?}: {code:?}");
             self.unanswered = Some((change, self.book.after(change, None)));
@@ -255,6 +265,12 @@ impl Writer {
         Ok(())
     }
 
+    /// Whether their assistant makes this change for them.
+    fn is_for_the_assistant(&self, change: Change) -> bool {
+        self.assistant.is_some()
+            && by_assistant::call(&self.book, self.space.top(), change).is_some()
+    }
+
     /// Asks the server for a change, and says what is new with it.
     async fn send(&self, change: Change) -> Result<Option<Made>, CallError> {
         if let Some(assistant) = &self.assistant
@@ -275,29 +291,36 @@ impl Writer {
                 let page = self.member.write_page(place(below), &title);
                 return page.await.map(|page| Some(Made::Page(page)));
             }
+            Change::WriteWithFile { below } => {
+                let mut new = with_a_file(&title);
+                new["title"] = json!(title);
+                new["parent_page_id"] = json!(self.book.id(below));
+                let new = self.member.call("create_page", &[]).body(&new);
+                let page = new.get::<CreatedPage>().await?.id;
+                return Ok(Some(Made::Page(page)));
+            }
             Change::Rename(page) => {
                 let title = typed(&title)?;
-                let edit = PageEdit::SetTitle {
-                    title,
-                    expected: None,
-                };
+                let edit = ChangePage::from(PageEdit::of_title(title, None));
                 call("change_page", page).body(&edit).get::<Page>().await?;
             }
             Change::Move { page, below } => {
-                let to = MovePage {
-                    parent: place(below),
-                    order: PageOrder::First,
+                let to = MovePage::from(PageMove {
+                    place: NewPlace::first_in(place(below)),
                     access_change: AccessChangeConsent::Accept,
-                };
+                });
                 let to = call("move_page", page).body(&to);
                 agreed(to).get::<Page>().await?;
             }
             Change::Restrict(page) => {
                 let keep = RestrictKeep::OnlyMe;
                 let restrict = call("restrict_page", page).body(&RestrictPage { keep });
-                restrict.done().await?;
+                restrict.get::<AccessChanged>().await?;
             }
-            Change::Inherit(page) => agreed(call("inherit_page_access", page)).done().await?,
+            Change::Inherit(page) => {
+                let inherit = agreed(call("inherit_page_access", page));
+                inherit.get::<AccessChanged>().await?;
+            }
             Change::Publish(page) => {
                 let settings = PublicLinkSettings {
                     name: None,
@@ -308,9 +331,9 @@ impl Writer {
                 publish.get::<CreatedPublicLink>().await?;
             }
             Change::TakeBack(page) => call("revoke_page_public_links", page).done().await?,
-            Change::Trash(page) => call("trash_page", page).done().await?,
+            Change::Trash(page) => call("trash_page", page).get::<Page>().await.map(drop)?,
             Change::Restore(page) => {
-                let restore = call("restore_page", page).body(&RestorePage::Original);
+                let restore = call("restore_page", page).body(&MovePage::default());
                 agreed(restore).get::<Page>().await?;
             }
             Change::Delete(page) => call("delete_page", page).done().await?,
@@ -327,15 +350,19 @@ impl Writer {
             }
             Change::Text(page) => {
                 let markdown = line_of(&title);
-                let write = call("write_page", page).body(&WriteMarkdown::Append { markdown });
+                let write = call("write_page", page)
+                    .body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
                 write.get::<WrittenMarkdown>().await?;
             }
             Change::NameVersion(page) => {
                 let page = self.book.id(page);
                 let version = self.oldest_version(page).await?;
-                let name = Some(typed(&title)?);
+                let name = typed(&title)?;
                 let rename = self.member.call("rename_version", &[&page, &version]);
-                rename.body(&RenameVersion { name }).done().await?;
+                rename
+                    .body(&RenameVersion { name })
+                    .get::<KeptVersion>()
+                    .await?;
             }
             Change::MakeGroup => {
                 let name = typed(&title)?;
@@ -343,15 +370,12 @@ impl Writer {
                 group.body(&GroupInput { name }).get::<Group>().await?;
             }
             Change::Comment(page) => {
-                let new = json!({ "target": { "on": "page" }, "text": self.says(&title) });
-                call("create_thread", page)
-                    .body(&new)
-                    .get::<Thread>()
-                    .await?;
+                let new = json!({ "text": self.says(&title) });
+                let comment = call("add_comment", page).body(&new);
+                comment.get::<AddedComment>().await?;
             }
             Change::CommentWords(page) => {
-                let target = json!({ "on": "text", "start": WORDS.0, "end": WORDS.1 });
-                let new = json!({ "target": target, "text": self.says(&title) });
+                let new = json!({ "start": WORDS.0, "end": WORDS.1, "text": self.says(&title) });
                 let thread: Thread = call("create_thread", page).body(&new).get().await?;
                 return Ok(Some(Made::Thread(thread.id)));
             }
@@ -381,19 +405,19 @@ impl Writer {
     /// The one that is always the same, however many follow. The server makes it some time after the answer to the first
     /// text.
     async fn oldest_version(&self, page: PageId) -> Result<VersionId, CallError> {
-        let mut before = None;
+        let mut after = None;
         let mut oldest = None;
         loop {
             let list = self.member.call("list_versions", &[&page]);
-            let list = match before {
-                Some(before) => list.query("before", String::from(before)),
+            let list = match after {
+                Some(after) => list.query("after", String::from(after)),
                 None => list,
             };
             let list: VersionList = list.get().await?;
-            oldest = list.versions.last().map(|version| version.id).or(oldest);
-            before = list.next;
+            oldest = list.items.last().map(|version| version.id).or(oldest);
+            after = list.next;
             match oldest {
-                Some(oldest) if before.is_none() => return Ok(oldest),
+                Some(oldest) if after.is_none() => return Ok(oldest),
                 Some(_) => {}
                 None => tokio::time::sleep(Duration::from_millis(50)).await,
             }
@@ -419,15 +443,19 @@ impl Writer {
             TagChange::Rename(tag) => {
                 let name = typed(&title)?;
                 let rename = self.member.call("change_tag", &[&self.book.tag_id(tag)]);
-                let rename = rename.body(&TagEdit::Rename { name });
+                let rename = rename.body(&ChangeTag::from(TagEdit::Rename { name }));
                 rename.get::<Tag>().await?;
             }
             TagChange::Delete(tag) => {
                 let delete = self.member.call("delete_tag", &[&self.book.tag_id(tag)]);
                 delete.done().await?;
             }
-            TagChange::Put { page, tag } => on_page("tag_page", page, tag).done().await?,
-            TagChange::TakeOff { page, tag } => on_page("untag_page", page, tag).done().await?,
+            TagChange::Put { page, tag } => {
+                on_page("tag_page", page, tag).get::<TagsOfPage>().await?;
+            }
+            TagChange::TakeOff { page, tag } => {
+                on_page("untag_page", page, tag).get::<TagsOfPage>().await?;
+            }
         }
         Ok(None)
     }
@@ -474,7 +502,7 @@ impl Writer {
     /// The server shows them as many pages as there are in the book.
     pub(crate) async fn read(&self) -> Result<()> {
         let tree = self.member.tree().await?.into_iter();
-        let own = tree.filter(|page| page.space_id == Some(self.space.id));
+        let own = tree.filter(|page| page.in_space_id == Some(self.space.id));
         let (seen, written) = (own.count(), self.book.live_pages());
         ensure!(seen == written, "{seen} pages instead of {written}");
         Ok(())

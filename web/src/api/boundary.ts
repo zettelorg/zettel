@@ -1,7 +1,10 @@
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
 
+import { randomUuid } from "@/lib/random-uuid";
+
 import { limits } from "./limits";
 import type { RouteTable } from "./route";
+import type { SavedTreeHead } from "./saved-tree";
 import type {
   AccessLevel,
   AccessListId,
@@ -49,7 +52,9 @@ import type {
   ThreadId,
   Timestamp,
   TokenActivityId,
+  TreeItemId,
   TrashCursor,
+  TreeCursor,
   UserId,
   VersionId,
   WorkspaceEvent,
@@ -74,6 +79,8 @@ export interface WireIds {
   ApiTokenId: ApiTokenId;
   AppSignInId: AppSignInId;
   AuditEntryId: AuditEntryId;
+  /** Not of a thing but of a change: `named-once.ts` reads back those that this browser kept. */
+  ChangeKey: ChangeKey;
   CommentId: CommentId;
   ConnectionId: ConnectionId;
   FileId: FileId;
@@ -93,6 +100,7 @@ export interface WireIds {
   ViewId: ViewId;
   ThreadId: ThreadId;
   TokenActivityId: TokenActivityId;
+  TreeItemId: TreeItemId;
   UserId: UserId;
   VersionId: VersionId;
   WorkspaceId: WorkspaceId;
@@ -102,7 +110,8 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 /**
  * Reads an id from text the user controls, such as a URL parameter: `parseId("PageId", params.id)`.
- * `null` when it is not a UUID with hyphens, in either case: the one form the server reads. An id
+ * `null` when it is not a UUID with hyphens, in either case: the one form that the server writes. It
+ * reads more of them (`crates/api/src/id_text.rs`), and an address of the app has only this one. An id
  * in a response is branded already and needs no parsing.
  *
  * The result is lower case, as the server writes ids, so it equals the same id from a response.
@@ -115,18 +124,8 @@ export function parseId<Brand extends keyof WireIds>(
   return id !== undefined && uuid.test(id) ? (id as WireIds[Brand]) : null;
 }
 
-/**
- * A new name for a change: a random UUID. Made of random bytes, because `crypto.randomUUID` is only
- * there on a page that came over HTTPS, and a server at home is often reached without.
- */
-export function newChangeKey(): ChangeKey {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  // The bits that say which kind of UUID it is: version 4, variant 1.
-  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
-  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-") as ChangeKey;
-}
+/** A new name for a change: a random UUID. */
+export const newChangeKey = (): ChangeKey => randomUuid() as ChangeKey;
 
 /**
  * Other branded text that does not come in a response: what a person brings along, in a link or by typing
@@ -146,6 +145,7 @@ interface WireTexts {
   SearchCursor: SearchCursor;
   SetupToken: SetupToken;
   TrashCursor: TrashCursor;
+  TreeCursor: TreeCursor;
   WorkspaceSlug: WorkspaceSlug;
 }
 
@@ -177,6 +177,7 @@ const shapes = {
   SetupToken: token,
   // Microseconds and the id of a page, as a test or a saved answer holds a place in the trash.
   TrashCursor: /^\d{1,19}_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,
+  TreeCursor: /^[a-z]+(?:_[0-9A-Za-z-]+){1,2}$/,
   WorkspaceSlug: /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/,
 } as const satisfies Record<keyof WireTexts, RegExp>;
 
@@ -365,17 +366,6 @@ export function restored(saved: unknown): PersistedClient | null {
   if (typeof clientState !== "object" || clientState === null) return null;
   const whole = "queries" in clientState && "mutations" in clientState;
   return whole ? (saved as PersistedClient) : null;
-}
-
-/** The head of a tree that was saved in parts: which build wrote it, when, and how much there is. */
-export interface SavedTreeHead {
-  buster: string;
-  /** When the server last answered before it was written. */
-  timestamp: number;
-  complete: boolean;
-  /** How many parts follow, and how many pages they hold in all. */
-  parts: number;
-  pages: number;
 }
 
 /** The head of a saved tree read back from this browser's disk, or `null` when it is not one. */

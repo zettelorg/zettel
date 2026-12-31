@@ -16,6 +16,7 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
+use zettel_api::ID_FORMAT;
 
 /// What `zettel_api::export_typescript` writes, as type name (from the
 /// `<Name>.ts` file name) to file content.
@@ -179,12 +180,13 @@ fn is_id_schema(schema: &Value, ids: &BTreeSet<String>) -> bool {
 
 /// Every id in an OpenAPI document that is not a reference to a branded one:
 /// properties and parameters by their name, and any other schema with
-/// `format: uuid`. `at` is the JSON path of `node`.
+/// the format of an id, or `uuid`. `at` is the JSON path of `node`.
 fn weak_ids(node: &Value, at: &str, ids: &BTreeSet<String>) -> Vec<String> {
     let mut problems = Vec::new();
     let component = at.strip_prefix("/components/schemas/");
-    if node["format"] == "uuid" && !component.is_some_and(|name| ids.contains(name)) {
-        problems.push(format!("{at}: an inline UUID (refer to a `wire_id!` type)"));
+    let is_id = [ID_FORMAT, "uuid"].iter().any(|it| node["format"] == *it);
+    if is_id && !component.is_some_and(|name| ids.contains(name)) {
+        problems.push(format!("{at}: an inline id (refer to a `wire_id!` type)"));
     }
     let named = node["properties"].as_object().into_iter().flatten();
     let parameter = node["name"].as_str().zip(node.get("schema"));
@@ -223,7 +225,7 @@ fn wire_names(doc: &Value) -> BTreeSet<String> {
         .flatten()
         .filter(|(_, schema)| {
             let format = schema["format"].as_str();
-            schema["pattern"].is_string() || format.is_some_and(|format| format != "uuid")
+            schema["pattern"].is_string() || format.is_some_and(|format| format != ID_FORMAT)
         })
         .map(|(name, _)| name.clone())
         .collect()
@@ -373,6 +375,7 @@ fn weak_ids_are_found_in_the_openapi_document() {
         |name: &str| serde_json::json!({ "$ref": format!("#/components/schemas/{name}") });
     let text = serde_json::json!({ "type": "string" });
     let number = serde_json::json!({ "type": "integer", "format": "int32" });
+    let id = serde_json::json!({ "type": "string", "format": ID_FORMAT });
     let uuid = serde_json::json!({ "type": "string", "format": "uuid" });
     let list = |items: &Value| serde_json::json!({ "type": "array", "items": items });
     let nullable = |schema: &Value| serde_json::json!({ "oneOf": [{ "type": "null" }, schema] });
@@ -387,12 +390,12 @@ fn weak_ids_are_found_in_the_openapi_document() {
         ("child_ids", list(&text), 1),
         ("parent_id", nullable(&text), 1),
         ("parent_id", reference("PageRef"), 1),
-        ("owner", uuid.clone(), 1),
+        ("owner", id.clone(), 1),
         ("owners", list(&uuid), 1),
     ];
     for (name, schema, want) in cases {
         let doc = serde_json::json!({ "components": { "schemas": {
-            "PageId": uuid,
+            "PageId": id,
             "Page": { "type": "object", "properties": { name: schema } },
         } } });
         let found = weak_ids(&doc, "", &set(&["PageId"]));
@@ -403,6 +406,6 @@ fn weak_ids_are_found_in_the_openapi_document() {
         let found = weak_ids(&doc, "", &set(&["PageId"]));
         assert_eq!(found.len(), want, "parameter {name}: {schema}: {found:?}");
     }
-    let unbranded = serde_json::json!({ "components": { "schemas": { "PageRef": uuid } } });
+    let unbranded = serde_json::json!({ "components": { "schemas": { "PageRef": id } } });
     assert_eq!(weak_ids(&unbranded, "", &set(&["PageId"])).len(), 1);
 }

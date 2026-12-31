@@ -5,7 +5,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result, bail};
 use tokio::sync::broadcast::Receiver;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiTokenSecret, NewPage, Page, PageId, PageOrder, PageTitle,
+    AccessLevel, AccessListId, ApiTokenSecret, NewPlace, Page, PageDraft, PageId, PageTitle,
     ParentRef, SpaceId, TokenScope,
 };
 use zettel_db::{
@@ -69,11 +69,10 @@ impl Stage {
     pub(crate) async fn create(
         &self,
         who: &Scope,
-        parent: ParentRef,
-        order: PageOrder,
+        place: NewPlace,
         title: &str,
     ) -> Result<Page, DbError> {
-        self.db.create_page(who, &new(parent, order, title)?).await
+        self.db.create_page(who, &new(place, title)?).await
     }
 
     /// The titles of all pages in `place`, in order, whether or not they are in the trash.
@@ -96,14 +95,13 @@ impl Stage {
     }
 }
 
-pub(crate) fn new(parent: ParentRef, order: PageOrder, title: &str) -> Result<NewPage, DbError> {
+pub(crate) fn new(place: NewPlace, title: &str) -> Result<PageDraft, DbError> {
     let title = PageTitle::try_from(title.to_owned());
-    Ok(NewPage {
-        parent,
-        order,
+    Ok(PageDraft {
+        place,
         title: title.map_err(|error| DbError::Internal(error.into()))?,
         icon: None,
-        markdown: None,
+        tags: Vec::new(),
     })
 }
 
@@ -111,9 +109,10 @@ pub(crate) fn below(page_id: PageId) -> ParentRef {
     ParentRef::Page { page_id }
 }
 
-/// All that a client is told, to see whether two refusals can be told apart.
+/// All that a client is told, to see whether two refusals can be told apart. Of several pages it is also told which one it
+/// is about, by the id that it has sent.
 pub(crate) fn refusal<T>(result: Result<T, DbError>) -> Option<Refusal> {
-    if let Err(DbError::Refused(refusal)) = result {
+    if let Err(DbError::Refused(refusal) | DbError::RefusedNamed { refusal, .. }) = result {
         Some(refusal)
     } else {
         None

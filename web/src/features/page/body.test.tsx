@@ -10,25 +10,26 @@ import { holdClock, passes } from "@/test/rest";
 import { aPage } from "@/test/sharing";
 
 import { addressOf, budget, editing, open, plan, roadmap, serve, titleField, W } from "./testing";
+import { inPage } from "@/test/pages";
 
 const main = () => within(screen.getByRole("main"));
 
 describe("the pages inside a page", () => {
   it("are listed with their icons, and lead to them", async () => {
-    const { user, router } = await open(addressOf(plan.node), serve());
+    const { user, router } = await open(addressOf(plan), serve());
     await titleField();
     const link = main().getByRole("link", { name: /Budget/ });
     expect(link).toHaveTextContent("💰");
     await user.click(link);
     expect(await titleField()).toHaveValue("Budget");
-    expect(router.state.location.pathname).toBe(addressOf(budget.node, "budget"));
+    expect(router.state.location.pathname).toBe(addressOf(budget, "budget"));
   });
 
   it("can be added to by whoever may change the page, and the new one opens to be named", async () => {
     const made = aPage({
       id: testId("PageId", 30),
       title: "",
-      placement: { at: "child", parent_id: budget.node.id },
+      ...inPage(budget.id),
     });
     const answer = deferred();
     const served = serve();
@@ -39,7 +40,7 @@ describe("the pages inside a page", () => {
         return made;
       },
     });
-    const { user } = await open(addressOf(budget.node), served);
+    const { user } = await open(addressOf(budget), served);
     await titleField();
     expect(main().queryByRole("heading", { name: "Pages inside" })).not.toBeInTheDocument();
     await user.click(main().getByRole("button", { name: "New page inside" }));
@@ -47,10 +48,9 @@ describe("the pages inside a page", () => {
     expect(await main().findByText("Untitled")).toBeInTheDocument();
     expect(main().queryByRole("link", { name: "Untitled" })).not.toBeInTheDocument();
     expect(served.api.calls(`POST ${W}/pages`)[0]?.body).toEqual({
-      parent: { in: "page", page_id: budget.node.id },
-      order: { to: "last" },
+      parent_page_id: budget.id,
+      position: "last",
       title: "",
-      icon: null,
     });
     answer.resolve();
     // The new page opens, and its title has the focus: it is there to be named.
@@ -60,8 +60,8 @@ describe("the pages inside a page", () => {
   });
 
   it("are not offered to add to for a reader, and say nothing when there are none", async () => {
-    const readable: Page = { ...budget, node: { ...budget.node, level: "view" } };
-    await open(addressOf(budget.node), serve({ pages: [roadmap, plan, readable] }));
+    const readable: Page = { ...budget, level: "view" };
+    await open(addressOf(budget), serve({ pages: [roadmap, plan, readable] }));
     await screen.findByRole("heading", { level: 1, name: "Budget" });
     expect(main().queryByRole("button", { name: "New page inside" })).not.toBeInTheDocument();
     expect(main().queryByText("Pages inside")).not.toBeInTheDocument();
@@ -70,7 +70,7 @@ describe("the pages inside a page", () => {
 
 describe("arriving at a page", () => {
   it("puts the focus on the heading of a page that has a title, as on every screen", async () => {
-    const { user } = await open(addressOf(plan.node), serve());
+    const { user } = await open(addressOf(plan), serve());
     await titleField();
     await user.click(main().getByRole("link", { name: /Budget/ }));
     await waitFor(() =>
@@ -82,17 +82,16 @@ describe("arriving at a page", () => {
 describe("the address of a page", () => {
   it("follows the title once it has rested, and the page and the focus stay", async () => {
     const served = editing();
-    const { user, router } = await open(addressOf(plan.node, "an-older-title"), served);
+    const { user, router } = await open(addressOf(plan, "an-older-title"), served);
     const field = await titleField();
     // The address it was opened with held an older title: it is put right.
-    await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(plan.node, "plan")), {
+    await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(plan, "plan")), {
       timeout: 3000,
     });
     await user.type(field, " B");
-    await waitFor(
-      () => expect(router.state.location.pathname).toBe(addressOf(plan.node, "plan-b")),
-      { timeout: 3000 },
-    );
+    await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(plan, "plan-b")), {
+      timeout: 3000,
+    });
     expect(await titleField()).toBe(field);
     expect(field).toHaveFocus();
     expect(field).toHaveValue("Plan B");
@@ -103,7 +102,7 @@ describe("the address of a page", () => {
   it("does not pull back somebody who is on their way to another screen", async () => {
     holdClock();
     const served = serve();
-    const { router, queryClient } = await open(addressOf(plan.node, "an-older-title"), served);
+    const { router, queryClient } = await open(addressOf(plan, "an-older-title"), served);
     await titleField();
     // The next screen takes its time: who is signed in is asked again, and the answer is slow.
     const answer = deferred();
@@ -112,7 +111,7 @@ describe("the address of a page", () => {
         await answer.promise;
         return signedIn();
       },
-      [`GET ${W}/trash`]: () => ({ pages: [], next: null }),
+      [`GET ${W}/trash`]: () => ({ items: [], next: null }),
     });
     await queryClient.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
     const going = router.navigate({ to: "/w/$slug/trash", params: { slug: "family" } });

@@ -2,6 +2,7 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { AdminUser, UserChange } from "@/api/types";
 import { useMe } from "@/app/session";
@@ -10,7 +11,7 @@ import { refusals, settle, useChange, type Secret } from "@/features/settings";
 /** Every account on the server. */
 export const usersQuery = queryOptions({
   queryKey: keys.adminUsers,
-  queryFn: ({ signal }) => request("GET /api/admin/users", {}, signal),
+  queryFn: ({ signal }) => itemsOf(request("GET /api/admin/users", {}, signal)),
 });
 
 export function useUsers() {

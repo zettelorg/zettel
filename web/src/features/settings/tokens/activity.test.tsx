@@ -6,7 +6,7 @@ import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { P, W } from "@/test/workspace";
 
-import { day, did, gone, line, open, table, trashed } from "./activity-setup";
+import { day, did, gone, line, open, soups, table, trashed } from "./activity-setup";
 import { backup, unused } from "./tokens-setup";
 
 describe("what a token did", () => {
@@ -20,12 +20,12 @@ describe("what a token did", () => {
     );
     expect(made).toHaveTextContent("To undo it, put the page in the trash.");
 
-    const changed = await line(/changed the title or the icon of the page “Soups”/);
-    expect(changed).toHaveTextContent("over the API or the command line.");
-    // No more is promised than is kept.
-    expect(changed).toHaveTextContent(
-      "The old title or icon is not kept anywhere, so this cannot be undone.",
+    const changed = await line(
+      /changed the title, the icon or the other names of the page “Soups”/,
     );
+    expect(changed).toHaveTextContent("over the API or the command line.");
+    // Nothing is known of what it was called, so nothing is promised.
+    expect(changed).not.toHaveTextContent("To undo it");
   });
 
   it("is listed newest first, as the server sends it, under a heading of its own", async () => {
@@ -55,9 +55,9 @@ describe("what a token did", () => {
       "To undo it, restore the page from the trash. That works until somebody deletes it for good.",
     );
     expect(inTrash).not.toHaveTextContent("This page is in the trash now.");
-    expect(await line(/changed the title or the icon of the page “Old plan”/)).toHaveTextContent(
-      "This page is in the trash now.",
-    );
+    expect(
+      await line(/changed the title, the icon or the other names of the page “Old plan”/),
+    ).toHaveTextContent("This page is in the trash now.");
     const deleted = await line(/deleted a page for good, as an AI client\./);
     expect(deleted).toHaveTextContent("This page is gone, or you can no longer open it.");
     expect(deleted).toHaveTextContent("Only a backup of the server brings it back.");
@@ -110,6 +110,26 @@ describe("what a token did", () => {
     expect(rows[3]).not.toHaveTextContent("To undo it");
   });
 
+  const TRASH_IT = "To undo it, put the page in the trash.";
+  const SHARE_IT = "To undo it, change it back by hand in the share dialog.";
+  const ASK = "You can no longer undo it yourself: ask somebody with full access to the page.";
+  it.each([
+    ["view", ASK, ASK],
+    // Whoever may edit a page puts it in the trash, and does not decide who opens it.
+    ["edit", TRASH_IT, ASK],
+    ["full", TRASH_IT, SHARE_IT],
+  ] as const)(
+    "gives only advice that the person may follow, who has %s on the page",
+    async (level, made, restricted) => {
+      await open({
+        pages: [{ ...soups, level }],
+        entries: [did(2), did(1, { operation: "restrict_page" })],
+      });
+      expect(await line(/ made the page/)).toHaveTextContent(made);
+      expect(await line(/ restricted the page/)).toHaveTextContent(restricted);
+    },
+  );
+
   it("says how often a program tried what its token does not allow", async () => {
     const forbidden = { kind: "refused", code: "forbidden" } as const;
     await open({
@@ -119,7 +139,9 @@ describe("what a token did", () => {
         did(1, { operation: "trash_page", subject: null, outcome: forbidden, attempts: 1200 }),
       ],
     });
-    const changed = await line(/tried to change the title or the icon of the page “Soups”/);
+    const changed = await line(
+      /tried to change the title, the icon or the other names of the page “Soups”/,
+    );
     expect(changed).toHaveTextContent(
       "It was not done: the token, or your own role, does not allow it.",
     );
@@ -301,9 +323,9 @@ describe("a long list", () => {
     const { api, user } = await open({
       more: {
         [`GET ${W}/token-activity`]: ({ query }) =>
-          query["before"] === undefined
-            ? { entries: [newer], next: newer.id }
-            : { entries: [did(1, { operation: "trash_page" })], next: null },
+          query["after"] === undefined
+            ? { items: [newer], next: newer.id }
+            : { items: [did(1, { operation: "trash_page" })], next: null },
       },
     });
     await table();
@@ -311,6 +333,6 @@ describe("a long list", () => {
     expect(await line(/put the page “Soups” in the trash/)).toBeVisible();
     const asked = api.calls(`GET ${W}/token-activity`).map((call) => call.query);
     expect(asked[0]).toEqual({});
-    expect(asked.at(-1)).toEqual({ before: newer.id });
+    expect(asked.at(-1)).toEqual({ after: newer.id });
   });
 });

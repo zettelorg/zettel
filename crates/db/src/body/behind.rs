@@ -5,8 +5,9 @@ use uuid::Uuid;
 use zettel_api::{PageId, WorkspaceId};
 
 use super::BodyRef;
-use super::column::in_time;
 use super::projection::PROJECTOR_VERSION;
+use crate::steps::in_time;
+use crate::tree::part;
 use crate::{Db, DbError};
 
 /// A page that something has to be done for.
@@ -69,11 +70,11 @@ impl Db {
                                      JOIN access_lists l ON l.workspace_id = g.workspace_id
                                                         AND l.id = g.access_list_id AND l.deleted_at IS NULL
                                     WHERE g.workspace_id = d.workspace_id AND g.id = d.page_id)
-                       AND ($1::uuid IS NULL OR d.page_id > $1)) AS page
+                       AND d.page_id > $1) AS page
                   WHERE has_notes OR NOT is_projected
                   ORDER BY page_id LIMIT $2",
             )
-            .bind(after.map(|page| page.0))
+            .bind(part::after(after.map(|page| page.0)))
             .bind(i64::from(limit))
             .bind(PROJECTOR_VERSION)
             .fetch_all(&self.pool)

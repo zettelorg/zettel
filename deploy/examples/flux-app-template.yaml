@@ -82,9 +82,7 @@ spec:
                 enabled: true
                 custom: true
                 spec:
-                  httpGet:
-                    path: /api/ready
-                    port: 8080
+                  httpGet: *health
                   periodSeconds: 5
                   timeoutSeconds: 5
                   failureThreshold: 2

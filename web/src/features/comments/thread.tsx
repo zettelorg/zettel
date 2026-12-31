@@ -3,6 +3,7 @@ import { Check } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { errorCode } from "@/api/errors";
+import { joined } from "@/api/list";
 import type { Thread, ThreadState } from "@/api/types";
 import { Confirm, When } from "@/features/settings";
 import { Button, IconButton, MenuItem, Skeleton } from "@/ui";
@@ -179,7 +180,7 @@ function Whole({ thread, reader: listed, frozen }: PartProps) {
       </>
     );
   }
-  const comments = asked.data.pages.flatMap((part) => part.comments);
+  const comments = joined(asked.data);
   return (
     <>
       {comments

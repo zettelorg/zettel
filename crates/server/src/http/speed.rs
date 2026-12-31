@@ -7,6 +7,7 @@ use axum::body::BodyDataStream;
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use tokio::time::{Instant, timeout};
+use zettel_api::ApiErrorCode;
 use zettel_db::files::LEAST_SPEED;
 
 use crate::app_error::AppError;
@@ -21,9 +22,16 @@ pub(crate) enum Stopped {
 }
 
 /// For whoever has only to be told: they may send the same again.
+///
+/// It is no refusal. The name of a change is made of its whole body, so nobody could look whether the same request had
+/// made it before, and this speaks for the one that did not come and for no other.
 impl From<Stopped> for AppError {
     fn from(stopped: Stopped) -> Self {
-        Self::bad_request(format!("{stopped}, and nothing was changed"))
+        let message = match stopped {
+            Stopped::Broken(_) => "this request stopped coming in the middle and changed nothing",
+            Stopped::TooSlow => "this request came too slowly and changed nothing",
+        };
+        Self::refused(ApiErrorCode::Unavailable, message)
     }
 }
 

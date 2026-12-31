@@ -26,6 +26,19 @@ pub struct Rendered {
     pub lost: Losses,
     /// Of the names in it. Whoever writes the page back as a whole has to have read today's.
     pub names: NamesFingerprint,
+    /// Where its blocks begin, from top to bottom.
+    pub(super) starts: Vec<Start>,
+}
+
+/// A place between two blocks: the beginning of a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Start {
+    /// In bytes.
+    pub(super) at: usize,
+    /// Where the text before it ends. An empty line can be between the two.
+    pub(super) before: usize,
+    /// The number of the block that begins here. The line that ends a toggle is the toggle's.
+    pub(super) block: usize,
 }
 
 /// Why there is no Markdown.
@@ -64,6 +77,8 @@ pub fn render_at(
     let blocks = canonical(blocks);
     let mut writer = Writer {
         out: String::new(),
+        starts: Vec::new(),
+        current: 0,
         prefix: String::new(),
         hosts: Vec::new(),
         numbers: ListNumbers::default(),
@@ -75,7 +90,8 @@ pub fn render_at(
         max: 64 << 20,
         fillers: MAX_FILLERS,
     };
-    for block in &blocks {
+    for (number, block) in blocks.iter().enumerate() {
+        writer.current = number;
         writer.block(block)?;
     }
     writer.close_hosts(0);
@@ -86,12 +102,15 @@ pub fn render_at(
         markdown: writer.out,
         lost: writer.lost,
         names: names.fingerprint(&blocks),
+        starts: writer.starts,
     })
 }
 
 /// An open block whose children are inside it in Markdown too.
 struct Host {
     indent: u8,
+    /// Its number among the blocks.
+    block: usize,
     /// The length of the prefix outside of it.
     outside: usize,
     is_toggle: bool,
@@ -161,6 +180,10 @@ fn lost_look(content: &BlockContent) -> [Option<MarkdownLoss>; 2] {
 struct Writer<'a> {
     /// Its last line has no line end yet.
     out: String,
+    /// See [`Rendered::starts`].
+    starts: Vec<Start>,
+    /// The number of the block whose lines are written.
+    current: usize,
     /// What every line inside the open blocks starts with.
     prefix: String,
     hosts: Vec<Host>,
@@ -266,7 +289,9 @@ impl Writer<'_> {
         while let Some(host) = self.hosts.pop_if(|host| host.indent >= indent) {
             self.prefix.truncate(host.outside);
             if host.is_toggle {
+                let next = std::mem::replace(&mut self.current, host.block);
                 self.add("</details>");
+                self.current = next;
             }
         }
     }
@@ -279,6 +304,7 @@ impl Writer<'_> {
 
     /// Begins a line for the next block, right below the last one or with an empty line between.
     fn begin(&mut self, is_tight: bool) {
+        let before = self.out.len();
         if !self.out.is_empty() {
             if !is_tight {
                 self.out.push('\n');
@@ -286,6 +312,11 @@ impl Writer<'_> {
             }
             self.out.push('\n');
         }
+        self.starts.push(Start {
+            at: self.out.len(),
+            before,
+            block: self.current,
+        });
         self.out.push_str(&self.prefix);
         self.after_item = false;
     }
@@ -328,6 +359,7 @@ impl Writer<'_> {
         self.begin(shape.is_tight && self.after_item);
         self.hosts.push(Host {
             indent,
+            block: self.current,
             outside: self.prefix.len(),
             is_toggle: false,
         });
@@ -405,6 +437,7 @@ impl Writer<'_> {
         self.add(&toggle::first_line(&line));
         self.hosts.push(Host {
             indent,
+            block: self.current,
             outside: self.prefix.len(),
             is_toggle: true,
         });
@@ -492,7 +525,7 @@ fn is_lone_link(text: &[Inline]) -> bool {
 }
 
 /// A link with this text, which leads nowhere if the file is lost.
-fn file_link(text: &str, address: Option<&str>) -> String {
+pub(super) fn file_link(text: &str, address: Option<&str>) -> String {
     let mut link = String::from("[");
     push_text(&mut link, text, Position::INSIDE);
     link.push_str("](");

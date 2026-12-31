@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 
+import { parentRefOf } from "@/api/place";
 import type { PageNode, SubpageCopy } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { useFavouriteChange, useFavourites } from "@/features/home";
@@ -45,16 +46,16 @@ function useMayAddBeside(node: PageNode): boolean {
   const { id } = useWorkspace();
   const tree = useTree();
   const spaces = useQuery({ ...spacesQuery(id), enabled: false }).data;
-  const { placement } = node;
-  switch (placement.at) {
-    case "detached":
+  const parent = parentRefOf(node);
+  switch (parent?.in) {
+    case undefined:
       return false;
-    case "child": {
-      const parent = tree.status === "ready" ? tree.tree.byId.get(placement.parent_id) : undefined;
-      return parent !== undefined && atLeastLevel(parent.level, "edit");
+    case "page": {
+      const above = tree.status === "ready" ? tree.tree.byId.get(parent.page_id) : undefined;
+      return above !== undefined && atLeastLevel(above.level, "edit");
     }
-    case "root": {
-      const space = spaces?.find((one) => one.id === node.space_id);
+    case "space": {
+      const space = spaces?.find((one) => one.id === parent.space_id);
       return space !== undefined && atLeastLevel(space.level, "edit");
     }
   }
@@ -85,7 +86,7 @@ export function usePageMenu(node: PageNode) {
       tone: "success",
       ...leftOut(copy.skipped_restricted),
     });
-    await router.navigate({ href: address(copy.page.node).href });
+    await router.navigate({ href: address(copy).href });
   };
 
   return {

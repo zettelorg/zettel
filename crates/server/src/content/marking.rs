@@ -13,15 +13,16 @@
 //! stored with the mark, so a request that comes twice marks once.
 
 use tokio::sync::oneshot;
-use zettel_api::{CommentBody, DocAnchor, PageId, Thread, ThreadTarget, WIRE_LIMITS};
+use zettel_api::{CommentBody, DocAnchor, PageId, QuotedWords, Thread, ThreadTarget, WIRE_LIMITS};
 use zettel_collab::{EditRefused, Plan, Planned};
-use zettel_db::approval::Marked;
 use zettel_db::comments::{LeftInText, PlacedThread};
-use zettel_db::{DbError, Scope};
+use zettel_db::{DbError, PageAccess, Scope};
 use zettel_doc::engine::{Anchor, TextRange};
 
 use super::memory::turn_of;
-use super::refused::{Reached, cannot_write, no_place, not_marked, refused};
+use super::names::NameBook;
+use super::refused::{Reached, WordsBy, cannot_write, no_place, not_marked, not_quoted, refused};
+use super::stored;
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::collab::OpenPage;
@@ -37,6 +38,45 @@ pub(crate) enum Words {
     Between(TextRange),
     /// One of the two is no place in any document.
     Nowhere,
+    /// What the page says there. Whether it says that, and in one place alone, its room says.
+    Quoted(QuotedWords),
+}
+
+/// The same without those that are nowhere.
+#[derive(Debug)]
+enum Sought {
+    Between(TextRange),
+    Quoted(QuotedWords),
+}
+
+impl Sought {
+    fn by(&self) -> WordsBy {
+        match self {
+            Self::Between(_) => WordsBy::Places,
+            Self::Quoted(_) => WordsBy::Quote,
+        }
+    }
+
+    /// Where these words are on the open page.
+    async fn on(
+        self,
+        state: &AppState,
+        access: &PageAccess,
+        room: &OpenPage,
+    ) -> Result<TextRange, AppError> {
+        let quote = match self {
+            Self::Between(range) => return Ok(range),
+            Self::Quoted(quote) => quote,
+        };
+        // The room reads all of the text for it, which takes about what the page takes here: so the memory of this is
+        // given back only when the room has answered.
+        let (content, _claim) = stored::read(state, access).await?;
+        let mut book = NameBook::new(state.db(), access.scope());
+        book.learn(&content.blocks).await?;
+        drop(content);
+        let names = book.names().clone();
+        room.quoted(quote, names).await.map_err(not_quoted)
+    }
 }
 
 impl Words {
@@ -56,16 +96,6 @@ impl Words {
     }
 }
 
-/// How many words these pieces of text are, and how many characters: a text without spaces is one word.
-fn count(pieces: &[String]) -> Marked {
-    let words = pieces.iter().map(|piece| piece.split_whitespace().count());
-    let characters = pieces.iter().map(|piece| piece.chars().count());
-    Marked {
-        words: u32::try_from(words.sum::<usize>()).unwrap_or(u32::MAX),
-        characters: u32::try_from(characters.sum::<usize>()).unwrap_or(u32::MAX),
-    }
-}
-
 /// Starts a thread about words of a page with its first comment, for whoever may comment there, and returns
 /// it once its words are marked and that is stored.
 ///
@@ -74,8 +104,9 @@ fn count(pieces: &[String]) -> Marked {
 ///
 /// # Errors
 ///
-/// As for [`zettel_db::Db::create_thread`]; `bad_request` about `target` for places that are none, for a range
-/// without text that takes a comment and for more text than a comment may be about; `conflict` for places
+/// As for [`zettel_db::Db::create_thread`]; `bad_request` about `start` or `quote` for places that are none, for a quote
+/// that is not in one place alone, for a range without text that takes a comment and for more text than a comment may be
+/// about; `conflict` for places
 /// that the page does not have, and for words that have as many threads as words may have. Then nothing was
 /// stored. `outcome_unknown` if the page was closed while the mark was on its way.
 pub(crate) async fn start_thread_on(
@@ -102,10 +133,12 @@ async fn start(
     let db = state.db();
     // Who may not comment here hears that, and nothing about the places that they sent.
     let access = db.page_to_comment(scope, page).await?;
-    let range = match words {
-        Words::Between(range) => range,
+    let words = match words {
+        Words::Between(range) => Sought::Between(range),
+        Words::Quoted(quote) => Sought::Quoted(quote),
         Words::Nowhere => return Err(no_place()),
     };
+    let by = words.by();
     if state.collab().store().is_none() {
         return Err(cannot_write());
     }
@@ -117,12 +150,13 @@ async fn start(
     let room = room.map_err(|why| refused(why, Reached::Nothing))?;
     // Not before the page is open: that waits for a save which an earlier room, or server, has begun.
     db.is_new_edit(scope).await?;
-    // Places that take no comment are refused before anything is written, and whoever has to agree to what a
-    // program does is told how much text gets the mark.
-    let marked = count(&room.words(range.clone()).await.map_err(not_marked)?);
+    let range = words.on(state, &access, &room).await?;
+    // Places that take no comment are refused before anything is written.
+    let taken = room.words(range.clone()).await;
+    taken.map_err(|why| not_marked(why, by))?;
     let spent = room.spend(MARK_BYTES);
     spent.map_err(|wait| AppError::RateLimited { wait })?;
-    let placed = match db.place_thread(scope, page, (says, marked)).await {
+    let placed = match db.place_thread(scope, page, says).await {
         Ok(placed) => placed,
         Err(error) => {
             room.give_back(MARK_BYTES);
@@ -152,7 +186,7 @@ async fn start(
         Err(refusal) if !was_made || !matches!(refusal, EditRefused::Ended(_)) => {
             // The page is as if nobody had asked, so the thread is never there.
             withdraw(state, &room, placed).await;
-            Err(not_marked(refusal))
+            Err(not_marked(refusal, by))
         }
         // The room is gone with the mark on its way, or it is stored and nothing says so yet. If it was
         // stored, the thread is there, and whoever stored it tells everybody. If not, it is taken away once
@@ -200,13 +234,14 @@ pub(crate) async fn take_off(state: &AppState, left: LeftInText) {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn target(start: &str, end: &str) -> ThreadTarget {
-        let target = json!({ "on": "text", "start": start, "end": end });
-        serde_json::from_value(target).unwrap()
+        let place = |digits: &str| DocAnchor::try_from(digits.to_owned()).unwrap();
+        ThreadTarget::Text {
+            start: place(start),
+            end: place(end),
+        }
     }
 
     /// The two places are read once, where they come in, into what a room takes: afterwards there are no
@@ -225,19 +260,5 @@ mod tests {
             let nowhere = Words::of(&target(start, end));
             assert!(matches!(nowhere, Some(Words::Nowhere)), "{nowhere:?}");
         }
-    }
-
-    /// Whoever agrees to a mark is told how many words and characters it is on, and not which.
-    #[test]
-    fn the_words_of_a_mark_are_counted_piece_by_piece() {
-        let pieces = [
-            "Two words".to_owned(),
-            " and".to_owned(),
-            "\u{1f525}".to_owned(),
-        ];
-        let marked = count(&pieces);
-        assert_eq!((marked.words, marked.characters), (4, 14));
-        let nothing = count(&[]);
-        assert_eq!((nothing.words, nothing.characters), (0, 0));
     }
 }

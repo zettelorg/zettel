@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use zettel_api::{AccessLevel, WorkspaceSlug};
+use zettel_api::{AccessLevel, PartOf, WorkspaceSlug};
 use zettel_db::files::{DEAD_AFTER, LEAST_SPEED, Upload};
 use zettel_db::{Refusal, Scope};
 
@@ -140,9 +140,9 @@ async fn an_upload_that_was_cleaned_up_becomes_no_file() -> Result<()> {
     assert!(
         stage
             .db
-            .page_files(&page.await?, None)
+            .page_files(&page.await?, PartOf::default())
             .await?
-            .files
+            .items
             .is_empty()
     );
     stage.close().await

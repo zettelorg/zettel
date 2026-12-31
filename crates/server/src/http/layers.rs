@@ -1,14 +1,17 @@
 //! What surrounds every request: its name in the log, its time limit, and what becomes of a panic.
 
 use std::any::Any;
+use std::convert::Infallible;
 use std::pin::pin;
 use std::time::Duration;
 
-use axum::extract::{MatchedPath, Request, State};
+use axum::extract::{FromRequestParts, MatchedPath, Request, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderName, HeaderValue, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
 use percent_encoding::percent_decode_str;
+use tokio::time::Instant;
 use tracing::Span;
 use uuid::Uuid;
 use zettel_api::ApiErrorCode;
@@ -26,6 +29,32 @@ use crate::openapi::{operation, takes_a_file};
 pub(crate) const TIME_LIMIT: Duration = Duration::from_secs(30);
 // So that a write that begins with the request has its own answer, which knows more than `limit_time` does.
 const _: () = assert!(TIME_LIMIT.as_secs() > zettel_db::WRITE_LIMIT.as_secs());
+
+/// When the answer to a request has to begin. Whoever waits for several things for one request waits for all of them until one
+/// moment, which this says: a part of the time for each would add up to more than there is.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AnswerBy(Instant);
+
+impl AnswerBy {
+    /// For a request that begins now.
+    pub(crate) fn from_now(limit: Duration) -> Self {
+        Self(Instant::now() + limit)
+    }
+
+    /// The moment after which there is so much time left.
+    pub(crate) fn leaves(self, time: Duration) -> Instant {
+        self.0.checked_sub(time).unwrap_or(self.0)
+    }
+}
+
+impl<S: Sync> FromRequestParts<S> for AnswerBy {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        let known = parts.extensions.get().copied();
+        Ok(known.unwrap_or_else(|| Self::from_now(TIME_LIMIT)))
+    }
+}
 
 /// Names the request in the answer, as the log does.
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
@@ -102,7 +131,7 @@ fn without_digits(path: &str) -> String {
 /// body has not come in whole, nothing can have been changed.
 pub(crate) async fn limit_time(
     State(limit): State<Duration>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Result<Response, AppError> {
     let route = request.extensions().get::<MatchedPath>();
@@ -113,6 +142,7 @@ pub(crate) async fn limit_time(
     // A search only reads as well, although it is a `POST`.
     let only_reads = matches!(*request.method(), Method::GET | Method::HEAD)
         || operation(request.method(), route)?.is_some_and(|it| it.effect == Effect::Read);
+    request.extensions_mut().insert(AnswerBy::from_now(limit));
     let arrival = Arrival::default();
     let mut work = pin!(next.run(request.map(|body| arrival.of(body))));
     // It is not dropped before it is known what it waits for.
@@ -367,13 +397,16 @@ mod tests {
             let request = request.body(body).unwrap();
             let response = app().oneshot(request).await.unwrap();
             let status = response.status();
+            let is_told_when = response.headers().contains_key(header::RETRY_AFTER);
             let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
             let ApiErrorBody { code, message, .. } = serde_json::from_slice(&body).unwrap();
             if is_whole {
                 assert_eq!((status.as_u16(), code), (504, ApiErrorCode::OutcomeUnknown));
             } else {
-                assert_eq!((status.as_u16(), code), (400, ApiErrorCode::BadRequest));
-                assert!(message.contains("nothing was changed"), "{message}");
+                // No refusal: nobody has looked whether the same request came before.
+                assert_eq!((status.as_u16(), code), (503, ApiErrorCode::Unavailable));
+                assert!(is_told_when);
+                assert!(message.contains("changed nothing"), "{message}");
             }
         }
     }

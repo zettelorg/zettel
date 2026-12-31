@@ -5,7 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    AccessLevel, CopyableLink, CreatedInvite, Invite, InviteId, NewGuestInvite, PageId, WorkspaceId,
+    AccessLevel, CopyableLink, CreatedInvite, InviteId, InviteList, NewGuestInvite, PageId,
+    WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -39,7 +40,7 @@ pub(crate) struct GuestInvitePath {
         ("page_id" = PageId, Path),
     ),
     responses(
-        (status = 200, description = "The invites", body = [Invite]),
+        (status = 200, description = "The invites", body = InviteList),
         Refusals,
     )
 )]
@@ -47,10 +48,10 @@ pub(crate) async fn list_guest_invites(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-) -> Result<Json<Vec<Invite>>, AppError> {
+) -> Result<Json<InviteList>, AppError> {
     let db = state.db();
     let access = db.page_access(&scope, page_id, AccessLevel::Full).await?;
-    Ok(Json(db.page_invites(&access).await?))
+    Ok(Json(db.page_invites(&access).await?.into()))
 }
 
 /// Makes an invite: a link that lets one person open a page, as a guest of the workspace.

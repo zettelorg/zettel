@@ -3,6 +3,9 @@
 #
 # No Pooler in between, or only one with `poolMode: session`: Zettel does not start behind one that shares
 # sessions (`transaction`).
+#
+# It needs three machines and CloudNativePG 1.28 or newer. With fewer machines, write `instances: 1` and leave out
+# `affinity` and `synchronous`: then the only copies are your backups.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -10,14 +13,36 @@ metadata:
 spec:
   # 18 is the version that Zettel is tested with.
   imageName: ghcr.io/cloudnative-pg/postgresql:18
-  # 2 or 3 keep Zettel going when a machine fails.
-  instances: 1
+  # One that writes and two that follow it, each on a machine of its own: one machine can fail, and Zettel goes on.
+  instances: 3
+  affinity:
+    # An instance without a machine of its own waits for one, and does not go beside another.
+    podAntiAffinityType: required
+  postgresql:
+    parameters:
+      # A quarter of the memory below. Raise both together.
+      shared_buffers: 256MB
+      # Less to write for each save, and less to send to the other two.
+      wal_compression: lz4
+    # What Zettel calls saved is on two machines by then, and only an instance that has all of it takes over.
+    #
+    # The price: every save waits for a second machine, which takes as long as the way there and back, and with only
+    # one machine left nothing is saved until another one is back. What people type meanwhile stays in their browser.
+    # They can read if the machine that is left has the instance that writes. If it has one of the others, Zettel is
+    # away: that one does not take over, because nobody can say whether it has everything.
+    # `dataDurability: preferred` goes on with one machine instead, and what is written then is lost if that one fails
+    # too.
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: required
+      failoverQuorum: true
   bootstrap:
     initdb:
       database: zettel
       owner: zettel
   storage:
-    # Uploaded files are in the database too.
+    # Uploaded files are in the database too. Each instance has a volume of this size.
     size: 20Gi
   resources:
     requests:

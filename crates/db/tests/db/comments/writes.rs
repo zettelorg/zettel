@@ -2,12 +2,13 @@
 
 use anyhow::Result;
 use zettel_api::{
-    ApiErrorCode, CommentId, PageId, ThreadAnchor, ThreadId, ThreadState, ThreadStatus, TokenScope,
+    ApiErrorCode, ChangedComment, CommentId, PageId, PartOf, ThreadAnchor, ThreadId, ThreadState,
+    ThreadStatus, TokenScope,
 };
 use zettel_db::{Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::CommentWorld;
 
-use super::{author, body, commented, count, new, page_to_view, program, shown, text_of};
+use super::{author, body, commented, count, page_to_view, program, shown, text_of};
 use crate::support::refused_as;
 use crate::tree::support::{Stage, announced, refusal, same_list};
 
@@ -25,7 +26,7 @@ async fn a_thread_begins_with_a_comment_and_is_answered() -> Result<()> {
     let mut signals = db.signals();
     let told = [same_list(pages.extended_list, &[page])];
 
-    let boots = new("Bring boots.")?;
+    let boots = body("Bring boots.")?;
     let thread = db.create_thread(&stage.guest, page, &boots).await?;
     // Whoever made the page hears of the thread, and whoever wrote in it of the answer.
     let inbox =
@@ -47,10 +48,12 @@ async fn a_thread_begins_with_a_comment_and_is_answered() -> Result<()> {
     let answer = answer.await?;
     assert_eq!(announced(&mut signals)?, [inbox(&a.guest), told[0].clone()]);
     assert_eq!(author(&answer), Some(a.member.id));
-    let whole = db.thread(&stage.owner, (page, thread.id), None).await?;
+    let whole = db
+        .thread(&stage.owner, (page, thread.id), PartOf::default())
+        .await?;
     assert_eq!(whole.thread.replies, 1);
     assert_eq!(whole.thread.last.as_ref(), Some(&answer));
-    assert_eq!(whole.comments, [thread.first, answer]);
+    assert_eq!(whole.items, [thread.first, answer]);
     assert_eq!(date().await?, edited, "a comment is no edit of the page");
     stage.close().await
 }
@@ -64,7 +67,7 @@ async fn all_refused(
     let (db, at) = (&stage.db, (page, thread));
     let words = body("No.")?;
     Ok(vec![
-        refused_as(db.create_thread(who, page, &new("No.")?).await),
+        refused_as(db.create_thread(who, page, &body("No.")?).await),
         refused_as(db.add_comment(who, at, &words).await),
         refused_as(
             db.change_comment(who, (page, thread, comment), &words)
@@ -74,6 +77,7 @@ async fn all_refused(
         refused_as(db.delete_comment(who, (page, thread, comment)).await),
         refused_as(db.delete_thread(who, at).await),
         refused_as(db.page_to_comment(who, page).await),
+        refused_as(db.comment_body(who, (page, thread, comment)).await),
     ])
 }
 
@@ -108,7 +112,7 @@ async fn it_takes_a_live_page_that_one_may_comment_on() -> Result<()> {
         ),
     ] {
         let refused = all_refused(&stage, who, at).await?;
-        assert_eq!(refused, vec![Some(code); 7], "{at:?}");
+        assert_eq!(refused, vec![Some(code); 8], "{at:?}");
     }
     let after = count(&stage, "SELECT count(*)::text FROM comments").await?;
     assert_eq!(after, before);
@@ -140,6 +144,7 @@ async fn a_thread_of_another_page_is_not_there() -> Result<()> {
         assert_eq!(refusal(db.delete_comment(member, at).await), unknown);
         let changed = db.change_comment(member, at, &words).await;
         assert_eq!(refusal(changed), unknown);
+        assert_eq!(refusal(db.comment_body(member, at).await), unknown);
     }
     stage.close().await
 }
@@ -180,8 +185,10 @@ async fn a_resolved_thread_is_answered_only_after_it_is_open_again() -> Result<(
         anyhow::bail!("{again:?}");
     };
     assert_eq!((still.user_id, then), (a.guest.id, when));
-    let list = db.threads(&stage.owner, page, RESOLVED, None).await?;
-    assert_eq!(list.threads, [again]);
+    let list = db
+        .threads(&stage.member, page, RESOLVED, PartOf::default())
+        .await?;
+    assert_eq!(list.items, [again]);
     stage.close().await
 }
 
@@ -195,23 +202,34 @@ async fn only_its_author_has_a_comment_say_something_else() -> Result<()> {
     for other in [&stage.owner, &stage.guest] {
         let changed = db.change_comment(other, at, &words).await;
         assert_eq!(refused_as(changed), Some(ApiErrorCode::Forbidden));
+        let before = db.comment_body(other, at).await;
+        assert_eq!(refused_as(before), Some(ApiErrorCode::Forbidden));
     }
     let mut signals = db.signals();
     let same = body(CommentWorld::QUESTION)?;
+    let before = db.comment_body(&stage.member, at).await?;
+    assert_eq!(before.as_ref(), Some(&same));
     let unchanged = db.change_comment(&stage.member, at, &same).await?;
-    assert_eq!(unchanged.edited_at, None);
+    assert_eq!(unchanged.comment.edited_at, None);
+    assert_eq!(unchanged.was, unchanged.comment.said);
     assert!(signals.try_recv().is_err(), "somebody was told of nothing");
 
-    let changed = db.change_comment(&stage.member, at, &words).await?;
+    let ChangedComment {
+        comment: changed,
+        was,
+    } = db.change_comment(&stage.member, at, &words).await?;
+    assert_eq!(was, unchanged.comment.said, "so that it can be put back");
     assert!(announced(&mut signals).is_ok());
     assert_eq!(text_of(&changed), "Is the cabin paid?");
     assert!(changed.edited_at.is_some_and(|at| at >= changed.created_at));
-    let whole = db.thread(&stage.guest, (page, comments.open), None).await?;
-    assert_eq!(whole.comments[0], changed);
+    let whole = db
+        .thread(&stage.guest, (page, comments.open), PartOf::default())
+        .await?;
+    assert_eq!(whole.items[0], changed);
     assert_eq!(whole.thread.first, changed);
     // A program of the author's is the author.
     let script = program(&stage, TokenScope::Write).await?;
-    let by_script = db.change_comment(&script, at, &same).await?;
+    let by_script = db.change_comment(&script, at, &same).await?.comment;
     assert_eq!(author(&by_script), author(&changed));
     assert_ne!(by_script.by, changed.by, "it says through what it came");
     stage.close().await

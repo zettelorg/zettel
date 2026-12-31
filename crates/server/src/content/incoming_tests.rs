@@ -3,6 +3,7 @@ use std::convert::Infallible;
 use anyhow::Result;
 use axum::body::to_bytes;
 use axum::extract::State;
+use axum::http::Method;
 use axum::routing::put;
 use axum::{Extension, Router};
 use futures_util::{Stream, stream};
@@ -38,9 +39,15 @@ fn table(rows: &str) -> String {
     ))
 }
 
-/// The most that reading it takes at one moment, beside the bytes.
-fn peak<T: DeserializeOwned>(json: &str) -> usize {
-    let taken = allocation_counter::measure(|| drop(parse::<T>(json.as_bytes())));
+/// What the document says of a text that is put in one of these forms.
+fn documented(form: &str) -> Documented {
+    let route = format!("/api/workspaces/{{workspace_id}}/pages/{{page_id}}/{form}");
+    Documented::at(&Method::PUT, &route).unwrap()
+}
+
+/// The most that reading it takes at one moment, beside the bytes: to look at its names, and then to make the text of it.
+fn peak<T: DeserializeOwned>(form: Documented, json: &str) -> usize {
+    let taken = allocation_counter::measure(|| drop(form.read::<T>(json.as_bytes())));
     usize::try_from(taken.bytes_max).unwrap()
 }
 
@@ -95,10 +102,13 @@ fn hostile_markdown(size: usize) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn expect_enough<T: DeserializeOwned>(all: Vec<(&'static str, String)>) {
+fn expect_enough<T: DeserializeOwned>(form: &str, all: Vec<(&'static str, String)>) {
+    let form = documented(form);
+    // The document is read once, by whoever comes first. A list is no object, whatever that may leave out.
+    assert!(form.read::<T>(b"[]").is_err());
     for (what, json) in all {
         let (taken, said) = (
-            peak::<T>(&json) + json.len(),
+            peak::<T>(form, &json) + json.len(),
             weigh_request(json.as_bytes()),
         );
         println!("{what}: {} KiB of {}", taken >> 10, said >> 10);
@@ -111,8 +121,8 @@ fn expect_enough<T: DeserializeOwned>(all: Vec<(&'static str, String)>) {
 #[test]
 fn reading_a_text_takes_no_more_than_was_claimed_for_it() {
     for size in [600 << 10, 800 << 10, 1_100 << 10] {
-        expect_enough::<WriteBody>(hostile_blocks(size));
-        expect_enough::<WriteMarkdown>(hostile_markdown(size));
+        expect_enough::<WriteBody>("body", hostile_blocks(size));
+        expect_enough::<WriteMarkdown>("markdown", hostile_markdown(size));
     }
 }
 
@@ -121,18 +131,19 @@ fn reading_a_text_takes_no_more_than_was_claimed_for_it() {
 async fn a_text_for_which_there_is_no_memory_is_not_read() -> Result<()> {
     let stage = Stage::new().await?;
     let (state, scope) = (&stage.state, &stage.scope);
+    let body = documented("body");
     let lists = |bytes| Bytes::from(format!("[{}]", filled("[]", bytes)));
-    let told = read::<WriteBody>(state, scope, lists(100 << 10)).await;
+    let told = read::<WriteBody>(state, scope, lists(100 << 10), body).await;
     assert!(matches!(told, Err(AppError::BadRequest { .. })), "{told:?}");
     // It would never fit, whoever else is here.
-    let told = read::<WriteBody>(state, scope, lists(7 << 20)).await;
+    let told = read::<WriteBody>(state, scope, lists(7 << 20), body).await;
     let refusal = told.unwrap_err().to_string();
     assert_eq!(refusal, AppError::from(TOO_MUCH_TO_READ).to_string());
     // Others have all there is, for longer than somebody waits.
     let all = state.collab().room_for_content().unwrap().all;
     let others = claim(state, (scope.workspace_id(), UserId::generate()), all).await?;
     tokio::time::pause();
-    let told = read::<WriteBody>(state, scope, lists(100 << 10)).await;
+    let told = read::<WriteBody>(state, scope, lists(100 << 10), body).await;
     assert!(matches!(told, Err(AppError::PageBusy)), "{told:?}");
     tokio::time::resume();
     drop(others);
@@ -240,8 +251,9 @@ async fn whoever_sends_a_large_text_too_slowly_loses_the_place() {
     );
     for (told, seconds) in stopped.into_iter().chain(trickled) {
         let (code, message) = told.unwrap_err();
-        assert_eq!(code, ApiErrorCode::BadRequest);
-        assert!(message.contains("nothing was changed"), "{message}");
+        // No refusal: nobody has looked whether the same request came before.
+        assert_eq!(code, ApiErrorCode::Unavailable);
+        assert!(message.contains("changed nothing"), "{message}");
         assert!((5..=10).contains(&seconds), "{seconds}");
     }
 
@@ -269,6 +281,29 @@ async fn a_short_text_may_take_its_time() {
     let state = without_a_database();
     let (told, seconds) = sent(&state, 20, paced(1, 20)).await;
     assert_eq!((told, seconds), (Ok(20), 20));
+}
+
+/// Whoever does not say how much comes has to wait like for a large one, and keeps nobody else once it is a short one.
+#[tokio::test(start_paused = true)]
+async fn only_a_large_text_keeps_the_turn_of_its_account() {
+    let (state, account) = (without_a_database(), UserId::generate());
+    let nothing_said = HeaderMap::new();
+    let send = |size| {
+        let bytes = Ok::<_, Infallible>(Bytes::from(vec![b'x'; size]));
+        let body = Body::from_stream(stream::iter([bytes]));
+        receive(&state, account, &nothing_said, body)
+    };
+    let short = send(5).await.unwrap();
+    assert!(short.turn.is_none(), "{short:?}");
+    let large = send(2 * MIB).await.unwrap();
+    assert!(large.turn.is_some());
+    let refused = send(5).await;
+    assert!(matches!(refused, Err(AppError::PageBusy)), "{refused:?}");
+    // One that is here as a whole says so by itself, as that of a tool.
+    let whole = receive(&state, account, &nothing_said, Body::from("short")).await;
+    assert_eq!(whole.unwrap().bytes, "short");
+    drop(large);
+    assert_eq!(send(5).await.unwrap().bytes.len(), 5);
 }
 
 #[tokio::test(start_paused = true)]

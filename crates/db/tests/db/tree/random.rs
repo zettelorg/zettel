@@ -8,8 +8,8 @@ use proptest::strategy::{Strategy as _, ValueTree as _};
 use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, MovePage, PageId, PageOrder,
-    ParentRef, RestorePage, SubpageCopy, UserId,
+    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, NewPlace, PageId, PageMove,
+    PageRestore, ParentRef, PartOf, SubpageCopy, UserId,
 };
 use zettel_db::{Db, DbError, Scope};
 use zettel_test_support::TestDb;
@@ -120,11 +120,11 @@ impl Run<'_> {
         match step {
             Step::Create { who, place } => {
                 let ((scope, who), place) = (self.person(who), self.place(place));
-                let asked = new(place, PageOrder::Last, "page")?;
+                let asked = new(NewPlace::last_in(place), "page")?;
                 let made = answer(self.db.create_page(scope, &asked).await)?;
                 let node = next.create(who, place);
                 if let Some((node, made)) = self.settle("create", next, node, made)? {
-                    self.model.pages.insert(made.node.id, node);
+                    self.model.pages.insert(made.id, node);
                 }
             }
             Step::Move {
@@ -137,9 +137,8 @@ impl Run<'_> {
                     return Ok(());
                 };
                 let ((scope, who), parent) = (self.person(who), self.place(place));
-                let to = MovePage {
-                    parent,
-                    order: PageOrder::First,
+                let to = PageMove {
+                    place: NewPlace::first_in(parent),
                     access_change: consent(agrees),
                 };
                 let moved = answer(self.db.move_page(scope, page, &to).await)?;
@@ -166,11 +165,11 @@ impl Run<'_> {
                 };
                 let (scope, who) = self.person(who);
                 let into = into.map(|place| (self.place(place), agrees));
-                let to = into.map_or(RestorePage::Original, |(parent, agrees)| {
-                    RestorePage::Into {
-                        parent,
+                let to = into.map_or(PageRestore::Original, |(parent, agrees)| {
+                    PageRestore::Into(PageMove {
+                        place: NewPlace::last_in(parent),
                         access_change: consent(agrees),
-                    }
+                    })
                 });
                 let restored = answer(self.db.restore_page(scope, page, &to).await)?;
                 let expected = next.restore(who, page, into);
@@ -222,9 +221,7 @@ impl Run<'_> {
         };
         if source.own.is_some_and(|own| own.is_restricted) {
             let list = sqlx::query_scalar("SELECT id FROM access_lists WHERE page_id = $1");
-            let list = list
-                .bind(copied.page.node.id.0)
-                .fetch_one(self.test_db.pool());
+            let list = list.bind(copied.id.0).fetch_one(self.test_db.pool());
             let list = AccessListId(list.await.context("the copy has no list")?);
             top.own = Some(Own {
                 list,
@@ -236,7 +233,7 @@ impl Run<'_> {
         let mut copies: BTreeMap<PageId, PageId> = BTreeMap::new();
         for source in sources {
             let (copy, node) = if source == page {
-                (copied.page.node.id, top)
+                (copied.id, top)
             } else {
                 let node = self.model.pages[&source];
                 let parent = node.parent.and_then(|parent| copies.get(&parent).copied());
@@ -452,17 +449,17 @@ impl Run<'_> {
     async fn check_views(&self) -> Result<()> {
         for scope in self.people {
             let who = scope.user_id();
-            let tree = self.db.tree_page(scope, None).await?.pages;
+            let tree = self.db.tree_page(scope, PartOf::default()).await?.items;
             let tree: Vec<_> = tree
                 .iter()
-                .map(|node| (node.id, node.space_id, node.placement, node.level))
+                .map(|node| (node.id, node.in_space_id, node.placement(), node.level))
                 .collect();
             let expected = self.model.tree(who);
             ensure!(
                 tree == expected,
                 "{who:?}: {tree:#?}\nexpected: {expected:#?}"
             );
-            let trash = self.db.trash(scope, None).await?.pages;
+            let trash = self.db.trash(scope, PartOf::default()).await?.items;
             let mut trash: Vec<_> = trash.iter().map(|p| (p.id, p.level, p.restore)).collect();
             trash.sort_by_key(|line| line.0);
             let expected = self.model.trash_list(who);

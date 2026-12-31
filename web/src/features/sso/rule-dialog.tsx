@@ -13,6 +13,7 @@ import type {
   WorkspaceSlug,
 } from "@/api/types";
 import { FormDialog, problemIn } from "@/features/settings";
+import { useFormDraft, type KeptFields } from "@/lib/form-draft";
 import { SECOND_PRESS_MS } from "@/lib/one-press";
 import { Select, TextField } from "@/ui";
 
@@ -42,21 +43,26 @@ interface Entered {
   fills: string;
 }
 
-const empty: Entered = {
-  gives: "workspace",
-  group: "",
-  workspace: "",
-  role: "member",
-  effect: "follow",
-  make: "",
-  fills: "",
-};
-
-function begin(task: RuleTask): Entered {
-  if (task.kind === "add" || task.rule.rule.gives === "group") return empty;
-  const { role, effect } = task.rule.rule.rule;
-  return { ...empty, role, effect };
+/** What the form begins with: what was entered before and not set, or the rule as it is. */
+function begin(task: RuleTask, kept: KeptFields): Entered {
+  const { role, effect } =
+    task.kind === "add" || task.rule.rule.gives === "group"
+      ? ({ role: "member", effect: "follow" } as const)
+      : task.rule.rule.rule;
+  return {
+    gives: kept.choice("gives", ["workspace", "group"], "workspace"),
+    group: kept.text("group", ""),
+    workspace: kept.text("workspace", ""),
+    role: kept.choice("role", ["guest", "member", "admin"], role),
+    effect: kept.choice("effect", ["follow", "add"], effect),
+    make: kept.text("make", ""),
+    fills: kept.text("fills", ""),
+  };
 }
+
+/** By what the form is kept: a new rule, or the one that it is about. */
+const aboutOf = (task: RuleTask) =>
+  task.kind === "add" ? "new-sso-rule" : (`sso-rule:${task.rule.id}` as const);
 
 function newRule(entered: Entered, workspace: WorkspaceSlug): NewSsoRule {
   const { gives, role, effect } = entered;
@@ -200,7 +206,8 @@ const verbs = {
  * says yes to something that was not shown.
  */
 export function RuleDialog({ task, provider, onClose }: RuleDialogProps) {
-  const [entered, setEntered] = useState(() => begin(task));
+  const draft = useFormDraft(aboutOf(task), (kept) => begin(task, kept));
+  const entered = draft.fields;
   const [shown, setShown] = useState<Shown | null>(null);
   const [misspelt, setMisspelt] = useState(false);
   const preview = usePreview();
@@ -210,7 +217,7 @@ export function RuleDialog({ task, provider, onClose }: RuleDialogProps) {
     // An answer that is on its way is about what was entered before: `reset` drops it.
     preview.reset();
     setMisspelt(false);
-    setEntered((was) => ({ ...was, ...changes }));
+    draft.change(changes);
   };
   const problem =
     problemIn(save.error, { inputs, unknown: save.lost }, isNoMore) ??
@@ -219,7 +226,7 @@ export function RuleDialog({ task, provider, onClose }: RuleDialogProps) {
     if (shown !== null) {
       // The second press of a double click is no yes to what nobody has read.
       if (Date.now() - shown.since < SECOND_PRESS_MS) return;
-      save.mutate(shown, { onError: () => setShown(null) });
+      draft.storedBy(save.mutateAsync(shown, { onError: () => setShown(null) }));
       return;
     }
     const edit = editOf(task, entered);
@@ -240,6 +247,7 @@ export function RuleDialog({ task, provider, onClose }: RuleDialogProps) {
       error={messageAt(problem, "form")}
       onSubmit={submit}
       onClose={onClose}
+      draft={draft}
     >
       {task.kind === "add" && (
         <NewRuleFields

@@ -7,13 +7,15 @@ use std::collections::HashSet;
 
 use std::sync::Arc;
 
-use zettel_api::{Block, BlockId, BodyPoint, ThreadId, WIRE_LIMITS};
+use zettel_api::{Block, BlockId, BodyPoint, Indent, ThreadId, WIRE_LIMITS};
 use zettel_doc::blocks::{
-    COMMENT_RANGE, KnownThreads, WriteError, comment_mark, held, read, replace_among, write,
+    COMMENT_RANGE, KnownThreads, WriteError, comment_mark, held, read, replace_among, write_inside,
 };
 use zettel_doc::engine::{Beside, Edit, NodePath, TextRange, Tree};
+use zettel_doc::markdown::Names;
+use zettel_doc::words::{HeadingError, section};
 
-use crate::batch::ThreadMark;
+use crate::batch::{EditMakes, ThreadMark};
 use crate::{EditRefused, Plan, Receipt};
 
 /// What a room has found out about a plan, beside what it answers. It is said before the answer, and not at all
@@ -24,6 +26,8 @@ pub enum Planned {
     Made,
     /// A block of it can only be read. The answer is [`EditRefused::Changed`] then.
     Unwritable(WriteError),
+    /// The page has not the one heading that the text was to go under. The answer is [`EditRefused::Changed`] then.
+    NoSection(HeadingError),
 }
 
 impl Plan {
@@ -35,7 +39,7 @@ impl Plan {
     /// the engine's [`EditRefusal`](zettel_doc::engine::EditRefusal) for a place that the page does not have,
     /// for a range without text that takes a mark, for more text than one thread may be about, and for words
     /// that have as many threads as words may have. `receipt` is stored with the mark, and says that it is the
-    /// mark of `thread` ([`Receipt::marks`]): so the thread is marked exactly if that is stored. `tell` hears
+    /// mark of `thread` ([`Receipt::makes`]): so the thread is marked exactly if that is stored. `tell` hears
     /// that the room has come to make the plan: a room that ends before that has stored nothing of it.
     ///
     /// `beside` is asked at that moment for the threads of the page that are there, or on their way to be:
@@ -51,7 +55,7 @@ impl Plan {
     ) -> Self {
         let mark = comment_mark(thread);
         let receipt = Receipt {
-            marks: Some(ThreadMark::of(thread)),
+            makes: Some(EditMakes::Mark(ThreadMark::of(thread))),
             ..receipt
         };
         let most = COMMENT_RANGE;
@@ -85,7 +89,30 @@ impl Plan {
         Self::new(held(&blocks), move |tree, _| {
             let have = tree.children.len();
             check_blocks(have, have + blocks.len())?;
-            told(at_the_end(tree, blocks), tell)
+            told(inserted(tree, have, Indent::MIN, blocks), tell)
+        })
+    }
+
+    /// Adds blocks under the heading that says `heading`, as the last thing before the next heading of the same or
+    /// a higher level ([`section()`]). It is found on the page as it is at that moment, and nothing of the page is
+    /// written anew. `names` are those that whoever asks can see.
+    #[must_use]
+    pub fn append_under(
+        heading: String,
+        names: Names,
+        blocks: Vec<Block>,
+        tell: impl FnOnce(Planned) + Send + 'static,
+    ) -> Self {
+        Self::new(held(&blocks) + heading.len(), move |tree, _| {
+            let have = tree.children.len();
+            check_blocks(have, have + blocks.len())?;
+            match section(tree, &names, &heading) {
+                Ok(section) => told(inserted(tree, section.end(), section.depth(), blocks), tell),
+                Err(error) => {
+                    tell(Planned::NoSection(error));
+                    Err(EditRefused::Changed)
+                }
+            }
         })
     }
 
@@ -101,13 +128,11 @@ impl Plan {
         known: KnownThreads,
         tell: impl FnOnce(Planned) + Send + 'static,
     ) -> Self {
-        Self::new(held(&wanted), move |tree, now| {
-            if now != Some(read) {
-                return Err(EditRefused::Changed);
-            }
+        let plan = Self::new(held(&wanted), move |tree, _| {
             check_blocks(tree.children.len(), wanted.len())?;
             told(replace_among(tree, &wanted, &known), tell)
-        })
+        });
+        plan.only_on(read)
     }
 }
 
@@ -141,8 +166,13 @@ fn told(
     }
 }
 
-/// One edit, so that it is there as a whole or not at all, whoever has to undo it.
-fn at_the_end(tree: &Tree, mut blocks: Vec<Block>) -> Result<Vec<Edit>, WriteError> {
+/// Blocks before the child at `index`, inside of what is `depth` deep there. One edit, so that it is there as a whole or not at all, whoever has to undo it.
+fn inserted(
+    tree: &Tree,
+    index: usize,
+    depth: Indent,
+    mut blocks: Vec<Block>,
+) -> Result<Vec<Edit>, WriteError> {
     // It takes long to read a large page, and those who type on it wait meanwhile.
     if blocks.iter().any(|block| block.id.is_some()) {
         let there = read(tree);
@@ -151,10 +181,10 @@ fn at_the_end(tree: &Tree, mut blocks: Vec<Block>) -> Result<Vec<Edit>, WriteErr
             block.id = block.id.take().filter(|id| !there.contains(id));
         }
     }
-    let nodes = write(&blocks)?;
+    let nodes = write_inside(&blocks, depth)?;
     let edit = Edit::Insert {
         parent: NodePath::ROOT,
-        index: tree.children.len(),
+        index,
         nodes,
     };
     Ok(if blocks.is_empty() {

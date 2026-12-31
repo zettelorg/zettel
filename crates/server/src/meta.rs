@@ -6,7 +6,7 @@ use axum::Json;
 use axum::extract::State;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use zettel_api::{Health, HealthStatus, Info, Offered};
+use zettel_api::{Health, HealthStatus, Info, Offered, StorageState};
 use zettel_db::DbError;
 
 use crate::app_error::AppError;
@@ -26,6 +26,12 @@ pub const VERSION: &str = match option_env!("ZETTEL_VERSION") {
 /// Whether whoever watches the server asks this. The answer is the same for everybody.
 pub(crate) fn is_probe(path: &str) -> bool {
     matches!(path, "/api/health" | "/api/ready")
+}
+
+/// Whether a request to this route may say anything in its query. A monitor or a proxy that asks whether the server is
+/// there adds what it likes to the address, such as the time, and would take a refusal for a server that is not well.
+pub(crate) fn takes_any_query(route: &str) -> bool {
+    is_probe(route) || route == "/api/info"
 }
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
@@ -80,10 +86,18 @@ pub(crate) async fn get_readiness(State(state): State<AppState>) -> Result<Json<
 }
 
 /// Asks the database for an answer within [`DB_TIMEOUT`].
+///
+/// While every connection is at work there is none for this question, which says nothing about the database. Then the
+/// answer is what the lock of the server knows, which has a connection of its own and asks every few seconds. Otherwise
+/// some slow questions would cut everybody off from the only server there is.
 async fn probe(state: &AppState) -> Result<(), DbError> {
-    tokio::time::timeout(DB_TIMEOUT, state.db().ping())
-        .await
-        .unwrap_or_else(|elapsed| Err(DbError::Unavailable(elapsed.into())))
+    let asked = tokio::time::timeout(DB_TIMEOUT, state.db().ping()).await;
+    let answer = asked.unwrap_or_else(|elapsed| Err(DbError::Unavailable(elapsed.into())));
+    if answer.is_err() && state.db().is_busy() && state.collab().storage() == StorageState::Ok {
+        tracing::warn!("every connection to the database is in use");
+        return Ok(());
+    }
+    answer
 }
 
 /// Name and version of the running server, and what it offers.

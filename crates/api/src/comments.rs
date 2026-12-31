@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 
 use crate::line::Line;
 use crate::newtypes::is_invisible;
+use crate::parts::wire_list;
 use crate::text::wire_text;
 use crate::words::{UnknownWord, words};
 use crate::{
@@ -279,32 +280,6 @@ impl From<CommentBody> for Vec<Inline> {
     }
 }
 
-/// What a new thread is about.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "on", rename_all = "snake_case")]
-pub enum ThreadTarget {
-    /// The whole page.
-    Page,
-    /// The words between two places in the text of the page, as it is when the server has stored everything
-    /// that the sender typed. At most 5,000 UTF-16 units in 100 pieces of text, and no more than 20 threads
-    /// on one letter. Code takes no comment: of a selection across it, the text around it is what the thread
-    /// is about.
-    Text { start: DocAnchor, end: DocAnchor },
-}
-
-/// A thread to start, with its first comment.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct NewThread {
-    pub target: ThreadTarget,
-    pub text: CommentBody,
-}
-
-/// A comment to add to a thread, or what a comment says from now on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct CommentInput {
-    pub text: CommentBody,
-}
-
 /// Whether a thread is still talked about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
@@ -415,7 +390,14 @@ pub enum CommentAuthor {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CommentSaid {
     /// What its author wrote.
-    Text { text: CommentBody },
+    Text {
+        text: CommentBody,
+        /// The same as Markdown, with the names of pages and people that the reader can see. Empty only when it is read
+        /// from an export of a version that did not write it: `text` has all of it.
+        #[serde(default)]
+        #[schema(required = true)]
+        markdown: String,
+    },
     /// What is stored of it is damaged, and nobody can read it. Its author can say it again, and whoever has
     /// full access to the page can delete it.
     Unreadable,
@@ -464,38 +446,22 @@ pub struct NamedInComments {
     pub pages: Vec<LinkedPage>,
 }
 
-/// Up to 25 threads of a page, oldest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct ThreadList {
-    pub threads: Vec<Thread>,
-    /// Where the next part starts; `null` on the last one.
-    pub next: Option<ThreadId>,
-    pub named: NamedInComments,
+wire_list! {
+    /// The threads of a page, oldest first. With the first and the last comment of each, a part has twice as many comments.
+    ThreadList of Thread, after ThreadId, at most 25, {
+        named: NamedInComments,
+    }
 }
 
-impl ThreadList {
-    /// The most threads in one part. With the first and the last comment of each, that is twice as many comments.
-    pub const PART: usize = 25;
-}
-
-/// A thread with up to 50 of the comments in it, oldest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct ThreadWithComments {
-    pub thread: Thread,
-    pub comments: Vec<Comment>,
-    /// The last of `comments` if more follow it; `null` on the last part.
-    pub next: Option<CommentId>,
-    pub named: NamedInComments,
-}
-
-impl ThreadWithComments {
-    /// The most comments in one part, beside the two that the thread itself shows.
-    pub const PART: usize = 50;
+wire_list! {
+    /// A thread with the comments in it, oldest first. Its first and its last one are in `thread` as well, in every part.
+    ThreadWithComments of Comment, after CommentId, at most 50, {
+        thread: Thread,
+        named: NamedInComments,
+    }
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    NewThread::export_all(config)?;
-    CommentInput::export_all(config)?;
     SetThreadState::export_all(config)?;
     ThreadList::export_all(config)?;
     ThreadWithComments::export_all(config)

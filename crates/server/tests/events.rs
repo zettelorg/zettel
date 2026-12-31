@@ -220,11 +220,11 @@ async fn an_inbox_that_changes_is_told_to_its_person_alone() -> Result<()> {
 
     let mention = |person: &Actor| json!({ "type": "mention", "id": null, "user_id": person.id.0 });
     let text = json!([mention(&a.member), mention(both)]);
-    let new = json!({ "target": { "on": "page" }, "text": text });
+    let new = json!({ "text": text });
     let threads = format!("/pages/{}/threads", root.0);
     rig.send_in(&a.owner, Method::POST, &threads, new).await?;
     // What everybody in the first workspace hears next, and what is heard in the other one.
-    let title = json!({ "edit": "set_title", "title": "Later" });
+    let title = json!({ "title": "Later" });
     let child = format!("/pages/{}", rig.pages.child.0);
     rig.send_in(&a.owner, Method::PATCH, &child, title).await?;
     let name = json!({ "name": "New name" });
@@ -389,7 +389,7 @@ async fn open_sockets_leave_an_account_its_places() -> Result<()> {
         open.push(rig.ready(ana).await?);
     }
     let rest = format!("/pages/{}", rig.pages.root.0);
-    let edit = json!({ "edit": "set_title", "title": "Still here" });
+    let edit = json!({ "title": "Still here" });
     rig.send_in(ana, Method::PATCH, &rest, edit).await?;
     drop(open);
     rig.server.stop().await

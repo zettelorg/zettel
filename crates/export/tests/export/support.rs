@@ -3,10 +3,10 @@ use std::io::{Cursor, Read as _};
 
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, Block, BlockColor, DisplayName, EditedThrough, Editor, ExportFormat, FileId,
-    FileKind, FileName, OtherName, Page, PageId, PageKind, PageNode, PageState, PageTitle, Person,
-    Placement, Position, Space, SpaceAssistant, SpaceId, SpaceKind, SpaceName, StoredFile, Tag,
-    TagId, TagName, Timestamp, UserId, WorkspaceId, WorkspaceName,
+    AboutPage, AccessLevel, Block, BlockColor, DisplayName, EditedThrough, Editor, ExportFormat,
+    FileId, FileKind, FileName, OtherName, Page, PageId, PageKind, PageNode, PageState, PageTitle,
+    Person, PlaceNow, Placement, Position, Space, SpaceAssistant, SpaceId, SpaceKind, SpaceName,
+    StoredFile, Tag, TagId, TagName, Timestamp, UserId, WorkspaceId, WorkspaceName, with_place,
 };
 use zettel_doc::markdown::Names;
 use zettel_export::{
@@ -118,13 +118,12 @@ impl Sheet {
             Some(parent_id) => Placement::Child { parent_id },
             None => Placement::Root,
         };
-        let node = PageNode {
+        let place = PlaceNow::new(placement, self.space);
+        let node = with_place!(place; PageNode {
             id: self.id,
-            kind: PageKind::Page,
-            space_id: self.space,
-            placement,
-            position: None,
             title: title(&self.title),
+            kind: PageKind::Page,
+            sort_key: None,
             other_names: self
                 .other_names
                 .iter()
@@ -135,7 +134,7 @@ impl Sheet {
             updated_at: at(),
             edited_by: Some(edited_by_ana()),
             is_public: false,
-        };
+        });
         let file = |(id, name, bytes): &(FileId, String, Vec<u8>)| StoredFile {
             id: *id,
             name: FileName::try_from(name.clone()).unwrap(),
@@ -143,12 +142,16 @@ impl Sheet {
             size_bytes: u32::try_from(bytes.len()).unwrap(),
         };
         PageData {
-            page: Page {
+            page: Page::new(
                 node,
-                state: PageState::Live,
-                created_by: Some(person(9, "Ana")),
-                created_at: at(),
-            },
+                AboutPage {
+                    state: PageState::Live,
+                    created_by: Some(person(9, "Ana")),
+                    created_at: at(),
+                    path: Vec::new(),
+                    url: String::new(),
+                },
+            ),
             tags: self.tags.clone(),
             files: self.files.iter().map(file).collect(),
             content: self.content.clone(),
@@ -188,7 +191,7 @@ pub(crate) fn space(number: u128, name: &str) -> Space {
         kind: SpaceKind::Team,
         name: SpaceName::try_from(name.to_owned()).unwrap(),
         icon: None,
-        position: Position::try_from(format!("a{number}")).unwrap(),
+        sort_key: Position::try_from(format!("a{number}")).unwrap(),
         level: AccessLevel::View,
         assistant: SpaceAssistant::Open,
     }

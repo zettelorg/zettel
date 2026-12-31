@@ -15,7 +15,8 @@ use super::read::{said_in, there, this_thread};
 use super::write::vanished;
 use crate::body::BodyRef;
 use crate::inbox::{Gone, forget};
-use crate::tree::LivePage;
+use crate::steps::statement;
+use crate::tree::{LivePage, part};
 use crate::write::WorkspaceTx;
 use crate::{Db, DbError};
 
@@ -147,22 +148,21 @@ impl Db {
     ) -> Result<Vec<MarkLeft>, DbError> {
         let after = after.map(|it| (it.body.page_id().0, it.thread.0));
         let (after_page, after_thread) = after.unzip();
-        let left: Vec<(Uuid, Uuid, Uuid, Uuid)> = sqlx::query_as(concat!(
+        let left = sqlx::query_as(concat!(
             "SELECT l.workspace_id, l.page_id, l.thread_id, l.deleted_by
                FROM comment_marks_left l
                JOIN pages p ON p.workspace_id = l.workspace_id AND p.id = l.page_id AND p.trashed_at IS NULL
                JOIN workspaces w ON w.id = l.workspace_id AND w.deleted_at IS NULL
-              WHERE ($1::uuid IS NULL OR (l.page_id, l.thread_id) > ($1, $2))
+              WHERE (l.page_id, l.thread_id) > ($1, $2)
                 AND NOT EXISTS (SELECT 1 FROM comment_threads t
                                  WHERE t.workspace_id = l.workspace_id AND t.id = l.thread_id AND ",
             there!("t"),
             ") ORDER BY l.page_id, l.thread_id LIMIT $3",
         ))
-        .bind(after_page)
-        .bind(after_thread)
-        .bind(i64::from(limit))
-        .fetch_all(&self.pool)
-        .await?;
+        .bind(part::after(after_page))
+        .bind(part::after(after_thread))
+        .bind(i64::from(limit));
+        let left: Vec<(Uuid, Uuid, Uuid, Uuid)> = statement(left.fetch_all(&self.pool)).await?;
         let mark = |(workspace, page, thread, by)| {
             let body = BodyRef::of(WorkspaceId(workspace), PageId(page));
             MarkLeft::of(body, ThreadId(thread), UserId(by))
@@ -177,14 +177,13 @@ impl Db {
     ///
     /// Fails if the query fails. Then it is found again, and taken off a text that does not have it.
     pub async fn mark_taken_off(&self, left: &MarkLeft) -> Result<(), DbError> {
-        sqlx::query(
+        let gone = sqlx::query(
             "DELETE FROM comment_marks_left WHERE workspace_id = $1 AND page_id = $2 AND thread_id = $3",
         )
         .bind(left.body.workspace_id().0)
         .bind(left.body.page_id().0)
-        .bind(left.thread.0)
-        .execute(&self.pool)
-        .await?;
+        .bind(left.thread.0);
+        statement(gone.execute(&self.pool)).await?;
         Ok(())
     }
 }

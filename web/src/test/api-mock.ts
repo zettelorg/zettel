@@ -3,6 +3,7 @@ import { expect } from "vitest";
 import type { RouteKey } from "../api/request";
 import type { ApiErrorBody, ApiErrorCode, ApiRoutes, Made } from "../api/types";
 import { errorStatuses } from "./error-statuses";
+import { listOf } from "./lists";
 import { passwordOnly } from "./sign-in";
 
 interface FailureOptions {
@@ -175,11 +176,11 @@ const PAGE = `${WORKSPACE}/pages/{page_id}`;
 const byDefault: MockHandlers = {
   "GET /api/auth/methods": passwordOnly,
   "GET /api/info": () => ({ name: "zettel", version: "0.0.0", link_previews: "on", embeds: "on" }),
-  [`GET ${WORKSPACE}/tags`]: () => [],
-  [`GET ${PAGE}/tags`]: () => [],
-  [`GET ${PAGE}/backlinks`]: () => ({ pages: [], next: null }),
-  [`GET ${PAGE}/public-links`]: () => ({ allowed: "yes", links: [], above: [] }),
-  [`GET ${PAGE}/threads`]: () => ({ threads: [], next: null, named: { people: [], pages: [] } }),
+  [`GET ${WORKSPACE}/tags`]: () => listOf([]),
+  [`GET ${PAGE}/tags`]: () => listOf([]),
+  [`GET ${PAGE}/backlinks`]: () => ({ items: [], next: null }),
+  [`GET ${PAGE}/public-links`]: () => ({ allowed: "yes", items: [], next: null, above: [] }),
+  [`GET ${PAGE}/threads`]: () => ({ items: [], next: null, named: { people: [], pages: [] } }),
 };
 
 /**

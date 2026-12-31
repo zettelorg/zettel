@@ -1,17 +1,17 @@
 //! Pages, and what can be done with one.
 
-use serde::de::Error as _;
-use serde::{Deserialize, Deserializer, Serialize};
-use time::OffsetDateTime;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
-use crate::lists::a_few;
-use crate::newtypes::branded;
+use crate::body::left_out;
+use crate::sent_file::sent_files;
+use crate::tags::some_tags_if_any;
+use crate::tree::as_page_line;
 use crate::{
-    AccessLevel, Icon, MarkdownLoss, OtherName, PageId, PageNode, PageOrder, PageTitle, ParentRef,
-    Person, Timestamp,
+    AndFiles, Icon, ListEnd, MarkdownLoss, NewPlace, OldPlace, PageId, PageNode, PageTitle,
+    PathStep, Person, PlaceWas, ReadersChange, SaidPlace, SentFile, SpaceId, TagName, Timestamp,
+    WrongBody,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -25,479 +25,309 @@ pub enum PageState {
     },
 }
 
-/// A page without its content.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct Page {
-    pub node: PageNode,
-    pub state: PageState,
-    /// `null` once that account is deleted.
-    pub created_by: Option<Person>,
-    pub created_at: Timestamp,
+/// Whether a page is in the trash, for whoever reads its text. [`PageState`] says since when, and by whom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveOrTrashed {
+    Live,
+    Trashed,
 }
 
+/// Declares an answer about one page: what [`Page`] has, and then what only this type has.
+macro_rules! page_answer {
+    ($(#[$about:meta])* pub struct $name:ident { $($more:tt)* }) => {
+        $crate::tree::page_line! {
+            $(#[$about])*
+            pub struct $name {
+                pub state: $crate::PageState,
+                /// `null` once that account is deleted.
+                pub created_by: Option<$crate::Person>,
+                pub created_at: $crate::Timestamp,
+                /// From the space down, without the page itself.
+                pub path: Vec<$crate::PathStep>,
+                /// Where a browser opens the page.
+                pub url: String,
+                $($more)*
+            }
+        }
+    };
+}
+pub(crate) use page_answer;
+
+/// Makes one of the types that [`page_answer`] declares of a [`Page`], and of what only that type has.
+macro_rules! as_page_answer {
+    ($page:expr; $name:ident { $($more:tt)* }) => {
+        $crate::tree::as_page_line!(
+            Page { state, created_by, created_at, path, url } = $page;
+            $name { state, created_by, created_at, path, url, $($more)* }
+        )
+    };
+}
+pub(crate) use as_page_answer;
+
+page_answer! {
+    /// A page without its content.
+    pub struct Page {}
+}
+
+/// What an answer about one page says beside what the tree says of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AboutPage {
+    pub state: PageState,
+    pub created_by: Option<Person>,
+    pub created_at: Timestamp,
+    pub path: Vec<PathStep>,
+    pub url: String,
+}
+
+impl Page {
+    #[must_use]
+    pub fn new(node: PageNode, about: AboutPage) -> Self {
+        let AboutPage {
+            state,
+            created_by,
+            created_at,
+            path,
+            url,
+        } = about;
+        as_page_line!(PageNode {} = node; Page { state, created_by, created_at, path, url })
+    }
+}
+
+/// The page as the tree shows it.
+impl From<Page> for PageNode {
+    fn from(page: Page) -> Self {
+        as_page_line!(
+            Page { state: _, created_by: _, created_at: _, path: _, url: _ } = page;
+            PageNode {}
+        )
+    }
+}
+
+/// A page to make. Where it goes is said as in [`MovePage`](crate::MovePage): with `parent_page_id` or `space_id`, or with
+/// `before_page_id` or `after_page_id`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NewPage {
-    pub parent: ParentRef,
-    /// Left out, it goes to the end.
-    #[serde(default)]
-    pub order: PageOrder,
+    /// On one line.
     pub title: PageTitle,
+    /// Into this page: its id or address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub parent_page_id: Option<PageId>,
+    /// At the top of this space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub space_id: Option<SpaceId>,
+    /// Directly before this page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub before_page_id: Option<PageId>,
+    /// Directly after this page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub after_page_id: Option<PageId>,
+    /// `last` by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub position: Option<ListEnd>,
+    /// An emoji.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
     pub icon: Option<Icon>,
-    /// The text of the page, as Markdown. Left out, the page is empty.
+    /// The text, without the title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, max_length = 1_048_576)]
     #[ts(optional)]
     pub markdown: Option<String>,
-}
-
-/// A page that was made just now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct CreatedPage {
-    pub node: PageNode,
-    pub state: PageState,
-    pub created_by: Option<Person>,
-    pub created_at: Timestamp,
-    /// What the `markdown` said and a page cannot hold. Only there if the page was made with some.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Names of tags. A new name makes a tag.
+    #[serde(
+        default,
+        deserialize_with = "some_tags_if_any",
+        skip_serializing_if = "Option::is_none"
+    )]
     #[schema(nullable = false)]
     #[ts(optional)]
-    pub lost: Option<Vec<MarkdownLoss>>,
+    pub tags: Option<Vec<TagName>>,
+    /// Up to 10. The text shows each by its place here, as `![a map](file:0)`, and the others at its end.
+    #[serde(
+        default,
+        deserialize_with = "sent_files",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub files: Vec<SentFile>,
+}
+
+/// A page to make, in the one place where it goes. See [`NewPage`], which is how a request says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageDraft {
+    pub place: NewPlace,
+    pub title: PageTitle,
+    pub icon: Option<Icon>,
+    pub tags: Vec<TagName>,
+}
+
+/// The same with the text that it is made with, if there is one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageAndText {
+    pub page: PageDraft,
+    pub markdown: Option<String>,
+}
+
+impl TryFrom<NewPage> for AndFiles<PageAndText> {
+    type Error = WrongBody;
+
+    fn try_from(said: NewPage) -> Result<Self, WrongBody> {
+        let NewPage {
+            title,
+            parent_page_id,
+            space_id,
+            before_page_id,
+            after_page_id,
+            position,
+            icon,
+            markdown,
+            tags,
+            files,
+        } = said;
+        let place = SaidPlace {
+            parent_page_id,
+            space_id,
+            before_page_id,
+            after_page_id,
+            position,
+        };
+        let page = PageDraft {
+            place: place.read_one()?,
+            title,
+            icon,
+            tags: tags.unwrap_or_default(),
+        };
+        Self::of(PageAndText { page, markdown }, files)
+    }
+}
+
+/// Without a text.
+impl From<PageDraft> for NewPage {
+    fn from(draft: PageDraft) -> Self {
+        let place = SaidPlace::from(draft.place);
+        Self {
+            title: draft.title,
+            parent_page_id: place.parent_page_id,
+            space_id: place.space_id,
+            before_page_id: place.before_page_id,
+            after_page_id: place.after_page_id,
+            position: place.position,
+            icon: draft.icon,
+            markdown: None,
+            tags: (!draft.tags.is_empty()).then_some(draft.tags),
+            files: Vec::new(),
+        }
+    }
+}
+
+page_answer! {
+    /// A page that was made just now.
+    pub struct CreatedPage {
+        /// What the `markdown` said and a page cannot hold. Only there if the page was made with some.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub lost: Option<Vec<MarkdownLoss>>,
+        /// The names of its tags. Only there if the page was made with some.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub tags: Option<Vec<TagName>>,
+        /// The line that shows each of the `files`, in their order. Left out if none came.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub files: Vec<String>,
+    }
 }
 
 impl CreatedPage {
     #[must_use]
-    pub fn new(page: Page, lost: Option<Vec<MarkdownLoss>>) -> Self {
-        let Page {
-            node,
-            state,
-            created_by,
-            created_at,
-        } = page;
-        Self {
-            node,
-            state,
-            created_by,
-            created_at,
-            lost,
-        }
+    pub fn new(
+        page: Page,
+        lost: Option<Vec<MarkdownLoss>>,
+        tags: Vec<TagName>,
+        files: Vec<String>,
+    ) -> Self {
+        let tags = (!tags.is_empty()).then_some(tags);
+        as_page_answer!(page; CreatedPage { lost, tags, files })
     }
 }
 
-/// One change to a page.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema, TS)]
-#[serde(tag = "edit", rename_all = "snake_case")]
-pub enum PageEdit {
-    SetTitle {
-        title: PageTitle,
-        /// The titles that this may replace. If the page has another one by now, nothing is changed, and the
-        /// answer is `title_changed`. Left out, the last change wins.
+page_answer! {
+    /// A page in the place where it was just put.
+    pub struct MovedPage {
+        /// Who reads the page now and who did before. Only there if the page takes its access from another place now. It
+        /// says nothing about pages below that have lists of their own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schema(nullable = false)]
         #[ts(optional)]
-        expected: Option<KnownTitles>,
-    },
-    SetIcon {
-        icon: Icon,
-    },
-    ClearIcon,
-    /// Makes these, at most 10, all there are. The date of the last edit stays.
-    SetOtherNames {
-        names: Vec<OtherName>,
-    },
+        pub readers: Option<ReadersChange>,
+        /// Where it was before. Send it as a move to undo this one. Left out if the caller cannot see what that was in, if
+        /// that is in the trash, and for a page that came out of the trash to where it had been.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub was: Option<PlaceWas>,
+    }
 }
 
-impl PageEdit {
-    pub const MAX_OTHER_NAMES: usize = 10;
-}
-
-fn some_names<'de, D: Deserializer<'de>>(json: D) -> Result<Option<Vec<OtherName>>, D::Error> {
-    a_few(json, 0..=PageEdit::MAX_OTHER_NAMES, "other names").map(Some)
-}
-
-/// At most 20 titles.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(try_from = "Vec<PageTitle>", into = "Vec<PageTitle>")]
-#[schema(max_items = 20)]
-pub struct KnownTitles(Vec<PageTitle>);
-
-/// Why a list is no [`KnownTitles`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("name at most {} titles", KnownTitles::MAX)]
-pub struct KnownTitlesError;
-
-impl KnownTitles {
-    pub const MAX: usize = 20;
-
+impl MovedPage {
     #[must_use]
-    pub fn as_slice(&self) -> &[PageTitle] {
-        &self.0
+    pub fn new(page: Page, readers: Option<ReadersChange>, was: Option<OldPlace>) -> Self {
+        let was = was.map(PlaceWas::from);
+        as_page_answer!(page; MovedPage { readers, was })
     }
-}
-
-impl TryFrom<Vec<PageTitle>> for KnownTitles {
-    type Error = KnownTitlesError;
-
-    fn try_from(titles: Vec<PageTitle>) -> Result<Self, KnownTitlesError> {
-        if titles.len() <= Self::MAX {
-            Ok(Self(titles))
-        } else {
-            Err(KnownTitlesError)
-        }
-    }
-}
-
-impl From<KnownTitles> for Vec<PageTitle> {
-    fn from(titles: KnownTitles) -> Self {
-        titles.0
-    }
-}
-
-/// Reads a field that may be left out, and may not be null: whoever sends null meant to say something.
-fn given<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    T::deserialize(deserializer).map(Some)
-}
-
-/// Written out for the same reason as that of [`SpaceEdit`](crate::SpaceEdit): so that a value that is wrong
-/// is named.
-impl<'de> Deserialize<'de> for PageEdit {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "snake_case")]
-        enum Edit {
-            SetTitle,
-            SetIcon,
-            ClearIcon,
-            SetOtherNames,
-        }
-
-        #[derive(Deserialize)]
-        struct Fields {
-            edit: Edit,
-            title: Option<PageTitle>,
-            #[serde(default, deserialize_with = "given")]
-            expected: Option<KnownTitles>,
-            icon: Option<Icon>,
-            #[serde(default, deserialize_with = "some_names")]
-            names: Option<Vec<OtherName>>,
-        }
-
-        let fields = Fields::deserialize(deserializer)?;
-        let missing = D::Error::missing_field;
-        Ok(match fields.edit {
-            Edit::SetTitle => Self::SetTitle {
-                title: fields.title.ok_or_else(|| missing("title"))?,
-                expected: fields.expected,
-            },
-            Edit::SetIcon => Self::SetIcon {
-                icon: fields.icon.ok_or_else(|| missing("icon"))?,
-            },
-            Edit::ClearIcon => Self::ClearIcon,
-            Edit::SetOtherNames => Self::SetOtherNames {
-                names: fields.names.ok_or_else(|| missing("names"))?,
-            },
-        })
-    }
-}
-
-/// Whether the caller agrees that a move changes who can see the page. `ask` refuses such a move with
-/// `access_would_change`; `accept` makes it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum AccessChangeConsent {
-    Ask,
-    Accept,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct MovePage {
-    pub parent: ParentRef,
-    /// Left out, it goes to the end.
-    #[serde(default)]
-    pub order: PageOrder,
-    pub access_change: AccessChangeConsent,
 }
 
 /// What happens to the pages below one that is duplicated: `none` leaves them out, `all` copies them too,
 /// but for those with a restricted access list of their own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SubpageCopy {
+    #[default]
     None,
     All,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct DuplicatePage {
+    /// `all` copies the pages below it too, but for those with a restricted access list. Left out, it is `none`.
+    #[serde(default, deserialize_with = "left_out")]
     pub subpages: SubpageCopy,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct DuplicatedPage {
-    pub page: Page,
-    /// How many restricted subpages were left out. Counts only those the caller can see.
-    pub skipped_restricted: u32,
+page_answer! {
+    /// The copy of a page.
+    pub struct DuplicatedPage {
+        /// How many restricted subpages were left out. Counts only those the caller can see.
+        pub skipped_restricted: u32,
+    }
 }
 
-/// What it takes to get a page out of the trash. `original`: it can go back to where it was. `choose`: the
-/// page above it is in the trash or gone, so it needs a new place. `not_allowed`: the reader may not
-/// change the page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum RestorePlace {
-    Original,
-    Choose,
-    NotAllowed,
-}
-
-/// A line of the trash. Pages that went there together with one above them are not listed, unless
-/// the reader cannot see that one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct TrashedPage {
-    pub id: PageId,
-    pub title: PageTitle,
-    pub icon: Option<Icon>,
-    pub at: Timestamp,
-    /// `null` once that account is deleted.
-    pub by: Option<Person>,
-    pub level: AccessLevel,
-    pub restore: RestorePlace,
-}
-
-/// Up to 500 lines of the trash, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct TrashPart {
-    pub pages: Vec<TrashedPage>,
-    /// Where this part ends, to ask for the next one with; `null` on the last part.
-    pub next: Option<TrashCursor>,
-}
-
-/// A place in the trash. Send back what `next` says. It holds the time as well as the page, so it still
-/// works when that page has left the trash.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(try_from = "String", into = "String")]
-#[schema(value_type = String, format = "trash-cursor")]
-#[ts(as = "<Self as crate::newtypes::Branded>::Brand")]
-pub struct TrashCursor((Timestamp, PageId));
-
-impl TrashCursor {
-    /// After the page `page_id`, which went to the trash at `at`.
+impl DuplicatedPage {
     #[must_use]
-    pub fn after(at: Timestamp, page_id: PageId) -> Self {
-        Self((at, page_id))
+    pub fn new(page: Page, skipped_restricted: u32) -> Self {
+        as_page_answer!(page; DuplicatedPage { skipped_restricted })
     }
-
-    #[must_use]
-    pub fn at(self) -> Timestamp {
-        self.0.0
-    }
-
-    #[must_use]
-    pub fn page_id(self) -> PageId {
-        self.0.1
-    }
-}
-
-branded!(TrashCursor);
-
-/// Why text is no [`TrashCursor`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("a place in the trash must be the `next` of a part of it")]
-pub struct TrashCursorError;
-
-impl From<TrashCursor> for String {
-    /// The time in microseconds, which is all that Postgres stores, and the page.
-    fn from(cursor: TrashCursor) -> Self {
-        let micros = OffsetDateTime::from(cursor.at()).unix_timestamp_nanos() / 1000;
-        format!("{micros}_{}", cursor.page_id().0)
-    }
-}
-
-impl TryFrom<String> for TrashCursor {
-    type Error = TrashCursorError;
-
-    fn try_from(text: String) -> Result<Self, TrashCursorError> {
-        let read = || {
-            let (micros, page) = text.split_once('_')?;
-            let nanos = i128::from(micros.parse::<i64>().ok()?) * 1000;
-            let at = OffsetDateTime::from_unix_timestamp_nanos(nanos).ok()?;
-            Some(Self::after(at.into(), PageId(Uuid::try_parse(page).ok()?)))
-        };
-        // One place is written in one way.
-        read()
-            .filter(|cursor| String::from(*cursor) == text)
-            .ok_or(TrashCursorError)
-    }
-}
-
-/// Pages to put in the trash together: all of them, or none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct TrashPages {
-    /// 1 to 100. One that is below another one of them goes along with that, and comes back with it.
-    #[serde(deserialize_with = "some_pages")]
-    pub page_ids: Vec<PageId>,
-}
-
-impl TrashPages {
-    /// How many pages one request names.
-    pub const MAX_PAGES: usize = 100;
-}
-
-fn some_pages<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<PageId>, D::Error> {
-    a_few(json, 1..=TrashPages::MAX_PAGES, "pages at a time")
-}
-
-/// Where a page goes when it leaves the trash.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "to", rename_all = "snake_case")]
-pub enum RestorePage {
-    /// Back to where it was, with the access it had.
-    Original,
-    /// To the end of `parent`, by the rules of a move.
-    Into {
-        parent: ParentRef,
-        access_change: AccessChangeConsent,
-    },
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     NewPage::export_all(config)?;
+    Page::export_all(config)?;
     CreatedPage::export_all(config)?;
-    PageEdit::export_all(config)?;
-    MovePage::export_all(config)?;
+    MovedPage::export_all(config)?;
     DuplicatePage::export_all(config)?;
-    DuplicatedPage::export_all(config)?;
-    TrashPart::export_all(config)?;
-    TrashPages::export_all(config)?;
-    RestorePage::export_all(config)
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn every_edit_is_read_as_it_is_written_and_needs_what_belongs_to_it() {
-        let title = PageTitle::try_from("Fish".to_owned()).unwrap();
-        let icon = Icon::try_from("\u{1f41f}".to_owned()).unwrap();
-        let expected = None;
-        let names = vec![OtherName::try_from("Pisces".to_owned()).unwrap()];
-        for (edit, belongs) in [
-            (PageEdit::SetTitle { title, expected }, Some("title")),
-            (PageEdit::SetIcon { icon }, Some("icon")),
-            (PageEdit::ClearIcon, None),
-            (PageEdit::SetOtherNames { names }, Some("names")),
-        ] {
-            let mut written = serde_json::to_value(&edit).unwrap();
-            let read: PageEdit = serde_json::from_value(written.clone()).unwrap();
-            assert_eq!(read, edit);
-            let fields = written.as_object_mut().unwrap();
-            assert_eq!(fields.len(), 1 + usize::from(belongs.is_some()));
-            let Some(field) = belongs else {
-                continue;
-            };
-            fields.remove(field).unwrap();
-            let missing = serde_json::from_value::<PageEdit>(written).unwrap_err();
-            assert_eq!(missing.to_string(), format!("missing field `{field}`"));
-        }
-        for not_an_edit in [json!({}), json!({ "edit": "delete" }), json!("clear_icon")] {
-            assert!(serde_json::from_value::<PageEdit>(not_an_edit).is_err());
-        }
-    }
-
-    /// The type trims them, so they are compared in the form in which titles are stored.
-    #[test]
-    fn a_change_of_a_title_may_name_up_to_twenty_titles() {
-        let read = |expected| {
-            let edit = json!({ "edit": "set_title", "title": "New", "expected": expected });
-            serde_json::from_value::<PageEdit>(edit)
-        };
-        let PageEdit::SetTitle { expected, .. } = read(json!([" Fish ", ""])).unwrap() else {
-            panic!("it is a title");
-        };
-        let expected = expected.unwrap();
-        let known: Vec<&str> = expected.as_slice().iter().map(PageTitle::as_str).collect();
-        assert_eq!(known, ["Fish", ""]);
-        for (count, is_fine) in [(0, true), (20, true), (21, false)] {
-            assert_eq!(read(json!(vec!["x"; count])).is_ok(), is_fine, "{count}");
-        }
-        for bad in [json!(null), json!("x"), json!(["a\nb"])] {
-            assert!(read(bad.clone()).is_err(), "{bad}");
-        }
-        // Whoever does not say it sends what was sent before there was this field.
-        let without = json!({ "edit": "set_title", "title": "New" });
-        let edit: PageEdit = serde_json::from_value(without.clone()).unwrap();
-        assert_eq!(serde_json::to_value(edit).unwrap(), without);
-    }
-
-    #[test]
-    fn a_page_has_a_bounded_number_of_other_names() {
-        for (count, is_fine) in [(0, true), (10, true), (11, false)] {
-            let edit = json!({ "edit": "set_other_names", "names": vec!["Fish"; count] });
-            let read = serde_json::from_value::<PageEdit>(edit);
-            assert_eq!(read.is_ok(), is_fine, "{count}: {read:?}");
-        }
-    }
-
-    #[test]
-    fn a_place_in_the_trash_is_read_as_it_is_written() {
-        let page = "0190a0f5-7c1e-7b52-8a43-1f0e6b9d2c11";
-        let place = |text: &str| serde_json::from_value::<TrashCursor>(json!(text));
-        let text = format!("1766674800500001_{page}");
-        let read = place(&text).unwrap();
-        let at = serde_json::to_value(read.at()).unwrap();
-        assert_eq!(at, json!("2025-12-25T15:00:00.500001Z"));
-        assert_eq!(read.page_id().0.to_string(), page);
-        assert_eq!(serde_json::to_value(read).unwrap(), json!(text));
-        for bad in [
-            "",
-            page,
-            &format!("_{page}"),
-            &format!("+1_{page}"),
-            &format!("9223372036854775807_{page}"),
-            &format!("99999999999999999999_{page}"),
-            &format!("1_{}", page.to_uppercase()),
-            "1_2",
-        ] {
-            assert!(place(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn one_to_a_hundred_pages_go_to_the_trash_together() {
-        let read = |count| {
-            let page_ids = vec![PageId::generate(); count];
-            serde_json::from_value::<TrashPages>(json!({ "page_ids": page_ids }))
-        };
-        for (count, is_fine) in [(0, false), (1, true), (100, true), (101, false)] {
-            assert_eq!(read(count).is_ok(), is_fine, "{count}");
-        }
-    }
-
-    #[test]
-    fn restoring_asks_for_consent_only_with_a_destination() {
-        let original: RestorePage = serde_json::from_value(json!({ "to": "original" })).unwrap();
-        assert_eq!(original, RestorePage::Original);
-        let page = PageId::generate();
-        let into = |consent| {
-            serde_json::from_value::<RestorePage>(json!({
-                "to": "into",
-                "parent": { "in": "page", "page_id": page },
-                "access_change": consent,
-            }))
-        };
-        let parent = ParentRef::Page { page_id: page };
-        let access_change = AccessChangeConsent::Ask;
-        let wanted = RestorePage::Into {
-            parent,
-            access_change,
-        };
-        assert_eq!(into(json!("ask")).unwrap(), wanted);
-        assert!(into(json!(null)).is_err());
-    }
+    DuplicatedPage::export_all(config)
 }

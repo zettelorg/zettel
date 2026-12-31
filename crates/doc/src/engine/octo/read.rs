@@ -134,9 +134,9 @@ enum Placed {
 
 /// Characters that one client wrote one after the other.
 #[derive(Debug, PartialEq)]
-struct Stretch {
-    id: Id,
-    len: u64,
+pub(super) struct Stretch {
+    pub(super) id: Id,
+    pub(super) len: u64,
 }
 
 pub(super) fn layout(root: &XMLFragment) -> Layout {
@@ -171,7 +171,7 @@ impl Layout {
     }
 }
 
-fn stretches(text: &XMLText) -> JwstCodecResult<Vec<Stretch>> {
+pub(super) fn stretches(text: &XMLText) -> JwstCodecResult<Vec<Stretch>> {
     let mut stretches: Vec<Stretch> = Vec::new();
     for run in text.identity_runs()? {
         let len = match &run.insert {

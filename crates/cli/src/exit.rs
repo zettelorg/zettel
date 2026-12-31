@@ -17,7 +17,7 @@ pub(crate) enum Exit {
     NotThere,
     /// It clashes with how things are now.
     Clash,
-    /// Too many requests, or a page that is busy, and waiting did not help.
+    /// Too many requests, a page that is busy or a file that does not come, and waiting did not help.
     TooFast,
     /// Network, TLS or time.
     NoAnswer,
@@ -87,9 +87,29 @@ impl Exit {
             // Nothing is wrong with the file: the workspace is full.
             | ApiErrorCode::QuotaExceeded => Self::Clash,
             ApiErrorCode::AlreadyDone => Self::DoneBefore,
-            ApiErrorCode::RateLimited | ApiErrorCode::PageBusy => Self::TooFast,
+            ApiErrorCode::RateLimited | ApiErrorCode::PageBusy | ApiErrorCode::StillFetching => {
+                Self::TooFast
+            }
             ApiErrorCode::Internal => Self::Other,
             ApiErrorCode::OutcomeUnknown | ApiErrorCode::Unavailable => Self::NoAnswer,
+        }
+    }
+
+    /// Whether a refusal that ends like this is about the request, so that nothing of it was done. The others are about
+    /// the server, or about how often it was asked.
+    pub(crate) const fn is_settled(self) -> bool {
+        match self {
+            Self::Usage
+            | Self::SignedOut
+            | Self::Forbidden
+            | Self::NotThere
+            | Self::Clash
+            | Self::TooOld
+            | Self::Done
+            | Self::DoneBefore => true,
+            Self::Other | Self::TooFast | Self::NoAnswer | Self::Stopped | Self::Interrupted => {
+                false
+            }
         }
     }
 

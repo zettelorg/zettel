@@ -4,16 +4,25 @@
 //! conversion to [`ApiError`] below), so the wire format can change in one
 //! place without touching any handler.
 
+use std::fmt;
 use std::time::Duration;
 
-use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
-use axum::http::StatusCode;
+use axum::extract::path::ErrorKind;
+use axum::extract::rejection::{BytesRejection, PathRejection};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use zettel_api::ApiErrorCode;
+use zettel_api::{ApiErrorCode, StoredFile, WrongBody, WrongField};
 use zettel_db::{DbError, NotBuilt, Refusal};
 
 use crate::auth::HashError;
+use crate::http::LostConnection;
 use crate::{ApiError, CpuPanic};
+
+/// What a client is told while the database is away, starts again, or is too busy for what was asked.
+const NO_DATABASE: &str = "the database does not answer at the moment, try again in a few seconds";
+
+/// What is wrong when no part of a body can be named: it is no JSON, or no object, or the file in it is not whole.
+pub(crate) const BODY: &str = "body";
 
 /// Why a request failed.
 #[derive(Debug, thiserror::Error)]
@@ -23,8 +32,9 @@ pub(crate) enum AppError {
     #[error("{message}")]
     BadRequest {
         message: String,
-        /// Which part of the request it is about, if it is about one.
-        field: Option<String>,
+        /// Which part of the request has to change: a field of the body, a name in the query or in the path, a header,
+        /// or [`BODY`].
+        field: String,
     },
     /// A database operation failed. The status depends on how: see the
     /// conversion to [`ApiError`].
@@ -49,17 +59,35 @@ pub(crate) enum AppError {
         parent: &'static str,
         error: Box<AppError>,
     },
+    /// A failure about one field of the request, which whoever found it did not know. See [`AppError::about`].
+    #[error("{error}")]
+    About {
+        field: &'static str,
+        error: Box<AppError>,
+    },
+    /// Something is wrong with one of the files that came with a text. `number` is its place among them.
+    #[error("{error}")]
+    OfFile { number: u8, error: Box<AppError> },
+    /// These files are on their page, and what was to show them there failed. So whoever is told need not send them again.
+    #[error("{error}")]
+    NotShown {
+        files: Vec<StoredFile>,
+        error: Box<AppError>,
+    },
+    /// What a task has found, which others may have been told too. Its cause is in the log already.
+    #[error("{}", .0.message())]
+    Told(ApiError),
     /// A failure that only a bug or a broken machine can cause.
     #[error("request failed")]
     Internal(#[source] anyhow::Error),
 }
 
 impl AppError {
-    /// 400 for the request as a whole.
-    pub(crate) fn bad_request(message: impl Into<String>) -> Self {
+    /// 400 for one part of the request.
+    pub(crate) fn bad_request(field: impl Into<String>, message: impl Into<String>) -> Self {
         Self::BadRequest {
             message: message.into(),
-            field: None,
+            field: field.into(),
         }
     }
 
@@ -73,10 +101,21 @@ impl AppError {
         }
     }
 
+    /// Names the field that has to change, in place of any other.
+    pub(crate) fn about(self, field: &'static str) -> Self {
+        Self::About {
+            field,
+            error: Box::new(self),
+        }
+    }
+
     /// Whether something that this needs is not written yet, here or in the database's crate.
     fn is_stub(&self) -> bool {
         match self {
-            Self::Within { error, .. } => error.is_stub(),
+            Self::Within { error, .. }
+            | Self::About { error, .. }
+            | Self::OfFile { error, .. }
+            | Self::NotShown { error, .. } => error.is_stub(),
             Self::Internal(cause) | Self::Database(DbError::Internal(cause)) => {
                 cause.chain().any(|cause| cause.is::<NotBuilt>())
             }
@@ -84,17 +123,38 @@ impl AppError {
                 DbError::Unavailable(_)
                 | DbError::OutcomeUnknown(_)
                 | DbError::Constraint { .. }
-                | DbError::Refused(_),
+                | DbError::Refused(_)
+                | DbError::RefusedNamed { .. },
             )
             | Self::BadRequest { .. }
             | Self::RateLimited { .. }
             | Self::PageBusy
+            | Self::Told(_)
             | Self::SearchUnavailable(_) => false,
         }
     }
 
+    /// Whether the database went away in the middle of it, so that the same can work over another connection. Whoever
+    /// only reads may ask at once: see `http/again.rs`.
+    fn has_lost_its_connection(&self) -> bool {
+        match self {
+            Self::Within { error, .. }
+            | Self::About { error, .. }
+            | Self::OfFile { error, .. }
+            | Self::NotShown { error, .. } => error.has_lost_its_connection(),
+            Self::Database(error) => error.is_lost_connection(),
+            Self::BadRequest { .. }
+            | Self::RateLimited { .. }
+            | Self::PageBusy
+            | Self::Told(_)
+            | Self::SearchUnavailable(_)
+            | Self::Internal(_) => false,
+        }
+    }
+
     pub(crate) fn no_json() -> Self {
-        Self::bad_request("expected a JSON body with `Content-Type: application/json`")
+        let message = "expected a JSON body with `Content-Type: application/json`";
+        Self::bad_request(header::CONTENT_TYPE.as_str(), message)
     }
 
     /// For a request with more bytes than its route takes.
@@ -139,15 +199,31 @@ impl From<Refusal> for AppError {
     }
 }
 
-impl From<PathRejection> for AppError {
-    fn from(rejection: PathRejection) -> Self {
-        Self::bad_request(rejection.body_text())
+impl From<WrongField> for AppError {
+    fn from(wrong: WrongField) -> Self {
+        Self::bad_request(wrong.field, wrong.message)
     }
 }
 
-impl From<QueryRejection> for AppError {
-    fn from(rejection: QueryRejection) -> Self {
-        Self::bad_request(rejection.body_text())
+impl From<WrongBody> for AppError {
+    fn from(wrong: WrongBody) -> Self {
+        Self::BadRequest {
+            message: wrong.to_string(),
+            field: wrong.field(),
+        }
+    }
+}
+
+impl From<PathRejection> for AppError {
+    fn from(rejection: PathRejection) -> Self {
+        if let PathRejection::FailedToDeserializePathParams(failed) = &rejection
+            && let ErrorKind::DeserializeError { key, .. }
+            | ErrorKind::ParseErrorAtKey { key, .. }
+            | ErrorKind::InvalidUtf8InPathParam { key } = failed.kind()
+        {
+            return Self::bad_request(key, rejection.body_text());
+        }
+        Self::bad_request("path", rejection.body_text())
     }
 }
 
@@ -156,7 +232,7 @@ impl From<BytesRejection> for AppError {
         if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
             return Self::too_large();
         }
-        Self::bad_request(rejection.body_text())
+        Self::bad_request(BODY, rejection.body_text())
     }
 }
 
@@ -164,13 +240,36 @@ impl From<BytesRejection> for AppError {
 /// e.g. "name must not be empty at line 1 column 19", and the field says where.
 impl From<serde_path_to_error::Error<serde_json::Error>> for AppError {
     fn from(error: serde_path_to_error::Error<serde_json::Error>) -> Self {
-        let path = error.path().to_string();
-        Self::BadRequest {
-            message: error.into_inner().to_string(),
-            // How the crate writes the body itself.
-            field: (path != ".").then_some(path),
-        }
+        unread(error, BODY)
     }
+}
+
+/// The same for a query.
+impl From<serde_path_to_error::Error<serde_urlencoded::de::Error>> for AppError {
+    fn from(error: serde_path_to_error::Error<serde_urlencoded::de::Error>) -> Self {
+        unread(error, "query")
+    }
+}
+
+/// `whole` is the field if the error is about none of those inside.
+fn unread(error: serde_path_to_error::Error<impl fmt::Display>, whole: &str) -> AppError {
+    let path = error.path().to_string();
+    // How the crate writes the whole itself.
+    let path = (path != ".").then_some(path);
+    let message = error.into_inner().to_string();
+    let field = match (path, missing(&message)) {
+        (Some(within), Some(field)) => format!("{within}.{field}"),
+        (Some(path), None) => path,
+        (None, field) => field.unwrap_or(whole).to_owned(),
+    };
+    AppError::bad_request(field, message)
+}
+
+/// The field that is not there, if that is what the message is about. The path only leads to the object that lacks it, and
+/// `serde` tells the name in words alone.
+fn missing(message: &str) -> Option<&str> {
+    let rest = message.strip_prefix("missing field `")?;
+    Some(rest.split_once('`')?.0)
 }
 
 // The one place that decides what an error looks like on the wire: every
@@ -187,13 +286,17 @@ impl From<AppError> for ApiError {
                 tracing::error!(error = ?cause, "a search has no answer");
                 Self::new(
                     ApiErrorCode::Unavailable,
-                    "search is not available, try again",
+                    "search is not available at the moment, try again in a few seconds",
                 )
             }
             AppError::Within { parent, error } => Self::from(*error).within(parent),
+            AppError::About { field, error } => Self::from(*error).about(field.to_owned()),
+            AppError::OfFile { number, error } => Self::from(*error).of_file(number),
+            AppError::NotShown { files, error } => Self::from(*error).beside(&files),
+            AppError::Told(told) => told,
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");
-                Self::new(ApiErrorCode::Unavailable, "database unavailable")
+                Self::new(ApiErrorCode::Unavailable, NO_DATABASE)
             }
             AppError::Database(DbError::OutcomeUnknown(cause)) => {
                 tracing::error!(error = ?cause, "a change may or may not be stored");
@@ -207,7 +310,10 @@ impl From<AppError> for ApiError {
                     .about(constraint.field().map(str::to_owned))
             }
             AppError::Database(DbError::Refused(refusal)) => {
-                Self::new(refusal.code, refusal.message)
+                Self::new(refusal.code, refusal.message).about(refusal.field.map(str::to_owned))
+            }
+            AppError::Database(DbError::RefusedNamed { refusal, named }) => {
+                Self::new(refusal.code, named.says(refusal)).about(named.field().to_owned())
             }
             AppError::Database(DbError::Internal(cause)) | AppError::Internal(cause) => {
                 tracing::error!(error = ?cause, "request failed");
@@ -220,9 +326,13 @@ impl From<AppError> for ApiError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let is_stub = self.is_stub();
+        let has_lost_its_connection = self.has_lost_its_connection();
         let mut response = ApiError::from(self).into_response();
         if is_stub {
             response.extensions_mut().insert(NotBuilt);
+        }
+        if has_lost_its_connection {
+            response.extensions_mut().insert(LostConnection);
         }
         response
     }
@@ -314,8 +424,44 @@ mod tests {
         assert_eq!(sent(taken()), field("email"));
         let within = AppError::from(taken()).within("account.with");
         assert_eq!(ApiError::from(within), field("account.with.email"));
-        let whole = AppError::bad_request("x").within("account.with");
-        assert_eq!(ApiError::from(whole), ApiError::bad_request("x"));
+        let whole = AppError::from(Refusal::NO_PAGE).within("account.with");
+        let no_page = ApiError::new(Refusal::NO_PAGE.code, Refusal::NO_PAGE.message);
+        assert_eq!(ApiError::from(whole), no_page);
+    }
+
+    #[test]
+    fn a_field_that_is_missing_is_named_as_well_as_one_that_is_wrong() {
+        #[derive(Debug, serde::Deserialize)]
+        struct Outer {
+            #[serde(rename = "inner")]
+            _inner: Option<Inner>,
+            #[serde(rename = "name")]
+            _name: String,
+        }
+        #[derive(Debug, serde::Deserialize)]
+        struct Inner {
+            #[serde(rename = "id")]
+            _id: u8,
+        }
+        let field = |json: &str| {
+            let error = crate::http::parse::<Outer>(json.as_bytes()).unwrap_err();
+            let AppError::BadRequest { field, .. } = error else {
+                panic!("{error:?}");
+            };
+            field
+        };
+        for (json, named) in [
+            ("{}", "name"),
+            (r#"{ "inner": {}, "name": "" }"#, "inner.id"),
+            (r#"{ "inner": { "id": "x" }, "name": "" }"#, "inner.id"),
+            (r#"{ "name": 1 }"#, "name"),
+            ("[]", BODY),
+            ("", BODY),
+            ("{} {}", "name"),
+            (r#"{ "name": "" } {}"#, BODY),
+        ] {
+            assert_eq!(field(json), named, "{json}");
+        }
     }
 
     #[test]
@@ -326,7 +472,7 @@ mod tests {
         assert_eq!(internal, ApiError::internal());
         assert_eq!(
             sent(DbError::Unavailable(cause())),
-            ApiError::new(ApiErrorCode::Unavailable, "database unavailable")
+            ApiError::new(ApiErrorCode::Unavailable, NO_DATABASE)
         );
     }
 }

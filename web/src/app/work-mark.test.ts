@@ -1,20 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { forgetMarks, markWork, tabsWithWork } from "./work-mark";
+import { fakeLocks } from "@/test/locks";
 
-/** The locks of a browser, as far as a mark needs them: held until the promise that was given settles. */
-function fakeLocks() {
-  const held = new Set<string>();
-  const locks = {
-    request: (name: string, act: () => Promise<void>) => {
-      held.add(name);
-      return act().finally(() => held.delete(name));
-    },
-    query: () => Promise.resolve({ held: [...held].map((name) => ({ name })) }),
-  };
-  vi.stubGlobal("navigator", { locks });
-  return held;
-}
+import { forgetMarks, markWork, tabsWithWork } from "./work-mark";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -23,20 +11,26 @@ afterEach(() => {
 
 describe("the mark of a tab with unsaved work, where the browser has locks", () => {
   it("is a lock that the tab holds, and gives back when everything is saved", async () => {
-    const held = fakeLocks();
+    const { held } = fakeLocks();
     markWork("mine", true);
     // Asked for once, however often the tab says that it has work.
     markWork("mine", true);
-    expect([...held]).toEqual(["zettel-unsaved:mine"]);
+    expect(held()).toEqual(["zettel-unsaved:mine"]);
     expect([...(await tabsWithWork("another"))]).toEqual(["mine"]);
     expect([...(await tabsWithWork("mine"))]).toEqual([]);
     markWork("mine", false);
-    await Promise.resolve();
-    expect([...held]).toEqual([]);
+    await vi.waitFor(() => expect(held()).toEqual([]));
     expect([...(await tabsWithWork("another"))]).toEqual([]);
     // And is taken again for the next unsaved words.
     markWork("mine", true);
-    expect([...held]).toEqual(["zettel-unsaved:mine"]);
+    expect(held()).toEqual(["zettel-unsaved:mine"]);
+    // Also when that is at once.
+    markWork("mine", false);
+    markWork("mine", true);
+    // The first one is given back by now.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(held()).toEqual(["zettel-unsaved:mine"]);
     markWork("mine", false);
   });
 

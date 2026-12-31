@@ -5,10 +5,10 @@ import type { NamedInComments } from "./NamedInComments";
 import type { Thread } from "./Thread";
 
 /**
- * A thread with up to 50 of the comments in it, oldest first.
+ * A thread with the comments in it, oldest first. Its first and its last one are in `thread` as well, in every part.
  */
-export type ThreadWithComments = { thread: Thread, comments: Array<Comment>, 
+export type ThreadWithComments = { thread: Thread, named: NamedInComments, items: Array<Comment>, 
 /**
- * The last of `comments` if more follow it; `null` on the last part.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
-next: CommentId | null, named: NamedInComments, };
+next: CommentId | null, };

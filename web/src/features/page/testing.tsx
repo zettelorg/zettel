@@ -2,9 +2,12 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { vi } from "vitest";
 
-import type { Favorite, Me, Page, PageEdit, PageNode, Space } from "@/api/types";
+import { nodeOf } from "@/api/page-node";
+import type { Favorite, Me, Page, ChangePage, PageNode, Space } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
+import { atTop, inPage } from "@/test/pages";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { ana, aPage, aSpace, ben, positions } from "@/test/sharing";
@@ -23,16 +26,16 @@ export const addressOf = (node: Pick<PageNode, "id">, slug = "") =>
 export const roadmap = aPage({
   id: testId("PageId", 9),
   title: "Roadmap",
-  placement: { at: "root" },
-  position: positions[0],
+  ...atTop(),
+  sort_key: positions[0],
 });
-export const plan = aPage({ position: positions[0] });
+export const plan = aPage({ sort_key: positions[0] });
 export const budget = aPage({
   id: testId("PageId", 11),
   title: "Budget",
   icon: "💰",
-  placement: { at: "child", parent_id: plan.node.id },
-  position: positions[0],
+  ...inPage(plan.id),
+  sort_key: positions[0],
 });
 
 /** A page as the server answers for it once it is in the trash. */
@@ -51,7 +54,7 @@ export const privateSpace = aSpace({
   id: testId("SpaceId", 2),
   name: "Ana",
   kind: { kind: "private", owner: ana },
-  position: positions[1],
+  sort_key: positions[1],
 });
 
 export interface Serving {
@@ -74,19 +77,21 @@ export function serve({
   me,
   more,
 }: Serving = {}) {
-  const known = new Map(pages.map((page) => [page.node.id, page]));
+  const known = new Map(pages.map((page) => [page.id, page]));
   const live = () => [...known.values()].filter(({ state }) => state.state === "live");
   const sockets = mockSockets();
   const api = mockApi({
     "GET /api/session": () => signedIn(me),
-    [`GET ${W}/tree`]: () => ({ pages: live().map(({ node }) => node), next: null }),
+    [`GET ${W}/tree`]: () => ({ items: live().map(nodeOf), next: null }),
     [`GET ${W}/pages`]: ({ query }) =>
-      live()
-        .map(({ node }) => node)
-        .filter(({ id }) => query["ids"]?.split(",").includes(id)),
-    [`GET ${W}/spaces`]: () => [...spaces],
-    [`GET ${W}/favorites`]: () => [...favorites],
-    [`GET ${W}/recent`]: () => [],
+      listOf(
+        live()
+          .map(nodeOf)
+          .filter(({ id }) => query["ids"]?.split(",").includes(id)),
+      ),
+    [`GET ${W}/spaces`]: () => listOf([...spaces]),
+    [`GET ${W}/favorites`]: () => listOf([...favorites]),
+    [`GET ${W}/recent`]: () => listOf([]),
     [`GET ${P}`]: ({ path }) => known.get(path.page_id) ?? apiFailure("not_found"),
     [`PUT ${P}/visit`]: () => null,
     ...more,
@@ -105,9 +110,9 @@ export function serve({
     sockets,
     say,
     /** The page as the server has it now. */
-    now: (page: Page) => known.get(page.node.id) ?? page,
-    change: (page: Page) => known.set(page.node.id, page),
-    remove: (page: Page) => known.delete(page.node.id),
+    now: (page: Page) => known.get(page.id) ?? page,
+    change: (page: Page) => known.set(page.id, page),
+    remove: (page: Page) => known.delete(page.id),
   };
 }
 
@@ -166,18 +171,9 @@ export function crumbs(): string[] {
 }
 
 /** An answer of `PATCH` for a page: the page with the edit made, as the server makes it. */
-export function edited(page: Page, edit: PageEdit): Page {
-  const { node } = page;
-  switch (edit.edit) {
-    case "set_title":
-      return { ...page, node: { ...node, title: edit.title.trim() } };
-    case "set_icon":
-      return { ...page, node: { ...node, icon: edit.icon } };
-    case "clear_icon":
-      return { ...page, node: { ...node, icon: null } };
-    case "set_other_names":
-      return { ...page, node: { ...node, other_names: edit.names } };
-  }
+export function edited(page: Page, edit: ChangePage): Page {
+  const { title = page.title, icon = page.icon ?? "", other_names = page.other_names } = edit;
+  return { ...page, title: title.trim(), icon: icon === "" ? null : icon, other_names };
 }
 
 /**
@@ -185,19 +181,19 @@ export function edited(page: Page, edit: PageEdit): Page {
  * does, and keeps what it was sent.
  */
 export function editing(page: Page = plan, served: Served = serve()) {
-  const sent: PageEdit[] = [];
+  const sent: ChangePage[] = [];
   served.api.mock({
     [`PATCH ${P}`]: ({ body }) => {
       sent.push(body);
       const next = edited(served.now(page), body);
       served.change(next);
       // After the answer, as it comes on the workspace's own connection.
-      setTimeout(() => served.say({ type: "pages_changed", page_ids: [next.node.id] }), 0);
+      setTimeout(() => served.say({ type: "pages_changed", page_ids: [next.id] }), 0);
       return next;
     },
   });
   /** The titles it was sent, in the order they came. */
-  const titles = () => sent.flatMap((edit) => (edit.edit === "set_title" ? [edit.title] : []));
+  const titles = () => sent.flatMap(({ title }) => title ?? []);
   return { ...served, sent, titles };
 }
 

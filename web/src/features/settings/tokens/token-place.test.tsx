@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { listOf } from "@/test/lists";
 import { aSpace } from "@/test/pages";
 import { renderApp } from "@/test/render-app";
 
@@ -88,7 +89,7 @@ describe("where a new token may go", () => {
   it("does not promise writing in a space where the person can only read", async () => {
     const user = userEvent.setup();
     const album = aSpace(3, { name: "Album", level: "view" });
-    serve("member", { ...made, [`GET ${W}/spaces`]: () => [recipes, album] });
+    serve("member", { ...made, [`GET ${W}/spaces`]: () => listOf([recipes, album]) });
     renderApp(path);
     const form = await named(user);
     await scope(user, form, "Read and write");
@@ -110,8 +111,6 @@ describe("where a new token may go", () => {
     expect(form).toHaveTextContent(
       "It sees and writes this space only, without its restricted pages. What it writes there is read by 5 people, 1 of them a guest. Pages there that somebody from outside the space was invited to are read, and not changed.",
     );
-    // Nothing to ask about AI assistants: in one space they write as the token may.
-    expect(within(form).queryByRole("checkbox")).not.toBeInTheDocument();
     await user.click(within(form).getByRole("button", { name: "Create token" }));
 
     await screen.findByRole("dialog", { name: "Copy your new token" });
@@ -143,7 +142,7 @@ describe("where a new token may go", () => {
     await screen.findByRole("dialog", { name: "Copy your new token" });
     expect(api.calls(`POST ${W}/tokens`)[0]?.body).toMatchObject({
       scope: "full",
-      reach: { kind: "workspace", mcp: "refused" },
+      reach: { kind: "workspace" },
     });
   });
 
@@ -164,7 +163,7 @@ describe("where a new token may go", () => {
     let fails = true;
     const { api } = serve("member", {
       ...made,
-      [`GET ${W}/spaces`]: () => (fails ? apiFailure("unavailable") : [recipes]),
+      [`GET ${W}/spaces`]: () => (fails ? apiFailure("unavailable") : listOf([recipes])),
     });
     renderApp(path);
     const form = await named(user);
@@ -198,7 +197,7 @@ describe("where a new token may go", () => {
     serve("member", {
       [`GET ${W}/spaces`]: async () => {
         await spaces.promise;
-        return [recipes];
+        return listOf([recipes]);
       },
     });
     renderApp(path);

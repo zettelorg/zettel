@@ -1,13 +1,11 @@
 //! A comment thread about words of a page: what whoever comments causes in the text, and what they cannot.
 
-use std::collections::BTreeSet;
-
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
     ApiErrorCode, ChangeKey, Inline, Mark, MarkdownLoss, PageBody, PageId, RestoredVersion, Thread,
-    ThreadAnchor, ThreadId, ThreadList, TokenScope, VersionId, VersionList,
+    ThreadAnchor, ThreadId, ThreadList, TokenScope, VersionCause, VersionId, VersionList,
 };
 use zettel_test_support::fixtures::Actor;
 
@@ -24,8 +22,7 @@ fn line(text: &str) -> Value {
 
 /// A thread about the words between two places.
 fn between(start: &str, end: &str) -> Value {
-    let target = json!({ "on": "text", "start": start, "end": end });
-    json!({ "target": target, "text": line("What about this?") })
+    json!({ "start": start, "end": end, "text": line("What about this?") })
 }
 
 fn about_all() -> Value {
@@ -94,7 +91,7 @@ impl Stage {
         let list = self.ask(self.member(), Method::GET, (page, "/threads"), Value::Null);
         let list: ThreadList = list.await?.json()?;
         Ok(list
-            .threads
+            .items
             .into_iter()
             .map(|it| (it.id, it.anchor))
             .collect())
@@ -123,10 +120,15 @@ impl Stage {
         self.db.texts(edited, &[&page.0.to_string()]).await
     }
 
-    async fn kept_versions(&self, page: PageId) -> Result<BTreeSet<VersionId>> {
+    /// The version from before the last replacement. The room may have kept that one by itself already, and others.
+    async fn replaced(&self, page: PageId) -> Result<VersionId> {
         let list = self.ask(self.member(), Method::GET, (page, "/versions"), Value::Null);
         let list: VersionList = list.await?.json()?;
-        Ok(list.versions.into_iter().map(|it| it.id).collect())
+        let mut newest_first = list.items.iter();
+        let replaced = newest_first.find(|it| it.cause == VersionCause::BeforeReplace);
+        Ok(replaced
+            .context("the version before the replacement is kept")?
+            .id)
     }
 }
 
@@ -215,13 +217,13 @@ async fn words_that_take_no_comment_are_refused_and_nothing_is_left() -> Result<
             between("ff", END),
             400,
             ApiErrorCode::BadRequest,
-            Some("target"),
+            Some("start"),
         ),
         (
             between(START, "0102"),
             400,
             ApiErrorCode::BadRequest,
-            Some("target"),
+            Some("start"),
         ),
         // Places that this page does not have.
         (
@@ -241,7 +243,7 @@ async fn words_that_take_no_comment_are_refused_and_nothing_is_left() -> Result<
             between(END, START),
             400,
             ApiErrorCode::BadRequest,
-            Some("target"),
+            Some("start"),
         ),
     ] {
         let refused = stage.start(guest, page, thread.clone()).await?;
@@ -266,7 +268,7 @@ async fn words_that_take_no_comment_are_refused_and_nothing_is_left() -> Result<
     let before = stage.stored(page).await?;
     let refused = stage.start(guest, page, about_all()).await?;
     assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
-    assert_eq!(refused.error()?.field.as_deref(), Some("target"));
+    assert_eq!(refused.error()?.field.as_deref(), Some("start"));
     assert_eq!(stage.stored(page).await?, before);
     stage.has(page, &[]).await?;
     let before = stage.stored(page).await?;
@@ -375,7 +377,6 @@ async fn text_that_comes_back_has_the_marks_of_threads_that_are_there() -> Resul
         marked(&stage.blocks(page).await?),
         [("Some words".to_owned(), both)]
     );
-    let versions = stage.kept_versions(page).await?;
 
     let mut standing = vec![
         (kept.id, quote("Some words")?),
@@ -393,9 +394,7 @@ async fn text_that_comes_back_has_the_marks_of_threads_that_are_there() -> Resul
     let mut detached = vec![was(&kept)?, was(&deleted)?];
     detached.sort_by_key(|(id, _)| *id);
     stage.until_about(page, &detached).await?;
-    let before_that = stage.kept_versions(page).await?;
-    let before_that = before_that.difference(&versions).next().copied();
-    let before_that = before_that.context("the version before the replacement is kept")?;
+    let before_that = stage.replaced(page).await?;
     let whole = format!("/threads/{}", deleted.id.0);
     let gone = stage.ask(&a.owner, Method::DELETE, (page, &whole), Value::Null);
     assert_eq!(gone.await?.status, StatusCode::NO_CONTENT);
@@ -439,3 +438,4 @@ async fn text_that_comes_back_has_the_marks_of_threads_that_are_there() -> Resul
 }
 
 mod not_there;
+mod quotes;

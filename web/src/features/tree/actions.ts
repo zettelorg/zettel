@@ -1,31 +1,39 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { behaviourOf } from "@/api/errors";
+import { behaviourOf, errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { limits } from "@/api/limits";
 import { wasRefused, withCode } from "@/api/outcome";
+import { sayPlace } from "@/api/place";
 import { request } from "@/api/request";
 import type {
-  AccessChangeConsent,
+  ChangePage,
   DuplicatedPage,
   Icon,
   Page,
-  PageEdit,
   PageId,
   PageNode,
-  PageOrder,
   PageTitle,
-  ParentRef,
-  PublicConsent,
+  PageWas,
   SubpageCopy,
   WorkspaceId,
 } from "@/api/types";
 
+import type {
+  CreateInput,
+  MoveConsent,
+  MoveInput,
+  MoveQuestion,
+  RenameInput,
+} from "./action-inputs";
 import { questions, reasons, together, type Refusal } from "./batch";
 import { besideTheOthers, standing } from "./drop-several";
 import { subtreesOf } from "./model";
 import { placeholder, type PendingOp } from "./pending";
 import type { TreeStore } from "./store";
+import { savedTitle } from "./unsaved-titles";
+
+export type { CreateInput, MoveConsent, MoveInput, MoveQuestion } from "./action-inputs";
 
 /**
  * One kind of change to the pages. `mutate` sends it and leaves a failure to whoever shows
@@ -37,50 +45,20 @@ export interface TreeAction<Input, Output> {
   mutateAsync: (input: Input) => Promise<Output>;
 }
 
-export interface CreateInput {
-  parent: ParentRef;
-  order: PageOrder;
-  /** What the page is called from the start. Without it the page has no title yet. */
-  title?: PageTitle | undefined;
-}
-
-export interface MoveInput {
-  page: PageId;
-  parent: ParentRef;
-  order: PageOrder;
-}
-
-/**
- * What the person has agreed to about a move. The server asks for each by refusing the move
- * without it, and does nothing until it has both that it needs.
- */
-export interface MoveConsent {
-  /** Other people can open the page where it goes. */
-  access_change: AccessChangeConsent;
-  /** A public link shows the page where it goes. */
-  public: PublicConsent;
-}
-
-/** Moves that the server refused because the person has to agree to something first. */
-export interface MoveQuestion {
-  /** One, or those that were sent together: they are asked about once, and all go to one place. */
-  moves: readonly MoveInput[];
-  /** All pages that were sent together with these, in the order that they are to stand in. */
-  batch: readonly PageId[];
-  /** What is asked now. */
-  about: keyof MoveConsent;
-  /** What was agreed to before this was asked. */
-  agreed: MoveConsent;
-}
-
 const unasked: MoveConsent = { access_change: "ask", public: "ask" };
 
 export interface TreeActions {
   /** Makes a page without a title, and opens it. */
   create: TreeAction<CreateInput, Page>;
-  rename: TreeAction<{ page: PageId; title: PageTitle }, Page>;
+  /** `known`: the titles that this one may replace. The server refuses it over any other. */
+  rename: TreeAction<RenameInput, Page>;
   setIcon: TreeAction<{ page: PageId; icon: Icon }, Page>;
   clearIcon: TreeAction<{ page: PageId }, Page>;
+  /**
+   * Gives a page the title, the icon and the other names back that it had before a change, all of
+   * them or none. `was` says too what the change made of them: the server refuses it over anything else.
+   */
+  putBack: TreeAction<{ page: PageId; was: PageWas }, Page>;
   /**
    * Moves a page. When that would change who can open it, or put it where a public link shows
    * it, the server refuses, the person is asked, and `accept` sends the move they agreed to.
@@ -92,7 +70,7 @@ export interface TreeActions {
    */
   moveAll: TreeAction<readonly MoveInput[], readonly Page[]>;
   /** Moves a page to the trash, with every page below it. */
-  trash: TreeAction<{ page: PageId }, null>;
+  trash: TreeAction<{ page: PageId }, Page>;
   /**
    * Moves several pages to the trash together: all of them, or none. Of more than the server takes
    * at once, as many go together as it takes.
@@ -115,13 +93,17 @@ export interface ActionContext {
   opened: (node: PageNode) => void;
   /** A move needs the person's consent first: to who can open the page then, or to it being public. */
   ask: (question: MoveQuestion) => void;
-  /** The server refused a change: it was not made, and this is why. */
-  refused: (error: unknown) => void;
+  /**
+   * The server refused a change: it was not made, and this is why. `typed` is the title that the
+   * person had typed for it, or `null` for a change without one: it is shown with the reason.
+   */
+  refused: (error: unknown, typed: PageTitle | null) => void;
   /**
    * No answer came to a change, or none that says what happened: it may have been made. The tree
-   * is being read again, and the person is told to look before doing anything else.
+   * is being read again, and the person is told to look before doing anything else. `typed`: as for
+   * `refused`.
    */
-  lost: (error: unknown) => void;
+  lost: (error: unknown, typed: PageTitle | null) => void;
 }
 
 /** What an answer says about the tree. */
@@ -136,11 +118,22 @@ interface Change<Output> {
   queue: string | null;
   /** What the tree shows until the server has answered. */
   op: PendingOp | null;
+  /** The title that somebody typed for it, or `null` for a change without one. */
+  typed: PageTitle | null;
   send: () => Promise<Output>;
   landed: (output: Output) => Landed;
 }
 
-const onePage = (page: Page): Landed => ({ changed: [page.node], removed: [] });
+/** The title that somebody typed for a change to one page, or `null` for a change without one. */
+const typedIn = (op: PendingOp | null): PageTitle | null => (op?.op === "rename" ? op.title : null);
+
+/** Whether a page has a title, an icon or other names that the tree does not show yet. */
+function isBehind(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === "title_changed" || code === "value_changed";
+}
+
+const onePage = (page: Page): Landed => ({ changed: [page], removed: [] });
 
 function action<Input, Output>(send: (input: Input) => Promise<Output>): TreeAction<Input, Output> {
   // A failure is shown by the query client, or by `refused`: here it only must not go unheard.
@@ -184,7 +177,7 @@ function runChange<Output>(
         // No answer, or none that says what happened: the change may have been made. It is
         // never called failed. The tree is read again, and shows what is true.
         store.changedMuch();
-        context.lost(error);
+        context.lost(error, change.typed);
         throw withCode(error);
       }
     },
@@ -206,15 +199,20 @@ export function treeActions(context: ActionContext): TreeActions {
   const run = <Output>(change: Change<Output>, onRefusal: (error: unknown) => void) =>
     runChange(context, change, onRefusal);
 
-  /** A session that has ended is said by the dialog that asks to sign in again. */
-  const say = (error: unknown) => {
-    if (behaviourOf(error) !== "sign_in") context.refused(error);
+  /**
+   * A session that has ended is said by the dialog that asks to sign in again. A title that was typed
+   * is said all the same: it has no field any more.
+   */
+  const say = (error: unknown, typed: PageTitle | null = null) => {
+    if (behaviourOf(error) !== "sign_in" || typed !== null) context.refused(error, typed);
   };
 
-  const edit = (page: PageId, name: string, op: PendingOp, body: PageEdit) =>
-    run(
+  const edit = (page: PageId, name: string, op: PendingOp | null, body: ChangePage) => {
+    const typed = typedIn(op);
+    return run(
       {
         name,
+        typed,
         queue: `page:${workspace}:${page}`,
         op,
         send: () =>
@@ -224,20 +222,34 @@ export function treeActions(context: ActionContext): TreeActions {
           }),
         landed: onePage,
       },
-      say,
+      (error) => {
+        if (isBehind(error)) store.changedMuch();
+        say(error, typed);
+      },
     );
+  };
+
+  /** A title that the server does not have stays kept, for the next time that the page is named. */
+  const rename = async ({ page, title, known }: RenameInput) => {
+    const op = { op: "rename", page, title } as const;
+    const body: ChangePage = { title, expected_titles: [...known] };
+    const renamed = await edit(page, "rename", op, body);
+    savedTitle(page, title);
+    return renamed;
+  };
 
   const moveOne = (input: MoveInput, agreed: MoveConsent, refused: (error: unknown) => void) =>
     run(
       {
         name: "move",
+        typed: null,
         queue: structure,
         op: { op: "move", ...input },
         send: () =>
           request("POST /api/workspaces/{workspace_id}/pages/{page_id}/move", {
             path: { ...path, page_id: input.page },
             query: { public: agreed.public },
-            body: { parent: input.parent, order: input.order, access_change: agreed.access_change },
+            body: { ...sayPlace(input), access_change: agreed.access_change },
           }),
         landed: onePage,
       },
@@ -265,21 +277,23 @@ export function treeActions(context: ActionContext): TreeActions {
 
   const create = async ({ parent, order, title = "" }: CreateInput) => {
     const node = placeholder(store.view().tree, parent, title);
+    const typed = title === "" ? null : title;
     const page = await run(
       {
         name: "create",
         queue: null,
         op: { op: "create", node, parent, order },
+        typed,
         send: () =>
           request("POST /api/workspaces/{workspace_id}/pages", {
             path,
-            body: { parent, order, title: node.title, icon: node.icon },
+            body: { ...sayPlace({ parent, order }), title: node.title },
           }),
         landed: onePage,
       },
-      say,
+      (error) => say(error, typed),
     );
-    context.opened(page.node);
+    context.opened(page);
     return page;
   };
 
@@ -287,6 +301,7 @@ export function treeActions(context: ActionContext): TreeActions {
     run(
       {
         name: "trash",
+        typed: null,
         queue: structure,
         op: { op: "trash", pages: [page] },
         send: () =>
@@ -303,6 +318,7 @@ export function treeActions(context: ActionContext): TreeActions {
     run(
       {
         name: "trash",
+        typed: null,
         queue: structure,
         op: { op: "trash", pages },
         send: () =>
@@ -316,8 +332,8 @@ export function treeActions(context: ActionContext): TreeActions {
     );
 
   const trashAll = async (pages: readonly PageId[]) => {
-    const parts = Array.from({ length: Math.ceil(pages.length / limits.trash_pages) }, (_, at) =>
-      pages.slice(at * limits.trash_pages, (at + 1) * limits.trash_pages),
+    const parts = Array.from({ length: Math.ceil(pages.length / limits.several_pages) }, (_, at) =>
+      pages.slice(at * limits.several_pages, (at + 1) * limits.several_pages),
     );
     const errors: unknown[] = [];
     try {
@@ -332,6 +348,7 @@ export function treeActions(context: ActionContext): TreeActions {
     run(
       {
         name: "duplicate",
+        typed: null,
         queue: null,
         // Nothing is shown before the answer: only the server knows what the copy holds.
         op: null,
@@ -340,22 +357,20 @@ export function treeActions(context: ActionContext): TreeActions {
             path: { ...path, page_id: page },
             body: { subpages },
           }),
-        landed: (copy) => onePage(copy.page),
+        landed: onePage,
       },
       say,
     );
 
   return {
     create: action(create),
-    rename: action(({ page, title }) =>
-      edit(page, "rename", { op: "rename", page, title }, { edit: "set_title", title }),
-    ),
-    setIcon: action(({ page, icon }) =>
-      edit(page, "icon", { op: "icon", page, icon }, { edit: "set_icon", icon }),
-    ),
+    rename: action(rename),
+    setIcon: action(({ page, icon }) => edit(page, "icon", { op: "icon", page, icon }, { icon })),
     clearIcon: action(({ page }) =>
-      edit(page, "icon", { op: "icon", page, icon: null }, { edit: "clear_icon" }),
+      edit(page, "icon", { op: "icon", page, icon: null }, { icon: "" }),
     ),
+    // Nothing is shown before the answer: it can change three things at once.
+    putBack: action(({ page, was }) => edit(page, "put_back", null, was)),
     move: action((input) => move([input], unasked, [input.page])),
     moveAll: action((moves) => move(moves, unasked, standing(moves))),
     trash: action(trash),

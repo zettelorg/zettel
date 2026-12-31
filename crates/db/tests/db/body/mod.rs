@@ -1,6 +1,5 @@
 //! What is on a page, as it is stored.
 
-mod agreeing;
 mod catching_up;
 mod copying;
 // `cfg(test)` tells clippy that these may print.
@@ -13,9 +12,11 @@ mod history;
 mod inspecting;
 mod links;
 mod marking;
+mod may_write;
 mod migration;
 mod notes;
 mod opening;
+mod own_text;
 mod projecting;
 #[cfg(test)]
 mod random;

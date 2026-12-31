@@ -4,17 +4,14 @@ use sqlx::FromRow;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    FileId, LinkPreview, LinkPreviewContent, LinkPreviewId, LinkPreviewList, PreviewDescription,
-    PreviewHost, PreviewTitle,
+    FileId, LinkPreview, LinkPreviewContent, LinkPreviewId, LinkPreviewList, PartOf,
+    PreviewDescription, PreviewHost, PreviewTitle,
 };
 
 use super::life::shown_preview;
 use crate::codec::decode;
 use crate::tree::part;
 use crate::{Db, DbError, PageAccess};
-
-/// How many one part of the list has. The API says so too, at [`LinkPreviewList`].
-const PART: u16 = 100;
 
 /// The columns `id, href, state, fetched_at, host, title, description, picture_id` of `link_previews`.
 #[derive(FromRow)]
@@ -55,7 +52,7 @@ impl PreviewRow {
 }
 
 impl Db {
-    /// A part of the previews of a page, oldest first, from the one after `after` on. One whose link the text of
+    /// A part of the previews of a page, oldest first. One whose link the text of
     /// the page has no more is not among them. None on a server that shows no stored preview.
     ///
     /// # Errors
@@ -64,29 +61,29 @@ impl Db {
     pub async fn page_previews(
         &self,
         page: &PageAccess,
-        after: Option<LinkPreviewId>,
+        wanted: PartOf<LinkPreviewList>,
     ) -> Result<LinkPreviewList, DbError> {
         if !self.stored_previews.are_given() {
-            let (previews, next) = (Vec::new(), None);
-            return Ok(LinkPreviewList { previews, next });
+            let (items, next) = (Vec::new(), None);
+            return Ok(LinkPreviewList { items, next });
         }
         let rows: Vec<PreviewRow> = sqlx::query_as(concat!(
             "SELECT v.id, v.href, v.state, v.fetched_at, v.host, v.title, v.description, v.picture_id
                FROM link_previews v
-              WHERE v.workspace_id = $1 AND v.page_id = $2 AND ($3::uuid IS NULL OR v.id > $3) AND ",
+              WHERE v.workspace_id = $1 AND v.page_id = $2 AND v.id > $3 AND ",
             shown_preview!("v"),
             " ORDER BY v.id LIMIT $4"
         ))
         .bind(page.scope().workspace_id().0)
         .bind(page.page_id().0)
-        .bind(after.map(|preview| preview.0))
-        .bind(part::limit(PART))
+        .bind(part::after(wanted.after.map(|preview| preview.0)))
+        .bind(part::limit(wanted.limit))
         .fetch_all(&self.pool)
         .await?;
-        let (rows, next) = part::cut(rows, PART, |row| LinkPreviewId(row.id));
-        let previews = rows.into_iter().map(PreviewRow::read);
+        let (rows, next) = part::cut(rows, wanted.limit, |row| LinkPreviewId(row.id));
+        let items = rows.into_iter().map(PreviewRow::read);
         Ok(LinkPreviewList {
-            previews: previews.collect::<Result<_, _>>()?,
+            items: items.collect::<Result<_, _>>()?,
             next,
         })
     }

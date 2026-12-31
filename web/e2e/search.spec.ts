@@ -1,6 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { call, claim, expectFits, newPerson, read, signIn, workspaceId } from "./support/app.ts";
+import {
+  call,
+  claim,
+  expectFits,
+  itemsIn,
+  newPerson,
+  read,
+  signIn,
+  workspaceId,
+} from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { heading, join, makePage, menuOf, pageAddress, teamSpace, tree } from "./support/pages.ts";
 import { comeToRest } from "./support/rest.ts";
@@ -16,6 +25,7 @@ import {
   nodes,
   openSwitcher,
   SEARCH,
+  searchFor,
   selected,
 } from "./support/search.ts";
 
@@ -84,7 +94,7 @@ test.describe("with answers that the test gives", () => {
     const long = "we book every vacation two weeks ahead, and whoever is away for longer than ";
     await answer(page, () => [
       hit(all.get("Annual leave"), {
-        name: marked("", "Vacation", ""),
+        found_as: marked("", "Vacation", ""),
         path: [{ step: "space", name: "General" }, { step: "hidden" }],
         snippet: { parts: marked(long, "three weeks", " asks first"), start: "cut", end: "cut" },
         reason: { why: "without", words: ["policy"] },
@@ -236,18 +246,16 @@ test.describe("against the server's own search", () => {
    * Waits until a search finds something. The server reads a page a moment after it was changed, and
    * an open list keeps what it was told for a while.
    */
-  async function searchable(
-    page: Page,
-    text: string,
-    filters: { filter: "tag"; tag_id: string }[] = [],
-  ) {
+  async function searchable(page: Page, text: string, tag_ids: string[] = []) {
     const workspace_id = await workspaceId(page, "family");
     const found = async () => {
-      const { body } = await call(page, `POST ${W}/search`, {
+      const { status, body } = await call(page, `POST ${W}/search`, {
         path: { workspace_id },
-        body: { text, typing: "complete", filters, sort: "best" },
+        body: searchFor(text, tag_ids),
       });
-      return JSON.stringify(body).includes('"hits":[{');
+      // A refusal is no search that has not found it yet.
+      expect(status, JSON.stringify(body)).toBe(200);
+      return itemsIn(body).length > 0;
     };
     await expect.poll(found, { timeout: 15_000 }).toBe(true);
   }
@@ -290,7 +298,7 @@ test.describe("against the server's own search", () => {
     const id = await makePage(page, "Annual leave rules", { in: "space", space_id });
     const named = await call(page, `PATCH ${W}/pages/{page_id}`, {
       path: { workspace_id, page_id: id },
-      body: { edit: "set_other_names", names: ["Vacation"] },
+      body: { other_names: ["Vacation"] },
     });
     expect(named.status, JSON.stringify(named.body)).toBe(200);
     await write(page, id, "Whoever is abroad on 2026-12-24 tells the secretary.");
@@ -344,16 +352,16 @@ test.describe("against the server's own search", () => {
     const page_id = await makePage(page, "Orchard", { in: "space", space_id });
     await write(page, page_id, "The quince stands beside the plum.");
     const tags = await call(page, `GET ${W}/tags`, { path: { workspace_id } });
-    const known: unknown[] = Array.isArray(tags.body) ? tags.body : [];
+    const known = itemsIn(tags.body);
     const tag = known[0];
     const tagged = await call(page, `PUT ${W}/pages/{page_id}/tags/{tag_id}`, {
       path: { workspace_id, page_id, tag_id: read(tag, "id") },
     });
-    expect(tagged.status).toBe(204);
+    expect(tagged.status).toBe(200);
 
     const results = group(page, "Results").getByRole("option");
     const chosen = group(page, "Filters").getByRole("button", { name: /^Remove filter/ });
-    await searchable(page, "plum", [{ filter: "tag", tag_id: read(tag, "id") }]);
+    await searchable(page, "plum", [read(tag, "id")]);
     await openSwitcher(page);
     await page.keyboard.type("tag:recipes ");
     await expect(results).toHaveText([/^Orchard/]);

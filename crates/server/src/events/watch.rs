@@ -14,7 +14,7 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::sync::{broadcast, mpsc};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 use zettel_api::WorkspaceEvent;
-use zettel_db::{Committed, Db, DbError};
+use zettel_db::{Committed, Db, DbError, in_time};
 
 use super::feed::{Access, Backlog, Listener, tell};
 use super::goodbye::Goodbye;
@@ -75,7 +75,10 @@ impl Watcher {
     /// Looks whether the session or API token is still valid, while it goes on listening.
     async fn check(&mut self, backlog: &mut Backlog) -> Result<(), Goodbye> {
         let (db, caller) = (self.db.clone(), self.listener.caller.clone());
-        let found = self.listening(backlog, async move { db.revalidate(&caller).await });
+        let found = self.listening(
+            backlog,
+            async move { in_time(db.revalidate(&caller)).await },
+        );
         match found.await?.map_err(failed)? {
             Some(_) => Ok(()),
             None => Err(self.why_signed_out(backlog).await),
@@ -222,20 +225,23 @@ fn hear(
     }
 }
 
-/// Looks the session or API token up again, then the membership, then the lists.
+/// Looks the session or API token up again, then the membership, then the lists. Each has an end: until then the client
+/// goes on with what they could read before.
 async fn check_in(db: Db, listener: Listener) -> Result<Access, Goodbye> {
-    let caller = db.revalidate(&listener.caller).await.map_err(failed)?;
+    let caller = in_time(db.revalidate(&listener.caller)).await;
+    let caller = caller.map_err(failed)?;
     let caller = caller.ok_or(Goodbye::SignedOut)?;
-    let scope = db.enter(&caller, listener.workspace).await;
+    let scope = in_time(db.enter(&caller, listener.workspace)).await;
     let scope = scope.map_err(failed)?;
-    let lists = db.readable_lists(&scope).await.map_err(failed)?;
+    let lists = in_time(db.readable_lists(&scope)).await;
+    let lists = lists.map_err(failed)?;
     Ok(Access { scope, lists })
 }
 
 /// The one refusal here is that the caller is not in the workspace.
 fn failed(error: DbError) -> Goodbye {
     match error {
-        DbError::Refused(_) => Goodbye::Removed,
+        DbError::Refused(_) | DbError::RefusedNamed { .. } => Goodbye::Removed,
         DbError::Constraint { .. }
         | DbError::Unavailable(_)
         | DbError::OutcomeUnknown(_)

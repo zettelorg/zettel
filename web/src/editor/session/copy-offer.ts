@@ -18,6 +18,25 @@ export interface UnsentText {
   others: number;
 }
 
+/** Words that are not stored, by the place they were typed in. */
+export interface UnsentLine {
+  text: string;
+  /** The clock after the last thing in them that is not stored: whoever has all below it has them. */
+  until: number;
+}
+
+/**
+ * The same as a tab keeps it for after a reload, when its document is gone and only the page as the
+ * server has it can say what of this arrived. That is told by the clocks of the client that wrote
+ * it, and not by the words, which can stand on the page more than once.
+ */
+export interface UnsentLines {
+  client: number;
+  /** What this client wrote below this clock was stored when the lines were read. */
+  first: number;
+  lines: readonly UnsentLine[];
+}
+
 /** Unsent text on screen for copying, until the person closes it. */
 export interface CopyOffer extends UnsentText {
   /** Tells two offers apart. */
@@ -174,6 +193,30 @@ function wordless(updates: readonly Uint8Array[], client: number, typed: readonl
   return updates.filter((update) => !hasWords(update)).length;
 }
 
+/** The unsent lines of the page, and the letters in them that are not stored. */
+function readUnsent(
+  body: Y.XmlFragment,
+  updates: readonly Uint8Array[],
+  skip: ReadonlySet<Block>,
+): UnsentLines & { typed: Run[] } {
+  const client = body.doc?.clientID ?? 0;
+  const first = firstClock(updates, client);
+  const lines: UnsentLine[] = [];
+  const typed: Run[] = [];
+  for (const { item, block } of blocksOf(body)) {
+    if (skip.has(block)) continue;
+    const name = item.id.client === client && item.id.clock >= first ? nameOf(block) : null;
+    if (name !== null) lines.push({ text: name, until: item.id.clock + 1 });
+    for (const pieces of linesOf(block, client, first)) {
+      const runs = unsentOf(pieces);
+      const until = Math.max(...runs.map(({ clock, text }) => clock + text.length));
+      lines.push({ text: wordsOf(pieces), until });
+      typed.push(...runs);
+    }
+  }
+  return { client, first, lines, typed };
+}
+
 /**
  * What `updates`, the changes of this document's own client that are not stored, would have brought:
  * the words that are still on the page, and how many of the changes have none. A file or a picture
@@ -184,20 +227,20 @@ export function unsentIn(
   updates: readonly Uint8Array[],
   skip: ReadonlySet<Block> = new Set(),
 ): UnsentText {
-  const client = body.doc?.clientID ?? 0;
-  const first = firstClock(updates, client);
-  const lines: string[] = [];
-  const typed: Run[] = [];
-  for (const { item, block } of blocksOf(body)) {
-    if (skip.has(block)) continue;
-    const name = item.id.client === client && item.id.clock >= first ? nameOf(block) : null;
-    if (name !== null) lines.push(name);
-    for (const pieces of linesOf(block, client, first)) {
-      lines.push(wordsOf(pieces));
-      typed.push(...unsentOf(pieces));
-    }
-  }
-  return { text: lines.join("\n"), others: wordless(updates, client, typed) };
+  const { client, lines, typed } = readUnsent(body, updates, skip);
+  return {
+    text: lines.map(({ text }) => text).join("\n"),
+    others: wordless(updates, client, typed),
+  };
+}
+
+/** The words among them, line by line, with what tells later whether each was stored. */
+export function unsentLinesIn(
+  body: Y.XmlFragment,
+  updates: readonly Uint8Array[],
+): UnsentLines | null {
+  const { client, first, lines } = readUnsent(body, updates, new Set());
+  return lines.length === 0 ? null : { client, first, lines };
 }
 
 /** Everything that reads as text in a page or in a block of it, whoever typed it. */

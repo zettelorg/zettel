@@ -29,7 +29,7 @@ async fn stage() -> Result<(TestDb, World, PageWorld, App)> {
 /// The live pages that an answer of `/tree` has.
 fn pages_in(answer: &Answer) -> Result<BTreeSet<PageId>> {
     let tree: Value = answer.json()?;
-    let pages = tree["pages"].as_array().context("no pages")?;
+    let pages = tree["items"].as_array().context("no pages")?;
     let ids = pages.iter().map(|page| page["id"].clone());
     Ok(ids.map(serde_json::from_value).collect::<Result<_, _>>()?)
 }
@@ -68,9 +68,18 @@ async fn nothing_that_a_client_sends_makes_a_request_the_assistants() -> Result<
         "user-agent",
     ];
     let words = ["assistant", "Assistant", "Channel::Assistant", "1", "true"];
-    let query = "?channel=assistant&assistant=true&via=assistant&as=assistant";
+    for query in [
+        "?channel=assistant",
+        "?assistant=true",
+        "?via=assistant",
+        "?as=assistant",
+    ] {
+        let call = app.call(Method::GET, &(uri(a, "/tree") + query));
+        let answer = call.cookie(owner).undescribed().await?;
+        assert_eq!(answer.refused_as()?, (400, ApiErrorCode::BadRequest));
+    }
     for word in words {
-        let mut call = app.call(Method::GET, &(uri(a, "/tree") + query));
+        let mut call = app.call(Method::GET, &uri(a, "/tree"));
         for name in names {
             call = call.header(HeaderName::from_static(name), word);
         }
@@ -92,11 +101,11 @@ async fn nothing_that_a_client_sends_makes_a_request_the_assistants() -> Result<
         let call = call.cookie(owner).json(body.to_string());
         let answer = call.undescribed().await?;
         assert_eq!(answer.status, StatusCode::NO_CONTENT, "{word}: {answer:?}");
-        // A body that says so is a body with a field too many, or one that says nothing.
+        // A body that says so has a field too many.
         let body = json!({ "order": { "to": "first" }, "channel": word, "assistant": true });
         let call = app.call(Method::PUT, &favorite).cookie(owner);
         let answer = call.json(body.to_string()).undescribed().await?;
-        assert_ne!(answer.status, StatusCode::FORBIDDEN, "{word}: {answer:?}");
+        assert_eq!(answer.refused_as()?, (400, ApiErrorCode::BadRequest));
     }
     let kept = "SELECT page_id::text FROM page_favorites WHERE user_id = $1::uuid";
     let kept = db.texts(kept, &[&ids[0]]).await?;

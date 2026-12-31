@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { renderApp } from "@/test/render-app";
 
 import { anInvite, queryToast, remembered } from "../test-data";
@@ -147,7 +148,7 @@ describe("a new invite", () => {
       // The list after the invite was made never arrives.
       [`GET ${W}/invites`]: () => {
         asked += 1;
-        return asked === 1 ? [pending] : new Promise(() => undefined);
+        return asked === 1 ? listOf([pending]) : new Promise(() => undefined);
       },
     });
     renderApp(path);

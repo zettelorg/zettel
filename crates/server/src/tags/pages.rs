@@ -2,15 +2,18 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{AccessLevel, PageId, PageList, Tag, TagId, WorkspaceId};
+use zettel_api::{
+    AccessLevel, PageId, PageList, PagesTagging, PartOf, TagId, TagList, TagPages, TaggedPages,
+    TagsOfPage, WorkspaceId,
+};
 
 use super::TagPath;
+use crate::activity::name_pages;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{After, PathParams, Query};
+use crate::http::{Body, PathParams, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
@@ -21,7 +24,7 @@ pub(crate) struct TagOnPage {
     tag_id: TagId,
 }
 
-/// Lists the pages that have a tag, by id and 100 at a time.
+/// Lists the pages that have a tag, by id.
 ///
 /// Only those that the caller can see, and none that is in the trash. A tag that `list_tags` does not show the
 /// caller is `not_found`.
@@ -38,7 +41,7 @@ pub(crate) struct TagOnPage {
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("tag_id" = TagId, Path),
-        ("after" = Option<PageId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<PageList>,
     ),
     responses(
         (status = 200, description = "One part of the pages", body = PageList),
@@ -49,9 +52,9 @@ pub(crate) async fn list_tagged_pages(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(TagPath { tag_id }): PathParams<TagPath>,
-    Query(After { after }): Query<After>,
+    Query(part): Query<PartOf<PageList>>,
 ) -> Result<Json<PageList>, AppError> {
-    Ok(Json(state.db().tagged_pages(&scope, tag_id, after).await?))
+    Ok(Json(state.db().tagged_pages(&scope, tag_id, part).await?))
 }
 
 /// Lists the tags on a page, by name.
@@ -70,7 +73,7 @@ pub(crate) async fn list_tagged_pages(
         ("page_id" = PageId, Path),
     ),
     responses(
-        (status = 200, description = "The tags of the page", body = [Tag]),
+        (status = 200, description = "The tags of the page", body = TagList),
         Refusals,
     )
 )]
@@ -78,9 +81,9 @@ pub(crate) async fn list_tags_on_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-) -> Result<Json<Vec<Tag>>, AppError> {
+) -> Result<Json<TagList>, AppError> {
     let access = state.db().page_access(&scope, page_id, AccessLevel::View);
-    Ok(Json(state.db().tags_on_page(&access.await?).await?))
+    Ok(Json(state.db().tags_on_page(&access.await?).await?.into()))
 }
 
 /// Puts a tag on a page.
@@ -97,6 +100,8 @@ pub(crate) async fn list_tags_on_page(
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        // `tag_pages` does it too, and takes the name of the tag.
+        ("x-mcp" = json!("off")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -104,7 +109,7 @@ pub(crate) async fn list_tags_on_page(
         ("tag_id" = TagId, Path),
     ),
     responses(
-        (status = 204, description = "The page has the tag"),
+        (status = 200, description = "The tags of the page now", body = TagsOfPage),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -113,14 +118,15 @@ pub(crate) async fn tag_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(TagOnPage { page_id, tag_id }): PathParams<TagOnPage>,
-) -> Result<StatusCode, AppError> {
-    state.db().tag_page(&scope, page_id, tag_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+) -> Result<Json<TagsOfPage>, AppError> {
+    let tagged = state.db().tag_page(&scope, page_id, tag_id);
+    Ok(Json(tagged.await?))
 }
 
 /// Takes a tag off a page.
 ///
-/// A page that does not have it stays as it is, also if there is no such tag at all. `page_trashed`: the page is in the trash.
+/// A page that does not have it stays as it is, also if there is no such tag at all. `page_trashed`: the page is in the
+/// trash.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",
@@ -131,6 +137,8 @@ pub(crate) async fn tag_page(
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        // `tag_pages` does it too, and takes the name of the tag.
+        ("x-mcp" = json!("off")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -138,7 +146,7 @@ pub(crate) async fn tag_page(
         ("tag_id" = TagId, Path),
     ),
     responses(
-        (status = 204, description = "The page does not have the tag"),
+        (status = 200, description = "The tags of the page now", body = TagsOfPage),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -147,7 +155,52 @@ pub(crate) async fn untag_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(TagOnPage { page_id, tag_id }): PathParams<TagOnPage>,
-) -> Result<StatusCode, AppError> {
-    state.db().untag_page(&scope, page_id, tag_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+) -> Result<Json<TagsOfPage>, AppError> {
+    let tagged = state.db().untag_page(&scope, page_id, tag_id);
+    Ok(Json(tagged.await?))
+}
+
+/// Puts tags on up to 100 pages and takes others off, by name: on all, or on none.
+///
+/// `list_tags` says which there are. `was` in the answer has the tags before.
+///
+/// Case and accents do not matter in a name. It takes `edit` on each page. A guest and a token for one space make no new
+/// tag: they can use the tags that they see, and are told which name is unknown (`not_found`). A name in `remove` that is
+/// no tag changes nothing, and one that differs from several tags only in accents takes all of them off. A page that is
+/// named twice counts once, and what is below a page is not changed with it.
+///
+/// An error about a tag names that. One about some of the pages has the code of the first one, and names all of these
+/// in `message`, each with its reason: `not_found` for pages that are not there or that you cannot see, `page_trashed`
+/// for those in the trash, `conflict` for those that would have more than 100 tags. `bad_request`: a tag is in both
+/// lists. `conflict` also if the workspace would have more than 5,000.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/tags",
+    tag = "tags",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+    ),
+    request_body = TagPages,
+    responses(
+        (status = 200, description = "The pages with their tags", body = TaggedPages),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn tag_pages(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    Body(change): Body<TagPages>,
+) -> Result<Json<TaggedPages>, AppError> {
+    name_pages(&state, &scope, &change.page_ids).await?;
+    let change = PagesTagging::try_from(change)?;
+    Ok(Json(state.db().tag_pages(&scope, &change).await?))
 }

@@ -4,14 +4,14 @@ use axum::Json;
 use axum::extract::State;
 use serde::de::{Error as _, IntoDeserializer as _};
 use serde::{Deserialize, Deserializer};
-use zettel_api::{AccessLevel, Page, PageId, PageNode, TreePage, WorkspaceId};
+use zettel_api::{Page, PageId, PageNodeList, PartOf, TreePage, WorkspaceId};
 use zettel_db::PageIds;
 
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{After, PathParams, Query};
+use crate::http::{PathParams, Query};
 use crate::pages::PagePath;
 
 /// `?ids=a,b,c`
@@ -21,15 +21,30 @@ pub(crate) struct Wanted {
     ids: PageIds,
 }
 
-fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Error> {
+/// The same where the list can be left out.
+pub(super) fn comma_separated_if_any<'de, D: Deserializer<'de>>(
+    text: D,
+) -> Result<Option<PageIds>, D::Error> {
     let text = String::deserialize(text)?;
+    if text.is_empty() {
+        let why = "this needs 1 to 100 ids: leave it out for everything";
+        return Err(D::Error::custom(why));
+    }
+    read_ids(&text).map(Some)
+}
+
+fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Error> {
+    read_ids(&String::deserialize(text)?)
+}
+
+fn read_ids<E: serde::de::Error>(text: &str) -> Result<PageIds, E> {
     let ids = text
         .split(',')
         .map(|id| PageId::deserialize(id.into_deserializer()));
-    PageIds::try_from(ids.collect::<Result<Vec<_>, _>>()?).map_err(D::Error::custom)
+    PageIds::try_from(ids.collect::<Result<Vec<_>, E>>()?).map_err(E::custom)
 }
 
-/// Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases they can open.
+/// Lists the pages the caller can see, by id, without those in the trash and the rows of databases they can open.
 ///
 /// They come as a flat list. Each says what it is below, unless the caller cannot see that page.
 #[utoipa::path(
@@ -41,11 +56,12 @@ fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Err
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
         ("x-in-space" = json!(true)),
-        ("x-mcp" = json!("core")),
+        // `get_page_tree` shows the same in the order that people see, and as little of it as is asked for.
+        ("x-mcp" = json!("off")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
-        ("after" = Option<PageId>, Query, description = "The `next` of the part before this one, which is the last id of the part before; left out for the first part"),
+        PartOf<TreePage>,
     ),
     responses(
         (status = 200, description = "One part of the tree", body = TreePage),
@@ -55,9 +71,9 @@ fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Err
 pub(crate) async fn list_page_tree(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
-    Query(After { after }): Query<After>,
+    Query(part): Query<PartOf<TreePage>>,
 ) -> Result<Json<TreePage>, AppError> {
-    Ok(Json(state.db().tree_page(&scope, after).await?))
+    Ok(Json(state.db().tree_page(&scope, part).await?))
 }
 
 /// Gets up to 100 pages by their ids, without their content.
@@ -78,7 +94,7 @@ pub(crate) async fn list_page_tree(
         ("ids" = Vec<PageId>, Query, style = Form, explode = false, description = "1 to 100 ids, with commas between them"),
     ),
     responses(
-        (status = 200, description = "The pages that were found", body = [PageNode]),
+        (status = 200, description = "The pages that were found", body = PageNodeList),
         Refusals,
     )
 )]
@@ -86,8 +102,8 @@ pub(crate) async fn list_pages(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     Query(Wanted { ids }): Query<Wanted>,
-) -> Result<Json<Vec<PageNode>>, AppError> {
-    Ok(Json(state.db().pages_by_id(&scope, &ids).await?))
+) -> Result<Json<PageNodeList>, AppError> {
+    Ok(Json(state.db().pages_by_id(&scope, &ids).await?.into()))
 }
 
 /// Gets a page without its content, also when it is in the trash.
@@ -100,7 +116,6 @@ pub(crate) async fn list_pages(
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
         ("x-in-space" = json!(true)),
-        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -116,11 +131,7 @@ pub(crate) async fn get_page(
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<Json<Page>, AppError> {
-    let access = state
-        .db()
-        .page_access(&scope, page_id, AccessLevel::View)
-        .await?;
-    Ok(Json(state.db().page(&access).await?))
+    Ok(Json(state.db().page_for(&scope, page_id).await?))
 }
 
 #[cfg(test)]

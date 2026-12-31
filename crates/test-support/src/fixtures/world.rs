@@ -131,11 +131,13 @@ impl Fixture {
         space: SpaceId,
     ) -> anyhow::Result<String> {
         let (id, secret) = token(db.pool(), self.id, actor, scope).await?;
-        sqlx::query("UPDATE api_tokens SET space_id = $2 WHERE id = $1")
-            .bind(id.0)
-            .bind(space.0)
-            .execute(db.pool())
-            .await?;
+        sqlx::query(
+            "UPDATE api_tokens SET space_id = $2, mcp_writes_everywhere = FALSE WHERE id = $1",
+        )
+        .bind(id.0)
+        .bind(space.0)
+        .execute(db.pool())
+        .await?;
         Ok(secret)
     }
 
@@ -299,5 +301,19 @@ async fn token(
     .bind(scope.as_str())
     .execute(pool)
     .await?;
+    if can_be_held_to_reading(pool).await? {
+        let as_new = "UPDATE api_tokens SET mcp_writes_everywhere = scope <> 'read' WHERE id = $1";
+        sqlx::query(as_new).bind(id.0).execute(pool).await?;
+    }
     Ok((id, secret.into()))
+}
+
+/// Whether the tables are as they are now. Tests of a migration make a world in the tables of before.
+async fn can_be_held_to_reading(pool: &PgPool) -> anyhow::Result<bool> {
+    let column = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns
+           WHERE table_schema = current_schema() AND table_name = 'api_tokens'
+             AND column_name = 'mcp_writes_everywhere')",
+    );
+    Ok(column.fetch_one(pool).await?)
 }

@@ -7,6 +7,7 @@ import type { RecentPage } from "@/api/types";
 import { writeStored } from "@/lib/storage";
 import { mockApi } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aNode, aPart, aSpace } from "@/test/pages";
 import { aPerson, signedIn } from "@/test/people";
 import { appRouterAt, freshQueryClient } from "@/test/render-app";
@@ -41,9 +42,9 @@ function startFromCopy() {
   const tree = new Promise<ReturnType<typeof aPart>>((resolve) => (send = resolve));
   const api = mockApi({
     [`GET ${W}/tree`]: () => tree,
-    [`GET ${W}/spaces`]: () => [aSpace(1, { name: "Home" })],
-    [`GET ${W}/recent`]: () => [visit(kept)],
-    [`GET ${W}/favorites`]: () => [],
+    [`GET ${W}/spaces`]: () => listOf([aSpace(1, { name: "Home" })]),
+    [`GET ${W}/recent`]: () => listOf([visit(kept)]),
+    [`GET ${W}/favorites`]: () => listOf([]),
   });
   const router = appRouterAt("/w/family");
   render(<App router={router} />);

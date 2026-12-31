@@ -1,11 +1,11 @@
 //! Moving pages: who may, what goes along, and who is told.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, Grantee, MovePage, PageId,
-    PageOrder, ParentRef, Placement,
+    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, ChangedPeople, GivenLevel,
+    Grantee, NewPlace, PageId, PageMove, PageRestore, ParentRef, Placement,
 };
 use zettel_test_support::fixtures::Tree;
 
@@ -17,10 +17,9 @@ use crate::support::refused_as;
 const ASK: AccessChangeConsent = AccessChangeConsent::Ask;
 const ACCEPT: AccessChangeConsent = AccessChangeConsent::Accept;
 
-fn last_in(parent: ParentRef, access_change: AccessChangeConsent) -> MovePage {
-    MovePage {
-        parent,
-        order: PageOrder::Last,
+fn last_in(parent: ParentRef, access_change: AccessChangeConsent) -> PageMove {
+    PageMove {
+        place: NewPlace::last_in(parent),
         access_change,
     }
 }
@@ -41,7 +40,7 @@ async fn whoever_may_edit_two_places_moves_pages_between_them() -> Result<()> {
     let mut signals = db.signals();
     let to = last_in(pages.team.top(), ASK);
     let moved = db.move_page(member, pages.child, &to).await?;
-    assert_eq!(moved.node.placement, Placement::Root);
+    assert_eq!(moved.placement(), Placement::Root);
     let team = pages.team.list;
     assert_eq!(announced(&mut signals)?, [same_list(team, &[pages.child])]);
     let order = ["Plan", "Old plan", "Left behind", "Budget"];
@@ -51,45 +50,33 @@ async fn whoever_may_edit_two_places_moves_pages_between_them() -> Result<()> {
         parent_id: pages.child,
     };
     let restricted = stage.read(member, pages.restricted).await;
-    assert_eq!(
-        restricted.map(|page| page.node.placement),
-        Some(below_child)
-    );
+    assert_eq!(restricted.map(|page| page.placement()), Some(below_child));
 
-    for (order, titles) in [
+    for (place, titles) in [
         (
-            PageOrder::First,
+            NewPlace::first_in(pages.team.top()),
             ["Budget", "Plan", "Old plan", "Left behind"],
         ),
         (
-            PageOrder::After {
-                page_id: pages.root,
-            },
+            NewPlace::after(pages.root),
             ["Plan", "Budget", "Old plan", "Left behind"],
         ),
         (
-            PageOrder::Before {
-                page_id: pages.root,
-            },
+            NewPlace::before(pages.root),
             ["Budget", "Plan", "Old plan", "Left behind"],
         ),
         // It is right there already.
         (
-            PageOrder::Before {
-                page_id: pages.root,
-            },
+            NewPlace::before(pages.root),
             ["Budget", "Plan", "Old plan", "Left behind"],
         ),
     ] {
-        let to = MovePage { order, ..to };
+        let to = PageMove { place, ..to };
         db.move_page(member, pages.child, &to).await?;
-        assert_eq!(stage.titles(pages.team.top()).await?, titles, "{order:?}");
+        assert_eq!(stage.titles(pages.team.top()).await?, titles, "{place:?}");
     }
-    let itself = PageOrder::After {
-        page_id: pages.child,
-    };
-    let to = MovePage {
-        order: itself,
+    let to = PageMove {
+        place: NewPlace::after(pages.child),
         ..to
     };
     let moved = db.move_page(member, pages.child, &to).await;
@@ -107,13 +94,7 @@ async fn a_page_moves_within_a_place_that_needs_new_positions() -> Result<()> {
     let top = pages.empty.top();
     let mut made = Vec::new();
     for title in ["a", "b", "c", "d"] {
-        made.push(
-            stage
-                .create(owner, top, PageOrder::Last, title)
-                .await?
-                .node
-                .id,
-        );
+        made.push(stage.create(owner, NewPlace::last_in(top), title).await?.id);
     }
     // `d` has the position that `c` will get, and between `b` and `c` there is no room left.
     for (page, position) in [
@@ -128,10 +109,9 @@ async fn a_page_moves_within_a_place_that_needs_new_positions() -> Result<()> {
             .execute(stage.test_db.pool())
             .await?;
     }
-    let order = PageOrder::After { page_id: made[1] };
-    let to = MovePage {
-        order,
-        ..last_in(top, ASK)
+    let to = PageMove {
+        place: NewPlace::after(made[1]),
+        access_change: ASK,
     };
     db.move_page(owner, made[3], &to).await?;
     assert_eq!(stage.titles(top).await?, ["a", "b", "d", "c"]);
@@ -155,25 +135,23 @@ async fn a_page_comes_from_elsewhere_to_a_place_that_needs_new_positions() -> Re
     for title in ["a", "b", "c"] {
         made.push(
             stage
-                .create(owner, from, PageOrder::Last, title)
+                .create(owner, NewPlace::last_in(from), title)
                 .await?
-                .node
                 .id,
         );
     }
     let to = below(made[0]);
-    let first = stage.create(owner, to, PageOrder::Last, "x").await?.node.id;
+    let first = stage.create(owner, NewPlace::last_in(to), "x").await?.id;
     let long = "UPDATE pages SET position = 'Zz' || repeat('0', 61) || '1' WHERE id = $1";
     let long = sqlx::query(long).bind(first.0);
     long.execute(stage.test_db.pool()).await?;
-    stage.create(owner, to, PageOrder::Last, "y").await?;
+    stage.create(owner, NewPlace::last_in(to), "y").await?;
     // `x` and `y` get `a0` and `a2`, and `c` the one between. That is what `b` has.
     let between = "UPDATE pages SET position = 'Zz' || repeat('0', 61) || '2' WHERE title = 'y'";
     sqlx::query(between).execute(stage.test_db.pool()).await?;
-    let order = PageOrder::After { page_id: first };
-    let to = MovePage {
-        order,
-        ..last_in(to, ASK)
+    let to = PageMove {
+        place: NewPlace::after(first),
+        access_change: ASK,
     };
     stage.db.move_page(owner, made[2], &to).await?;
     assert_eq!(stage.titles(below(made[0])).await?, ["x", "c", "y"]);
@@ -185,8 +163,8 @@ async fn a_page_comes_from_elsewhere_to_a_place_that_needs_new_positions() -> Re
 async fn a_page_never_goes_below_itself() -> Result<()> {
     let stage = Stage::new().await?;
     let pages = &stage.pages;
-    let grandchild = stage.create(&stage.owner, below(pages.child), PageOrder::Last, "x");
-    let grandchild = grandchild.await?.node.id;
+    let grandchild = stage.create(&stage.owner, NewPlace::last_in(below(pages.child)), "x");
+    let grandchild = grandchild.await?.id;
     for parent in [pages.root, pages.child, grandchild] {
         let to = last_in(below(parent), ACCEPT);
         let moved = stage.db.move_page(&stage.owner, pages.root, &to).await;
@@ -204,16 +182,8 @@ async fn a_page_never_goes_below_itself() -> Result<()> {
 async fn of_two_moves_that_cross_one_is_refused() -> Result<()> {
     let stage = Stage::new().await?;
     let (top, owner) = (stage.pages.empty.top(), &stage.owner);
-    let a = stage
-        .create(owner, top, PageOrder::Last, "a")
-        .await?
-        .node
-        .id;
-    let b = stage
-        .create(owner, top, PageOrder::Last, "b")
-        .await?
-        .node
-        .id;
+    let a = stage.create(owner, NewPlace::last_in(top), "a").await?.id;
+    let b = stage.create(owner, NewPlace::last_in(top), "b").await?.id;
     let mut movers = JoinSet::new();
     for (page, to) in [(a, b), (b, a)] {
         let (db, owner) = (stage.db.clone(), owner.clone());
@@ -342,7 +312,7 @@ async fn a_move_that_changes_who_can_read_takes_full_access_and_consent() -> Res
         assert_eq!(refused_as(asked), Some(ApiErrorCode::AccessWouldChange));
         assert_eq!(place(&stage, page).await?, before, "nothing has moved");
         let moved = db.move_page(owner, page, &last_in(to, ACCEPT)).await?;
-        assert_eq!(moved.node.space_id, Some(pages.empty.id));
+        assert_eq!(moved.in_space_id, Some(pages.empty.id));
         assert_eq!(stage.read(member, page).await, None);
     }
     // The guest was added to this one, and still is.
@@ -360,7 +330,7 @@ async fn a_move_that_changes_who_can_read_takes_full_access_and_consent() -> Res
         .await?;
     let to = last_in(private, ASK);
     let moved = db.move_page(member, pages.restricted, &to).await?;
-    assert_eq!(moved.node.level, EDIT);
+    assert_eq!(moved.level, EDIT);
     let (space, parent, list) = place(&stage, pages.restricted).await?;
     let expected = (pages.private.id.0, None, pages.restricted_list.0);
     assert_eq!((space, parent, list), expected);
@@ -386,8 +356,10 @@ async fn what_is_hidden_is_refused_like_what_does_not_exist() -> Result<()> {
     assert_eq!(answers.len(), 1, "{answers:?}");
     let mut orders = Vec::new();
     for page_id in [unknown, pages.orphaned, pages.child] {
-        let order = PageOrder::Before { page_id };
-        let to = MovePage { order, ..to };
+        let to = PageMove {
+            place: NewPlace::before(page_id),
+            ..to
+        };
         orders.push(refusal(
             stage.db.move_page(&stage.owner, pages.child, &to).await,
         ));
@@ -405,8 +377,8 @@ async fn everything_below_goes_to_the_other_space() -> Result<()> {
     let Stage {
         db, pages, owner, ..
     } = &stage;
-    let old = stage.create(owner, below(pages.child), PageOrder::Last, "old");
-    let old = old.await?.node.id;
+    let old = stage.create(owner, NewPlace::last_in(below(pages.child)), "old");
+    let old = old.await?.id;
     db.trash_page(owner, old).await?;
     let mut signals = db.signals();
     let to = last_in(pages.empty.top(), ACCEPT);
@@ -509,6 +481,73 @@ async fn a_program_for_one_space_moves_pages_within_it() -> Result<()> {
     }
     let to = last_in(pages.team.top(), ASK);
     let moved = stage.db.move_page(&program, pages.child, &to).await?;
-    assert_eq!(moved.node.placement, Placement::Root);
+    assert_eq!(moved.placement(), Placement::Root);
+    stage.close().await
+}
+
+/// As many people as before are not the same people. Whoever moves the page is told their names, which they see in the
+/// list of the page as well, and hears nothing if the page takes its access from where it did.
+#[tokio::test]
+async fn a_move_says_who_has_come_and_who_has_gone() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, a, pages) = (&stage.db, &stage.world.a, &stage.pages);
+    let tree = Tree::new(&stage.test_db, a);
+    // The member reads both, one with the admin, and the other with the guest.
+    let from = pages.restricted;
+    let party = tree.page(pages.closed.top(), "Party").await?;
+    let list = tree.restrict(party).await?;
+    for (list, person, level) in [
+        (pages.restricted_list, &a.admin, AccessLevel::View),
+        (list, &a.member, AccessLevel::Full),
+        (list, &a.guest, AccessLevel::View),
+    ] {
+        let grantee = Grantee::User { user_id: person.id };
+        tree.grant(list, grantee, level).await?;
+    }
+    let bonus = stage
+        .create(&stage.member, NewPlace::last_in(below(from)), "Bonus")
+        .await?;
+    let page = bonus.id;
+    let ids = |changed: &ChangedPeople| {
+        assert_eq!(changed.others, 0);
+        let people = changed.people.iter();
+        people.map(|it| it.person.user_id).collect::<Vec<_>>()
+    };
+    let there = last_in(below(party), ACCEPT);
+    let moved = db.move_page(&stage.member, page, &there).await?;
+    let readers = moved.readers.context("nothing is said")?;
+    assert_eq!((readers.before, readers.after), (2, 2));
+    assert_eq!(ids(&readers.gained), [a.guest.id]);
+    assert_eq!(ids(&readers.lost), [a.admin.id]);
+    let [guest] = &readers.gained.people[..] else {
+        anyhow::bail!("one of them");
+    };
+    assert!(!guest.person.display_name.as_str().is_empty());
+    assert_eq!(
+        (guest.before, guest.after),
+        (GivenLevel::None, GivenLevel::View)
+    );
+
+    // Taken out of the trash into another place, it is a move as well.
+    db.trash_page(&stage.member, page).await?;
+    let back = PageRestore::Into(PageMove {
+        place: NewPlace::last_in(below(from)),
+        access_change: ACCEPT,
+    });
+    let restored = db.restore_page(&stage.member, page, &back).await?;
+    let readers = restored.readers.context("nothing is said")?;
+    assert_eq!(ids(&readers.gained), [a.admin.id]);
+    assert_eq!(ids(&readers.lost), [a.guest.id]);
+
+    let first = PageMove {
+        place: NewPlace::first_in(below(from)),
+        access_change: ASK,
+    };
+    let within = db.move_page(&stage.member, page, &first).await?;
+    assert_eq!(within.readers, None);
+    db.trash_page(&stage.member, page).await?;
+    let original = PageRestore::Original;
+    let restored = db.restore_page(&stage.member, page, &original).await?;
+    assert_eq!(restored.readers, None);
     stage.close().await
 }

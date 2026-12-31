@@ -6,7 +6,7 @@
 
 use std::collections::VecDeque;
 
-use zettel_api::{Person, Thread, ThreadId};
+use zettel_api::{PartOf, Person, Thread, ThreadId};
 use zettel_db::{Db, DbError, PageAccess, Refusal};
 use zettel_export::ThreadRecord;
 
@@ -56,12 +56,12 @@ impl Threads {
         let (true, Rest::After(after)) = (self.waiting.is_empty(), self.rest) else {
             return Ok(());
         };
-        let part = db.threads_of(page, after).await?;
+        let part = db.threads_of(page, PartOf::behind(after)).await?;
         self.rest = match part.next {
             Some(last) => Rest::After(Some(last)),
             None => Rest::Nothing,
         };
-        self.waiting = part.threads.iter().map(|thread| thread.id).collect();
+        self.waiting = part.items.iter().map(|thread| thread.id).collect();
         Ok(())
     }
 
@@ -97,8 +97,8 @@ async fn whole(db: &Db, page: &PageAccess, thread: ThreadId) -> Result<Whole, Db
     let (mut comments, mut people) = (Vec::new(), Vec::new());
     let mut after = None;
     loop {
-        let part = db.thread(page.scope(), at, after).await?;
-        comments.extend(part.comments);
+        let part = db.thread(page.scope(), at, PartOf::behind(after)).await?;
+        comments.extend(part.items);
         people.extend(part.named.people);
         if let Some(next) = part.next {
             after = Some(next);

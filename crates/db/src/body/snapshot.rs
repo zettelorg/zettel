@@ -4,9 +4,10 @@ use zettel_collab::{Generation, LogEntry, LogSeq};
 use zettel_doc::engine::Snapshot;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
-use super::column::{generation_column, in_time, seq_column};
+use super::column::{generation_column, seq_column};
 use super::{BodyRef, Writer};
 use crate::codec::decode;
+use crate::steps::in_time;
 use crate::{Db, DbError};
 
 /// A document that was made from the stored snapshot and the log after it.

@@ -18,7 +18,7 @@ export const limits = {
   other_names: 10,
   other_name_chars: 200,
   search_text_chars: 500,
-  search_filters: 20,
+  search_named: 20,
   id_chars: 200,
   id_alphabet: "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
   comment_range_units: 5_000,
@@ -42,8 +42,7 @@ export const limits = {
   row_changes: 100,
   public_links_per_page: 20,
   public_link_name_chars: 100,
-  trash_pages: 100,
+  several_pages: 100,
   assistant_answer_chars: 200_000,
-  assistant_part_turns: 20,
   assistant_part_chars: 200_000,
 } as const satisfies WireLimits;

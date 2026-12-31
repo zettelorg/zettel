@@ -22,7 +22,6 @@ pub(super) fn token(current: &CurrentToken) -> Vec<(String, Json)> {
         ("workspace", &workspace),
         ("scope", token.scope.as_str()),
         ("may at most", may(token.scope)),
-        ("over MCP at most", over_mcp(token.scope, token.reach)),
         ("where", &reach(token.reach)),
         ("expires", expires.as_deref().unwrap_or("unknown")),
     ]
@@ -36,13 +35,13 @@ pub(super) fn line(current: &CurrentToken) -> String {
         token, workspace, ..
     } = current;
     format!(
-        "the token {} of {}, workspace {}, scope {}. Over MCP it may at most {}, where its owner may do \
+        "the token {} of {}, workspace {}, scope {}. It may at most {}, where its owner may do \
          that. Where: {}",
         token.name.as_str(),
         owner(current),
         workspace.slug.as_str(),
         token.scope.as_str(),
-        over_mcp(token.scope, token.reach),
+        may(token.scope),
         reach(token.reach)
     )
 }
@@ -51,11 +50,10 @@ pub(super) fn line(current: &CurrentToken) -> String {
 pub(super) fn short(current: &CurrentToken) -> String {
     let token = &current.token;
     format!(
-        "{} of {}, which may at most {}, over MCP at most {}. Where: {}",
+        "{} of {}, which may at most {}. Where: {}",
         token.name.as_str(),
         owner(current),
         may(token.scope),
-        over_mcp(token.scope, token.reach),
         reach(token.reach)
     )
 }
@@ -71,7 +69,12 @@ fn reach(reach: TokenReach) -> String {
         TokenReach::Space { space_id } => {
             format!("one space without its restricted pages, {}", space_id.0)
         }
-        TokenReach::Workspace { .. } => "whatever its owner can open".to_owned(),
+        TokenReach::Workspace {
+            mcp: None | Some(McpWrites::Allowed),
+        } => "whatever its owner can open".to_owned(),
+        TokenReach::Workspace {
+            mcp: Some(McpWrites::Refused),
+        } => "whatever its owner can open, and AI clients only read with it".to_owned(),
     }
 }
 
@@ -81,17 +84,5 @@ fn may(scope: TokenScope) -> &'static str {
         TokenScope::Write => "read and write",
         TokenScope::Full => "read, write, share and delete for good",
         TokenScope::Admin => "read, write, share, delete for good and manage the workspace",
-    }
-}
-
-fn over_mcp(scope: TokenScope, reach: TokenReach) -> &'static str {
-    match reach {
-        TokenReach::Space { .. }
-        | TokenReach::Workspace {
-            mcp: McpWrites::Allowed,
-        } => may(scope),
-        TokenReach::Workspace {
-            mcp: McpWrites::Refused,
-        } => may(TokenScope::Read),
     }
 }

@@ -6,7 +6,6 @@ use axum::http::{Method, StatusCode};
 use futures_util::future::join_all;
 use serde_json::{Value, json};
 use zettel_api::PageId;
-use zettel_db::approval::Marked;
 use zettel_db::comments::PlacedThread;
 use zettel_db::{ClientInfo, SecretHash, SessionSecret};
 use zettel_test_support::fixtures::Actor;
@@ -14,7 +13,7 @@ use zettel_test_support::fixtures::Actor;
 use super::{END, START, Stage, about_all, between, line, marked};
 
 fn about_the_page() -> Value {
-    json!({ "target": { "on": "page" }, "text": line("About the page") })
+    json!({ "text": line("About the page") })
 }
 
 impl Stage {
@@ -65,11 +64,7 @@ impl Stage {
         let session = session.await?.context("not signed in")?;
         let scope = db.enter(&session.into(), a.id).await?;
         let says = serde_json::from_value(line("Half made"))?;
-        let marked = Marked {
-            words: 2,
-            characters: 9,
-        };
-        Ok(db.place_thread(&scope, page, (&says, marked)).await?)
+        Ok(db.place_thread(&scope, page, &says).await?)
     }
 }
 

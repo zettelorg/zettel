@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{Member, UpdateMember, UserId, WorkspaceId};
+use zettel_api::{Member, MemberList, UpdateMember, UserId, WorkspaceId};
 
 use crate::app_error::AppError;
 use crate::auth::{AnyMemberSession, FullMember, Scoped, WorkspaceAdmin};
@@ -17,7 +17,7 @@ pub(crate) struct MemberPath {
     pub(crate) user_id: UserId,
 }
 
-/// The people in the workspace, by name.
+/// Lists the people in this workspace by name, each with the `user_id` that others take.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/members",
@@ -27,15 +27,15 @@ pub(crate) struct MemberPath {
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "The members", body = [Member]),
+        (status = 200, description = "The members", body = MemberList),
         Refusals,
     )
 )]
 pub(crate) async fn list_members(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMember>,
-) -> Result<Json<Vec<Member>>, AppError> {
-    Ok(Json(state.db().members(&scope).await?))
+) -> Result<Json<MemberList>, AppError> {
+    Ok(Json(state.db().members(&scope).await?.into()))
 }
 
 /// Changes a member's role; an `admin` manages people, groups, spaces and settings.

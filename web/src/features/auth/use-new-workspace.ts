@@ -1,8 +1,9 @@
-import { useState, type SubmitEvent } from "react";
+import type { SubmitEvent } from "react";
 
 import { parseText } from "@/api/boundary";
 import { request } from "@/api/request";
 import type { NewWorkspace } from "@/api/types";
+import { useFormDraft } from "@/lib/form-draft";
 
 import { refusedWorkspace, useWorkspaceMade } from "./make-workspace";
 import { suggestSlug } from "./slug";
@@ -21,15 +22,26 @@ const asAddress = (typed: string) => typed.toLowerCase().replace(/[^a-z0-9-]/g, 
  */
 export function useNewWorkspace(done: () => void) {
   const made = useWorkspaceMade();
-  const [name, setName] = useState("");
-  const [typedSlug, setTypedSlug] = useState<string | null>(null);
-  const slug = typedSlug ?? (name.trim() === "" ? "" : suggestSlug(name));
+  const draft = useFormDraft("new-workspace", (kept) => ({
+    name: kept.text("name", ""),
+    /** Whether the address follows the name, or is one that somebody typed. */
+    address: kept.choice("address", ["follows", "typed"], "follows"),
+    slug: kept.text("slug", ""),
+  }));
+  const { fields, change } = draft;
+  const { name } = fields;
+  const suggested = name.trim() === "" ? "" : suggestSlug(name);
+  const slug = fields.address === "typed" ? fields.slug : suggested;
 
   const form = useFormRequest({
     inputs,
     about: { slug_taken: "slug" },
     own,
-    send: (body: NewWorkspace) => request("POST /api/workspaces", { body }),
+    send: (body: NewWorkspace) => {
+      const sent = request("POST /api/workspaces", { body });
+      draft.storedBy(sent);
+      return sent;
+    },
     done: async (workspace) => {
       // Somebody who gave up while the server was answering stays where they are.
       if (await made.open(workspace)) done();
@@ -57,8 +69,10 @@ export function useNewWorkspace(done: () => void) {
     ...form,
     submit,
     name,
-    setName,
+    setName: (typed: string) => change({ name: typed }),
     slug,
-    setSlug: (typed: string) => setTypedSlug(asAddress(typed)),
+    setSlug: (typed: string) => change({ address: "typed", slug: asAddress(typed) }),
+    /** The person gives up: nothing of what they typed is kept. */
+    giveUp: draft.forget,
   };
 }

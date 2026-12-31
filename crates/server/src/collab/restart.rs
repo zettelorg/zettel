@@ -121,9 +121,13 @@ async fn give_up(rooms: &Rooms, body: BodyRef, reason: StartOverReason, from: Po
 }
 
 /// The answer to the commit was lost, so the database has to say which document the page has.
+///
+/// It may still be on its way, for as long as the database waits for its copies. Until then the old document is all that
+/// anybody sees, and whoever typed in it would find it replaced later. So this does not only look: it opens the page,
+/// which waits until nobody has its row, and gives no answer before that.
 async fn find_out(rooms: &Rooms, body: BodyRef, from: Position) -> StartOverResult {
     loop {
-        match rooms.store.read_body(body).await {
+        match rooms.store.open_body(body).await {
             Ok(Opened::Body(stored)) if stored.body.generation == from.generation => {
                 return StartOverResult::NotNow;
             }

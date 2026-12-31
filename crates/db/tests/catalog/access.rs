@@ -136,6 +136,10 @@ const DEFINITIONS: &[(&str, &str)] = &[
         "FOREIGN KEY (workspace_id, space_id) REFERENCES spaces(workspace_id, id) DEFERRABLE INITIALLY DEFERRED",
     ),
     (
+        "pages.pages_take_their_names_along",
+        "CREATE TRIGGER pages_take_their_names_along AFTER DELETE ON public.pages REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION pages_take_their_names_along()",
+    ),
+    (
         "pages.pages_trash_root_fkey",
         "FOREIGN KEY (workspace_id, trash_root_id) REFERENCES pages(workspace_id, id) DEFERRABLE INITIALLY DEFERRED",
     ),

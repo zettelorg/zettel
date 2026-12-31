@@ -1,9 +1,10 @@
 import { screen, within } from "@testing-library/react";
 
 import { parseText } from "@/api/boundary";
-import type { Day, TokenActivity, TokenReads } from "@/api/types";
+import type { Day, PageNode, TokenActivity, TokenReads } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aChild, aNode } from "@/test/pages";
 import { aPage, engineering, mine, openApp, P, W } from "@/test/workspace";
 
@@ -26,7 +27,9 @@ export function did(n: number, changes: Partial<TokenActivity> = {}): TokenActiv
     via: "mcp",
     operation: "create_page",
     subject: soups.id,
+    page_count: null,
     moved_from: null,
+    was: null,
     outcome: { kind: "done" },
     attempts: 1,
     ...changes,
@@ -40,22 +43,24 @@ export function day(text: string): Day {
 }
 
 export interface Scene {
+  /** In the place of `soups`, for a page that has something else by now. */
+  pages?: PageNode[];
   entries?: TokenActivity[];
   reads?: TokenReads[];
   more?: MockHandlers;
 }
 
-export function open({ entries = [], reads = [], more = {} }: Scene) {
+export function open({ pages = [soups], entries = [], reads = [], more = {} }: Scene) {
   return openApp({
-    pages: [soups, stews, archive],
+    pages: [...pages, stews, archive],
     spaces: [engineering, mine],
     at: path,
     more: {
       ...around,
-      [`GET ${W}/tokens`]: () => [backup, unused],
-      [`GET ${W}/spaces`]: () => [engineering, mine],
-      [`GET ${W}/token-activity`]: () => ({ entries, next: null }),
-      [`GET ${W}/token-reads`]: () => reads,
+      [`GET ${W}/tokens`]: () => listOf([backup, unused]),
+      [`GET ${W}/spaces`]: () => listOf([engineering, mine]),
+      [`GET ${W}/token-activity`]: () => ({ items: entries, next: null }),
+      [`GET ${W}/token-reads`]: () => listOf(reads),
       // A page that is not in the tree is asked for by itself.
       [`GET ${P}/{page_id}`]: ({ path: { page_id } }) =>
         page_id === trashed.id

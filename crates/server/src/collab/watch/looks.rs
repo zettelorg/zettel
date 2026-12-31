@@ -10,7 +10,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Interval, MissedTickBehavior, interval_at};
 use tokio_util::sync::CancellationToken;
 use zettel_api::WorkspaceId;
-use zettel_db::{Db, DbError, Visit};
+use zettel_db::{Db, DbError, Visit, in_time};
 
 use super::{Watched, Watchers};
 use crate::collab::{now, sleep_until};
@@ -84,7 +84,8 @@ impl Round {
                     page: watched.visitor.page,
                 })
                 .collect();
-            let standings = db.standings(self.workspace, &visits).await?;
+            // It has an end: until then this workspace is not looked at again, and text waits for the answer.
+            let standings = in_time(db.standings(self.workspace, &visits)).await?;
             let asked = &self.sockets[self.answered..];
             for ((watched, changes), standing) in asked.iter().zip(standings) {
                 watched.looked(*changes, standing);

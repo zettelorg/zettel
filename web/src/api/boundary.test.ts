@@ -5,9 +5,13 @@ import source from "./boundary.ts?raw";
 import { limits } from "./limits";
 import type { PageServerMessage, WorkspaceId, WorkspaceSummary } from "./types";
 
-const ids = Object.keys(import.meta.glob("./generated/*Id.ts")).map((path) =>
-  path.replace(/^\.\/generated\//, "").replace(/\.ts$/, ""),
-);
+/** The generated types that are text with a name ending in "Id". `PagesById` is no id but a list. */
+const ids = Object.entries(
+  import.meta.glob<string>("./generated/*Id.ts", { query: "?raw", import: "default", eager: true }),
+).flatMap(([path, text]) => {
+  const name = path.replace(/^\.\/generated\//, "").replace(/\.ts$/, "");
+  return text.includes(`export type ${name} = { "__brand": "${name}" } & string;`) ? [name] : [];
+});
 
 describe("WireIds", () => {
   it("lists every generated id under its own name", () => {
@@ -26,7 +30,7 @@ describe("parseId", () => {
     expect(parseId("WorkspaceId", id.toUpperCase())).toBe(id);
   });
 
-  // The same cases as `an_id_has_exactly_one_form` in `crates/api/src/newtypes.rs`.
+  // The server reads some of these all the same: see `crates/api/src/id_text.rs`.
   it.each([
     undefined,
     "",

@@ -12,10 +12,22 @@ use super::{ImportJob, Progress};
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::codec::decode;
 use crate::files::{Incoming, NewFile, Purpose, Stored, put_on_pages};
-use crate::tags::tag_new_pages;
+use crate::steps::{in_time, statement};
+use crate::tags::put_tags;
 use crate::tree::{ImportedPlace, Landed, insert_imported};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError};
+
+/// The tables that an import fills, each counted by a statement.
+const COUNTS: [&str; 7] = [
+    "ANALYZE pages",
+    "ANALYZE access_lists",
+    "ANALYZE property_values",
+    "ANALYZE page_link",
+    "ANALYZE page_projection",
+    "ANALYZE files",
+    "ANALYZE blobs",
+];
 
 /// A note with everything that its page gets.
 #[derive(Debug)]
@@ -209,6 +221,8 @@ impl Db {
     /// Makes these pages with what is on them, and writes down that they are made, in one transaction. A
     /// note that is no longer pending is left out, so doing it again does nothing.
     ///
+    /// Each look at a file is a step of its own, and then the transaction: there can be 100 files.
+    ///
     /// # Errors
     ///
     /// What refuses a new page in the root page of the import: that may be gone, or its importer may have lost
@@ -228,7 +242,7 @@ impl Db {
             // Before the lock: nobody else can change it.
             file.incoming.check(&file.stored).await?;
         }
-        retry(|| self.commit_import_pages_once(writer, job, pages)).await
+        in_time(retry(|| self.commit_import_pages_once(writer, job, pages))).await
     }
 
     async fn commit_import_pages_once(
@@ -264,21 +278,23 @@ impl Db {
         let tags = pages
             .iter()
             .flat_map(|page| page.tags.iter().map(|tag| (page.text.page, *tag)));
-        tag_new_pages(&mut tx, &tags.collect::<Vec<_>>()).await?;
+        put_tags(&mut tx, &tags.collect::<Vec<_>>()).await?;
         mark_made(&mut tx, job, &pages, &landed).await?;
         tx.commit().await?;
         Ok(Progress::Stored)
     }
 
-    /// Has Postgres count the pages. It does so by itself after a minute or so. Until then it takes a workspace with
-    /// thousands of new pages for an empty one, and whoever opens the tree waits for seconds.
+    /// Has Postgres count the pages, and what an import puts beside them. It does so by itself after a minute or so. Until
+    /// then it takes a workspace with thousands of new pages for an empty one, and whoever opens the tree waits for seconds.
     ///
-    /// # Errors
-    ///
-    /// Fails if the query fails.
-    pub async fn count_new_pages(&self) -> Result<(), DbError> {
-        sqlx::query("ANALYZE pages").execute(&self.pool).await?;
-        Ok(())
+    /// Each table is counted by itself, with all the time that a statement has. Nothing rests on it, so a table that cannot be
+    /// counted now is only written to the log, and the import goes on.
+    pub async fn count_new_pages(&self) {
+        for count in COUNTS {
+            if let Err(error) = statement(sqlx::query(count).execute(&self.pool)).await {
+                tracing::warn!(count, ?error, "a table was not counted for an import");
+            }
+        }
     }
 
     pub(super) async fn import_outcome(&self, job: &ImportJob) -> Result<ImportOutcome, DbError> {
@@ -290,7 +306,7 @@ impl Db {
                FROM import_items WHERE workspace_id = $1 AND import_id = $2",
         );
         let counts = counts.bind(job.workspace.0).bind(job.import.0);
-        let counts = counts.fetch_one(&self.pool).await?;
+        let counts = statement(counts.fetch_one(&self.pool)).await?;
         // Of a page that was there before there is only what is wrong with it now.
         let made = [
             ImportItemFilter::Imported,

@@ -6,8 +6,8 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenSecret, PageId, TokenScope, TokenVia, WorkspaceId,
-    WorkspaceName, WorkspaceRole,
+    AccessLevel, ApiErrorCode, ApiTokenSecret, McpWrites, PageId, TokenPower, TokenReach,
+    TokenScope, TokenVia, WorkspaceId, WorkspaceName, WorkspaceRole,
 };
 use zettel_db::{
     Authority, Channel, ClientInfo, Credential, Db, Principal, Reach, Refusal, SecretHash,
@@ -234,13 +234,13 @@ async fn a_token_is_valid_until_it_expires_or_its_owner_cannot_use_it() -> Resul
     assert_eq!(found.user_id(), a.owner.id);
     let Credential::Token {
         workspace_id,
-        scope,
+        power,
         ..
     } = found.credential()
     else {
         anyhow::bail!("not a token: {found:?}");
     };
-    assert_eq!((*workspace_id, *scope), (a.id, TokenScope::Write));
+    assert_eq!((*workspace_id, power.scope()), (a.id, TokenScope::Write));
     let used = "SELECT id::text FROM api_tokens WHERE last_used_at IS NOT NULL";
     eventually(async || Ok(test_db.texts(used, &[]).await?.len() == 1)).await?;
     assert!(db.revalidate(&found).await?.is_some());
@@ -388,7 +388,7 @@ async fn a_token_does_not_do_more_than_its_scope_for_an_owner() -> Result<()> {
         );
         assert_eq!(
             program.require(WorkspaceRole::Owner),
-            Err(Refusal::TOKEN_TOO_WEAK),
+            Err(Refusal::TAKES_A_PERSON),
             "what only owners do takes a person"
         );
         let renamed = db.rename_workspace(&program, &name).await;
@@ -401,6 +401,45 @@ async fn a_token_does_not_do_more_than_its_scope_for_an_owner() -> Result<()> {
         guest.require(WorkspaceRole::Member),
         Err(Refusal::ROLE_TOO_LOW)
     );
+    test_db.close().await
+}
+
+/// A token whose owner was asked whether AI clients may write with it, and did not agree. Those only read with it, as ever,
+/// whatever its scope, and every other program does what the scope says.
+#[tokio::test]
+async fn a_token_that_was_refused_to_ai_clients_only_reads_for_them() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let a = &world.a;
+    let held = "UPDATE api_tokens SET mcp_writes_everywhere = FALSE
+                 WHERE user_id = $1 AND mcp_writes_everywhere";
+    let refused = TokenReach::Workspace {
+        mcp: Some(McpWrites::Refused),
+    };
+    for scope in [TokenScope::Write, TokenScope::Full, TokenScope::Admin] {
+        let secret = a.api_token(&test_db, &a.owner, scope).await?;
+        run(test_db.pool(), held, &a.owner).await?;
+        let hash = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
+        for (channel, authority) in [
+            (Channel::Rest, Authority::Token(scope)),
+            (Channel::Mcp, Authority::HeldToReading),
+        ] {
+            let found = db.principal_by_token(&hash, channel).await?;
+            let found = found.context("valid")?;
+            let again = db.revalidate(&found).await?.context("still valid")?;
+            for principal in [found, again] {
+                let inside = db.enter(&principal, a.id).await?;
+                assert_eq!(inside.authority(), authority, "{scope:?} {channel:?}");
+                let told = db.current_token(&principal).await?.token;
+                assert_eq!((told.scope, told.reach), (scope, refused));
+            }
+        }
+    }
+    let held = Authority::HeldToReading;
+    assert_eq!(held.reaches(TokenScope::Read), Ok(()));
+    for needs in [TokenScope::Write, TokenScope::Full, TokenScope::Admin] {
+        assert_eq!(held.reaches(needs), Err(Refusal::HELD_TO_READING));
+    }
+    assert_eq!(held.is_a_person(), Err(Refusal::TAKES_A_PERSON));
     test_db.close().await
 }
 
@@ -454,20 +493,15 @@ async fn whoever_comes_to_the_next_page_is_asked_what_they_came_in_with() -> Res
     test_db.close().await
 }
 
-/// The one place where a token for the whole workspace becomes one that only reads: on the way from an
-/// AI client, unless its owner agreed. A row that knows nothing of all this has the defaults.
+/// Its scope is what a token may do, and its space is where, whichever way it came.
 #[tokio::test]
-async fn what_a_token_may_do_depends_on_its_reach_and_the_way_it_came() -> Result<()> {
+async fn what_a_token_may_do_is_its_scope_whichever_way_it_came() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let pages = PageWorld::create(&test_db, &world.a).await?;
     let (a, team) = (&world.a, pages.team.id);
     for scope in TokenScope::ALL {
-        for (space, agreed) in [(None, false), (None, true), (Some(team), false)] {
-            let fits = match space {
-                None => !agreed || *scope != TokenScope::Read,
-                Some(_) => *scope <= TokenScope::Write,
-            };
-            if !fits {
+        for space in [None, Some(team)] {
+            if space.is_some() && *scope > TokenScope::Write {
                 continue;
             }
             let secret = match space {
@@ -475,14 +509,6 @@ async fn what_a_token_may_do_depends_on_its_reach_and_the_way_it_came() -> Resul
                 Some(space) => a.space_token(&test_db, &a.owner, *scope, space).await?,
             };
             let reach = space.map_or(Reach::Workspace, Reach::Space);
-            if agreed {
-                sqlx::query(
-                    "UPDATE api_tokens SET mcp_writes_everywhere = TRUE WHERE last_four = $1",
-                )
-                .bind(&secret[secret.len() - 4..])
-                .execute(test_db.pool())
-                .await?;
-            }
             let hash = SecretHash::of(&ApiTokenSecret::try_from(secret.clone())?);
             // The assistant shows the session of a person. No token is anybody on its way.
             let as_the_assistant = db.principal_by_token(&hash, Channel::Assistant).await?;
@@ -491,16 +517,14 @@ async fn what_a_token_may_do_depends_on_its_reach_and_the_way_it_came() -> Resul
                 (Channel::Rest, TokenVia::Rest),
                 (Channel::Mcp, TokenVia::Mcp),
             ] {
-                let is_lowered = channel == Channel::Mcp && space.is_none() && !agreed;
-                let counts = if is_lowered { TokenScope::Read } else { *scope };
-                let what = format!("{scope:?} {reach:?} {agreed} {channel:?}");
+                let what = format!("{scope:?} {reach:?} {channel:?}");
                 let found = db.principal_by_token(&hash, channel).await?;
                 let found = found.context("valid")?;
                 // A connection that stays open is looked at in the same way.
                 let again = db.revalidate(&found).await?.context("still valid")?;
                 for principal in [found, again] {
                     let Credential::Token {
-                        scope,
+                        power,
                         space: goes,
                         via: by,
                         ..
@@ -508,9 +532,10 @@ async fn what_a_token_may_do_depends_on_its_reach_and_the_way_it_came() -> Resul
                     else {
                         anyhow::bail!("not a token");
                     };
-                    assert_eq!((*scope, *goes, *by), (counts, space, via), "{what}");
+                    let counts = TokenPower::OfScope(*scope);
+                    assert_eq!((*power, *goes, *by), (counts, space, via), "{what}");
                     let inside = db.enter(&principal, a.id).await?;
-                    assert_eq!(inside.authority(), Authority::Token(counts), "{what}");
+                    assert_eq!(inside.authority(), Authority::Token(*scope), "{what}");
                     assert_eq!(inside.reach(), reach, "{what}");
                     assert_eq!(inside.is_confined(), reach != Reach::Workspace, "{what}");
                 }

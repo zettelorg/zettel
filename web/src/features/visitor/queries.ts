@@ -5,6 +5,7 @@ import {
   type QueryClient as Client,
 } from "@tanstack/react-query";
 
+import { joined, nextPart } from "@/api/list";
 import { queryRetryDelay, shouldRetryQuery } from "@/api/query-retry";
 import { request } from "@/api/request";
 import type { PageId, PublicLinkSecret, PublicPage } from "@/api/types";
@@ -74,6 +75,6 @@ export const belowQuery = (secret: PublicLinkSecret, page_id: PageId) =>
         signal,
       ),
     initialPageParam: fromTheTop(),
-    getNextPageParam: ({ next }) => next,
-    select: ({ pages }) => pages.flatMap((part) => part.pages),
+    getNextPageParam: nextPart,
+    select: joined,
   });

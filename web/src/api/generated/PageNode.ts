@@ -6,7 +6,6 @@ import type { OtherName } from "./OtherName";
 import type { PageId } from "./PageId";
 import type { PageKind } from "./PageKind";
 import type { PageTitle } from "./PageTitle";
-import type { Placement } from "./Placement";
 import type { Position } from "./Position";
 import type { SpaceId } from "./SpaceId";
 import type { Timestamp } from "./Timestamp";
@@ -14,22 +13,35 @@ import type { Timestamp } from "./Timestamp";
 /**
  * A page as the tree shows it.
  */
-export type PageNode = { id: PageId, kind: PageKind, 
+export type PageNode = { id: PageId, title: PageTitle, kind: PageKind, 
 /**
- * `null` when the reader may not open the space.
+ * The page that it is in. `null` at the top of a space, and if it is `detached`.
  */
-space_id: SpaceId | null, placement: Placement, 
+parent_page_id: PageId | null, 
 /**
- * Among its siblings. `null` when the reader may not see what the page is in, a page above it or
- * the space, because it hints at siblings they may not see either.
+ * The space, if the page is at the top of one, and `null` if it is in another page: `in_space_id` says the space
+ * in any case. This one and `parent_page_id` say a place as `move_pages` takes it.
  */
-position: Position | null, title: PageTitle, 
+space_id: SpaceId | null, 
+/**
+ * The space that the page is in, at the top or further down. `null` if you cannot open the space.
+ */
+in_space_id: SpaceId | null, 
+/**
+ * Whether it is in a page that you cannot open. Nothing says then which one that is.
+ */
+detached: boolean, 
+/**
+ * Compared as text, it says the order of the pages that are in the same page or at the top of the same space.
+ * `null` if you cannot open what the page is in, because it hints at pages there that you cannot see either.
+ */
+sort_key: Position | null, 
 /**
  * What else the page is called. Whoever can read the title can read these.
  */
 other_names: Array<OtherName>, icon: Icon | null, 
 /**
- * What the reader may do with the page.
+ * What you may do with the page.
  */
 level: AccessLevel, 
 /**

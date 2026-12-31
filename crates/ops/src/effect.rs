@@ -105,25 +105,34 @@ impl TokenNeed {
     }
 }
 
+words! {
+    /// What a route says of itself as a tool: `x-mcp`. Everything else follows from the route.
+    pub(crate) Wish {
+        /// It belongs in the short list.
+        Core = "core",
+        /// The tool of another route does this too. The route stays for the app and for programs.
+        Off = "off",
+    }
+}
+
 /// How an AI client reaches a route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exposure {
     /// In the short list that a client gets first: `x-mcp: "core"`.
     Core,
+    /// A client finds it, or has it in a longer list: `zettel-mcp` says which.
     Listed,
-    /// Whatever shares, deletes for good, or takes a token that may do more than write. A client that has it
-    /// in its list calls it by its own name, and no tool that runs others runs it there. `zettel-mcp` keeps a
-    /// few of those that only take such a token out of its short list, where they are found and run.
-    ByName,
     Off(Reason),
 }
 
-/// Why a route is no tool. Every reason follows from the route itself, so nobody can leave one out by
-/// hand.
+/// Why a route is no tool. Every reason but [`Reason::InAnother`] follows from the route itself, and that one is held
+/// by a test of `zettel-tools`: it has the list of the routes and of the tools that stand for them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
     /// Its handler is not written (`x-not-built`): nobody is offered what answers `internal`.
     NotBuilt,
+    /// `deprecated`: it is there for programs that know it already, and goes some day.
+    Deprecated,
     RefusesTokens,
     NeedsNoToken,
     Socket,
@@ -132,15 +141,19 @@ pub enum Reason {
     Bytes,
     /// Its answer goes on for as long as somebody listens. A tool answers once.
     Events,
+    /// `x-mcp: "off"`: the tool of another route does what this one does, so that a model has one for both. It asks this
+    /// one as well, or the other route can do the same and more.
+    InAnother,
 }
 
 impl Exposure {
+    /// `left_out` is why the route is offered to nobody, whatever it does.
     pub(crate) fn of(
         token: TokenNeed,
         effect: Effect,
         (body, answer): (&Body, &Answer),
-        is_core: bool,
-        is_built: bool,
+        wish: Option<Wish>,
+        left_out: Option<Reason>,
     ) -> Self {
         let off = match (token, body, answer) {
             (TokenNeed::NotAsked, _, _) => Some(Reason::NeedsNoToken),
@@ -151,22 +164,21 @@ impl Exposure {
             (_, _, Answer::Events(_)) => Some(Reason::Events),
             // A file that is sent can be written as text, as long as it is small.
             (_, Body::None | Body::Json(_) | Body::Bytes, Answer::Nothing | Answer::Json(_)) => {
-                None
+                (wish == Some(Wish::Off)).then_some(Reason::InAnother)
             }
         };
-        // Before every other reason: whatever else it is, it does nothing yet.
-        let off = if is_built {
-            off
-        } else {
-            Some(Reason::NotBuilt)
-        };
-        let is_for_few = matches!(token, TokenNeed::Full | TokenNeed::Admin);
-        match (off, effect) {
+        // Before every other reason: whatever else it is, nobody is to begin with it.
+        match (left_out.or(off), effect) {
             (Some(reason), _) => Self::Off(reason),
-            (None, Effect::Share | Effect::Destroy) => Self::ByName,
-            (None, Effect::Add | Effect::Change) if is_for_few => Self::ByName,
-            (None, Effect::Read | Effect::Add | Effect::Change) if is_core => Self::Core,
-            (None, Effect::Read | Effect::Add | Effect::Change) => Self::Listed,
+            (None, Effect::Read | Effect::Add | Effect::Change | Effect::Share)
+                if wish == Some(Wish::Core) =>
+            {
+                Self::Core
+            }
+            (
+                None,
+                Effect::Read | Effect::Add | Effect::Change | Effect::Share | Effect::Destroy,
+            ) => Self::Listed,
         }
     }
 }

@@ -12,10 +12,10 @@
 //! | a line that is one link, and as what shown | [`OneLink`], [`ShownAs`]              |
 //! | the numbers of the items of lists          | [`ListNumbers`]                       |
 //! | the content of a copy of a page            | [`copy_of()`]                         |
-//! | how much a change is about, for a person   | [`Extent`]                            |
 //! | what is different in two versions          | [`compare()`]                         |
 //! | an older version, for the page to have it  | [`bring_back()`]                      |
 //! | the mark of a comment thread on its words  | [`comment_mark()`], [`COMMENT_RANGE`] |
+//! | a range of text as a thread names it       | [`thread_target()`]                   |
 //! | the words that each thread is about        | [`marked()`]                          |
 //! | the threads that a write may name          | [`KnownThreads`]                      |
 //! | how long the text is, for a person         | [`count_letters()`]                   |
@@ -63,7 +63,7 @@ mod comment;
 mod compare;
 mod copy;
 mod difference;
-mod extent;
+mod letters;
 mod likeness;
 mod line;
 mod lines;
@@ -91,13 +91,14 @@ pub(crate) use line::{Line, canonical_marks, clean, single_line};
 pub(crate) use lines::lines;
 
 pub(crate) use outline::canonical;
+pub(crate) use read::{inline, placed};
 pub(crate) use sequence::{Pair, best_pairs, between, common_sequence};
 
 pub use bring_back::bring_back;
-pub use comment::{COMMENT_RANGE, comment_mark};
+pub use comment::{COMMENT_RANGE, comment_mark, thread_target};
 pub use compare::compare;
 pub use copy::{Copies, copy_of};
-pub use extent::{Extent, count_letters};
+pub use letters::count_letters;
 pub use line::canonical_line;
 pub use lines::lines_mut;
 pub use links::{Links, links};
@@ -111,4 +112,4 @@ pub use seed::{SeedError, seed, seed_again};
 pub use size::held;
 pub use text::SearchText;
 pub use weight::{weigh, weigh_json};
-pub use write::{KnownThreads, WriteError, check_new, check_new_among, write};
+pub use write::{KnownThreads, WriteError, check_new, check_new_among, write, write_inside};

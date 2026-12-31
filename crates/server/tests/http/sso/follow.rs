@@ -5,7 +5,7 @@ use axum::http::Method;
 use serde_json::{Value, json};
 use zettel_api::{
     AccountSignIn, AfterGroup, ApiErrorCode, ChangeKey, Group, GroupEffect, GroupFill,
-    GroupFilling, GroupRule, InviteRole, LinkState, Loss, NewAccounts, RemovedFromGroup,
+    GroupFilling, GroupList, GroupRule, InviteRole, LinkState, Loss, NewAccounts, RemovedFromGroup,
     WorkspaceRole,
 };
 use zettel_oidc_mock::{Misbehaviour, Persona};
@@ -209,7 +209,11 @@ async fn a_group_that_is_filled_says_so_to_whoever_would_change_it() -> Result<(
         .await?;
     let made: Group = made.json()?;
     signs_in(&mut rig, &["parents"]).await?;
-    let listed: Vec<Group> = root.get(&rig.app, &groups).await?.json()?;
+    let listed = root
+        .get(&rig.app, &groups)
+        .await?
+        .json::<GroupList>()?
+        .items;
     let nobody_by_hand = GroupFilling::Provider {
         by_hand_ids: vec![],
     };
@@ -232,13 +236,25 @@ async fn a_group_that_is_filled_says_so_to_whoever_would_change_it() -> Result<(
     // An admin takes her out at once, and is told that this need not be the end of it.
     let out: RemovedFromGroup = root.delete(&rig.app, &place).await?.json()?;
     assert_eq!(out.afterwards, AfterGroup::MayComeBack);
-    let listed: Vec<Group> = root.get(&rig.app, &groups).await?.json()?;
+    let listed = root
+        .get(&rig.app, &groups)
+        .await?
+        .json::<GroupList>()?
+        .items;
     assert_eq!(listed[0].member_ids, []);
     signs_in(&mut rig, &["parents"]).await?;
-    let listed: Vec<Group> = root.get(&rig.app, &groups).await?.json()?;
+    let listed = root
+        .get(&rig.app, &groups)
+        .await?
+        .json::<GroupList>()?
+        .items;
     assert_eq!(listed[0].member_ids, [rig.ana.id]);
     signs_in(&mut rig, &["family"]).await?;
-    let listed: Vec<Group> = root.get(&rig.app, &groups).await?.json()?;
+    let listed = root
+        .get(&rig.app, &groups)
+        .await?
+        .json::<GroupList>()?
+        .items;
     assert_eq!(listed[0].member_ids, []);
     rig.db.close().await
 }

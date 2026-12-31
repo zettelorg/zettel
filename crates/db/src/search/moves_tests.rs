@@ -25,10 +25,11 @@ impl Stage {
     }
 
     fn announce(&self, workspace: WorkspaceId, set: PageSet) {
-        self.db.hub.announce(Committed::Workspace {
+        let committed = Committed::Workspace {
             id: workspace,
             signals: vec![WorkspaceSignal::MembersChanged, WorkspaceSignal::Pages(set)],
-        });
+        };
+        self.db.hub.announce(committed, AskedBy::Nobody);
     }
 
     fn moves(&self, pages: &[PageId]) {
@@ -147,7 +148,7 @@ async fn whoever_does_not_know_the_pages_says_so_until_the_index_is_compared() {
     let (db, workspace) = (&stage.db, stage.workspace);
     for lose in [
         // The outcome of a commit is not known.
-        &(|| db.hub.announce(Committed::Resync)) as &dyn Fn(),
+        &(|| db.hub.announce(Committed::Resync, AskedBy::Nobody)) as &dyn Fn(),
         // Too many. The number is another one in tests.
         &|| stage.moves(&stage.pages),
         &|| db.unfollow_moves(workspace),
@@ -178,7 +179,7 @@ async fn whoever_does_not_know_the_pages_says_so_until_the_index_is_compared() {
     // It was lost again while it was being compared.
     db.follow_moves(workspace);
     let read = db.mark();
-    db.hub.announce(Committed::Resync);
+    db.hub.announce(Committed::Resync, AskedBy::Nobody);
     let [first, _] = stage.lists;
     db.have_compared(workspace, [differs(a, first, None)], read);
     assert_eq!(stage.moved(), Moved::Unknown);

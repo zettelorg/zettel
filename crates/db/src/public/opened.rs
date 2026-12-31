@@ -10,6 +10,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use super::Visitor;
+use crate::write::waits_for_nothing;
 use crate::{Db, DbError};
 
 /// How long writing may take.
@@ -69,12 +70,13 @@ impl Db {
     async fn add_opened(&self, counts: HashMap<(Uuid, Uuid), i32>) -> Result<(), DbError> {
         let (links, counts): (Vec<_>, Vec<i32>) = counts.into_iter().unzip();
         let (workspaces, links): (Vec<Uuid>, Vec<Uuid>) = links.into_iter().unzip();
-        sqlx::query(
+        sqlx::query(concat!(
             "UPDATE public_links l
                 SET opened = LEAST(l.opened::bigint + new.count, 2147483647)::integer, last_opened_at = now()
                FROM unnest($1::uuid[], $2::uuid[], $3::integer[]) AS new (workspace_id, id, count)
-              WHERE l.workspace_id = new.workspace_id AND l.id = new.id",
-        )
+              WHERE l.workspace_id = new.workspace_id AND l.id = new.id AND ",
+            waits_for_nothing!(),
+        ))
         .bind(workspaces)
         .bind(links)
         .bind(counts)

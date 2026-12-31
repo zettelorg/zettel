@@ -1,9 +1,10 @@
-import { useState, type SubmitEvent } from "react";
+import type { SubmitEvent } from "react";
 
 import { parseText } from "@/api/boundary";
 import { errorCode } from "@/api/errors";
 import { request } from "@/api/request";
 import type { WorkspaceSummary } from "@/api/types";
+import { useFormDraft } from "@/lib/form-draft";
 import { randomUuid } from "@/lib/random-uuid";
 
 import { refusedWorkspace, useWorkspaceMade } from "./make-workspace";
@@ -48,11 +49,18 @@ async function makeNamed(name: string): Promise<WorkspaceSummary> {
 /** The form for somebody who is in no workspace: a name, which is there already, and one press. */
 export function useFirstWorkspace(person: string) {
   const made = useWorkspaceMade();
-  const [name, setName] = useState(() => nameFor(person));
+  const draft = useFormDraft("first-workspace", (kept) => ({
+    name: kept.text("name", nameFor(person)),
+  }));
+  const { name } = draft.fields;
   const form = useFormRequest({
     inputs,
     own,
-    send: makeNamed,
+    send: (chosen: string) => {
+      const sent = makeNamed(chosen);
+      draft.storedBy(sent);
+      return sent;
+    },
     done: made.open,
     failed: made.failed,
   });
@@ -61,5 +69,5 @@ export function useFirstWorkspace(person: string) {
     if (name.trim() === "") form.refuse({ at: "name", message: "Give the workspace a name." });
     else form.send(name.trim());
   };
-  return { ...form, submit, name, setName };
+  return { ...form, submit, name, setName: (typed: string) => draft.change({ name: typed }) };
 }

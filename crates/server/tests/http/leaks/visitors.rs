@@ -13,9 +13,8 @@ use uuid::Uuid;
 use zettel_api::{ApiErrorCode, PublicPageList, Thread};
 use zettel_test_support::TestDb;
 
-use super::known::{Known, ids_in, marks};
+use super::known::{Known, ids_in, marks, names_only};
 use super::people::{Caller, Stage};
-use super::reads::names_only;
 use super::truth::{EDIT, FULL, File, Page, Truth};
 use crate::described;
 use crate::support::{Answer, App};
@@ -191,7 +190,7 @@ async fn hears_nothing_of_comments(
         );
         // A word that no thing of the stage has: an answer that had it would be seen for that, too.
         let text = json!([{ "type": "text", "text": "SAID-0.", "marks": [] }]);
-        let first = json!({ "target": { "on": "page" }, "text": text });
+        let first = json!({ "text": text });
         let began = keeper
             .send(&stage.app, Method::POST, &threads, &first)
             .await?;
@@ -389,7 +388,7 @@ impl<'a> Visitor<'a> {
             let below =
                 below.filter(|it| it.parent == Some(page.id) && self.shown.contains(&it.id));
             let expected: BTreeSet<_> = below.map(|it| it.id).collect();
-            let found: BTreeSet<_> = list.pages.iter().map(|it| it.page_id.0).collect();
+            let found: BTreeSet<_> = list.items.iter().map(|it| it.page_id.0).collect();
             ensure!(found == expected, "below {}: {found:?}", page.title);
         }
         Ok(())

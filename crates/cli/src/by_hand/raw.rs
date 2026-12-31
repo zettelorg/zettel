@@ -8,14 +8,14 @@ use zettel_ops::{Catalog, Operation};
 
 use crate::aftermath::Aftermath;
 use crate::arguments::{BODY, YES, flags};
-use crate::client::{Client, Outgoing};
+use crate::client::{Client, Delivered, Outgoing, Repeat};
 use crate::credentials::{self, Wanted};
 use crate::output::{self, Form};
 use crate::path::{ApiPath, RawQuery, Segment};
 use crate::problem::Problem;
 use crate::profile::Target;
 use crate::question::{Consent, Detail, Question, details, title};
-use crate::{files, leftover, tree};
+use crate::{done_before, files, leftover, tree};
 
 const METHODS: [&str; 5] = ["GET", "PUT", "POST", "PATCH", "DELETE"];
 const SESSION: &str = "session";
@@ -110,8 +110,20 @@ pub(super) async fn run(
         question.agreed()?;
     }
     let body = body.map(|body| body.to_string());
-    let reply = client.exchange(&Outgoing { method, url, body }).await;
-    let reply = reply.map_err(|error| after.unanswered(error))?;
+    let outgoing = Outgoing {
+        repeat: known.map_or_else(|| Repeat::of_unknown(&method), Repeat::of),
+        method,
+        url,
+        body,
+    };
+    let delivered = client.exchange(&outgoing).await;
+    let reply = match delivered.map_err(|error| after.unanswered(error))? {
+        Delivered::Answered(reply) => reply,
+        Delivered::DoneBefore(refusal) => {
+            let route = known.map(|it| (catalog.schemas(), it));
+            return done_before::tell(refusal, route, form, &after);
+        }
+    };
     // `--session` says what is sent, and not what the route does with it.
     let kind = known.map_or(wanted, Wanted::by);
     let settled = leftover::settle(&client, &target, kind, &reply.headers).await;

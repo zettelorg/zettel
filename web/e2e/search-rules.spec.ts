@@ -1,12 +1,15 @@
 import { expect, test, type Route } from "@playwright/test";
 
-import { call, claim, read, signIn, workspaceId } from "./support/app.ts";
+import type { ChangePage } from "../src/api/types.ts";
+import { at, call, claim, read, signIn, workspaceId } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { heading, makePage, row, teamSpace, tree } from "./support/pages.ts";
 import {
   answer,
+  askedFor,
   box,
   door,
+  found,
   group,
   hit,
   inText,
@@ -43,17 +46,23 @@ const hits = (node: unknown, from: number) =>
   Array.from({ length: 20 }, (_, at) => {
     const number = String(from + at).padStart(2, "0");
     const id = `01900000-0000-7000-8000-0000000000${number}`;
-    return hit({ ...(typeof node === "object" ? node : {}), id, title: `Hit ${number}` });
+    const title = `Hit ${number}`;
+    return hit(node, { id, title, title_parts: [{ text: title, emphasis: "plain" }] });
   });
 
 /** Whether a search asks for the first part of its answer. */
-const isFirst = (sent: unknown) => typeof sent === "object" && sent !== null && !("after" in sent);
+const isFirst = (sent: unknown) => askedFor(sent, "after") === undefined;
 
-/** Whether a search was sent with filters. */
+/** Whether a search was sent with a tag to narrow it. */
 function isFiltered(sent: unknown): boolean {
-  const filters: unknown =
-    typeof sent === "object" && sent !== null && "filters" in sent ? sent.filters : [];
-  return Array.isArray(filters) && filters.length > 0;
+  const tags = askedFor(sent, "tag_ids");
+  return Array.isArray(tags) && tags.length > 0;
+}
+
+/** The other names that a change gives a page, and none if it is about something else. */
+function namesIn(sent: unknown): unknown[] {
+  const names = at(sent, "other_names" satisfies keyof ChangePage);
+  return Array.isArray(names) ? names : [];
 }
 
 /** The first part of an answer of forty pages, or the second, which comes when the test lets it. */
@@ -61,9 +70,7 @@ async function inTwoParts(route: Route, node: unknown, second: Promise<void>): P
   const first = isFirst(route.request().postDataJSON());
   if (!first) await second;
   const next = first ? "more" : null;
-  await route.fulfill({
-    json: { hits: hits(node, first ? 10 : 30), read_as: [], index: { index: "ready" }, next },
-  });
+  await route.fulfill({ json: found(hits(node, first ? 10 : 30), next) });
 }
 
 test("“More results” keeps the selection in its place, and then selects the first new page", async ({
@@ -204,12 +211,12 @@ test("names taken away one after the other on a slow line all stay away", async 
   }
   await expect(dialog.getByRole("listitem")).toHaveText(["One", "Two", "Three", "Four"]);
   // Neither removal is answered from now on, until the test lets it. A name that is still being added is sent
-  // with "One" in its list, and is neither held nor counted.
+  // with "One" in its new list, and is neither held nor counted.
   const answers = door();
   let answered = 0;
   await page.route("**/api/workspaces/*/pages/*", async (route) => {
     const sent = route.request();
-    const isChange = sent.method() === "PATCH" && !(sent.postData() ?? "").includes('"One"');
+    const isChange = sent.method() === "PATCH" && !namesIn(sent.postDataJSON()).includes("One");
     if (isChange) await answers.opened;
     await route.continue();
     if (!isChange) return;

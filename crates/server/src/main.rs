@@ -262,7 +262,7 @@ async fn run_server() -> anyhow::Result<()> {
     let has_saved = CancellationToken::new();
     let mut keeping = JoinSet::new();
     keeping.spawn(writer::keep(
-        lock,
+        (db.clone(), lock),
         writer,
         collab.clone(),
         has_saved.clone(),

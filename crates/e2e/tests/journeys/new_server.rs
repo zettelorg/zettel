@@ -1,11 +1,12 @@
 //! From an empty database to a workspace with people in it.
 
 use anyhow::{Result, ensure};
+use serde_json::json;
 use zettel_api::{
-    AcceptInvite, AccessLevel, ApiErrorCode, ClaimInstance, CreatedInvite, GrantChange, Grantee,
-    Group, GroupInput, InstanceRole, InviteLifetime, InviteRole, InviteeAccount, LoginRequest, Me,
-    Member, NewInvite, NewInvitee, NewSpace, SessionKind, SessionState, SetGrant, SetupToken,
-    Space, WorkspaceRole, WorkspaceSummary,
+    AcceptInvite, ApiErrorCode, ClaimInstance, CreatedInvite, Group, GroupInput, InstanceRole,
+    InviteLifetime, InviteRole, InviteeAccount, LevelSet, LoginRequest, Me, MemberList, NewInvite,
+    NewInvitee, NewSpace, SessionKind, SessionState, SetupToken, Space, SpaceList, WorkspaceRole,
+    WorkspaceSummary,
 };
 use zettel_e2e::{CallError, Person, Settings, password, refused, secret_in, typed};
 use zettel_test_support::TestDb;
@@ -61,7 +62,11 @@ async fn me(person: &Person) -> Result<Me> {
 }
 
 async fn spaces(member: &zettel_e2e::Member) -> Result<Vec<String>, CallError> {
-    let spaces: Vec<Space> = member.call("list_spaces", &[]).get().await?;
+    let spaces = member
+        .call("list_spaces", &[])
+        .get::<SpaceList>()
+        .await?
+        .items;
     Ok(spaces.into_iter().map(|space| space.name.into()).collect())
 }
 
@@ -101,7 +106,11 @@ async fn whoever_opens_the_link_of_a_new_server_fills_it_with_people() -> Result
 
     let (ben, _) = invite(&ana, "Ben", InviteRole::Member).await?;
     let (cleo, cleo_is) = invite(&ana, "Cleo", InviteRole::Guest).await?;
-    let members: Vec<Member> = ana.call("list_members", &[]).get().await?;
+    let members = ana
+        .call("list_members", &[])
+        .get::<MemberList>()
+        .await?
+        .items;
     let roles: Vec<_> = members
         .iter()
         .map(|member| (member.display_name.as_str(), member.role))
@@ -126,17 +135,13 @@ async fn whoever_opens_the_link_of_a_new_server_fills_it_with_people() -> Result
         everyone: None,
     };
     let space: Space = ana.call("create_space", &[]).body(&space).get().await?;
-    let grant = SetGrant {
-        grantee: Grantee::Group { group_id: group.id },
-        change: GrantChange::Set {
-            level: AccessLevel::Edit,
-        },
-    };
+    let grant = json!({ "group_id": group.id, "level": "edit" });
     let share = ana.call("set_space_access", &[&space.id]).body(&grant);
-    share.done().await?;
+    share.get::<LevelSet>().await?;
     assert_eq!(spaces(&cleo).await?, [""; 0]);
     let join = ana.call("add_group_member", &[&group.id, &cleo_is.user_id]);
-    join.done().await?;
+    let joined: Group = join.get().await?;
+    assert!(joined.member_ids.contains(&cleo_is.user_id));
     assert_eq!(spaces(&cleo).await?, ["Kitchen"]);
     assert!(!spaces(&ben).await?.contains(&"Kitchen".to_owned()));
 

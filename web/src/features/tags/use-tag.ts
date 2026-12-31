@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useNavigate } from "@tanstack/react-router";
 
 import { keys } from "@/api/keys";
+import { nextPart } from "@/api/list";
 import { request } from "@/api/request";
 import type { BlockColor, PageId, Tag, TagId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -46,7 +47,7 @@ export function useTaggedPages(tag_id: TagId) {
         signal,
       ),
     initialPageParam: fromTheTop,
-    getNextPageParam: ({ next }) => next,
+    getNextPageParam: nextPart,
     staleTime: 5000,
     // The screen says in its own place that the pages could not be loaded.
     meta: { handles: "all" },
@@ -77,7 +78,7 @@ export function useRename(tag: Tag) {
     send: (name) =>
       request(`PATCH ${W}/tags/{tag_id}`, {
         path: { workspace_id: workspace.id, tag_id: tag.id },
-        body: { edit: "rename", name },
+        body: { name },
       }),
     notDone: () => `“${tag.name}” was not renamed.`,
     unknown: () => `We don't know if “${tag.name}” was renamed.`,
@@ -103,7 +104,7 @@ export function useRecolor(tag: Tag) {
     send: (color) =>
       request(`PATCH ${W}/tags/{tag_id}`, {
         path: { workspace_id: workspace.id, tag_id: tag.id },
-        body: { edit: "set_color", color },
+        body: { color },
       }),
     notDone: () => `The colour of “${tag.name}” was not changed.`,
     unknown: () => `We don't know if the colour of “${tag.name}” was changed.`,

@@ -1,9 +1,9 @@
-//! The settings about previews.
+//! The settings about what this server fetches from other sites: previews of links, and files for pages.
 
 use anyhow::bail;
 use zettel_fetch::{Allowed, Fetcher, Rules, Schemes, ranges};
 
-/// Whether this server fetches what links lead to, and from where.
+/// Whether this server fetches what links lead to and files that somebody names, and from where.
 #[derive(Debug, Clone)]
 pub enum LinkPreviews {
     On(Rules),
@@ -58,7 +58,7 @@ pub(crate) fn tell(previews: &LinkPreviews) {
     match previews {
         LinkPreviews::On(rules) if !rules.allowed().is_empty() => tracing::warn!(
             "ZETTEL_LINK_PREVIEWS_ALLOW is set: whoever can write on a page of this server can have it fetch addresses in \
-             its own network, and read the title, the description and the picture of what answers there"
+             its own network, and read what answers there: as a preview of a link, or whole as a file"
         ),
         LinkPreviews::On(_) | LinkPreviews::Off => {}
     }

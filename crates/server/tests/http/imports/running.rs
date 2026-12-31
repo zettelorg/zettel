@@ -313,7 +313,7 @@ async fn a_note_that_no_page_can_hold_is_a_file_and_the_others_are_pages() -> Re
         .await?
         .json()?;
     let mut files: Vec<_> = files
-        .files
+        .items
         .iter()
         .map(|it| (it.name.as_str(), it.size_bytes))
         .collect();

@@ -7,7 +7,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
     ApiErrorCode, ChangeKey, NotificationAbout, NotificationId, NotificationList,
-    NotificationState, PageId, Thread, TokenScope, Unread, UnreadWorkspace,
+    NotificationState, PageId, Thread, TokenScope, Unread, UnreadWorkspace, UnreadWorkspaceList,
 };
 use zettel_db::Db;
 use zettel_server::{AppState, Config};
@@ -34,7 +34,7 @@ async fn mention(
     for person in people {
         text.push(json!({ "type": "mention", "id": null, "user_id": person.id.0 }));
     }
-    let new = json!({ "target": { "on": "page" }, "text": text });
+    let new = json!({ "text": text });
     let threads = uri(workspace, &format!("/pages/{}/threads", page.0));
     let begun = send(app, by, Method::POST, &threads, new).await?;
     assert_eq!(begun.status, StatusCode::CREATED);
@@ -69,10 +69,10 @@ async fn a_comment_is_in_the_inbox_of_whoever_it_is_for_and_is_marked_as_read() 
     // The owner made the page.
     let thread = mention(&app, (a, member), pages.extended, &[guest]).await?;
 
-    assert_eq!(inbox(&app, a, member, "").await?.notifications, []);
+    assert_eq!(inbox(&app, a, member, "").await?.items, []);
     assert_eq!(unread(&app, a, member).await?, exactly(0));
     let theirs = inbox(&app, a, guest, "").await?;
-    let [told] = &theirs.notifications[..] else {
+    let [told] = &theirs.items[..] else {
         anyhow::bail!("{theirs:?}");
     };
     assert_eq!(told.state, NotificationState::Unread);
@@ -87,7 +87,7 @@ async fn a_comment_is_in_the_inbox_of_whoever_it_is_for_and_is_marked_as_read() 
         "who wrote, and who is mentioned"
     );
     let of_owner = inbox(&app, a, owner, "?state=unread").await?;
-    let [made] = &of_owner.notifications[..] else {
+    let [made] = &of_owner.items[..] else {
         anyhow::bail!("{of_owner:?}");
     };
     assert!(matches!(made.about, NotificationAbout::PageComment { .. }));
@@ -103,12 +103,9 @@ async fn a_comment_is_in_the_inbox_of_whoever_it_is_for_and_is_marked_as_read() 
     let marked = send(&app, guest, Method::PUT, &one(told.id), read.clone()).await?;
     assert_eq!(marked.json::<Unread>()?, exactly(0));
     assert_eq!(unread(&app, a, guest).await?, exactly(0));
-    assert_eq!(
-        inbox(&app, a, guest, "?state=unread").await?.notifications,
-        []
-    );
+    assert_eq!(inbox(&app, a, guest, "?state=unread").await?.items, []);
     let seen = inbox(&app, a, guest, "?state=read").await?;
-    assert_eq!(seen.notifications[0].id, told.id);
+    assert_eq!(seen.items[0].id, told.id);
     let back = json!({ "state": "unread" });
     let back = send(&app, guest, Method::PUT, &one(told.id), back).await?;
     assert_eq!(back.json::<Unread>()?, exactly(1));
@@ -133,7 +130,7 @@ async fn a_comment_is_in_the_inbox_of_whoever_it_is_for_and_is_marked_as_read() 
     // Every workspace at once, for whoever is at a browser.
     let everywhere = async |who: &Actor| -> Result<Vec<UnreadWorkspace>> {
         let asked = send(&app, who, Method::GET, "/api/me/unread", Value::Null);
-        asked.await?.json()
+        Ok(asked.await?.json::<UnreadWorkspaceList>()?.items)
     };
     let here = UnreadWorkspace {
         workspace_id: a.id,
@@ -158,7 +155,7 @@ async fn a_program_has_the_inbox_of_its_person_as_far_as_it_reaches() -> Result<
     for page in [pages.shared, pages.root] {
         mention(&app, (a, admin), page, &[member]).await?;
     }
-    let told = inbox(&app, a, member, "").await?.notifications;
+    let told = inbox(&app, a, member, "").await?.items;
     let about: Vec<_> = told.iter().map(|told| told.page.page_id).collect();
     assert_eq!(about, [pages.root, pages.shared]);
     let (about_root, about_shared) = (told[0].id, told[1].id);
@@ -173,7 +170,7 @@ async fn a_program_has_the_inbox_of_its_person_as_far_as_it_reaches() -> Result<
 
     let reads = a.api_token(&db, member, TokenScope::Read).await?;
     let listed = send_with_token(&app, &reads, Method::GET, &list, Value::Null).await?;
-    assert_eq!(listed.json::<NotificationList>()?.notifications, told);
+    assert_eq!(listed.json::<NotificationList>()?.items, told);
     let counted = send_with_token(&app, &reads, Method::GET, &count, Value::Null).await?;
     assert_eq!(counted.json::<Unread>()?, exactly(2));
     for (at, body) in [(&one(about_root), &read), (&all, &through)] {
@@ -187,7 +184,7 @@ async fn a_program_has_the_inbox_of_its_person_as_far_as_it_reaches() -> Result<
     let confined = a.space_token(&db, member, TokenScope::Write, team).await?;
     let listed = send_with_token(&app, &confined, Method::GET, &list, Value::Null).await?;
     let listed: NotificationList = listed.json()?;
-    assert_eq!(listed.notifications, told[..1]);
+    assert_eq!(listed.items, told[..1]);
     let counted = send_with_token(&app, &confined, Method::GET, &count, Value::Null).await?;
     assert_eq!(counted.json::<Unread>()?, exactly(1));
     let outside = one(about_shared);
@@ -212,7 +209,7 @@ async fn a_mark_that_changes_nothing_happens_once_as_well() -> Result<()> {
     let pages = PageWorld::create(&db, a).await?;
     let (admin, member) = (&a.admin, &a.member);
     mention(&app, (a, admin), pages.root, &[member]).await?;
-    let told = inbox(&app, a, member, "").await?.notifications;
+    let told = inbox(&app, a, member, "").await?.items;
     let one = uri(a, &format!("/notifications/{}/state", told[0].id.0));
     let all = uri(a, "/notifications/read");
     let read = json!({ "state": "read" });
@@ -272,7 +269,7 @@ async fn a_look_of_a_program_at_the_inbox_counts_as_a_read() -> Result<()> {
     let list = uri(a, "/notifications");
     for _ in 0..2 {
         let listed = send_with_token(&app, &reads, Method::GET, &list, Value::Null).await?;
-        assert_eq!(listed.json::<NotificationList>()?.notifications.len(), 2);
+        assert_eq!(listed.json::<NotificationList>()?.items.len(), 2);
     }
     state.store_token_reads().await;
     assert_eq!(db.texts(counted, &[&other]).await?, [Some("2".to_owned())]);

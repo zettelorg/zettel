@@ -2,7 +2,7 @@ import { ChevronRight, Ellipsis, Plus } from "lucide-react";
 import { memo, useEffect, useId, useRef, type MouseEvent, type ReactNode } from "react";
 
 import { pagePath } from "@/api/page-ref";
-import type { PageNode, PageTitle, ParentRef } from "@/api/types";
+import type { PageNode, ParentRef } from "@/api/types";
 import { cx, Icon } from "@/ui";
 
 import { UNTITLED } from "./names";
@@ -22,6 +22,7 @@ import {
 import { placeIn, type GroupRow, type LabelRow, type PageRow } from "./rows";
 import { isSelectable } from "./selection";
 import { itemProps } from "./TreeList";
+import type { UnsavedTitle } from "./unsaved-titles";
 
 /** What the rows of the sidebar tell their owner. One object for all rows, the same on every draw. */
 export interface RowEvents {
@@ -32,7 +33,7 @@ export interface RowEvents {
   menu: (key: string, button: HTMLElement) => void;
   /** A new page is wanted in `parent`, which is the row `key`. */
   add: (key: string, parent: ParentRef) => void;
-  renamed: (row: PageRow, title: PageTitle | null) => void;
+  renamed: (row: PageRow, renamed: UnsavedTitle | null) => void;
   /** Makes the row's element something to drag and to drop on. */
   attach: (element: HTMLElement, key: string) => () => void;
 }
@@ -213,7 +214,11 @@ export const PageRowView = memo(function PageRowView(props: PageRowProps) {
       {renaming ? (
         <>
           <PageGlyph icon={node.icon} />
-          <RenameField title={node.title} onDone={(title) => on.renamed(row, title)} />
+          <RenameField
+            page={node.id}
+            title={node.title}
+            onDone={(renamed) => on.renamed(row, renamed)}
+          />
         </>
       ) : (
         <>

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 
 import { parseId } from "@/api/boundary";
 import { errorMessage } from "@/api/errors";
+import { joined } from "@/api/list";
 import type { PageNode, Tag, TagId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { atLeast, Failures, LoadFailure, SettingsPage, When } from "@/features/settings";
@@ -98,7 +99,7 @@ function Pages({ tag }: { tag: Tag }) {
       </div>
     );
   }
-  const all = pages.data.pages.flatMap((part) => part.pages);
+  const all = joined(pages.data);
   if (all.length === 0) {
     return (
       <EmptyState
@@ -175,7 +176,7 @@ function Known({ tag }: { tag: Tag }) {
   const pages = useTaggedPages(tag.id);
   const recolor = useRecolor(tag);
   const [asking, setAsking] = useState<Asking>("nothing");
-  const loaded = pages.data?.pages.reduce((sum, part) => sum + part.pages.length, 0);
+  const loaded = pages.data?.pages.reduce((sum, part) => sum + part.items.length, 0);
   const close = () => setAsking("nothing");
   return (
     <div className={frame}>

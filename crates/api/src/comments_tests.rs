@@ -246,8 +246,10 @@ fn a_body_reads_as_itself_again() {
 fn what_a_comment_says_is_text_or_cannot_be_read() {
     let text: CommentBody =
         serde_json::from_value(json!([{ "type": "text", "text": "Yes.", "marks": [] }])).unwrap();
-    let said = CommentSaid::Text { text };
-    let json = json!({ "kind": "text", "text": [{ "type": "text", "text": "Yes.", "marks": [] }] });
+    let markdown = "Yes.".to_owned();
+    let said = CommentSaid::Text { text, markdown };
+    let pieces = json!([{ "type": "text", "text": "Yes.", "marks": [] }]);
+    let json = json!({ "kind": "text", "text": pieces, "markdown": "Yes." });
     assert_eq!(serde_json::to_value(&said).unwrap(), json);
     let unreadable = serde_json::to_value(CommentSaid::Unreadable).unwrap();
     assert_eq!(unreadable, json!({ "kind": "unreadable" }));
@@ -265,21 +267,6 @@ fn a_body_is_read_from_json_only_if_it_is_one() {
     let long = json!([{ "type": "text", "text": "x".repeat(2_001), "marks": [] }]);
     let long = serde_json::from_value::<CommentBody>(long).unwrap_err();
     assert_eq!(long.to_string(), "a comment has at most 2000 characters");
-}
-
-/// A thread is about the whole page, or about the words between two places in its text.
-#[test]
-fn a_thread_is_about_the_whole_page_or_about_words_of_it() {
-    let page: ThreadTarget = serde_json::from_value(json!({ "on": "page" })).unwrap();
-    assert_eq!(page, ThreadTarget::Page);
-    assert_eq!(serde_json::to_value(page).unwrap(), json!({ "on": "page" }));
-    let sent = json!({ "on": "text", "start": "000105", "end": "00010b00" });
-    let text: ThreadTarget = serde_json::from_value(sent.clone()).unwrap();
-    let ThreadTarget::Text { start, end } = &text else {
-        panic!("{text:?}");
-    };
-    assert_eq!((start.as_str(), end.as_str()), ("000105", "00010b00"));
-    assert_eq!(serde_json::to_value(text).unwrap(), sent);
 }
 
 /// A place in the text is some bytes as hex digits, and at most 64 of them. What they mean is for the page's

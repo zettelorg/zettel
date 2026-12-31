@@ -2,7 +2,7 @@
 //! of its spaces, and a member who has agreed and has a conversation.
 
 use anyhow::{Context as _, Result, bail};
-use zettel_api::{AiConversationId, AiQuestion, AiTurnId, NewAiConversation, PageId};
+use zettel_api::{AiConversationId, AiQuestion, AiTurnId, NewAiConversation, PageId, PartOf};
 use zettel_db::assistant::{
     AnswerText, AskedTurn, Ended, GoOn, MaySend, NotBegun, RunningTurn, StoredTurn, Tokens, TurnEnd,
 };
@@ -129,12 +129,15 @@ impl Asking {
         }
     }
 
-    /// The questions of the member's conversation, as they read them.
+    /// The questions of the member's conversation, in the order in which they were asked. The list that they get has the last
+    /// one first: see `a_part_of_a_conversation_weighs_no_more_than_it_may`.
     pub(super) async fn turns(&self) -> Result<Vec<StoredTurn>> {
         let stored = self
             .db
-            .ai_conversation(&self.member, self.conversation, None);
-        Ok(stored.await?.turns)
+            .ai_conversation(&self.member, self.conversation, PartOf::default());
+        let mut turns = stored.await?.turns;
+        turns.reverse();
+        Ok(turns)
     }
 
     /// How many rows the tables of conversations have in the workspace of the member.

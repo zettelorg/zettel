@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testSlug, testTime } from "@/test/ids";
-import { aNode } from "@/test/pages";
+import { listOf } from "@/test/lists";
+import { aNode, pagesInTrash } from "@/test/pages";
 import { aPerson, signedIn } from "@/test/people";
 import { aPublicLink } from "@/test/sharing";
 import { aPage } from "@/test/workspace";
 
-import { ApiError, errorCode, errorMessage } from "./errors";
+import { ApiError, DoneBefore, errorCode, errorMessage } from "./errors";
 import { AnswerLost, unknownOutcome, wasRefused } from "./outcome";
 import { request } from "./request";
 import type { Comment, CommentBody, CommentId, Thread, Unread } from "./types";
@@ -20,10 +21,8 @@ const failureOf = (sent: Promise<unknown>) => sent.catch((error: unknown) => err
 const page = aPage(aNode(7));
 
 const newPage = {
-  parent: { in: "space", space_id: testId("SpaceId", 1) },
-  order: { to: "last" },
+  space_id: testId("SpaceId", 1),
   title: "Soup",
-  icon: null,
 } as const;
 
 describe("a change that the server has made before", () => {
@@ -47,7 +46,7 @@ describe("a change that the server has made before", () => {
       "GET /api/session": () => signedIn(),
     });
     const path = { workspace_id, page_id };
-    const body = { edit: "clear_icon" } as const;
+    const body = { icon: "" } as const;
     expect(await request(`PATCH ${W}/pages/{page_id}`, { path, body })).toEqual(page);
     expect(await request("PATCH /api/me", { body: { display_name: "Ana" } })).toEqual(aPerson());
   });
@@ -69,7 +68,20 @@ describe("a change that the server has made before", () => {
       path,
       body: { subpages: "all" },
     });
-    expect(await copy).toEqual({ page, skipped_restricted: 2 });
+    expect(await copy).toEqual({ ...page, skipped_restricted: 2 });
+  });
+
+  it("reads which of the pages are in the trash by themselves, and which went along", async () => {
+    const [alone, along] = [testId("PageId", 1), testId("PageId", 2)];
+    const { pages } = pagesInTrash({ page_ids: [testId("PageId", 9), alone] });
+    mockApi({
+      [`POST ${W}/trash`]: () => apiFailure("already_done"),
+      [`GET ${W}/trash`]: () => ({ items: pages, next: null }),
+    });
+    const sent = { path: { workspace_id }, body: { page_ids: [along, alone] } };
+    const told = await request(`POST ${W}/trash`, sent);
+    expect(told.pages.map(({ id }) => id)).toEqual([alone]);
+    expect(told.went_along).toEqual([along]);
   });
 
   it("finds the preview of a link in the parts of a list", async () => {
@@ -84,8 +96,8 @@ describe("a change that the server has made before", () => {
       [`POST ${W}/pages/{page_id}/link-previews`]: () => apiFailure("already_done"),
       [`GET ${W}/pages/{page_id}/link-previews`]: ({ query }) =>
         query["after"] === undefined
-          ? { previews: [first], next: first.id }
-          : { previews: [second], next: null },
+          ? { items: [first], next: first.id }
+          : { items: [second], next: null },
     });
     const path = { workspace_id, page_id };
     const ask = (href: string) =>
@@ -103,11 +115,11 @@ describe("a change that the server has made before", () => {
     const send = (title: string, expected?: string[]) =>
       request(`PATCH ${W}/pages/{page_id}`, {
         path,
-        body: { edit: "set_title", title, ...(expected && { expected }) },
+        body: { title, ...(expected && { expected_titles: expected }) },
       }).catch((error: unknown) => errorCode(error));
     expect(await send("Soup", ["Plan"])).toBe("title_changed");
     // The server trims it.
-    expect(await send(` ${page.node.title} `, ["Plan"])).toEqual(page);
+    expect(await send(` ${page.title} `, ["Plan"])).toEqual(page);
     // The last title wins, and is there now.
     expect(await send("Soup")).toEqual(page);
   });
@@ -117,7 +129,7 @@ describe("a change that the server has made before", () => {
       [`POST ${W}/invites/{invite_id}/link`]: () => apiFailure("already_done"),
       [`POST ${W}/invites`]: () => apiFailure("already_done"),
       [`PATCH ${W}/groups/{group_id}`]: () => apiFailure("already_done"),
-      [`GET ${W}/groups`]: () => [],
+      [`GET ${W}/groups`]: () => listOf([]),
       "POST /api/workspaces": () => apiFailure("already_done"),
     });
     const words = async (sent: Promise<unknown>) => errorMessage(await failureOf(sent));
@@ -149,7 +161,7 @@ describe("a change that the server has made before", () => {
     const api = mockApi({
       [`POST ${LINKS}`]: () => apiFailure("already_done", { made }),
       [`POST ${LINKS}/{link_id}/address`]: () => apiFailure("already_done"),
-      [`GET ${LINKS}`]: () => ({ allowed: "yes", links: listed, above: [] }),
+      [`GET ${LINKS}`]: () => ({ allowed: "yes", items: listed, next: null, above: [] }),
       [`POST ${LINKS}/{link_id}/address/read`]: () => ({ kind: "address", address }),
     });
     const path = { workspace_id, page_id };
@@ -175,13 +187,24 @@ describe("a change that the server has made before", () => {
     expect(await words(renew())).toMatch(/^This was done, but the answer got lost/);
   });
 
+  it.each([
+    { kind: "token", token_id: testId("ApiTokenId", 8) },
+    { kind: "invite", invite_id: testId("InviteId", 8) },
+    { kind: "public_link", public_link_id: testId("PublicLinkId", 8) },
+  ] as const)("never tells anybody to take back a $kind that may be in use", (made) => {
+    const body = { code: "already_done", message: "done", field: null, made } as const;
+    const error = new ApiError(409, "done", body);
+    expect(errorMessage(new DoneBefore(error, "news"))).toMatch(/^This was done, .* Look at/);
+    expect(errorMessage(new DoneBefore(error, "secret"))).toContain("Take it back");
+  });
+
   it("answers with the thread or the comment that it made, out of the thread as it is now", async () => {
     const [thread_id, comment_id] = [testId("ThreadId", 2), testId("CommentId", 5)];
     const text: CommentBody = [{ type: "text", text: "Is the cabin booked?", marks: [] }];
     const comment = (id: CommentId): Comment => ({
       id,
       by: { kind: "gone" },
-      said: { kind: "text", text },
+      said: { kind: "text", text, markdown: "Is the cabin booked?" },
       created_at: testTime("2026-12-25T15:00:00Z"),
       edited_at: null,
     });
@@ -204,14 +227,14 @@ describe("a change that the server has made before", () => {
       // The thread comes in two parts, and the comment that was made is in the second.
       [`GET ${T}/{thread_id}`]: ({ query }) => ({
         thread,
-        comments: query["after"] === first.id ? [answer] : [first],
+        items: query["after"] === first.id ? [answer] : [first],
         next: query["after"] === first.id ? null : first.id,
         named: { people: [], pages: [] },
       }),
     });
     const path = { workspace_id, page_id };
     const body = { text };
-    const began = request(`POST ${T}`, { path, body: { target: { on: "page" }, ...body } });
+    const began = request(`POST ${T}`, { path, body });
     expect(await began).toEqual(thread);
     const said = request(`POST ${T}/{thread_id}/comments`, { path: { ...path, thread_id }, body });
     expect(await said).toEqual(answer);

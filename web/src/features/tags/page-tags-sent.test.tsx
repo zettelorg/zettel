@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { listOf } from "@/test/lists";
 import { addressOf, openApp, W } from "@/test/workspace";
 import { settle } from "@/test/rest";
 
@@ -31,7 +32,7 @@ describe("tags that could not be loaded", () => {
       at: addressOf(plan),
       more: {
         ...server.handlers,
-        [`GET ${P}/tags`]: () => (down ? apiFailure("unavailable") : [home, ideas, work]),
+        [`GET ${P}/tags`]: () => (down ? apiFailure("unavailable") : listOf([home, ideas, work])),
       },
     });
     const line = await screen.findByText(/The tags of this page could not be loaded\./);
@@ -56,7 +57,7 @@ describe("changes to the tags of a page that are on their way", () => {
         [`PUT ${P}/tags/{tag_id}`]: async ({ path }) => {
           if (path.tag_id === ideas.id) await first.promise;
           server.tag({ ...home, id: path.tag_id });
-          return null;
+          return { id: path.page_id, tags: [] };
         },
       },
     });
@@ -81,7 +82,7 @@ describe("changes to the tags of a page that are on their way", () => {
       more: {
         [`DELETE ${P}/tags/{tag_id}`]: async ({ path }) => {
           if (path.tag_id === ideas.id) await first.promise;
-          return null;
+          return { id: path.page_id, tags: [] };
         },
       },
     });
@@ -105,7 +106,7 @@ describe("changes to the tags of a page that are on their way", () => {
         [`PUT ${P}/tags/{tag_id}`]: async ({ path }) => {
           await (path.tag_id === home.id ? second : first).promise;
           server.tag({ ...home, id: path.tag_id });
-          return null;
+          return { id: path.page_id, tags: [] };
         },
       },
     });
@@ -131,7 +132,7 @@ describe("changes to the tags of a page that are on their way", () => {
       more: {
         [`GET ${P}/tags`]: async () => {
           await known.promise;
-          return [home, work];
+          return listOf([home, work]);
         },
       },
     });
@@ -151,17 +152,17 @@ describe("changes to the tags of a page that are on their way", () => {
     let next: "now" | "late" = "now";
     const { tags, user, api, say } = await openPlan(server, {
       more: {
-        [`GET ${W}/pages`]: () => [plan],
+        [`GET ${W}/pages`]: () => listOf([plan]),
         [`GET ${P}/tags`]: async () => {
-          if (next === "now") return [];
+          if (next === "now") return listOf([]);
           // Asked for before the tags were added, and answered after: it has none of them.
           next = "now";
           await stale.promise;
-          return [];
+          return listOf([]);
         },
         [`PUT ${P}/tags/{tag_id}`]: async ({ path }) => {
           await (path.tag_id === home.id ? second : first).promise;
-          return null;
+          return { id: path.page_id, tags: [] };
         },
       },
     });

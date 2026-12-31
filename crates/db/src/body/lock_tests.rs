@@ -11,6 +11,7 @@ use crate::body::{Started, start};
 
 /// For somebody who is not going to get the lock.
 pub(in crate::body) const SHORT: Patience = Patience {
+    reach: Duration::from_secs(5),
     limit: Duration::from_millis(400),
     say: Duration::from_millis(100),
     ask: Duration::from_millis(50),
@@ -147,6 +148,38 @@ async fn a_server_that_was_replaced_hears_so_whoever_has_the_lock() -> Result<()
     new.db.close().await;
     drop(new.lock);
     assert_eq!(take_back(&mut lock, &writer).await?, TakenBack::Replaced);
+    db.close().await;
+    test_db.close().await
+}
+
+/// After a failover the old connection can lead to the server that was replaced, which answers and gives out locks, and
+/// so can a new one for a while.
+#[tokio::test]
+async fn a_lock_on_a_server_that_takes_no_changes_is_none() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let Started {
+        db,
+        mut lock,
+        writer,
+    } = start(&test_db.url()).await?;
+    let replaced = "DO $$ BEGIN EXECUTE format(
+        'ALTER DATABASE %I SET default_transaction_read_only = on', current_database()); END $$";
+    test_db.run(replaced, &[]).await?;
+    sqlx::query("SET default_transaction_read_only = on")
+        .execute(lock.conn())
+        .await?;
+    assert!(matches!(lock.check().await, Err(DbError::Unavailable(_))));
+    let still = lock.take_back(&writer).await;
+    assert!(matches!(still, Err(DbError::Unavailable(_))), "{still:?}");
+    // The address leads to the one that has taken its place.
+    let found = "DO $$ BEGIN EXECUTE format(
+        'ALTER DATABASE %I RESET default_transaction_read_only', current_database()); END $$";
+    test_db.run(found, &[]).await?;
+    until_equal("it is taken back", &TakenBack::Yes, async || {
+        take_back(&mut lock, &writer).await
+    })
+    .await?;
+    lock.check().await?;
     db.close().await;
     test_db.close().await
 }

@@ -1,7 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import type { LinkPreviewList } from "../src/api/types.ts";
 import { openWith } from "./blocks-html-page.ts";
 import { shows } from "./embeds-page.ts";
+import type { Plain } from "./support/app.ts";
 
 /**
  * Whose a link is stands at the end of the name of its host. So a card that has less room than a
@@ -30,10 +32,10 @@ const CARDS: Card[] = [
  * names like these, so the list of the previews of the page is made up here.
  */
 async function found(page: Page, cards: readonly Card[]): Promise<void> {
-  const previews = cards.map(({ href, answered }, index) => ({
+  const items = cards.map(({ href, answered }, index) => ({
     id: `0190b2f0-7c3a-7e4b-9a51-0242ac12000${index}`,
     href,
-    state: "ready",
+    state: "ready" as const,
     shown: {
       title: "Sign in",
       description: "Use your account",
@@ -42,13 +44,9 @@ async function found(page: Page, cards: readonly Card[]): Promise<void> {
       fetched_at: "2026-01-01T10:00:00Z",
     },
   }));
+  const previews: Plain<LinkPreviewList> = { items, next: null };
   await page.route(/\/link-previews(\?|$)/, (route) =>
-    route.request().method() === "GET"
-      ? route.fulfill({
-          contentType: "application/json",
-          body: JSON.stringify({ previews, next: null }),
-        })
-      : route.fallback(),
+    route.request().method() === "GET" ? route.fulfill({ json: previews }) : route.fallback(),
   );
 }
 

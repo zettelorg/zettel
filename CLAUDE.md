@@ -12,15 +12,16 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 ## Layout
 
 - `crates/api` (`zettel-api`): DTOs shared by the server and the UI (serde + utoipa + ts-rs), one
-  module per area.
+  module per area. How an id may be written is one function (`id_text.rs`), which the server, the tools and `ztl` ask: with hyphens or without, and a
+  page also by its address in the app.
 - `crates/text` (`zettel-text`): the text analyzer (words, folding, stemming, queries, snippets). Its
   output is stored: bump `ANALYZER_VERSION` with any change to that output.
 - `crates/find` (`zettel-find`): matching and ranking titles. The browser runs the same code:
   `crates/find-wasm` wraps it, and `mise run build:find` writes `web/src/lib/title-index/wasm/`, which
   is generated and **not** committed. Every task that compiles `web/` runs it by itself.
 - `crates/doc` (`zettel-doc`): page content: `engine/` (the Yjs document), `schema/`, `blocks/` (a document as
-  blocks and back), `markdown/`, `media` (what a file is, by its bytes), `embeds` (which links are
-  shown in a frame, and the one list of their sites). A change to `schema::describe()` is a
+  blocks and back), `markdown/` (`Rendered::parts` cuts a long text for a model), `media` (what a file is, by its bytes), `embeds` (which links are
+  shown in a frame, and the one list of their sites), `words/` (finding a heading, a quote or a piece by what it says). A change to `schema::describe()` is a
   new `DOC_SCHEMA_VERSION`.
 - `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it.
   `crates/search-eval` measures whether it finds the right page: tests only.
@@ -42,7 +43,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   its own there, by the same tables and `MANY`: `Provider::read` judges a number, `Provider::admit` what a name leads to, and what it gives is an `AtProvider`, which is no `Reachable` and which `zettel-ai` alone connects to. An address of IPv4 that is written as one of IPv6
   is judged as the one it is (`unwrapped`). The list of an admin (`Allowed`) is read once, and one wrong entry is no
   list.
-- `crates/fetch` (`zettel-fetch`): fetches a page or a picture from such an address, for the preview of a link. Its
+- `crates/fetch` (`zettel-fetch`): fetches a page or a picture from such an address, for the preview of a link, and a file of any size for a
+  page (`Fetcher::file`, which gives a `Download` whose bytes come while somebody asks for them). Its
   `Network` connects to a `Reachable` only, also after a redirect, and every step that comes to nothing takes the
   same time, however many addresses a name has (`Fetcher::step`). `crates/fetch-mock` is an internet for its tests, without sockets. A new file that opens
   a connection gets its line in `crates/server/src/ways_out_tests.rs`.
@@ -60,20 +62,25 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `databases` lists, and its rows are the pages directly below it: `Db::tree_page` leaves out the rows of a database that
   the caller can open, and not what is below a row, `Db::every_page` has them, and `Db::pages_by_id` gives the one that
   is named. A row of a database that the caller cannot open is in the tree like any page below something hidden.
+  `Db::page_tree` (`tree/page_tree/`) gives a few levels in the order that people see, for programs: it asks for one level after the other, so that it costs
+  what it shows and not what there is. A list is in an answer as a whole or not at all, and only one that is longer than any answer is cut: whoever asks again
+  for what has something below it and shows nothing gets everything once, in few calls, which `crates/db/tests/db/tree/crawl.rs` counts.
+  Where a page is, is a `Way` (`tree/way.rs`): the names from the space down, with whatever its reader cannot open as one hidden step, and its address, which
+  `WayRow::leads_to` alone writes, without the host for the assistant (`Scope::origin`). Whatever answers with one page (`read_page`, `page_facts`) reads it in the same statement.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/tools` (`zettel-tools`): a tool for every route that takes a token: what it takes, whether the arguments are
-  that, and the call inside the process. It gets the whole router and the catalog, and knows neither the server nor
+  that, and the call inside the process. One call makes a change, at once: the scope and the reach of the token say what it may
+  do, and nobody is asked. A change goes out under a `Change-Key`, and is sent again until it is settled (`repeat.rs`). It gets the whole router and the catalog, and knows neither the server nor
   the database, nor how a model gets to know of the tools.
 - `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, which shows those tools to AI clients. It is the only
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
-  `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it. Its lists have sizes that a new tool
-  can pass (`the_lists_stay_small`), and no size is raised: a new area goes in `ONLY_FOUND` (`definition.rs`), whose tools are
-  in no list, and are found and run, but for those that share, delete for good or take a token above `write`. Which list has a tool under its own name is one function, `is_listed`, and a tool that
-  runs others runs what the list of its caller lacks, and nothing that it has (`docs/mcp.md` says what no list has, and a test compares). Whatever shares, deletes for good or
-  changes something with a token above `write` asks a person each time: it carries the mark in the list, or `run_tool` does
-  where the usual list leaves it out (`FOUND_WITH_FULL_ACCESS`). The tests there go over the routes as they are and as they
-  will be once every one is built.
+  `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it: `usual.txt` has the tools that every list has whole
+  (`("x-mcp" = json!("core"))` at the route, `whole.rs`), `short.txt` the others (`short.rs`), and `instructions.txt` what a model is told
+  first. The lists have sizes that a new tool can pass (`the_lists_stay_small`), and no size is raised: what a person rarely asks for goes in
+  `ONLY_FOUND` (`definition.rs`), whose tools are in no list, and are found and run. Which list has a tool under its own name is one
+  function, `is_listed` (`docs/mcp.md` says what no list has, and a test compares). `ALWAYS_THERE` are the few that Claude Code loads from the start. `run_tool` runs every tool, and `run_read_tool` only what reads. The tests there go
+  over the routes as they are and as they will be once every one is built.
 - `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
   it only checks a connection. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
@@ -196,6 +203,10 @@ mise, run `mise x -- lefthook install` once.
   a server, or a `zettel migrate` at work. Which migrations a database has is asked in one place (`tables_of`).
 - SQL goes in `crates/db`, with a test in the one test binary `crates/db/tests/db/`. A test in a
   crate without `sqlx` uses `TestDb::run` and `TestDb::texts`.
+- Every statement for a reader or a visitor (`as_reader` and the like) is asked in `crates/db/tests/db/plans/` as well (`asked.rs`, or `parts.rs`
+  for a list in parts), which fails for one that is not: a server has one plan for all values of a statement, and that must not read far more. A list
+  in parts begins at a value (`part::after`, `part::before`), never at `$n IS NULL OR …`. `readable_cte!(among …)` names every access list that its
+  statement asks about, or a page is missing without a word: the same test compares it with all lists.
 - `crates/db/tests/catalog.rs` checks the schema itself: a new table has to be listed there by kind,
   and a tenant table needs `workspace_id` in its keys. A foreign key needs an index that finds its rows, for all
   of them and not only for those that are not deleted (`catalog/found_by_key.rs`). A constraint that a client can violate goes in
@@ -228,8 +239,11 @@ mise, run `mise x -- lefthook install` once.
   also becomes a `Change` of `Writer` (`journeys/writing/`), so that it is written while the server is
   killed. A new setting, in the environment or in `instance_settings`, needs its section in
   `docs/configuration.md`, with its default, a wrong value and the words of the server about it: tests compare all of that.
-- Once a release is out, `scripts/dev/ship-migrations.sh release` keeps the checksums of its migrations and
-  data to upgrade from (`crates/e2e/shipped/`).
+- Once a release is out, `scripts/dev/ship-migrations.sh release` keeps the checksums of its migrations, data to upgrade from and its
+  document of the API (`crates/e2e/shipped/`).
+- `crates/ops/tests/since_release` compares that document with the one of today: what a program of that release would miss needs its line, with the
+  reason, in `accepted.rs` there. What can stay a while is `deprecated` instead, a route, a parameter or a field: no tool has it, and the help of `ztl`
+  says it of a route and a parameter.
 - In CI the tests come prebuilt from another job (`scripts/ci/nextest-run.sh`). The selection of
   packages and features is the same as locally, and is written down in that script and in
   `scripts/ci/nextest-archive.sh`: change both together.
@@ -282,8 +296,23 @@ private `…_once` through `retry` (deadlocks). That one does, in this order:
    with, it has read before, on `tx.conn()`: a look after the commit fails when the database goes away at that
    moment, and a change that is stored would be told as failed.
 
+Only `write/lasting.rs` sends a `COMMIT` that somebody is told of: it waits for the other machines of Postgres without a limit of its own. A step
+of a worker goes through `in_time` (`steps.rs`), so that none waits for ever for a machine that is gone, and the first connection of a program
+through `reach.rs`. What somebody has just changed, their own next search waits for (`search/own.rs`).
+
 `Db::write(by)` is for accounts and sessions, outside any workspace. Only `LockedTx::join` adds a
 membership. Take locks in this order: the workspace, then `users`.
+
+**Whatever replaces something says what was there** (`was`), read in the same transaction and in the words of the request, so that it
+can be sent back as it is: `tree/edit.rs` for a title, an icon and other names, `tree/was.rs` for a place. For a program it is also
+in its line of `token_activity` (`note_swap`, `note_old_place`), which shows it only to whoever can open the page still, or how many pages there were (`tell_pages`). A route that takes `page_ids` calls `activity::name_pages` first: so the line says it also of what is refused. A text
+that is replaced is a version of the page, and the answer names it (`undo_version_id`).
+
+**A change of several things says which ones it refuses**: `all_or_none` (`crates/db/src/one_of_several.rs`) names all pages that
+are refused, each with its reason, `DbError::about` a tag or the place, and the answer has the field that it is in. The change of
+one page is the same code with one page in it, and its caller takes the name off with `about_the_only_one`. Every other writer
+waits meanwhile, so whatever is asked about the pages is one statement for all of them. Which of several pages go along with
+another one is asked in one place, `Nesting` in `crates/db/src/tree/several.rs`, and where they were in `tree/was.rs`.
 
 **A change happens once** (`crates/db/src/once`). Whoever sends one names it with the header `Change-Key`, and the
 transaction stores that name before anything else, so a request that arrives twice changes nothing the second time and is
@@ -295,9 +324,47 @@ one transaction that commits: a second one would be told that it is done.
 
 ## Adding a route
 
+**The body of a request is flat**, so that a model, a flag of `ztl` and a person say it the same way. `crates/api/src/place.rs` is the
+example: the wire type (`MovePage`) is a struct of plain fields that may be left out, and `TryFrom` makes of it the one
+type that the database takes (`PageMove`, an enum for what excludes each other), which is on no wire. Fields that are wrong
+together are a `WrongField`, with words that say what to do. The handler has one line, `PageMove::try_from(body)?`.
+Two routes with the same fields share the wire type and have a `TryFrom` each, as moving a page and restoring one do.
+A field that may be left out is an `Option` with `#[serde(default, skip_serializing_if = …)]`, `#[schema(nullable = false)]` and
+`#[ts(optional)]`, or has a default and is read with `left_out`: `null` says the same as nothing. Where `null` has to say something the
+field is required and read with `decided`, and `few_fields_have_a_null_that_says_something` has the list, which does not grow.
+Clearing something is a word of its own: `icon: ""` (`IconOrNone`), `name: ""` (`VersionNameInput`), `level: "none"` (`GivenLevel`).
+A name in a request that is not one thing here (a person, a tag) fails as `DbError::RefusedNamed` with a `Named` of its own, which has
+the field and lists what the caller may see. What a tag's name means is said in one place, `KnownTags` in `crates/db/src/tags/by_name.rs`, for
+whoever puts it on a page and for a search. What a comment says comes as `markdown` or `text`, and `CommentWords` (`crates/api/src/saying.rs`) is the one reading of
+the two. A comment is read as `Reading::Remark`, with what it names already: other words on a link to that are refused (`OtherWords`), because they can be an older name. A model
+gets the Markdown alone, by the type of the answer (`crates/tools/src/comments.rs`).
+**Every answer that is a list is `{ items, next }`**, with whatever else it says beside those, and only `wire_list!` (`crates/api/src/parts.rs`) declares one.
+One that comes `in parts` says there how many items a part has at most: its route has `PartOf<TheList>` among its `params` and reads
+`Query<PartOf<TheList>>`, which is `after` (whatever `next` said, also where the newest comes first) and `limit`, with its bounds in the document. The database takes that
+`PartOf`, asks for `part::limit(…)` rows and makes the part with `part::cut`. The cursor of a list of pages that goes by a time is made by `moment_cursor!`. A list that is `whole` is never cut in its statement, and has a `next` that is always `null`
+(`NoNext`), so it can come in parts later. `zettel-ops` finds the lists (`crates/ops/src/read/lists.rs`), and `gen` names a route that answers with a bare
+list or asks for the next part in another way, and one that is called `list_…` and answers with none. A thing that has a list in it, such as a group with its members, is no list.
+**Names that the document does not have are refused** in every body and every query, by one walk over the document
+(`crates/ops/src/known.rs`, asked by `http/known.rs` and by the tools). Only the routes that monitors and proxies ask take any query
+(`meta::takes_any_query`). No type says `deny_unknown_fields`, and no handler reads JSON but
+through `Body` or `PageText`. A field that is only still taken from an older program has `#[schema(deprecated)]`: no tool, no command and
+no refusal tells anybody of it. The document loses that mark on a field whose type has a name of its own:
+`no_longer_said` in `crates/api/src/token.rs` is how such a field keeps it.
+
+**An answer about a page has all of it at the top**, `id` first, and so has every line that is a page. The fields are listed once, in `page_line!`
+(`crates/api/src/tree.rs`), and `page_answer!` (`page.rs`) adds what an answer about one page has, such as `path` and `url`: declare a new answer with one
+of the two, and make it with `as_page_line!` or `as_page_answer!`, which leave out nothing. No `flatten`. Where a page is, is said in the words of a request:
+`parent_page_id`, or `space_id` for the top of a space, so that both can be sent to `move_pages` as they are. The space that it is in, however deep, is
+`in_space_id`, and `detached` says that it is in something hidden. Only `PlaceNow::new` fills these four. `sort_key` is the order among siblings, because a
+request means something else by `position`.
+**A change answers with what there is now**, as the route that reads it does, and only what is gone is a 204: `gen` refuses another one for a route that a token
+may call (`answers_a_change` in `crates/ops/src/rules.rs`).
+
 1. Types in `crates/api`, then the handler with `#[utoipa::path]`, and one `routes!(…)` line in the
    `routes()` of its folder, with all methods of a path in one `routes!`. Path and method are read from
    the attribute; clippy bans `OpenApiRouter::route`.
+   **Without the workspace** a program can send every address below one (`/api/pages/…`): `http/short.rs` writes it out before any route is looked for,
+   by the first word after `/api/`, so no route outside of a workspace may begin with a word that one inside begins with (a test holds it).
 2. `extensions(("x-audience" = json!("full_member")), ("x-token" = json!("read")))` says who may call:
    `public`, `session`, `instance_admin`, `workspace_maker` (whom `ZETTEL_NEW_WORKSPACES` lets make one),
    `member` (guests included), `full_member`, `workspace_admin`, `workspace_owner`; and the least token scope,
@@ -306,14 +373,23 @@ one transaction that commits: a second one would be told that it is done.
    or less than before) or `destroy`, the last of them that applies. `x-level` is the least level on the
    page or space, and `full` on a change takes the token scope `full`. `x-in-space` goes with
    `PageScoped`. A `POST` that only asks, such as a search, has the effect `read` and the gate
-   `AnyMemberAsking`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. The
+   `AnyMemberAsking`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. Of a tool that every
+   list has whole, a model reads that sentence and the paragraph after it: when to use it, an example, and what of the answer the next call
+   takes. Conditions and errors come after that. What a field says of itself stands in place of what its type says, and an id says which tool
+   gives it (`ids.rs`). The
    rules and the list of verbs are in `crates/ops/src/rules.rs`; `gen` names each one that a route breaks.
-3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400):
+   A change below `/access` answers with `AccessChanged`, or `LevelSet` for one line of a list, or nothing, read before the commit: the caller may have
+   lost what they changed.
+3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400; a name in the query that the route
+   does not have is refused before all of them, because the document tells everybody which there are):
    `State`; who calls: `Scoped<Gate>` in a workspace (gates in `auth/scoped.rs`), `CurrentSession`,
    `AsInstanceAdmin`, `AsWorkspaceMaker` or `MaybeSession`; then `PathParams`, `Query`, `Client`; and
    `Body` last. Use these instead of axum's own, whose errors are not typed.
 4. `responses(…)`: the success, `Refusals` (or `PublicRefusals`), and each status of its own as
    `(status = 409, response = ApiError)`.
+   **A 400 always names the part of the request that has to change**: `AppError::bad_request(field, message)`, and `.in_field(…)` for a `Refusal` of the
+   database. Every request of a test is held to that. A token that does not go far enough is told so by `Authority::reaches`, with the scope that would do.
+   What `/api/docs` shows is that document with a guide, the ways to sign in and examples (`crates/server/src/docs.rs`), without what is not built.
    A route that takes a file has a body of `application/octet-stream`, which is what lifts the limits on
    time and size for it, and counts the bytes itself. One that takes more JSON than 1 MiB has a layer with its
    limit in `routes()`.
@@ -322,7 +398,9 @@ one transaction that commits: a second one would be told that it is done.
    so where it is declared, with `("x-not-built" = json!(true))` among its extensions. Such a route is offered to nobody: it is no
    tool, `ztl` has no command for it, and no word of the UI or the docs promises it. The sweep holds the mark to what the route
    does, both ways, so take it off when you write the handler.
-   The case sends every query parameter that the document has, ends with the documented status, and a list
+   Before it succeeds, it is sent with one name too many, in the query and in the body, and has to be refused (`sweep/names.rs`), and when it
+   succeeds, whatever it leaves out is sent as `null`.
+   The case sends every query parameter that the document has (but for one that its route refuses beside another: `NOT_TOGETHER`), ends with the documented status, and a list
    in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. The one thing that a `read` leaves behind is the line in the audit log which says that the address of a
    public link was shown again (`is_note_of_a_reading` in `sweep/effects.rs`). An answer with a secret in it is that of a POST, never of a GET:
@@ -339,18 +417,29 @@ one transaction that commits: a second one would be told that it is done.
    The 403 for other sites, the 413, and `Change-Key` with its 409 are added to the document by `describe_layers`.
    An upload sends a `Change-Key` too. Its body is not read for that, only its length, so put whatever else tells two
    uploads apart, such as the name, into the query. Open the transaction of the change after the last byte has arrived: it
-   takes the key, and a second upload that is `already_done` drops its bytes. One that comes before it, to take room or to
-   ask somebody, is opened with `scope.beforehand()`, or it would say "done" for what is lost.
-6. If it takes a token, it is an MCP tool as well. `sweep/tools.rs` tries it with every wrong token. A person
-   approves what a tool changes by one line, so the function in `zettel-db` that writes says what it does with one
-   of the `tell_…` in `crates/db/src/approval`, before `WorkspaceTx::commit`, which fails without that for an AI
-   client. A new kind of `Deed` gets its words in `crates/server/src/mcp/line.rs`. An answer with the text of a page or a file, or a search, goes in the
+   takes the key, and a second upload that is `already_done` drops its bytes. One that comes before it, to take room,
+   is opened with `scope.beforehand()`, or it would say "done" for what is lost.
+   A file that its page shows at once is two commits: the file is a step before the change (`Upload::before_the_change`), with a name of its own
+   that is made of that of the change, and the edit has the name of the change. So a repetition makes only what is missing, and if the edit is refused, the
+   error names the file and its line (`AppError::NotShown`). `crates/server/src/files/put.rs` is the one place that does this. A file that the server
+   fetches is a task (`files/coming.rs`): an equal request joins the one that is running, and stores its own name with `Db::made_as_well`. What shows a file is
+   `file_line` and `file_block` in `zettel-doc`, and `markdown::{WithFiles, fill}` there puts files into a text that names them as `file:0`, and reads the result to see which of them it shows.
+   Files that come with a text (`files` of `create_page` and `write_page`, one type: `SentFile`, and `NewFile` for what it means) go through `files/bring.rs` and
+   `content/with_files.rs` alone. All of them are there before one is on a page: until then each is a `WaitsForPage` (`crates/db/src/files/ahead.rs`), which nobody sees
+   and which goes if nobody asks for it any more. On a page that is there each is then a step (`Db::put_as_step`), and a page that is not made has them in the transaction that makes it.
+   A file that has not come in time is `still_fetching`: nothing is written, and the same request waits for it. When a request has to be answered is `AnswerBy`: whoever waits for more
+   than one thing takes the end of the waiting from there.
+   How long a route may take is `how_long` in `crates/server/src/openapi.rs`.
+6. If it takes a token, it is an MCP tool as well, unless it has `("x-mcp" = json!("off"))` because the tool of another route does it too: it asks this one as well, as `upload_file` asks
+   `fetch_file` (`crates/tools/src/file.rs`), or it does the same and more, as `move_pages` for `move_page`. A test in `tools_tests.rs` has each of these with the tool that stands for it. `sweep/tools.rs` tries it with every wrong token. An answer with the text of a page or a file, or a search, goes in the
    lists in `crates/server/src/activity/reads.rs`.
    The server's own assistant (`Channel::Assistant`) asks for a person, with their session, and never about a space that is
    closed to it. Only the routes on its list answer it (`crates/server/src/http/assistant.rs`, and `tests/http/sweep/assistant.txt`,
    which `sweep/for_assistant.rs` compares with every route). One of them has `x-in-space` and the token scope `read`, changes
    no row of any table, whatever it finds, and tells the name and the account of nobody: `named!` and `account!` in
    `crates/db/src/access/level.rs` for what the database gives, `Scope::names_people` for the rest.
+   An answer that says what was there before (`was`) says as well what the change made of it, as `expected_…`, and so does
+   the line of the token (`was_…` and `became_…` in `token_activity`): nothing is put back over what somebody has written since.
 7. `mise run gen`, and add a new type to the part of `web/src/api/types.ts` that has its first letter (`web/src/api/wire/`). A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more (one about properties or a database in
    `done-before-databases.ts`, a part of that table). That shows how things are now: if a screen takes
@@ -403,10 +492,21 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   (`onPage`): one that comes back is a card. Whatever gives the keyboard to a frame of ours calls `makeWay` first: a frame
   that takes the keyboard from another frame tells the page nothing. `docs/embeds.md` says it for people, with what the
   three engines do with such a frame.
+- **Bodies:** where the app has its own idea of what a request says, one function in `web/src/api/` writes the body: `sayPlace`,
+  `sayGrant` (`grant.ts`), `sayFilters` (`search.ts`).
+- **Places:** the tree thinks of a place as a parent and an order (`PagePlace`). Only `web/src/api/place.ts` makes a request
+  of it, and it always says the parent, also beside another page: that one can be somewhere else before somebody says yes. The same file reads the
+  place in an answer (`parentRefOf`) and says where a page will be (`placeIn`). There is one type for a page, `PageNode` as it comes over the wire: an answer about one
+  page has the same fields and more, and `TreeStore.settle` keeps the fields of the tree alone (`nodeOf` in `page-node.ts`).
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
   by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`. Each call of `request` is one
-  change with a `Change-Key` of its own; whoever sends the same change again has to do so inside `client.ts`. What
+  change with a `Change-Key` of its own, but for the routes in `web/src/api/makes.ts`: while nobody knows what became of
+  such a request, the same one goes out under the same key (`named-once.ts`). Whoever sends the same change again has to do
+  so inside `client.ts`. What
   makes a thing with a secret uses `useRemake`.
+- **Lists** are read through `web/src/api/list.ts`: `itemsOf` for one that is always whole, which `tsc` refuses for any other,
+  `nextPart` and `joined` for `useInfiniteQuery`, `findInParts` and `allParts` for whoever goes through the parts. A mock answers with `listOf([…])`
+  (`web/src/test/lists.ts`).
 - **Errors:** `errorBehaviour` in `api/errors.ts` says who shows each code: `sign_in`, `toast`, `page`,
   or `inline`, which the form shows itself with `errorCode`, `errorMessage` and `error.body.field`. Put
   `meta: { handles: ["conflict"] }` on a mutation that explains a `toast` code itself.
@@ -426,7 +526,8 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   window (`zettelDesktop`). Whatever opens a page in a tab of its own, or a link, asks `lib/windows.ts` (`openTab`, `openLink`):
   the app has no tabs (`hasTabs`), and a player has no popups there.
 - **Per person:** `useMe` and `useWorkspace` from `@/app/session`. Keep small values with
-  `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out.
+  `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out. What somebody types is kept until the
+  server has it, by `lib/drafts.ts` alone, and in a form by `useFormDraft` (`lib/form-draft.ts`), but never a secret.
 - **Tests:** `mockApi({ "GET /api/session": () => signedIn() })` and `renderApp("/w/family")`; a request
   without a handler fails the test. `apiFailure("slug_taken")`, `testId("PageId", 3)`, `mockSockets()`. The app's
   router for a test comes from `renderApp` or `appRouterAt` (`web/src/test/render-app.tsx`): what a route catches

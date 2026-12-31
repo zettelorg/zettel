@@ -8,6 +8,7 @@
 # Generated from the Rust types by `mise run gen`; `mise run check:gen` fails CI on any byte of
 # drift, so a formatter must never touch them. ts-rs output is not oxfmt-clean.
 api/openapi.json
+crates/e2e/shipped/openapi.json
 web/src/api/generated/
 web/src/editor/contract/generated/
 

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::parts::wire_list;
 use crate::words::words;
 use crate::{AuditEntryId, Person, Timestamp, TokenName};
 
@@ -249,12 +250,9 @@ pub struct AuditEntry {
     pub detail: Option<String>,
 }
 
-/// Up to 100 entries, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct AuditPage {
-    pub entries: Vec<AuditEntry>,
-    /// Where the next page starts; `null` on the last one.
-    pub next: Option<AuditEntryId>,
+wire_list! {
+    /// What was done, newest first.
+    AuditPage of AuditEntry, after AuditEntryId, at most 100
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {

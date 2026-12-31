@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use zettel_doc::engine::{
     AddedText, Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, Fault,
-    LoadError, OctoEngine, Pays, RangeLimit, Revision, Snapshot, SnapshotError, Stored, TextRange,
-    Tree, Written,
+    LoadError, OctoEngine, Pays, RangeLimit, Revision, Snapshot, SnapshotError, Stored, TextPlace,
+    TextRange, Tree, Written,
 };
 
 /// Whoever types this breaks the document, as some crafted updates do.
@@ -86,6 +86,14 @@ impl DocEngine for Fragile {
             return Err(Fault::Failed(CRACK.to_owned()).into());
         }
         Ok(words)
+    }
+
+    fn range_between(
+        &self,
+        at: Revision,
+        places: &Range<TextPlace>,
+    ) -> Result<TextRange, EditError> {
+        self.engine().range_between(at, places)
     }
 
     fn edit(&mut self, at: Revision, edit: &Edit) -> Result<Option<Vec<u8>>, EditError> {

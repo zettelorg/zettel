@@ -16,8 +16,7 @@
 //! **An admin sees that somebody imports something, and never what.** What an import is about is only for
 //! whoever made it, because its pages may be where the admin cannot look.
 //!
-//! Imports belong to people at a browser: no API token gets at them, so nothing here has to say what it does
-//! to an [`Approver`](crate::approval::Approver).
+//! Imports belong to people at a browser: no API token gets at them.
 
 mod analysis;
 mod earlier;
@@ -78,7 +77,8 @@ impl Refusal {
     pub const NO_SUCH_LABEL: Self = Self::new(
         ApiErrorCode::BadRequest,
         "the report has no such label to make a tag of",
-    );
+    )
+    .in_field("tags");
 
     pub const NO_ROOM_FOR_IMPORT: Self = Self::new(
         ApiErrorCode::QuotaExceeded,

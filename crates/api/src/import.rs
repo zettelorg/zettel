@@ -6,6 +6,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::lists::a_few;
+use crate::parts::wire_list;
 use crate::words::words;
 use crate::{FileName, ImportId, PageId, ParentRef, Person, TagName, Timestamp};
 
@@ -17,6 +18,11 @@ pub struct Import {
     /// `null` once that account is deleted.
     pub by: Option<Person>,
     pub status: ImportStatus,
+}
+
+wire_list! {
+    /// Imports, newest first.
+    ImportList of Import, after ImportId, at most 100
 }
 
 /// What the uploaded file is called, for whoever may know.
@@ -544,16 +550,13 @@ words!(ImportSkip {
     UnknownPacking = "unknown_packing",
 });
 
-/// Up to 500 items of an import, in their order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct ImportItems {
-    pub items: Vec<ImportItem>,
-    /// The last ordinal of this part, to ask for the next one with; `null` on the last part.
-    pub next: Option<ItemOrdinal>,
+wire_list! {
+    /// The items of an import, in their order.
+    ImportItems of ImportItem, after ItemOrdinal, at most 500
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    Import::export_all(config)?;
+    ImportList::export_all(config)?;
     StartImport::export_all(config)?;
     ImportItemFilter::export_all(config)?;
     ImportItems::export_all(config)

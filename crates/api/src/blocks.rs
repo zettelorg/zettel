@@ -8,6 +8,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::body::left_out;
 use crate::newtypes::branded;
 use crate::text::wire_text;
 use crate::words::words;
@@ -401,7 +402,7 @@ pub enum Mark {
         background: Option<BlockColor>,
     },
     /// Where a comment thread of the page is. Whoever writes the text keeps it or moves it, and names no
-    /// thread that the page does not have: one is started with `create_thread`.
+    /// thread that the page does not have: one is started with `add_comment`.
     Comment {
         thread_id: ThreadId,
     },
@@ -455,11 +456,20 @@ pub enum MarkdownLoss {
 /// A piece of the Markdown of a page, and what to put in its place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TextExchange {
-    /// It has to occur exactly once in the page.
+    /// Just as `read_page` shows it, and there only once.
     #[schema(max_length = 8_388_608)]
     pub old: String,
+    /// `""` takes it away.
     #[schema(max_length = 8_388_608)]
     pub new: String,
+    /// `true` changes it wherever it is.
+    #[serde(default, deserialize_with = "left_out")]
+    pub all: bool,
+}
+
+impl TextExchange {
+    /// How many one request has. Each is looked for in the whole page.
+    pub const MAX_PIECES: usize = 50;
 }
 
 impl Block {

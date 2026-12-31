@@ -5,6 +5,7 @@ import type * as Editor from "@/editor";
 import { useSaveState, type UnsentText } from "@/editor";
 import { reload } from "@/lib/leave";
 import { apiFailure } from "@/test/api-mock";
+import { listOf } from "@/test/lists";
 import { W } from "@/test/workspace";
 
 import { lastGood, noClipboard, openDamaged, plan, point, RECOVER, RECOVERY } from "./testing";
@@ -95,7 +96,7 @@ describe("text that was typed and not saved", () => {
       { unsent },
       {
         [RECOVERY]: () => (recovered ? apiFailure("conflict") : lastGood),
-        [`GET ${W}/pages`]: () => [plan],
+        [`GET ${W}/pages`]: () => listOf([plan]),
       },
     );
     await user.click(within(view).getByRole("button", { name: "Recover this version…" }));

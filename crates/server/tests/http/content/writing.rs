@@ -4,10 +4,15 @@ use anyhow::{Context as _, Result};
 use axum::http::Method;
 use serde_json::{Value, json};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, BodyPoint, ChangeKey, PageVersion, WIRE_LIMITS};
+use zettel_api::{
+    ApiErrorCode, BodyPoint, ChangeKey, IndexState, PageVersion, SearchResponse, TokenScope,
+    WIRE_LIMITS,
+};
 use zettel_test_support::fixtures::{Tree, paragraph};
+use zettel_test_support::until;
 
 use super::support::{Stage, append, exchange, refused, replace, version_of};
+use crate::tenancy::{send, send_with_token, uri};
 
 fn lines(texts: &[&str]) -> Value {
     json!(texts.iter().map(|text| paragraph(text)).collect::<Vec<_>>())
@@ -31,6 +36,63 @@ async fn what_is_added_is_one_entry_and_there_when_the_answer_comes() -> Result<
         "SELECT author_id::text FROM page_doc_update WHERE page_id = $1::uuid ORDER BY seq DESC";
     let authors = stage.db.texts(author, &[&page.0.to_string()]).await?;
     assert_eq!(authors[0], Some(stage.member().id.0.to_string()));
+    stage.close().await
+}
+
+/// The text goes a longer way into search than a title: it is saved, stored for search, and read into the index.
+#[tokio::test]
+async fn whoever_writes_a_page_and_searches_at_once_finds_it_or_hears_that_it_is_missing()
+-> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.child;
+    for word in ["marigold", "zinnia", "lighthouse"] {
+        stage.write(page, append(word)).await?.json::<Value>()?;
+        let search = json!({ "text": word, "sort": "best" });
+        until("the word is found", async || {
+            let at = uri(&stage.world.a, "/search");
+            let answer = send(
+                &stage.app,
+                stage.member(),
+                Method::POST,
+                &at,
+                search.clone(),
+            );
+            let answer: SearchResponse = answer.await?.json()?;
+            let is_there = answer.items.iter().any(|hit| hit.id == page);
+            assert!(
+                is_there || answer.index == IndexState::Building,
+                "{answer:?}"
+            );
+            Ok(is_there)
+        })
+        .await?;
+    }
+    stage.close().await
+}
+
+/// What a person types is not in the index before they pause. A program of theirs that looks for something else gets an
+/// answer that is complete, and is told so.
+#[tokio::test]
+async fn a_program_is_not_told_that_the_text_of_its_person_is_missing() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (a, member) = (&stage.world.a, stage.member());
+    let secret = a.api_token(&stage.db, member, TokenScope::Read).await?;
+    let state = async || {
+        let search = json!({ "text": "marigold", "sort": "best" });
+        let at = uri(a, "/search");
+        let answer = send_with_token(&stage.app, &secret, Method::POST, &at, search);
+        anyhow::Ok(answer.await?.json::<SearchResponse>()?.index)
+    };
+    until("the index has every page", async || {
+        Ok(state().await? == IndexState::Ready)
+    })
+    .await?;
+    let mut mia = stage.open(stage.pages.child, member, 7001).await?;
+    for number in 0..3 {
+        mia.write(&format!("Line {number}.")).await?;
+        mia.saved().await?;
+        assert_eq!(state().await?, IndexState::Ready);
+    }
     stage.close().await
 }
 
@@ -63,7 +125,11 @@ async fn whoever_only_adds_something_has_not_read_the_page() -> Result<()> {
     let all = stage
         .write(page, replace("Mine alone", version.clone()))
         .await?;
-    refused(&all, ApiErrorCode::BodyChanged, "read it again")?;
+    refused(
+        &all,
+        ApiErrorCode::BodyChanged,
+        "does not stand for all of the text",
+    )?;
     let body = json!({ "mode": "append", "blocks": lines(&["Mine as well"]) });
     let added = stage.write_blocks(page, body).await?;
     let all = json!({ "mode": "replace", "blocks": [], "expected": version_of(&added)? });

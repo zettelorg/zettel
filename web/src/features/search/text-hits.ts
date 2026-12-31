@@ -4,12 +4,12 @@ import { ApiError } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { limits } from "@/api/limits";
 import { request } from "@/api/request";
+import { sayFilters, type SearchFilter } from "@/api/search";
 import type {
   IndexState,
   PageId,
   ReadAs,
   SearchCursor,
-  SearchFilter,
   SearchHit,
   SearchRequest,
   SearchSort,
@@ -58,7 +58,7 @@ function asRequest({ text, filters }: TextQuestion, after: SearchCursor | null):
     text: Array.from(text).slice(0, limits.search_text_chars).join(""),
     // The last word may be the beginning of one: somebody is typing.
     typing: "in_progress",
-    filters: filters.slice(0, limits.search_filters),
+    ...sayFilters(filters),
     sort: sortFor(text),
     ...(after !== null && { after }),
   };
@@ -207,7 +207,7 @@ export class TextHits {
         );
         return {
           question: questionKey(question),
-          hits: found.hits,
+          hits: found.items,
           readAs: found.read_as,
           index: found.index,
           next: found.next,
@@ -246,8 +246,8 @@ export class TextHits {
     try {
       const part = await this.#fetch(question, answer.next);
       if (turn !== this.#turn) return;
-      const had = new Set(answer.hits.map(({ page }) => page.id));
-      const hits = [...answer.hits, ...part.hits.filter(({ page }) => !had.has(page.id))];
+      const had = new Set(answer.hits.map(({ id }) => id));
+      const hits = [...answer.hits, ...part.hits.filter(({ id }) => !had.has(id))];
       const whole = { ...answer, hits, next: part.next, index: part.index };
       this.#set({ ...idle, status: "answered", answer: whole });
     } catch {
@@ -266,9 +266,9 @@ export class TextHits {
       queryKey: keys.search(this.#workspace),
     });
     for (const [, answer] of answers) {
-      for (const { page } of answer?.hits ?? []) pages.add(page.id);
+      for (const { id } of answer?.hits ?? []) pages.add(id);
     }
-    for (const { page } of this.#state.answer?.hits ?? []) pages.add(page.id);
+    for (const { id } of this.#state.answer?.hits ?? []) pages.add(id);
     return pages;
   }
 

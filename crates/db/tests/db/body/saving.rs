@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use uuid::Uuid;
-use zettel_api::{PageId, UserId};
-use zettel_collab::{Batch, EditName, Output, Plan, Receipt, SaveResult};
+use zettel_api::{FileId, PageId, UserId};
+use zettel_collab::{Batch, EditMakes, EditName, Output, Plan, Receipt, SaveResult};
 use zettel_db::DbError;
 use zettel_db::body::{BodyRef, Damage, DamagedBody, SaveError, start};
 use zettel_test_support::fixtures::paragraph;
@@ -106,7 +106,7 @@ async fn a_page_that_is_gone_or_has_another_document_ends_alone() -> Result<()> 
     let [(_, one), (_, two), (_, three)] = three(&server).await?;
     let pages = &server.pages;
     server
-        .run("DELETE FROM page_doc WHERE page_id = $1", pages.restricted)
+        .run("DELETE FROM pages WHERE id = $1", pages.restricted)
         .await?;
     server
         .run(
@@ -118,6 +118,29 @@ async fn a_page_that_is_gone_or_has_another_document_ends_alone() -> Result<()> 
     let expected = [SaveResult::Gone, SaveResult::Replaced, SaveResult::Saved];
     assert_eq!(saved, expected);
     assert_eq!(server.log(pages.child).await?, [(1, 1), (1, 2)]);
+    server.close().await
+}
+
+/// Nobody waited until the copies of the database had the empty document, and one of them has taken over. The page is
+/// there, so what somebody types in it is stored, and nobody hears that it is gone.
+#[tokio::test]
+async fn an_empty_document_that_was_lost_is_made_again_by_the_first_save() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.restricted;
+    let (_, first) = typed(&server, page).await?;
+    server
+        .run("DELETE FROM page_doc WHERE page_id = $1", page)
+        .await?;
+    let mut other = server.test_db.pool().begin().await?;
+    sqlx::query("SELECT 1 FROM pages WHERE id = $1 FOR UPDATE")
+        .bind(page.0)
+        .execute(&mut *other)
+        .await?;
+    // Whoever deletes the page has it like this, and may let go of it.
+    assert_eq!(server.save(&[&first]).await?, [SaveResult::Locked]);
+    other.rollback().await?;
+    assert_eq!(server.save(&[&first]).await?, [SaveResult::Saved]);
+    assert_eq!(server.lines(page).await?, ["New"]);
     server.close().await
 }
 
@@ -362,6 +385,23 @@ async fn edited(server: &Server, page: PageId, receipt: Receipt) -> Result<Arc<B
     let plan = Plan::append(vec![paragraph("Added")], drop);
     open.edit_as_server(server.member(), plan.with(Arc::new(receipt)));
     batch(&open)
+}
+
+/// An edit that shows a new file has made that file, as far as whoever asked for it can see.
+#[tokio::test]
+async fn an_edit_that_shows_a_file_says_which_one() -> Result<()> {
+    let server = Server::start().await?;
+    let file = FileId::generate();
+    let receipt = Receipt {
+        makes: Some(EditMakes::File(file)),
+        ..named(server.member(), 1)
+    };
+    let shown = edited(&server, server.pages.root, receipt).await?;
+    assert_eq!(server.save(&[&shown]).await?, [SaveResult::Saved]);
+    let made = "SELECT concat_ws(' ', made_kind, made_id, made_in) FROM done_changes";
+    let expected = format!("file {} {}", file.0, server.world.a.id.0);
+    assert_eq!(server.test_db.texts(made, &[]).await?, [Some(expected)]);
+    server.close().await
 }
 
 /// It is what tells a second request that the first one was done, so it must be there exactly if the text is. And text

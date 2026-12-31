@@ -2,8 +2,11 @@
 
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
-use zettel_api::{AccessLevel, Grantee, PageId, PageOrder, RecentPage, TokenScope, WorkspaceId};
-use zettel_db::{Committed, Db, Refusal, Scope, WorkspaceSignal};
+use zettel_api::{
+    AccessLevel, Grantee, Limit, ListLimit, PageId, PageOrder, PartOf, RecentPage, RecentPageList,
+    TokenScope, WorkspaceId,
+};
+use zettel_db::{Authority, Committed, Db, Refusal, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, TestSpace, Tree, World};
 
@@ -60,7 +63,8 @@ impl Desk {
     }
 
     async fn recent(&self) -> Result<Vec<RecentPage>> {
-        Ok(self.db.recent(&self.member).await?)
+        let first = self.db.recent(&self.member, PartOf::default()).await?;
+        Ok(first.items)
     }
 
     async fn recent_pages(&self) -> Result<Vec<PageId>> {
@@ -250,7 +254,8 @@ async fn a_page_the_caller_cannot_see_is_like_one_that_does_not_exist() -> Resul
         db.record_visit(&program, a.root).await,
     ];
     for refused in refused {
-        assert_eq!(refusal(refused)?, Refusal::TOKEN_TOO_WEAK);
+        let too_small = Authority::Token(TokenScope::Read).reaches(TokenScope::Write);
+        assert_eq!(Err(refusal(refused)?), too_small);
     }
     test_db.close().await
 }
@@ -274,7 +279,9 @@ async fn everybody_has_their_own() -> Result<()> {
     db.remove_favorite(&owner, pages.root).await?;
     db.record_visit(&member, pages.root).await?;
     assert_eq!(db.favorites(&member).await?.len(), 1);
-    assert!(db.favorites(&owner).await?.is_empty() && db.recent(&owner).await?.is_empty());
+    assert!(db.favorites(&owner).await?.is_empty());
+    let recent = db.recent(&owner, PartOf::default()).await?;
+    assert_eq!((recent.items, recent.next), (Vec::new(), None));
     db.remove_favorite(&member, pages.root).await?;
     assert_eq!(*signals.recv().await?, told(world.a.id, &world.a.member));
     assert!(signals.is_empty());
@@ -376,6 +383,48 @@ async fn of_1001_visited_pages_the_oldest_is_forgotten() -> Result<()> {
     let of_the_owner = "SELECT 1::text FROM page_visits WHERE user_id = $1::uuid";
     let left = desk.test_db.texts(of_the_owner, &[&owner]).await?;
     assert_eq!(left.len(), 1);
+    desk.close().await
+}
+
+/// Each part begins where the one before it ended, also between pages that were opened at one moment. A page that is opened
+/// meanwhile is at the beginning then, and the place that it had still leads to the rest.
+#[tokio::test]
+async fn recent_pages_come_in_parts() -> Result<()> {
+    let desk = Desk::new().await?;
+    let same: [PageId; 3] = desk.pages().await?;
+    for page in same {
+        desk.db.record_visit(&desk.member, page).await?;
+    }
+    desk.fill(4).await?;
+    let at_once = "UPDATE page_visits SET visited_at = now() - interval '150 seconds'
+                    WHERE page_id = ANY($1::uuid[])";
+    let ids = format!("{{{}}}", same.map(|page| page.0.to_string()).join(","));
+    assert_eq!(desk.test_db.run(at_once, &[&ids]).await?, 3);
+    let whole = desk.recent_pages().await?;
+    assert_eq!(whole.len(), 7);
+
+    let in_parts = async |limit: Limit<RecentPageList>, opens: Option<PageId>| {
+        let (mut found, mut after) = (Vec::new(), None);
+        loop {
+            let part = desk.db.recent(&desk.member, PartOf { after, limit });
+            let part = part.await?;
+            assert!(part.items.len() <= usize::from(limit.get()));
+            found.extend(part.items.into_iter().map(|visit| visit.page_id));
+            after = part.next;
+            if after.is_none() {
+                return anyhow::Ok(found);
+            }
+            if let Some(page) = opens.filter(|page| found.last() == Some(page)) {
+                desk.db.record_visit(&desk.member, page).await?;
+            }
+        }
+    };
+    for size in [1, 2, 3, 7] {
+        let limit = Limit::read(Some(ListLimit::try_from(size)?))?;
+        assert_eq!(in_parts(limit, None).await?, whole, "{size}");
+    }
+    assert_eq!(in_parts(Limit::ONE, Some(whole[2])).await?, whole);
+    assert_eq!(desk.recent_pages().await?[0], whole[2]);
     desk.close().await
 }
 

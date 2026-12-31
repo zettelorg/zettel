@@ -86,7 +86,7 @@ export function textSource() {
     forget: vi.fn(() => {
       answers.length = 0;
     }),
-    kept: () => new Set(answers.flatMap(({ hits }) => hits.map(({ page }) => page.id))),
+    kept: () => new Set(answers.flatMap(({ hits }) => hits.map(({ id }) => id))),
     // As the real one: busy at once, until the test gives the part or lets it fail.
     more: vi.fn(() => {
       set({ more: true, moreFailed: false });

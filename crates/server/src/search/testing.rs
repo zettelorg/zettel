@@ -14,6 +14,7 @@ use zettel_test_support::{TestDb, until_equal};
 
 use super::desk::{Desk, Open};
 use super::flow;
+use super::own;
 use super::service::Search;
 use super::shared::{PATIENCE, Patience};
 use crate::app_error::AppError;
@@ -119,12 +120,13 @@ impl Stage {
     pub(super) async fn ask(&self, who: &Scope, search: Value) -> Result<SearchResponse, AppError> {
         let request = serde_json::from_value(search)
             .map_err(|error| AppError::Internal(anyhow::Error::from(error)))?;
-        flow::search(&self.state, who, request).await
+        let own = own::wait(self.search(), who).await?;
+        flow::search(&self.state, who, request, own).await
     }
 
     pub(super) async fn titles(&self, who: &Scope, text: &str) -> Result<Vec<String>> {
-        let found = self.ask(who, query(text)).await?.hits.into_iter();
-        Ok(found.map(|hit| hit.page.title.into()).collect())
+        let found = self.ask(who, query(text)).await?.items.into_iter();
+        Ok(found.map(|hit| hit.title.into()).collect())
     }
 
     /// Waits until the index has every page, as far as its keeper knows.
@@ -189,5 +191,5 @@ pub(super) fn trip(title: &str, body: &[zettel_text::Block<'_>]) {
 }
 
 pub(super) fn query(text: &str) -> Value {
-    json!({ "text": text, "typing": "complete", "filters": [], "sort": "best", "after": null })
+    json!({ "text": text, "typing": "complete", "sort": "best", "after": null })
 }

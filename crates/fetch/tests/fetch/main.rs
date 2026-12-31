@@ -2,6 +2,8 @@
 //! sees every name that was looked up and every address that was connected to.
 
 #[cfg(test)]
+mod files;
+#[cfg(test)]
 mod limits;
 #[cfg(test)]
 mod local;

@@ -16,8 +16,12 @@ use crate::problem::{Broken, Problem};
 
 const PREFIX: &str = "#/components/schemas/";
 
+/// The format of every id. Whoever sends one may write it in more ways than the format `uuid` allows.
+const ID: &str = "id";
+
 /// The formats that a type may have. A misspelt `secret` would show what it should hide.
-const FORMATS: [&str; 26] = [
+const FORMATS: [&str; 29] = [
+    "base64",
     "block-id",
     "cell-text",
     "code-language",
@@ -28,12 +32,14 @@ const FORMATS: [&str; 26] = [
     "emoji",
     "file-name",
     "host-name",
+    ID,
     "int32",
     "link-address",
     "password",
     "position",
     "provider-address",
     "provider-key",
+    "recent-cursor",
     "return-path",
     "row-place",
     "secret",
@@ -42,7 +48,7 @@ const FORMATS: [&str; 26] = [
     "slug",
     "text-anchor",
     "trash-cursor",
-    "uuid",
+    "tree-cursor",
     "web-address",
 ];
 
@@ -111,6 +117,16 @@ impl Schemas {
         let name = location.strip_prefix(PREFIX)?;
         let is_known = self.by_name.contains_key(name);
         is_known.then(|| SchemaRef(name.to_owned()))
+    }
+
+    /// The definition of a type.
+    pub(crate) fn json(&self, name: &str) -> Option<&Value> {
+        self.by_name.get(name).map(|it| &it.json)
+    }
+
+    /// Whether a value of this type is always null.
+    pub(crate) fn is_nothing(&self, schema: &SchemaRef) -> bool {
+        (self.by_name.get(schema.name())).is_some_and(|it| it.json["type"] == "null")
     }
 
     /// Every type that a value of this one can have in it, at any depth, and this one.
@@ -206,7 +222,7 @@ fn faults(schema: &mut Value, depth: Depth) -> Vec<Broken> {
         if !FORMATS.contains(&format) {
             found.push(Broken::Format(format.to_owned()));
         }
-        if format == "uuid" && depth != Depth::Top {
+        if matches!(format, ID | "uuid") && depth != Depth::Top {
             found.push(Broken::InlineId);
         }
     }

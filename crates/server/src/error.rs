@@ -14,8 +14,13 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use utoipa::openapi::{self, Content, Ref, RefOr, ResponseBuilder};
 use utoipa::{IntoResponses, ToResponse, ToSchema as _};
-use zettel_api::{ApiErrorBody, ApiErrorCode, Made};
+use zettel_api::{ApiErrorBody, ApiErrorCode, Made, StoredFile};
 use zettel_db::Refusal;
+use zettel_doc::markdown::file_line;
+
+/// In how many seconds to try again what is `unavailable`. Postgres is back within some seconds after a restart, and
+/// whoever comes too early hears the same once more.
+const UNAVAILABLE_FOR: u64 = 2;
 
 /// A failed API request: a machine-readable code plus a human message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,27 +29,27 @@ pub struct ApiError {
     message: String,
     /// The part of the request that has to change.
     field: Option<String>,
-    /// What the change made that is not made again.
+    /// What the change made that is not made again, or what is there although the request failed.
     made: Option<Made>,
     /// Seconds, for the `Retry-After` header.
     retry_after: Option<u64>,
 }
 
 impl ApiError {
-    /// An error with an explicit code.
+    /// An error with an explicit code. One that passes by itself says when to try again.
     pub fn new(code: ApiErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
             field: None,
             made: None,
-            retry_after: None,
+            retry_after: (code == ApiErrorCode::Unavailable).then_some(UNAVAILABLE_FOR),
         }
     }
 
     /// 409: the change was made by a request before this one, and made this.
     pub(crate) fn already_done(made: Option<Made>) -> Self {
-        let Refusal { code, message } = Refusal::DONE_ALREADY;
+        let Refusal { code, message, .. } = Refusal::DONE_ALREADY;
         Self {
             made,
             ..Self::new(code, message)
@@ -93,6 +98,17 @@ impl ApiError {
         )
     }
 
+    /// 429: a file that this server goes on to fetch, for a page or for a text, has not come yet.
+    pub(crate) fn still_fetching() -> Self {
+        Self {
+            retry_after: Some(1),
+            ..Self::new(
+                ApiErrorCode::StillFetching,
+                "the file is still being fetched, and nothing is written yet: send the same request again to wait for it",
+            )
+        }
+    }
+
     /// 500 with a fixed message. Log the cause before returning this; it is
     /// deliberately not sent to the client.
     pub fn internal() -> Self {
@@ -113,6 +129,75 @@ impl ApiError {
     pub fn within(self, parent: &str) -> Self {
         Self {
             field: self.field.map(|field| format!("{parent}.{field}")),
+            ..self
+        }
+    }
+
+    /// For one of the `files` that came with a text, by its place among them. Whoever sent it hears whether the text can do
+    /// without that file: then the same request has everything else.
+    #[must_use]
+    pub(crate) fn of_file(self, number: u8) -> Self {
+        let file = format!("files[{number}]");
+        let is_open = self.is_open();
+        let why = self.message;
+        let passes = [
+            ApiErrorCode::Unavailable,
+            ApiErrorCode::Internal,
+            ApiErrorCode::RateLimited,
+        ];
+        let message = if is_open {
+            why
+        } else if passes.contains(&self.code) {
+            format!("{why}. The text was not written")
+        } else {
+            // It is about the file, and the same the next time.
+            format!(
+                "{why}. The text was not written: send it again with another file, or without this one"
+            )
+        };
+        Self {
+            message,
+            field: Some(match self.field {
+                Some(field) => format!("{file}.{field}"),
+                None => file,
+            }),
+            ..self
+        }
+    }
+
+    /// Whether the text may be written, or will be by the same request. So nobody is told to send another one.
+    fn is_open(&self) -> bool {
+        [ApiErrorCode::OutcomeUnknown, ApiErrorCode::StillFetching].contains(&self.code)
+    }
+
+    /// For whoever has put these files on a page all the same. The words are for a person and for a model: neither has to
+    /// send them again.
+    #[must_use]
+    pub(crate) fn beside(self, files: &[StoredFile]) -> Self {
+        if self.code == ApiErrorCode::OutcomeUnknown {
+            return self;
+        }
+        let why = if self.code == ApiErrorCode::StillFetching {
+            // Only the same request finds them. Every call of a tool is another one.
+            "the file is still being fetched, and the text is not written yet: send the same request again under the same \
+             `Change-Key` to wait for it. The files below are on the page already, and a request with another key, such as \
+             a new call of a tool, puts them there once more: leave them out of that one, and put their lines into its text"
+                .to_owned()
+        } else {
+            format!(
+                "{}. What is stored all the same, and need not be sent again, is shown where its line is in the text of the \
+                 page",
+                self.message
+            )
+        };
+        let lines = files.iter().map(file_line).collect::<Vec<_>>();
+        let made = match files {
+            [file] => Some(Made::File { file_id: file.id }),
+            _ => None,
+        };
+        Self {
+            message: format!("{why}:\n{}", lines.join("\n")),
+            made,
             ..self
         }
     }
@@ -179,7 +264,9 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
             StatusCode::PAYLOAD_TOO_LARGE
         }
         ApiErrorCode::SearchTooBroad => StatusCode::UNPROCESSABLE_ENTITY,
-        ApiErrorCode::RateLimited | ApiErrorCode::PageBusy => StatusCode::TOO_MANY_REQUESTS,
+        ApiErrorCode::RateLimited | ApiErrorCode::PageBusy | ApiErrorCode::StillFetching => {
+            StatusCode::TOO_MANY_REQUESTS
+        }
         ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         ApiErrorCode::OutcomeUnknown => StatusCode::GATEWAY_TIMEOUT,
         ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,

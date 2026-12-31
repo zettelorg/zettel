@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use axum::http::Method;
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, LastGoodBody, PageId, PageVersion, WrittenBody};
+use zettel_api::{ApiErrorCode, LastGoodBody, PageId, PageVersion, RecoveredBody};
 use zettel_test_support::fixtures::{Bodies, Tree};
 use zettel_test_support::page_client::Gone;
 use zettel_test_support::{Browser, PageClient};
@@ -33,7 +33,7 @@ async fn a_damaged_page_begins_again_with_what_was_offered() -> Result<()> {
     let page = stage.bodies.damaged;
     let good: LastGoodBody = offered(&stage, page).await?.json()?;
     assert_eq!(good.version.on(page), stage.bodies.last_good);
-    let begun: WrittenBody = recover(&stage, page, json!(good.version)).await?.json()?;
+    let begun: RecoveredBody = recover(&stage, page, json!(good.version)).await?.json()?;
     let read = stage.blocks(page).await?;
     assert_eq!(read.version, begun.version);
     assert_eq!(stage.lines(page).await?, ["What was here"]);
@@ -73,7 +73,7 @@ async fn only_the_version_that_is_offered_is_taken() -> Result<()> {
     // Without anything, for somebody who says so.
     recover(&stage, page, Value::Null)
         .await?
-        .json::<WrittenBody>()?;
+        .json::<RecoveredBody>()?;
     assert_eq!(stage.lines(page).await?, [""; 0]);
     stage.close().await
 }
@@ -96,7 +96,7 @@ async fn damage_that_nobody_has_seen_is_found_and_recovered() -> Result<()> {
     assert_eq!(good.blocks, read.blocks);
     recover(&stage, page, json!(good.version))
         .await?
-        .json::<WrittenBody>()?;
+        .json::<RecoveredBody>()?;
     assert_eq!(stage.blocks(page).await?.blocks, read.blocks);
     stage.close().await
 }
@@ -117,7 +117,7 @@ async fn what_could_still_be_read_is_kept_whatever_the_page_begins_with() -> Res
         } else {
             json!(good.version)
         };
-        recover(&stage, page, from).await?.json::<WrittenBody>()?;
+        recover(&stage, page, from).await?.json::<RecoveredBody>()?;
         assert_eq!(stage.lines(page).await?.is_empty(), is_empty);
         assert_eq!(stage.kept(page, good.version).await?, Some(good.blocks));
         stage.close().await?;
@@ -143,7 +143,7 @@ async fn a_page_of_which_nothing_is_left_can_begin_empty() -> Result<()> {
     )?;
     recover(&stage, page, Value::Null)
         .await?
-        .json::<WrittenBody>()?;
+        .json::<RecoveredBody>()?;
     // The same if there is something that this version does not know.
     let other = stage.pages.extended;
     let strange = "UPDATE page_projection SET blocks = '[{\"no\": 1}]' WHERE page_id = $1::uuid";
@@ -162,7 +162,7 @@ async fn a_page_of_which_nothing_is_left_can_begin_empty() -> Result<()> {
     )?;
     recover(&stage, other, Value::Null)
         .await?
-        .json::<WrittenBody>()?;
+        .json::<RecoveredBody>()?;
     assert_eq!(stage.lines(other).await?, [""; 0]);
     stage.write(page, append("New")).await?.json::<Value>()?;
     assert_eq!(stage.lines(page).await?, ["New"]);
@@ -192,7 +192,7 @@ async fn whoever_comes_back_gets_the_new_document() -> Result<()> {
     let good: LastGoodBody = offered(&stage, page).await?.json()?;
     recover(&stage, page, json!(good.version))
         .await?
-        .json::<WrittenBody>()?;
+        .json::<RecoveredBody>()?;
 
     let came = PageClient::join(stage.at(page), stage.member(), mia.browser).await?;
     let mut came = came;
@@ -257,7 +257,7 @@ async fn what_was_typed_until_a_page_broke_is_offered_and_kept() -> Result<()> {
         }
         recover(&stage, page, Value::Null)
             .await?
-            .json::<WrittenBody>()?;
+            .json::<RecoveredBody>()?;
         let kept = "SELECT jsonb_array_length(blocks)::text FROM page_revision
                      WHERE page_id = $1::uuid AND cause = 'before_restart'";
         let kept = stage.db.texts(kept, &[&page.0.to_string()]).await?;
@@ -289,7 +289,7 @@ async fn a_page_whose_document_is_gone_says_so_and_comes_back() -> Result<()> {
     assert_eq!(good.blocks, read.blocks);
     recover(&stage, page, json!(good.version))
         .await?
-        .json::<WrittenBody>()?;
+        .json::<RecoveredBody>()?;
     assert_eq!(stage.blocks(page).await?.blocks, read.blocks);
     stage.close().await
 }

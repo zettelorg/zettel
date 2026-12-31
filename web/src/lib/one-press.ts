@@ -9,12 +9,16 @@ export const SECOND_PRESS_MS = 1000;
  * one would send it again. So the result knows at once that it was sent, and runs `act` for the
  * first press only. It forgets when the request has ended, and after a moment in any case: a
  * press that started no request leaves nothing stuck.
+ *
+ * An answer can be there before the owner was ever drawn with `pending`. `ended`, how many
+ * requests have ended so far, says so then: without it, the next press on purpose would be lost if
+ * it came within that moment.
  */
-export function useOnePress(pending: boolean): (act: () => void) => void {
+export function useOnePress(pending: boolean, ended = 0): (act: () => void) => void {
   const sentAt = useRef<number | null>(null);
   useEffect(() => {
     if (!pending) sentAt.current = null;
-  }, [pending]);
+  }, [pending, ended]);
   return (act) => {
     const now = Date.now();
     const justSent = sentAt.current !== null && now - sentAt.current < SECOND_PRESS_MS;

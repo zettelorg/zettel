@@ -167,7 +167,15 @@ export function usePublicLinks(page_id: PageId, { show }: PublicLinksOptions) {
   });
   return {
     links,
-    make: { ...make, remakes: remake.needed },
+    make: {
+      ...make,
+      remakes: remake.needed,
+      /** The form of a new link is opened, or was left. */
+      reset: () => {
+        make.reset();
+        remake.letBe();
+      },
+    },
     change,
     keep,
     renew,

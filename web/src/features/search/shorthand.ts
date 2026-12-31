@@ -1,4 +1,4 @@
-import { chips, type Chip, type Match, type Named } from "./filters";
+import { chips, withChips, type Chip, type Match, type Named } from "./filters";
 import type { Lookup, OpenFilter, PickerKind } from "./known";
 
 /**
@@ -320,8 +320,13 @@ export function parseShorthand(text: string, lookup: Lookup, caret = text.length
   }
 
   const { chips: found, unread, pending } = read;
-  const unique = found.filter(
-    (chip, nth) => found.findIndex(({ key }) => key === chip.key) === nth,
-  );
-  return { box, text: words, chips: unique, open, unread, pending, caret: moved ?? box.length };
+  return {
+    box,
+    text: words,
+    chips: withChips([], found),
+    open,
+    unread,
+    pending,
+    caret: moved ?? box.length,
+  };
 }

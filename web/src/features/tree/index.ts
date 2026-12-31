@@ -46,3 +46,14 @@ export { useNewPage, useNewPagePlaces, type NewPagePlace } from "./use-new-page"
 export { usePageAnswers, type PageAnswer } from "./answers";
 export { useWorkspaceEvents } from "./workspace-events";
 export { leftOutOfCopy } from "./names";
+// A title that was typed and not saved: the field on the page keeps it as the one in the tree does.
+export {
+  copyTitle,
+  dropTitle,
+  KEPT_HERE,
+  keepTitle,
+  keptTitle,
+  quoted,
+  sayUnsavedTitle,
+  type UnsavedTitle,
+} from "./unsaved-titles";

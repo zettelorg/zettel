@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
-import type { Group, Member, UserId } from "@/api/types";
+import type { Group, Member, RemovedFromGroup, UserId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
 import { useChange } from "../shared/change";
@@ -16,7 +17,13 @@ export function useGroups() {
   return useQuery({
     queryKey: keys.groups(id),
     queryFn: ({ signal }) =>
-      request("GET /api/workspaces/{workspace_id}/groups", { path: { workspace_id: id } }, signal),
+      itemsOf(
+        request(
+          "GET /api/workspaces/{workspace_id}/groups",
+          { path: { workspace_id: id } },
+          signal,
+        ),
+      ),
   });
 }
 
@@ -148,7 +155,7 @@ export function useGroupMembership(group: Group) {
     all.map((one) => (one.id === group.id ? withMembership(one, change) : one));
   return useChange({
     scope,
-    send: ({ person, inGroup }: Membership) =>
+    send: ({ person, inGroup }: Membership): Promise<Group | RemovedFromGroup> =>
       inGroup
         ? request("PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}", {
             path: { ...path, user_id: person.user_id },

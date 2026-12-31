@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result, bail};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{Page, PageId, PublicLinkEnding, TokenScope, TreePage, WorkspacePublicLinks};
+use zettel_api::{
+    Page, PageId, PageNode, PublicLinkEnding, TokenScope, TreePage, WorkspacePublicLinks,
+};
 
 use super::{Stage, links, page};
 use crate::mcp::{Assistant, Told};
@@ -20,7 +22,7 @@ async fn by_token(stage: &Stage, secret: &str, at: &str) -> Result<Option<bool>>
         .send()
         .await?;
     match answer.status {
-        StatusCode::OK => Ok(Some(answer.json::<Page>()?.node.is_public)),
+        StatusCode::OK => Ok(Some(answer.json::<Page>()?.is_public)),
         StatusCode::NOT_FOUND => Ok(None),
         other => bail!("{at}: {other}"),
     }
@@ -32,9 +34,7 @@ async fn by_tool(stage: &Stage, secret: &str, page: PageId) -> Result<Option<boo
         .call("get_page", json!({ "page_id": page }))
         .await?
     {
-        Told::Done(page) => Ok(Some(
-            page["node"]["is_public"].as_bool().context("not said")?,
-        )),
+        Told::Done(page) => Ok(Some(page["is_public"].as_bool().context("not said")?)),
         refused if refused.code() == "not_found" => Ok(None),
         other => bail!("{other:?}"),
     }
@@ -67,7 +67,7 @@ async fn a_program_and_an_ai_client_are_told_that_a_page_is_public_like_their_pe
             if let Some(actor) = actor {
                 let person = send(&stage.app, actor, Method::GET, &at, Value::Null).await?;
                 let told = (person.status == StatusCode::OK)
-                    .then(|| person.json::<Page>().map(|page| page.node.is_public));
+                    .then(|| person.json::<Page>().map(|page| page.is_public));
                 assert_eq!(told.transpose()?, expected, "{asked:?} for the person");
             }
             let told = by_token(&stage, secret, &at).await?;
@@ -78,23 +78,29 @@ async fn a_program_and_an_ai_client_are_told_that_a_page_is_public_like_their_pe
     }
 
     // The same in the list of all pages: the marks of the person, neither more nor fewer.
-    let marked = |tree: TreePage| -> BTreeSet<PageId> {
-        let marked = tree.pages.into_iter().filter(|page| page.is_public);
+    let marked = |pages: Vec<PageNode>| -> BTreeSet<PageId> {
+        let marked = pages.into_iter().filter(|page| page.is_public);
         marked.map(|page| page.id).collect()
     };
     let at = uri(a, "/tree");
     let person = send(&stage.app, &a.member, Method::GET, &at, Value::Null).await?;
-    let person = marked(person.json()?);
+    let all = person.json::<TreePage>()?.items;
+    let ids: Vec<PageId> = all.iter().map(|page| page.id).collect();
+    let person = marked(all);
     assert!(person.contains(&public.open) && person.contains(&pages.restricted));
     let call = stage.app.call(Method::GET, &at);
     let program = call
         .header(header::AUTHORIZATION, format!("Bearer {member}"))
         .send()
         .await?;
-    assert_eq!(marked(program.json()?), person);
+    assert_eq!(marked(program.json::<TreePage>()?.items), person);
     let tool = Assistant::new(&stage.app, member.as_str());
-    let tool = tool.call("list_page_tree", json!({})).await?.done()?;
-    assert_eq!(marked(serde_json::from_value(tool)?), person);
+    let mut told = tool
+        .call("list_pages", json!({ "ids": ids }))
+        .await?
+        .done()?;
+    let told = serde_json::from_value(told["items"].take())?;
+    assert_eq!(marked(told), person);
     stage.db.close().await
 }
 
@@ -109,7 +115,7 @@ async fn the_list_of_links_says_what_the_admin_may_do_with_each_page() -> Result
         let listed = send(&stage.app, actor, Method::GET, &at, Value::Null).await?;
         let listed: WorkspacePublicLinks = listed.json()?;
         let pages: Vec<Value> = listed
-            .links
+            .items
             .iter()
             .map(|listed| serde_json::to_value(&listed.page))
             .collect::<Result<_, _>>()?;

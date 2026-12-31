@@ -1,6 +1,8 @@
 //! What programs do, for whoever made their tokens, whichever way they come: a line before each change
-//! (`begin`), what became of it (`follow`), and how much they read (`reads.rs`).
+//! (`begin`), with the pages that its body names (`pages.rs`), what became of it (`follow`), and how much they read
+//! (`reads.rs`).
 
+mod pages;
 mod reads;
 
 use std::sync::{Arc, OnceLock};
@@ -14,18 +16,21 @@ use axum::response::Response;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId};
-use zettel_db::{Intent, Scope};
+use zettel_api::{
+    ApiErrorCode, IdText, PartOf, TokenActivityId, TokenActivityPage, TokenReadsList, WorkspaceId,
+};
+use zettel_db::Scope;
 use zettel_ops::{Effect, Operation};
-use zettel_tools::Approval;
+use zettel_tools::ToolCall;
 
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::{AnyMemberSession, Scoped};
 use crate::error::Refusals;
-use crate::http::{Before, Query};
+use crate::http::Query;
 use crate::openapi::operation;
 
+pub(crate) use pages::name_pages;
 pub(crate) use reads::ReadCounts;
 pub use reads::keep_token_reads;
 
@@ -60,15 +65,11 @@ pub(crate) async fn begin(
         scope
     } else {
         let subject = subject(parts, state).await;
-        // Two tools can be the same route, and one of them does more.
-        let approval = parts.extensions.get::<Approval>();
-        let name = approval.map_or(operation.id.as_str(), Approval::tool);
-        let intent = match approval {
-            Some(approval) if approval.is_question() => Intent::ToAsk,
-            Some(_) | None => Intent::ToChange,
-        };
+        let call = parts.extensions.get::<ToolCall>();
+        let line = call.map_or_else(TokenActivityId::generate, ToolCall::line);
         let db = state.db();
-        db.begin_activity(scope, name, subject, intent).await?
+        db.begin_activity(scope, line, operation.id.as_str(), subject)
+            .await?
     };
     if let Some(Noted(noted)) = parts.extensions.get() {
         // Nobody else fills it. If somebody did, theirs would be the same.
@@ -97,10 +98,8 @@ pub(crate) async fn refused(
         return;
     }
     let subject = subject(parts, state).await;
-    // By the name the program used, as for a change that it was let in for.
-    let approval = parts.extensions.get::<Approval>();
-    let name = approval.map_or(operation.id.as_str(), Approval::tool);
-    state.db().count_refusal(scope, name, subject, code);
+    let db = state.db();
+    db.count_refusal(scope, operation.id.as_str(), subject, code);
 }
 
 /// The most specific id in the path. The workspace says nothing: everything is in it.
@@ -109,7 +108,8 @@ async fn subject(parts: &mut Parts, state: &AppState) -> Option<Uuid> {
     let ids = params
         .iter()
         .filter(|(name, _)| name.ends_with("_id") && *name != "workspace_id");
-    Uuid::parse_str(ids.last()?.1).ok()
+    // As the handler reads it: `PathParams`.
+    IdText::Id.read(ids.last()?.1)
 }
 
 /// Notes what became of it. A request that is given up half way never gets here, and then nobody knows.
@@ -121,7 +121,7 @@ pub(crate) async fn follow(
     if !request.headers().contains_key(header::AUTHORIZATION) {
         return next.run(request).await;
     }
-    let approval = request.extensions().get::<Approval>().cloned();
+    let call = request.extensions().get::<ToolCall>().cloned();
     let noted = Noted::default();
     request.extensions_mut().insert(noted.clone());
     let response = next.run(request).await;
@@ -129,19 +129,12 @@ pub(crate) async fn follow(
         return response;
     };
     let outcome = outcome(&response);
-    if outcome == Some(Ok(())) {
+    if outcome == Some(Ok(())) && call.is_none_or(|call| call.takes_count()) {
         state.read_counts().add(scope, operation);
     }
-    let is_rehearsal = approval.is_some_and(|approval| approval.missing().is_some());
     match (scope.activity(), outcome) {
-        // The program has only found out what the change would do.
-        (Some(line), _) if is_rehearsal => {
-            state.db().forget_activity(line);
-            if let Some(token) = scope.token() {
-                state.limits().was_a_rehearsal(token);
-            }
-        }
-        // The same request a second time, which changed nothing. The first one has its line.
+        // The same request a second time, which changed nothing. The one that made the change has its line, and that is
+        // this one if both are tries of one call.
         (Some(line), Some(Err(ApiErrorCode::AlreadyDone))) => state.db().forget_activity(line),
         (Some(line), Some(outcome)) => state.db().end_activity(line, outcome),
         (Some(_), None) | (None, _) => {}
@@ -159,7 +152,7 @@ fn outcome(response: &Response) -> Option<Result<(), ApiErrorCode>> {
     (code != ApiErrorCode::OutcomeUnknown).then_some(Err(code))
 }
 
-/// What the caller's own API tokens changed in this workspace, newest first, 100 at a time.
+/// What the caller's own API tokens changed in this workspace, newest first.
 ///
 /// Also what they tried and were refused. Nobody sees the entries of somebody else. They are kept for 90
 /// days.
@@ -170,7 +163,7 @@ fn outcome(response: &Response) -> Option<Result<(), ApiErrorCode>> {
     extensions(("x-audience" = json!("member")), ("x-token" = json!("none"))),
     params(
         ("workspace_id" = WorkspaceId, Path),
-        ("before" = Option<TokenActivityId>, Query, description = "The `next` of the page before this one; left out for the first page"),
+        PartOf<TokenActivityPage>,
     ),
     responses(
         (status = 200, description = "One page of the entries", body = TokenActivityPage),
@@ -180,9 +173,9 @@ fn outcome(response: &Response) -> Option<Result<(), ApiErrorCode>> {
 pub(crate) async fn list_token_activity(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<AnyMemberSession>,
-    Query(Before { before }): Query<Before<TokenActivityId>>,
+    Query(part): Query<PartOf<TokenActivityPage>>,
 ) -> Result<Json<TokenActivityPage>, AppError> {
-    Ok(Json(state.db().token_activity(&scope, before).await?))
+    Ok(Json(state.db().token_activity(&scope, part).await?))
 }
 
 /// How much the caller's own API tokens read in this workspace on each of the last 90 days, the latest first.
@@ -198,15 +191,15 @@ pub(crate) async fn list_token_activity(
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "One line for each token and day", body = [TokenReads]),
+        (status = 200, description = "One line for each token and day", body = TokenReadsList),
         Refusals,
     )
 )]
 pub(crate) async fn list_token_reads(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<AnyMemberSession>,
-) -> Result<Json<Vec<TokenReads>>, AppError> {
-    Ok(Json(state.db().token_reads(&scope).await?))
+) -> Result<Json<TokenReadsList>, AppError> {
+    Ok(Json(state.db().token_reads(&scope).await?.into()))
 }
 
 #[cfg(test)]

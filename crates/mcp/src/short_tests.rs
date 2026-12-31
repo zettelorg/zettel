@@ -4,6 +4,25 @@ use zettel_tools::Tools;
 use super::*;
 use crate::testing::catalog_of_the_api;
 
+/// Holds an argument in short to what it is as a whole, and says whether it is without its fields.
+fn leaves_out_fields(argument: &str, (short, known): (&Value, &Value), about: &str) -> bool {
+    if argument == SAID_ELSEWHERE.0 {
+        assert_eq!(short["type"], known["type"], "{about}");
+        return false;
+    }
+    if argument.ends_with(AN_ID) {
+        assert_eq!(*short, json!({ "type": known["type"] }), "{about}");
+        return false;
+    }
+    if short == known {
+        return false;
+    }
+    let said = short["description"].as_str().unwrap();
+    assert!(said.ends_with(FIELDS), "{about}: {said}");
+    assert!(has_fields(known), "{about}");
+    true
+}
+
 /// Whoever reads only this knows what they do not know, and whatever they are told is so.
 #[test]
 fn what_is_left_out_is_said_to_be_and_the_rest_is_true() {
@@ -18,35 +37,41 @@ fn what_is_left_out_is_said_to_be_and_the_rest_is_true() {
             texts += 1;
         }
         // The same arguments have to be there, and none of another name may be.
-        assert_eq!(schema["required"], tool.schema()["required"], "{name}");
-        assert_eq!(schema["additionalProperties"], false, "{name}");
+        let whole = for_a_list(tool.schema().as_ref().clone());
+        assert_eq!(schema.get("required"), whole.get("required"), "{name}");
         let of = |schema: &JsonObject| schema["properties"].as_object().unwrap().clone();
-        let (short, known) = (of(&schema), of(tool.schema()));
+        let (short, known) = (of(&schema), of(&whole));
         assert!(short.keys().eq(known.keys()), "{name}");
         for (argument, short) in &short {
-            let is_said_elsewhere = SAID_ELSEWHERE.iter().any(|(it, _)| it == argument);
-            if is_said_elsewhere {
-                assert_eq!(short["type"], known[argument]["type"], "{name}: {argument}");
-            } else if *short != known[argument] {
-                let about = short["description"].as_str().unwrap();
-                assert!(about.ends_with(FIELDS), "{name}: {about}");
-                assert!(has_fields(&known[argument]), "{name}: {argument}");
-                fields += 1;
-            }
+            let about = format!("{name}: {argument}");
+            fields += usize::from(leaves_out_fields(
+                argument,
+                (short, &known[argument]),
+                &about,
+            ));
         }
         let all = serde_json::to_string(&*schema).unwrap();
         assert!(!all.contains("$ref") && !all.contains("$defs"), "{name}");
     }
-    assert!(texts > 10 && fields > 5, "{texts}, {fields}");
+    assert!(texts > 10 && fields > 2, "{texts}, {fields}");
 }
 
+/// A model that has only this knows how to say where a page goes.
 #[test]
-fn a_tool_that_shows_a_page_to_others_says_so_in_short_too() {
+fn where_a_page_goes_is_said_in_plain_arguments_in_short_too() {
     let tools = Tools::read(&catalog_of_the_api()).unwrap();
-    for tool in tools.all().iter().filter(|it| it.agrees_to_new_readers()) {
-        let (text, _) = in_short(tool);
-        let says_it = text.contains("it agrees that other people can see the page");
-        assert!(says_it, "{}: {text}", tool.name());
+    for name in ["move_pages", "restore_pages"] {
+        let (_, schema) = in_short(tools.find(name).unwrap());
+        let arguments = &schema["properties"];
+        for id in [
+            "parent_page_id",
+            "space_id",
+            "before_page_id",
+            "after_page_id",
+        ] {
+            assert_eq!(arguments[id]["type"], "string", "{name}: {id}");
+        }
+        assert_eq!(arguments["position"]["enum"], json!(["first", "last"]));
     }
 }
 

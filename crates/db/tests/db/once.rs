@@ -1,16 +1,12 @@
 //! A change that is asked for twice with one key happens once.
 
-use std::sync::Arc;
-
 use anyhow::{Context as _, Result};
 use zettel_api::{
     ApiErrorCode, ApiTokenSecret, ChangeKey, CommentBody, DisplayName, GroupName, InviteLabel,
-    InviteLifetime, InviteRole, InviteToken, Made, McpWrites, NewApiToken, NewInvite, NewPage,
-    NewPassword, NewTag, NewThread, NewWorkspace, PageOrder, PageTitle, ResetToken, SubpageCopy,
-    TagName, ThreadTarget, TokenLifetime, TokenName, TokenReach, TokenScope, WorkspaceName,
-    WorkspaceSlug,
+    InviteLifetime, InviteRole, InviteToken, Made, NewApiToken, NewInvite, NewPassword, NewPlace,
+    NewTag, NewWorkspace, PageDraft, PageId, PageTitle, ResetToken, SubpageCopy, TagName,
+    TokenLifetime, TokenName, TokenReach, TokenScope, WorkspaceName, WorkspaceSlug,
 };
-use zettel_db::approval::{Approver, Deed};
 use zettel_db::{
     Channel, Db, DbError, DoneAlready, Invitee, NamedChange, PasswordHash, Principal, Scope,
     SecretHash,
@@ -55,18 +51,20 @@ impl Stage {
     }
 
     async fn page(&self, scope: &Scope) -> Result<Made, DbError> {
+        self.page_at(scope, NewPlace::last_in(self.pages.team.top()))
+            .await
+    }
+
+    async fn page_at(&self, scope: &Scope, place: NewPlace) -> Result<Made, DbError> {
         let title = PageTitle::try_from("Soup".to_owned());
-        let page = NewPage {
-            parent: self.pages.team.top(),
-            order: PageOrder::Last,
+        let page = PageDraft {
+            place,
             title: title.map_err(|error| DbError::Internal(error.into()))?,
             icon: None,
-            markdown: None,
+            tags: Vec::new(),
         };
         let page = self.db.create_page(scope, &page).await?;
-        Ok(Made::Page {
-            page_id: page.node.id,
-        })
+        Ok(Made::Page { page_id: page.id })
     }
 
     async fn soups(&self) -> Result<usize> {
@@ -116,32 +114,15 @@ async fn a_change_without_a_key_happens_as_often_as_it_is_asked_for() -> Result<
     stage.test_db.close().await
 }
 
-#[derive(Debug)]
-struct Never;
-
-impl Approver for Never {
-    fn approves(&self, _: &Deed) -> bool {
-        false
-    }
-
-    fn look_of_title(&self, title: &str) -> String {
-        title.to_owned()
-    }
-
-    fn look_of_name(&self, name: &str) -> String {
-        name.to_owned()
-    }
-}
-
-/// So a program that only asks what a change would do can go on with the same key.
 #[tokio::test]
-async fn a_change_that_was_undone_or_refused_uses_no_key_up() -> Result<()> {
+async fn a_change_that_was_refused_uses_no_key_up() -> Result<()> {
     let stage = Stage::new().await?;
     let caller = change(ChangeKey::generate(), "a page");
     let caller = asks(&stage.db, &stage.world.a.member, caller).await?;
     let scope = stage.enter(&caller).await?;
-    let refused = stage.page(&scope.clone().asking(Arc::new(Never))).await;
-    assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict));
+    let nobodys = NewPlace::after(PageId::generate());
+    let nowhere = stage.page_at(&scope, nobodys).await;
+    assert_eq!(refused_as(nowhere), Some(ApiErrorCode::BadRequest));
     assert_eq!(stage.db.done_already(&caller).await?, None);
     stage.page(&scope).await?;
     assert_eq!((stage.soups().await?, stage.keys().await?), (1, 1));
@@ -248,9 +229,7 @@ async fn whoever_asks_again_is_told_what_was_made_while_they_can_see_it() -> Res
     let new = NewApiToken {
         name: TokenName::try_from("Backup".to_owned())?,
         scope: TokenScope::Read,
-        reach: TokenReach::Workspace {
-            mcp: McpWrites::Refused,
-        },
+        reach: TokenReach::EVERYWHERE,
         lifetime: TokenLifetime::Week,
     };
     let secret = ApiTokenSecret::from_bytes(&[8; 32]);
@@ -429,7 +408,7 @@ async fn a_copy_says_again_how_many_pages_it_leaves_out() -> Result<()> {
     let copy = copy_pages(&stage.db, &member, stage.pages.root, SubpageCopy::All).await?;
     assert!(copy.skipped_restricted > 0, "nothing was left out");
     let made = Made::Copy {
-        page_id: copy.page.node.id,
+        page_id: copy.id,
         skipped_restricted: copy.skipped_restricted,
     };
     let told = stage.db.done_already(&caller).await?;
@@ -470,14 +449,13 @@ async fn a_thread_and_a_comment_are_named_to_those_who_read_the_page() -> Result
     let (db, guest) = (&stage.db, &stage.world.a.guest);
     let page = stage.pages.extended;
     let body = CommentBody::try_from(words("Who brings the map?"))?;
-    let new = NewThread {
-        target: ThreadTarget::Page,
-        text: body.clone(),
-    };
     let began = asks(db, guest, change(ChangeKey::generate(), "a thread")).await?;
     let scope = stage.enter(&began).await?;
-    let thread_id = db.create_thread(&scope, page, &new).await?.id;
-    assert_eq!(refused_as(db.create_thread(&scope, page, &new).await), ONCE);
+    let thread_id = db.create_thread(&scope, page, &body).await?.id;
+    assert_eq!(
+        refused_as(db.create_thread(&scope, page, &body).await),
+        ONCE
+    );
     let answered = asks(db, guest, change(ChangeKey::generate(), "a comment")).await?;
     let scope = stage.enter(&answered).await?;
     let at = (page, thread_id);
@@ -525,9 +503,13 @@ async fn a_change_by_a_link_belongs_to_the_account_it_is_for() -> Result<()> {
     let link = SecretHash::of(&ResetToken::try_from(stage.world.reset_token.clone())?);
     let password = PasswordHash::of(&NewPassword::try_from("correct horse".to_owned())?);
     assert_eq!(db.done_already_by_somebody(named).await?, None);
+    assert_eq!(db.done_already_with_key(key).await?, None);
     db.reset_password(&link, &password, Some(named)).await?;
     let done = Some(DoneAlready { made: None });
     assert_eq!(db.done_already_by_somebody(named).await?, done);
+    assert_eq!(db.done_already_with_key(key).await?, done);
+    let another = ChangeKey::generate();
+    assert_eq!(db.done_already_with_key(another).await?, None);
     for other in [
         change(key, "another"),
         change(ChangeKey::generate(), "a new password"),

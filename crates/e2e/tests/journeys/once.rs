@@ -1,16 +1,17 @@
 //! Wherever a connection breaks, a change arrives at the server once at most, and nobody is told that it was
 //! made when they cannot know.
 //!
-//! Not from what the client says, but counted where it goes to the server, and in the database.
+//! Not from what the client says, but counted where it goes to the server, and in the database. `ztl` sends a change
+//! again by itself, with its key: what becomes of that is in `sent_again.rs`.
 
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use zettel_api::{PageId, TokenScope};
-use zettel_e2e::{Asked, Came, Connection, Moment, Settings, Stage, Tap, Told, shell};
+use zettel_e2e::{Asked, Came, Connection, Moment, Settings, Speaks, Stage, Tap, Told, shell};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Tree;
 
-use crate::desk::{ALL, Desk, Way, with_a_yes};
+use crate::desk::{ALL, Desk, Way};
 
 async fn stage() -> Result<(Stage, Tap)> {
     let db = TestDb::new().await?;
@@ -63,11 +64,11 @@ async fn end_without_twins(stage: Stage) -> Result<()> {
 async fn orders(stage: &Stage, name: &str) -> Result<[(&'static str, Value, String); 3]> {
     let [old, original] = [format!("old {name}"), format!("original {name}")];
     let (renamed, new) = (format!("renamed {name}"), format!("new {name}"));
-    let top = stage.pages.team.top();
+    let space = stage.pages.team.id;
     Ok([
         (
             "create_page",
-            json!({ "parent": top, "order": { "to": "last" }, "title": new }),
+            json!({ "space_id": space, "title": new }),
             new,
         ),
         (
@@ -79,17 +80,18 @@ async fn orders(stage: &Stage, name: &str) -> Result<[(&'static str, Value, Stri
             "change_page",
             json!({
                 "page_id": page(stage, &old).await?,
-                "body": { "edit": "set_title", "title": renamed },
+                "title": renamed,
             }),
             renamed,
         ),
     ])
 }
 
-/// Whether this is the call of a tool with a yes. The one before it, which asks for the line, has none.
+/// Whether this is the call of one of the tools of [`orders`].
 fn is_order(asked: &Asked) -> bool {
     let message: Value = serde_json::from_str(&asked.body).unwrap_or_default();
-    message["method"] == "tools/call" && message["params"]["arguments"]["destination"].is_string()
+    let tools = ["create_page", "duplicate_page", "change_page"];
+    message["method"] == "tools/call" && tools.iter().any(|tool| message["params"]["name"] == *tool)
 }
 
 fn only(mut seen: Vec<Asked>, meant: impl Fn(&Asked) -> bool) -> Vec<Asked> {
@@ -102,30 +104,21 @@ async fn an_assistant_changes_a_thing_once_wherever_the_connection_breaks() -> R
     let (stage, tap) = stage().await?;
     let member = stage.member(&stage.world.a.member)?;
     let mut kept = 0;
-    for way in ALL {
+    for way in [Speaks::Newest, Speaks::Older].map(Way::Directly) {
         let token = member.make_token("AI", TokenScope::Write).await?;
         let desk = Desk::new(way, &tap.url(), token.secret.expose()).await?;
         for moment in Moment::ALL {
             for (tool, order, title) in orders(&stage, &format!("{way:?} {moment:?}")).await? {
-                let order = with_a_yes(&desk, tool, order).await?;
                 tap.seen()?;
                 tap.cut(moment, is_order);
                 let told = desk.call(tool, order).await?;
-                let Told::Nothing(said) = &told else {
-                    anyhow::bail!("{title:?} was cut off: {told:?}");
-                };
+                ensure!(
+                    matches!(told, Told::Nothing(_)),
+                    "{title:?} was cut off: {told:?}"
+                );
                 let sent = only(tap.seen()?, is_order);
                 expect_once(&stage, &title, moment, &sent).await?;
-                match way {
-                    Way::Directly(_) => {
-                        kept += usize::from(sent[0].connection == Connection::Kept);
-                    }
-                    Way::ThroughZtl(_) => {
-                        assert!(said.contains("may have been done"), "{said}");
-                        // So there is none that could have ended just before.
-                        assert_eq!(sent[0].connection, Connection::New, "{title}");
-                    }
-                }
+                kept += usize::from(sent[0].connection == Connection::Kept);
             }
         }
     }
@@ -143,7 +136,6 @@ async fn a_connection_that_has_just_ended_does_not_make_two_of_one() -> Result<(
         let desk = Desk::new(way, &tap.url(), token.secret.expose()).await?;
         for round in 0..4 {
             for (tool, order, title) in orders(&stage, &format!("{way:?} {round}")).await? {
-                let order = with_a_yes(&desk, tool, order).await?;
                 tap.seen()?;
                 tap.close_idle();
                 let told = desk.call(tool, order).await?;
@@ -161,7 +153,7 @@ async fn a_connection_that_has_just_ended_does_not_make_two_of_one() -> Result<(
 }
 
 #[tokio::test]
-async fn ztl_changes_a_thing_once_and_reads_again_wherever_the_connection_breaks() -> Result<()> {
+async fn ztl_changes_a_thing_once_and_asks_again_wherever_the_connection_breaks() -> Result<()> {
     let (stage, tap) = stage().await?;
     let a = &stage.world.a;
     let secret = a.api_token(&stage.db, &a.member, TokenScope::Write).await?;
@@ -175,15 +167,11 @@ async fn ztl_changes_a_thing_once_and_reads_again_wherever_the_connection_breaks
         let old = page(&stage, &format!("Old-{moment:?}")).await?.0;
         let original = page(&stage, &format!("Original-{moment:?}")).await?.0;
         let body = json!({
-            "parent": stage.pages.team.top(), "order": { "to": "last" }, "title": format!("Raw-{moment:?}"),
-            "icon": null,
+            "space_id": space, "title": format!("Raw-{moment:?}"),
         });
         for (command, input, title) in [
             (
-                format!(
-                    "pages create --title New-{moment:?} --no-icon --order.to last --parent.in space \
-                     --parent.space-id {space}"
-                ),
+                format!("pages create --title New-{moment:?} --space-id {space}"),
                 String::new(),
                 format!("New-{moment:?}"),
             ),
@@ -193,7 +181,7 @@ async fn ztl_changes_a_thing_once_and_reads_again_wherever_the_connection_breaks
                 format!("Original-{moment:?} (copy)"),
             ),
             (
-                format!("pages change {old} --edit set_title --title Renamed-{moment:?}"),
+                format!("pages change {old} --title Renamed-{moment:?}"),
                 String::new(),
                 format!("Renamed-{moment:?}"),
             ),
@@ -205,14 +193,17 @@ async fn ztl_changes_a_thing_once_and_reads_again_wherever_the_connection_breaks
         ] {
             tap.cut(moment, is_change);
             let ran = home.run_with(&command, &input).await?;
-            let said = ran.failed(8);
-            assert!(said.contains("may have been done"), "{command}: {said}");
+            assert_eq!(ran.code, 0, "{command}: {ran:?}");
             let sent = only(tap.seen()?, is_change);
-            expect_once(&stage, &title, moment, &sent).await?;
-            assert_eq!(sent[0].connection, Connection::New, "{command}");
+            let came: Vec<Came> = sent.iter().map(|asked| asked.came).collect();
+            assert_eq!(came, [moment.came(), Came::Whole], "{command}");
+            assert_eq!(count(&stage, &title).await?, 1, "{command}");
+            // So there is none that could have ended just before.
+            let is_new = |asked: &Asked| asked.connection == Connection::New;
+            assert!(sent.iter().all(is_new), "{command}");
         }
 
-        // What only reads is asked for again, which is what is counted here as well.
+        // What only reads is asked for again as well.
         tap.cut(moment, |asked| asked.line.contains("/tree"));
         let read = home.run("pages list-tree").await?;
         assert_eq!(read.code, 0, "{read:?}");

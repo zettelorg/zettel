@@ -9,13 +9,16 @@ mod markdown;
 mod marking;
 mod memory;
 mod names;
+mod reading;
 mod recovery;
 mod refused;
 mod restoring;
+mod showing;
 mod stored;
 #[cfg(test)]
 pub(crate) mod testing;
 mod versions;
+mod with_files;
 mod writing;
 
 use utoipa_axum::router::OpenApiRouter;
@@ -24,9 +27,11 @@ use utoipa_axum::routes;
 pub(crate) use copies::duplicate;
 pub(crate) use first::{create, first_document};
 pub(crate) use incoming::name_text;
+pub(crate) use markdown::parsed;
 pub(crate) use marking::{Words, start_thread_on, take_off};
-pub(crate) use memory::{Claim, ContentTurns, claim_for_visitor};
+pub(crate) use memory::{Claim, ContentTurns, PATIENCE as MEMORY_PATIENCE, claim_for_visitor};
 pub(crate) use names::NameBook;
+pub(crate) use showing::{may_show, show};
 pub(crate) use stored::{Content, Found, read_for_export};
 
 use crate::AppState;
@@ -39,7 +44,7 @@ pub(crate) fn is_whole_page(id: &str) -> bool {
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(blocks::get_page_blocks, blocks::write_page_blocks))
-        .routes(routes!(markdown::read_page, markdown::write_page))
+        .routes(routes!(reading::read_page, markdown::write_page))
         .routes(routes!(recovery::get_page_recovery))
         .routes(routes!(recovery::recover_page))
         .routes(routes!(backlinks::list_page_backlinks))

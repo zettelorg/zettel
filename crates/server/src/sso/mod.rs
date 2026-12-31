@@ -55,7 +55,7 @@ pub(crate) struct ProviderPath {
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(methods::list_sign_in_methods))
+        .routes(routes!(methods::get_sign_in_methods))
         .routes(routes!(start::start_sso_sign_in))
         .routes(routes!(callback::finish_sso_sign_in))
         .routes(routes!(

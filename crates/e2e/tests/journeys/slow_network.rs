@@ -6,7 +6,8 @@ use anyhow::{Context as _, Result};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use zettel_api::{
-    ApiErrorBody, ApiErrorCode, MarkdownBody, WorkspaceEvent, WriteMarkdown, WrittenMarkdown,
+    ApiErrorBody, ApiErrorCode, MarkdownBody, MarkdownWrite, WorkspaceEvent, WriteMarkdown,
+    WrittenMarkdown,
 };
 use zettel_e2e::{CallError, Fault, Settings, Stage, Wire, until};
 use zettel_test_support::TestDb;
@@ -117,7 +118,7 @@ async fn half_a_request_changes_nothing() -> Result<()> {
 /// Somebody sends most of a long text, and then their line is gone without anybody being told. Nobody waits for
 /// them for long, and nothing of it is on the page.
 #[tokio::test]
-async fn whoever_stops_in_the_middle_of_a_long_text_is_told_that_nothing_was_changed() -> Result<()>
+async fn whoever_stops_in_the_middle_of_a_long_text_is_told_that_it_changed_nothing() -> Result<()>
 {
     let stage = Stage::new().await?;
     let a = &stage.world.a;
@@ -136,17 +137,17 @@ async fn whoever_stops_in_the_middle_of_a_long_text_is_told_that_nothing_was_cha
     line.read_to_end(&mut answer).await?;
     let answer = String::from_utf8(answer)?;
     let (head, body) = answer.split_once("\r\n\r\n").context("no answer")?;
-    assert!(head.starts_with("HTTP/1.1 400 "), "{head}");
+    assert!(head.starts_with("HTTP/1.1 503 "), "{head}");
     let ApiErrorBody { code, message, .. } = serde_json::from_str(body)?;
-    assert_eq!(code, ApiErrorCode::BadRequest);
-    assert!(message.contains("nothing was changed"), "{message}");
+    assert_eq!(code, ApiErrorCode::Unavailable);
+    assert!(message.contains("changed nothing"), "{message}");
 
     let member = stage.member(&a.member)?;
     let read = member.call("read_page", &[&page]).get::<MarkdownBody>();
     assert_eq!(read.await?.markdown, "");
     let markdown = "all of it ".repeat(150_000);
     let write = member.call("write_page", &[&page]);
-    let write = write.body(&WriteMarkdown::Append { markdown });
+    let write = write.body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
     write.get::<WrittenMarkdown>().await?;
     stage.end().await
 }

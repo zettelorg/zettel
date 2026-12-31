@@ -57,7 +57,10 @@
 mod apart;
 mod attempts;
 mod commit;
+mod lasting;
 mod open;
+mod places;
+mod told;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -68,7 +71,6 @@ use zettel_api::{
 };
 
 use crate::access::{open_general, welcome};
-use crate::approval::{self, Told};
 use crate::audit::record_apart;
 use crate::codec::decode;
 use crate::public::{end_dead_links, may_end_links};
@@ -79,8 +81,14 @@ use crate::{
 };
 pub(crate) use apart::ApartTx;
 pub(crate) use attempts::retry;
+use commit::Open;
 pub use commit::WRITE_LIMIT;
-use commit::{Open, Row};
+pub(crate) use lasting::{Ready, waits_for_nothing};
+#[cfg(test)]
+pub(crate) use places::MOST_LEFT_BEHIND;
+pub(crate) use places::{Lane, Places};
+pub(crate) use told::Subject;
+use told::{Told, conclude};
 
 /// A write to accounts and sessions, outside any workspace.
 #[derive(Debug)]
@@ -153,7 +161,6 @@ impl WriteTx {
         .await?;
         // Nobody else knows the id yet, so this does not wait.
         self.open.turn = Some(self.open.db.queue.turn(workspace).await?);
-        self.open.row = Row::New;
         let general = open_general(self.conn(), workspace, creator).await?;
         let entry = InstanceAudit::WorkspaceCreated { workspace, name };
         entry.record(self.conn(), Actor::Account(creator)).await?;
@@ -362,13 +369,8 @@ impl WorkspaceTx {
         self.signal(WorkspaceSignal::AccessChanged(readers));
     }
 
-    /// What the functions that write in it have said about it.
-    pub(crate) fn told(&mut self) -> &mut Told {
-        &mut self.told
-    }
-
     /// Ends the public links that nobody answers for after it, whatever it was that it did: see
-    /// [`crate::public`]. Refuses as [`Refusal::NOT_APPROVED`] what somebody has to agree to and does not.
+    /// [`crate::public`].
     pub(crate) async fn commit(mut self) -> Result<(), DbError> {
         self.conclude().await?;
         self.locked.store().await
@@ -386,7 +388,7 @@ impl WorkspaceTx {
 
     /// Everything before the commit itself.
     async fn conclude(&mut self) -> Result<(), DbError> {
-        let made = approval::conclude(self).await?;
+        let made = conclude(self).await?;
         self.locked.open.made = made.map(|made| (made, Some(self.locked.workspace)));
         if may_end_links(&self.locked.signals) {
             let workspace = self.scope.workspace_id();

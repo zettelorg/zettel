@@ -9,6 +9,7 @@ use zettel_api::{AccessListId, PageId, SpaceId, TagId, UserId, WorkspaceId};
 use zettel_doc::blocks::SearchText;
 
 use super::uuids;
+use crate::tree::part;
 use crate::{Db, DbError};
 
 /// How many versions one question gets.
@@ -108,7 +109,7 @@ impl Db {
                 AND id > $2 AND trashed_at IS NULL ORDER BY id LIMIT $3",
         )
         .bind(workspace.0)
-        .bind(after.map_or(Uuid::nil(), |page| page.0))
+        .bind(part::after(after.map(|page| page.0)))
         .bind(VERSIONS)
         .fetch_all(&self.pool)
         .await?;

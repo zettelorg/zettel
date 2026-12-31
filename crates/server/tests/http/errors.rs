@@ -47,6 +47,7 @@ fn every_error_code_round_trips_through_its_status() {
         (ApiErrorCode::PayloadTooLarge, 413, "payload_too_large"),
         (ApiErrorCode::RateLimited, 429, "rate_limited"),
         (ApiErrorCode::PageBusy, 429, "page_busy"),
+        (ApiErrorCode::StillFetching, 429, "still_fetching"),
         (ApiErrorCode::Internal, 500, "internal"),
         (ApiErrorCode::Unavailable, 503, "unavailable"),
     ] {
@@ -61,6 +62,14 @@ fn every_error_code_round_trips_through_its_status() {
     assert_eq!(ApiError::bad_request("x").code(), ApiErrorCode::BadRequest);
     assert_eq!(ApiError::not_found("x").code(), ApiErrorCode::NotFound);
     assert_eq!(ApiError::internal().code(), ApiErrorCode::Internal);
+}
+
+/// Whoever hears it is to try again, and the answer says when: for the browser, `ztl` and AI clients alike.
+#[test]
+fn whatever_passes_by_itself_says_when_to_try_again() {
+    let away = ApiError::new(ApiErrorCode::Unavailable, "x").into_response();
+    let sent = away.headers().get(header::RETRY_AFTER);
+    assert_eq!(sent.map(|value| value.as_bytes()), Some(&b"2"[..]));
 }
 
 #[test]

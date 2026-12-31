@@ -5,8 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    Import, ImportId, ImportItemFilter, ImportItems, ImportWarning, ItemOrdinal, PublicConsent,
-    StartImport, WorkspaceId,
+    Import, ImportId, ImportItemFilter, ImportItems, ImportList, ImportWarning, PartOf,
+    PublicConsent, StartImport, WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -21,15 +21,14 @@ pub(crate) struct ImportPath {
     import_id: ImportId,
 }
 
-/// `?state=&warning=&after=`
+/// `?state=&warning=`
 #[derive(Debug, Deserialize)]
 pub(crate) struct WhichItems {
     state: Option<ImportItemFilter>,
     warning: Option<ImportWarning>,
-    after: Option<ItemOrdinal>,
 }
 
-/// Lists the newest 100 imports of the caller, newest first; an admin gets those of everybody.
+/// Lists the imports of the caller, newest first; an admin gets those of everybody.
 ///
 /// What an import of somebody else is about, an admin does not see: neither what its file is called, nor its labels
 /// and notes.
@@ -40,17 +39,19 @@ pub(crate) struct WhichItems {
     extensions(("x-audience" = json!("full_member")), ("x-token" = json!("none"))),
     params(
         ("workspace_id" = WorkspaceId, Path),
+        PartOf<ImportList>,
     ),
     responses(
-        (status = 200, description = "The imports", body = [Import]),
+        (status = 200, description = "One part of the imports", body = ImportList),
         Refusals,
     )
 )]
 pub(crate) async fn list_imports(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
-) -> Result<Json<Vec<Import>>, AppError> {
-    Ok(Json(state.db().imports(&scope).await?))
+    Query(part): Query<PartOf<ImportList>>,
+) -> Result<Json<ImportList>, AppError> {
+    Ok(Json(state.db().imports(&scope, part).await?))
 }
 
 /// Shows how far an import is, and what it does or would do.
@@ -80,7 +81,7 @@ pub(crate) async fn get_import(
     Ok(Json(state.db().import(&scope, import_id).await?))
 }
 
-/// Lists the notes of an import and what becomes of each, 500 at a time.
+/// Lists the notes of an import and what becomes of each.
 ///
 /// One of somebody else is `not_found`, unless the caller is an admin, who does not see which notes they are.
 #[utoipa::path(
@@ -93,7 +94,7 @@ pub(crate) async fn get_import(
         ("import_id" = ImportId, Path),
         ("state" = Option<ImportItemFilter>, Query, description = "Only those in this state; left out for all"),
         ("warning" = Option<ImportWarning>, Query, description = "Only those with this warning; left out for all"),
-        ("after" = Option<ItemOrdinal>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<ImportItems>,
     ),
     responses(
         (status = 200, description = "One part of the notes", body = ImportItems),
@@ -104,12 +105,11 @@ pub(crate) async fn list_import_items(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
     PathParams(ImportPath { import_id }): PathParams<ImportPath>,
+    Query(part): Query<PartOf<ImportItems>>,
     Query(which): Query<WhichItems>,
 ) -> Result<Json<ImportItems>, AppError> {
     let only = (which.state, which.warning);
-    let items = state
-        .db()
-        .import_items(&scope, import_id, only, which.after);
+    let items = state.db().import_items(&scope, import_id, only, part);
     Ok(Json(items.await?))
 }
 

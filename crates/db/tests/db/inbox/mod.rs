@@ -18,8 +18,8 @@ use anyhow::{Result, ensure};
 use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
 use zettel_api::{
-    CommentBody, CommentId, Inline, NewThread, Notification, NotificationId, NotificationKind,
-    NotificationState, PageId, ThreadTarget, Unread, UserId,
+    CommentBody, CommentId, Inline, Notification, NotificationId, NotificationKind,
+    NotificationState, PageId, PartOf, Unread, UserId,
 };
 use zettel_db::{Committed, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::{CommentWorld, words};
@@ -48,11 +48,8 @@ fn mentioning(text: &str, people: &[UserId]) -> Result<CommentBody> {
 }
 
 /// A new thread about a whole page that mentions these people.
-fn thread_for(text: &str, people: &[UserId]) -> Result<NewThread> {
-    Ok(NewThread {
-        target: ThreadTarget::Page,
-        text: mentioning(text, people)?,
-    })
+fn thread_for(text: &str, people: &[UserId]) -> Result<CommentBody> {
+    mentioning(text, people)
 }
 
 /// Who has a notification of a comment and of which kind, as the table has it, whatever they can open.
@@ -135,9 +132,11 @@ async fn inbox(stage: &Stage, reader: &Scope) -> Result<Vec<Notification>> {
     let db = &stage.db;
     let (mut all, mut before) = (Vec::new(), None);
     loop {
-        let part = db.notifications(reader, None, before).await?;
-        ensure!(part.notifications.len() <= 50, "a part is 50 at most");
-        all.extend(part.notifications);
+        let part = db
+            .notifications(reader, None, PartOf::behind(before))
+            .await?;
+        ensure!(part.items.len() <= 50, "a part is 50 at most");
+        all.extend(part.items);
         match part.next {
             Some(next) => before = Some(next),
             None => break,
@@ -157,10 +156,12 @@ async fn inbox(stage: &Stage, reader: &Scope) -> Result<Vec<Notification>> {
         "the count {counted:?} is not of the list, which has {unread} unread"
     );
     for state in [NotificationState::Unread, NotificationState::Read] {
-        let part = db.notifications(reader, Some(state), None).await?;
+        let part = db
+            .notifications(reader, Some(state), PartOf::default())
+            .await?;
         let of_all = all.iter().filter(|told| told.state == state).take(50);
         let (part, of_all): (Vec<_>, Vec<_>) = (
-            part.notifications.iter().map(|told| told.id).collect(),
+            part.items.iter().map(|told| told.id).collect(),
             of_all.map(|told| told.id).collect(),
         );
         ensure!(

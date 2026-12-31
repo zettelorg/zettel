@@ -3,16 +3,16 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{PageId, RecentPage, WorkspaceId};
+use zettel_api::{PageId, PartOf, RecentPageList, WorkspaceId};
 
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberSession, PageScoped, Scoped};
 use crate::error::Refusals;
-use crate::http::PathParams;
+use crate::http::{PathParams, Query};
 use crate::pages::PagePath;
 
-/// Lists the pages the caller opened last, newest first, at most 200.
+/// Lists the pages the caller opened last, newest first.
 ///
 /// A page that they cannot see any more, or that is in the trash, is left out.
 #[utoipa::path(
@@ -24,21 +24,22 @@ use crate::pages::PagePath;
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
         ("x-in-space" = json!(true)),
-        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
+        PartOf<RecentPageList>,
     ),
     responses(
-        (status = 200, description = "The pages", body = [RecentPage]),
+        (status = 200, description = "One part of the pages", body = RecentPageList),
         Refusals,
     )
 )]
 pub(crate) async fn list_recent_pages(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
-) -> Result<Json<Vec<RecentPage>>, AppError> {
-    Ok(Json(state.db().recent(&scope).await?))
+    Query(part): Query<PartOf<RecentPageList>>,
+) -> Result<Json<RecentPageList>, AppError> {
+    Ok(Json(state.db().recent(&scope, part).await?))
 }
 
 /// Remembers that the caller opened a page just now.

@@ -51,7 +51,8 @@ export class Session {
   private storage: StorageState = "ok";
   /** Changes that a reader's editor made by itself. The server never got them. */
   private stray = 0;
-  private readonly offering: Offering;
+  /** What of it is on screen for copying, and its unsent words line by line. */
+  readonly offering: Offering;
   /** What is typed into a document that was given up a moment ago. */
   readonly late: Late;
   private readonly stopWatching: () => void;

@@ -12,10 +12,14 @@ fn types() -> Value {
     let holds = |name: &str| json!({ "type": "object", "properties": { "it": reference(name) } });
     let secret = json!({ "type": "string", "format": "secret" });
     json!({
-        "AccessLevel": words, "Grantee": words, "GuestLevel": words,
+        "AccessLevel": words, "Grantee": words, "GivenLevel": words, "GuestLevel": words,
         "InviteRole": words, "WorkspaceRole": words,
         "Invite": { "oneOf": [holds("InviteRole"), { "type": "null" }] },
         "Link": secret,
+        "LinkList": { "type": "object", "properties": {
+            "items": { "type": "array", "items": reference("Link") }, "next": reference("NoNext"),
+        } },
+        "NoNext": { "type": "null" },
         "Created": { "type": "object", "properties": {
             "links": { "type": "array", "items": reference("Link") },
         } },
@@ -171,8 +175,12 @@ fn every_rule_is_enforced() {
             "`x-mcp: core` is for",
         ),
         (
-            json!({ "x-effect": "share", "x-mcp": "core" }),
+            json!({ "x-effect": "destroy", "x-token": "full", "x-mcp": "core" }),
             "`x-mcp: core` is for",
+        ),
+        (
+            json!({ "x-token": "none", "x-mcp": "off" }),
+            "`x-mcp: off` is for",
         ),
         (
             json!({ "parameters": in_query(json!(null)) }),
@@ -189,6 +197,10 @@ fn every_rule_is_enforced() {
         (
             json!({ "requestBody": sends("Grantee") }),
             "the type Grantee, so",
+        ),
+        (
+            json!({ "requestBody": sends("GivenLevel") }),
+            "the type GivenLevel, so",
         ),
         (
             json!({ "requestBody": sends("GuestLevel") }),
@@ -211,8 +223,12 @@ fn every_rule_is_enforced() {
             "has the secret SignIn",
         ),
         (
-            json!({ "responses": answers(&json!({ "type": "array", "items": reference("Link") })) }),
+            json!({ "responses": answers(&reference("LinkList")) }),
             "has the secret Link",
+        ),
+        (
+            json!({ "responses": answers(&json!({ "type": "array", "items": reference("Page") })) }),
+            "answers with a bare list",
         ),
     ];
     for (changes, want) in cases {
@@ -238,6 +254,7 @@ fn what_the_rules_allow() {
         json!({ "x-token": "write", "x-audience": "token" }),
         json!({ "operationId": "delete_page", "x-effect": "destroy" }),
         json!({ "x-in-space": true, "x-mcp": "core" }),
+        json!({ "x-mcp": "off" }),
         json!({ "summary": format!("{}.", "a".repeat(199)) }),
     ] {
         assert_eq!(said(&changes), [""; 0], "{changes}");
@@ -253,7 +270,7 @@ fn problems(routes: &[(&str, Value)]) -> Vec<String> {
 
 #[test]
 fn an_id_in_the_address_is_of_the_type_it_is_called_after() {
-    let types = json!({ "ApiTokenId": { "type": "string", "format": "uuid" } });
+    let types = json!({ "ApiTokenId": { "type": "string", "format": "id" } });
     let said = |name: &str, kind: &str| {
         let parameters = json!([parameter("path", name, true, &reference(kind))]);
         let operation = with(good(), &json!({ "parameters": parameters }));
@@ -326,7 +343,7 @@ fn what_only_reads_needs_only_a_token_that_reads() {
 }
 
 #[test]
-fn a_change_of_access_answers_without_the_new_state() {
+fn a_change_of_access_answers_only_what_somebody_without_access_may_be_told() {
     let share = json!({ "x-effect": "share", "x-token": "full" });
     let nothing = json!({ "responses": { "204": { "description": "" } } });
     for path in [
@@ -340,6 +357,12 @@ fn a_change_of_access_answers_without_the_new_state() {
             problems(&[(path, with(with(good(), &share), &nothing))]),
             [""; 0]
         );
+        for answer in ["AccessChanged", "LevelSet"] {
+            let changed = json!({ "responses": answers(&reference(answer)) });
+            let changed = with(with(good(), &share), &changed);
+            let types = json!({ answer: { "type": "object", "properties": {} } });
+            assert!(Catalog::read(&document(&[(path, changed)], &types)).is_ok());
+        }
     }
     let get = json!({ "x-effect": null, "requestBody": null });
     let get = with(good(), &get);
@@ -347,6 +370,31 @@ fn a_change_of_access_answers_without_the_new_state() {
         problems(&[("get /api/pages/{page_id}/access", get)]),
         [""; 0]
     );
+}
+
+#[test]
+fn a_change_answers_with_what_there_is_now() {
+    let nothing = json!({ "responses": { "204": { "description": "" } } });
+    let silent = |changes: &Value| {
+        let route = with(with(good(), changes), &nothing);
+        problems(&[(ROUTE, route)])
+    };
+    for changes in [
+        json!({}),
+        json!({ "x-effect": "share", "x-token": "full" }),
+        json!({ "x-effect": "add" }),
+    ] {
+        let found = silent(&changes);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("what there is now"), "{found:?}");
+    }
+    for changes in [
+        json!({ "x-effect": "destroy", "x-token": "full" }),
+        json!({ "x-token": "none" }),
+        json!({ "x-not-built": true }),
+    ] {
+        assert_eq!(silent(&changes), [""; 0], "{changes}");
+    }
 }
 
 #[test]
@@ -387,6 +435,30 @@ fn only_so_many_tools_are_in_the_first_list() {
     let found = problems(&routes);
     assert_eq!(
         found,
-        ["the document: 21 routes are `x-mcp: core`; at most 20 may be"]
+        ["the document: 16 routes are `x-mcp: core`; at most 15 may be"]
     );
+}
+
+/// Whoever reads the document for the first time is not told of it, and could never call the route.
+#[test]
+fn nothing_that_is_deprecated_is_needed() {
+    let page = parameter("path", "page_id", true, &reference("PageId"));
+    let old = |required: bool| {
+        let mut old = parameter("query", "old", required, &reference("PageId"));
+        old["deprecated"] = true.into();
+        complaints(&json!({ "parameters": [page, old] }), &json!({}))
+    };
+    assert_eq!(old(false), Vec::<String>::new());
+    assert!(
+        old(true)[0].contains("old is deprecated"),
+        "{:?}",
+        old(true)
+    );
+    let field = |required: Value| {
+        let old = json!({ "type": "string", "deprecated": true });
+        let edit = json!({ "type": "object", "properties": { "set": old }, "required": required });
+        complaints(&json!({}), &json!({ "PageEdit": edit }))
+    };
+    assert_eq!(field(json!([])), Vec::<String>::new());
+    assert!(field(json!(["set"]))[0].contains("set is deprecated"));
 }

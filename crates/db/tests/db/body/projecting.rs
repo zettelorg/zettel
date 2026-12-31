@@ -25,11 +25,11 @@ fn at(end: Position, seq: u32) -> Position {
     }
 }
 
-fn text(lines: &[&str]) -> Vec<Block> {
+pub(super) fn text(lines: &[&str]) -> Vec<Block> {
     lines.iter().map(|line| paragraph(line)).collect()
 }
 
-async fn project(
+pub(super) async fn project(
     server: &Server,
     page: PageId,
     at: Position,

@@ -5,6 +5,7 @@ import {
   call,
   claim,
   fillSignIn,
+  itemsIn,
   newPerson,
   read,
   signIn,
@@ -64,7 +65,7 @@ async function spaceOf(page: Page, slug: string, page_id: string): Promise<strin
   const { body } = await call(page, `GET ${W}/pages/{page_id}`, {
     path: { workspace_id: await workspaceId(page, slug), page_id },
   });
-  return read(body, "node", "space_id");
+  return read(body, "in_space_id");
 }
 
 test("Ana writes a note with the keyboard alone, and it is a page in her private space that nobody else can open", async ({
@@ -152,6 +153,8 @@ test("a note whose text arrived, though no answer came, is not put there a secon
   await page.keyboard.type("Feed the cat\nAnd the fish");
   // The server takes the text, and its answer is lost on the way back.
   await page.route(TEXT, async (route) => {
+    // The page is read before anything is written there, and that has its answer.
+    if (route.request().method() === "GET") return route.continue();
     await route.fetch();
     await route.abort();
   });
@@ -204,7 +207,7 @@ test("in several workspaces a note goes to the one that was used last, or to the
   const spaces = await call(page, `GET ${W}/spaces`, {
     path: { workspace_id: await workspaceId(page, "work") },
   });
-  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const all = itemsIn(spaces.body);
   const own = all.find((space) => read(at(space, "kind"), "kind") === "private");
   expect(await spaceOf(page, "work", workId)).toBe(read(own, "id"));
 

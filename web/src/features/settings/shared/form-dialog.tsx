@@ -1,5 +1,7 @@
 import { useId, type ReactNode, type SyntheticEvent } from "react";
 
+import { TypedBefore } from "@/features/changes";
+import type { GivenUp } from "@/lib/form-draft";
 import { useOnePress } from "@/lib/one-press";
 import { useOverdue } from "@/lib/useOverdue";
 import { ALERT_DIALOG_PATIENCE_MS, Button, Dialog, FormError } from "@/ui";
@@ -25,6 +27,11 @@ export interface FormDialogProps {
    */
   onSubmit: () => void;
   onClose: () => void;
+  /**
+   * What is typed, as `useFormDraft` keeps it. Cancel gives it up. Every other way out, such as
+   * Escape or a press beside the dialog, may be a slip, and keeps it.
+   */
+  draft?: GivenUp;
   /** The fields. */
   children: ReactNode;
 }
@@ -47,6 +54,7 @@ export function FormDialog({
   error,
   onSubmit,
   onClose,
+  draft,
   children,
 }: FormDialogProps) {
   const formId = useId();
@@ -54,7 +62,12 @@ export function FormDialog({
   const overdue = useOverdue(pending, ALERT_DIALOG_PATIENCE_MS);
   const held = pending && !overdue;
   // Once for each request, however fast the button is pressed twice.
-  const press = useOnePress(pending);
+  const press = useOnePress(pending, draft?.ended);
+  const leave = () => {
+    // One that takes too long may not have arrived: what was typed is not given up with it.
+    if (!overdue) draft?.forget();
+    onClose();
+  };
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     // Enter in a field asks too, also while the button is busy.
@@ -77,7 +90,7 @@ export function FormDialog({
               through.
             </p>
           )}
-          <Button onClick={onClose} disabled={held}>
+          <Button onClick={leave} disabled={held}>
             {overdue ? "Close" : "Cancel"}
           </Button>
           <Button
@@ -94,6 +107,7 @@ export function FormDialog({
     >
       <form id={formId} noValidate onSubmit={submit} className="flex flex-col gap-4">
         {children}
+        {draft !== undefined && <TypedBefore since={draft.since} />}
         <FormError>{error}</FormError>
       </form>
     </Dialog>

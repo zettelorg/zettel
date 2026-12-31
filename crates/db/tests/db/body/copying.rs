@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Block, BlockContent, FileId, ImageAlign, Inline, PageId, PageOrder,
-    PageTitle, ParentRef, SubpageCopy,
+    AccessLevel, ApiErrorCode, Block, BlockContent, FileId, ImageAlign, Inline, PageId, PageTitle,
+    ParentRef, PartOf, SubpageCopy,
 };
 use zettel_collab::fresh_document;
 use zettel_db::body::{BodyRef, FirstBody, PageContent};
@@ -66,12 +66,7 @@ async fn copy(server: &Server, page: PageId) -> Result<PageId> {
     let plan = db.plan_copy(scope, page, SubpageCopy::All).await?;
     let text = text_of(server, &plan).await?;
     let copied = db.duplicate_page(scope, &plan, Some(server.writer()), &text);
-    Ok(copied
-        .await?
-        .context("the pages have changed")?
-        .page
-        .node
-        .id)
+    Ok(copied.await?.context("the pages have changed")?.id)
 }
 
 /// The blocks of a page, read from its document and from what was made of it: the two are the same.
@@ -86,11 +81,14 @@ async fn blocks(server: &Server, page: PageId) -> Result<Vec<Block>> {
 
 /// The copy of the page with this title below `parent`.
 async fn child(server: &Server, parent: PageId, title: &str) -> Result<PageId> {
-    let tree = server.db().tree_page(&server.scope, None).await?;
-    let mut pages = tree.pages.into_iter();
+    let tree = server
+        .db()
+        .tree_page(&server.scope, PartOf::default())
+        .await?;
+    let mut pages = tree.items.into_iter();
     let is_it = |page: &zettel_api::PageNode| {
         let placement = zettel_api::Placement::Child { parent_id: parent };
-        page.placement == placement && page.title.as_str() == title
+        page.placement() == placement && page.title.as_str() == title
     };
     Ok(pages.find(is_it).context("no such copy")?.id)
 }
@@ -148,7 +146,7 @@ async fn links_between_copied_pages_and_files_lead_to_the_copies() -> Result<()>
     assert_eq!(named.pages, [copied].into());
     let access = db.page_access(&server.scope, hotel_copy, AccessLevel::View);
     let access = access.await?;
-    let files = db.page_files(&access, None).await?.files;
+    let files = db.page_files(&access, PartOf::default()).await?.items;
     let [file] = &files[..] else {
         anyhow::bail!("one file goes along: {files:?}");
     };
@@ -164,9 +162,9 @@ async fn links_between_copied_pages_and_files_lead_to_the_copies() -> Result<()>
 
     // Search and backlinks know the copies at once.
     let access = db.page_access(&server.scope, hotel_copy, AccessLevel::View);
-    let linking = db.backlinks(&access.await?, None).await?;
+    let linking = db.backlinks(&access.await?, PartOf::default()).await?;
     assert_eq!(
-        linking.pages.iter().map(|it| it.id).collect::<Vec<_>>(),
+        linking.items.iter().map(|it| it.id).collect::<Vec<_>>(),
         [copied]
     );
     assert!(
@@ -221,17 +219,16 @@ async fn what_changes_while_a_copy_is_prepared_makes_it_plan_again() -> Result<(
         .await?;
     bodies.write(hotel, &[image(photo)]).await?;
     let count = "SELECT count(*)::text FROM pages";
-    let new = zettel_api::NewPage {
-        parent: ParentRef::Page { page_id: trip },
-        order: PageOrder::Last,
+    let new = zettel_api::PageDraft {
+        place: zettel_api::NewPlace::last_in(ParentRef::Page { page_id: trip }),
         title: PageTitle::try_from("Flight".to_owned())?,
         icon: None,
-        markdown: None,
+        tags: Vec::new(),
     };
 
     let plan = db.plan_copy(scope, trip, SubpageCopy::All).await?;
     let text = text_of(&server, &plan).await?;
-    let added = db.create_page(scope, &new).await?.node.id;
+    let added = db.create_page(scope, &new).await?.id;
     let before = server.test_db.texts(count, &[]).await?;
     let writer = Some(server.writer());
     assert!(
@@ -248,7 +245,7 @@ async fn what_changes_while_a_copy_is_prepared_makes_it_plan_again() -> Result<(
             .await?
             .is_none()
     );
-    db.restore_page(scope, hotel, &zettel_api::RestorePage::Original)
+    db.restore_page(scope, hotel, &zettel_api::PageRestore::Original)
         .await?;
     server
         .run("DELETE FROM files WHERE page_id = $1", hotel)

@@ -3,25 +3,26 @@
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, CurrentToken, Made, McpWrites,
+    AccessLevel, ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, CurrentToken, Made,
     NewApiToken, Person, SpaceId, TokenReach, TokenScope, UserId, WorkspaceRole,
 };
 
 use super::read_all;
 use crate::codec::decode;
-use crate::principal::stored_reach;
+use crate::principal::{reach_columns, stored_reach};
 use crate::write::{WorkspaceTx, retry};
 use crate::{
-    Authority, Credential, Db, DbError, Principal, Refusal, Scope, SecretHash, WorkspaceAudit,
-    WorkspaceSignal,
+    Credential, Db, DbError, Principal, Refusal, Scope, SecretHash, WorkspaceAudit, WorkspaceSignal,
 };
 
 impl Refusal {
     /// For a new API token whose reach does not fit its scope.
     pub const WRONG_REACH: Self = Self::new(
         ApiErrorCode::BadRequest,
-        "this scope does not go with this reach",
-    );
+        "this scope does not go with this reach: a token for one space has the scope `read` or `write`, and one with which \
+         AI clients are to only read has the scope `read`",
+    )
+    .in_field("reach");
 }
 
 /// The columns of a [`TokenRow`].
@@ -52,24 +53,17 @@ impl TryFrom<TokenRow> for ApiToken {
     type Error = DbError;
 
     fn try_from(row: TokenRow) -> Result<Self, DbError> {
+        let scope = decode(row.scope.as_str())?;
         Ok(Self {
             id: ApiTokenId(row.id),
             name: decode(row.name)?,
-            scope: decode(row.scope.as_str())?,
-            reach: stored_reach(row.space_id, row.mcp_writes_everywhere),
+            scope,
+            reach: stored_reach(scope, row.space_id, row.mcp_writes_everywhere),
             last_four: row.last_four,
             created_at: row.created_at.into(),
             last_used_at: row.last_used_at.map(Into::into),
             expires_at: row.expires_at.into(),
         })
-    }
-}
-
-/// How a [`TokenReach`] is stored: its space, and whether an AI client may write everywhere.
-fn reach_columns(reach: TokenReach) -> (Option<Uuid>, bool) {
-    match reach {
-        TokenReach::Space { space_id } => (Some(space_id.0), false),
-        TokenReach::Workspace { mcp } => (None, mcp == McpWrites::Allowed),
     }
 }
 
@@ -194,16 +188,14 @@ impl Db {
         tx.require(role_for(new.scope))?;
         // A password reset looks for tokens once, after it has waited for sessions. One that another
         // token made meanwhile would survive it.
-        if tx.scope().authority() != Authority::Session {
-            return Err(Refusal::TOKEN_TOO_WEAK.into());
-        }
+        tx.scope().authority().is_a_person()?;
         if !new.reach.fits(new.scope) {
             return Err(Refusal::WRONG_REACH.into());
         }
         if let TokenReach::Space { space_id } = new.reach {
             tx.space(space_id, AccessLevel::View).await?;
         }
-        let (space, mcp_writes_everywhere) = reach_columns(new.reach);
+        let (space, mcp_writes_everywhere) = reach_columns(new.scope, new.reach);
         let id = ApiTokenId::generate();
         let row: TokenRow = sqlx::query_as(with_token_columns!(
             "INSERT INTO api_tokens

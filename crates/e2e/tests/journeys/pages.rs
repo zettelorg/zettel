@@ -2,9 +2,9 @@
 
 use anyhow::Result;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, MovePage, NewSpace, Page,
-    PageEdit, PageId, PageOrder, ParentRef, RestorePage, RestrictKeep, RestrictPage, SetGrant,
-    Space, TrashPages, TrashPart, WorkspaceEvent,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, ChangePage, GrantChange, GrantWish, Grantee,
+    MovePage, NewPlace, NewSpace, Page, PageEdit, PageId, PageMove, ParentRef, RestrictKeep,
+    RestrictPage, SetAccess, SetGrant, Space, TrashPages, TrashPart, TrashedPages, WorkspaceEvent,
 };
 use zettel_e2e::{CallError, Member, Stage, refused, typed};
 
@@ -44,10 +44,7 @@ fn removed(pages: &[PageId]) -> WorkspaceEvent {
 
 async fn rename(member: &Member, page: PageId, title: &str) -> Result<(), CallError> {
     let title = typed(title)?;
-    let edit = PageEdit::SetTitle {
-        title,
-        expected: None,
-    };
+    let edit = ChangePage::from(PageEdit::of_title(title, None));
     let call = member.call("change_page", &[&page]).body(&edit);
     call.get::<Page>().await?;
     Ok(())
@@ -116,13 +113,12 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     family.expect("above", heard, [all, all, soups]).await?;
 
     // Soup moves out from under the cookbook, with what is below it.
-    let up = MovePage {
-        parent: top,
-        order: PageOrder::First,
+    let up = MovePage::from(PageMove {
+        place: NewPlace::first_in(top),
         access_change: AccessChangeConsent::Ask,
-    };
+    });
     let moved: Page = owner.call("move_page", &[&soup]).body(&up).get().await?;
-    assert_eq!(moved.node.space_id, Some(kitchen.id));
+    assert_eq!(moved.in_space_id, Some(kitchen.id));
     let edited = [changed(&[soup])];
     let heard = [&edited[..], &edited[..], &edited[..]];
     family.expect("moved", heard, [all, all, soups]).await?;
@@ -132,7 +128,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
         keep: RestrictKeep::OnlyMe,
     };
     let restrict = owner.call("restrict_page", &[&soup]).body(&restrict);
-    restrict.done().await?;
+    restrict.get::<zettel_api::AccessChanged>().await?;
     let heard: [&[_]; 3] = [&[], &[AccessChanged], &[AccessChanged]];
     let rest: &[&str] = &["Z cookbook"];
     family.expect("restricted", heard, [all, rest, &[]]).await?;
@@ -147,7 +143,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     }
 
     let open = owner.call("inherit_page_access", &[&soup]);
-    open.done().await?;
+    open.get::<zettel_api::AccessChanged>().await?;
     // For the member they are pages like any other in the space now.
     let heard: [&[_]; 3] = [&shared, &shared[..1], &[]];
     family
@@ -160,16 +156,16 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
 
     // Into the trash and back, together with what is below it.
     let trash = member.call("trash_page", &[&soup]);
-    trash.done().await?;
+    trash.get::<Page>().await?;
     let gone = [removed(&[soup, broth])];
     let heard = [&gone[..], &gone[..], &gone[..]];
     family
         .expect("in the trash", heard, [rest, rest, &[]])
         .await?;
     let trashed: TrashPart = member.call("list_trashed_pages", &[]).get().await?;
-    assert!(trashed.pages.iter().any(|page| page.id == soup));
+    assert!(trashed.items.iter().any(|page| page.id == soup));
     let back = member.call("restore_page", &[&soup]);
-    let back = back.body(&RestorePage::Original);
+    let back = back.body(&MovePage::default());
     back.get::<Page>().await?;
     let back = &shared[..1];
     let heard = [back, back, back];
@@ -184,28 +180,29 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     let both = TrashPages {
         page_ids: vec![broth, soup],
     };
-    let both = owner.call("trash_several_pages", &[]).body(&both);
-    both.done().await?;
+    let both = owner.call("trash_pages", &[]).body(&both);
+    let both: TrashedPages = both.get().await?;
+    assert_eq!(both.went_along, [broth]);
     let heard = [&gone[..], &gone[..], &gone[..]];
     family.expect("trashed", heard, [rest, rest, &[]]).await?;
     // It leaves the trash of everybody who saw it there.
     delete().done().await?;
     family.expect("deleted", heard, [rest, rest, &[]]).await?;
     let left: TrashPart = owner.call("list_trashed_pages", &[]).get().await?;
-    assert!(left.pages.iter().all(|page| page.id != soup));
+    assert!(left.items.iter().all(|page| page.id != soup));
     for page in [soup, broth] {
         let gone = owner.call("get_page", &[&page]).get::<Page>().await;
         assert_eq!(refused(gone)?, ApiErrorCode::NotFound);
     }
 
     // The guest is taken off everything, so there is nothing left that would tell them anything.
-    let remove = SetGrant {
+    let remove = SetAccess::from(GrantWish::from(SetGrant {
         grantee: to_guest,
         change: GrantChange::Remove,
-    };
+    }));
     let notes = stage.pages.extended;
     let remove = owner.call("set_page_access", &[&notes]).body(&remove);
-    remove.done().await?;
+    remove.get::<zettel_api::LevelSet>().await?;
     assert_eq!(guest.tree().await?, []);
     let shared = [changed(&[notes]), AccessChanged];
     let gone = [removed(&[notes]), AccessChanged];

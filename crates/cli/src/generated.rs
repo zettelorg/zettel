@@ -4,21 +4,24 @@ use std::collections::HashSet;
 
 use clap::ArgMatches;
 use serde_json::Value;
-use zettel_ops::{Answer, Catalog, Named, Operation, Parameter, Place, Shape};
+use zettel_ops::{
+    AFTER, Answer, Catalog, ITEMS, NEXT, Named, Operation, Parameter, Parts, Place, Shape,
+};
 
 use crate::aftermath::Aftermath;
 use crate::arguments::{ALL, WORKSPACE, flag, parameter_how};
 use crate::body::Draft;
-use crate::client::Client;
+use crate::client::{Client, Delivered};
 use crate::credentials::{self, Wanted};
 use crate::output::{self, Form};
 use crate::path::Segment;
 use crate::problem::Problem;
 use crate::profile::Target;
 use crate::question::{Consent, Detail, Question, title};
+use crate::readers::{Readers, WHAT};
 use crate::tree::{asks_first, is_in_workspace};
 use crate::value::Json;
-use crate::{leftover, workspace};
+use crate::{done_before, leftover, workspace};
 
 pub(crate) async fn run(
     catalog: &Catalog,
@@ -28,7 +31,8 @@ pub(crate) async fn run(
 ) -> Result<(), Problem> {
     let mut given = Given::new(catalog, operation, matches)?;
     let schemas = catalog.schemas();
-    let draft = Draft::new(catalog, operation, matches)?;
+    let mut draft = Draft::new(catalog, operation, matches)?;
+    let mut readers = Readers::of(schemas, operation, matches, &mut draft);
     let target = Target::find(matches)?;
     let consent = if asks_first(operation) {
         Consent::needed(matches)?
@@ -43,14 +47,12 @@ pub(crate) async fn run(
         given.path.push((WORKSPACE, id));
     }
     if consent == Consent::Asked {
-        let title = title(&client, &given.path).await;
-        let details = title
-            .into_iter()
-            .chain(draft.details(schemas, &operation.body));
-        question(operation, &given, &target, details.collect()).agreed()?;
+        let details = draft.details(schemas, &operation.body);
+        let what = &operation.summary;
+        agreed((operation, what), &given, &target, &client, details).await?;
     }
-    let body = draft.complete()?;
-    let part = Part::of(operation);
+    let mut body = draft.complete()?;
+    let list = List::of(operation);
     let after = Aftermath::of(catalog, operation, &given.path);
     loop {
         let query: Vec<_> = given
@@ -58,31 +60,41 @@ pub(crate) async fn run(
             .iter()
             .map(|(name, it)| (*name, it.as_str()))
             .collect();
-        let answer = client.call(operation, &given.path, &query, body.clone());
-        let answer = answer.await.map_err(|error| after.unanswered(error))?;
-        let (json, headers) = answer;
+        let delivered = client.call(operation, &given.path, &query, body.clone());
+        let delivered = delivered.await;
+        let refused = delivered.as_ref().err();
+        if let Some(yes) = refused.and_then(|error| readers.asked(error)) {
+            let details = yes.details(schemas, &operation.body);
+            agreed((operation, WHAT), &given, &target, &client, details).await?;
+            body = yes.complete()?;
+            continue;
+        }
+        let delivered = delivered.map_err(|error| after.unanswered(error))?;
+        let (json, headers) = match delivered {
+            Delivered::Answered(answer) => answer,
+            Delivered::DoneBefore(refusal) => {
+                return done_before::tell(refusal, Some((schemas, operation)), form, &after);
+            }
+        };
         let settled = leftover::settle(&client, &target, wanted, &headers).await;
         let Some(json) = json else {
             return settled;
         };
-        let Some(part) = &part else {
+        let Some(list) = &list else {
             let written = form.answer(&json);
             written.map_err(|problem| after.unwritten(problem))?;
             return settled;
         };
-        let next = part.write(form, &json)?;
+        let next = list.write(form, &json)?;
         settled?;
         let Some(next) = next else {
             return Ok(());
         };
-        if !matches.get_flag(ALL) {
-            let go_on = flag(part.parameter);
-            output::note(&format!(
-                "There is more: add {go_on} {next}, or --all for everything"
-            ));
+        if !list.wants_all(matches) {
+            output::note(&list.more(&next));
             return Ok(());
         }
-        given.go_on(part.parameter, next)?;
+        given.go_on(AFTER, next)?;
     }
 }
 
@@ -162,8 +174,21 @@ fn plain(value: &Value) -> String {
         .map_or_else(|| value.to_string(), str::to_owned)
 }
 
+/// Asks whether to do it, and fails if the answer is no. `what` is about to happen, in a sentence.
+async fn agreed(
+    (operation, what): (&Operation, &str),
+    given: &Given<'_>,
+    target: &Target,
+    client: &Client<'_>,
+    body: impl IntoIterator<Item = Detail>,
+) -> Result<(), Problem> {
+    let title = title(client, &given.path).await;
+    let details = title.into_iter().chain(body).collect();
+    question((operation, what), given, target, details).agreed()
+}
+
 fn question<'a>(
-    operation: &'a Operation,
+    (operation, what): (&'a Operation, &'a str),
     given: &Given<'_>,
     target: &Target,
     body: Vec<Detail>,
@@ -174,7 +199,7 @@ fn question<'a>(
     let query = given.query.iter();
     let query = query.map(|(name, value)| ((*name).to_owned(), value.clone()));
     Question {
-        what: &operation.summary,
+        what,
         how: words.join(" "),
         place: match &target.workspace {
             Some(workspace) if is_in_workspace(operation) => {
@@ -186,27 +211,14 @@ fn question<'a>(
     }
 }
 
-/// Where the list is in an answer that is one part of a longer one, and how to ask for the next.
-struct Part<'a> {
-    items: &'a str,
-    next: &'a str,
-    parameter: &'a str,
-}
+/// An answer that is a list, and whether there can be more of it.
+struct List(Parts);
 
-impl<'a> Part<'a> {
-    fn of(operation: &'a Operation) -> Option<Self> {
+impl List {
+    fn of(operation: &Operation) -> Option<Self> {
         match &operation.answer {
-            Answer::Json(Shape::Part {
-                items,
-                next,
-                parameter,
-                ..
-            }) => Some(Self {
-                items,
-                next,
-                parameter,
-            }),
-            Answer::Json(Shape::One(_) | Shape::List(_))
+            Answer::Json(Shape::List { parts, .. }) => Some(Self(*parts)),
+            Answer::Json(Shape::One(_))
             | Answer::Nothing
             | Answer::Bytes(_)
             | Answer::Events(_)
@@ -215,18 +227,49 @@ impl<'a> Part<'a> {
         }
     }
 
+    /// Whether to go on by itself to the end of the list. `false` where the command does not have the flag for it.
+    fn wants_all(&self, matches: &ArgMatches) -> bool {
+        match self.0 {
+            Parts::ByQuery => matches.get_flag(ALL),
+            Parts::Whole | Parts::ByBody => false,
+        }
+    }
+
+    /// What to say of a list that goes on, to somebody who wanted one part.
+    fn more(&self, next: &str) -> String {
+        let go_on = format!("There is more: add {} {next}", flag(AFTER));
+        match self.0 {
+            Parts::ByQuery => format!("{go_on}, or --all for everything"),
+            Parts::Whole | Parts::ByBody => go_on,
+        }
+    }
+
     /// Writes the part, and says what to ask for to get the next one.
     fn write(&self, form: Form, json: &str) -> Result<Option<String>, Problem> {
-        let mut value: Json = serde_json::from_str(json)
-            .map_err(|error| Problem::Other(format!("the answer cannot be read: {error}")))?;
-        let next = value.take(self.next);
+        let mut value: Json = match (serde_json::from_str(json), self.0) {
+            (Ok(value), _) => value,
+            // Too deep to be read as a table. It is all there is.
+            (Err(_), Parts::Whole) => {
+                form.answer(json)?;
+                return Ok(None);
+            }
+            (Err(error), Parts::ByQuery | Parts::ByBody) => {
+                return Err(Problem::Other(format!(
+                    "the answer cannot be read: {error}"
+                )));
+            }
+        };
+        let next = value.take(NEXT);
         match form {
             Form::Json => form.answer(json)?,
             Form::Text => {
-                let items = value.take(self.items);
-                // What else is in the answer, besides the list.
+                let items = value.take(ITEMS);
+                // What else is in the answer, besides the list. An older server has the list in another place, so
+                // this is all of its answer.
                 output::text(&value)?;
-                output::text(&items.unwrap_or(Json::List(Vec::new())))?;
+                if let Some(items) = items {
+                    output::text(&items)?;
+                }
             }
         }
         Ok(match next {

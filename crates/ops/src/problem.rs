@@ -109,6 +109,8 @@ pub enum Broken {
     Provider,
     #[error("`{0}` means nothing here; is it misspelt?")]
     Extension(String),
+    #[error("is called `list_…`, so it answers with a list: `wire_list!` in crates/api")]
+    NoList,
     #[error("needs an `x-effect`")]
     NoEffect,
     #[error("only a POST may have the `x-effect` `read`: every other method changes something")]
@@ -123,6 +125,8 @@ pub enum Broken {
     Name,
     #[error("its summary is not one sentence of at most 200 characters")]
     Summary,
+    #[error("{0} is deprecated, so no new program sends it: it cannot be required")]
+    NeedsDeprecated(String),
     #[error("{0}: a parameter in the query needs a description")]
     NoDescription(String),
     #[error("has the same name as {0}")]
@@ -133,8 +137,14 @@ pub enum Broken {
     // What a route does.
     #[error("it takes the type {0}, so its effect is `share`")]
     Shares(String),
-    #[error("changes who has access, so it answers with 204: the caller may have lost theirs")]
+    #[error(
+        "changes who has access, so it answers with `AccessChanged`, `LevelSet` or a 204: the caller may have lost theirs"
+    )]
     AnswersAfterShare,
+    #[error(
+        "changes something and leaves it there, so it answers with what there is now, and not with a 204"
+    )]
+    AnswersNothing,
     #[error("`x-level: full` on a change needs `x-token: full`, `admin` or `none`")]
     FullLevel,
     #[error("changes something, so `x-token` is `write` or more, or `none`")]
@@ -142,17 +152,33 @@ pub enum Broken {
     #[error("`x-in-space` is for a route that takes API tokens and neither shares nor destroys")]
     InSpace,
     #[error(
-        "its answer has a `next`: it needs one list beside it, and `before` or `after` in the query, of the same type. For a search, that is in the body"
+        "answers with a bare list, which can never say that it goes on: declare the answer with `wire_list!` in crates/api"
+    )]
+    BareList,
+    #[error(
+        "answers with a list, so its answer has the list as `items` and a `next`: declare it with `wire_list!` in crates/api"
+    )]
+    List,
+    #[error(
+        "its list comes in parts, so it takes `after`, of the type of `next`, and `limit`: `PartOf<…>` among its `params`. For a search, both are in the body"
     )]
     Next,
+    #[error("its list is always whole, so it takes no `after` and no `limit`")]
+    WholeList,
+    #[error(
+        "the next part of a list is asked for with `after`, also where the newest comes first, and never with `before`"
+    )]
+    Before,
     #[error("API tokens may call it, and its answer has the secret {0}")]
     Secret(String),
     #[error(
         "is a GET, and its answer has the secret {0}: a link on another site leads to a GET, so a POST answers with a secret"
     )]
     SecretOfGet(String),
-    #[error("`x-mcp: core` is for a route that is a tool and neither shares nor destroys")]
+    #[error("`x-mcp: core` is for a route that is a tool and does not delete for good")]
     Core,
+    #[error("`x-mcp: off` is for a route that would be a tool otherwise")]
+    Off,
     #[error("{0} routes are `x-mcp: core`; at most {max} may be", max = crate::rules::MAX_CORE)]
     TooManyCore(usize),
 }

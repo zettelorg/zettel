@@ -457,7 +457,8 @@ async fn a_token_that_is_over_its_limit_never_gets_to_the_database() -> Result<(
         .first_chunk()
         .context("a hash")?;
     let known = state.limits().callers.known.find(&hash, Instant::now());
-    let token = known.and_then(|known| known.token).context("not known")?;
+    let token = known.and_then(|known| known.token);
+    let token = token.context("not known")?.id;
     let mut counted = 1;
     while state.limits().token(token).is_ok() {
         counted += 1;
@@ -490,7 +491,8 @@ async fn a_request_counts_once_wherever_it_goes() -> Result<()> {
     let known = state.limits().callers.known.lock().values().next().copied();
     let token = known
         .and_then(|(known, _)| known.token)
-        .context("not known")?;
+        .context("not known")?
+        .id;
     // So many that none of them come back meanwhile.
     for _ in 0..400 {
         state.limits().token(token)?;

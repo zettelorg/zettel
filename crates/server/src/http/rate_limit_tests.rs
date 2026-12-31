@@ -47,38 +47,17 @@ fn an_attempt_that_succeeds_does_not_count() {
 }
 
 #[test]
-fn a_token_has_600_requests_and_60_changes_and_gets_them_back_one_by_one() {
+fn a_token_has_600_requests_and_gets_them_back_one_by_one() {
     let limits = Limits::default();
     let (token, other) = (ApiTokenId::generate(), ApiTokenId::generate());
-    let now = Instant::now();
-    for (buckets, size, wait) in [
-        (&limits.tokens, 600, Duration::from_millis(50)),
-        (&limits.changes_by_ai, 60, seconds(10)),
-    ] {
-        for _ in 0..size {
-            assert_eq!(buckets.take(&token, now), Ok(()));
-        }
-        assert_eq!(buckets.take(&token, now), Err(wait));
-        assert_eq!(buckets.take(&other, now), Ok(()));
-        assert_eq!(buckets.take(&token, now + wait), Ok(()));
-        assert_eq!(buckets.take(&token, now + wait), Err(wait));
+    let (now, wait) = (Instant::now(), Duration::from_millis(50));
+    for _ in 0..600 {
+        assert_eq!(limits.tokens.take(&token, now), Ok(()));
     }
-}
-
-/// To find out what a change does costs none of them, as long as nobody does only that.
-#[test]
-fn as_many_rehearsals_as_changes_are_free() {
-    let limits = Limits::default();
-    let token = ApiTokenId::generate();
-    for _ in 0..60 {
-        limits.change_by_ai(token).unwrap();
-        limits.was_a_rehearsal(token);
-    }
-    for _ in 0..60 {
-        limits.change_by_ai(token).unwrap();
-    }
-    limits.was_a_rehearsal(token);
-    assert!(limits.change_by_ai(token).is_err());
+    assert_eq!(limits.tokens.take(&token, now), Err(wait));
+    assert_eq!(limits.tokens.take(&other, now), Ok(()));
+    assert_eq!(limits.tokens.take(&token, now + wait), Ok(()));
+    assert_eq!(limits.tokens.take(&token, now + wait), Err(wait));
 }
 
 #[test]

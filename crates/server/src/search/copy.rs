@@ -8,8 +8,8 @@ use tokio::sync::AcquireError;
 use tokio::task::spawn_blocking;
 use tokio_util::task::task_tracker::TaskTrackerToken;
 use zettel_api::{AccessListId, PageId, WorkspaceId};
-use zettel_db::DbError;
 use zettel_db::search::{Differs, Mark, PageToIndex, PagesToIndex, SearchVersion};
+use zettel_db::{DbError, in_time};
 use zettel_index::{Broken, Cause, Index, Stored, Tag, Version, Writer};
 use zettel_text::Block;
 
@@ -151,7 +151,7 @@ impl Copy {
         let mut after = None;
         loop {
             // In parts, so that no connection is taken for long.
-            let part = shared.db.search_versions(self.workspace, after).await?;
+            let part = in_time(shared.db.search_versions(self.workspace, after)).await?;
             let Some((last, ..)) = part.last() else {
                 break;
             };
@@ -248,7 +248,7 @@ impl Copy {
         // One batch each, in the order in which they came: so nobody waits for all of a large workspace.
         let turn = shared.turns.acquire().await?;
         let read = shared.db.pages_to_index(self.workspace, &pages, TEXT);
-        let read = read.await?;
+        let read = in_time(read).await?;
         let PagesToIndex { pages, gone, left } = read;
         if !left.is_empty() {
             let left_out: HashSet<PageId> = left.iter().map(|(page, _)| *page).collect();

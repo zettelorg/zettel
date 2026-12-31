@@ -19,7 +19,11 @@ async fn groups_are_listed_by_name_with_their_members_but_not_to_guests() -> Res
     assert!(new.member_ids.is_empty());
     let mut both = [world.a.guest.id, world.a.member.id];
     for user in both {
-        db.add_group_member(&admin, new.id, user).await?;
+        // The second time they are in it already, and the answer is the same.
+        for _ in 0..2 {
+            let group = db.add_group_member(&admin, new.id, user).await?;
+            assert!(group.id == new.id && group.member_ids.contains(&user));
+        }
     }
     both.sort_by_key(|user| user.0);
 

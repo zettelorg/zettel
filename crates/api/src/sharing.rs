@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::body::left_out;
+use crate::parts::wire_list;
 use crate::words::UnknownWord;
 use crate::{
     AccessListId, GroupId, GroupName, GuestLevel, InviteLabel, InviteLifetime, PageId, PageTitle,
@@ -155,31 +157,23 @@ pub struct SpaceSharing {
     pub entries: Vec<AccessEntry>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "change", rename_all = "snake_case")]
-pub enum GrantChange {
-    Set { level: AccessLevel },
-    Remove,
-}
-
-/// One change to who can open a page or a space.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct SetGrant {
-    pub grantee: Grantee,
-    pub change: GrantChange,
-}
-
 /// Who keeps access when a page gets a list that stands alone: `only_me`, or `current_people`, who are
 /// everyone who can open it now, with the level they have.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RestrictKeep {
     OnlyMe,
+    #[default]
     CurrentPeople,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct RestrictPage {
+    /// `only_me`, or `current_people`: everyone who can open it now, with the level they have. Left out, it is
+    /// `current_people`.
+    #[serde(default, deserialize_with = "left_out")]
     pub keep: RestrictKeep,
 }
 
@@ -212,6 +206,11 @@ pub struct OrphanedAccess {
     pub page_count: u32,
 }
 
+wire_list! {
+    /// What an admin can take over.
+    OrphanedAccessList of OrphanedAccess, whole
+}
+
 /// Taking over orphaned content. The reason is written to the audit log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Takeover {
@@ -221,10 +220,9 @@ pub struct Takeover {
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     PageSharing::export_all(config)?;
     SpaceSharing::export_all(config)?;
-    SetGrant::export_all(config)?;
     RestrictPage::export_all(config)?;
     NewGuestInvite::export_all(config)?;
-    OrphanedAccess::export_all(config)?;
+    OrphanedAccessList::export_all(config)?;
     Takeover::export_all(config)
 }
 
@@ -243,21 +241,13 @@ mod tests {
         }
     }
 
+    /// Whoever only says that a page is to stand alone takes it from nobody.
     #[test]
-    fn a_grant_names_who_and_what() {
-        let user = UserId::generate();
-        let json = serde_json::json!({
-            "grantee": { "kind": "user", "user_id": user },
-            "change": { "change": "set", "level": "edit" },
-        });
-        let grant = SetGrant {
-            grantee: Grantee::User { user_id: user },
-            change: GrantChange::Set {
-                level: AccessLevel::Edit,
-            },
-        };
-        assert_eq!(serde_json::to_value(grant).unwrap(), json);
-        assert_eq!(serde_json::from_value::<SetGrant>(json).unwrap(), grant);
+    fn everybody_keeps_a_page_unless_somebody_says_otherwise() {
+        for body in ["{}", r#"{"keep":null}"#] {
+            let read: RestrictPage = serde_json::from_str(body).unwrap();
+            assert_eq!(read.keep, RestrictKeep::CurrentPeople);
+        }
     }
 
     #[test]

@@ -16,9 +16,11 @@ pub struct ApiErrorBody {
     pub code: ApiErrorCode,
     pub message: String,
     /// The part of the request the error is about, when it is about one: the name of a field, or a
-    /// path such as `account.email`.
+    /// path such as `account.email`. With `bad_request` there is always one: also a name in the path or the query, a
+    /// header, or `body` for all of it.
     pub field: Option<String>,
-    /// With `already_done`: what the change made, if it made something and you can still see it.
+    /// With `already_done`: what the change made, if it made something and you can still see it. With any other code: what
+    /// is there although the request failed, such as a file that is stored and that its page could not show.
     pub made: Option<Made>,
 }
 
@@ -28,7 +30,7 @@ pub struct ApiErrorBody {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ApiErrorCode {
-    /// 400: the request was malformed or failed validation, or it came too slowly. Nothing was changed.
+    /// 400: the request was malformed or failed validation, or a file came too slowly. Nothing was changed.
     BadRequest,
     /// 401: no valid session or token.
     Unauthenticated,
@@ -83,7 +85,8 @@ pub enum ApiErrorCode {
     PageTrashed,
     /// 409: the page has a title by now that the change did not expect. Read it, then decide.
     TitleChanged,
-    /// 409: the cell holds another text by now than the change expected. Read it, then decide.
+    /// 409: the cell holds another text by now than the change expected, or the page has another icon or other names. Read
+    /// it, then decide.
     ValueChanged,
     /// 409: more pages than can go to another space, or get other readers, at once: the page has too many below it.
     TooManyPages,
@@ -111,6 +114,9 @@ pub enum ApiErrorCode {
     /// 429: the page is saving other changes, or is being read again. Nothing was changed: send the same again
     /// after the seconds in `Retry-After`.
     PageBusy,
+    /// 429: a file that this server fetches for the request has not come yet. Nothing was written: send the same request
+    /// again, which waits for that file.
+    StillFetching,
     /// 500: the server failed; the details are in the server log, not here.
     Internal,
     /// 504: the change was sent to the database, and no answer came in time. It may be stored. Look
@@ -161,9 +167,49 @@ words! {
         SearchTooBroad = "search_too_broad",
         RateLimited = "rate_limited",
         PageBusy = "page_busy",
+        StillFetching = "still_fetching",
         Internal = "internal",
         OutcomeUnknown = "outcome_unknown",
         Unavailable = "unavailable",
+    }
+}
+
+/// Fields of a request that are right by themselves and wrong together. It goes out as `bad_request` about `field`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct WrongField {
+    /// The field to change, by the name that it has in the request.
+    pub field: &'static str,
+    /// What to do about it.
+    pub message: &'static str,
+}
+
+/// The same for a request that has a list as well, each item of which is right or wrong by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum WrongBody {
+    #[error(transparent)]
+    Field(#[from] WrongField),
+    #[error("{wrong}")]
+    Item {
+        list: &'static str,
+        /// Counted from 0.
+        number: usize,
+        wrong: WrongField,
+    },
+}
+
+impl WrongBody {
+    /// The field to change, by where it is in the request: `files[2].url`.
+    #[must_use]
+    pub fn field(&self) -> String {
+        match self {
+            Self::Field(wrong) => wrong.field.to_owned(),
+            Self::Item {
+                list,
+                number,
+                wrong,
+            } => format!("{list}[{number}].{}", wrong.field),
+        }
     }
 }
 

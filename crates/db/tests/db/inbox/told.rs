@@ -1,7 +1,7 @@
 //! Who is told of a comment, and who is not.
 
 use anyhow::Result;
-use zettel_api::{NotificationState, UserId};
+use zettel_api::{NotificationState, PartOf, UserId};
 use zettel_db::Scope;
 
 use super::{MENTION, ON_PAGE, REPLY, hear, kinds, mentioning, stored, thread_for, told_of};
@@ -210,8 +210,10 @@ async fn a_change_tells_who_is_mentioned_now() -> Result<()> {
 
     // The member has read theirs, the admin has not. Neither is mentioned any more, and the owner is, who
     // knows of the comment already.
-    let theirs = db.notifications(&stage.member, None, None).await?;
-    let theirs = theirs.notifications[0].id;
+    let theirs = db
+        .notifications(&stage.member, None, PartOf::default())
+        .await?;
+    let theirs = theirs.items[0].id;
     db.set_notification_state(&stage.member, theirs, NotificationState::Read)
         .await?;
     announced(&mut signals)?;

@@ -52,6 +52,10 @@ impl fmt::Display for Group {
     }
 }
 
+/// What is done to one thing by one route and to several by another: `trash_page` and `trash_pages`. The word of the group
+/// goes from a command, so that of the second one says it: `trash` and `trash-several`.
+const ALSO_TO_SEVERAL: [&str; 3] = ["move", "restore", "trash"];
+
 /// The command after the word of the group: `add_group_member` in `groups` is `add-member`, and
 /// `get_health` in `server` is `health`.
 pub(crate) fn command(id: &OperationId, group: &Group) -> String {
@@ -59,7 +63,14 @@ pub(crate) fn command(id: &OperationId, group: &Group) -> String {
     let mut words: Vec<&str> = id.as_str().split('_').collect();
     let is_group = |word: &&str| *word == group.as_str() || *word == singular;
     if let Some(at) = words.iter().skip(1).position(is_group) {
-        words.remove(at + 1);
+        let is_several = words.remove(at + 1) == group.as_str();
+        if is_several
+            && ALSO_TO_SEVERAL
+                .iter()
+                .any(|verb| words.first() == Some(verb))
+        {
+            words.push("several");
+        }
     }
     if words.len() > 1 && words.first() == Some(&"get") {
         words.remove(0);

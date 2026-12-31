@@ -5,6 +5,7 @@ import type { PageList, WorkspaceRole } from "@/api/types";
 import { SECOND_PRESS_MS } from "@/lib/one-press";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aNode } from "@/test/pages";
 import { aWorkspace } from "@/test/people";
 import { openApp, W } from "@/test/workspace";
@@ -24,8 +25,8 @@ function open(role: WorkspaceRole, list: () => PageList, more: MockHandlers = {}
   }).then((app) => ({ ...app, server }));
 }
 
-const both = (): PageList => ({ pages: [plan, budget], next: null });
-const none = (): PageList => ({ pages: [], next: null });
+const both = (): PageList => ({ items: [plan, budget], next: null });
+const none = (): PageList => ({ items: [], next: null });
 
 describe("the page of a tag", () => {
   it("lists the pages that have it, with the titles as the tree has them now", async () => {
@@ -43,8 +44,8 @@ describe("the page of a tag", () => {
 
   it("asks for the next part when there is one, and says that there is", async () => {
     const parts: PageList[] = [
-      { pages: [plan], next: plan.id },
-      { pages: [budget], next: null },
+      { items: [plan], next: plan.id },
+      { items: [budget], next: null },
     ];
     const { api, user } = await open("member", () => parts.shift() ?? none());
     expect(await screen.findByText("On more than 1 page that you can open.")).toBeInTheDocument();
@@ -89,8 +90,8 @@ describe("the page of a tag", () => {
 
   it("reads its pages again when a page changed or went: that is how a tag on a page is told", async () => {
     let pages = [plan];
-    const { say, api } = await open("member", () => ({ pages, next: null }), {
-      [`GET ${W}/pages`]: () => [budget],
+    const { say, api } = await open("member", () => ({ items: pages, next: null }), {
+      [`GET ${W}/pages`]: () => listOf([budget]),
     });
     const list = await screen.findByRole("list", { name: "Pages with the tag Work" });
     expect(within(list).getAllByRole("link")).toHaveLength(1);
@@ -162,7 +163,7 @@ describe("changing a tag", () => {
 
     api.mock({
       [`PATCH ${W}/tags/{tag_id}`]: ({ body }) => {
-        const next = { ...work, name: body.edit === "rename" ? body.name : work.name };
+        const next = { ...work, name: body.name ?? work.name };
         server.put(next);
         return next;
       },
@@ -174,10 +175,7 @@ describe("changing a tag", () => {
     await user.click(within(dialog).getByRole("button", { name: "Rename" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Job" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(api.calls(`PATCH ${W}/tags/{tag_id}`).at(-1)?.body).toEqual({
-      edit: "rename",
-      name: "Job",
-    });
+    expect(api.calls(`PATCH ${W}/tags/{tag_id}`).at(-1)?.body).toEqual({ name: "Job" });
   });
 
   it("says in the form that nobody knows whether the tag was renamed, when no answer came", async () => {
@@ -205,10 +203,7 @@ describe("changing a tag", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The colour of “Work” was not changed. This tag does not exist any more.",
     );
-    expect(api.calls(`PATCH ${W}/tags/{tag_id}`)[0]?.body).toEqual({
-      edit: "set_color",
-      color: "rose",
-    });
+    expect(api.calls(`PATCH ${W}/tags/{tag_id}`)[0]?.body).toEqual({ color: "rose" });
   });
 
   it("asks before deleting, with the number of pages, and leaves for the workspace after", async () => {

@@ -1,7 +1,7 @@
 //! Who gets to see which tags, and which pages with them.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{ApiErrorCode, BlockColor, PageId, PageNode, SearchText, TagId};
+use zettel_api::{ApiErrorCode, BlockColor, PageId, PageNode, PartOf, SearchText, TagId};
 use zettel_db::{DbError, Scope};
 use zettel_test_support::fixtures::Tags;
 
@@ -31,11 +31,16 @@ async fn a_guest_knows_the_tags_of_the_pages_they_can_read() -> Result<()> {
     assert_eq!(known(&stage, &elsewhere).await?, []);
 
     // The same by itself, where what is hidden cannot be told from nothing.
-    let nothing = stage.db.tagged_pages(&stage.guest, TagId::generate(), None);
+    let nothing = stage
+        .db
+        .tagged_pages(&stage.guest, TagId::generate(), PartOf::default());
     let nothing = refusal(nothing.await);
     assert_eq!(nothing.map(|it| it.code), Some(ApiErrorCode::NotFound));
     for hidden in [tags.internal, tags.personnel, tags.unused] {
-        let refused = stage.db.tagged_pages(&stage.guest, hidden, None).await;
+        let refused = stage
+            .db
+            .tagged_pages(&stage.guest, hidden, PartOf::default())
+            .await;
         assert_eq!(refusal(refused), nothing);
     }
     // They lose the page, and with it the tag.
@@ -93,13 +98,15 @@ async fn the_pages_with_a_tag_are_those_that_the_reader_can_see() -> Result<()> 
         (&stage.owner, tags.personnel, vec![]),
         (&stage.owner, tags.unused, vec![]),
     ] {
-        let found = stage.db.tagged_pages(who, tag, None).await?;
-        assert_eq!((page_ids(&found.pages), found.next), (expected, None));
+        let found = stage.db.tagged_pages(who, tag, PartOf::default()).await?;
+        assert_eq!((page_ids(&found.items), found.next), (expected, None));
     }
     // As the tree shows them.
-    let found = stage.db.tagged_pages(&stage.guest, tags.read_me, None);
-    let tree = stage.db.tree_page(&stage.guest, None).await?;
-    assert_eq!(found.await?.pages, tree.pages);
+    let found = stage
+        .db
+        .tagged_pages(&stage.guest, tags.read_me, PartOf::default());
+    let tree = stage.db.tree_page(&stage.guest, PartOf::default()).await?;
+    assert_eq!(found.await?.items, tree.items);
     stage.close().await
 }
 
@@ -131,12 +138,14 @@ async fn many_pages_with_a_tag_come_in_parts_without_gaps() -> Result<()> {
     assert_eq!(made, 300);
     let (mut all, mut after) = (Vec::new(), None);
     for size in [100, 100, 40] {
-        let part = stage.db.tagged_pages(&stage.owner, tags.unused, after);
+        let part = stage
+            .db
+            .tagged_pages(&stage.owner, tags.unused, PartOf::behind(after));
         let part = part.await?;
-        assert_eq!(part.pages.len(), size);
+        assert_eq!(part.items.len(), size);
         assert_eq!(part.next.is_some(), size == 100);
         after = part.next;
-        all.extend(page_ids(&part.pages));
+        all.extend(page_ids(&part.items));
     }
     assert!(all.is_sorted());
     all.dedup();
@@ -144,10 +153,52 @@ async fn many_pages_with_a_tag_come_in_parts_without_gaps() -> Result<()> {
 
     // Exactly one part.
     let end = all.get(139).context("a page")?;
-    let last = stage.db.tagged_pages(&stage.owner, tags.unused, Some(*end));
+    let last = stage
+        .db
+        .tagged_pages(&stage.owner, tags.unused, PartOf::behind(Some(*end)));
     let last = last.await?;
-    assert_eq!((last.pages.len(), last.next), (100, None));
-    let guest = stage.db.tagged_pages(&stage.guest, tags.unused, None).await;
+    assert_eq!((last.items.len(), last.next), (100, None));
+    let guest = stage
+        .db
+        .tagged_pages(&stage.guest, tags.unused, PartOf::default())
+        .await;
     assert_eq!(refused_as(guest), Some(ApiErrorCode::NotFound));
+    stage.close().await
+}
+
+/// For a search that names tags. What the caller may not know of is not told from what is not there.
+#[tokio::test]
+async fn tags_are_found_by_what_they_are_called() -> Result<()> {
+    let (stage, tags) = tagged().await?;
+    let made = Tags::new(&stage.test_db, &stage.world.a).await?;
+    let plain = made.tag("Cafe", BlockColor::Blue, &[]).await?;
+    let accent = made.tag("Café", BlockColor::Blue, &[]).await?;
+    let all = stage.db.tags(&stage.member).await?;
+    let name_of = |id| {
+        let found = all.iter().find(|tag| tag.id == id);
+        found.map(|tag| tag.name.clone()).context("no such tag")
+    };
+    let called = async |who: &Scope, name: &str| {
+        let names = [name.to_owned().try_into()?];
+        anyhow::Ok(stage.db.tags_called(who, &names).await)
+    };
+    let member = &stage.member;
+    // Its own case and accents come first, and then whoever is alike.
+    assert_eq!(called(member, "CAFE").await??, [plain]);
+    assert_eq!(called(member, "café").await??, [accent]);
+    let mut alike = called(member, "cafë").await??;
+    alike.sort_unstable();
+    let mut both = [plain, accent];
+    both.sort_unstable();
+    assert_eq!(alike, both);
+    assert_eq!(stage.db.tags_called(member, &[]).await?, []);
+
+    let part = called(member, "Caf").await?.unwrap_err();
+    assert_eq!(part.to_string().matches("\"Caf").count(), 3, "{part}");
+    let hidden = name_of(tags.internal)?;
+    let refused = |name| called(&stage.guest, name);
+    let (there, nowhere) = (refused(hidden.as_str()).await?, refused("Nowhere").await?);
+    let [there, nowhere] = [there, nowhere].map(|it| it.unwrap_err().to_string());
+    assert_eq!(there.replace(hidden.as_str(), "Nowhere"), nowhere);
     stage.close().await
 }

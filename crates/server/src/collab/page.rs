@@ -4,10 +4,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::oneshot;
-use zettel_api::{BodyPoint, UserId};
-use zettel_collab::{CloseReason, EditRefused, Plan};
+use zettel_api::{BodyPoint, QuotedWords, UserId};
+use zettel_collab::{CloseReason, EditRefused, Plan, QuoteRefused};
 use zettel_db::body::BodyRef;
 use zettel_doc::engine::TextRange;
+use zettel_doc::markdown::Names;
 
 use super::memory::{FOR_SAVES, Payer, Purpose};
 use super::registry::Seat;
@@ -85,6 +86,28 @@ impl OpenPage {
         self.seat.send(question).await.map_err(EditRefused::Ended)?;
         let answer = answer.await;
         answer.unwrap_or_else(|_gone| Err(EditRefused::Ended(self.seat.end())))
+    }
+
+    /// The range whose text says `quote`, as the page is at this moment. `names` are those that whoever asks can see.
+    /// Nothing changes by asking.
+    ///
+    /// # Errors
+    ///
+    /// Why the words are not one place of the page, or as for [`words`](Self::words).
+    pub(crate) async fn quoted(
+        &self,
+        quote: QuotedWords,
+        names: Names,
+    ) -> Result<TextRange, QuoteRefused> {
+        let (reply, answer) = oneshot::channel();
+        let question = ToRoom::Quoted {
+            quote,
+            names,
+            reply,
+        };
+        self.seat.send(question).await.map_err(EditRefused::Ended)?;
+        let answer = answer.await;
+        answer.unwrap_or_else(|_gone| Err(EditRefused::Ended(self.seat.end()).into()))
     }
 
     /// Counts about so many bytes that are stored because of the author, in the log or beside it. What they type

@@ -6,7 +6,7 @@ use proptest::sample::subsequence;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
 use zettel_api::{
-    CommentBody, CommentId, Inline, LinkHref, Mark, NewThread, PageId, ThreadState, ThreadTarget,
+    CommentBody, CommentId, CommentSaid, Inline, LinkHref, Mark, PageId, PartOf, ThreadState,
     UserId,
 };
 
@@ -93,11 +93,7 @@ async fn whatever_is_taken_as_a_comment_is_stored_and_read_back_the_same() -> Re
     assert_eq!(taken.len(), 48, "too few lines are comments");
     let mut before: Option<&CommentBody> = None;
     for body in &taken {
-        let new = NewThread {
-            target: ThreadTarget::Page,
-            text: body.clone(),
-        };
-        let thread = db.create_thread(&stage.member, page, &new).await?;
+        let thread = db.create_thread(&stage.member, page, body).await?;
         assert_eq!(said(&thread.first), Some(body));
         let at = (page, thread.id);
         let answer = db.add_comment(&stage.guest, at, body).await?;
@@ -107,9 +103,11 @@ async fn whatever_is_taken_as_a_comment_is_stored_and_read_back_the_same() -> Re
         let changed = db
             .change_comment(&stage.guest, (page, thread.id, answer.id), other)
             .await?;
-        assert_eq!(said(&changed), Some(other));
-        let whole = db.thread(&stage.owner, (page, thread.id), None).await?;
-        let read: Vec<_> = whole.comments.iter().map(said).collect();
+        assert_eq!(said(&changed.comment), Some(other));
+        let whole = db
+            .thread(&stage.owner, (page, thread.id), PartOf::default())
+            .await?;
+        let read: Vec<_> = whole.items.iter().map(said).collect();
         assert_eq!(read, [Some(body), Some(other)]);
         before = Some(body);
     }
@@ -139,14 +137,18 @@ async fn a_body_that_cannot_be_read_spoils_nothing_but_itself() -> Result<()> {
         r#"[{"type":"video"}]"#,
     ] {
         assert_eq!(spoil(comments.answer, body).await?, 1);
-        let list = db.threads(&stage.guest, page, OPEN, None).await?;
-        let open = list.threads.first().context("no thread")?;
+        let list = db
+            .threads(&stage.guest, page, OPEN, PartOf::default())
+            .await?;
+        let open = list.items.first().context("no thread")?;
         assert!(said(&open.first).is_some(), "{body}");
         let last = open.last.as_ref().context("no answer")?;
         assert_eq!((last.id, said(last)), (comments.answer, None), "{body}");
         assert_eq!(author(last), Some(a.guest.id));
-        let whole = db.thread(&stage.guest, (page, comments.open), None).await?;
-        let read: Vec<_> = whole.comments.iter().map(|it| said(it).is_some()).collect();
+        let whole = db
+            .thread(&stage.guest, (page, comments.open), PartOf::default())
+            .await?;
+        let read: Vec<_> = whole.items.iter().map(|it| said(it).is_some()).collect();
         assert_eq!(read, [true, false], "{body}");
         // Nobody is named for what cannot be read, and the others are.
         let named: Vec<_> = whole.named.people.iter().map(|it| it.user_id).collect();
@@ -159,7 +161,8 @@ async fn a_body_that_cannot_be_read_spoils_nothing_but_itself() -> Result<()> {
     let healed = db
         .change_comment(&stage.guest, (page, comments.open, comments.answer), &again)
         .await?;
-    assert_eq!(said(&healed), Some(&again));
+    assert_eq!(healed.was, CommentSaid::Unreadable);
+    assert_eq!(said(&healed.comment), Some(&again));
     // Its author deletes it, and so does whoever has full access.
     assert_eq!(spoil(comments.answer, "[]").await?, 1);
     let _ = db

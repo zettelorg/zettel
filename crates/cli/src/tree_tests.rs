@@ -49,6 +49,23 @@ fn every_operation_has_a_command() {
     }
 }
 
+/// A script that uses it goes on, and whoever looks for a command is told to take another one.
+#[test]
+fn a_command_of_a_route_that_goes_says_so() {
+    let mut document: serde_json::Value = serde_json::from_str(document::DOCUMENT).unwrap();
+    document["paths"]["/api/workspaces/{workspace_id}/tags"]["post"]["deprecated"] = true.into();
+    let catalog = Catalog::read(&serde_json::from_value(document).unwrap()).unwrap();
+    let tree = command(&catalog);
+    let tags = tree.find_subcommand("tags").unwrap();
+    for (verb, is_old) in [("create", true), ("delete", false)] {
+        let command = tags.find_subcommand(verb).unwrap();
+        for said in [command.get_about(), command.get_long_about()] {
+            let said = said.unwrap().to_string();
+            assert_eq!(said.starts_with("Deprecated"), is_old, "{said}");
+        }
+    }
+}
+
 #[test]
 fn the_commands_are_the_ones_that_were_reviewed() {
     let catalog = catalog();
@@ -111,6 +128,27 @@ fn only_what_cannot_be_taken_back_asks_first() {
     }
     for (group, verb) in [("pages", "trash"), ("groups", "create"), ("groups", "list")] {
         assert!(!has_yes(group, verb), "{group} {verb}");
+    }
+}
+
+/// These, and no route that somebody adds without knowing of it.
+#[test]
+fn what_can_change_who_sees_a_page_asks_about_that() {
+    let catalog = catalog();
+    let asking = catalog.operations().iter();
+    let asking = asking.filter(|it| asks(catalog.schemas(), it) == Asks::AboutReaders);
+    let asking: Vec<_> = asking.map(|it| it.id.as_str()).collect();
+    assert_eq!(
+        asking,
+        ["move_pages", "restore_pages", "move_page", "restore_page"]
+    );
+    let mut tree = command(&catalog);
+    let pages = tree.find_subcommand_mut("pages").unwrap();
+    for verb in ["move", "move-several", "restore", "restore-several"] {
+        let help = pages.find_subcommand_mut(verb).unwrap().render_long_help();
+        let help = help.to_string();
+        assert!(help.contains("Left out, you are asked"), "{help}");
+        assert!(help.contains("--yes"), "{help}");
     }
 }
 

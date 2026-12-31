@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import type { PageId, Tag, TagId } from "@/api/types";
-import { Failures } from "@/features/changes";
+import { Failures, useNamesToAdd } from "@/features/changes";
 import { useNewPress } from "@/lib/one-press";
 import { VisuallyHidden } from "@/ui";
 
@@ -40,8 +40,9 @@ function NotLoaded({ onRetry }: { onRetry: () => void }) {
  * page without tags sees nothing here.
  */
 export function PageTags({ page, editable }: PageTagsProps) {
-  const tags = usePageTags(page, editable);
   const field = useRef<HTMLInputElement>(null);
+  const names = useNamesToAdd(`tag-on:${page}`);
+  const tags = usePageTags(page, editable, names.ended);
   const list = useRef<HTMLUListElement>(null);
   const press = useNewPress();
   /** The tag that the next Backspace takes off. */
@@ -98,8 +99,12 @@ export function PageTags({ page, editable }: PageTagsProps) {
             tags={tags.all}
             taken={shown.map(({ tag }) => tag.id)}
             may={tags.may}
+            typed={names.typed}
+            onTyped={names.type}
             onPick={(offer) => {
               tags.forget();
+              // One that is there already is chosen, and not typed.
+              if (offer.kind === "new") names.sent(offer.name);
               tags.add(offer);
             }}
             onBackspace={backspace}

@@ -5,8 +5,9 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, CopyableLink, CreatedInvite, Invite, OrphanedAccess, PageSharing, SharingMode,
-    TokenScope, WorkspaceRole, WorkspaceSummary,
+    ApiErrorCode, CopyableLink, CreatedInvite, GivenLevel, InviteList, LevelNow, LevelSet,
+    OrphanedAccessList, PageSharing, SharingMode, SpaceList, TokenScope, WorkspaceRole,
+    WorkspaceSummary,
 };
 use zettel_test_support::fixtures::PageWorld;
 
@@ -34,26 +35,36 @@ async fn a_page_is_shared_restricted_and_opened_again() -> Result<()> {
             .await?
             .json()
     };
-    let set = |level: &str| {
-        let who = json!({ "kind": "user", "user_id": world.a.guest.id });
-        json!({ "grantee": who, "change": { "change": "set", "level": level } })
-    };
+    let set = |level: &str| json!({ "user_id": world.a.guest.id, "level": level });
     let shared = send(&app, owner, Method::PUT, &access, set("comment")).await?;
+    assert_eq!(shared.status, StatusCode::OK);
+    let now = shared.json::<LevelSet>()?.now;
+    let LevelNow { level, readers } = now.context("nothing about it")?;
+    assert_eq!(level, GivenLevel::Comment);
     assert_eq!(
-        (shared.status, shared.body.len()),
-        (StatusCode::NO_CONTENT, 0)
+        (readers.more.people.len(), readers.less.people.len()),
+        (1, 0)
     );
+    assert_eq!(readers.more.people[0].person.user_id, world.a.guest.id);
     let now = sharing().await?;
     assert_eq!((now.mode, now.entries.len()), (SharingMode::Extended, 3));
     // The only `conflict` of this route.
     let full = send(&app, owner, Method::PUT, &access, set("full")).await?;
     assert_eq!(full.refused_as()?, (409, ApiErrorCode::Conflict));
-    let everyone = json!({ "grantee": { "kind": "everyone" }, "change": { "change": "set", "level": "view" } });
+    let everyone = json!({ "everyone": true, "level": "view" });
     let wider = send(&app, owner, Method::PUT, &access, everyone).await?;
     assert_eq!(
         wider.refused_as()?,
         (409, ApiErrorCode::InheritedAccessIsWider)
     );
+    // Nor can it be taken away here from somebody who has it from the space.
+    let nothing = json!({ "user_id": member.id, "level": "none" });
+    let kept = send(&app, owner, Method::PUT, &access, nothing).await?;
+    assert_eq!(
+        kept.refused_as()?,
+        (409, ApiErrorCode::InheritedAccessIsWider)
+    );
+    assert!(kept.error()?.message.contains("restrict the page"));
 
     let restrict = format!("{access}/restrict");
     let done = send(
@@ -64,14 +75,14 @@ async fn a_page_is_shared_restricted_and_opened_again() -> Result<()> {
         json!({ "keep": "only_me" }),
     )
     .await?;
-    assert_eq!(done.status, StatusCode::NO_CONTENT);
+    assert_eq!(done.status, StatusCode::OK);
     let now = sharing().await?;
     assert_eq!((now.mode, now.entries.len()), (SharingMode::Restricted, 1));
     let gone = send(&app, member, Method::GET, &access, Value::Null).await?;
     assert_eq!(gone.refused_as()?, (404, ApiErrorCode::NotFound));
     let inherit = format!("{access}/inherit");
     let done = send(&app, owner, Method::POST, &inherit, Value::Null).await?;
-    assert_eq!(done.status, StatusCode::NO_CONTENT);
+    assert_eq!(done.status, StatusCode::OK);
     let back = send(&app, member, Method::GET, &access, Value::Null).await?;
     let back: PageSharing = back.json()?;
     assert_eq!(
@@ -79,6 +90,47 @@ async fn a_page_is_shared_restricted_and_opened_again() -> Result<()> {
         (SharingMode::Inherited, 2),
         "the grants are gone"
     );
+    db.close().await
+}
+
+/// With the field to change, and by an address or a name for whoever has no id.
+#[tokio::test]
+async fn whom_a_page_is_shared_with_is_said_once_and_clearly() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let pages = PageWorld::create(&db, &world.a).await?;
+    let owner = &world.a.owner;
+    let access = uri(&world.a, &format!("/pages/{}/access", pages.root.0));
+    let guest = &world.a.guest;
+    let set = async |body: Value| send(&app, owner, Method::PUT, &access, body).await;
+    for (body, status, field) in [
+        (json!({ "level": "view" }), 400, "user_id"),
+        (
+            json!({ "user_id": guest.id, "everyone": true, "level": "view" }),
+            400,
+            "everyone",
+        ),
+        (json!({ "user_id": guest.id }), 400, "level"),
+        (
+            json!({ "email": "nobody@example.org", "level": "view" }),
+            404,
+            "email",
+        ),
+        (
+            json!({ "person": "Nobody", "level": "view" }),
+            404,
+            "person",
+        ),
+    ] {
+        let refused = set(body.clone()).await?;
+        assert_eq!(refused.status.as_u16(), status, "{body}");
+        assert_eq!(refused.error()?.field.as_deref(), Some(field), "{body}");
+    }
+    let shared = set(json!({ "email": guest.email.to_uppercase(), "level": "view" })).await?;
+    assert_eq!(shared.status, StatusCode::OK);
+    let removed = set(json!({ "user_id": guest.id, "level": "none" })).await?;
+    let now = removed.json::<LevelSet>()?.now.context("nothing")?;
+    assert_eq!(now.level, GivenLevel::None);
+    assert_eq!(now.readers.less.people.len(), 1);
     db.close().await
 }
 
@@ -130,7 +182,8 @@ async fn a_guest_comes_in_with_a_link_to_one_page() -> Result<()> {
     let listed = send(&app, &world.a.admin, Method::GET, &theirs, Value::Null).await?;
     assert!(
         listed
-            .json::<Vec<Invite>>()?
+            .json::<InviteList>()?
+            .items
             .iter()
             .all(|invite| invite.id != made.invite.id)
     );
@@ -182,7 +235,7 @@ async fn a_guest_comes_in_with_a_link_to_one_page() -> Result<()> {
         Value::Null,
     )
     .await?;
-    assert_eq!(spaces.json::<Vec<Value>>()?.len(), 0);
+    assert_eq!(spaces.json::<SpaceList>()?.items.len(), 0);
     let accepted = send(&app, member, Method::DELETE, &one, Value::Null).await?;
     assert_eq!(accepted.refused_as()?, (409, ApiErrorCode::Conflict));
     db.close().await
@@ -203,11 +256,10 @@ async fn an_expired_invite_is_listed_and_can_be_removed() -> Result<()> {
         &format!("/pages/{}/guest-invites", pages.restricted.0),
     );
     let listed = send(&app, &world.a.member, Method::GET, &invites, Value::Null).await?;
-    let listed: Vec<Value> = listed.json()?;
-    assert_eq!(
-        (listed.len(), &listed[0]["status"]["status"]),
-        (1, &json!("expired"))
-    );
+    let listed = listed.json::<InviteList>()?.items;
+    let states: Vec<_> = listed.iter().map(|invite| json!(invite.status)).collect();
+    assert_eq!(states.len(), 1);
+    assert_eq!(states[0]["status"], "expired");
     let one = format!("{invites}/{}", pages.page_invite.0);
     let renewed = send(
         &app,
@@ -232,7 +284,7 @@ async fn an_admin_takes_over_a_page_that_nobody_has() -> Result<()> {
     let listed = send(&app, admin, Method::GET, &orphans, Value::Null).await?;
     let text = String::from_utf8(listed.body.to_vec())?;
     assert!(!text.contains("Left behind"), "{text}");
-    let listed: Vec<OrphanedAccess> = listed.json()?;
+    let listed = listed.json::<OrphanedAccessList>()?.items;
     assert_eq!(listed.len(), 1);
     let access = uri(&world.a, &format!("/pages/{}/access", pages.orphaned.0));
     let before = send(&app, admin, Method::GET, &access, Value::Null).await?;

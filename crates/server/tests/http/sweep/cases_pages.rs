@@ -1,34 +1,25 @@
-//! The tree, single pages and the trash.
+//! Single pages. The tree and several of them at once are in `cases_tree`.
 
 use axum::http::StatusCode;
 use serde_json::json;
 
 use super::world::Caller;
-use super::{Case, after_the_start, in_workspace, no_body, no_query};
+use super::{Case, in_workspace, no_body, no_query};
 
 pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {
-            op: "GET /api/workspaces/{workspace_id}/tree",
-            path: in_workspace,
-            query: after_the_start,
-            body: no_body,
-            caller: Caller::Guest,
-            success: StatusCode::OK,
-        },
-        Case {
-            op: "GET /api/workspaces/{workspace_id}/pages",
-            path: in_workspace,
-            query: |w| format!("?ids={}", w.pages.extended.0),
-            body: no_body,
-            caller: Caller::Guest,
-            success: StatusCode::OK,
-        },
-        Case {
             op: "POST /api/workspaces/{workspace_id}/pages",
             path: in_workspace,
             query: no_query,
-            body: |w| json!({ "parent": { "in": "page", "page_id": w.pages.root }, "order": { "to": "last" }, "title": "New", "icon": null, "markdown": "Its text" }),
+            // A file is in the same commit as its page. Those of a page that is there are commits of their own: see
+            // `files/with_a_text.rs`.
+            body: |w| {
+                let file = json!({ "content": "aGkh", "name": "notes.txt" });
+                json!({
+                    "parent_page_id": w.pages.root, "title": "New", "markdown": "[Notes](file:0)", "files": [file],
+                })
+            },
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },
@@ -54,7 +45,12 @@ pub(super) fn cases() -> Vec<Case> {
                 ]
             },
             query: no_query,
-            body: |_| json!({ "edit": "set_title", "title": "Money" }),
+            body: |_| {
+                json!({
+                    "title": "Money", "icon": "\u{1f4b0}", "other_names": ["Costs"], "expected_titles": ["Budget"],
+                    "expected_icon": "", "expected_other_names": [],
+                })
+            },
             caller: Caller::Member,
             success: StatusCode::OK,
         },
@@ -67,7 +63,7 @@ pub(super) fn cases() -> Vec<Case> {
                 ]
             },
             query: |_| "?public=accept".to_owned(),
-            body: |w| json!({ "parent": { "in": "space", "space_id": w.pages.team.id }, "order": { "to": "first" }, "access_change": "ask" }),
+            body: |w| json!({ "space_id": w.pages.team.id, "position": "first", "access_change": "ask" }),
             caller: Caller::Member,
             success: StatusCode::OK,
         },
@@ -95,7 +91,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: no_body,
             caller: Caller::Member,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore",
@@ -106,7 +102,7 @@ pub(super) fn cases() -> Vec<Case> {
                 ]
             },
             query: |_| "?public=accept".to_owned(),
-            body: |_| json!({ "to": "original" }),
+            body: |_| json!({}),
             caller: Caller::Member,
             success: StatusCode::OK,
         },
@@ -122,23 +118,6 @@ pub(super) fn cases() -> Vec<Case> {
             body: no_body,
             caller: Caller::Owner,
             success: StatusCode::NO_CONTENT,
-        },
-        Case {
-            op: "POST /api/workspaces/{workspace_id}/trash",
-            path: in_workspace,
-            query: no_query,
-            body: |w| json!({ "page_ids": [w.pages.child, w.pages.extended] }),
-            caller: Caller::Member,
-            success: StatusCode::NO_CONTENT,
-        },
-        Case {
-            op: "GET /api/workspaces/{workspace_id}/trash",
-            path: in_workspace,
-            // After a moment in the year 2100.
-            query: |_| "?after=4102444800000000_00000000-0000-7000-8000-000000000000".to_owned(),
-            body: no_body,
-            caller: Caller::Member,
-            success: StatusCode::OK,
         },
     ]
 }
@@ -156,7 +135,7 @@ pub(super) fn consenting() -> Vec<Case> {
                 ]
             },
             query: |_| "?public=accept".to_owned(),
-            body: |w| json!({ "parent": { "in": "space", "space_id": w.pages.closed.id }, "order": { "to": "last" }, "access_change": "accept" }),
+            body: |w| json!({ "space_id": w.pages.closed.id }),
             caller: Caller::Owner,
             success: StatusCode::OK,
         },
@@ -169,7 +148,23 @@ pub(super) fn consenting() -> Vec<Case> {
                 ]
             },
             query: |_| "?public=accept".to_owned(),
-            body: |w| json!({ "to": "into", "parent": { "in": "space", "space_id": w.pages.closed.id }, "access_change": "accept" }),
+            body: |w| json!({ "space_id": w.pages.closed.id }),
+            caller: Caller::Owner,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/move",
+            path: in_workspace,
+            query: |_| "?public=accept".to_owned(),
+            body: |w| json!({ "page_ids": [w.pages.child], "space_id": w.pages.closed.id }),
+            caller: Caller::Owner,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/restore",
+            path: in_workspace,
+            query: |_| "?public=accept".to_owned(),
+            body: |w| json!({ "page_ids": [w.pages.trashed], "space_id": w.pages.closed.id }),
             caller: Caller::Owner,
             success: StatusCode::OK,
         },

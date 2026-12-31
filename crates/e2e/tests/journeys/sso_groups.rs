@@ -100,7 +100,7 @@ async fn whoever_leaves_a_group_loses_the_pages_that_they_have_open() -> Result<
     assert!(phone.titles().await?.contains(&"Bread".to_owned()));
 
     let log: AuditPage = owner.call("list_audit", &[]).get().await?;
-    let by_rules = log.entries.iter().rev().filter_map(|line| {
+    let by_rules = log.items.iter().rev().filter_map(|line| {
         let detail = line.detail.as_deref()?;
         let is_by_a_rule = line.action.as_str().ends_with("_by_group");
         is_by_a_rule.then(|| format!("{} {detail}", line.action.as_str()))

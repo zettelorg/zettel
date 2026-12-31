@@ -4,8 +4,8 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use zettel_api::{
-    AccountRole, AccountStatus, AdminUser, ApiErrorCode, AuditAction, AuditPage, CopyableLink,
-    PasswordResetDone, ResetAccount,
+    AccountRole, AccountStatus, AdminUser, AdminUserList, ApiErrorCode, AuditAction, AuditPage,
+    CopyableLink, PasswordResetDone, ResetAccount,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
@@ -54,7 +54,12 @@ async fn accounts_are_listed_by_name_with_what_is_known_about_them() -> Result<(
     let disabled: AdminUser = disabled.json()?;
 
     let call = app.call(Method::GET, "/api/admin/users");
-    let users: Vec<AdminUser> = call.cookie(&world.instance_admin).send().await?.json()?;
+    let users = call
+        .cookie(&world.instance_admin)
+        .send()
+        .await?
+        .json::<AdminUserList>()?
+        .items;
     let names: Vec<_> = users
         .iter()
         .map(|user| user.display_name.as_str())
@@ -193,9 +198,9 @@ async fn the_log_is_read_page_by_page_from_the_latest_line() -> Result<()> {
         let answer = app.call(Method::GET, &uri).cookie(root).send().await?;
         let page: AuditPage = answer.json()?;
         let next = page.next;
-        pages.push(page.entries);
+        pages.push(page.items);
         let Some(next) = next else { break };
-        uri = format!("/api/admin/audit?before={}", next.0);
+        uri = format!("/api/admin/audit?after={}", next.0);
     }
     let sizes: Vec<_> = pages.iter().map(Vec::len).collect();
     assert_eq!(sizes, [100, 100, 51]);

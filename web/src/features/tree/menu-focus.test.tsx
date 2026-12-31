@@ -61,7 +61,7 @@ describe("what an entry of a row's menu gives focus to", () => {
     await user.keyboard("Minutes{Enter}");
     expect(api.calls(`PATCH ${P}/{page_id}`)[0]).toMatchObject({
       path: { page_id: testId("PageId", 4) },
-      body: { edit: "set_title", title: "Minutes" },
+      body: { title: "Minutes" },
     });
     await waitFor(() => expect(row("Minutes")).toHaveFocus());
   });

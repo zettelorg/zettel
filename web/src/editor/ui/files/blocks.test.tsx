@@ -295,6 +295,13 @@ describe("the description of a picture", () => {
     expect(screen.getByRole("img", { name: "A cat" })).toBeInTheDocument();
   });
 
+  it("is written when the window goes with the field still open", async () => {
+    const page = openFiles(pageOf(picture({ fileId: fileNumber(7) })), fakeFiles().store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Description" }), "A cat");
+    fireEvent(window, new Event("pagehide"));
+    expect(attrsOf(page)["alt"]).toBe("A cat");
+  });
+
   it("is kept by Enter and dropped by Escape, and both give the keyboard back to the text", async () => {
     const page = openFiles(
       pageOf(picture({ fileId: fileNumber(7), alt: "Old" })),

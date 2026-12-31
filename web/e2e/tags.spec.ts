@@ -4,6 +4,7 @@ import {
   call,
   claim,
   expectFits,
+  itemsIn,
   newPerson,
   read,
   signIn,
@@ -38,7 +39,7 @@ const chips = (page: Page): Locator => tags(page).getByRole("listitem");
 /** The names of every tag that the person of `page` is told of. */
 async function tagNames(page: Page): Promise<string[]> {
   const { body } = await call(page, `GET ${W}/tags`, { path: { workspace_id: known.workspace } });
-  return (Array.isArray(body) ? body : []).map((tag: unknown) => read(tag, "name"));
+  return itemsIn(body).map((tag) => read(tag, "name"));
 }
 
 /** Lets somebody change a page, by name. */
@@ -46,11 +47,11 @@ async function share(admin: Page, page_id: string, other: Page): Promise<void> {
   const { status } = await call(admin, `PUT ${P}/access`, {
     path: { workspace_id: known.workspace, page_id },
     body: {
-      grantee: { kind: "user", user_id: (await whoAmI(other)).id },
-      change: { change: "set", level: "edit" },
+      user_id: (await whoAmI(other)).id,
+      level: "edit",
     },
   });
-  expect(status).toBe(204);
+  expect(status).toBe(200);
 }
 
 test("1. tags are typed one after another, and are on the other person's screen without a reload", async ({
@@ -75,6 +76,8 @@ test("1. tags are typed one after another, and are on the other person's screen 
   await page.keyboard.press("Enter");
   await expect(field(page)).toBeFocused();
   await expect(field(page)).toHaveValue("");
+  // Whoever hears of both at once reads them in the order of their names, and there would be nothing to keep.
+  await expect(chips(bobs)).toHaveText(["work"]);
   await page.keyboard.type("Garden");
   await page.keyboard.press("Enter");
   await expect(field(page)).toBeFocused();
@@ -173,7 +176,7 @@ test("4. a tag over the limit of a page is shown, taken back, and the reason is 
     const put = await call(page, `PUT ${P}/tags/{tag_id}`, {
       path: { workspace_id: known.workspace, page_id: full, tag_id: read(made.body, "id") },
     });
-    expect(put.status).toBe(204);
+    expect(put.status).toBe(200);
   }
   await page.goto(pageAddress(full));
   await expect(chips(page)).toHaveCount(100);

@@ -1,42 +1,38 @@
-import type { PageNode, ParentRef, TokenActivity } from "@/api/types";
+import type { AccessLevel, PageNode, ParentRef, TokenActivity } from "@/api/types";
+import { atLeastLevel } from "@/features/sharing";
 import { called } from "@/features/tree";
 
+import type { Around } from "./activity-around";
+import { MAY_NOT, mayUndo, undoOf, type ByPerson } from "./activity-may";
 import { undoWords } from "./activity-words";
+import { aboutRename, renamedOf } from "./activity-renames";
 import { deedOf, type Undo } from "./operations";
 import type { Named } from "./page-names";
-import type { SpaceChoice } from "./use-spaces";
-
-export type NameOf = (id: string | null) => Named;
-
-/** What a line needs to know besides itself. */
-export interface Around {
-  nameOf: NameOf;
-  /** The person's spaces, or `undefined` as long as they are not known. */
-  spaces: readonly SpaceChoice[] | undefined;
-}
 
 /** Where a page was before a program moved it, as far as the person can still go there. */
 interface Place {
   /** After "It was in … before". */
   name: string;
-  /** Whether a page can be put there now. */
-  open: boolean;
-  inTrash: boolean;
+  /** Whether the person can put a page there now, and what is in the way if not. */
+  now: "open" | "in_trash" | "read_only" | "out_of_reach";
 }
+
+/** A page goes where the person may add pages. */
+const nowAt = (level: AccessLevel) => (atLeastLevel(level, "edit") ? "open" : "read_only");
 
 function placeOf(from: ParentRef, { nameOf, spaces }: Around): Place {
   if (from.in === "space") {
     // Not known is not "cannot open": the spaces may be on their way, or have failed to load.
-    if (spaces === undefined) return { name: "a space", open: true, inTrash: false };
+    if (spaces === undefined) return { name: "a space", now: "open" };
     const space = spaces.find((one) => one.space.id === from.space_id);
     return space === undefined
-      ? { name: "a space you cannot open", open: false, inTrash: false }
-      : { name: `the space ${space.name}`, open: true, inTrash: false };
+      ? { name: "a space you cannot open", now: "out_of_reach" }
+      : { name: `the space ${space.name}`, now: nowAt(space.space.level) };
   }
   const page = nameOf(from.page_id);
   return page.known === "yes"
-    ? { name: called(page.node), open: !page.trashed, inTrash: page.trashed }
-    : { name: "another page", open: false, inTrash: false };
+    ? { name: called(page.node), now: page.trashed ? "in_trash" : nowAt(page.node.level) }
+    : { name: "another page", now: "out_of_reach" };
 }
 
 const samePlace = (a: ParentRef, b: ParentRef | null) =>
@@ -50,66 +46,88 @@ export type Moved =
   | { was: "no_move" }
   /** The old place is gone, or the person cannot see it. */
   | { was: "somewhere_unknown" }
-  /**
-   * `page` is the page to move back, or `null` when it is there already or cannot go there: it or
-   * the old place is in the trash, or out of reach.
-   */
-  | { was: "known"; from: ParentRef; place: Place; back: boolean; page: PageNode | null };
+  | { was: "known"; from: ParentRef; place: Place; way: Way };
+
+/** Whether the person can move the page back now. */
+type Way =
+  | { is: "open"; page: PageNode }
+  /** It is there again already. */
+  | { is: "back" }
+  /** It or the old place is in the trash, or out of reach, or nothing can be put there. */
+  | { is: "closed" }
+  /** They may read the page and no longer move it. */
+  | { is: "not_allowed" };
+
+function wayTo(from: ParentRef, place: Place, named: Named): Way {
+  if (named.known !== "yes") return { is: "closed" };
+  if (samePlace(from, named.place)) return { is: "back" };
+  if (named.trashed || place.now !== "open") return { is: "closed" };
+  return mayUndo("move_back", named.node)
+    ? { is: "open", page: named.node }
+    : { is: "not_allowed" };
+}
 
 export function movedOf(entry: TokenActivity, around: Around): Moved {
   const made = entry.outcome.kind === "done";
-  if (deedOf(entry.operation).undo !== "move_back" || !made) return { was: "no_move" };
+  if (deedOf(entry).undo !== "move_back" || !made) return { was: "no_move" };
   const from = entry.moved_from;
   if (from === null) return { was: "somewhere_unknown" };
   const place = placeOf(from, around);
-  const named = around.nameOf(entry.subject);
-  if (named.known !== "yes") return { was: "known", from, place, back: false, page: null };
-  const back = samePlace(from, named.place);
-  const movable = !back && !named.trashed && place.open;
-  return { was: "known", from, place, back, page: movable ? named.node : null };
+  return { was: "known", from, place, way: wayTo(from, place, around.nameOf(entry.subject)) };
 }
 
-function aboutMove(moved: Extract<Moved, { was: "known" }>): string {
-  const before = `It was in ${moved.place.name} before`;
-  if (moved.back) return `${before}, and is back there now.`;
-  if (moved.place.inTrash) return `${before}, which is in the trash now.`;
-  return moved.page === null ? `${before}.` : `${before}. ${undoWords.move_back}`;
+/** Why a page cannot go back, after the name of the place, as far as that is about the place. */
+const placeWords: Record<Place["now"], string> = {
+  open: "",
+  in_trash: ", which is in the trash now",
+  read_only: ", where you can no longer put a page",
+  out_of_reach: "",
+};
+
+function aboutMove({ place, way }: Extract<Moved, { was: "known" }>): string {
+  const before = `It was in ${place.name} before`;
+  switch (way.is) {
+    case "back":
+      return `${before}, and is back there now.`;
+    case "closed":
+      return `${before}${placeWords[place.now]}.`;
+    case "not_allowed":
+      return `${before}. ${MAY_NOT}`;
+    case "open":
+      return `${before}. ${undoWords.move_back}`;
+  }
 }
 
-/** Where the page that a line is about is now, as far as advice depends on it. */
-type Now = "live" | "trashed" | "unknown";
-
-function nowOf(named: Named): Now {
-  if (named.known !== "yes") return "unknown";
-  return named.trashed ? "trashed" : "live";
-}
-
-const always = (undo: Undo) => () => undoWords[undo];
-const onlyWhen = (wanted: Now, undo: Undo) => (now: Now) =>
-  now === wanted ? undoWords[undo] : null;
+const onlyWhen =
+  (wanted: "live" | "trashed", undo: ByPerson) =>
+  (named: Named): string | null =>
+    named.known === "yes" && named.trashed === (wanted === "trashed")
+      ? undoOf(undo, named.node)
+      : null;
 
 /**
  * What to do to put a change back, with the page as it is now: nobody is told to put a page in
- * the trash that is there already, or to restore one that is out of it again.
+ * the trash that is there already, or to restore one that is out of it again, or to do what they may
+ * no longer do.
  */
-const advice: Record<Exclude<Undo, "move_back">, (now: Now) => string | null> = {
+const advice: Record<Exclude<Undo, "move_back" | "put_back">, (named: Named) => string | null> = {
   trash_it: onlyWhen("live", "trash_it"),
   trash_copy: onlyWhen("live", "trash_copy"),
-  restore_it: (now) => {
-    if (now === "live") return "It is out of the trash again.";
-    return now === "trashed" ? undoWords.restore_it : null;
-  },
-  not_kept: always("not_kept"),
+  restore_it: (named) =>
+    named.known === "yes" && !named.trashed
+      ? "It is out of the trash again."
+      : onlyWhen("trashed", "restore_it")(named),
   // Wherever the page is, whoever read it meanwhile has read it.
-  by_hand: (now) => (now === "unknown" ? null : undoWords.by_hand),
-  from_backup: always("from_backup"),
+  by_hand: (named) => (named.known === "yes" ? undoOf("by_hand", named.node) : null),
+  from_backup: () => undoWords.from_backup,
 };
 
 /** How a change can be put back, as far as that goes, or `null` when there is nothing to say. */
 export function undoHint(entry: TokenActivity, around: Around): string | null {
-  const { undo } = deedOf(entry.operation);
+  const { undo } = deedOf(entry);
   if (entry.outcome.kind !== "done" || undo === null) return null;
-  if (undo !== "move_back") return advice[undo](nowOf(around.nameOf(entry.subject)));
+  if (undo === "put_back") return aboutRename(renamedOf(entry, around));
+  if (undo !== "move_back") return advice[undo](around.nameOf(entry.subject));
   const moved = movedOf(entry, around);
   switch (moved.was) {
     case "no_move":

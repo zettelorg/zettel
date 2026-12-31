@@ -14,7 +14,7 @@ function attempt<T>(access: () => T, otherwise: T): T {
 }
 
 /** `localStorage` is shared by all tabs and lasts; `sessionStorage` is this tab's and ends with it. */
-type Area = "localStorage" | "sessionStorage";
+export type Area = "localStorage" | "sessionStorage";
 
 export function readStored(name: string, area: Area = "localStorage"): string | null {
   return attempt(() => window[area].getItem(prefix + name), null);
@@ -28,11 +28,17 @@ export function writeStored(name: string, value: string | null, area: Area = "lo
   }, undefined);
 }
 
+/** The name under which it is kept whose data is on this browser's disk. */
+export const PERSON = "person";
+
+/** The account whose data is on this browser's disk, or `null` while it is nobody's. */
+export const storedPerson = (): string | null => readStored(PERSON);
+
 /** The names of the values that are kept, of those that begin so. */
-export const storedNames = (start: string): string[] =>
+export const storedNames = (start: string, area: Area = "localStorage"): string[] =>
   attempt(
     () =>
-      Object.keys(window.localStorage)
+      Object.keys(window[area])
         .filter((name) => name.startsWith(prefix + start))
         .map((name) => name.slice(prefix.length)),
     [],

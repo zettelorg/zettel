@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
     DisplayName, EmailAddress, Person, SecretUrl, Timestamp, UserId, WorkspaceId, WorkspaceName,
@@ -55,6 +56,11 @@ pub struct AdminUser {
     pub last_seen_at: Option<Timestamp>,
 }
 
+wire_list! {
+    /// All accounts of the server, by name.
+    AdminUserList of AdminUser, whole
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum UserChange {
@@ -85,6 +91,11 @@ pub struct AdminWorkspace {
     pub files_mib: u32,
 }
 
+wire_list! {
+    /// All workspaces of the server, by name.
+    AdminWorkspaceList of AdminWorkspace, whole
+}
+
 /// A link that is shown once. Its secret is in the fragment, as in
 /// `https://notes.example.org/reset#…`, which browsers do not send to servers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -94,9 +105,9 @@ pub struct CopyableLink {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    AdminUser::export_all(config)?;
+    AdminUserList::export_all(config)?;
     UpdateUser::export_all(config)?;
-    AdminWorkspace::export_all(config)?;
+    AdminWorkspaceList::export_all(config)?;
     CopyableLink::export_all(config)
 }
 

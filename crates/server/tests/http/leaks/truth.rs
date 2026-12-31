@@ -63,7 +63,8 @@ const STATE: &str = "SELECT json_build_object(
       'actor', actor_id, 'action', action, 'subject', subject_id, 'detail', detail) ORDER BY id), '[]')
     FROM audit_log),
   'programs_did', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
-      'user', user_id, 'token', token_id, 'subject', subject_id) ORDER BY id), '[]') FROM token_activity),
+      'user', user_id, 'token', token_id, 'subject', subject_id,
+      'was', concat_ws(' ', was_title, became_title, array_to_string(was_other_names || became_other_names, ' '))) ORDER BY id), '[]') FROM token_activity),
   'server_log', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM instance_audit_log),
   'workspaces', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM workspaces WHERE deleted_at IS NULL),
   'connections', (SELECT coalesce(json_agg(json_build_array(workspace_id, connection_id)
@@ -223,6 +224,8 @@ struct Asked {
     user: Uuid,
     token: Uuid,
     subject: Option<Uuid>,
+    /// What the page was called before, if it was renamed.
+    was: String,
 }
 
 /// What somebody has asked the assistant of the server.
@@ -500,11 +503,15 @@ impl Truth {
             known.ids.extend(&talk.turns);
         }
         // What their own programs named, whatever they may do with it now. But where a page was before
-        // is only for those who can see that place.
+        // is only for those who can see that place, and what it was called for those who can open it.
         let own = self.programs_did.iter();
         for asked in own.filter(|it| it.workspace == workspace && it.user == caller.user) {
             known.ids.extend([asked.id, asked.token]);
             known.ids.extend(asked.subject);
+            let page = asked.subject.and_then(|page| self.page(page));
+            if page.is_some_and(|page| self.on_page(caller, page) > 0) {
+                known.marks.extend(marks(&asked.was));
+            }
         }
         if role != "guest" {
             let groups = self.groups.iter().filter(|it| it.0 == workspace);

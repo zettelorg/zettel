@@ -94,9 +94,9 @@ async fn a_page_that_is_too_long_says_so() -> Result<()> {
         .until(library.member(), &query("beginning"), is_whole)
         .await?;
     let mut found: Vec<_> = answer
-        .hits
+        .items
         .iter()
-        .map(|hit| (hit.page.title.as_str(), hit.coverage))
+        .map(|hit| (hit.title.as_str(), hit.coverage))
         .collect();
     found.sort_by_key(|(title, _)| *title);
     let (whole, in_part) = (SearchCoverage::Whole, SearchCoverage::InPart);

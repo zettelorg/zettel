@@ -6,6 +6,7 @@
 
 mod catalog;
 mod effect;
+mod known;
 mod names;
 mod operation;
 mod problem;
@@ -17,10 +18,11 @@ mod testing;
 
 pub use catalog::Catalog;
 pub use effect::{Audience, Effect, Exposure, Level, Reason, TokenNeed};
+pub use known::{UnknownName, unknown_name};
 pub use names::{Group, OperationId};
 pub use operation::{
-    Answer, Body, Bytes, Extent, Media, Method, NOT_BUILT, NOT_BUILT_YET, Named, Operation,
-    Parameter, PathTemplate, Place, Shape,
+    AFTER, Answer, Body, Bytes, Extent, ITEMS, LIMIT, Media, Method, NEXT, NOT_BUILT,
+    NOT_BUILT_YET, Named, Operation, Parameter, Parts, PathTemplate, Place, Shape,
 };
 pub use problem::{Broken, Problem, Problems};
 pub use schema::{Asked, Field, Fields, Kind, Need, SchemaRef, Schemas, Written};

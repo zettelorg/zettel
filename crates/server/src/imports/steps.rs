@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use zettel_api::{ImportProblem, ItemOrdinal};
-use zettel_db::DbError;
 use zettel_db::imports::{ImportArchive, ImportJob, ImportStage, NewItem, Progress};
+use zettel_db::{DbError, in_time};
 use zettel_import::Export;
 
 use super::archive::{holds_too_much, limits};
@@ -162,20 +162,20 @@ impl Worker {
                 let is_new = kept.is_none();
                 let kept = self.opened(job, archive, kept, (memo, end)).await?;
                 if is_new {
-                    self.db.drop_import_leftovers(job).await?;
+                    in_time(self.db.drop_import_leftovers(job)).await?;
                 }
                 let wishes = Wishes::new(*root, choices);
                 self.make(job, kept, (memo, wishes)).await?
             }
             ImportStage::Linking { reasons } => {
                 if self.link(job, *reasons, memo).await? {
-                    let _progress = self.db.leave_it_at_that(job).await?;
+                    let _progress = in_time(self.db.leave_it_at_that(job)).await?;
                     memo.linked = None;
                 }
                 None
             }
             ImportStage::Clearing => {
-                let _progress = self.db.clear_import_record(job).await?;
+                let _progress = in_time(self.db.clear_import_record(job)).await?;
                 None
             }
         };
@@ -282,8 +282,8 @@ impl Worker {
         job: &ImportJob,
         export: &mut Export<ArchiveReader>,
     ) -> Result<Places, Halt> {
-        let stored = self.db.import_places(job).await?;
-        let earlier = self.db.earlier_pages(job).await?;
+        let stored = in_time(self.db.import_places(job)).await?;
+        let earlier = in_time(self.db.earlier_pages(job)).await?;
         let places = Places::new(export.tree(), stored, earlier).map_err(Halt::Bug)?;
         export.know(places.earlier());
         Ok(places)
@@ -325,7 +325,8 @@ impl Worker {
         let mut items = items?;
         while !items.is_empty() {
             let rest = items.split_off(stored_at_once(&items));
-            go_on(self.db.store_import_items(job, &items).await?)?;
+            let storing = in_time(self.db.store_import_items(job, &items));
+            go_on(storing.await?)?;
             items = rest;
         }
         if !is_last {
@@ -333,7 +334,8 @@ impl Worker {
         }
         let work = self.compute(kept, |kept| List::new(&kept.session.export).report());
         let (_kept, report) = self.in_time(work).await?;
-        go_on(self.db.finish_listing(job, &report).await?)?;
+        let finishing = in_time(self.db.finish_listing(job, &report));
+        go_on(finishing.await?)?;
         memo.work = USUAL_WORK;
         Ok(None)
     }
@@ -345,7 +347,8 @@ impl Worker {
         kept: Kept,
         memo: &mut Memo,
     ) -> Result<Option<Kept>, Halt> {
-        let unread = self.db.unread_notes(job, reading::MOST_NOTES).await?;
+        let unread = in_time(self.db.unread_notes(job, reading::MOST_NOTES));
+        let unread = unread.await?;
         if unread.is_empty() {
             drop(kept);
             go_on(self.db.finish_analysis(job).await?)?;
@@ -371,7 +374,8 @@ impl Worker {
             Err(error @ NoPages::Unfit) => return Err(Halt::Bug(error.into())),
             Ok(read) => read,
         };
-        go_on(self.db.store_read_notes(job, &read).await?)?;
+        let storing = in_time(self.db.store_read_notes(job, &read));
+        go_on(storing.await?)?;
         memo.shrink(&mut kept);
         Ok(Some(kept))
     }
@@ -384,7 +388,8 @@ impl Worker {
         kept: Kept,
         (memo, wishes): (&mut Memo, Wishes),
     ) -> Result<Option<Kept>, Halt> {
-        let pending = self.db.pending_notes(job, pages::MOST_NOTES).await?;
+        let pending = in_time(self.db.pending_notes(job, pages::MOST_NOTES));
+        let pending = pending.await?;
         if pending.is_empty() {
             drop(kept);
             if self.link(job, 0, memo).await? {
@@ -429,7 +434,7 @@ impl Worker {
                 let before = memo.made;
                 memo.made += count;
                 if before < MANY && memo.made >= MANY {
-                    self.db.count_new_pages().await?;
+                    self.db.count_new_pages().await;
                 }
                 let id = job.import_id().0;
                 tracing::debug!(import = %id, count, took = ?begun.elapsed(), "an import has got on");
@@ -446,7 +451,7 @@ impl Worker {
         let mut last = memo.linked.filter(|(before, _)| *before == reasons);
         for _ in 0..LINKED {
             let after = last.map(|(_, note)| note);
-            let next = self.db.link_import_pages(job, after).await?;
+            let next = in_time(self.db.link_import_pages(job, after)).await?;
             last = next.map(|note| (reasons, note));
             memo.linked = last;
             if last.is_none() {

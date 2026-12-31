@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{AppSignInEnd, AppSignInPurpose, NewAccounts, SsoRedirect};
+use zettel_api::{ApiErrorCode, AppSignInEnd, AppSignInPurpose, NewAccounts, SsoRedirect};
 use zettel_oidc_mock::Persona;
 
 use super::super::rig::{Browser, CONNECT, Rig, START, landed};
@@ -162,7 +162,12 @@ async fn nobody_can_ask_how_an_attempt_stands() -> Result<()> {
     let start = app.start();
     let challenge = start["app"]["challenge"].as_str().context("no challenge")?;
     let known = format!("{QUESTION}?state={}&challenge={challenge}", app.state);
-    assert_eq!(rig.app.get(&known).await?.status, StatusCode::NOT_FOUND);
+    let known = rig.app.get(&known).await?;
+    let of_none = format!("{QUESTION}?state=none&challenge={challenge}");
+    let of_none = rig.app.get(&of_none).await?;
+    // Neither is a name that the route takes, and it says the same about an attempt that nobody has made.
+    assert_eq!(known.refused_as()?, (400, ApiErrorCode::BadRequest));
+    assert_eq!((known.status, known.body), (of_none.status, of_none.body));
 
     let yes = json!({ "id": question.id, "answer": "yes" });
     let answer = browser.post(&rig.app, QUESTION, yes.clone()).await?;

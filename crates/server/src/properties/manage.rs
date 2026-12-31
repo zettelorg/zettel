@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{NewProperty, Property, PropertyEdit, PropertyId, WorkspaceId};
+use zettel_api::{NewProperty, Property, PropertyEdit, PropertyId, PropertyList, WorkspaceId};
 
 use super::PropertyPath;
 use crate::app_error::AppError;
@@ -31,14 +31,14 @@ use crate::{ApiError, AppState};
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "The properties", body = [Property]),
+        (status = 200, description = "The properties", body = PropertyList),
         Refusals,
     )
 )]
 pub(crate) async fn list_properties(
     State(_state): State<AppState>,
     PageScoped(_scope, _): PageScoped<AnyMember>,
-) -> Result<Json<Vec<Property>>, AppError> {
+) -> Result<Json<PropertyList>, AppError> {
     Err(not_built())
 }
 

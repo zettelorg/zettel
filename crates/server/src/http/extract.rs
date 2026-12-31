@@ -7,21 +7,24 @@ use std::convert::Infallible;
 use std::net::IpAddr;
 
 use axum::body::Bytes;
-use axum::extract::{self, FromRequest, FromRequestParts, Path, Request};
+use axum::extract::{FromRequest, FromRequestParts, Path, RawPathParams, Request};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use zettel_api::{AuditEntryId, PageId, PublicConsent, SessionKind};
+use url::form_urlencoded;
+use zettel_api::{IdText, PublicConsent, SessionKind};
 use zettel_db::{NewSession, SecretHash, SessionSecret};
 
 use super::client_info;
+use super::known::Documented;
 use super::values::check_values;
 use crate::AppState;
-use crate::app_error::AppError;
+use crate::app_error::{AppError, BODY};
 
-/// The JSON body, of 1 MiB at most. It has to be sent as `application/json`, which a form on another site cannot do.
-/// The text of a page can be larger, and has an extractor of its own: `content::PageText`.
+/// The JSON body, of 1 MiB at most, with no names but those of the document. It has to be sent as `application/json`,
+/// which a form on another site cannot do. The text of a page can be larger, and has an extractor of its own:
+/// `content::PageText`.
 #[derive(Debug)]
 pub(crate) struct Body<T>(pub(crate) T);
 
@@ -36,17 +39,19 @@ where
         if !is_json(request.headers()) {
             return Err(AppError::no_json());
         }
+        let documented = Documented::of(request.method(), request.extensions())?;
         let bytes = Bytes::from_request(request, state).await?;
         check_values(&bytes)?;
-        parse(&bytes).map(Self)
+        documented.read(&bytes).map(Self)
     }
 }
 
+/// Reads JSON of which the document says nothing. For the body of a route there is [`Documented`].
 pub(crate) fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, AppError> {
     let mut json = serde_json::Deserializer::from_slice(bytes);
     let body = serde_path_to_error::deserialize(&mut json)?;
     json.end()
-        .map_err(|trailing| AppError::bad_request(trailing.to_string()))?;
+        .map_err(|trailing| AppError::bad_request(BODY, trailing.to_string()))?;
     Ok(body)
 }
 
@@ -71,8 +76,26 @@ where
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, AppError> {
+        ids_alone(parts, state).await?;
         let Path(params) = Path::from_request_parts(parts, state).await?;
         Ok(Self(params))
+    }
+}
+
+/// In a path a thing is named by its id. The address of a page, which does for it in a body and in a query, has the title of
+/// that page in it, and paths are written into the log.
+async fn ids_alone(parts: &mut Parts, state: &(impl Send + Sync)) -> Result<(), AppError> {
+    let Ok(params) = RawPathParams::from_request_parts(parts, state).await else {
+        // `Path` says what is wrong with it.
+        return Ok(());
+    };
+    let mut ids = params.iter().filter(|(name, _)| name.ends_with("_id"));
+    match ids.find(|(_, id)| IdText::Id.read(id).is_none()) {
+        None => Ok(()),
+        Some((name, _)) => {
+            let message = format!("{}, and a path takes the id alone", IdText::Id.wanted());
+            Err(AppError::bad_request(name, message))
+        }
     }
 }
 
@@ -87,22 +110,11 @@ where
 {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, AppError> {
-        let extract::Query(params) = extract::Query::from_request_parts(parts, state).await?;
-        Ok(Self(params))
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, AppError> {
+        let pairs = form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes());
+        let query = serde_urlencoded::Deserializer::new(pairs);
+        Ok(Self(serde_path_to_error::deserialize(query)?))
     }
-}
-
-/// `?before=`, for the next page of a log.
-#[derive(Debug, Deserialize)]
-pub(crate) struct Before<Id = AuditEntryId> {
-    pub(crate) before: Option<Id>,
-}
-
-/// `?after=`, for the next part of a list of pages.
-#[derive(Debug, Deserialize)]
-pub(crate) struct After {
-    pub(crate) after: Option<PageId>,
 }
 
 /// `?public=accept`, of whatever may put a page where a public link shows it.

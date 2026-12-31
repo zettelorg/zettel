@@ -5,7 +5,7 @@
 use anyhow::{Context as _, Result, ensure};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use zettel_api::ImportStatus;
+use zettel_api::{ImportStatus, PartOf};
 use zettel_db::Db;
 use zettel_db::imports::Progress;
 
@@ -138,7 +138,7 @@ async fn a_large_import(before: Before) -> Result<()> {
     let all = i64::from(NOTES);
 
     let before = read(&pool).await?;
-    let waiting = db.imports(&owner).await?;
+    let waiting = db.imports(&owner, PartOf::default()).await?.items;
     let shown = read(&pool).await? - before;
     ensure!(shown < 20 * all, "showing reads {shown} rows");
     let waiting = waiting
@@ -232,4 +232,29 @@ async fn a_note_with_many_pictures_looks_at_each_a_few_times() -> Result<()> {
     let files = "SELECT count(DISTINCT blob_id) || ' of ' || count(*) FROM files";
     assert_eq!(stage.texts(files).await?, ["1350 of 1500"]);
     stage.end().await
+}
+
+/// Postgres counts each of the tables by itself. If it cannot count one of them, it still counts the others, and whoever
+/// asked for it hears of no error: the pages are stored.
+#[tokio::test]
+async fn a_table_that_cannot_be_counted_keeps_no_other_from_it() -> Result<()> {
+    let stage = Stage::new().await?;
+    let gone = "ALTER TABLE page_link RENAME TO page_link_elsewhere";
+    stage.test_db.run(gone, &[]).await?;
+    stage.db.count_new_pages().await;
+    let counted = "SELECT relname::text FROM pg_class
+         WHERE relname IN ('pages', 'access_lists', 'property_values', 'page_link_elsewhere', 'page_projection', 'files', 'blobs')
+           AND reltuples >= 0 ORDER BY relname";
+    let counted: Vec<_> = stage.test_db.texts(counted, &[]).await?;
+    let counted: Vec<_> = counted.into_iter().flatten().collect();
+    let expected = [
+        "access_lists",
+        "blobs",
+        "files",
+        "page_projection",
+        "pages",
+        "property_values",
+    ];
+    assert_eq!(counted, expected);
+    stage.test_db.close().await
 }

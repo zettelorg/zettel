@@ -5,11 +5,12 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    CommentId, NewThread, PageId, SetThreadState, Thread, ThreadId, ThreadList, ThreadState,
-    ThreadWithComments, WorkspaceId,
+    NewThread, PageId, PartOf, SetThreadState, Thread, ThreadId, ThreadList, ThreadStart,
+    ThreadState, ThreadWithComments, WorkspaceId,
 };
 
 use super::ThreadPath;
+use super::remarks::body_of;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
 use crate::content::{Words, start_thread_on, take_off};
@@ -18,25 +19,21 @@ use crate::http::{Body, PathParams, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
-/// `?state=&after=`: which threads of a page, and where the list goes on.
+/// `?state=`: which threads of a page.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Listed {
     state: Option<ThreadState>,
-    after: Option<ThreadId>,
 }
 
-/// `?after=`: where the comments of a thread go on.
-#[derive(Debug, Deserialize)]
-pub(crate) struct Behind {
-    after: Option<CommentId>,
-}
-
-/// Lists the comment threads of a page, oldest first and 25 at a time.
+/// Lists the comments on a page by their threads, oldest first.
 ///
-/// Each has its first comment and its newest. Everybody who can open the page reads them, also while it is in
-/// the trash. `named` has whoever wrote, resolved or is mentioned here and is in the workspace, and the pages
-/// that the comments link to, of those that the caller can open. A comment whose `said` is `unreadable` is
-/// damaged where it is stored.
+/// Each has its first and its newest comment: `get_thread` has all of them. To answer, send its `id` to `add_comment` as
+/// `thread_id`.
+///
+/// They are the open ones, or with `state` as `resolved` the others. `anchor` has the words that a thread is about.
+/// Everybody who can open the page reads them, also while it is in the trash. `named` has whoever wrote, resolved or is
+/// mentioned here and is in the workspace, and the pages that the comments link to, of those that the caller can open. A
+/// comment whose `said` is `unreadable` is damaged where it is stored.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads",
@@ -46,12 +43,13 @@ pub(crate) struct Behind {
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
-        ("state" = Option<ThreadState>, Query, description = "The threads in this state; `open` if left out"),
-        ("after" = Option<ThreadId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        ("state" = Option<ThreadState>, Query, description = "`open` by default"),
+        PartOf<ThreadList>,
     ),
     responses(
         (status = 200, description = "One part of the threads", body = ThreadList),
@@ -62,13 +60,11 @@ pub(crate) async fn list_threads(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Query(Listed {
-        state: which,
-        after,
-    }): Query<Listed>,
+    Query(part): Query<PartOf<ThreadList>>,
+    Query(Listed { state: which }): Query<Listed>,
 ) -> Result<Json<ThreadList>, AppError> {
     let which = which.unwrap_or(ThreadState::Open);
-    let threads = state.db().threads(&scope, page_id, which, after);
+    let threads = state.db().threads(&scope, page_id, which, part);
     Ok(Json(threads.await?))
 }
 
@@ -78,13 +74,13 @@ pub(crate) async fn list_threads(
 /// public link never does. `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 threads,
 /// which is the most.
 ///
-/// With `target.on` = `text` the thread is about the words between `start` and `end`, which get its mark:
-/// nothing else of the page changes, and nobody has edited it by that. Each is a place in the text as an
-/// editor names the end of a selection (a relative position of Yjs, in hex digits). The thread and its mark
-/// are stored together or not at all, and the answer comes when they are. `bad_request` about `target`: one
-/// of them is no place, there is no text between them that takes a comment, or it is more than 5,000
-/// UTF-16 units, as a browser counts characters, or in more than 100 pieces of text. `conflict`: the page does not have these places, or some of the words
-/// have 20 threads already. `page_busy` and `rate_limited`: try again later.
+/// With `start` and `end` the thread is about the words between them, which get its mark: nothing else of the page
+/// changes, and nobody has edited it by that. Each is a place in the text as an editor names the end of a selection (a
+/// relative position of Yjs, in hex digits). The thread and its mark are stored together or not at all, and the answer
+/// comes when they are. `bad_request` about `start`: one of them is no place, there is no text between them that takes a
+/// comment, or it is more than 5,000 UTF-16 units, as a browser counts characters, or in more than 100 pieces of text.
+/// `conflict`: the page does not have these places, or some of the words have 20 threads already. `page_busy` and
+/// `rate_limited`: try again later.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads",
@@ -95,6 +91,8 @@ pub(crate) async fn list_threads(
         ("x-effect" = json!("add")),
         ("x-level" = json!("comment")),
         ("x-in-space" = json!(true)),
+        // `add_comment` does it too, and finds the words by what they say.
+        ("x-mcp" = json!("off")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -113,14 +111,16 @@ pub(crate) async fn create_thread(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Body(new): Body<NewThread>,
 ) -> Result<(StatusCode, Json<Thread>), AppError> {
-    let thread = match Words::of(&new.target) {
-        None => state.db().create_thread(&scope, page_id, &new).await?,
-        Some(words) => start_thread_on(&state, &scope, page_id, &new.text, words).await?,
+    let ThreadStart { target, says } = ThreadStart::try_from(new)?;
+    let says = body_of(&state, &scope, says).await?;
+    let thread = match Words::of(&target) {
+        None => state.db().create_thread(&scope, page_id, &says).await?,
+        Some(words) => start_thread_on(&state, &scope, page_id, &says, words).await?,
     };
     Ok((StatusCode::CREATED, Json(thread)))
 }
 
-/// Gets a comment thread with what was said in it, oldest first and 50 comments at a time.
+/// Gets a comment thread with what was said in it, oldest first.
 ///
 /// Each part has the thread itself, with its first comment and its newest. A thread of another page is
 /// `not_found`, like one that is not there.
@@ -138,7 +138,7 @@ pub(crate) async fn create_thread(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
         ("thread_id" = ThreadId, Path),
-        ("after" = Option<CommentId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<ThreadWithComments>,
     ),
     responses(
         (status = 200, description = "The thread and one part of its comments", body = ThreadWithComments),
@@ -149,9 +149,9 @@ pub(crate) async fn get_thread(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(ThreadPath { page_id, thread_id }): PathParams<ThreadPath>,
-    Query(Behind { after }): Query<Behind>,
+    Query(part): Query<PartOf<ThreadWithComments>>,
 ) -> Result<Json<ThreadWithComments>, AppError> {
-    let thread = state.db().thread(&scope, (page_id, thread_id), after);
+    let thread = state.db().thread(&scope, (page_id, thread_id), part);
     Ok(Json(thread.await?))
 }
 

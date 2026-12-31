@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { WorkspaceRole } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
+import { listOf } from "@/test/lists";
 import { renderApp } from "@/test/render-app";
 
 import type * as Pages from "./pages";
@@ -69,7 +70,7 @@ describe("the pages of a workspace's settings", () => {
     try {
       mockApi({
         "GET /api/session": () => anaAs("guest"),
-        "GET /api/workspaces/{workspace_id}/tokens": () => [],
+        "GET /api/workspaces/{workspace_id}/tokens": () => listOf([]),
       });
       renderApp("/w/family/settings/tokens");
       const nav = await screen.findByRole("navigation", { name: "Family settings" });

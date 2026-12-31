@@ -2,7 +2,7 @@
 
 use axum::Json;
 use axum::extract::State;
-use zettel_api::{PageId, PageProperty, PropertyId, ValueEdit, ValueNow, WorkspaceId};
+use zettel_api::{PageId, PagePropertyList, PropertyId, ValueEdit, ValueNow, WorkspaceId};
 
 use super::ValuePath;
 use crate::app_error::AppError;
@@ -34,7 +34,7 @@ use crate::{ApiError, AppState};
         ("page_id" = PageId, Path),
     ),
     responses(
-        (status = 200, description = "The properties of the page", body = [PageProperty]),
+        (status = 200, description = "The properties of the page", body = PagePropertyList),
         Refusals,
     )
 )]
@@ -42,7 +42,7 @@ pub(crate) async fn list_page_properties(
     State(_state): State<AppState>,
     PageScoped(_scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id: _page }): PathParams<PagePath>,
-) -> Result<Json<Vec<PageProperty>>, AppError> {
+) -> Result<Json<PagePropertyList>, AppError> {
     Err(not_built())
 }
 

@@ -53,10 +53,7 @@ fn with_address(
 fn require_future(settings: &PublicLinkSettings) -> Result<(), AppError> {
     let ends_at = settings.ends_at.map(OffsetDateTime::from);
     if ends_at.is_some_and(|at| at <= OffsetDateTime::now_utc()) {
-        return Err(AppError::BadRequest {
-            message: "this moment has passed".to_owned(),
-            field: Some("ends_at".to_owned()),
-        });
+        return Err(AppError::bad_request("ends_at", "this moment has passed"));
     }
     Ok(())
 }

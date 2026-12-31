@@ -22,7 +22,7 @@ use super::{Container, LivePage, relabel};
 use crate::access::list_in;
 use crate::body::Writer;
 use crate::codec::decode;
-use crate::editor::edited_by_caller;
+use crate::editor::{EditedBy, edit_columns, edit_values};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceSignal};
 
@@ -90,27 +90,30 @@ async fn copy_below(
         .into_iter()
         .map(|(source, copy)| (source.0, copy.0))
         .unzip();
-    let made = sqlx::query(
+    let (author, via, token) = EditedBy::Caller.values(tx.scope());
+    let made = sqlx::query(concat!(
         "WITH copy AS (SELECT * FROM unnest($2::uuid[], $3::uuid[]) AS pair (source, id))
          INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title,
-                            icon, created_by)
-         SELECT $1, copy.id, $4, above.id, p.position, $5, p.title, p.icon, $6
-           FROM copy
+                            icon, created_by, ",
+        edit_columns!(),
+        ") SELECT $1, copy.id, $4, above.id, p.position, $5, p.title, p.icon, $6, ",
+        edit_values!("$6", "$8", "$9"),
+        " FROM copy
            JOIN pages p ON p.workspace_id = $1 AND p.id = copy.source
            JOIN copy above ON above.source = p.parent_id
-          WHERE copy.source <> $7",
-    )
+          WHERE copy.source <> $7"
+    ))
     .bind(tx.scope().workspace_id().0)
     .bind(sources)
     .bind(copies)
     .bind(place.space_id().0)
     .bind(list.0)
-    .bind(tx.scope().user_id().0)
+    .bind(author)
     .bind(source.page_id().0)
+    .bind(via)
+    .bind(token)
     .execute(tx.conn())
     .await?;
-    let copies: Vec<PageId> = plan.pages().into_values().collect();
-    edited_by_caller(tx, &copies).await?;
     if usize::try_from(made.rows_affected()).ok() != Some(plan.below().len()) {
         let error = anyhow::anyhow!("a page to copy has a parent that is not copied");
         return Err(DbError::Internal(error));
@@ -151,7 +154,6 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         let source = tx.live_page(page, AccessLevel::View).await?;
         let place = beside(&mut tx, &source).await?;
-        let before = tx.look_at_readers(page).await?;
         let is_restricted = source.list().mode() == SharingMode::Restricted;
         if is_restricted {
             tx.require(WorkspaceRole::Member)?;
@@ -169,18 +171,14 @@ impl Db {
         }
         announce_new(&mut tx, plan.pages().into_values().map(|copy| (copy, list)));
         let skipped = u32::try_from(below.skipped_restricted);
-        let duplicated = DuplicatedPage {
-            page: read_page(tx.conn(), scope, copy).await?,
-            skipped_restricted: skipped.map_err(|error| DbError::Internal(error.into()))?,
-        };
+        let skipped_restricted = skipped.map_err(|error| DbError::Internal(error.into()))?;
+        let made = read_page(tx.conn(), scope, copy).await?;
         tx.tell_made(Made::Copy {
             page_id: copy,
-            skipped_restricted: duplicated.skipped_restricted,
+            skipped_restricted,
         });
-        let counts = (below.copied.len(), below.skipped_restricted);
-        tx.tell_copy(copy, before, counts).await?;
         tx.commit().await?;
-        Ok(Some(duplicated))
+        Ok(Some(DuplicatedPage::new(made, skipped_restricted)))
     }
 }
 
@@ -192,14 +190,14 @@ async fn copy_root(
 ) -> Result<AccessListId, DbError> {
     source.belongs_to(tx)?;
     let (page_id, scope) = (source.page_id(), tx.scope().clone());
-    let original = read_page(tx.conn(), &scope, page_id).await?.node;
+    let original = read_page(tx.conn(), &scope, page_id).await?;
     let draft = Draft {
         id: copy,
-        position: &position_in(tx, place, PageOrder::After { page_id }, None).await?,
+        position: &position_in(tx, place, PageOrder::After { page_id }).await?,
         title: &title_of_copy(&original.title)?,
         icon: original.icon.as_ref(),
     };
-    let list = insert(tx, place, draft).await?;
+    let list = insert(tx, place, draft, EditedBy::Caller).await?;
     if source.list().mode() == SharingMode::Restricted {
         return keep_to_the_caller(tx, copy).await;
     }

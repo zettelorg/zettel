@@ -26,7 +26,8 @@ export const plain = aPublicLink();
 
 export const asked = (links: PublicLink[] = [], changes: Partial<PagePublicLinks> = {}) => ({
   allowed: "yes" as const,
-  links,
+  items: links,
+  next: null,
   above: [],
   ...changes,
 });

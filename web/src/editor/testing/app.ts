@@ -2,9 +2,11 @@ import { Editor } from "@tiptap/core";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { nodeOf } from "@/api/page-node";
 import type { AccessLevel, Page } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { aPage, aSpace, positions } from "@/test/sharing";
@@ -12,6 +14,7 @@ import { workspaceSockets } from "@/test/socket-mock";
 
 import { select } from "../fuzz/client";
 import { FakeSite } from "../session/testing/fake-site";
+import { atTop } from "@/test/pages";
 // jsdom lays nothing out: this gives whatever asks where the caret is an answer.
 import "../ui/testing";
 
@@ -19,15 +22,15 @@ const W = "/api/workspaces/{workspace_id}";
 const P = `${W}/pages/{page_id}`;
 
 /** "Plan" and "Notes", two pages at the top of the space General. */
-export const plan = aPage({ placement: { at: "root" }, position: positions[0] });
+export const plan = aPage({ ...atTop(), sort_key: positions[0] });
 export const notes = aPage({
   id: testId("PageId", 11),
   title: "Notes",
-  placement: { at: "root" },
-  position: positions[1],
+  ...atTop(),
+  sort_key: positions[1],
 });
 
-const digits = (page: Page) => page.node.id.replaceAll("-", "");
+const digits = (page: Page) => page.id.replaceAll("-", "");
 export const addressOf = (page: Page) => `/w/family/p/${digits(page)}`;
 
 export interface Opening {
@@ -52,19 +55,19 @@ export async function openApp({
   const site = new FakeSite();
   site.level = level;
   // Before anything can connect: a socket that is open by then would have its answer already.
-  site.server(at.node.id).isAnswering = answering;
+  site.server(at.id).isAnswering = answering;
   const sockets = site.install();
   // The page that is opened as it was given: it may be "Plan" with something else said of it.
-  const known = new Map([plan, notes, at].map((page) => [page.node.id, page]));
+  const known = new Map([plan, notes, at].map((page) => [page.id, page]));
   const api = mockApi({
     "GET /api/session": () => signedIn(),
-    [`GET ${W}/tree`]: () => ({ pages: [...known.values()].map(({ node }) => node), next: null }),
-    [`GET ${W}/spaces`]: () => [aSpace()],
-    [`GET ${W}/favorites`]: () => [],
-    [`GET ${W}/recent`]: () => [],
+    [`GET ${W}/tree`]: () => ({ items: [...known.values()].map(nodeOf), next: null }),
+    [`GET ${W}/spaces`]: () => listOf([aSpace()]),
+    [`GET ${W}/favorites`]: () => listOf([]),
+    [`GET ${W}/recent`]: () => listOf([]),
     [`GET ${P}`]: ({ path }) => known.get(path.page_id) ?? apiFailure("not_found"),
     [`PUT ${P}/visit`]: () => null,
-    [`GET ${P}/files`]: () => ({ files: [], next: null }),
+    [`GET ${P}/files`]: () => ({ items: [], next: null }),
     // A page that cannot be read asks for its last version. There is none that could be.
     [`GET ${P}/recovery`]: () => apiFailure("not_found"),
     ...more,
@@ -79,7 +82,7 @@ export async function openApp({
       socket.deliver({ type: "ready" });
     }
   });
-  return { ...app, site, api, known, server: site.server(at.node.id), user: userEvent.setup() };
+  return { ...app, site, api, known, server: site.server(at.id), user: userEvent.setup() };
 }
 
 export type OpenApp = Awaited<ReturnType<typeof openApp>>;

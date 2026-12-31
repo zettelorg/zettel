@@ -6,16 +6,16 @@ use std::slice;
 use sqlx::PgExecutor;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, CommentId, PageId, ThreadId, ThreadList, ThreadState,
-    ThreadWithComments, UserId,
+    AccessLevel, ApiErrorCode, CommentBody, CommentId, CommentNames, PageId, PartOf, ThreadId,
+    ThreadList, ThreadState, ThreadWithComments, UserId,
 };
 use zettel_doc::markdown::Names;
 
 use super::rows::{Kept, Row, gather, named, shown};
-use crate::access::{as_reader, readable_cte};
-use crate::body::names_of_people;
-use crate::codec::decode;
-use crate::tree::{LivePage, PageAccess};
+use super::write::own_comment;
+use crate::access::{as_reader, list_of, readable_cte, readable_level};
+use crate::body::{names_of_people, titles_of};
+use crate::tree::{LivePage, PageAccess, part};
 use crate::write::WorkspaceTx;
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -65,19 +65,18 @@ macro_rules! threads_on_readable {
     ($level:literal, $which:expr) => {
         concat!(
             "pages p
-             JOIN readable r ON r.id = p.access_list_id AND r.level >= ",
-            $level,
-            "
              JOIN comment_threads t ON t.workspace_id = $1 AND t.page_id = p.id AND ",
+            $crate::access::has_level!("p.access_list_id", $level),
+            " AND ",
             $which
         )
     };
 }
 pub(crate) use threads_on_readable;
 
-/// The threads `t` that the caller of [`as_reader`] reads at this moment, each with its page `p`, and with what
-/// the caller may do there as `r.level`: those of the pages of the workspace `$1` on which they have the level
-/// `$level`, which is [`TO_READ_COMMENTS`] for whoever binds it.
+/// The threads `t` that the caller of [`as_reader`] reads at this moment, each with its page `p`: those of the pages of the workspace `$1` on which they have the level
+/// `$level`, which is [`TO_READ_COMMENTS`] for whoever binds it. What they may do there is
+/// `readable_level!("p.access_list_id")`.
 ///
 /// This is the one piece of SQL that lets anybody at a thread, and so at a comment. It follows `FROM` in a
 /// statement that begins with [`readable_cte`], and gives nothing to somebody who cannot read the page now,
@@ -230,12 +229,14 @@ macro_rules! threads_of {
 macro_rules! threads_from {
     ($from:expr, $anchor:literal, $which:literal, $listed:literal, $said:literal) => {
         concat!(
-            readable_cte!(),
+            readable_cte!(among list_of!("$5")),
             ", part AS (
                SELECT t.id, t.page_id, ",
             $anchor,
             " AS anchor, t.quote, t.state, t.resolved_by, t.resolved_at,
-                      r.level AS reader
+                      ",
+            readable_level!("p.access_list_id"),
+            " AS reader
                  FROM ",
             $from,
             "
@@ -265,14 +266,14 @@ macro_rules! threads_from {
 
 /// Each thread in the state `$7`, or in any, with its first comment and its last.
 const LIST: &str = threads_of!(
-    "($7::text IS NULL OR t.state = $7) AND ($8::uuid IS NULL OR t.id > $8) ORDER BY t.id LIMIT $9",
+    "($7::text IS NULL OR t.state = $7) AND t.id > $8 ORDER BY t.id LIMIT $9",
     "0::bigint",
     "c.nth = 1 OR c.nth = c.total"
 );
-/// A thread with its first comment, its last, and up to `$9` of those that follow the comment `$8`, or of all.
+/// A thread with its first comment, its last, and up to `$9` of those that follow the comment `$8`.
 const PART_OF_ONE: &str = threads_of!(
     "t.id = $7",
-    "count(*) FILTER (WHERE $8::uuid IS NULL OR c.id > $8) OVER (ORDER BY c.id)",
+    "count(*) FILTER (WHERE c.id > $8) OVER (ORDER BY c.id)",
     "c.nth = 1 OR c.nth = c.total OR c.listed BETWEEN 1 AND $9"
 );
 const ENDS: &str = threads_of!("t.id = $7", "0::bigint", "c.nth = 1 OR c.nth = c.total");
@@ -300,9 +301,7 @@ enum Listed {
 pub(super) enum Said {
     /// Those that follow a comment, or the first ones, and one more than fit in a part, which tells whether
     /// the thread goes on. With the first and the last of the thread.
-    Part {
-        after: Option<CommentId>,
-    },
+    Part(PartOf<ThreadWithComments>),
     /// The first and the last, which is what a [`zettel_api::Thread`] has.
     BothEnds,
     /// The same of a thread that is not there yet. Only whoever has just written it asks so, in its own
@@ -326,11 +325,9 @@ pub(super) async fn thread_of(
             .bind(thread.0)
     };
     let rows = match said {
-        Said::Part { after } => {
-            let more: i64 = decode(ThreadWithComments::PART + 1)?;
-            let after = after.map(|comment| comment.0);
-            rows(PART_OF_ONE).bind(after).bind(more)
-        }
+        Said::Part(wanted) => rows(PART_OF_ONE)
+            .bind(part::after(wanted.after.map(|comment| comment.0)))
+            .bind(part::limit(wanted.limit)),
         Said::BothEnds => rows(ENDS),
         Said::BothEndsUnplaced => rows(UNPLACED),
         Said::Only(comment) => rows(ONE_COMMENT).bind(comment.0),
@@ -338,16 +335,15 @@ pub(super) async fn thread_of(
     Ok(gather(rows.fetch_all(conn).await?)?.pop())
 }
 
-/// The names of the people of threads, for an answer that names no page.
-pub(super) async fn people_of(
-    conn: impl PgExecutor<'_>,
+/// What these people and pages are called, as the caller may know it in this transaction.
+pub(super) async fn names_of(
+    tx: &mut WorkspaceTx,
     scope: &Scope,
-    threads: &[Kept],
+    CommentNames { people, pages }: &CommentNames,
 ) -> Result<Names, DbError> {
-    let people = names_of_people(conn, scope, &named(threads).people).await?;
     Ok(Names {
-        people,
-        ..Names::default()
+        pages: titles_of(tx.conn(), scope, pages).await?,
+        people: names_of_people(tx.conn(), scope, people).await?,
     })
 }
 
@@ -367,10 +363,8 @@ impl Db {
         scope: &Scope,
         page: PageId,
         which: Listed,
-        after: Option<ThreadId>,
+        wanted: PartOf<ThreadList>,
     ) -> Result<ThreadList, DbError> {
-        let most = ThreadList::PART;
-        let more: i64 = decode(most + 1)?;
         let state = match which {
             Listed::In(state) => Some(state.as_str()),
             Listed::InAnyState => None,
@@ -379,25 +373,20 @@ impl Db {
             .bind(page.0)
             .bind(TO_READ_COMMENTS.as_i16())
             .bind(state)
-            .bind(after.map(|thread| thread.0))
-            .bind(more);
-        let mut threads = gather(rows.fetch_all(&self.pool).await?)?;
-        let next = if threads.len() > most {
-            threads.truncate(most);
-            threads.last().map(|thread| thread.id)
-        } else {
-            None
-        };
+            .bind(part::after(wanted.after.map(|thread| thread.0)))
+            .bind(part::limit(wanted.limit));
+        let threads = gather(rows.fetch_all(&self.pool).await?)?;
+        let (threads, next) = part::cut(threads, wanted.limit, |thread| thread.id);
         let names = self.names_in(scope, &threads).await?;
-        let threads = threads.iter().map(|thread| thread.thread(&names));
+        let items = threads.iter().map(|thread| thread.thread(&names));
         Ok(ThreadList {
-            threads: threads.collect::<Result<_, _>>()?,
-            next,
             named: shown(&names),
+            items: items.collect::<Result<_, _>>()?,
+            next,
         })
     }
 
-    /// The threads of a page that are in this state, oldest first: the first 25, or those that follow `after`.
+    /// The threads of a page that are in this state, oldest first: a part of them.
     /// Each has its first comment and its last.
     ///
     /// The statement is asked first, and by itself it gives a thread only to somebody who reads the page.
@@ -412,17 +401,17 @@ impl Db {
         scope: &Scope,
         page: PageId,
         state: ThreadState,
-        after: Option<ThreadId>,
+        wanted: PartOf<ThreadList>,
     ) -> Result<ThreadList, DbError> {
-        let part = self.listed(scope, page, Listed::In(state), after).await?;
-        if part.threads.is_empty() {
+        let part = self.listed(scope, page, Listed::In(state), wanted).await?;
+        if part.items.is_empty() {
             self.page_with_comments(scope, page).await?;
         }
         Ok(part)
     }
 
     /// The threads of a page in any state, oldest first, for somebody who has the page open and goes through
-    /// all of it, as an export does: the first 25, or those that follow `after`.
+    /// all of it, as an export does: a part of them.
     ///
     /// It is the list of [`Db::threads`], by the same statement, and what `page` was when it was asked for
     /// lets nobody in: the statement asks again who reads. The first part costs that one statement, whatever
@@ -436,17 +425,17 @@ impl Db {
     pub async fn threads_of(
         &self,
         page: &PageAccess,
-        after: Option<ThreadId>,
+        wanted: PartOf<ThreadList>,
     ) -> Result<ThreadList, DbError> {
         let (scope, page) = (page.scope(), page.page_id());
-        let part = self.listed(scope, page, Listed::InAnyState, after).await?;
-        if after.is_some() && part.threads.is_empty() {
+        let part = self.listed(scope, page, Listed::InAnyState, wanted).await?;
+        if wanted.after.is_some() && part.items.is_empty() {
             self.page_with_comments(scope, page).await?;
         }
         Ok(part)
     }
 
-    /// A thread of a page with its comments, oldest first: the first 50, or those that follow `after`.
+    /// A thread of a page with its comments, oldest first: a part of them.
     ///
     /// As in [`Db::threads`], the statement decides by itself who gets the thread.
     ///
@@ -457,21 +446,36 @@ impl Db {
         &self,
         scope: &Scope,
         (page, thread): (PageId, ThreadId),
-        after: Option<CommentId>,
+        wanted: PartOf<ThreadWithComments>,
     ) -> Result<ThreadWithComments, DbError> {
-        let said = Said::Part { after };
+        let said = Said::Part(wanted);
         let Some(mut found) = thread_of(&self.pool, scope, (page, thread), said).await? else {
             self.page_with_comments(scope, page).await?;
             return Err(Refusal::NO_THREAD.into());
         };
-        let next = found.cut(ThreadWithComments::PART);
+        let next = found.cut(wanted.limit);
         let names = self.names_in(scope, slice::from_ref(&found)).await?;
         Ok(ThreadWithComments {
             thread: found.thread(&names)?,
-            comments: found.comments(&names),
-            next,
             named: shown(&names),
+            items: found.comments(&names),
+            next,
         })
+    }
+
+    /// What a comment says at this moment, for whoever is about to change it, and may: whoever may not learns that before
+    /// anything about their new words. [`Db::change_comment`] asks again under the lock. Nothing for one that is damaged.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::change_comment`].
+    pub async fn comment_body(
+        &self,
+        scope: &Scope,
+        (page, thread, comment): (PageId, ThreadId, CommentId),
+    ) -> Result<Option<CommentBody>, DbError> {
+        self.page_to_comment(scope, page).await?;
+        own_comment(&self.pool, scope, (page, thread, comment)).await
     }
 
     /// What the people and the pages of these threads are called, as far as the caller may know.

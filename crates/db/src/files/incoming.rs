@@ -1,6 +1,7 @@
 //! Room for bytes that are on their way, and what becomes of them when they do not all arrive.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use sqlx::FromRow;
@@ -10,8 +11,9 @@ use uuid::Uuid;
 use zettel_api::{ApiErrorCode, ImportId, WorkspaceId};
 
 use super::store::{BlobRef, BlobStore, CHUNK_BYTES, Stored};
-use crate::write::WorkspaceTx;
-use crate::{Db, DbError, Refusal};
+use crate::steps::statement;
+use crate::write::{WorkspaceTx, retry};
+use crate::{Db, DbError, Refusal, Scope};
 
 /// How many bytes have to come in a second. Whoever takes them in gives up on a client that is slower.
 pub const LEAST_SPEED: u32 = 16 * 1024;
@@ -54,7 +56,53 @@ impl Refusal {
 pub struct Incoming {
     db: Db,
     blob: BlobRef,
-    announced: u64,
+    taken: Taken,
+}
+
+/// How much whoever sends bytes says that there will be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Announced {
+    /// So many, no more and no less.
+    Bytes(u64),
+    /// Nothing. Room is taken as they come.
+    Unknown,
+}
+
+impl From<u64> for Announced {
+    fn from(bytes: u64) -> Self {
+        Self::Bytes(bytes)
+    }
+}
+
+/// What there is room for.
+#[derive(Debug)]
+enum Taken {
+    /// For all that was announced.
+    Whole(u64),
+    /// For so much so far.
+    Growing(AtomicU64),
+}
+
+/// The room that is taken first where nobody says how much will come: the least that any file counts
+/// (`storage_charge`), so that a small one fits wherever it would if its size were known.
+const FIRST_ROOM: u64 = 64 * 1024;
+
+/// The largest size that counts no more than `left`: `storage_charge` the other way round, which counts in steps of 64 KiB
+/// up to a MiB and in whole MiB after that. `tests/db/files/unsaid.rs` holds it to that.
+fn fits_in(left: u64) -> u64 {
+    const MIB: u64 = 1024 * 1024;
+    let step = if left < MIB { FIRST_ROOM } else { MIB };
+    left - left % step
+}
+
+impl Announced {
+    /// How much room to take before the first byte.
+    pub(super) fn first_room(self) -> u64 {
+        match self {
+            Self::Bytes(bytes) => bytes,
+            Self::Unknown => FIRST_ROOM,
+        }
+    }
 }
 
 impl Incoming {
@@ -65,23 +113,130 @@ impl Incoming {
 
     /// Fails unless exactly what was announced is stored.
     pub(crate) async fn check(&self, stored: &Stored) -> Result<(), DbError> {
-        let (chunks, size): (i64, i64) = sqlx::query_as(
+        let there = sqlx::query_as(
             "SELECT count(*), coalesce(sum(octet_length(data)), 0) FROM blob_chunks
               WHERE workspace_id = $1 AND blob_id = $2",
         )
         .bind(self.blob.workspace.0)
-        .bind(self.blob.id)
-        .fetch_one(&self.db.pool)
-        .await?;
-        let expected = self.announced.div_ceil(CHUNK_BYTES as u64);
-        let is_whole = stored.size == self.announced
-            && size.unsigned_abs() == self.announced
-            && chunks.unsigned_abs() == expected;
+        .bind(self.blob.id);
+        let (chunks, size): (i64, i64) = statement(there.fetch_one(&self.db.pool)).await?;
+        let expected = match &self.taken {
+            Taken::Whole(announced) => *announced,
+            Taken::Growing(_) => stored.size,
+        };
+        let is_whole = stored.size == expected
+            && size.unsigned_abs() == expected
+            && chunks.unsigned_abs() == expected.div_ceil(CHUNK_BYTES as u64);
         if is_whole {
             Ok(())
         } else {
-            let error = anyhow::anyhow!("{size} bytes are stored of {}", self.announced);
+            let error = anyhow::anyhow!("{size} bytes are stored of {expected}");
             Err(DbError::Internal(error))
+        }
+    }
+
+    /// The same room, for bytes that were announced like this.
+    pub(super) fn for_what_is(self, announced: Announced) -> Self {
+        match announced {
+            Announced::Bytes(_) => self,
+            Announced::Unknown => self.growing(),
+        }
+    }
+
+    /// The same room, for bytes of which nobody has said how many there will be.
+    fn growing(self) -> Self {
+        let so_far = match &self.taken {
+            Taken::Whole(bytes) => *bytes,
+            Taken::Growing(bytes) => bytes.load(Ordering::Relaxed),
+        };
+        self.with(Taken::Growing(AtomicU64::new(so_far)))
+    }
+
+    /// `Drop` gives the room back, so a field is not moved out of one.
+    fn with(mut self, taken: Taken) -> Self {
+        self.taken = taken;
+        self
+    }
+
+    /// Sees to it that there is room for `bytes` in all. There is always enough for what was announced: whoever takes
+    /// the bytes in ends an upload of more. `beforehand` is whoever sends them, for a transaction that is not their change.
+    pub(super) async fn make_room(&self, beforehand: &Scope, bytes: u64) -> Result<(), DbError> {
+        let Taken::Growing(taken) = &self.taken else {
+            return Ok(());
+        };
+        let have = taken.load(Ordering::Relaxed);
+        if bytes <= have {
+            return Ok(());
+        }
+        // Everybody who writes in the workspace waits for this, so a large file asks a few times and not with each piece.
+        let twice = bytes.max(have.saturating_mul(2));
+        let grown = retry(|| self.grow_once(beforehand, (bytes, twice))).await?;
+        taken.store(grown, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Takes room for `wanted` bytes in all, or for as many as one file may have or as there is room for, if that is enough
+    /// for `bytes`. Returns for how many. So a file that is almost as large as the room that is left does not ask for each
+    /// of its last pieces.
+    async fn grow_once(
+        &self,
+        beforehand: &Scope,
+        (bytes, wanted): (u64, u64),
+    ) -> Result<u64, DbError> {
+        let mut tx = self.db.write_in(beforehand).await?;
+        // What this one has taken counts among what the workspace has, and is there for it.
+        let (most, left): (i64, i64) = sqlx::query_as(
+            "SELECT s.max_file_bytes,
+                    s.workspace_quota_bytes
+                      - coalesce((SELECT charged_bytes FROM workspace_storage WHERE workspace_id = $1), 0)
+                      + coalesce((SELECT charged_bytes FROM blobs WHERE workspace_id = $1 AND id = $2), 0)
+               FROM instance_settings s",
+        )
+        .bind(self.blob.workspace.0)
+        .bind(self.blob.id)
+        .fetch_one(tx.conn())
+        .await?;
+        let most = most.unsigned_abs();
+        if bytes > most {
+            return Err(Refusal::FILE_TOO_LARGE.into());
+        }
+        let left = u64::try_from(left).unwrap_or(0);
+        let size = wanted.min(most).min(fits_in(left));
+        if bytes > size {
+            return Err(Refusal::NO_ROOM.into());
+        }
+        self.resize(&mut tx, size).await?;
+        tx.commit().await?;
+        Ok(size)
+    }
+
+    /// Has the bytes count as what they are, once all of them are there. For those that were announced they do.
+    pub(super) async fn settle_size(
+        &self,
+        tx: &mut WorkspaceTx,
+        stored: &Stored,
+    ) -> Result<(), DbError> {
+        match &self.taken {
+            Taken::Whole(_) => Ok(()),
+            Taken::Growing(_) => self.resize(tx, stored.size).await,
+        }
+    }
+
+    async fn resize(&self, tx: &mut WorkspaceTx, size: u64) -> Result<(), DbError> {
+        // For why the state is said like this see `give_up`.
+        let resized = sqlx::query(
+            "UPDATE blobs SET size_bytes = $3, charged_bytes = storage_charge($3)
+              WHERE workspace_id = $1 AND id = $2 AND state NOT IN ('ready', 'archive', 'picture')",
+        )
+        .bind(self.blob.workspace.0)
+        .bind(self.blob.id)
+        .bind(i64::try_from(size).unwrap_or(i64::MAX))
+        .execute(tx.conn())
+        .await?;
+        if resized.rows_affected() == 1 {
+            Ok(())
+        } else {
+            Err(Refusal::UPLOAD_ENDED.into())
         }
     }
 }
@@ -211,11 +366,10 @@ async fn give_up_for_sure(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
 async fn give_up(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
     // Said like this, it looks up one row by its key. For `state = 'uploading'` Postgres may go through all of them
     // instead, each time, as long as it does not know that there are many.
-    sqlx::query("DELETE FROM blobs WHERE workspace_id = $1 AND id = $2 AND state NOT IN ('ready', 'archive', 'picture')")
+    let gone = sqlx::query("DELETE FROM blobs WHERE workspace_id = $1 AND id = $2 AND state NOT IN ('ready', 'archive', 'picture')")
         .bind(blob.workspace.0)
-        .bind(blob.id)
-        .execute(&db.pool)
-        .await?;
+        .bind(blob.id);
+    statement(gone.execute(&db.pool)).await?;
     // Also if there was none: it may have been dropped because the workspace had the same bytes.
     db.dropped.notify_one();
     Ok(())
@@ -310,7 +464,7 @@ impl Db {
                 id: Uuid::now_v7(),
                 store: store.clone(),
             },
-            announced,
+            taken: Taken::Whole(announced),
         });
         let incoming: Vec<Incoming> = incoming.collect();
         sqlx::query(
@@ -366,14 +520,13 @@ impl Db {
                 AND (b.created_at, b.id) > ($2, $3)
               ORDER BY b.created_at, b.id LIMIT $4",
         );
-        Ok(dead
+        let dead = dead
             .bind(DEAD_AFTER.as_secs_f64())
             .bind(last.0)
             .bind(last.1)
             .bind(LISTED)
-            .bind(f64::from(LEAST_SPEED))
-            .fetch_all(&self.pool)
-            .await?)
+            .bind(f64::from(LEAST_SPEED));
+        statement(dead.fetch_all(&self.pool)).await
     }
 }
 

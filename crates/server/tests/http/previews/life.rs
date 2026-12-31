@@ -62,11 +62,11 @@ impl Stage {
         let token = token.await?;
         let address = self.address(page, "link-previews");
         let read = send_with_token(&self.app, &token, Method::GET, &address, json!(null));
-        let by_token = read.await?.json::<LinkPreviewList>()?.previews;
+        let by_token = read.await?.json::<LinkPreviewList>()?.items;
         let assistant = Assistant::new(&self.app, token);
         let told = assistant.call("list_previews", json!({ "page_id": page }));
         let by_tool: LinkPreviewList = serde_json::from_value(told.await?.done()?)?;
-        Ok([guest, by_token, by_tool.previews].map(links))
+        Ok([guest, by_token, by_tool.items].map(links))
     }
 }
 
@@ -109,7 +109,7 @@ async fn a_preview_goes_with_its_link() -> Result<()> {
         .json(json!({ "subpages": "none" }).to_string())
         .send()
         .await?;
-    let copy = copy.json::<DuplicatedPage>()?.page.node.id;
+    let copy = copy.json::<DuplicatedPage>()?.id;
     let copied = stage.seen(&stage.world.a.owner, copy).await?;
     assert_eq!(copied.len(), 1);
     assert_eq!(

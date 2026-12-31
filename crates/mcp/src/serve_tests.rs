@@ -64,7 +64,13 @@ fn call(era: Era, tool: &str) -> Request<Body> {
 }
 
 pub(super) fn endpoint(api: Router, caller: Caller) -> Router {
-    let service = service(api, &catalog_of_the_api(), "1.2.3").unwrap();
+    let service = service(
+        api,
+        &catalog_of_the_api(),
+        "1.2.3",
+        CancellationToken::new(),
+    )
+    .unwrap();
     Router::new()
         .route("/api/mcp", service)
         .layer(Extension(Options::default()))
@@ -103,7 +109,7 @@ fn api<F: Future<Output = Value> + Send + 'static>(
 }
 
 fn plain() -> Router {
-    api(|| async { json!([{ "name": "Parents\u{e0041}" }]) })
+    api(|| async { json!({ "items": [{ "name": "Parents\u{e0041}" }], "next": null }) })
 }
 
 #[tokio::test]
@@ -112,7 +118,7 @@ async fn both_eras_get_the_same_tools_and_answers() {
     for era in ERAS {
         let list = result(&app, request(era, "tools/list", json!({}))).await;
         let tools = list["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 9, "{era:?}");
+        assert_eq!(tools.len(), 6, "{era:?}");
         assert!(tools.iter().any(|tool| tool["name"] == "find_tools"));
         // The fields that only the new version has.
         let is_new = era == Era::New;
@@ -131,7 +137,7 @@ async fn both_eras_get_the_same_tools_and_answers() {
 
         let answer = result(&app, call(era, "list_groups")).await;
         assert_eq!(answer["isError"], false);
-        let expected = json!({ "items": [{ "name": "Parents‹U+E0041›" }] });
+        let expected = json!({ "items": [{ "name": "Parents‹U+E0041›" }], "next": null });
         assert_eq!(answer["structuredContent"], expected, "{era:?}");
         assert_eq!(answer["content"][0]["type"], "text");
         let text = answer["content"][0]["text"].as_str().unwrap();
@@ -140,19 +146,21 @@ async fn both_eras_get_the_same_tools_and_answers() {
 }
 
 /// A client may compare two answers, or keep them, and a model reads them as they are. So every byte is what it
-/// would be if `rmcp` had written the answer itself, with the fields of every object by their names.
+/// would be if `rmcp` had written the answer itself, with the fields of every object by their names. Only the longest field
+/// of the answer itself comes last: see `Reply::written`.
 #[tokio::test]
 async fn an_answer_is_written_as_it_always_was() {
     let list =
         r#"[{"icon":"‹U+E0041›","id":1,"name":"a \"b\" \\ ä","tags":[{"a":{},"b":null},[]]}]"#;
     let app = endpoint(
         api(|| async {
-            json!([{ "name": "a \"b\" \\ ä", "id": 1, "tags": [{ "b": null, "a": {} }, []], "icon": "\u{e0041}" }])
+            let item = json!({ "name": "a \"b\" \\ ä", "id": 1, "tags": [{ "b": null, "a": {} }, []], "icon": "\u{e0041}" });
+            json!({ "items": [item], "next": null })
         }),
         caller(TokenScope::Read),
     );
-    let sorted = format!(r#"{{"items":{list}}}"#);
-    let refusal = r#"{"code":"bad_request","field":"x","message":"`x` is not known here"}"#;
+    let sorted = format!(r#"{{"next":null,"items":{list}}}"#);
+    let refusal = r#"{"code":"bad_request","field":"x","message":"`x` is not known here. There are `after`"}"#;
     for (arguments, answer, is_error) in [
         (json!({}), sorted.as_str(), false),
         (json!({ "x": 1 }), refusal, true),
@@ -306,15 +314,6 @@ async fn a_refusal_shows_what_is_hidden_as_well() {
     assert!(message.contains("`x‹U+E0041›`"), "{message}");
 }
 
-/// The route would allow it as long as nobody else can read the page then, and a person would have approved
-/// something else.
-#[tokio::test]
-async fn consent_takes_a_token_that_may_share() {
-    let app = endpoint(plain(), caller(TokenScope::Write));
-    let answer = result(&app, call(Era::New, "move_page_changing_access")).await;
-    assert_eq!(answer["structuredContent"]["code"], "not_with_this_token");
-}
-
 #[tokio::test]
 async fn only_post_is_answered_and_nothing_without_a_caller() {
     let app = endpoint(plain(), caller(TokenScope::Read));
@@ -326,7 +325,13 @@ async fn only_post_is_answered_and_nothing_without_a_caller() {
             (405, &"POST".parse().unwrap())
         );
     }
-    let service = service(plain(), &catalog_of_the_api(), "1").unwrap();
+    let service = service(
+        plain(),
+        &catalog_of_the_api(),
+        "1",
+        CancellationToken::new(),
+    )
+    .unwrap();
     let open = Router::new().route("/api/mcp", service);
     for request in [
         call(Era::New, "list_groups"),
@@ -377,7 +382,7 @@ async fn a_client_that_leaves_stops_its_call() {
                     let _over = Over(over);
                     door.acquire().await.unwrap().forget();
                     wrote.fetch_add(1, SeqCst);
-                    json!([])
+                    json!({ "items": [], "next": null })
                 }
             }
         };
@@ -423,7 +428,13 @@ async fn a_panic_is_answered() {
 /// The server has `Options` from the address.
 #[tokio::test]
 async fn the_long_list_is_there_for_whoever_asks() {
-    let service = service(plain(), &catalog_of_the_api(), "1").unwrap();
+    let service = service(
+        plain(),
+        &catalog_of_the_api(),
+        "1",
+        CancellationToken::new(),
+    )
+    .unwrap();
     let app = Router::new()
         .route("/api/mcp", service)
         .layer(Extension(Options { tools: Shown::All }))

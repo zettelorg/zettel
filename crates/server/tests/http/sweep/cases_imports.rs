@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::world::{Caller, World};
-use super::{Case, in_workspace, no_body, no_query};
+use super::{Case, after_the_newest, in_workspace, no_body, no_query};
 
 /// One of the member that waits to be started. Admins see it as well.
 fn ready(world: &World) -> Vec<(&'static str, String)> {
@@ -25,7 +25,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/imports",
             path: in_workspace,
-            query: no_query,
+            query: after_the_newest,
             body: no_body,
             caller: Caller::Member,
             success: StatusCode::OK,
@@ -66,7 +66,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/imports/{import_id}/items",
             path: ready,
-            query: |_| "?state=pending&warning=damaged_content&after=0".to_owned(),
+            query: |_| "?state=pending&warning=damaged_content&after=0&limit=20".to_owned(),
             body: no_body,
             caller: Caller::Member,
             success: StatusCode::OK,

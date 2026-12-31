@@ -32,44 +32,61 @@ fn refused(line: &str) -> String {
 fn flags_make_the_body_that_the_route_takes() {
     for (line, body) in [
         (
-            "pages create --parent.in page --parent.page-id ID --order.to last --title New+page --no-icon",
-            json!({ "parent": { "in": "page", "page_id": ID }, "order": { "to": "last" }, "title": "New page", "icon": null }),
+            "pages create --parent-page-id ID --title New+page",
+            json!({ "parent_page_id": ID, "title": "New page" }),
         ),
         (
-            "pages change ID --edit set_title --title Money",
-            json!({ "edit": "set_title", "title": "Money" }),
+            "pages change ID --title Money --icon 🌳",
+            json!({ "title": "Money", "icon": "🌳" }),
         ),
         (
-            "pages change ID --edit set_title --title Money --expected Budget --expected=",
-            json!({ "edit": "set_title", "title": "Money", "expected": ["Budget", ""] }),
+            "pages change ID --title Money --expected-titles Budget --expected-titles=",
+            json!({ "title": "Money", "expected_titles": ["Budget", ""] }),
         ),
         (
-            "pages move ID --parent.in space --parent.space-id ID --order.to first --access-change ask",
-            json!({ "parent": { "in": "space", "space_id": ID }, "order": { "to": "first" }, "access_change": "ask" }),
+            "pages move ID --space-id ID --position first --access-change ask",
+            json!({ "space_id": ID, "position": "first", "access_change": "ask" }),
+        ),
+        ("pages restore ID", json!({})),
+        (
+            "pages move-several --page-ids ID --page-ids ID --parent-page-id ID",
+            json!({ "page_ids": [ID, ID], "parent_page_id": ID }),
         ),
         (
-            "pages restore ID --to original",
-            json!({ "to": "original" }),
+            "tags tag-pages --page-ids ID --add Garden --add Soup+pot",
+            json!({ "page_ids": [ID], "add": ["Garden", "Soup pot"] }),
         ),
         (
-            "pages restore ID --to into --parent.in space --parent.space-id ID --access-change accept",
-            json!({ "to": "into", "parent": { "in": "space", "space_id": ID }, "access_change": "accept" }),
+            "pages restore ID --after-page-id ID",
+            json!({ "after_page_id": ID }),
         ),
         (
-            "spaces create --name Kitchen --no-icon --everyone edit",
-            json!({ "name": "Kitchen", "icon": null, "everyone": "edit" }),
+            "spaces create --name Kitchen --everyone edit",
+            json!({ "name": "Kitchen", "everyone": "edit" }),
         ),
         (
-            "spaces set-access ID --grantee.kind user --grantee.user-id ID --change.change set --change.level view",
-            json!({ "grantee": { "kind": "user", "user_id": ID }, "change": { "change": "set", "level": "view" } }),
+            "spaces change ID --name Kitchen --icon= --before-space-id ID",
+            json!({ "name": "Kitchen", "icon": "", "before_space_id": ID }),
+        ),
+        (
+            "spaces set-access ID --user-id ID --level view",
+            json!({ "user_id": ID, "level": "view" }),
+        ),
+        (
+            "sharing set-page-access ID --everyone true --level none",
+            json!({ "everyone": true, "level": "none" }),
+        ),
+        (
+            "pages search --text soup --tags Recipes --tags Dinner --edited-from 2026-12-01",
+            json!({ "text": "soup", "tags": ["Recipes", "Dinner"], "edited_from": "2026-12-01" }),
         ),
         (
             "favorites set ID --order.to before --order.page-id ID",
             json!({ "order": { "to": "before", "page_id": ID } }),
         ),
         (
-            "tokens create --name Script --scope read --reach.kind workspace --reach.mcp refused --lifetime month",
-            json!({ "name": "Script", "scope": "read", "reach": { "kind": "workspace", "mcp": "refused" }, "lifetime": "month" }),
+            "tokens create --name Script --scope read --reach.kind workspace --lifetime month",
+            json!({ "name": "Script", "scope": "read", "reach": { "kind": "workspace" }, "lifetime": "month" }),
         ),
         (
             "invites create --role member --label= --lifetime week",
@@ -90,21 +107,16 @@ fn what_was_not_said_is_asked_for_and_not_filled_in() {
     for (line, want) in [
         ("groups create", "say --name <NAME>"),
         (
-            "spaces create --name Kitchen --everyone edit",
-            "say --icon <ICON> or --no-icon",
+            "admin start-assistant-check ID",
+            "say --model <MODEL> or --no-model",
         ),
         (
-            "pages change ID",
-            "say --edit <set_title|set_icon|clear_icon|set_other_names>",
-        ),
-        ("pages change ID --edit set_title", "say --title <TITLE>"),
-        (
-            "pages create --title x --no-icon --order.to last --parent.in space",
-            "say --parent.space-id <SPACE> (`ztl spaces list` shows its id)",
+            "favorites set ID --order.to before",
+            "say --order.page-id <PAGE> (`ztl pages list-tree` shows its id)",
         ),
         (
-            "pages move ID --parent.in page --order.to last",
-            "say --access-change <ask|accept>, and --parent.page-id <PAGE> (`ztl pages list-tree` shows its id)",
+            "tokens create --name Script --scope read --lifetime month --reach.kind space",
+            "say --reach.space-id <SPACE> (`ztl spaces list` shows its id)",
         ),
         (
             "tokens create --name Script --scope read --lifetime month",
@@ -124,21 +136,17 @@ fn what_was_not_said_is_asked_for_and_not_filled_in() {
 fn flags_that_do_not_go_together_are_refused() {
     for (line, want) in [
         (
-            "pages change ID --edit set_title --title Money --icon 🌳",
-            "--icon does not go with --edit set_title",
-        ),
-        (
             "tokens create --name S --scope read --lifetime month --reach.kind workspace \
-             --reach.mcp allowed --reach.space-id ID",
+             --reach.space-id ID",
             "--reach.space-id does not go with --reach.kind workspace",
         ),
         (
-            "pages restore ID --to original --parent.in space",
-            "--parent.in does not go with --to original",
+            "favorites set ID --order.to last --order.page-id ID",
+            "--order.page-id does not go with --order.to last",
         ),
         (
-            "spaces create --name Kitchen --icon 🌳 --no-icon --no-everyone",
-            "say --icon <ICON> or --no-icon, not both",
+            "admin start-assistant-check ID --model sonnet --no-model",
+            "say --model <MODEL> or --no-model, not both",
         ),
     ] {
         assert_eq!(refused(line), want, "{line}");
@@ -148,9 +156,9 @@ fn flags_that_do_not_go_together_are_refused() {
 #[test]
 fn a_value_of_the_wrong_kind_is_refused() {
     for line in [
-        "pages change 0192 --edit clear_icon",
-        "pages change ID --edit paint",
-        "pages change ../../me --edit clear_icon",
+        "pages change 0192 --title Money",
+        "pages write ID --mode paint --markdown x",
+        "pages change ../../me --title Money",
         "members change-role ID --role king",
     ] {
         assert!(refused(line).starts_with("error: invalid value"), "{line}");

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { atTop, pageInTrash, pagesInTrash } from "@/test/pages";
 
 import { drag } from "./drag-testing";
 import { aChild, aNode } from "./testing";
@@ -35,7 +36,7 @@ async function open() {
     more: {
       [moves]: ({ path }) =>
         aPage(pages.find(({ id }) => id === path.page_id) ?? aNode(1, { title: "One" })),
-      [trash]: () => null,
+      [trash]: ({ body }) => pagesInTrash(body),
     },
   });
   const { user, api } = opened;
@@ -165,9 +166,9 @@ describe("what is done with the selected pages", () => {
     const { click, choose, api } = await open();
     const answer = deferred();
     api.mock({
-      [trash]: async () => {
+      [trash]: async ({ body }) => {
         await answer.promise;
-        return null;
+        return pagesInTrash(body);
       },
     });
     await click("One", "Control");
@@ -184,7 +185,7 @@ describe("what is done with the selected pages", () => {
     const { click, api, choose } = await open();
     await click("One", "Control");
     await click("Three", "Control");
-    api.mock({ [`POST ${P}/{page_id}/trash`]: () => null });
+    api.mock({ [`POST ${P}/{page_id}/trash`]: ({ path }) => pageInTrash(path.page_id) });
     await choose("Two", "Move to trash");
     expect(selected()).toEqual([]);
     await waitFor(() => expect(screen.queryByRole("treeitem", { name: "Two" })).toBeNull());
@@ -202,7 +203,7 @@ describe("what is done with the selected pages", () => {
     await waitFor(() =>
       expect(moved()).toMatchObject([{ page_id: page(2) }, { page_id: page(1) }]),
     );
-    expect(api.calls(moves)[0]?.body).toMatchObject({ order: { to: "after", page_id: page(3) } });
+    expect(api.calls(moves)[0]?.body).toMatchObject({ after_page_id: page(3) });
 
     const alone = drag(row("Three"));
     expect(selected()).toEqual([]);
@@ -214,7 +215,7 @@ describe("what is done with the selected pages", () => {
     api.mock({
       [moves]: ({ path, body }) =>
         body.access_change === "accept"
-          ? aPage(aNode(path.page_id === page(1) ? 1 : 3, { space_id: mine.id }))
+          ? aPage(aNode(path.page_id === page(1) ? 1 : 3, atTop(mine.id)))
           : apiFailure("access_would_change"),
     });
     await click("One", "Control");

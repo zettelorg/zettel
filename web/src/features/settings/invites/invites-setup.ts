@@ -4,6 +4,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import type { Invite } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 
 import { anaAs, anInvite } from "../test-data";
 
@@ -36,7 +37,7 @@ export function serve(more: MockHandlers = {}) {
   let invites: Invite[] = [pending, expired, accepted];
   const api = mockApi({
     "GET /api/session": () => anaAs("admin"),
-    [`GET ${W}/invites`]: () => invites,
+    [`GET ${W}/invites`]: () => listOf(invites),
     ...more,
   });
   return {

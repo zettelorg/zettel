@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { joined, nextPart } from "@/api/list";
 import { request } from "@/api/request";
 import type {
   PageId,
@@ -22,10 +23,10 @@ const W = "/api/workspaces/{workspace_id}";
 const newest: PublicLinkId | null = null;
 
 /** Every part that was asked for, as one list, with what the newest answer says of the switch. */
-function joined({ pages }: { pages: readonly WorkspacePublicLinks[] }) {
+function withSwitch({ pages }: { pages: readonly WorkspacePublicLinks[] }) {
   return {
     allowed: pages.reduce<PublicLinksAllowed | null>((_, part) => part.allowed, null),
-    links: pages.flatMap((part) => part.links),
+    links: joined({ pages }),
   };
 }
 
@@ -37,12 +38,12 @@ export function usePublicLinks() {
     queryFn: ({ pageParam, signal }) =>
       request(
         `GET ${W}/public-links`,
-        { path: { workspace_id: id }, query: { before: pageParam } },
+        { path: { workspace_id: id }, query: { after: pageParam } },
         signal,
       ),
     initialPageParam: newest,
-    getNextPageParam: ({ next }) => next ?? undefined,
-    select: joined,
+    getNextPageParam: nextPart,
+    select: withSwitch,
   });
 }
 

@@ -3,12 +3,12 @@
 
 use anyhow::{Context as _, Result, bail, ensure};
 use zettel_api::{
-    AiAgreementInput, AiChoice, AiConnection, AiConnectionInput, AiKeyChange, AiProvider, AiReach,
-    AiSettingsInput, AiStanding, BlockColor, ChangeKey, Comment, CommentInput, CreatedPublicLink,
-    FetchLinkPreview, Import, ImportId, ImportStatus, LinkPreview, LinkPreviewList,
-    LinkPreviewState, NewPage, NewTag, NewThread, Page, PageId, PageOrder, PublicLinkAddress,
-    PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach, StartImport, StoredFile, Tag,
-    Thread, ThreadTarget, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
+    AddComment, AddedComment, AiAgreementInput, AiChoice, AiConnection, AiConnectionInput,
+    AiKeyChange, AiProvider, AiReach, AiSettingsInput, AiStanding, BlockColor, ChangeKey,
+    CreatedPublicLink, FetchLinkPreview, Import, ImportId, ImportStatus, LinkPreview,
+    LinkPreviewList, LinkPreviewState, MarkdownWrite, NewPage, NewPlace, NewTag, Page, PageDraft,
+    PageId, PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach,
+    StartImport, StoredFile, Tag, TagsOfPage, UnlinkedChoice, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{Member, Person, Site, Stage, shipped, typed, until};
 use zettel_test_support::fixtures::words;
@@ -23,7 +23,7 @@ pub(crate) const DROPPED_FILE: &str = "old-tickets.pdf";
 pub(crate) async fn append(who: &Member, page: PageId, markdown: &str) -> Result<()> {
     let markdown = markdown.to_owned();
     let write = who.call("write_page", &[&page]);
-    let write = write.body(&WriteMarkdown::Append { markdown });
+    let write = write.body(&WriteMarkdown::from(MarkdownWrite::append(markdown)));
     write.get::<WrittenMarkdown>().await?;
     Ok(())
 }
@@ -49,28 +49,27 @@ async fn tag(owner: &Member, page: PageId) -> Result<()> {
         color: Some(BlockColor::Green),
     };
     let tag: Tag = owner.call("create_tag", &[]).body(&new).get().await?;
-    Ok(owner.call("tag_page", &[&page, &tag.id]).done().await?)
+    let tagged = owner.call("tag_page", &[&page, &tag.id]);
+    tagged.get::<TagsOfPage>().await?;
+    Ok(())
 }
 
 /// The member asks, and the guest answers.
 async fn talk(member: &Member, guest: &Member, page: PageId) -> Result<()> {
     let [question, answer] = shipped::THREAD;
-    let new = NewThread {
-        target: ThreadTarget::Page,
-        text: words(question).try_into()?,
+    let new = AddComment {
+        text: Some(words(question).try_into()?),
+        ..AddComment::default()
     };
-    let thread: Thread = member
-        .call("create_thread", &[&page])
-        .body(&new)
-        .get()
-        .await?;
-    let answer = CommentInput {
-        text: words(answer).try_into()?,
+    let ask = member.call("add_comment", &[&page]).body(&new);
+    let asked: AddedComment = ask.get().await?;
+    let answer = AddComment {
+        thread_id: Some(asked.thread_id),
+        text: Some(words(answer).try_into()?),
+        ..AddComment::default()
     };
-    let add = guest
-        .call("add_comment", &[&page, &thread.id])
-        .body(&answer);
-    add.get::<Comment>().await?;
+    let add = guest.call("add_comment", &[&page]).body(&answer);
+    add.get::<AddedComment>().await?;
     Ok(())
 }
 
@@ -174,7 +173,7 @@ async fn paste_a_link(member: &Member, page: PageId, site: &Site) -> Result<()> 
     ask.get::<LinkPreview>().await?;
     until("the preview is there", async || {
         let list = member.call("list_previews", &[&page]);
-        let previews = list.get::<LinkPreviewList>().await?.previews;
+        let previews = list.get::<LinkPreviewList>().await?.items;
         let [preview] = &previews[..] else {
             bail!("{previews:?}");
         };
@@ -227,16 +226,15 @@ async fn switch_the_assistant_on(stage: &Stage, owner: &Member, member: &Member)
 
 /// The owner makes a page, and names the change as a browser does. A program adds to it.
 async fn make_a_list(stage: &Stage, owner: &Member) -> Result<()> {
-    let page = NewPage {
-        parent: stage.pages.team.top(),
-        order: PageOrder::Last,
+    let page = NewPage::from(PageDraft {
+        place: NewPlace::last_in(stage.pages.team.top()),
         title: typed(shipped::LIST.0)?,
         icon: None,
-        markdown: None,
-    };
+        tags: Vec::new(),
+    });
     let make = owner.call("create_page", &[]).body(&page);
     let made: Page = make.key(ChangeKey::generate()).get().await?;
-    run_a_program(stage, made.node.id).await
+    run_a_program(stage, made.id).await
 }
 
 /// Everything here, once.

@@ -2,20 +2,10 @@ use anyhow::{Context as _, Result};
 use serde_json::Value;
 use zettel_api::{AccessLevel, Grantee, ParentRef};
 use zettel_test_support::fixtures::{PageWorld, Tree};
+use zettel_test_support::looked_at;
 
 use super::*;
 use crate::write::tests::{scope, world};
-
-/// How many rows all steps of a plan have looked at, those that they left out as well.
-pub(crate) fn looked_at(plan: &Value) -> f64 {
-    let number = |name: &str| plan[name].as_f64().unwrap_or_default();
-    let here = number("Actual Rows")
-        + number("Rows Removed by Filter")
-        + number("Rows Removed by Index Recheck")
-        + number("Rows Removed by Join Filter");
-    let steps = plan["Plans"].as_array().into_iter().flatten();
-    here * number("Actual Loops") + steps.map(looked_at).sum::<f64>()
-}
 
 fn below(page_id: PageId) -> ParentRef {
     ParentRef::Page { page_id }

@@ -35,6 +35,7 @@
 6 would_be_public
 7 page_busy
 7 rate_limited
+7 still_fetching
 8 outcome_unknown
 8 unavailable
 9 method_not_allowed

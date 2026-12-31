@@ -8,8 +8,9 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::line::line_feeds;
-use crate::lists::a_few;
+use crate::lists::up_to;
 use crate::newtypes::{composed, is_forbidden, is_invisible};
+use crate::parts::wire_list;
 use crate::text::wire_text;
 use crate::{
     Day, Icon, LinkHref, OptionId, PageId, PageTitle, Person, Property, PropertyHome, PropertyId,
@@ -270,7 +271,7 @@ where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
 {
-    a_few(json, 0..=ValueEdit::MAX_IN_A_CELL, "of them")
+    up_to(json, ValueEdit::MAX_IN_A_CELL, "of them")
 }
 
 /// A property with what a page has of it. It has the fields of a [`Property`] itself, so that it is called by
@@ -282,6 +283,11 @@ pub struct PageProperty {
     pub kind: PropertyKind,
     pub home: PropertyHome,
     pub now: ValueNow,
+}
+
+wire_list! {
+    /// The properties of a page, with their values.
+    PagePropertyList of PageProperty, whole
 }
 
 impl PageProperty {
@@ -319,7 +325,7 @@ pub struct NamedEdit {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    PageProperty::export_all(config)?;
+    PagePropertyList::export_all(config)?;
     NamedValue::export_all(config)?;
     NamedEdit::export_all(config)?;
     ValueEdit::export_all(config)?;

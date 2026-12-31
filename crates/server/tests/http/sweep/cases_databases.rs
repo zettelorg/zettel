@@ -33,7 +33,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "POST /api/workspaces/{workspace_id}/databases",
             path: in_workspace,
             query: no_query,
-            body: |w| json!({ "parent": { "in": "page", "page_id": w.pages.root }, "order": { "to": "last" }, "title": "Books", "icon": null }),
+            body: |w| json!({ "parent_page_id": w.pages.root, "title": "Books" }),
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },
@@ -107,7 +107,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: |_| json!({ "to": { "to": "last" } }),
             caller: Caller::Member,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}",
@@ -116,7 +116,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: no_body,
             caller: Caller::Member,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "POST /api/workspaces/{workspace_id}/databases/{page_id}/views",

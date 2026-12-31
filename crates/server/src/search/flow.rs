@@ -1,5 +1,7 @@
 //! One search, from the request to the answer.
 //!
+//! Before that, [`own::wait`](super::own::wait) waits for what this person has just changed.
+//!
 //! 1. What this person can read, and what they opened and marked, is read from the database.
 //! 2. The index says what fits, and the database which of that they may see (`look.rs`).
 //! 3. What is shown is read once more for this person, in one statement: whoever has lost a page by now does not
@@ -8,6 +10,11 @@
 //! Nothing here gives up after a time. How long a search takes depends a little on pages that its reader cannot
 //! see, so that would tell something about them. A search ends early when nobody waits for it any more, and when
 //! the index has counted too much work on pages that this person can read.
+//!
+//! The one thing with a limit in time is the wait before it, for pages of their own. Whoever writes the index does one
+//! thing after the other, and a little at the same time for all workspaces. So somebody whose own page is not there in
+//! time learns that the server has much to do, as from anything that is slow. They do not learn whose work that is, nor
+//! in which workspace, nor that it is about pages at all: the index may be made anew, or the disk may be slow.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -25,7 +32,9 @@ use zettel_index::{Asker, Broken, Cause, Index, OwnPage, People, ReadableLists};
 use super::desk::{Desk, Open};
 use super::hits::{self, Page};
 use super::look::{Look, Results, Stop, days_since, look};
-use super::wanted::Wanted;
+use super::own::OwnChanges;
+use super::spaces;
+use super::wanted::{Called, Wanted};
 use crate::app_error::AppError;
 use crate::{AppState, Lane};
 
@@ -48,13 +57,33 @@ pub(super) async fn search(
     state: &AppState,
     scope: &Scope,
     request: SearchRequest,
+    own: OwnChanges,
 ) -> Result<SearchResponse, AppError> {
-    let wanted = Arc::new(Wanted::read(request, OffsetDateTime::now_utc())?);
+    let db = state.db();
+    let (tags, people) = tokio::try_join!(
+        db.tags_called(scope, &request.tags),
+        db.people_called(scope, &request.created_by)
+    )?;
+    let called = Called { tags, people };
+    let wanted = Wanted::read(request, called, OffsetDateTime::now_utc())?;
+    let wanted = Arc::new(wanted);
     let line = &state.search().shared.line;
     let _turn = line.turn(scope.user_id(), PATIENCE).await?;
+    let pages = pages(state, scope, &wanted, own);
+    let (answer, spaces) = tokio::try_join!(pages, spaces::named(state, scope, &wanted))?;
+    Ok(SearchResponse { spaces, ..answer })
+}
+
+/// The pages, and all that is said about them.
+async fn pages(
+    state: &AppState,
+    scope: &Scope,
+    wanted: &Arc<Wanted>,
+    own: OwnChanges,
+) -> Result<SearchResponse, AppError> {
     let mut broken = None;
     for _ in 0..TRIES {
-        match once(state, scope, &wanted).await? {
+        match once(state, scope, wanted, own).await? {
             Ok(answer) => return Ok(answer),
             Err(Again::Index(cause)) => broken = Some(cause),
             Err(Again::NothingLeft) => {}
@@ -64,9 +93,10 @@ pub(super) async fn search(
         Some(cause) => Err(AppError::SearchUnavailable(cause.into())),
         // Whoever goes on finds whatever is left.
         None => Ok(SearchResponse {
-            hits: Vec::new(),
+            spaces: Vec::new(),
+            items: Vec::new(),
             read_as: Vec::new(),
-            index: IndexState::Ready,
+            index: own.on(IndexState::Ready),
             next: None,
         }),
     }
@@ -76,6 +106,7 @@ async fn once(
     state: &AppState,
     scope: &Scope,
     wanted: &Arc<Wanted>,
+    own: OwnChanges,
 ) -> Result<Result<SearchResponse, Again>, AppError> {
     let began = Instant::now();
     let db = state.db();
@@ -141,9 +172,10 @@ async fn once(
         return Ok(Err(Again::NothingLeft));
     };
     Ok(Ok(SearchResponse {
-        hits,
+        spaces: Vec::new(),
+        items: hits,
         read_as,
-        index: index_state,
+        index: own.on(index_state),
         next,
     }))
 }
@@ -236,11 +268,6 @@ async fn show(
         page_id: last.row.page,
     };
     let next = has_more.then(|| SearchCursor::from(next));
-    // Who is told of nobody is not told where the server is either: a path leads to the page as well.
-    let here = scope
-        .names_people()
-        .then(|| state.config().public_url.link(""));
-    let url = here.unwrap_or_default();
     let wanted = Arc::clone(wanted);
     let cpu = &state.search().shared.cpu;
     let mut cut = cpu
@@ -254,7 +281,7 @@ async fn show(
     pages = cut_pages;
     let read_as = hits::read_as(&pages, &wanted.text);
     let hits = pages.into_iter().zip(snippets);
-    let hits = hits.map(|(page, snippet)| page.into_hit(snippet, &wanted.text, &url));
+    let hits = hits.map(|(page, snippet)| page.into_hit(snippet, &wanted.text));
     Ok(Some((hits.collect(), read_as, next)))
 }
 

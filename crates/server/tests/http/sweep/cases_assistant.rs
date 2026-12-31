@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use zettel_test_support::fixtures::AssistantWorld;
 
 use super::world::{Caller, World};
-use super::{Case, before_the_end, in_workspace, no_body, no_params, no_query};
+use super::{Case, after_the_newest, in_workspace, no_body, no_params, no_query};
 
 fn connection(w: &World) -> Vec<(&'static str, String)> {
     vec![("connection_id", w.assistant.connection.0.to_string())]
@@ -148,7 +148,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}",
             path: conversation,
-            query: before_the_end,
+            query: after_the_newest,
             body: no_body,
             caller: Caller::Member,
             success: StatusCode::OK,

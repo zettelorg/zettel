@@ -4,8 +4,8 @@ use zettel_test_support::until;
 use anyhow::{Context as _, Result};
 use tempfile::TempDir;
 use zettel_api::{
-    AccessChangeConsent, MovePage, NewPage, PageEdit, PageOrder, PageTitle, ParentRef, RestorePage,
-    RestrictKeep, WorkspaceSlug,
+    AccessChangeConsent, NewPlace, PageDraft, PageEdit, PageMove, PageRestore, PageTitle,
+    ParentRef, RestrictKeep, WorkspaceSlug,
 };
 use zettel_db::{DbError, Scope};
 
@@ -51,34 +51,32 @@ async fn change(
     };
     let done = match chance.below(8) {
         0 | 1 => {
-            let new = NewPage {
-                parent: other,
-                order: PageOrder::Last,
+            let new = PageDraft {
+                place: NewPlace::last_in(other),
                 title: title(format!("New {number}")),
                 icon: None,
-                markdown: None,
+                tags: Vec::new(),
             };
             let made = db.create_page(owner, &new).await;
-            made.map(|page| pages.push(page.node.id))
+            made.map(|page| pages.push(page.id))
         }
         2 => {
-            let edit = PageEdit::SetTitle {
-                title: title(format!("Changed {number}")),
-                expected: None,
-            };
+            let edit = PageEdit::of_title(title(format!("Changed {number}")), None);
             db.edit_page(owner, page, &edit).await.map(drop)
         }
-        3 => db.trash_page(owner, page).await,
+        3 => db.trash_page(owner, page).await.map(drop),
         4 => db
-            .restore_page(owner, page, &RestorePage::Original)
+            .restore_page(owner, page, &PageRestore::Original)
             .await
             .map(drop),
-        5 => db.restrict_page(owner, page, RestrictKeep::OnlyMe).await,
+        5 => db
+            .restrict_page(owner, page, RestrictKeep::OnlyMe)
+            .await
+            .map(drop),
         6 => db.delete_page(owner, page).await,
         _ => {
-            let to = MovePage {
-                parent: anywhere,
-                order: PageOrder::First,
+            let to = PageMove {
+                place: NewPlace::first_in(anywhere),
                 access_change: AccessChangeConsent::Accept,
             };
             db.move_page(owner, page, &to).await.map(drop)
@@ -273,6 +271,30 @@ async fn whoever_reads_waits_for_a_turn() -> Result<()> {
     assert!(early.is_err(), "{early:?}");
     drop(others);
     assert_eq!(step.await.unwrap(), After::GoOn);
+    assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
+    drop(keeper);
+    stage.close().await
+}
+
+/// Somebody changes a page and searches for it again and again, while a large import is read.
+#[tokio::test]
+async fn what_is_left_from_before_goes_on_beside_pages_that_searches_wait_for() -> Result<()> {
+    let stage = Stage::new().await?;
+    stage.many(1300, "Filling", "of no interest").await?;
+    let mut keeper = by_hand(&stage);
+    assert_eq!(keeper.step().await.unwrap(), After::GoOn);
+    let left = |keeper: &Keeper| keeper.live.as_ref().unwrap().copy.backlog.len();
+    let page = stage.pages.root;
+    let desk = Arc::clone(&keeper.desk);
+    let _hurried = desk.hurry([page].into());
+    let before = left(&keeper);
+    assert!(before > 2 * BATCH);
+    for round in 1..3 {
+        desk.note([page]).unwrap();
+        assert_eq!(keeper.step().await.unwrap(), After::GoOn);
+        assert_eq!(left(&keeper), before - round * BATCH);
+    }
+    keeper.finish().await;
     assert_eq!(stage.lacks_in(keeper.index()).await?, 0);
     drop(keeper);
     stage.close().await

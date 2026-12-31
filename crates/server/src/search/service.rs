@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use futures_util::{StreamExt as _, stream};
 use zettel_api::WorkspaceId;
-use zettel_db::{Db, ReadableLists};
+use zettel_db::{Db, ReadableLists, in_time};
 
 use super::desk::{Desk, Open, Report};
 use super::listen::listen;
@@ -69,7 +69,7 @@ impl Search {
         let go_through = async move {
             // Also if there is no workspace yet: it says where the indexes are.
             shared.folder().await;
-            let all = match shared.db.all_workspaces().await {
+            let all = match in_time(shared.db.all_workspaces()).await {
                 Ok(all) => all,
                 Err(error) => {
                     let error = anyhow::Error::from(error);

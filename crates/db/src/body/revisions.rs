@@ -1,17 +1,24 @@
 //! Versions of a page that are kept.
 
+use std::time::Duration;
+
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{VersionCause, VersionId};
 use zettel_collab::Position;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
-use super::column::{generation_column, in_time, seq_column};
+use super::column::{generation_column, seq_column};
 use super::json::ContentColumns;
 use super::projection::lock_page;
 use super::{BodyRef, PageContent, Writer};
 use crate::codec::decode;
+use crate::steps::in_time;
+use crate::write::{Lane, Ready};
 use crate::{Db, DbError};
+
+/// How long the `COMMIT` of a version may take to answer.
+const COMMIT_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
 /// A version to keep. Its title is the one the page has now, and its authors are those whose edits came
 /// since the version before.
@@ -99,6 +106,12 @@ impl Db {
         revision: &NewRevision,
     ) -> Result<Option<Kept>, DbError> {
         let columns = ContentColumns::of(&revision.content).await?;
+        let patience = self.body_pool.options().get_acquire_timeout();
+        let place = self
+            .places
+            .enter(Lane::Bodies, None)?
+            .place(patience)
+            .await?;
         let mut tx = self.body_pool.begin().await?;
         writer.hold(&mut tx).await?;
         // Or two that keep the same version would both find none.
@@ -106,7 +119,20 @@ impl Db {
             return Ok(None);
         }
         let kept = store_revision(&mut tx, body, revision, columns).await?;
-        tx.commit().await?;
+        // Whoever replaces the text is told that this is the way back.
+        let ready = Ready::make(tx, place).await?;
+        let kept_for_good = self.commit_body(ready, COMMIT_LIMIT).await;
+        kept_for_good.map_err(|error| match error {
+            // Whoever asked has changed nothing yet. If it is there all the same, it is found the next time.
+            DbError::OutcomeUnknown(cause) => {
+                DbError::Unavailable(cause.context("a version may not be kept"))
+            }
+            error @ (DbError::Unavailable(_)
+            | DbError::Constraint { .. }
+            | DbError::Refused(_)
+            | DbError::RefusedNamed { .. }
+            | DbError::Internal(_)) => error,
+        })?;
         Ok(Some(kept))
     }
 }

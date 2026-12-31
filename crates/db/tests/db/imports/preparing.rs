@@ -7,7 +7,7 @@ use bytes::Bytes;
 use futures_util::stream;
 use zettel_api::{
     ApiErrorCode, ChangeKey, FileName, ImportLeft, ImportProblem, ImportSkip, ImportStatus,
-    ImportWarning, Made, ReportedLabels, WIRE_LIMITS, WarningCount, WarningTotal,
+    ImportWarning, Made, PartOf, ReportedLabels, WIRE_LIMITS, WarningCount, WarningTotal,
 };
 use zettel_db::imports::{ImportStage, ImportUpload, MOST_TRIES, NewItemState, Progress};
 use zettel_db::{DbError, DoneAlready, NamedChange, Refusal};
@@ -158,7 +158,12 @@ async fn an_upload_that_is_cancelled_takes_no_more() -> Result<()> {
     let stage = Stage::new().await?;
     let scope = stage.scope(&stage.world.a.member).await?;
     let upload = begin(&stage, &stage.world.a.member, 10).await??;
-    let import = stage.db.imports(&scope).await?.remove(0);
+    let import = stage
+        .db
+        .imports(&scope, PartOf::default())
+        .await?
+        .items
+        .remove(0);
     assert_eq!(import.status, ImportStatus::Uploading);
     stage.db.cancel_import(&scope, import.id).await?;
     assert!(stage.texts(BLOBS).await?.is_empty());
@@ -246,7 +251,9 @@ async fn an_analysis_goes_on_where_it_was() -> Result<()> {
         assert_eq!(stored.await?, Progress::Stored);
     }
     let scope = stage.scope(&member).await?;
-    let early = stage.db.import_items(&scope, import, (None, None), None);
+    let early = stage
+        .db
+        .import_items(&scope, import, (None, None), PartOf::default());
     assert!(early.await?.items.is_empty(), "nobody sees them yet");
 
     let job = stage.job().await?;

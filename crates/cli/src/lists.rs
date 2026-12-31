@@ -2,17 +2,18 @@
 
 use std::collections::BTreeMap;
 
-use zettel_ops::{Answer, Catalog, Kind, Method, Operation, Place, SchemaRef, Schemas, Shape};
+use zettel_ops::{
+    Answer, Catalog, Group, ITEMS, Kind, Method, Operation, Place, SchemaRef, Schemas, Shape,
+};
 
 use crate::tree::{is_in_workspace, is_ordinary};
 
 /// The type of what is in the list that an operation answers with.
 pub(crate) fn items(schemas: &Schemas, operation: &Operation) -> Option<SchemaRef> {
     match &operation.answer {
-        Answer::Json(Shape::List(items)) => Some(items.clone()),
-        Answer::Json(Shape::Part { whole, items, .. }) => {
+        Answer::Json(Shape::List { whole, .. }) => {
             let fields = schemas.fields(whole)?.all.into_iter();
-            let list = fields.into_iter().find(|field| field.name == *items)?;
+            let list = fields.into_iter().find(|field| field.name == ITEMS)?;
             let Kind::List(item) = list.kind else {
                 return None;
             };
@@ -41,7 +42,15 @@ pub(crate) fn is_simple_read(operation: &Operation) -> bool {
 pub(crate) struct Lists {
     /// Apart for what is in a workspace and what is on the whole server: the people of the one are not
     /// those of the other.
-    by_type: BTreeMap<(String, bool), (Rank, String)>,
+    by_type: BTreeMap<(String, bool), List>,
+}
+
+/// A command that lists something.
+#[derive(Debug, Clone)]
+struct List {
+    rank: Rank,
+    group: Group,
+    command: String,
 }
 
 /// Which of several lists is the one that somebody means.
@@ -64,17 +73,22 @@ impl Lists {
                 continue;
             };
             let uses = uses(catalog, &item);
-            let command = format!("ztl {} {}", operation.group, operation.verb);
+            let group = &operation.group;
+            let command = format!("ztl {group} {}", operation.verb);
             let fields = schemas.fields(&item);
             for field in fields.into_iter().flat_map(|fields| fields.all) {
                 let Kind::Id(of) = field.kind else {
                     continue;
                 };
                 let is_own = field.name == "id";
-                let new = (Rank { is_own, uses }, command.clone());
+                let new = List {
+                    rank: Rank { is_own, uses },
+                    group: group.clone(),
+                    command: command.clone(),
+                };
                 let key = (of.name().to_owned(), is_in_workspace(operation));
                 let best = by_type.entry(key).or_insert_with(|| new.clone());
-                if new.0 > best.0 {
+                if new.rank > best.rank {
                     *best = new;
                 }
             }
@@ -84,8 +98,19 @@ impl Lists {
 
     /// The command that shows ids of this type, for an operation in a workspace or outside.
     pub(crate) fn of(&self, id: &SchemaRef, operation: &Operation) -> Option<&str> {
+        self.list(id, operation).map(|list| list.command.as_str())
+    }
+
+    /// The same, if it is a command of the operation's own group. One of another group can be for other people: only an
+    /// admin of the server lists every workspace, and others make one too.
+    pub(crate) fn beside(&self, id: &SchemaRef, operation: &Operation) -> Option<&str> {
+        let list = self.list(id, operation)?;
+        (list.group == operation.group).then_some(list.command.as_str())
+    }
+
+    fn list(&self, id: &SchemaRef, operation: &Operation) -> Option<&List> {
         let key = (id.name().to_owned(), is_in_workspace(operation));
-        self.by_type.get(&key).map(|(_, command)| command.as_str())
+        self.by_type.get(&key)
     }
 }
 

@@ -19,8 +19,7 @@ async fn a_move_that_makes_a_page_public_is_refused_until_somebody_agrees() -> R
         .await?;
     let at = uri(a, &format!("{}/move", page(moved)));
     let agreed = format!("{at}?public=accept");
-    let there = json!({ "in": "page", "page_id": stage.public.open });
-    let to = json!({ "parent": there, "order": { "to": "last" }, "access_change": "accept" });
+    let to = json!({ "parent_page_id": stage.public.open, "access_change": "accept" });
     let is_read = async || -> Result<bool> {
         let read = visit(&stage.app, &stage.public.secret, &page(moved)).await?;
         Ok(read.status == StatusCode::OK)
@@ -45,7 +44,7 @@ async fn a_move_that_makes_a_page_public_is_refused_until_somebody_agrees() -> R
 
     let done = send(&stage.app, &a.owner, Method::POST, &agreed, to).await?;
     assert_eq!(done.status, StatusCode::OK);
-    assert!(done.json::<Page>()?.node.is_public);
+    assert!(done.json::<Page>()?.is_public);
     assert!(is_read().await?);
     stage.db.close().await
 }

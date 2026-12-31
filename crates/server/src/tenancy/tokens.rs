@@ -5,7 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    ApiToken, ApiTokenId, ApiTokenSecret, CreatedApiToken, CurrentToken, NewApiToken, WorkspaceId,
+    ApiTokenId, ApiTokenList, ApiTokenSecret, CreatedApiToken, CurrentToken, NewApiToken,
+    WorkspaceId,
 };
 use zettel_db::Refusal;
 
@@ -30,15 +31,15 @@ pub(crate) struct TokenPath {
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "The tokens, without their secrets", body = [ApiToken]),
+        (status = 200, description = "The tokens, without their secrets", body = ApiTokenList),
         Refusals,
     )
 )]
 pub(crate) async fn list_tokens(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<AnyMemberSession>,
-) -> Result<Json<Vec<ApiToken>>, AppError> {
-    Ok(Json(state.db().api_tokens(&scope).await?))
+) -> Result<Json<ApiTokenList>, AppError> {
+    Ok(Json(state.db().api_tokens(&scope).await?.into()))
 }
 
 /// The API token of this request, with its workspace and whose it is.
@@ -52,7 +53,6 @@ pub(crate) async fn list_tokens(
         ("x-audience" = json!("token")),
         ("x-token" = json!("read")),
         ("x-in-space" = json!(true)),
-        ("x-mcp" = json!("core")),
     ),
     responses(
         (status = 200, description = "The token, without its secret", body = CurrentToken),
@@ -97,10 +97,7 @@ pub(crate) async fn create_token(
     Body(new): Body<NewApiToken>,
 ) -> Result<(StatusCode, Json<CreatedApiToken>), AppError> {
     if !new.reach.fits(new.scope) {
-        return Err(AppError::BadRequest {
-            message: Refusal::WRONG_REACH.message.to_owned(),
-            field: Some("reach".to_owned()),
-        });
+        return Err(Refusal::WRONG_REACH.into());
     }
     let secret = ApiTokenSecret::from_bytes(&random_bytes()?);
     let token = state.db().create_api_token(&scope, &new, &secret).await?;

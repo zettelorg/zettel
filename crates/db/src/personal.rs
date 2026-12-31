@@ -4,13 +4,16 @@ use std::time::Duration;
 
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, Favorite, PageId, PageOrder, Position, RecentPage};
+use zettel_api::{
+    ApiErrorCode, Favorite, PageId, PageOrder, PartOf, Position, RecentCursor, RecentPage,
+    RecentPageList,
+};
 
-use crate::access::{as_reader, readable_cte};
+use crate::access::{as_reader, list_of, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::read_all;
-use crate::tree::{Other, Place, place};
-use crate::write::{WorkspaceTx, retry};
+use crate::tree::{Other, Place, part, place};
+use crate::write::{WorkspaceTx, retry, waits_for_nothing};
 use crate::{Db, DbError, Refusal, Scope, WorkspaceSignal};
 
 /// After this time, a visit counts half.
@@ -18,9 +21,6 @@ const HALF_LIFE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// How many visited pages are kept for one member of a workspace.
 const KEPT_VISITS: i64 = 1000;
-
-/// How many of them are sent.
-const SENT_VISITS: i64 = 200;
 
 /// A score as it is now, of a row that was visited a while ago. `$half_life` is the parameter that holds
 /// [`HALF_LIFE`] in seconds. The limit on how often it is halved is there because Postgres fails when
@@ -41,7 +41,8 @@ impl Refusal {
     pub const NO_SUCH_FAVORITE: Self = Self::new(
         ApiErrorCode::BadRequest,
         "`before` and `after` must name another favourite",
-    );
+    )
+    .in_field("order");
 }
 
 #[derive(sqlx::FromRow)]
@@ -170,13 +171,20 @@ impl Db {
         commit_favorites(tx).await
     }
 
-    /// The pages that the caller opened last, the latest first, at most 200. Leaves out those that are in
-    /// the trash or that the caller cannot see now.
+    /// The pages that the caller opened last, the latest first: a part of them. Leaves out those that are in the trash or
+    /// that the caller cannot see now.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn recent(&self, scope: &Scope) -> Result<Vec<RecentPage>, DbError> {
+    pub async fn recent(
+        &self,
+        scope: &Scope,
+        wanted: PartOf<RecentPageList>,
+    ) -> Result<RecentPageList, DbError> {
+        let PartOf { after, limit } = wanted;
+        // Every part sorts all of their visits, of which there are few ([`KEPT_VISITS`]), so nothing is lost by a first part that
+        // begins at no value. From the last one back, until there are enough: the two `OFFSET 0` keep Postgres to that.
         let rows: Vec<VisitRow> = as_reader(
             concat!(
                 readable_cte!(),
@@ -184,19 +192,30 @@ impl Db {
                         least(4294967295, 1000 * ",
                 score_now!("$5"),
                 ")::bigint AS score_milli
-                   FROM page_visits v
-                   JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
-                   JOIN readable r ON r.id = p.access_list_id
-                  WHERE v.workspace_id = $1 AND v.user_id = $2 AND p.trashed_at IS NULL
-                  ORDER BY v.visited_at DESC, v.page_id DESC LIMIT $6"
+                   FROM (
+                     SELECT * FROM page_visits WHERE workspace_id = $1 AND user_id = $2
+                        AND ($6::timestamptz IS NULL OR (visited_at, page_id) < ($6, $7))
+                      ORDER BY visited_at DESC, page_id DESC OFFSET 0
+                   ) v CROSS JOIN LATERAL (
+                     SELECT 1 FROM pages p
+                      WHERE p.workspace_id = $1 AND p.id = v.page_id AND p.trashed_at IS NULL
+                        AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE OFFSET 0
+                   ) p
+                  ORDER BY v.visited_at DESC, v.page_id DESC LIMIT $8"
             ),
             scope,
         )
         .bind(HALF_LIFE.as_secs_f64())
-        .bind(SENT_VISITS)
+        .bind(after.map(|place| OffsetDateTime::from(place.at())))
+        .bind(after.map(|place| place.page_id().0))
+        .bind(part::limit(limit))
         .fetch_all(&self.pool)
         .await?;
-        read_all(rows)
+        let visits: Vec<RecentPage> = read_all(rows)?;
+        let (items, next) = part::cut(visits, limit, |visit| {
+            RecentCursor::after(visit.visited_at, visit.page_id)
+        });
+        Ok(RecentPageList { items, next })
     }
 
     /// Remembers that the caller opened a page just now. Whoever opens it again within a minute has
@@ -209,7 +228,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// [`Refusal::TOKEN_TOO_WEAK`] and [`Refusal::NO_PAGE`]. Otherwise fails if the query fails.
+    /// `forbidden` for a program that may only read, and [`Refusal::NO_PAGE`]. Otherwise fails if the query fails.
     pub async fn record_visit(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
         scope.may_write()?;
         retry(|| self.record_visit_once(scope, page)).await
@@ -218,11 +237,13 @@ impl Db {
     async fn record_visit_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
         let visited: Option<(bool,)> = as_reader(
             concat!(
-                readable_cte!(),
+                readable_cte!(among list_of!("$5")),
                 ", visit AS (
                    INSERT INTO page_visits AS v (workspace_id, user_id, page_id, visited_at, score)
                    SELECT $1, $2, p.id, now(), 1 FROM pages p JOIN readable r ON r.id = p.access_list_id
-                    WHERE p.workspace_id = $1 AND p.id = $5
+                    WHERE p.workspace_id = $1 AND p.id = $5 AND ",
+                waits_for_nothing!(),
+                "
                    ON CONFLICT (workspace_id, user_id, page_id) DO UPDATE
                      SET visited_at = greatest(v.visited_at, now()),
                          score = CASE WHEN v.visited_at > now() - interval '1 minute' THEN v.score

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::Result;
-use zettel_api::{AccessLevel, PageId, PageList, ParentRef, TokenScope};
+use zettel_api::{AccessLevel, PageId, PageList, ParentRef, PartOf, TokenScope};
 use zettel_db::Scope;
 use zettel_test_support::fixtures::{Bodies, Tree};
 
@@ -17,11 +17,14 @@ async fn backlinks(
     after: Option<PageId>,
 ) -> Result<PageList> {
     let page = server.db().page_access(who, page, AccessLevel::View);
-    Ok(server.db().backlinks(&page.await?, after).await?)
+    Ok(server
+        .db()
+        .backlinks(&page.await?, PartOf::behind(after))
+        .await?)
 }
 
 fn ids(list: &PageList) -> Vec<PageId> {
-    list.pages.iter().map(|page| page.id).collect()
+    list.items.iter().map(|page| page.id).collect()
 }
 
 /// `child`, which everybody but the guest can read, and `restricted`, which the member alone can, link to
@@ -37,7 +40,7 @@ async fn whoever_cannot_read_a_page_does_not_hear_that_it_links_here() -> Result
     ] {
         let who = scope(server.db(), who, a.id).await?;
         let mut found = backlinks(&server, &who, pages.extended, None).await?;
-        found.pages.sort_by_key(|page| page.id);
+        found.items.sort_by_key(|page| page.id);
         assert_eq!(ids(&found), expected);
         // Nothing tells that there is more.
         assert_eq!(found.next, None);
@@ -88,7 +91,7 @@ async fn many_come_in_parts_without_those_that_are_hidden() -> Result<()> {
         }
     }
     let first = backlinks(&server, &server.scope, pages.extended, None).await?;
-    assert_eq!(first.pages.len(), 100);
+    assert_eq!(first.items.len(), 100);
     let second = backlinks(&server, &server.scope, pages.extended, first.next).await?;
     assert_eq!(second.next, None);
     let found: Vec<_> = [ids(&first), ids(&second)].concat();

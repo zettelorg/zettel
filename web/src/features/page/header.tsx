@@ -10,6 +10,7 @@ import { NO_ROOM_QUERY } from "./edited";
 import { PageIcon } from "./icon/page-icon";
 import { shownName } from "./names";
 import { TitleField } from "./title-field";
+import { UnsavedTitle } from "./unsaved-title";
 
 export interface PageHeaderProps {
   node: PageNode;
@@ -52,11 +53,14 @@ export function PageHeader({ node, editable }: PageHeaderProps) {
       {editable ? (
         <TitleField page={node.id} title={node.title} />
       ) : (
-        <PageHeading title={shownName(node.title)} place={node.id} size="page">
-          <span dir="auto" className="wrap-anywhere">
-            {shownName(node.title)}
-          </span>
-        </PageHeading>
+        <>
+          <PageHeading title={shownName(node.title)} place={node.id} size="page">
+            <span dir="auto" className="wrap-anywhere">
+              {shownName(node.title)}
+            </span>
+          </PageHeading>
+          <UnsavedTitle key={node.id} page={node.id} title={node.title} />
+        </>
       )}
       <Below node={node} />
     </header>

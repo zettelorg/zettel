@@ -48,7 +48,7 @@ describe("a page of a public link", () => {
   it("shows the page that the link was made for, the pages below it, and what this is", async () => {
     const api = mockApi({
       [`GET ${S}`]: () => shared(),
-      [`GET ${S}/pages/{page_id}/below`]: () => ({ pages: [ref(costs, "Costs")], next: null }),
+      [`GET ${S}/pages/{page_id}/below`]: () => ({ items: [ref(costs, "Costs")], next: null }),
     });
     open(`/shared/${secret}`);
     expect(await screen.findByRole("heading", { level: 1, name: "Plan" })).toBeInTheDocument();
@@ -109,7 +109,7 @@ describe("a page of a public link", () => {
       [`GET ${S}`]: () => shared(),
       [`GET ${S}/pages/{page_id}`]: () => below(),
       [`GET ${S}/pages/{page_id}/below`]: ({ path }) => ({
-        pages: path.page_id === plan ? [ref(costs, "Costs")] : [],
+        items: path.page_id === plan ? [ref(costs, "Costs")] : [],
         next: null,
       }),
     });

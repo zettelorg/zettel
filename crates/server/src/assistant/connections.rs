@@ -300,10 +300,7 @@ impl Ready {
 }
 
 fn about(field: &str, message: impl Into<String>) -> AppError {
-    AppError::BadRequest {
-        message: message.into(),
-        field: Some(field.to_owned()),
-    }
+    AppError::bad_request(field, message)
 }
 
 fn parsed(address: &AiAddress) -> Result<Address, AppError> {

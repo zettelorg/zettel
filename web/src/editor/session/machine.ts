@@ -33,7 +33,9 @@ export type OfferReason =
   /** The page is gone, and the person made it: all that this tab had of it, saved or not. */
   | "gone_own"
   /** As `gone_own`, and all of it was saved. */
-  | "gone_saved";
+  | "gone_saved"
+  /** The tab was loaded anew before the server had said that it has the words. */
+  | "reloaded";
 
 /** Whether the socket that is open takes this page view's changes. */
 export type Writing = { is: "open" } | { is: "refused"; reason: EditRefusal };

@@ -4,6 +4,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import type { ApiToken, WorkspaceRole } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aSpace } from "@/test/pages";
 
 import { anaAs, aToken } from "../test-data";
@@ -38,20 +39,20 @@ export const mine = aSpace(2, {
 
 /** What the page asks for besides the tokens, answered with as little as there can be. */
 export const around: MockHandlers = {
-  [`GET ${W}/spaces`]: () => [recipes, mine],
+  [`GET ${W}/spaces`]: () => listOf([recipes, mine]),
   [`GET ${W}/spaces/{space_id}/audience`]: ({ path: { space_id } }) =>
     space_id === recipes.id
       ? { space: "Recipes", readers: 5, guests: 1, is_public: false }
       : { space: "Ana", readers: 1, guests: 0, is_public: false },
-  [`GET ${W}/token-activity`]: () => ({ entries: [], next: null }),
-  [`GET ${W}/token-reads`]: () => [],
+  [`GET ${W}/token-activity`]: () => ({ items: [], next: null }),
+  [`GET ${W}/token-reads`]: () => listOf([]),
 };
 
 export function serve(role: WorkspaceRole, more: MockHandlers = {}) {
   let tokens: ApiToken[] = [backup, unused, old];
   const api = mockApi({
     "GET /api/session": () => anaAs(role),
-    [`GET ${W}/tokens`]: () => tokens,
+    [`GET ${W}/tokens`]: () => listOf(tokens),
     ...around,
     ...more,
   });

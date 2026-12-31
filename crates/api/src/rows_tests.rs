@@ -121,6 +121,9 @@ fn a_list_that_may_be_empty_may_be_left_out() {
     let row = json!({ "title": "Order seeds", "order": { "to": "last" } });
     let row: NewRow = serde_json::from_value(row).unwrap();
     assert!(row.values.is_empty());
+    // Many programs send what they leave out as `null`.
+    let null = json!({ "title": "Order seeds", "order": { "to": "last" }, "values": null });
+    assert_eq!(serde_json::from_value::<NewRow>(null).unwrap(), row);
     let dragged: RowMove = serde_json::from_value(json!({ "order": { "order": "keep" } })).unwrap();
     assert!(dragged.values.is_empty());
     let added = json!({ "edit": "change_options", "add": [OptionId::generate()] });

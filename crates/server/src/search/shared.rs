@@ -10,7 +10,7 @@ use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use zettel_api::{UserId, WorkspaceId};
-use zettel_db::Db;
+use zettel_db::{Db, in_time};
 
 use super::desk::Desk;
 use super::keeper;
@@ -34,6 +34,8 @@ pub(super) struct Patience {
     pub(super) index: Duration,
     /// The same when there are too many.
     pub(super) crowded: Duration,
+    /// How long after a change a search of whoever has made it still waits for it.
+    pub(super) own: Duration,
     /// How long to wait after something failed for the first time, the second time, and from then on.
     pub(super) again: [Duration; 3],
 }
@@ -42,6 +44,7 @@ pub(super) const PATIENCE: Patience = Patience {
     writer: Duration::from_secs(30),
     index: Duration::from_mins(10),
     crowded: Duration::from_secs(5),
+    own: Duration::from_millis(1_500),
     again: [
         Duration::from_secs(1),
         Duration::from_secs(5),
@@ -149,7 +152,7 @@ impl Shared {
     async fn take_folder(&self, cache: PathBuf) -> anyhow::Result<Folder> {
         let folder = Folder::take(cache).await?;
         // Afterwards: a workspace that is new then gets its folder later.
-        let workspaces = match self.db.all_workspaces().await {
+        let workspaces = match in_time(self.db.all_workspaces()).await {
             Ok(workspaces) => workspaces,
             Err(error) => {
                 // What nobody needs stays until the next start, and that is all.

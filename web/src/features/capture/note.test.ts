@@ -55,7 +55,6 @@ describe("the text of a note as blocks", () => {
 
   it("takes the place of what is on the page, and only of the version that was read", () => {
     const blocks = paragraphsOf("one");
-    expect(textOf(blocks, null)).toEqual({ mode: "replace", blocks, expected: null });
     const read = aPageVersion("a");
     expect(textOf(blocks, read)).toEqual({ mode: "replace", blocks, expected: read });
   });

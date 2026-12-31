@@ -1,3 +1,4 @@
+import { holdLock, locks, type PageLock } from "@/lib/page-lock";
 import { eraseStored, readStored, writeStored } from "@/lib/storage";
 
 /**
@@ -5,9 +6,8 @@ import { eraseStored, readStored, writeStored } from "@/lib/storage";
  * the browser has put to sleep, or one that is busy, answers no question, and must not be taken for
  * a tab with nothing.
  *
- * Where the browser has them, the mark is a lock that the tab holds while it has work. The browser
- * gives it back when the tab goes, however it goes. A page that came over plain HTTP from another
- * computer has no locks: there the mark is a note beside the person's other small values. A tab
+ * Where the browser has them, the mark is a lock that the tab holds while it has work
+ * (`lib/page-lock.ts`). Elsewhere it is a note beside the person's other small values. A tab
  * takes its note away when its page goes, and puts it back if the page comes back as it was. One
  * that dies leaves its note behind, and the next one that asks is told of work that does not
  * answer, until somebody signs out, which erases the notes.
@@ -15,10 +15,6 @@ import { eraseStored, readStored, writeStored } from "@/lib/storage";
 
 const LOCK = "zettel-unsaved:";
 const NOTES = "unsaved-tabs";
-
-type Locks = Pick<LockManager, "request" | "query">;
-
-const locks = (): Locks | null => ("locks" in navigator ? navigator.locks : null);
 
 const noted = (): string[] => (readStored(NOTES) ?? "").split(" ").filter(Boolean);
 
@@ -30,27 +26,22 @@ function note(tab: string, has: boolean): void {
   writeStored(NOTES, all.length === 0 ? null : all.join(" "));
 }
 
-/** Gives the lock back, or `null` while this tab holds none. */
-let release: (() => void) | null = null;
+/** The lock of this tab, or `null` while it has no work. */
+let mark: PageLock | null = null;
 
-function lock(manager: Locks, tab: string, has: boolean): void {
-  if (!has) {
-    release?.();
-    release = null;
+function lock(tab: string, has: boolean): void {
+  if (has) {
+    // Nobody else asks for this name. The one before may be on its way back still.
+    mark ??= holdLock(LOCK + tab, "wait");
     return;
   }
-  if (release !== null) return;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  // Held until the promise settles. Nobody else asks for this name, so it is given at once.
-  void manager.request(LOCK + tab, () => held).catch(() => undefined);
+  mark?.release();
+  mark = null;
 }
 
 /** Says for everybody to read whether this tab has unsaved work. */
 export function markWork(tab: string, has: boolean): void {
-  const manager = locks();
-  if (manager) lock(manager, tab, has);
+  if (locks()) lock(tab, has);
   else note(tab, has);
 }
 

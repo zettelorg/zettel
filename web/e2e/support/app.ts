@@ -28,10 +28,10 @@ type PostPath = {
 type Tail<Route extends string> = Route extends `POST ${infer Path}` ? Path : never;
 
 /**
- * A body as it is typed here. Browser tests hold plain text where the app holds a branded id or
- * token, and the server checks it.
+ * What crosses the wire as it is typed here, a body or an answer that a test makes up. Browser tests hold
+ * plain text where the app holds a branded id or token.
  */
-type Plain<Body> = Body extends string
+export type Plain<Body> = Body extends string
   ? Body extends object
     ? string
     : Body
@@ -169,6 +169,12 @@ export function entriesOf(value: unknown): [string, unknown][] {
 /** What an answer has under `key`, or `undefined`. */
 export function at(value: unknown, key: string): unknown {
   return entriesOf(value).find(([name]) => name === key)?.[1];
+}
+
+/** What is in a list that the server has answered with, and nothing for any other answer. */
+export function itemsIn(body: unknown): unknown[] {
+  const items = at(body, "items");
+  return Array.isArray(items) ? items : [];
 }
 
 /** The text at `keys` in an answer: `read(body, "link", "url")`. Fails when there is none. */

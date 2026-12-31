@@ -33,17 +33,11 @@ const PER_PASSWORD: Rate = Rate {
     refill: Duration::from_secs(90),
 };
 
-/// For the requests with one API token. A program that goes on and on must not hold up the others.
+/// For the requests with one API token. A program that goes on and on must not hold up the others. That is all it is for: what
+/// AI clients change has no limit of its own. Whoever made the token sees every change of theirs, and stops them by revoking it.
 const PER_TOKEN: Rate = Rate {
     size: 600,
     refill: Duration::from_millis(50),
-};
-
-/// For what an AI client changes with one API token. A person has to be able to see what happens, and to
-/// stop it.
-const PER_TOKEN_CHANGES: Rate = Rate {
-    size: 60,
-    refill: Duration::from_secs(10),
 };
 
 /// For changes of who may do what, by one account. Each has everybody in the workspace looked up who has a page
@@ -64,6 +58,15 @@ const PER_MAKER: Rate = Rate {
 const PER_ASKER_FOR_PREVIEWS: Rate = Rate {
     size: 60,
     refill: Duration::from_secs(60),
+};
+
+/// How many files one account can have this server fetch without a pause. As many have to have room to wait: see `files/mod.rs`.
+pub(crate) const FETCHES_AT_ONCE: u32 = 300;
+
+/// For files that one account has this server fetch. A program that fills a workspace brings many at once.
+const PER_ASKER_FOR_FILES: Rate = Rate {
+    size: FETCHES_AT_ONCE,
+    refill: Duration::from_secs(2),
 };
 
 /// The routes that take a secret from a link, and the one that stores a sign-in that somebody begins
@@ -156,11 +159,10 @@ pub struct Limits {
     accounts: PerNetwork<EmailAddress>,
     own_passwords: Buckets<UserId>,
     tokens: Buckets<ApiTokenId>,
-    changes_by_ai: Buckets<ApiTokenId>,
-    rehearsals_by_ai: Buckets<ApiTokenId>,
     sharing: Buckets<UserId>,
     new_workspaces: Buckets<UserId>,
     previews: Buckets<UserId>,
+    fetched_files: Buckets<UserId>,
     pub(super) visits: Visits,
     pub(super) callers: Callers,
     connections: Connections,
@@ -177,11 +179,10 @@ impl Default for Limits {
             accounts: PerNetwork::new(PER_PASSWORD),
             own_passwords: Buckets::new(PER_PASSWORD),
             tokens: Buckets::new(PER_TOKEN),
-            changes_by_ai: Buckets::new(PER_TOKEN_CHANGES),
-            rehearsals_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             sharing: Buckets::new(PER_SHARER),
             new_workspaces: Buckets::new(PER_MAKER),
             previews: Buckets::new(PER_ASKER_FOR_PREVIEWS),
+            fetched_files: Buckets::new(PER_ASKER_FOR_FILES),
             visits: Visits::new(PER_VISITORS),
             callers: Callers::default(),
             connections: Connections::default(),
@@ -247,12 +248,6 @@ impl Limits {
         Ok(())
     }
 
-    /// Counts a change that an AI client is about to make with this token.
-    pub(crate) fn change_by_ai(&self, token: ApiTokenId) -> Result<(), AppError> {
-        let taken = self.changes_by_ai.take(&token, Instant::now());
-        taken.map_err(|wait| AppError::RateLimited { wait })
-    }
-
     /// Counts a change of who may do what.
     pub(crate) fn share(&self, user: UserId) -> Result<(), AppError> {
         let taken = self.sharing.take(&user, Instant::now());
@@ -271,12 +266,10 @@ impl Limits {
         taken.map_err(|wait| AppError::RateLimited { wait })
     }
 
-    /// Gives a change back that was made only to find out what it does, and undone. There are as many of these
-    /// as of changes, because each takes as long.
-    pub(crate) fn was_a_rehearsal(&self, token: ApiTokenId) {
-        if self.rehearsals_by_ai.take(&token, Instant::now()).is_ok() {
-            self.changes_by_ai.give_back(&token);
-        }
+    /// Counts a file that somebody has this server fetch.
+    pub(crate) fn fetch(&self, user: UserId) -> Result<(), AppError> {
+        let taken = self.fetched_files.take(&user, Instant::now());
+        taken.map_err(|wait| AppError::RateLimited { wait })
     }
 
     /// Counts an attempt by somebody who is signed in to prove that they know the password.

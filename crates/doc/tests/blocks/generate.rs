@@ -155,6 +155,11 @@ fn line(colors: bool) -> impl Strategy<Value = Vec<Inline>> {
     vec(inline, 0..5)
 }
 
+/// A line that Markdown says whole.
+pub(crate) fn plain_line() -> impl Strategy<Value = Vec<Inline>> {
+    line(false)
+}
+
 fn text_content(lossy: bool) -> impl Strategy<Value = BlockContent> {
     let level = select(vec![
         HeadingLevel::One,

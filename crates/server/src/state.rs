@@ -23,9 +23,15 @@ use crate::public::{Addresses, Unread};
 use crate::search::Search;
 use crate::sso::SsoProviderState;
 
-/// Everything a handler can reach. Cheap to clone, and clones share everything.
+/// Everything a handler can reach. Cheap to clone, and clones share everything: each layer of the router has one of
+/// its own, and takes another one for every request.
 #[derive(Debug, Clone)]
 pub struct AppState {
+    parts: Arc<Parts>,
+}
+
+#[derive(Debug, Clone)]
+struct Parts {
     db: Db,
     config: Arc<Config>,
     hasher: PasswordHasher,
@@ -81,7 +87,7 @@ impl AppState {
             Some(_) => StoredPreviews::Shown,
             None => StoredPreviews::Hidden,
         });
-        Self {
+        let parts = Parts {
             collab: Collab::closed(cpu.clone()),
             search: Search::in_memory(db.clone(), cpu.clone()),
             cpu,
@@ -91,7 +97,9 @@ impl AppState {
             exports: Exports::with(config.memory),
             content_turns: ContentTurns::default(),
             unread: Unread::with(config.memory),
-            db: db.with_public_links(config.public_links.into()),
+            db: db
+                .with_public_links(config.public_links.into())
+                .with_origin(config.public_url.origin()),
             sso: sso.map(Arc::new),
             config: Arc::new(config),
             hasher: PasswordHasher::default(),
@@ -101,156 +109,163 @@ impl AppState {
             fetcher,
             shutdown: CancellationToken::new(),
             sockets: TaskTracker::new(),
+        };
+        Self {
+            parts: Arc::new(parts),
+        }
+    }
+
+    /// The same with something else in it, for this one and whoever gets a clone of it from now on.
+    fn but(self, change: impl FnOnce(&mut Parts)) -> Self {
+        let mut parts = Arc::unwrap_or_clone(self.parts);
+        change(&mut parts);
+        Self {
+            parts: Arc::new(parts),
         }
     }
 
     /// The same with another hasher.
     #[must_use]
     pub fn with_hasher(self, hasher: PasswordHasher) -> Self {
-        Self { hasher, ..self }
+        self.but(|parts| parts.hasher = hasher)
     }
 
     /// The same with these open pages, and the processor that they use. Their sockets hear from now on what is
     /// committed.
     #[must_use]
     pub fn with_collab(self, collab: Collab) -> Self {
-        collab.follow(&self.db);
-        Self {
-            cpu: collab.cpu().clone(),
-            collab,
-            ..self
-        }
+        collab.follow(self.db());
+        self.but(|parts| {
+            parts.cpu = collab.cpu().clone();
+            parts.collab = collab;
+        })
     }
 
     /// The same with these search indexes.
     #[must_use]
     pub fn with_search(self, search: Search) -> Self {
-        Self { search, ..self }
+        self.but(|parts| parts.search = search)
     }
 
     /// The same that fetches what links lead to in another way, such as from an internet of a test.
     #[must_use]
     pub fn with_fetcher(self, fetcher: Fetcher) -> Self {
-        let fetcher = Some(fetcher);
-        Self { fetcher, ..self }
+        self.but(|parts| parts.fetcher = Some(fetcher))
     }
 
     /// The same with event sockets that a test can hold back and announce things to.
     #[cfg(test)]
     pub(crate) fn with_event_sockets(self, event_sockets: EventSockets) -> Self {
-        Self {
-            event_sockets,
-            ..self
-        }
+        self.but(|parts| parts.event_sockets = event_sockets)
     }
 
     /// The database handle.
     #[must_use]
     pub fn db(&self) -> &Db {
-        &self.db
+        &self.parts.db
     }
 
     #[must_use]
     pub fn config(&self) -> &Config {
-        &self.config
+        &self.parts.config
     }
 
     #[must_use]
     pub fn hasher(&self) -> &PasswordHasher {
-        &self.hasher
+        &self.parts.hasher
     }
 
     #[must_use]
     pub fn limits(&self) -> &Limits {
-        &self.limits
+        &self.parts.limits
     }
 
     pub(crate) fn event_sockets(&self) -> &EventSockets {
-        &self.event_sockets
+        &self.parts.event_sockets
     }
 
     /// For work that takes longer than a moment.
     #[must_use]
     pub fn cpu(&self) -> &Cpu {
-        &self.cpu
+        &self.parts.cpu
     }
 
     /// The pages that people have open.
     #[must_use]
     pub fn collab(&self) -> &Collab {
-        &self.collab
+        &self.parts.collab
     }
 
     pub(crate) fn assistant(&self) -> &Assistant {
-        &self.assistant
+        &self.parts.assistant
     }
 
     /// Where the addresses of public links are made and opened.
     pub(crate) fn addresses(&self) -> &Addresses {
-        &self.addresses
+        &self.parts.addresses
     }
 
     /// What uploads and downloads share.
     #[must_use]
     pub fn files(&self) -> &Files {
-        &self.files
+        &self.parts.files
     }
 
     /// What exports share.
     #[must_use]
     pub fn exports(&self) -> &Exports {
-        &self.exports
+        &self.parts.exports
     }
 
     /// The search indexes.
     #[must_use]
     pub fn search(&self) -> &Search {
-        &self.search
+        &self.parts.search
     }
 
     /// What fetches the previews of links. `None` where they are turned off.
     #[must_use]
     pub fn fetcher(&self) -> Option<&Fetcher> {
-        self.fetcher.as_ref()
+        self.parts.fetcher.as_ref()
     }
 
     /// Whose turn it is to read, change or copy large pages for the API.
     pub(crate) fn content_turns(&self) -> &ContentTurns {
-        &self.content_turns
+        &self.parts.content_turns
     }
 
     /// The answers that visitors have not taken yet.
     pub(crate) fn unread(&self) -> &Unread {
-        &self.unread
+        &self.parts.unread
     }
 
     /// What programs have read, until it is stored.
     pub(crate) fn read_counts(&self) -> &ReadCounts {
-        &self.read_counts
+        &self.parts.read_counts
     }
 
     /// The provider people can sign in through, if there is one.
     #[must_use]
     pub fn sso(&self) -> Option<&Arc<SsoProviderState>> {
-        self.sso.as_ref()
+        self.parts.sso.as_ref()
     }
 
     /// Cancelled when the server begins to stop. A request that would otherwise never end must
     /// watch it.
     #[must_use]
     pub fn shutdown(&self) -> &CancellationToken {
-        &self.shutdown
+        &self.parts.shutdown
     }
 
     /// Tasks that serve upgraded connections, which axum does not wait for.
     #[must_use]
     pub fn sockets(&self) -> &TaskTracker {
-        &self.sockets
+        &self.parts.sockets
     }
 
     /// How this server writes and reads its session cookie.
     #[must_use]
     pub fn session_cookie(&self) -> SessionCookie {
-        SessionCookie::for_url(&self.config.public_url)
+        SessionCookie::for_url(&self.parts.config.public_url)
     }
 }

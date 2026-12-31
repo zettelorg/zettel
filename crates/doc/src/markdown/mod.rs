@@ -48,15 +48,21 @@
 //! Text never is. For everything else, both directions say what they could not keep: see [`MarkdownLoss`].
 
 mod escape;
+mod exchange;
 mod fence;
+mod files;
 mod inline;
 mod merge;
 mod names;
 mod pairs;
 mod parse;
+mod parts;
+mod reading;
+mod remark;
 mod render;
 mod rewrite;
 mod shown;
+mod signs;
 mod spans;
 mod table;
 mod toggle;
@@ -66,10 +72,16 @@ use std::collections::BTreeSet;
 
 use zettel_api::MarkdownLoss;
 
+pub use exchange::{Exchange, Exchanged, Occurs};
+pub use files::{
+    Filled, NoSuchFile, WithFiles, file_block, file_line, fill, names_files, uploaded,
+};
 pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
+pub use reading::{NamedThere, OtherWords, Reading, parse_as};
+pub use remark::{RemarkError, remark, render_remark};
 pub use render::{RenderError, Rendered, render, render_at};
-pub use rewrite::{Rewrite, RewriteError, Rewritten, rewrite};
+pub use rewrite::{Rewrite, RewriteError, Rewritten, count_places, rewrite};
 pub use weight::weigh_markdown;
 
 /// Everything that was lost, each once.

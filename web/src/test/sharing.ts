@@ -1,7 +1,19 @@
 import { parseText } from "../api/boundary";
-import type { Group, Member, Page, PublicLink, Space, WorkspaceRole } from "../api/types";
+import type {
+  AccessChanged,
+  Group,
+  LevelSet,
+  Member,
+  Page,
+  PageNode,
+  PublicLink,
+  Space,
+  WorkspaceRole,
+} from "../api/types";
 import type { MockHandlers } from "./api-mock";
 import { daysFromNow, testId, testTime } from "./ids";
+import { listOf } from "./lists";
+import { inPage, whereIs } from "./pages";
 
 const W = "/api/workspaces/{workspace_id}";
 
@@ -11,9 +23,9 @@ const W = "/api/workspaces/{workspace_id}";
  * also listens to the workspace: call `mockSockets()` in a test that opens it.
  */
 export const emptySharing: MockHandlers = {
-  [`GET ${W}/spaces`]: () => [],
-  [`GET ${W}/trash`]: () => ({ pages: [], next: null }),
-  [`GET ${W}/orphans`]: () => [],
+  [`GET ${W}/spaces`]: () => listOf([]),
+  [`GET ${W}/trash`]: () => ({ items: [], next: null }),
+  [`GET ${W}/orphans`]: () => listOf([]),
 };
 
 /** The workspace Family, as `aWorkspace()` makes it. */
@@ -28,7 +40,7 @@ export const design = testId("GroupId", 1);
 export const general = testId("SpaceId", 1);
 export const page_id = testId("PageId", 10);
 
-function position(text: string): Space["position"] {
+function position(text: string): Space["sort_key"] {
   const read = parseText("Position", text);
   if (read === null) throw new Error(`"${text}" is no position`);
   return read;
@@ -68,7 +80,7 @@ export function aSpace(changes: Partial<Space> = {}): Space {
     kind: { kind: "team" },
     name: "General",
     icon: null,
-    position: positions[0],
+    sort_key: positions[0],
     level: "full",
     assistant: "open",
     ...changes,
@@ -76,26 +88,24 @@ export function aSpace(changes: Partial<Space> = {}): Space {
 }
 
 /** "Plan", a page under "Roadmap" in the space General, with full access for whoever reads it. */
-export function aPage(changes: Partial<Page["node"]> = {}): Page {
+export function aPage(changes: Partial<PageNode> = {}): Page {
   return {
-    node: {
-      id: page_id,
-      kind: "page",
-      space_id: general,
-      placement: { at: "child", parent_id: testId("PageId", 9) },
-      position: null,
-      title: "Plan",
-      other_names: [],
-      icon: null,
-      level: "full",
-      updated_at: testTime("2026-12-20T10:00:00Z"),
-      edited_by: null,
-      is_public: false,
-      ...changes,
-    },
+    id: page_id,
+    title: "Plan",
+    kind: "page",
+    ...inPage(testId("PageId", 9), general),
+    sort_key: null,
+    other_names: [],
+    icon: null,
+    level: "full",
+    updated_at: testTime("2026-12-20T10:00:00Z"),
+    edited_by: null,
+    is_public: false,
+    ...changes,
     state: { state: "live" },
     created_by: { user_id: ana, display_name: "Ana" },
     created_at: testTime("2026-12-01T10:00:00Z"),
+    ...whereIs({ id: changes.id ?? page_id }),
   };
 }
 
@@ -117,3 +127,9 @@ export function aPublicLink(changes: Partial<PublicLink> = {}): PublicLink {
     ...changes,
   };
 }
+
+/** What the server answers to a change of access. What the app shows comes with the list that it asks for again. */
+export const accessChanged: AccessChanged = { readers: null };
+
+/** The same for a change to the line of one person or group. */
+export const levelSet: LevelSet = { now: null };

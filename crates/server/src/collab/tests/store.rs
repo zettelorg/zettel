@@ -48,6 +48,17 @@ pub(in crate::collab) enum Fate {
     Panics,
 }
 
+/// What becomes of the answer when a page gets a new document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Restarts {
+    #[default]
+    Told,
+    /// It is stored, and the answer is lost.
+    Lost,
+    /// The answer is lost, and it is not stored yet.
+    Held,
+}
+
 type Decide = Box<dyn FnMut(&Call) -> Fate + Send>;
 
 /// One save, as it was asked for.
@@ -66,6 +77,8 @@ struct Inner {
     behind: Vec<Behind>,
     cleaned: u64,
     thinned: u64,
+    /// Pages whose new document was sent to be committed, and is not there yet.
+    landing: BTreeMap<PageId, NewBody>,
 }
 
 /// Clones share the pages.
@@ -75,8 +88,8 @@ pub(in crate::collab) struct FakeStore {
     inner: Arc<Mutex<Inner>>,
     /// While it is away, everything fails.
     is_away: Arc<watch::Sender<bool>>,
-    /// Whether the answer is lost when a page gets a new document.
-    loses_restarts: Arc<AtomicBool>,
+    /// What becomes of the answer when a page gets a new document.
+    restarts: Arc<Mutex<Restarts>>,
     /// Whether what takes the place of a log is not stored.
     keeps_logs: Arc<AtomicBool>,
     reads: Passage,
@@ -163,9 +176,10 @@ impl FakeStore {
                 behind: Vec::new(),
                 cleaned: 0,
                 thinned: 0,
+                landing: BTreeMap::new(),
             })),
             is_away: Arc::new(watch::Sender::new(false)),
-            loses_restarts: Arc::default(),
+            restarts: Arc::default(),
             keeps_logs: Arc::default(),
             reads: Passage::new(),
             logs: Passage::new(),
@@ -197,7 +211,25 @@ impl FakeStore {
     }
 
     pub(in crate::collab) fn lose_restarts(&self) {
-        self.loses_restarts.store(true, Ordering::Relaxed);
+        *self.restarts.lock().unwrap() = Restarts::Lost;
+    }
+
+    /// The answer is lost as well, and the new document is there only after [`FakeStore::land`]. Until then the page
+    /// is locked, and everybody who looks at it finds the old one.
+    pub(in crate::collab) fn hold_restarts(&self) {
+        *self.restarts.lock().unwrap() = Restarts::Held;
+    }
+
+    pub(in crate::collab) fn is_landing(&self, page: PageId) -> bool {
+        self.lock().landing.contains_key(&page)
+    }
+
+    /// Stores the new documents that were held.
+    pub(in crate::collab) fn land(&self) {
+        let landing = std::mem::take(&mut self.lock().landing);
+        for (page, new) in landing {
+            self.page(page, |page| page.start_over(new, self.epoch));
+        }
     }
 
     pub(in crate::collab) fn keep_logs(&self) {
@@ -341,7 +373,7 @@ impl BodyStore for FakeStore {
     }
 
     fn open_body(&self, body: BodyRef) -> Stored<'_, Opened<OpenBody>> {
-        Box::pin(self.read(body, move |page| {
+        let open = move |page: &mut Page| {
             page.opened += 1;
             let projected = page
                 .projections
@@ -359,7 +391,13 @@ impl BodyStore for FakeStore {
                 },
                 notes: page.notes.values().cloned().collect(),
             })
-        }))
+        };
+        Box::pin(async move {
+            if self.is_landing(body.page_id()) {
+                return Err(DbError::Unavailable(anyhow!("the page is locked")));
+            }
+            self.read(body, open).await
+        })
     }
 
     fn read_body(&self, body: BodyRef) -> Stored<'_, Opened<ReadBody>> {
@@ -489,30 +527,30 @@ impl BodyStore for FakeStore {
         restart: Restart,
         new: NewBody,
     ) -> Stored<'_, Option<Position>> {
+        let held = new.clone();
         let store = move |page: &mut Page| {
             let from = Position::new(page.generation, page.last());
             if restart.from != from {
                 return None;
             }
-            let start = LogEntry {
-                seq: LogSeq::START,
-                writer: self.epoch,
-            };
-            *page = Page {
-                generation: Generation::new(page.generation.get() + 1),
-                snapshot: Some(new.snapshot.into_bytes().into()),
-                snapshot_at: start,
-                revisions: std::mem::take(&mut page.revisions),
-                ..Page::new()
-            };
-            Some(Position::new(page.generation, start))
+            Some(page.start_over(new, self.epoch))
         };
+        let restarts = *self.restarts.lock().unwrap();
+        let lost = || DbError::OutcomeUnknown(anyhow!("no answer"));
         Box::pin(async move {
-            let begun = self.read(body, store).await?;
-            if self.loses_restarts.load(Ordering::Relaxed) {
-                return Err(DbError::OutcomeUnknown(anyhow!("no answer")));
+            match restarts {
+                Restarts::Told => self.read(body, store).await,
+                Restarts::Lost => {
+                    self.read(body, store).await?;
+                    Err(lost())
+                }
+                Restarts::Held => {
+                    self.reachable()?;
+                    self.page(body.page_id(), |page| page.is_locked = true);
+                    self.lock().landing.insert(body.page_id(), held);
+                    Err(lost())
+                }
             }
-            Ok(begun)
         })
     }
 

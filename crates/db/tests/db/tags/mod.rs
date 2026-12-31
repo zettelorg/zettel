@@ -1,12 +1,12 @@
 //! Tags of a workspace, and on its pages.
 
-mod approval;
 mod deleted;
 mod limits;
 mod manage;
 mod pages;
 mod reads;
 mod schema;
+mod several;
 mod speed;
 
 use std::collections::BTreeSet;

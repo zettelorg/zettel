@@ -23,13 +23,14 @@ function byScope(): Map<string, string[]> {
 
 /**
  * The routes that the words of the token form were written from, by the least scope a token
- * needs for each. The form says what a scope lets a token do, and warns about what an AI assistant
- * could be talked into: `means` and `adds` in src/features/settings/tokens/scopes.ts.
+ * needs for each. The form says what a scope lets a token do: `means` in
+ * src/features/settings/tokens/scopes.ts.
  */
 const writtenFrom = {
   write: [
     "add_column",
     "add_comment",
+    "answer_thread",
     "change_comment",
     "change_option",
     "change_page",
@@ -48,23 +49,27 @@ const writtenFrom = {
     "create_thread",
     "create_view",
     "duplicate_page",
+    "fetch_file",
     "get_version",
     "get_version_changes",
     "list_versions",
     "move_column",
     "move_page",
+    "move_pages",
     "move_row",
     "read_version",
     "remove_column",
     "rename_version",
     "restore_page",
+    "restore_pages",
     "restore_version",
     "set_notification_state",
     "set_notifications_read",
     "set_thread_state",
     "tag_page",
+    "tag_pages",
     "trash_page",
-    "trash_several_pages",
+    "trash_pages",
     "untag_page",
     "upload_file",
     "write_page",

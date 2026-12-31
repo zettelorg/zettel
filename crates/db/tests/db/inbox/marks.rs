@@ -1,17 +1,13 @@
 //! Marking notifications as read, one or all up to one.
 
-use std::num::NonZeroU32;
-use std::sync::Arc;
-
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, NotificationId, NotificationState, RestrictKeep, TokenScope, Unread, UserId,
+    ApiErrorCode, NotificationId, NotificationState, PartOf, RestrictKeep, TokenScope, Unread,
+    UserId,
 };
-use zettel_db::approval::{Deed, InboxDeed};
 use zettel_db::{Refusal, Scope};
 
 use super::{hear, ids, inbox, is_silent, pages_told, stored, thread_for, told_by_many};
-use crate::approver::Always;
 use crate::support::refused_as;
 use crate::tree::support::{Stage, announced, refusal};
 
@@ -192,54 +188,6 @@ async fn a_program_reads_and_marks_as_far_as_it_reaches() -> Result<()> {
     stage.close().await
 }
 
-/// Before a program marks anything, its person reads how many it is and that it is their own. Nothing of a
-/// comment is in that. What changes nothing says so.
-#[tokio::test]
-async fn marking_says_how_many_and_nothing_of_what_they_say() -> Result<()> {
-    let stage = Stage::new().await?;
-    let (db, a, pages) = (&stage.db, &stage.world.a, &stage.pages);
-    tell(&stage, &[pages.root, pages.child], &[a.member.id]).await?;
-    let mine = ids(&stage, &stage.member).await?;
-    let approver: Arc<Always> = Always::new(false);
-    let asking = stage.member.clone().asking(approver.clone());
-    let not = Some(Refusal::NOT_APPROVED);
-
-    let all = db.set_notifications_read(&asking, mine[0]).await;
-    assert_eq!(refusal(all), not);
-    let one = db.set_notification_state(&asking, mine[1], READ).await;
-    assert_eq!(refusal(one), not);
-    let asked = approver.asked();
-    let read = |count: u32| {
-        let count = NonZeroU32::new(count).context("nothing is no count")?;
-        anyhow::Ok(Deed::Inbox(InboxDeed::MarkRead { count }))
-    };
-    assert_eq!(asked, [read(2)?, read(1)?]);
-    assert_eq!(unread(&stage, &stage.member).await?, mine);
-
-    db.set_notification_state(&stage.member, mine[1], READ)
-        .await?;
-    let back = db.set_notification_state(&asking, mine[1], UNREAD).await;
-    assert_eq!(refusal(back), not);
-    assert_eq!(
-        approver.asked().pop(),
-        Some(Deed::Inbox(InboxDeed::MarkUnread))
-    );
-    // It is read already, and unread already: that is what its person reads, and it is a change that was
-    // asked for like any other.
-    let nothing = Some(Deed::Inbox(InboxDeed::Nothing));
-    for (id, to) in [(mine[1], READ), (mine[0], UNREAD)] {
-        let same = db.set_notification_state(&asking, id, to).await;
-        assert_eq!(refusal(same), not);
-        assert_eq!(approver.asked().pop(), nothing);
-    }
-    db.set_notifications_read(&stage.member, mine[0]).await?;
-    let all = db.set_notifications_read(&asking, mine[0]).await;
-    assert_eq!(refusal(all), not);
-    assert_eq!(approver.asked().pop(), nothing);
-    assert_eq!(approver.asked().len(), 6);
-    stage.close().await
-}
-
 /// Nobody counts past 99, and the list goes on in parts of 50.
 #[tokio::test]
 async fn a_long_inbox_comes_in_parts_and_counts_to_more_than_99() -> Result<()> {
@@ -253,8 +201,10 @@ async fn a_long_inbox_comes_in_parts_and_counts_to_more_than_99() -> Result<()> 
         db.unread(&stage.member).await?,
         Unread::counted(Unread::LOOKED_FOR)
     );
-    let first = db.notifications(&stage.member, None, None).await?;
-    assert_eq!((first.notifications.len(), first.next), (50, Some(all[49])));
+    let first = db
+        .notifications(&stage.member, None, PartOf::default())
+        .await?;
+    assert_eq!((first.items.len(), first.next), (50, Some(all[49])));
     let left = db.set_notifications_read(&stage.member, all[5]).await?;
     assert_eq!(left, exactly(5));
     let left = db.set_notification_state(&stage.member, all[104], UNREAD);

@@ -7,8 +7,19 @@ import { unknownOutcome } from "@/api/outcome";
 import { request } from "@/api/request";
 import type { Page, PageId, WorkspaceId } from "@/api/types";
 import { browserBelongsTo, useMe, useWorkspace } from "@/app/session";
-import { usePageAnswers, type PageAnswer } from "@/features/tree";
+import {
+  dropTitle,
+  keepTitle,
+  KEPT_HERE,
+  keptTitle,
+  quoted,
+  sayUnsavedTitle,
+  usePageAnswers,
+  type PageAnswer,
+  type UnsavedTitle,
+} from "@/features/tree";
 import { onErase } from "@/lib/erasers";
+import { whenWindowGoes } from "@/lib/window-goes";
 import { showToast } from "@/ui";
 
 import { Kept } from "./kept";
@@ -39,14 +50,7 @@ function watchWindow(): void {
   if (watching) return;
   watching = true;
   const stop = new AbortController();
-  window.addEventListener("pagehide", hideAll, { signal: stop.signal });
-  document.addEventListener(
-    "visibilitychange",
-    () => {
-      if (document.visibilityState === "hidden") hideAll();
-    },
-    { signal: stop.signal },
-  );
+  whenWindowGoes(hideAll, stop.signal);
   onErase(() => {
     stop.abort();
     watching = false;
@@ -90,9 +94,9 @@ interface Sender {
 function sender({ client, workspace, page, person, watch }: Sender): TitleSessionOptions["send"] {
   const path = { workspace_id: workspace, page_id: page };
   const took = (answer: Page, tree: PageAnswer) => {
-    tree.landed(answer.node);
+    tree.landed(answer);
     client.setQueryData(keys.page(workspace, page), answer);
-    return answer.node.title;
+    return answer.title;
   };
   /** What the page is called now, when the server refused a title for another one. */
   const theirs = async (signal: AbortSignal) => {
@@ -115,7 +119,7 @@ function sender({ client, workspace, page, person, watch }: Sender): TitleSessio
       mutationFn: () =>
         request(
           "PATCH /api/workspaces/{workspace_id}/pages/{page_id}",
-          { path, body: { edit: "set_title", title, expected: [...expected] } },
+          { path, body: { title, expected_titles: [...expected] } },
           signal,
         ),
       meta: { handles: "form" },
@@ -130,24 +134,14 @@ function sender({ client, workspace, page, person, watch }: Sender): TitleSessio
   };
 }
 
-const quoted = (title: string) => (title === "" ? "no title at all" : `“${title}”`);
-
-async function copy(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast({ title: "Title copied" });
-  } catch {
-    // The browser refuses, as one does on a page that is not served over HTTPS: the text is
-    // put where it can be marked and copied by hand.
-    showToast({ title: "Copy it from here", description: text, timeout: 0 });
-  }
-}
-
 /** Why a typed title that is handed back was not saved, in a sentence. */
 function whyUnsaved({ lost, why, theirs }: Extract<Told, { what: "unsaved" }>): string {
-  if (theirs !== null)
-    return `Somebody else gave this page ${quoted(theirs)} as its title meanwhile.`;
-  return lost ? "The server did not answer." : why;
+  const refusal = lost ? "The server did not answer." : why;
+  const reason =
+    theirs === null
+      ? refusal
+      : `Somebody else gave this page ${quoted(theirs)} as its title meanwhile.`;
+  return `${reason} ${KEPT_HERE}`;
 }
 
 /** Says what the field cannot say, because it is gone or because it is about somebody else. */
@@ -160,17 +154,12 @@ function tell(told: Told): void {
         timeout: 10_000,
       });
       return;
-    case "unsaved": {
-      const typed = told.title.trim();
-      // What was typed is never dropped without a word. It stays here until it is dismissed.
-      showToast({
-        title: told.lost ? "We don't know if your title was saved" : "Your title was not saved",
-        description: `You typed ${quoted(typed)}. ${whyUnsaved(told)}`,
-        tone: "danger",
-        timeout: 0,
-        ...(typed !== "" && { action: { label: "Copy title", onClick: () => void copy(typed) } }),
-      });
-    }
+    case "unsaved":
+      sayUnsavedTitle(
+        told.lost ? "We don't know if your title was saved" : "Your title was not saved",
+        told.title.trim(),
+        whyUnsaved(told),
+      );
   }
 }
 
@@ -194,7 +183,8 @@ function failure(error: unknown): Failure {
  *
  * There is one session for a page, kept outside this component until everything typed is saved
  * or handed back. So leaving the page sends what was typed and loses nothing, and whoever comes
- * back before that is done goes on from the same text.
+ * back before that is done goes on from the same text. What is not saved is also kept in the
+ * browser, so whoever comes back after a reload does as well.
  */
 export function useTitle(page: PageId, server: string) {
   const client = useQueryClient();
@@ -205,7 +195,13 @@ export function useTitle(page: PageId, server: string) {
   const session = titles.get(key, () => {
     watchWindow();
     const send = sender({ client, workspace, page, person, watch });
-    return new TitleSession(server, { send, failure, tell });
+    // Nothing of a person is written down in a browser that is somebody else's by now.
+    const keep = (unsaved: UnsavedTitle | null) => {
+      if (!browserBelongsTo(person)) return;
+      if (unsaved === null) dropTitle(page);
+      else keepTitle(page, unsaved);
+    };
+    return new TitleSession(server, { send, failure, tell, keep });
   });
 
   useEffect(() => {
@@ -215,11 +211,12 @@ export function useTitle(page: PageId, server: string) {
   useEffect(() => {
     const release = titles.hold(key, session);
     session.join();
+    if (browserBelongsTo(person)) session.restore(keptTitle(page));
     return () => {
       session.leave();
       release();
     };
-  }, [key, session]);
+  }, [key, session, page, person]);
 
   const state = useSyncExternalStore(session.subscribe, session.state);
   return { session, state, shown: session.shown() };

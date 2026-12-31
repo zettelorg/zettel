@@ -6,15 +6,14 @@ use std::fmt;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AiConversationId, AiModelName, AiQuestion, AiTurnFailure, AiTurnId, AiTurnStanding,
-    AiTurnState, PageId, SearchText, Timestamp, WIRE_LIMITS, WorkspaceId, kept_of_answer,
+    AiConversationId, AiConversationTurns, AiModelName, AiQuestion, AiTurnFailure, AiTurnId,
+    AiTurnStanding, AiTurnState, PageId, PartOf, SearchText, Timestamp, WIRE_LIMITS, WorkspaceId,
+    kept_of_answer,
 };
 
 use crate::DbError;
 use crate::codec::decode;
-
-/// How many questions of a conversation one answer has at most.
-const PART: usize = WIRE_LIMITS.assistant_part_turns;
+use crate::tree::part;
 
 /// What one page that a turn names weighs in a part of a conversation, in characters: the most that its title,
 /// its id and its icon take on the way to a screen.
@@ -186,14 +185,14 @@ fn unknown(what: &'static str) -> DbError {
     DbError::Internal(anyhow::anyhow!("a stored value is no {what}"))
 }
 
-/// The last turns of a conversation before `before`, the oldest first, and where to go on: up to [`PART`], and
+/// A part of the turns of a conversation, the newest first, and where it goes on: up to as many as are wanted, and
 /// only as many as weigh no more than a part may together (`WIRE_LIMITS.assistant_part_chars`). The last one
 /// is always there, whatever it weighs.
-pub(super) async fn turns_before(
+pub(super) async fn turns_of(
     pool: &sqlx::PgPool,
     workspace: WorkspaceId,
     conversation: AiConversationId,
-    before: Option<AiTurnId>,
+    wanted: PartOf<AiConversationTurns>,
 ) -> Result<(Vec<StoredTurn>, Option<AiTurnId>), DbError> {
     // The weights are added up from the newest on, and no answer that is not sent is read.
     let rows: Vec<TurnRow> = sqlx::query_as(
@@ -204,7 +203,7 @@ pub(super) async fn turns_before(
                   + (SELECT count(*) FROM ai_lookups l
                       WHERE l.workspace_id = t.workspace_id AND l.turn_id = t.id)) AS weight
              FROM ai_turns t
-            WHERE t.workspace_id = $1 AND t.conversation_id = $2 AND ($3::uuid IS NULL OR t.id < $3)
+            WHERE t.workspace_id = $1 AND t.conversation_id = $2 AND t.id < $3
             ORDER BY t.id DESC LIMIT $4
          ), weighed AS (
            SELECT id, sum(weight) OVER newest_first AS so_far, row_number() OVER newest_first AS place,
@@ -219,19 +218,18 @@ pub(super) async fn turns_before(
     )
     .bind(workspace.0)
     .bind(conversation.0)
-    .bind(before.map(|turn| turn.0))
-    .bind(i64::try_from(PART + 1).unwrap_or(i64::MAX))
+    .bind(part::before(wanted.after.map(|turn| turn.0)))
+    .bind(part::limit(wanted.limit))
     .bind(i64::try_from(WIRE_LIMITS.assistant_part_chars).unwrap_or(i64::MAX))
     .bind(PAGE_WEIGHT)
     .fetch_all(pool)
     .await?;
-    // One more was looked at than a part has, so more than are sent means that there are earlier ones.
+    // One more was looked at than a part has, so more than are sent means that there are older ones.
     let there = rows.first().map_or(0, |row| row.there);
-    let has_earlier = i64::try_from(rows.len()).is_ok_and(|sent| sent < there);
+    let has_older = i64::try_from(rows.len()).is_ok_and(|sent| sent < there);
     let turns = rows.into_iter().map(StoredTurn::try_from);
     let mut turns: Vec<StoredTurn> = turns.collect::<Result<_, _>>()?;
-    turns.reverse();
-    let earlier = turns.first().filter(|_| has_earlier).map(|turn| turn.id);
+    let next = turns.last().filter(|_| has_older).map(|turn| turn.id);
     let ids: Vec<Uuid> = turns.iter().map(|turn| turn.id.0).collect();
     let sources = sqlx::query_as(
         "SELECT turn_id, page_id, number, from_before FROM ai_sources
@@ -261,7 +259,7 @@ pub(super) async fn turns_before(
             turn.looked_up.push(lookup);
         }
     }
-    Ok((turns, earlier))
+    Ok((turns, next))
 }
 
 /// A row of `ai_sources`: the turn, the page that it rests on, the number of that page in the conversation,

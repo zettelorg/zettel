@@ -69,11 +69,26 @@ describe("what is asked", () => {
   });
 
   it("holds twenty filters, which is as many as the server takes", () => {
-    const { asked, type } = asking();
-    type(`${Array.from({ length: 25 }, (_, at) => `edited:${at + 1}d`).join(" ")} `);
-    expect(asked.chips).toHaveLength(20);
+    const { asked, type, labels } = asking();
+    const tags = Array.from({ length: 25 }, (_, at) => ({
+      id: testId("TagId", at + 1),
+      name: `tag${at + 1}`,
+    }));
+    asked.relearn(knownIn({ sources, tags, people: [], onScreen: null }));
+    type(`${tags.map(({ name }) => `tag:${name}`).join(" ")} `);
+    const first = tags.slice(0, 20).map(({ name }) => `Tag: ${name}`);
+    expect(labels()).toEqual(first);
     asked.addChip(chips.titleOnly());
-    expect(asked.chips).toHaveLength(20);
+    expect(labels()).toEqual(first);
+  });
+
+  it("holds one span of days of a kind, the one that was written last", () => {
+    const { asked, type, labels } = asking();
+    type("edited:week tag:work edited:month created:today edited:week soup");
+    expect(labels()).toEqual(["Tag: work", "Created today", "Edited in the last 7 days"]);
+    type("edited:today soup");
+    expect(labels()).toEqual(["Tag: work", "Created today", "Edited today"]);
+    expect(asked.words).toBe("soup");
   });
 });
 

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { daysFromNow } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
@@ -237,7 +238,7 @@ describe("changing an account", () => {
     let role: "admin" | "user" = "admin";
     const api = mockApi({
       "GET /api/session": () => signedIn({ instance_role: role }),
-      "GET /api/admin/users": () => [ana, dee],
+      "GET /api/admin/users": () => listOf([ana, dee]),
       "PATCH /api/admin/users/{user_id}": () => {
         role = "user";
         return { ...ana, instance_role: "user" };

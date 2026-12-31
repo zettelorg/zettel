@@ -4,6 +4,7 @@ import { useState } from "react";
 import { messageAt } from "@/api/form-problem";
 import type { Group, GroupId, Member } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { useFormDraft } from "@/lib/form-draft";
 import { AvatarGroup, Button, Icon, MenuItem, TextField } from "@/ui";
 
 import { useMembers } from "../members/use-members";
@@ -45,7 +46,11 @@ function detailOf(group: Group): string {
 
 /** The name of a new group, or a new name for `group`. */
 function NameDialog({ group, onClose }: { group: Group | null; onClose: () => void }) {
-  const [name, setName] = useState(group?.name ?? "");
+  const workspace = useWorkspace();
+  const about = group === null ? `new-group:${workspace.id}` : `group:${group.id}`;
+  const was = group?.name ?? "";
+  const draft = useFormDraft(about, (kept) => ({ name: kept.text("name", was) }));
+  const { name } = draft.fields;
   const save = useSaveGroup(group);
   const whileHere = useWhileHere();
   const typed = name.trim();
@@ -66,13 +71,14 @@ function NameDialog({ group, onClose }: { group: Group | null; onClose: () => vo
       pending={save.isPending}
       ready={typed !== "" && typed !== group?.name}
       error={messageAt(problem, "form")}
-      onSubmit={() => save.mutate(typed, { onSuccess: onClose })}
+      onSubmit={() => draft.storedBy(save.mutateAsync(typed, { onSuccess: onClose }))}
+      draft={draft}
       onClose={onClose}
     >
       <TextField
         label="Name"
         value={name}
-        onValueChange={setName}
+        onValueChange={(next) => draft.change({ name: next })}
         maxLength={100}
         autoComplete="off"
         error={messageAt(problem, "name")}

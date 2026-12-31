@@ -6,13 +6,18 @@ use std::net::IpAddr;
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    ApiTokenId, ApiTokenSecret, InstanceRole, McpWrites, SessionId, SpaceId, TokenReach,
-    TokenScope, TokenVia, UserId, WorkspaceId,
+    ApiTokenId, InstanceRole, McpWrites, SessionId, SpaceId, TokenPower, TokenReach, TokenScope,
+    TokenVia, UserId, WorkspaceId,
 };
 
 use crate::codec::decode;
-use crate::last_used::{NOTE_USE_AFTER, Used};
-use crate::{Authority, Db, DbError, NamedChange, Refusal, SecretHash, SessionSecret};
+use crate::last_used::NOTE_USE_AFTER;
+use crate::{Authority, Db, DbError, NamedChange, Refusal};
+
+mod arrival;
+
+pub use arrival::Arrival;
+pub(crate) use arrival::Place;
 
 /// A person signed in with a browser, never an API token. Its fields are private and only a lookup
 /// makes one, so holding it proves that the session was valid a moment ago.
@@ -147,8 +152,7 @@ pub enum Credential {
     Token {
         id: ApiTokenId,
         workspace_id: WorkspaceId,
-        /// The one that counts on this way in, which may be less than the token's own.
-        scope: TokenScope,
+        power: TokenPower,
         /// The only space that the token is for.
         space: Option<SpaceId>,
         via: TokenVia,
@@ -182,7 +186,7 @@ impl Principal {
     pub(crate) fn authority(&self) -> Authority {
         match self.credential {
             Credential::Session { .. } => Authority::Session,
-            Credential::Token { scope, .. } => Authority::Token(scope),
+            Credential::Token { power, .. } => power.into(),
             Credential::Assistant { .. } => Authority::Assistant,
         }
     }
@@ -241,17 +245,24 @@ impl ClientInfo<'_> {
 /// The role is the one of this session. What the provider's group gives counts only while the session
 /// belongs to that very connection: somebody signed in with a password is what other admins made them,
 /// so that a password does not outlive the group.
+///
+/// `$columns` and `$joins` are what else a statement asks about whoever has it.
 macro_rules! session_where {
     ($which:literal) => {
+        session_where!("", "", $which)
+    };
+    ($columns:literal, $joins:literal, $which:literal) => {
         concat!(
             "SELECT s.id, s.user_id, s.last_seen_at < now() - $1 AS stale,
                     CASE WHEN u.instance_role = 'admin' OR i.admin_group IS NOT NULL
-                         THEN 'admin' ELSE 'user' END AS instance_role
-               FROM sessions s JOIN users u ON u.id = s.user_id
+                         THEN 'admin' ELSE 'user' END AS instance_role",
+            $columns,
+            " FROM sessions s JOIN users u ON u.id = s.user_id
                LEFT JOIN sso_sessions o ON o.session_id = s.id
                LEFT JOIN identities i ON i.issuer = o.issuer AND i.subject = o.subject
-                                     AND i.user_id = s.user_id
-              WHERE s.expires_at > now() AND s.last_seen_at > now() - interval '30 days'
+                                     AND i.user_id = s.user_id ",
+            $joins,
+            " WHERE s.expires_at > now() AND s.last_seen_at > now() - interval '30 days'
                 AND u.disabled_at IS NULL AND ",
             $which
         )
@@ -261,15 +272,22 @@ macro_rules! session_where {
 /// Valid API tokens, in the same way. Leaving the workspace deletes the row.
 macro_rules! token_where {
     ($which:literal) => {
+        token_where!("", "", $which)
+    };
+    ($columns:literal, $joins:literal, $which:literal) => {
         concat!(
             "SELECT t.id, t.workspace_id, t.user_id, t.scope, t.space_id, t.mcp_writes_everywhere,
-                    coalesce(t.last_used_at, '-infinity') < now() - $1 AS stale
-               FROM api_tokens t JOIN users u ON u.id = t.user_id
-              WHERE t.expires_at > now() AND u.disabled_at IS NULL AND ",
+                    coalesce(t.last_used_at, '-infinity') < now() - $1 AS stale",
+            $columns,
+            " FROM api_tokens t JOIN users u ON u.id = t.user_id ",
+            $joins,
+            " WHERE t.expires_at > now() AND u.disabled_at IS NULL AND ",
             $which
         )
     };
 }
+
+pub(crate) use {session_where, token_where};
 
 #[derive(Clone, sqlx::FromRow)]
 struct SessionRow {
@@ -338,46 +356,50 @@ impl TryFrom<SessionRow> for SessionPrincipal {
     }
 }
 
-/// What a token's owner agreed to, from the columns `space_id` and `mcp_writes_everywhere`.
-pub(crate) fn stored_reach(space_id: Option<Uuid>, mcp_writes_everywhere: bool) -> TokenReach {
-    let mcp = if mcp_writes_everywhere {
-        McpWrites::Allowed
-    } else {
-        McpWrites::Refused
-    };
-    space_id.map_or(TokenReach::Workspace { mcp }, |space| TokenReach::Space {
-        space_id: SpaceId(space),
-    })
+/// Where a token with this scope goes, from the columns `space_id` and `mcp_writes_everywhere`. The second one says
+/// something only beside a scope that writes, for the whole workspace: in every other row it is `FALSE`, by a constraint.
+pub(crate) fn stored_reach(
+    scope: TokenScope,
+    space_id: Option<Uuid>,
+    mcp_writes_everywhere: bool,
+) -> TokenReach {
+    match (space_id, scope) {
+        (Some(space), _) => TokenReach::Space {
+            space_id: SpaceId(space),
+        },
+        (None, TokenScope::Write | TokenScope::Full | TokenScope::Admin)
+            if !mcp_writes_everywhere =>
+        {
+            TokenReach::Workspace {
+                mcp: Some(McpWrites::Refused),
+            }
+        }
+        (None, TokenScope::Read | TokenScope::Write | TokenScope::Full | TokenScope::Admin) => {
+            TokenReach::EVERYWHERE
+        }
+    }
+}
+
+/// How the reach of a new token with this scope is stored, in those two columns.
+pub(crate) fn reach_columns(scope: TokenScope, reach: TokenReach) -> (Option<Uuid>, bool) {
+    match reach {
+        TokenReach::Space { space_id } => (Some(space_id.0), false),
+        TokenReach::Workspace { .. } => (None, scope != TokenScope::Read),
+    }
 }
 
 impl TokenRow {
     /// Whoever sent a request with this token by `via`.
-    ///
-    /// An AI client reads what other people wrote, and may do what that says. So a token for the whole
-    /// workspace only reads there, unless whoever made it agreed otherwise. This is the one place that
-    /// says so: everything further down goes by the scope it finds.
     fn on(self, via: TokenVia) -> Result<Principal, DbError> {
-        let agreed = stored_reach(self.space_id, self.mcp_writes_everywhere);
-        let own_scope = decode(self.scope.as_str())?;
-        let (space, scope) = match (agreed, via) {
-            (TokenReach::Space { space_id }, TokenVia::Rest | TokenVia::Mcp) => {
-                (Some(space_id), own_scope)
-            }
-            (
-                TokenReach::Workspace {
-                    mcp: McpWrites::Refused,
-                },
-                TokenVia::Mcp,
-            ) => (None, TokenScope::Read),
-            (TokenReach::Workspace { .. }, TokenVia::Rest | TokenVia::Mcp) => (None, own_scope),
-        };
+        let scope = decode(self.scope.as_str())?;
+        let reach = stored_reach(scope, self.space_id, self.mcp_writes_everywhere);
         Ok(Principal {
             user_id: UserId(self.user_id),
             credential: Credential::Token {
                 id: ApiTokenId(self.id),
                 workspace_id: WorkspaceId(self.workspace_id),
-                scope,
-                space,
+                power: reach.power(scope, via),
+                space: self.space_id.map(SpaceId),
                 via,
             },
             change: None,
@@ -386,86 +408,6 @@ impl TokenRow {
 }
 
 impl Db {
-    /// The session with this secret, if it is valid. When and from where it was used is written down
-    /// afterwards, at most once in 5 minutes.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a query fails.
-    pub async fn principal_by_session(
-        &self,
-        secret: &SecretHash<SessionSecret>,
-        client: ClientInfo<'_>,
-    ) -> Result<Option<SessionPrincipal>, DbError> {
-        let Some(row) = self.session_row(secret).await? else {
-            return Ok(None);
-        };
-        if row.stale {
-            self.note_use(Used::Session(SessionId(row.id)), client);
-        }
-        row.try_into().map(Some)
-    }
-
-    /// The person of the session with this secret, as the assistant of the server asks for them: nobody if the
-    /// session is not valid. Whoever makes the request says that it is the assistant's
-    /// ([`Channel::Assistant`]). The person is at a browser meanwhile, and the server that asks for them does
-    /// not use their session: nothing is written down about it, neither when nor from where.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a query fails.
-    pub async fn assistant_by_session(
-        &self,
-        secret: &SecretHash<SessionSecret>,
-    ) -> Result<Option<Principal>, DbError> {
-        let row = self.session_row(secret).await?;
-        Ok(row.map(|row| Principal {
-            user_id: UserId(row.user_id),
-            credential: Credential::Assistant {
-                session: SessionId(row.id),
-            },
-            // It changes nothing, so there is nothing to name.
-            change: None,
-        }))
-    }
-
-    async fn session_row(
-        &self,
-        secret: &SecretHash<SessionSecret>,
-    ) -> Result<Option<SessionRow>, DbError> {
-        let found = sqlx::query_as(session_where!("s.token_sha256 = $2"))
-            .bind(NOTE_USE_AFTER)
-            .bind(secret.as_bytes());
-        Ok(found.fetch_optional(&self.pool).await?)
-    }
-
-    /// The API token with this secret, if it is valid, for a request that came by `channel`. When it was used is written down afterwards, at
-    /// most once in 5 minutes. No token is anybody on the way of the assistant, which shows a session.
-    ///
-    /// # Errors
-    ///
-    /// Fails if a query fails.
-    pub async fn principal_by_token(
-        &self,
-        secret: &SecretHash<ApiTokenSecret>,
-        channel: Channel,
-    ) -> Result<Option<Principal>, DbError> {
-        let Some(via) = channel.of_token() else {
-            return Ok(None);
-        };
-        let row: Option<TokenRow> = sqlx::query_as(token_where!("t.token_sha256 = $2"))
-            .bind(NOTE_USE_AFTER)
-            .bind(secret.as_bytes())
-            .fetch_optional(&self.pool)
-            .await?;
-        let Some(row) = row else { return Ok(None) };
-        if row.stale {
-            let used = Used::Token(WorkspaceId(row.workspace_id), ApiTokenId(row.id));
-            self.note_use(used, ClientInfo::default());
-        }
-        row.on(via).map(Some)
-    }
-
     /// Looks the same credential up again by its id, for a connection that outlives a request.
     /// `None` when the session or token has ended or expired, or the account is disabled, and always for the
     /// assistant: nothing of it outlives a request, and whether it may still read is asked by [`Db::enter`].

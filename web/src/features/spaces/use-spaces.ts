@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { NewSpace, Space, SpaceEdit, SpaceId } from "@/api/types";
+import type { ChangeSpace, NewSpace, Space, SpaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { refusals, showAtOnce } from "@/features/settings";
 import { useSureChange } from "@/features/sharing";
@@ -36,15 +36,13 @@ function exchanged(spaces: Space[], one: SpaceId, other: SpaceId): Space[] {
 }
 
 /** The space a move goes next to, when it names one. */
-function neighbourOf(edit: SpaceEdit): SpaceId | null {
-  if (edit.edit !== "reorder") return null;
-  const { order } = edit;
-  return order.to === "before" || order.to === "after" ? order.space_id : null;
+function neighbourOf(edit: ChangeSpace): SpaceId | null {
+  return edit.before_space_id ?? edit.after_space_id ?? null;
 }
 
 export interface SpaceChange {
   space: Space;
-  edit: SpaceEdit;
+  edit: ChangeSpace;
 }
 
 export const editRefusals = refusals([

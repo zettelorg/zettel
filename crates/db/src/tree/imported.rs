@@ -14,7 +14,7 @@ use super::order::position_in;
 use super::position::between;
 use crate::access::list_in;
 use crate::codec::decode;
-use crate::editor::made_by_import;
+use crate::editor::{EditedBy, edit_columns, edit_values};
 use crate::write::WorkspaceTx;
 use crate::{DbError, Refusal};
 
@@ -99,12 +99,11 @@ pub(crate) async fn insert_import_root(
     let id = PageId::generate();
     let draft = Draft {
         id,
-        position: &position_in(tx, &place, PageOrder::Last, None).await?,
+        position: &position_in(tx, &place, PageOrder::Last).await?,
         title,
         icon: None,
     };
-    let list = insert(tx, &place, draft).await?;
-    made_by_import(tx, &[id]).await?;
+    let list = insert(tx, &place, draft, EditedBy::Import).await?;
     announce_new(tx, [(id, list)]);
     Ok(id)
 }
@@ -149,25 +148,29 @@ pub(crate) async fn insert_imported(
     }
     let ids: Vec<Uuid> = pages.iter().map(|page| page.id.0).collect();
     let titles: Vec<&str> = pages.iter().map(|page| page.title.as_str()).collect();
-    sqlx::query(
+    let (author, via, token) = EditedBy::Import.values(tx.scope());
+    sqlx::query(concat!(
         "INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title,
-                            created_by)
-         SELECT $1, new.id, new.space_id, new.parent_id, new.position, new.access_list_id, new.title, $2
-           FROM unnest($3::uuid[], $4::uuid[], $5::uuid[], $6::text[], $7::uuid[], $8::text[])
-                  AS new (id, space_id, parent_id, position, access_list_id, title)",
-    )
+                            created_by, ",
+        edit_columns!(),
+        ") SELECT $1, new.id, new.space_id, new.parent_id, new.position, new.access_list_id, new.title, $2, ",
+        edit_values!("$2", "$9", "$10"),
+        " FROM unnest($3::uuid[], $4::uuid[], $5::uuid[], $6::text[], $7::uuid[], $8::text[])
+                  AS new (id, space_id, parent_id, position, access_list_id, title)"
+    ))
     .bind(tx.scope().workspace_id().0)
-    .bind(tx.scope().user_id().0)
+    .bind(author)
     .bind(&ids)
     .bind(spaces)
     .bind(parents)
     .bind(positions)
     .bind(lists.iter().map(|list| list.0).collect::<Vec<_>>())
     .bind(titles)
+    .bind(via)
+    .bind(token)
     .execute(tx.conn())
     .await?;
-    let made: Vec<PageId> = pages.iter().map(|page| page.id).collect();
-    made_by_import(tx, &made).await?;
-    announce_new(tx, made.into_iter().zip(lists));
+    let made = pages.iter().map(|page| page.id);
+    announce_new(tx, made.zip(lists));
     Ok(landed)
 }

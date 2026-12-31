@@ -9,23 +9,20 @@ use sqlx::types::time::{Date, OffsetDateTime};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 use zettel_api::{
-    ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, ParentRef, SpaceId, TokenActivity,
-    TokenActivityId, TokenActivityPage, TokenReads, UserId, WorkspaceId,
+    ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, PageSwap, PageWas, ParentRef, PartOf,
+    SeveralPages, SpaceId, Swap, TokenActivity, TokenActivityId, TokenActivityPage, TokenReads,
+    UserId, WorkspaceId,
 };
 
 use super::read_all;
 use crate::access::{as_reader, readable_cte};
-use crate::audit::{PAGE_ROWS, without_the_extra_row};
 use crate::codec::decode;
-use crate::write::WorkspaceTx;
+use crate::tree::{part, texts};
+use crate::write::{Subject, WorkspaceTx, waits_for_nothing};
 use crate::{Db, DbError, Refusal, Scope};
 
 /// `token_activity.outcome` of a change that was made. All others are the code of an error.
 const DONE: &str = "done";
-
-/// The outcome of a question as long as it is not answered. If the program leaves before that, this stays:
-/// nobody lists it, because nothing can have happened.
-const ASKED: &str = "asked";
 
 /// Writes down that these changes were made, in the transaction that stores them.
 pub(crate) async fn mark_done(
@@ -47,19 +44,20 @@ pub(crate) async fn mark_done(
 }
 
 /// What is new comes before what the request named: the line about a copy is about the copy.
-const STORE_OUTCOME: &str = "UPDATE token_activity
-    SET outcome = $3, subject_id = coalesce($4, subject_id) WHERE workspace_id = $1 AND id = $2";
+const STORE_DONE: &str = "UPDATE token_activity
+    SET outcome = $3, subject_id = coalesce($4, subject_id), page_count = $5 WHERE workspace_id = $1 AND id = $2";
 
-/// One line for all refusals of a token, a way in, an operation and a reason within an hour. It names what
-/// they were about only as long as that was always the same thing.
-const COUNT_REFUSAL: &str = "INSERT INTO token_activity AS a
-       (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id, outcome, refused_in)
-    SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6, $7, date_trunc('hour', now(), 'UTC')
-      FROM api_tokens t WHERE t.workspace_id = $1 AND t.id = $2
-    ON CONFLICT (workspace_id, token_id, via, operation, outcome, refused_in) WHERE refused_in IS NOT NULL
-    DO UPDATE SET attempts = least(a.attempts::bigint + 1, 2147483647),
-                  subject_id = CASE WHEN a.subject_id IS NOT DISTINCT FROM EXCLUDED.subject_id
-                                    THEN a.subject_id END";
+/// `subject_id` and `page_count` of what a line is about.
+fn columns(about: Option<Subject>) -> Result<(Option<Uuid>, Option<i32>), DbError> {
+    let (one, pages) = match about {
+        None => (None, None),
+        Some(Subject::One(id)) => (Some(id), None),
+        Some(Subject::Pages(count)) => (None, Some(count)),
+    };
+    let pages = pages.map(i32::try_from).transpose();
+    let pages = pages.map_err(|error| DbError::Internal(error.into()))?;
+    Ok((one, pages))
+}
 
 /// How many outcomes wait at most, with everything else that is written after an answer. Those of others
 /// stay open.
@@ -67,14 +65,6 @@ const ROOM: usize = 1000;
 
 /// How long one of them may take.
 const LIMIT: Duration = Duration::from_secs(5);
-
-/// What a program wants from an operation that changes something.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Intent {
-    ToChange,
-    /// Only to know what it would do. Whoever has to approve it does not.
-    ToAsk,
-}
 
 /// A line about a change that a program has begun.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,8 +92,15 @@ struct ActivityRow {
     via: String,
     operation: String,
     subject_id: Option<Uuid>,
+    page_count: Option<i32>,
     old_space: Option<Uuid>,
     old_parent: Option<Uuid>,
+    old_title: Option<String>,
+    new_title: Option<String>,
+    old_icon: Option<String>,
+    new_icon: Option<String>,
+    old_names: Option<Vec<String>>,
+    new_names: Option<Vec<String>>,
     outcome: Option<String>,
     attempts: i32,
 }
@@ -126,7 +123,15 @@ impl TryFrom<ActivityRow> for TokenActivity {
             via: decode(row.via.as_str())?,
             operation: row.operation,
             subject: row.subject_id.map(|id| id.to_string()),
+            page_count: row.page_count.map(count).transpose()?,
             moved_from: below.or(on_top),
+            was: PageWas::of(PageSwap {
+                title: swap((row.old_title, row.new_title), decode)?,
+                icon: swap((row.old_icon, row.new_icon), decode)?,
+                other_names: swap((row.old_names, row.new_names), |names| {
+                    names.into_iter().map(decode).collect()
+                })?,
+            }),
             attempts: count(row.attempts)?,
             outcome: match row.outcome.as_deref() {
                 None => ActivityOutcome::Unknown,
@@ -136,6 +141,17 @@ impl TryFrom<ActivityRow> for TokenActivity {
                 },
             },
         })
+    }
+}
+
+/// What a change replaced, and by what. A check of the table keeps the two together.
+fn swap<Stored, T: PartialEq>(
+    (was, became): (Option<Stored>, Option<Stored>),
+    read: impl Fn(Stored) -> Result<T, DbError>,
+) -> Result<Option<Swap<T>>, DbError> {
+    match was.zip(became) {
+        Some((was, became)) => Ok(Swap::between(read(was)?, read(became)?)),
+        None => Ok(None),
     }
 }
 
@@ -171,6 +187,9 @@ impl Db {
     /// Writes down that a program is about to do `operation` to `subject`, and gives back its scope with
     /// that line. Somebody at a browser gets none.
     ///
+    /// `line` is new for each thing that a program does, and the same one for each try of it: the second try goes on
+    /// with the line of the first.
+    ///
     /// # Errors
     ///
     /// `unauthenticated` if the token has ended meanwhile. Otherwise fails if the line cannot be written.
@@ -178,43 +197,74 @@ impl Db {
     pub async fn begin_activity(
         &self,
         scope: Scope,
+        line: TokenActivityId,
         operation: &str,
         subject: Option<Uuid>,
-        intent: Intent,
     ) -> Result<Scope, DbError> {
         let (via, Some(token)) = scope.via() else {
             return Ok(scope);
         };
         let line = ActivityLine {
             workspace: scope.workspace_id(),
-            id: TokenActivityId::generate(),
+            id: line,
         };
-        let written = sqlx::query(
-            "INSERT INTO token_activity
-                (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id, outcome)
-             SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6, $7 FROM api_tokens t
-              WHERE t.workspace_id = $1 AND t.id = $2",
-        )
+        // The change waits for the line, if it is made.
+        let is_theirs: bool = sqlx::query_scalar(concat!(
+            "WITH token AS (
+               SELECT workspace_id, id, user_id, name FROM api_tokens
+                WHERE workspace_id = $1 AND id = $2 AND ",
+            waits_for_nothing!(),
+            "), line AS (
+               INSERT INTO token_activity
+                   (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id)
+               SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6 FROM token t
+               ON CONFLICT (workspace_id, id) DO NOTHING
+             ) SELECT EXISTS (SELECT 1 FROM token)",
+        ))
         .bind(line.workspace.0)
         .bind(token.0)
         .bind(line.id.0)
         .bind(via)
         .bind(operation)
         .bind(subject)
-        .bind(match intent {
-            Intent::ToChange => None,
-            Intent::ToAsk => Some(ASKED),
-        })
-        .execute(&self.pool)
+        .fetch_one(&self.pool)
         .await?;
-        if written.rows_affected() == 0 {
+        if !is_theirs {
             return Err(Refusal::SIGN_IN_FIRST.into());
         }
         Ok(scope.with_activity(line))
     }
 
+    /// Adds to the line of a program which pages it is about to change, where the address of the change does not say it.
+    /// Somebody at a browser has no line.
+    ///
+    /// A line that says it already stays as it is. So another try of the same call does not wait here for one that is at
+    /// work, and holds no connection for that.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot be written. The program must not get any further then.
+    pub async fn name_activity(&self, scope: &Scope, pages: &SeveralPages) -> Result<(), DbError> {
+        let Some(line) = scope.activity() else {
+            return Ok(());
+        };
+        let (one, count) = columns(Some(pages.into()))?;
+        sqlx::query(concat!(
+            "UPDATE token_activity SET subject_id = $3, page_count = $4
+              WHERE workspace_id = $1 AND id = $2 AND subject_id IS NULL AND page_count IS NULL AND ",
+            waits_for_nothing!(),
+        ))
+        .bind(line.workspace.0)
+        .bind(line.id.0)
+        .bind(one)
+        .bind(count)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Writes down what became of it, and returns at once. If it cannot be written, the line stays open. A
-    /// change that was made has said so itself: see `note_done`.
+    /// change that was made has said so itself, and that stays: see `note_done`.
     pub fn end_activity(&self, line: ActivityLine, outcome: Result<(), ApiErrorCode>) {
         let word = match outcome {
             Ok(()) => DONE,
@@ -236,6 +286,20 @@ impl Db {
         subject: Option<Uuid>,
         code: ApiErrorCode,
     ) {
+        /// One line for all refusals of a token, a way in, an operation and a reason within an hour. It names what
+        /// they were about only as long as that was always the same thing.
+        const COUNT_REFUSAL: &str = concat!(
+            "INSERT INTO token_activity AS a
+       (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id, outcome, refused_in)
+            SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6, $7, date_trunc('hour', now(), 'UTC')
+              FROM api_tokens t WHERE t.workspace_id = $1 AND t.id = $2 AND ",
+            waits_for_nothing!(),
+            "
+            ON CONFLICT (workspace_id, token_id, via, operation, outcome, refused_in) WHERE refused_in IS NOT NULL
+            DO UPDATE SET attempts = least(a.attempts::bigint + 1, 2147483647),
+                          subject_id = CASE WHEN a.subject_id IS NOT DISTINCT FROM EXCLUDED.subject_id
+                                    THEN a.subject_id END"
+        );
         let (via, Some(token)) = scope.via() else {
             return;
         };
@@ -259,15 +323,21 @@ impl Db {
         });
     }
 
-    /// Takes a line back, for a change that was only looked at and never meant to be made, and returns at once.
+    /// Takes a line back, for a change that was made before, and returns at once. If this is the line of that change,
+    /// which says so, it stays.
     pub fn forget_activity(&self, line: ActivityLine) {
         let pool = self.pool.clone();
         self.write_later(async move {
-            sqlx::query("DELETE FROM token_activity WHERE workspace_id = $1 AND id = $2")
-                .bind(line.workspace.0)
-                .bind(line.id.0)
-                .execute(&pool)
-                .await?;
+            sqlx::query(concat!(
+                "DELETE FROM token_activity
+                  WHERE workspace_id = $1 AND id = $2 AND outcome IS DISTINCT FROM $3 AND ",
+                waits_for_nothing!(),
+            ))
+            .bind(line.workspace.0)
+            .bind(line.id.0)
+            .bind(DONE)
+            .execute(&pool)
+            .await?;
             Ok(())
         });
     }
@@ -288,8 +358,7 @@ impl Db {
         });
     }
 
-    /// One page of what programs changed with the caller's own tokens in this workspace, newest first: the
-    /// entries before `before`, or the latest.
+    /// A part of what programs changed with the caller's own tokens in this workspace, newest first.
     ///
     /// # Errors
     ///
@@ -297,39 +366,45 @@ impl Db {
     pub async fn token_activity(
         &self,
         scope: &Scope,
-        before: Option<TokenActivityId>,
+        wanted: PartOf<TokenActivityPage>,
     ) -> Result<TokenActivityPage, DbError> {
-        // The page may have been below one that its owner could not see even then.
+        // The page may have been below one that its owner could not see even then. And what a page was called is for
+        // whoever can open it, also after the token had it.
         let rows = as_reader::<ActivityRow>(
             concat!(
                 readable_cte!(),
-                "SELECT a.id, a.at, a.token_id, a.token_name, a.via, a.operation, a.subject_id, a.outcome,
-                        a.attempts,
+                "SELECT a.id, a.at, a.token_id, a.token_name, a.via, a.operation, a.subject_id, a.page_count,
+                        a.outcome, a.attempts,
                         (SELECT l.space_id FROM access_lists l
                           WHERE a.was_parent_id IS NULL AND l.workspace_id = $1
                             AND l.space_id = a.was_space_id AND l.page_id IS NULL
                             AND l.id IN (SELECT id FROM readable)) AS old_space,
                         (SELECT p.id FROM pages p
                           WHERE p.workspace_id = $1 AND p.id = a.was_parent_id
-                            AND p.access_list_id IN (SELECT id FROM readable)) AS old_parent
+                            AND p.access_list_id IN (SELECT id FROM readable)) AS old_parent,
+                        CASE WHEN changed.is_shown THEN a.was_title END AS old_title,
+                        CASE WHEN changed.is_shown THEN a.became_title END AS new_title,
+                        CASE WHEN changed.is_shown THEN a.was_icon END AS old_icon,
+                        CASE WHEN changed.is_shown THEN a.became_icon END AS new_icon,
+                        CASE WHEN changed.is_shown THEN a.was_other_names END AS old_names,
+                        CASE WHEN changed.is_shown THEN a.became_other_names END AS new_names
                    FROM token_activity a
+                   LEFT JOIN LATERAL (
+                     SELECT p.access_list_id IN (SELECT id FROM readable) AS is_shown FROM pages p
+                      WHERE p.workspace_id = $1 AND p.id = a.subject_id
+                   ) changed ON TRUE
                   WHERE a.workspace_id = $1 AND a.user_id = $2 AND a.id < $5
-                    AND a.outcome IS DISTINCT FROM $7
                   ORDER BY a.id DESC LIMIT $6"
             ),
             scope,
         )
-        .bind(before.map_or(Uuid::max(), |entry| entry.0))
-        .bind(i64::from(PAGE_ROWS))
-        .bind(ASKED)
+        .bind(part::before(wanted.after.map(|entry| entry.0)))
+        .bind(part::limit(wanted.limit))
         .fetch_all(&self.pool)
         .await?;
-        let (rows, has_more) = without_the_extra_row(rows);
-        let last = rows.last().map(|row| TokenActivityId(row.id));
-        Ok(TokenActivityPage {
-            entries: read_all(rows)?,
-            next: last.filter(|_| has_more),
-        })
+        let (rows, next) = part::cut(rows, wanted.limit, |row| TokenActivityId(row.id));
+        let items = read_all(rows)?;
+        Ok(TokenActivityPage { items, next })
     }
 
     /// Adds to what each token has read today. All of it is stored, or nothing. A token that has ended
@@ -342,7 +417,7 @@ impl Db {
         let column = |of: fn(&NewReads) -> Uuid| new.iter().map(of).collect::<Vec<_>>();
         let count =
             |of: fn(&NewReads) -> u32| new.iter().map(|it| i64::from(of(it))).collect::<Vec<_>>();
-        sqlx::query(
+        sqlx::query(concat!(
             "INSERT INTO token_reads AS r
                 (workspace_id, token_id, day, user_id, token_name, pages, searches)
              SELECT t.workspace_id, t.id, (now() AT TIME ZONE 'UTC')::date, t.user_id, t.name,
@@ -351,12 +426,15 @@ impl Db {
                       AS n (workspace_id, token_id, user_id, pages, searches)
                JOIN api_tokens t ON t.workspace_id = n.workspace_id AND t.id = n.token_id
                                 AND t.user_id = n.user_id
+              WHERE ",
+            waits_for_nothing!(),
+            "
               ORDER BY t.workspace_id, t.id
              ON CONFLICT (workspace_id, token_id, day) DO UPDATE
                 SET token_name = EXCLUDED.token_name,
                     pages = least(r.pages::bigint + EXCLUDED.pages, 2147483647),
                     searches = least(r.searches::bigint + EXCLUDED.searches, 2147483647)",
-        )
+        ))
         .bind(column(|it| it.workspace_id.0))
         .bind(column(|it| it.token_id.0))
         .bind(column(|it| it.user_id.0))
@@ -385,32 +463,42 @@ impl Db {
     }
 }
 
+/// Not where it says [`DONE`] already. That a change was made is stored with it, and stays whatever the answer was, or
+/// whatever became of another try of the same call: they share a line, and what is written after an answer comes in no
+/// order.
 async fn store_outcome(
     pool: PgPool,
     line: ActivityLine,
     word: &'static str,
 ) -> Result<(), DbError> {
-    sqlx::query(STORE_OUTCOME)
-        .bind(line.workspace.0)
-        .bind(line.id.0)
-        .bind(word)
-        .bind(None::<Uuid>)
-        .execute(&pool)
-        .await?;
+    sqlx::query(concat!(
+        "UPDATE token_activity SET outcome = $3
+          WHERE workspace_id = $1 AND id = $2 AND outcome IS DISTINCT FROM $4 AND ",
+        waits_for_nothing!(),
+    ))
+    .bind(line.workspace.0)
+    .bind(line.id.0)
+    .bind(word)
+    .bind(DONE)
+    .execute(&pool)
+    .await?;
     Ok(())
 }
 
 /// Writes down that a change was made, in the transaction that makes it: so the line says so exactly if it is
-/// true, also if the program has left meanwhile and nobody hears of it. `made` is the id of something new.
-pub(crate) async fn note_done(tx: &mut WorkspaceTx, made: Option<Uuid>) -> Result<(), DbError> {
+/// true, also if the program has left meanwhile and nobody hears of it. `about` is what is new, or what the address of the
+/// change does not say.
+pub(crate) async fn note_done(tx: &mut WorkspaceTx, about: Option<Subject>) -> Result<(), DbError> {
     let Some(line) = tx.scope().activity() else {
         return Ok(());
     };
-    sqlx::query(STORE_OUTCOME)
+    let (one, pages) = columns(about)?;
+    sqlx::query(STORE_DONE)
         .bind(line.workspace.0)
         .bind(line.id.0)
         .bind(DONE)
-        .bind(made)
+        .bind(one)
+        .bind(pages)
         .execute(tx.conn())
         .await?;
     Ok(())
@@ -434,6 +522,37 @@ pub(crate) async fn note_old_place(
     .bind(line.id.0)
     .bind(space.0)
     .bind(parent.map(|page| page.0))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// The same for what a page was called and its icon, in the transaction that changes them: what the change made another
+/// one, if it did, and what it made of it. Without the second nobody could say later whether it is still that.
+pub(crate) async fn note_swap(tx: &mut WorkspaceTx, swap: &PageSwap) -> Result<(), DbError> {
+    let line = tx.scope().activity();
+    let Some(line) = line.filter(|_| *swap != PageSwap::default()) else {
+        return Ok(());
+    };
+    let PageSwap {
+        title,
+        icon,
+        other_names: names,
+    } = swap;
+    sqlx::query(
+        "UPDATE token_activity
+            SET was_title = $3, became_title = $4, was_icon = $5, became_icon = $6,
+                was_other_names = $7, became_other_names = $8
+          WHERE workspace_id = $1 AND id = $2",
+    )
+    .bind(line.workspace.0)
+    .bind(line.id.0)
+    .bind(title.as_ref().map(|it| it.was().as_str()))
+    .bind(title.as_ref().map(|it| it.became().as_str()))
+    .bind(icon.as_ref().map(|it| it.was().as_str()))
+    .bind(icon.as_ref().map(|it| it.became().as_str()))
+    .bind(names.as_ref().map(|it| texts(it.was())))
+    .bind(names.as_ref().map(|it| texts(it.became())))
     .execute(tx.conn())
     .await?;
     Ok(())

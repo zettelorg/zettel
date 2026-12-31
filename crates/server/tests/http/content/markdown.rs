@@ -106,7 +106,7 @@ async fn writing_back_what_was_read_stores_nothing() -> Result<()> {
         stage.pages.child,
         stage.pages.diary,
     ] {
-        let read = stage.markdown(page).await?;
+        let read = stage.settled(page).await?;
         let entries = stage.entries(page).await?;
         let written = stage.write(page, replace(&read.markdown, json!(read.version)));
         assert_eq!(version_of(&written.await?)?, json!(read.version));
@@ -120,8 +120,11 @@ async fn writing_back_what_was_read_stores_nothing() -> Result<()> {
 async fn a_piece_has_to_be_there_exactly_once() -> Result<()> {
     let stage = Stage::new().await?;
     let page = stage.pages.child;
-    let read = stage.markdown(page).await?;
-    for (old, words) in [("line", "occurs 2 times"), ("third", "occurs 0 times")] {
+    let read = stage.settled(page).await?;
+    for (old, words) in [
+        ("line", "occurs 2 times"),
+        ("third", "is nowhere in the page"),
+    ] {
         let answer = stage.write(page, exchange(old, "x", &read)).await?;
         refused(&answer, ApiErrorCode::BadRequest, words)?;
         assert_eq!(answer.error()?.field.as_deref(), Some("pieces"));
@@ -137,7 +140,7 @@ async fn a_piece_has_to_be_there_exactly_once() -> Result<()> {
     refused(
         &stage.write(page, many).await?,
         ApiErrorCode::BadRequest,
-        "too many",
+        "at most 50 pieces at once",
     )?;
     assert_eq!(stage.markdown(page).await?, read);
     stage.close().await
@@ -206,7 +209,7 @@ async fn a_title_that_has_changed_does_not_become_somebodys_words() -> Result<()
     let link = format!("Ask in [Budget](zettel:page/{})", named.0);
     stage.write(page, append(&link)).await?.json::<Value>()?;
     let read = stage.markdown(page).await?;
-    let rename = json!({ "edit": "set_title", "title": "Money", "expected": ["Budget"] });
+    let rename = json!({ "title": "Money", "expected_titles": ["Budget"] });
     let renamed = stage.ask(stage.member(), Method::PATCH, (named, ""), rename);
     renamed.await?.json::<Value>()?;
 
@@ -219,11 +222,15 @@ async fn a_title_that_has_changed_does_not_become_somebodys_words() -> Result<()
         .await?;
     let version = version_of(&written)?;
     let answer = stage.write(page, replace("All of it", version)).await?;
-    refused(&answer, ApiErrorCode::BodyChanged, "read it again")?;
+    refused(
+        &answer,
+        ApiErrorCode::BodyChanged,
+        "does not stand for all of the text",
+    )?;
     // The old name is not there to be found.
     let again = stage.markdown(page).await?;
     let answer = stage.write(page, exchange("Budget", "x", &again)).await?;
-    refused(&answer, ApiErrorCode::BadRequest, "occurs 0 times")?;
+    refused(&answer, ApiErrorCode::BadRequest, "is nowhere in the page")?;
     ensure!(again.markdown.contains("Look at [Money]"), "{again:?}");
     let written = stage
         .write(page, exchange("Look at", "See", &again))
@@ -261,9 +268,10 @@ async fn a_program_reads_and_writes_as_far_as_its_token_goes() -> Result<()> {
     let reads = a.api_token(&stage.db, &a.member, TokenScope::Read).await?;
     let writes = a.api_token(&stage.db, &a.member, TokenScope::Write).await?;
     let at = (page, "/markdown");
+    let theirs = stage.settled(page).await?;
     for secret in [&reads, &writes] {
         let read = stage.ask_with(secret, Method::GET, at, Value::Null).await?;
-        assert_eq!(read.json::<MarkdownBody>()?, stage.markdown(page).await?);
+        assert_eq!(read.json::<MarkdownBody>()?, theirs);
     }
     let refusal = stage.ask_with(&reads, Method::PUT, at, append("x")).await?;
     refused(&refusal, ApiErrorCode::Forbidden, "token")?;

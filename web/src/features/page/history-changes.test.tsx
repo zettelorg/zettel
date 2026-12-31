@@ -14,10 +14,10 @@ describe("naming a version", () => {
     let name: string | null = null;
     const served = serve({
       more: history([], {
-        [`GET ${V}`]: () => ({ versions: [today(1, { name })], next: null }),
+        [`GET ${V}`]: () => ({ items: [today(1, { name })], next: null }),
         [`PUT ${V}/{version_id}/name`]: ({ body }) => {
-          ({ name } = body);
-          return null;
+          name = body.name === "" ? null : body.name;
+          return today(1, { name });
         },
       }),
     });
@@ -39,7 +39,7 @@ describe("naming a version", () => {
     expect(within(dialog).getByText(/can be\s+gone within the hour/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Remove name" }));
     await waitFor(() =>
-      expect(served.api.calls(`PUT ${V}/{version_id}/name`).at(-1)?.body).toEqual({ name: null }),
+      expect(served.api.calls(`PUT ${V}/{version_id}/name`).at(-1)?.body).toEqual({ name: "" }),
     );
     expect(await choice(dialog, /Ana/)).not.toHaveAccessibleName(/Before the move/);
   });
@@ -205,7 +205,7 @@ describe("while versions come and go", () => {
     let versions = [today(2, { contributors: [byBen] }), today(1)];
     const served = serve({
       more: history([], {
-        [`GET ${V}`]: () => ({ versions, next: null }),
+        [`GET ${V}`]: () => ({ items: versions, next: null }),
         [`GET ${V}/{version_id}/changes`]: ({ path }) =>
           path.version_id === testId("VersionId", 2)
             ? apiFailure("not_found")
@@ -231,7 +231,7 @@ describe("while versions come and go", () => {
   it("reads the list again each time the history is opened", async () => {
     let versions = [today(1)];
     const served = serve({
-      more: history([], { [`GET ${V}`]: () => ({ versions, next: null }) }),
+      more: history([], { [`GET ${V}`]: () => ({ items: versions, next: null }) }),
     });
     const { user, dialog } = await openHistory(served);
     await choice(dialog, /Ana/);
@@ -248,8 +248,7 @@ describe("while versions come and go", () => {
     let down = true;
     const served = serve({
       more: history([], {
-        [`GET ${V}`]: () =>
-          down ? apiFailure("unavailable") : { versions: [today(1)], next: null },
+        [`GET ${V}`]: () => (down ? apiFailure("unavailable") : { items: [today(1)], next: null }),
       }),
     });
     const { user, dialog } = await openHistory(served);
@@ -281,13 +280,13 @@ describe("the right to edit", () => {
   it("closes the history when it goes, and does not open it again when it comes back", async () => {
     const served = serve({ more: history([today(1)]) });
     await openHistory(served);
-    const become = (node: typeof plan.node) => {
-      served.change({ ...plan, node });
-      served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    const become = (page: typeof plan) => {
+      served.change(page);
+      served.say({ type: "pages_changed", page_ids: [plan.id] });
     };
-    become({ ...plan.node, level: "view" });
+    become({ ...plan, level: "view" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    become(plan.node);
+    become(plan);
     // The way in is there again, for whoever wants it.
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^Edited/ })).toBeInTheDocument(),

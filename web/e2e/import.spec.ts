@@ -5,6 +5,7 @@ import {
   call,
   claim,
   expectFits,
+  itemsIn,
   newPerson,
   read,
   signIn,
@@ -209,7 +210,7 @@ test("7. an admin sees that somebody imports and how much, can discard it, and l
 
   // What the server tells the admin, whatever the screen makes of it.
   const all = await call(page, `GET ${W}/imports`, { path: { workspace_id } });
-  const listed: unknown[] = Array.isArray(all.body) ? all.body : [];
+  const listed = itemsIn(all.body);
   const theirs = listed.find((entry) => at(at(entry, "by"), "display_name") === "Ben");
   const import_id = read(theirs, "id");
   const one = await call(page, `GET ${W}/imports/{import_id}`, {

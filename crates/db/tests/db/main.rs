@@ -2,7 +2,7 @@
 //! the migrated template, and ends with `db.close().await`.
 
 mod access;
-mod approver;
+mod arrival;
 mod assistant;
 mod body;
 mod cleanup;
@@ -18,6 +18,7 @@ mod imports;
 mod inbox;
 mod once;
 mod personal;
+mod plans;
 #[cfg(test)]
 mod previews;
 mod principal;

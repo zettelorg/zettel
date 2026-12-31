@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { request } from "@/api/request";
 import type { AccessLevel, OtherName, PageNode } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { Failures, useChange } from "@/features/changes";
+import { Failures, useChange, useNamesToAdd } from "@/features/changes";
 import { called, sentenceStart } from "@/features/tree";
 import { Button, Tag, TextField } from "@/ui";
 
@@ -30,6 +30,15 @@ interface Ahead {
   of: readonly OtherName[];
 }
 
+/** A change of the names, which sends the whole list. */
+interface NewList {
+  names: OtherName[];
+  /** The list that it was made from. The server refuses it over any other: somebody may have added a name to that. */
+  over: readonly OtherName[];
+  /** The one that somebody typed for it, or `null` when one is taken away. */
+  added: OtherName | null;
+}
+
 export interface OtherNamesProps {
   page: Pick<PageNode, "id" | "title" | "other_names" | "level">;
 }
@@ -41,7 +50,8 @@ export interface OtherNamesProps {
  */
 export function OtherNames({ page }: OtherNamesProps) {
   const { id } = useWorkspace();
-  const [typed, setTyped] = useState("");
+  const toAdd = useNamesToAdd(`other-name:${page.id}`);
+  const { typed } = toAdd;
   const [refusal, setRefusal] = useState<string | null>(null);
   const [ahead, setAhead] = useState<Ahead | null>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -52,29 +62,30 @@ export function OtherNames({ page }: OtherNamesProps) {
   // The page has said something new since the last answer: what it says counts again.
   if (ahead?.flying === 0 && ahead.of !== page.other_names) setAhead(null);
   const change = useChange({
-    send: (names: OtherName[]) =>
+    send: ({ names, over }: NewList) =>
       request("PATCH /api/workspaces/{workspace_id}/pages/{page_id}", {
         path: { workspace_id: id, page_id: page.id },
-        body: { edit: "set_other_names", names },
+        body: { other_names: names, expected_other_names: [...over] },
       }),
     notDone: () => `The other names of ${called(page)} were not changed.`,
     row: () => page.id,
     scope: `other-names:${page.id}`,
-    settled: (answer, error) => {
+    settled: (answer, error, { added }) => {
+      if (added !== null) toAdd.ended(added, error === null ? "added" : "not_added");
       setAhead((was) => {
         if (was === null || was.flying > 1)
           return was === null ? null : { ...was, flying: was.flying - 1 };
         // The last one: the server's list, or after a refusal the page's own again.
         if (error !== null || answer === undefined) return null;
-        return { names: answer.node.other_names, flying: 0, of: said.current };
+        return { names: answer.other_names, flying: 0, of: said.current };
       });
     },
   });
   const names = ahead?.names ?? page.other_names;
   const editable = mayEdit[page.level];
-  const send = (next: OtherName[]) => {
+  const send = (next: OtherName[], added: OtherName | null) => {
     setAhead((was) => ({ names: next, flying: (was?.flying ?? 0) + 1, of: page.other_names }));
-    change.mutate(next);
+    change.mutate({ names: next, over: names, added });
   };
 
   const add = (event: SubmitEvent<HTMLFormElement>) => {
@@ -83,8 +94,8 @@ export function OtherNames({ page }: OtherNamesProps) {
     const why = refusalOf(name, names, page.title);
     setRefusal(why);
     if (why !== null) return;
-    send([...names, name]);
-    setTyped("");
+    toAdd.sent(name);
+    send([...names, name], name);
   };
 
   return (
@@ -97,7 +108,10 @@ export function OtherNames({ page }: OtherNamesProps) {
               {editable ? (
                 <Tag
                   onRemove={() => {
-                    send(names.filter((other) => other !== name));
+                    send(
+                      names.filter((other) => other !== name),
+                      null,
+                    );
                     // The button is gone with the name: the field is where to go on.
                     field.current?.focus();
                   }}
@@ -123,7 +137,7 @@ export function OtherNames({ page }: OtherNamesProps) {
             description="Search finds the page by these too, such as “Vacation” for “Annual leave”."
             value={typed}
             onChange={(event) => {
-              setTyped(event.target.value);
+              toAdd.type(event.target.value);
               setRefusal(null);
             }}
             error={refusal}

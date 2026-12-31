@@ -1,4 +1,5 @@
 import type { Lost } from "./errors";
+import { findInParts, itemsOf } from "./list";
 import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
@@ -6,7 +7,6 @@ import type {
   CommentId,
   LinkPreview,
   LinkPreviewId,
-  LinkPreviewList,
   PageId,
   PublicLinkId,
   ThreadId,
@@ -32,13 +32,22 @@ interface OnPage {
   page_id: PageId;
 }
 
-/** The public links of a page, which are few enough to come at once. */
-export async function linksOf(ask: Ask, { workspace_id, page_id }: OnPage) {
+/**
+ * The names of all tags that a page has. What it had before is lost with the answer, and no screen
+ * says it.
+ */
+export async function tagsOf(ask: Ask, { workspace_id, page_id }: OnPage) {
   const path = { workspace_id, page_id };
-  const all = await ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/public-links", {
-    path,
-  });
-  return all.links;
+  const tags = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/tags", { path }),
+  );
+  return { id: page_id, tags: tags.map(({ name }) => name) };
+}
+
+/** The public links of a page, which are few enough to come at once. */
+export function linksOf(ask: Ask, { workspace_id, page_id }: OnPage) {
+  const path = { workspace_id, page_id };
+  return itemsOf(ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/public-links", { path }));
 }
 
 /**
@@ -64,53 +73,50 @@ export async function linkWithAddress(
   return shown.kind === "address" ? { link, address: shown.address } : lost;
 }
 
-/** A thread of comments with the part of them that follows `after`, or nothing where no thread is named. */
+/** A thread of comments with the first part of them, or nothing where no thread is named. */
 export async function thread(
   ask: Ask,
   page: { workspace_id: WorkspaceId; page_id: PageId },
   thread_id: ThreadId | undefined,
-  after: CommentId | null = null,
 ): Promise<ThreadWithComments | undefined> {
   if (thread_id === undefined) return undefined;
-  const path = { ...page, thread_id };
-  return ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}", {
+  return partOfThread(ask, { ...page, thread_id }, null);
+}
+
+const partOfThread = (
+  ask: Ask,
+  path: { workspace_id: WorkspaceId; page_id: PageId; thread_id: ThreadId },
+  after: CommentId | null,
+) =>
+  ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}", {
     path,
     query: { after },
   });
-}
 
 /** One comment of a thread, as it reads now, in whichever part of the thread it is. */
 export async function comment(
   ask: Ask,
-  { thread_id, ...page }: { workspace_id: WorkspaceId; page_id: PageId; thread_id: ThreadId },
+  thread: { workspace_id: WorkspaceId; page_id: PageId; thread_id: ThreadId },
   comment_id: CommentId | undefined,
 ): Promise<Comment | undefined> {
   if (comment_id === undefined) return undefined;
-  let after: CommentId | null = null;
-  do {
-    const part: ThreadWithComments | undefined = await thread(ask, page, thread_id, after);
-    const found = part?.comments.find(({ id }) => id === comment_id);
-    if (found !== undefined) return found;
-    after = part?.next ?? null;
-  } while (after !== null);
-  return undefined;
+  return findInParts(
+    (after: CommentId | null) => partOfThread(ask, thread, after),
+    ({ id }) => id === comment_id,
+  );
 }
 
 /** What a page shows of a link, in the list of all that it has. */
-export async function linkPreview(
+export const linkPreview = (
   ask: Ask,
   path: { workspace_id: WorkspaceId; page_id: PageId },
   href: string,
-): Promise<LinkPreview | undefined> {
-  let after: LinkPreviewId | null = null;
-  do {
-    const part: LinkPreviewList = await ask(
-      "GET /api/workspaces/{workspace_id}/pages/{page_id}/link-previews",
-      { path, query: { after } },
-    );
-    const found = part.previews.find((preview) => preview.href === href);
-    if (found !== undefined) return found;
-    after = part.next;
-  } while (after !== null);
-  return undefined;
-}
+): Promise<LinkPreview | undefined> =>
+  findInParts(
+    (after: LinkPreviewId | null) =>
+      ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/link-previews", {
+        path,
+        query: { after },
+      }),
+    (preview) => preview.href === href,
+  );

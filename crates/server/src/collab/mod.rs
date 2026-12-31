@@ -221,6 +221,13 @@ impl Collab {
         }
     }
 
+    /// Whether this server holds its lock on the database as far as it knows: it asks every few seconds, on a connection
+    /// that is for nothing else. Without rooms there is nothing that knows it.
+    pub(crate) fn storage(&self) -> StorageState {
+        let rooms = self.rooms.as_ref();
+        rooms.map_or(StorageState::Degraded, |rooms| rooms.helm.course().storage)
+    }
+
     /// Another server writes in this database now, so this one closes all pages. Their browsers come back to
     /// the other one.
     pub fn give_way(&self) {

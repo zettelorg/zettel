@@ -6,6 +6,7 @@ import {
   claim,
   expectFits,
   fillAccount,
+  itemsIn,
   newPerson,
   pathOf,
   read,
@@ -87,24 +88,19 @@ test("a title is saved when the window goes right after the last key: closed, re
   await signIn(page, ana);
   const workspace_id = await workspaceId(page, "family");
   const spaces = await call(page, `GET ${W}/spaces`, { path: { workspace_id } });
-  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const all = itemsIn(spaces.body);
   const mine = all.find((space) => read(at(space, "kind"), "kind") === "private");
   const made = await call(page, `POST ${W}/pages`, {
     path: { workspace_id },
-    body: {
-      parent: { in: "space", space_id: read(mine, "id") },
-      order: { to: "last" },
-      title: "Scratch",
-      icon: null,
-    },
+    body: { space_id: read(mine, "id"), title: "Scratch" },
   });
-  const page_id = read(made.body, "node", "id");
+  const page_id = read(made.body, "id");
   /** The title as the server has it, asked without a screen. */
   const saved = async () => {
     const answer = await call(page, `GET ${W}/pages/{page_id}`, {
       path: { workspace_id, page_id },
     });
-    return read(answer.body, "node", "title");
+    return read(answer.body, "title");
   };
   /** Types at the end of the title, and is done with the last key: nothing waits for the save. */
   const typeOn = async (tab: Page, text: string) => {
@@ -206,19 +202,14 @@ test("somebody else's title arrives while the page is open, and a page that is t
 
   // A page in the team space, which both can change.
   const spaces = await call(page, `GET ${W}/spaces`, { path: { workspace_id } });
-  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const all = itemsIn(spaces.body);
   const team = all.find((space) => read(space, "name") === "General");
   const made = await call(page, `POST ${W}/pages`, {
     path: { workspace_id },
-    body: {
-      parent: { in: "space", space_id: read(team, "id") },
-      order: { to: "last" },
-      title: "Holiday plans",
-      icon: null,
-    },
+    body: { space_id: read(team, "id"), title: "Holiday plans" },
   });
   expect(made.status).toBe(201);
-  const page_id = read(made.body, "node", "id");
+  const page_id = read(made.body, "id");
 
   await bobs.goto(pageAddress(page_id));
   await expect(titleField(bobs)).toHaveValue("Holiday plans");
@@ -236,7 +227,7 @@ test("somebody else's title arrives while the page is open, and a page that is t
   const trash = await call(page, `POST ${W}/pages/{page_id}/trash`, {
     path: { workspace_id, page_id },
   });
-  expect(trash.status).toBe(204);
+  expect(trash.status).toBe(200);
   await expect(bobs.getByRole("note", { name: "This page is in the trash" })).toBeVisible();
   // The field he was in is gone: the focus is on the page, not nowhere.
   await expect(heading(bobs, "Holiday plans 2027")).toBeFocused();
@@ -258,22 +249,17 @@ test("a title that somebody else changed unseen is not replaced: the server refu
   await signIn(page, ana);
   const workspace_id = await workspaceId(page, "family");
   const spaces = await call(page, `GET ${W}/spaces`, { path: { workspace_id } });
-  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const all = itemsIn(spaces.body);
   const team = all.find((space) => read(space, "name") === "General");
   const made = await call(page, `POST ${W}/pages`, {
     path: { workspace_id },
-    body: {
-      parent: { in: "space", space_id: read(team, "id") },
-      order: { to: "last" },
-      title: "Minutes",
-      icon: null,
-    },
+    body: { space_id: read(team, "id"), title: "Minutes" },
   });
-  const page_id = read(made.body, "node", "id");
+  const page_id = read(made.body, "id");
   const rename = (to: string) =>
     call(page, `PATCH ${W}/pages/{page_id}`, {
       path: { workspace_id, page_id },
-      body: { edit: "set_title", title: to },
+      body: { title: to },
     });
 
   // Bob's browser hears nothing of the workspace: its connection never comes about.
@@ -292,7 +278,7 @@ test("a title that somebody else changed unseen is not replaced: the server refu
   await expect(notice).toContainText("“Minutes of May”");
   await expect(titleField(bobs)).toHaveValue("Minutes (draft)");
   const stands = await call(page, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
-  expect(read(stands.body, "node", "title")).toBe("Minutes of May");
+  expect(read(stands.body, "title")).toBe("Minutes of May");
   await expectAccessible(bobs);
 
   // He lets hers stand, and goes on from it.
@@ -311,7 +297,7 @@ test("a title that somebody else changed unseen is not replaced: the server refu
   await expect
     .poll(async () => {
       const now = await call(page, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
-      return read(now.body, "node", "title");
+      return read(now.body, "title");
     })
     .toBe("Minutes of May (Bob)");
 });
@@ -322,7 +308,7 @@ for (const width of [320, 390, 768]) {
     await signIn(page, ana);
     const workspace_id = await workspaceId(page, "family");
     const tree = await call(page, `GET ${W}/tree`, { path: { workspace_id } });
-    const budget = pagesIn(tree.body).find((node) => read(node, "title") === "Budget");
+    const budget = itemsIn(tree.body).find((node) => read(node, "title") === "Budget");
     await page.goto(pageAddress(read(budget, "id")));
     await expect(titleField(page)).toHaveValue("Budget");
     await expectFits(page);
@@ -351,11 +337,4 @@ for (const width of [320, 390, 768]) {
     await expectFits(page);
     await expectAccessible(page);
   });
-}
-
-/** The pages of a part of the tree. */
-function pagesIn(body: unknown): unknown[] {
-  const pages: unknown =
-    typeof body === "object" && body !== null && "pages" in body ? body.pages : [];
-  return Array.isArray(pages) ? pages : [];
 }

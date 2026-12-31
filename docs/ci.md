@@ -182,7 +182,7 @@ it: after every push to `main`, `release-please.yaml` brings it up to date with 
    passed, `publish` gives the image and the chart their names (the table above).
 4. **Afterwards**, once, and before the next migration is merged: `bash scripts/dev/ship-migrations.sh release`, and
    commit what it writes ([testing.md](testing.md#upgrades)). From then on the migrations of that release cannot
-   change, and every later version is started on the data of a server of that release.
+   change, nothing of its API goes without a reason that is written down, and every later version is started on the data of a server of that release.
 
 5. **The desktop app** follows by itself. When the gates of `main` have passed for the commit of the release, which is the
    run of `ci.yaml` for the merge and not the one for the tag, `desktop-release.yaml` builds the packages for Linux, macOS

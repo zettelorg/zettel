@@ -397,6 +397,27 @@ async fn waiting_for_a_save_ends_and_says_to_ask_again() -> Result<()> {
     typed.end().await
 }
 
+/// Whoever types is told "Saved" by the answer. If Postgres gave up waiting for its copies after some time, it would
+/// answer with the text on one machine alone.
+#[tokio::test]
+async fn a_save_has_postgres_wait_for_its_commit_as_long_as_it_takes() -> Result<()> {
+    let typed = typed().await?;
+    for sql in [
+        "CREATE TABLE seen (statement_timeout TEXT)",
+        "CREATE FUNCTION see() RETURNS trigger LANGUAGE plpgsql AS
+         $$ BEGIN INSERT INTO seen VALUES (current_setting('statement_timeout')); RETURN NULL; END $$",
+        "CREATE CONSTRAINT TRIGGER at_commit AFTER INSERT ON page_doc_update
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION see()",
+    ] {
+        typed.sql(sql).await?;
+    }
+    assert_eq!(typed.save(&typed.batches).await?, [SaveResult::Saved; 2]);
+    let seen = "SELECT DISTINCT statement_timeout FROM seen";
+    let seen = typed.test_db.texts(seen, &[]).await?;
+    assert_eq!(seen, [Some("0".to_owned())]);
+    typed.end().await
+}
+
 /// A network that was silent for a while leaves every connection of the pool dead, and nobody was told.
 #[tokio::test]
 async fn a_save_finds_out_soon_that_a_connection_is_dead_and_takes_another() -> Result<()> {

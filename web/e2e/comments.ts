@@ -143,11 +143,11 @@ export function comments(): void {
     const shared = await call(page, `PUT ${P}/access`, {
       path,
       body: {
-        grantee: { kind: "user", user_id: (await whoAmI(guss)).id },
-        change: { change: "set", level: "view" },
+        user_id: (await whoAmI(guss)).id,
+        level: "view",
       },
     });
-    expect(shared.status).toBe(204);
+    expect(shared.status).toBe(200);
 
     // The page comes to the guest's list by itself, and that is their way in.
     await row(guss, "Plan").getByRole("link").click();
@@ -162,7 +162,7 @@ export function comments(): void {
     // The server says the same to whoever asks it without the screen.
     const refused = await call(guss, `POST ${P}/threads`, {
       path,
-      body: { target: { on: "page" }, text: [{ type: "text", text: "Me too.", marks: [] }] },
+      body: { text: [{ type: "text", text: "Me too.", marks: [] }] },
     });
     expect(refused.status).toBe(403);
     await guss.context().close();

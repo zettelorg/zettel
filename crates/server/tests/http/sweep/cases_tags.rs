@@ -42,7 +42,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "PATCH /api/workspaces/{workspace_id}/tags/{tag_id}",
             path: seen_by_all,
             query: no_query,
-            body: |_| json!({ "edit": "rename", "name": "Begin here" }),
+            body: |_| json!({ "name": "Begin here", "color": "rose" }),
             caller: Caller::Member,
             success: StatusCode::OK,
         },
@@ -71,6 +71,21 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::OK,
         },
         Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/tags",
+            path: in_workspace,
+            query: no_query,
+            // By another case, and one that is on it.
+            body: |w| {
+                json!({
+                    "page_ids": [w.pages.root, w.pages.child],
+                    "add": ["READ ME"],
+                    "remove": ["Internal"],
+                })
+            },
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
             op: "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",
             // The page does not have this one yet. It is on others of the space, where a program that may only
             // go in there knows it from.
@@ -78,7 +93,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: no_body,
             caller: Caller::Member,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
         Case {
             op: "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",
@@ -86,7 +101,7 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: no_body,
             caller: Caller::Member,
-            success: StatusCode::NO_CONTENT,
+            success: StatusCode::OK,
         },
     ]
 }

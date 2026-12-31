@@ -4,13 +4,15 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
+import { atTop, pageInTrash } from "@/test/pages";
 import { settle } from "@/test/rest";
 
 import { aChild, aNode } from "./testing";
 import { addressOf, aPage, engineering, mine, openTree, P, row, rowNames } from "./view-testing";
 
 const page = (n: number) => testId("PageId", n);
-const inPrivate = { space_id: mine.id };
+const inPrivate = atTop(mine.id);
 
 // Engineering: Plan (1) > Budget (2) > Flights (3); Notes (4). Private: Diary (5).
 const family = [
@@ -137,7 +139,7 @@ describe("changing pages from the tree", () => {
     expect(row("Minutes")).toHaveFocus();
     expect(api.calls(`PATCH ${P}/{page_id}`)[0]).toMatchObject({
       path: { page_id: page(4) },
-      body: { edit: "set_title", title: "Minutes" },
+      body: { title: "Minutes" },
     });
     reply.release(aPage(aNode(4, { title: "Minutes" })));
     await waitFor(() => expect(row("Minutes")).toBeInTheDocument());
@@ -157,6 +159,39 @@ describe("changing pages from the tree", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the title that was typed when it is not saved, and has it in the field the next time", async () => {
+    const { user } = await openTree({
+      pages: family,
+      more: { [`PATCH ${P}/{page_id}`]: () => apiFailure("unavailable") },
+    });
+    act(() => row("Notes").focus());
+    await user.keyboard("{F2}Minutes of May{Enter}");
+    const said = await screen.findAllByText(/You typed “Minutes of May”/);
+    expect(said.length).toBeGreaterThan(0);
+    act(() => screen.getByRole("treeitem", { name: "Notes" }).focus());
+    await user.keyboard("{F2}");
+    expect(screen.getByRole("textbox", { name: "Title of the page" })).toHaveValue(
+      "Minutes of May",
+    );
+    await user.keyboard("{Escape}");
+  });
+
+  it("does not replace a title that somebody gave the page meanwhile, and says so", async () => {
+    const { user, api } = await openTree({
+      pages: family,
+      more: { [`PATCH ${P}/{page_id}`]: () => apiFailure("title_changed") },
+    });
+    act(() => row("Notes").focus());
+    await user.keyboard("{F2}Minutes{Enter}");
+    expect(
+      await screen.findByRole("heading", { name: /Somebody else gave this page/, hidden: true }),
+    ).toBeInTheDocument();
+    expect(api.calls(`PATCH ${P}/{page_id}`)[0]?.body).toEqual({
+      title: "Minutes",
+      expected_titles: ["Notes"],
+    });
+  });
+
   it("gives a rename up on Escape, and keeps Enter for an input method that is composing", async () => {
     const { user, api } = await openTree({ pages: family });
     act(() => row("Notes").focus());
@@ -174,7 +209,7 @@ describe("changing pages from the tree", () => {
   it("keeps what is being typed while other pages change", async () => {
     const { user, say } = await openTree({
       pages: family,
-      more: { [`GET ${P}`]: () => [aNode(1, { title: "Plan B" })] },
+      more: { [`GET ${P}`]: () => listOf([aNode(1, { title: "Plan B" })]) },
     });
     act(() => row("Notes").focus());
     await user.keyboard("{F2}Shop");
@@ -191,7 +226,7 @@ describe("changing pages from the tree", () => {
     async (key) => {
       const { user, say, api } = await openTree({
         pages: family,
-        more: { [`GET ${P}`]: () => [aNode(4, { title: "Minutes" })] },
+        more: { [`GET ${P}`]: () => listOf([aNode(4, { title: "Minutes" })]) },
       });
       act(() => row("Notes").focus());
       await user.keyboard("{F2}");
@@ -221,17 +256,16 @@ describe("changing pages from the tree", () => {
     await user.click(screen.getByRole("button", { name: "New page" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(made)));
     expect(api.calls(`POST ${P}`)[0]?.body).toEqual({
-      parent: { in: "space", space_id: mine.id },
-      order: { to: "last" },
+      space_id: mine.id,
+      position: "last",
       title: "",
-      icon: null,
     });
     // The address changes first, and the row follows when the page has been opened.
     await screen.findByRole("treeitem", { name: "Untitled", current: "page" });
   });
 
   it("has a menu on every page: by the right mouse button, and by the button on the row", async () => {
-    const reply = held<null>();
+    const reply = held<Page>();
     const { user, api } = await openTree({
       pages: family,
       more: { [`POST ${P}/{page_id}/trash`]: () => reply.promise },
@@ -245,7 +279,7 @@ describe("changing pages from the tree", () => {
     await waitFor(() => expect(api.calls(`POST ${P}/{page_id}/trash`)).toHaveLength(1));
     // Still there, and marked, until the server has moved it.
     expect(row("Notes")).toHaveAttribute("aria-busy", "true");
-    reply.release(null);
+    reply.release(pageInTrash(page(4)));
     await waitFor(() =>
       expect(screen.queryByRole("treeitem", { name: "Notes" })).not.toBeInTheDocument(),
     );
@@ -260,9 +294,7 @@ describe("changing pages from the tree", () => {
     await user.hover(row("Notes"));
     await user.click(within(row("Notes")).getByRole("button", { name: "New page in Notes" }));
     await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
-    expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({
-      parent: { in: "page", page_id: page(4) },
-    });
+    expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({ parent_page_id: page(4) });
     expect(await screen.findByRole("treeitem", { name: "Untitled" })).toHaveAttribute(
       "aria-level",
       "3",
@@ -283,18 +315,14 @@ describe("changing pages from the tree", () => {
     expect(row("Plan")).toHaveAttribute("aria-busy", "true");
     expect(api.calls(`POST ${P}/{page_id}/move`)[0]).toMatchObject({
       path: { page_id: page(1) },
-      body: {
-        parent: { in: "space", space_id: engineering.id },
-        order: { to: "after", page_id: page(4) },
-        access_change: "ask",
-      },
+      body: { after_page_id: page(4), access_change: "ask" },
     });
   });
 
   it("puts a page into any other from “Move to…”, without a pointer", async () => {
     const { user, api } = await openTree({
       pages: family,
-      more: { [`POST ${P}/{page_id}/move`]: () => aPage(aChild(4, 5, inPrivate)) },
+      more: { [`POST ${P}/{page_id}/move`]: () => aPage(aChild(4, 5, { in_space_id: mine.id })) },
     });
     fireEvent.contextMenu(row("Notes"));
     await user.click(await screen.findByRole("menuitem", { name: "Move to…" }));
@@ -307,8 +335,8 @@ describe("changing pages from the tree", () => {
 
     await waitFor(() => expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(1));
     expect(api.calls(`POST ${P}/{page_id}/move`)[0]?.body).toEqual({
-      parent: { in: "page", page_id: page(5) },
-      order: { to: "last" },
+      parent_page_id: page(5),
+      position: "last",
       access_change: "ask",
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -340,7 +368,7 @@ describe("changing pages from the tree", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(api.calls(`POST ${P}/{page_id}/move`).map(({ body }) => body)).toMatchObject([
       { access_change: "ask" },
-      { parent: { in: "space", space_id: engineering.id }, access_change: "accept" },
+      { space_id: engineering.id, access_change: "accept" },
     ]);
     expect(rowNames()).toEqual(["Engineering", "Plan", "Notes", "Diary", "Private"]);
   });

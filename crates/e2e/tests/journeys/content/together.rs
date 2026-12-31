@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, ensure};
 use tokio::sync::watch;
-use zettel_api::{MarkdownBody, WriteMarkdown, WrittenMarkdown};
+use zettel_api::{MarkdownBody, MarkdownWrite, WriteMarkdown, WrittenMarkdown};
 use zettel_e2e::{Stage, until};
 use zettel_test_support::{Browser, PageClient};
 
@@ -39,10 +39,10 @@ async fn three_people_type_while_a_script_and_an_assistant_write() -> Result<()>
     let stage = Stage::new().await?;
     let (a, page) = (&stage.world.a, stage.pages.root);
     let owner = stage.member(&a.owner)?;
-    let start = WriteMarkdown::Replace {
+    let start = WriteMarkdown::from(MarkdownWrite::Replace {
         markdown: "Counted to 0;\n\nThe end\n".to_owned(),
         expected: None,
-    };
+    });
     let start = owner.call("write_page", &[&page]).body(&start);
     let began = Instant::now();
     start.get::<WrittenMarkdown>().await?;
@@ -53,7 +53,7 @@ async fn three_people_type_while_a_script_and_an_assistant_write() -> Result<()>
     let pause = (began.elapsed() * 8).max(Duration::from_millis(400));
 
     let script = AtAShell::new(&stage, &a.admin, page).await?;
-    let mut helper = Helper::new(&stage, &a.member, page).await?;
+    let helper = Helper::new(&stage, &a.member, page).await?;
     let over = watch::Sender::new(false);
     let mut people = Vec::new();
     for (who, name, client) in [
@@ -88,7 +88,6 @@ async fn three_people_type_while_a_script_and_an_assistant_write() -> Result<()>
     };
     let typing = futures_util::future::try_join_all(people);
     let ((), typed) = tokio::try_join!(programs, typing)?;
-    ensure!(helper.asked >= 8, "nobody was asked");
 
     let mut expected = BTreeSet::from(["Counted to 8;".to_owned(), "The end".to_owned()]);
     expected.extend((0..8).map(|number| format!("Added {number}.")));

@@ -2,19 +2,21 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { Page, Placement } from "@/api/types";
+import type { PlaceNow } from "@/api/place";
+import type { Page } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 import { aPage, aPublicLink, ben, general } from "@/test/sharing";
 
 import { budget, P, picker, plan, restore, row, serve, show } from "./testing";
+import { atTop, detached, inPage } from "@/test/pages";
 
 const restores = `POST ${P}/restore`;
 const roadmap = testId("PageId", 9);
 
 /** "Plan" as the server answers for it in the trash: it still says where it was. */
-const inTrash = (placement: Placement): Page => ({
-  ...aPage({ id: plan.id, placement }),
+const inTrash = (place: PlaceNow): Page => ({
+  ...aPage({ id: plan.id, ...place }),
   state: {
     state: "trashed",
     at: testTime("2026-12-22T10:00:00Z"),
@@ -22,15 +24,20 @@ const inTrash = (placement: Placement): Page => ({
   },
 });
 
-/** The pages themselves: "Plan" was at `placement`, and "Roadmap" has a link that shows what is below it. */
-const was = (placement: Placement): MockHandlers => ({
+/** The pages themselves: "Plan" was at `place`, and "Roadmap" has a link that shows what is below it. */
+const was = (place: PlaceNow): MockHandlers => ({
   [`GET ${P}`]: ({ path }) =>
     path.page_id === roadmap
-      ? aPage({ id: roadmap, title: "Roadmap", placement: { at: "root" } })
-      : inTrash(placement),
-  [`GET ${P}/public-links`]: () => ({ allowed: "yes", links: [aPublicLink()], above: [] }),
+      ? aPage({ id: roadmap, title: "Roadmap", ...atTop() })
+      : inTrash(place),
+  [`GET ${P}/public-links`]: () => ({
+    allowed: "yes",
+    items: [aPublicLink()],
+    next: null,
+    above: [],
+  }),
 });
-const belowRoadmap = was({ at: "child", parent_id: roadmap });
+const belowRoadmap = was(inPage(roadmap));
 
 describe("restoring a page to where a public link shows it", () => {
   it("asks first, restores nothing before the yes, and sends that yes", async () => {
@@ -57,14 +64,14 @@ describe("restoring a page to where a public link shows it", () => {
     expect(await screen.findByText("Restored “Plan”")).toBeInTheDocument();
     expect(api.calls(restores)[1]).toMatchObject({
       query: { public: "accept" },
-      body: { to: "original" },
+      body: { access_change: "ask" },
     });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   });
 
   it("names no page where the one above is not for the reader to know", async () => {
     const { api } = serve([plan], {
-      ...was({ at: "detached" }),
+      ...was(detached()),
       [restores]: () => apiFailure("would_be_public"),
     });
     const user = userEvent.setup();
@@ -94,7 +101,7 @@ describe("restoring a page to where a public link shows it", () => {
   it("asks after the question about who can open the page, and keeps that yes", async () => {
     const { api, change } = serve([budget], {
       [restores]: ({ query, body }) => {
-        if (body.to === "into" && body.access_change !== "accept") {
+        if (body.space_id !== undefined && body.access_change !== "accept") {
           return apiFailure("access_would_change");
         }
         if (query["public"] !== "accept") return apiFailure("would_be_public");
@@ -125,8 +132,8 @@ describe("restoring a page to where a public link shows it", () => {
       { public: "accept", body: { access_change: "accept" } },
     ]);
     expect(api.calls(restores).at(-1)?.body).toEqual({
-      to: "into",
-      parent: { in: "space", space_id: general },
+      space_id: general,
+      position: "last",
       access_change: "accept",
     });
   });

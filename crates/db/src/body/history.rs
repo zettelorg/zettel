@@ -9,25 +9,21 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
+use sqlx::{FromRow, PgConnection, PgExecutor};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Block, BodyPoint, Editor, KeptVersion, PageId, PageVersion, Person,
-    UserId, VersionCause, VersionChange, VersionId, VersionList, VersionName,
+    AccessLevel, ApiErrorCode, Block, BodyPoint, Editor, KeptVersion, PageId, PageVersion, PartOf,
+    Person, UserId, VersionCause, VersionChange, VersionId, VersionList, VersionName,
 };
 
 use super::column::point;
 use super::json::read_blocks;
-use crate::approval::VersionNaming;
 use crate::codec::decode;
 use crate::editor::{How, editor};
 use crate::tree::{LivePage, part};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, PageAccess, PagePlace, Refusal, Scope};
-
-/// How many versions one part of the list has. The API says so too, at [`VersionList`].
-const PART: u16 = 50;
 
 impl Refusal {
     /// For a version that does not exist, one that was deleted because of its age, and one of another page.
@@ -171,7 +167,7 @@ impl Db {
         }
     }
 
-    /// A part of the versions of a page, newest first: those before `before`, or the latest.
+    /// A part of the versions of a page, newest first.
     ///
     /// # Errors
     ///
@@ -179,9 +175,11 @@ impl Db {
     pub async fn versions(
         &self,
         page: &PageHistory,
-        before: Option<PageVersion>,
+        wanted: PartOf<VersionList>,
     ) -> Result<VersionList, DbError> {
-        let before = before.map(|version| version.on(page.0.page_id()).parts());
+        let before = wanted
+            .after
+            .map(|version| version.on(page.0.page_id()).parts());
         let (generation, seq) = match before {
             // No version is of an entry that does not fit in its column.
             Some((generation, seq, _)) => (i32::try_from(generation), i64::from(seq)),
@@ -199,25 +197,20 @@ impl Db {
         .bind(id)
         .bind(generation.unwrap_or(i32::MAX))
         .bind(seq)
-        .bind(part::limit(PART))
+        .bind(part::limit(wanted.limit))
         .fetch_all(&self.pool)
         .await?;
-        let people = self.contributors(&rows).await?;
-        let mut versions = Vec::with_capacity(rows.len());
-        let mut last = None;
+        let people = contributors(&self.pool, &rows).await?;
         // The one more that comes tells how much the last one has changed.
-        let has_more = rows.len() > usize::from(PART);
+        let mut versions = Vec::with_capacity(rows.len());
         let mut rows = rows.into_iter().peekable();
-        while let Some(row) = rows.next()
-            && versions.len() < usize::from(PART)
-        {
-            last = Some(PageVersion::of(page.0.page_id(), row.point()?));
-            versions.push(row.read(rows.peek(), &people)?);
+        while let Some(row) = rows.next() {
+            let version = PageVersion::of(page.0.page_id(), row.point()?);
+            versions.push((version, row.read(rows.peek(), &people)?));
         }
-        Ok(VersionList {
-            versions,
-            next: last.filter(|_| has_more),
-        })
+        let (versions, next) = part::cut(versions, wanted.limit, |(version, _)| *version);
+        let items = versions.into_iter().map(|(_, kept)| kept).collect();
+        Ok(VersionList { items, next })
     }
 
     /// One version of a page, without what was on it.
@@ -230,30 +223,8 @@ impl Db {
         page: &PageHistory,
         version: VersionId,
     ) -> Result<StoredVersion, DbError> {
-        let (workspace, id) = page.ids();
-        // It, and the one before it.
-        let rows: Vec<VersionRow> = sqlx::query_as(
-            "SELECT v.id, v.generation, v.seq, v.writer, v.created_at, v.name, v.cause, v.title, v.letters,
-                    v.contributors, v.contributor_vias AS vias, v.contributor_tokens AS tokens
-               FROM page_revision it
-               JOIN page_revision v ON v.workspace_id = $1 AND v.page_id = $2
-                                   AND (v.generation, v.seq) <= (it.generation, it.seq)
-              WHERE it.workspace_id = $1 AND it.page_id = $2 AND it.id = $3
-              ORDER BY v.generation DESC, v.seq DESC LIMIT 2",
-        )
-        .bind(workspace)
-        .bind(id)
-        .bind(version.0)
-        .fetch_all(&self.pool)
-        .await?;
-        let people = self.contributors(&rows).await?;
-        let mut rows = rows.into_iter();
-        let row = rows.next().ok_or(Refusal::NO_VERSION)?;
-        let before = rows.next();
-        Ok(StoredVersion {
-            version: row.read(before.as_ref(), &people)?,
-            before: before.map(|before| VersionId(before.id)),
-        })
+        let mut conn = self.pool.acquire().await?;
+        stored_version(&mut conn, page.ids(), version).await
     }
 
     /// What was on the page.
@@ -279,33 +250,8 @@ impl Db {
         Ok(VersionText(blocks.ok_or(Refusal::NO_VERSION)?))
     }
 
-    /// Whoever has written these, also if they have left the workspace.
-    async fn contributors(&self, rows: &[VersionRow]) -> Result<BTreeMap<Uuid, Person>, DbError> {
-        let ids: BTreeSet<Uuid> = rows
-            .iter()
-            .flat_map(|row| &row.contributors)
-            .copied()
-            .collect();
-        if ids.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let names: Vec<(Uuid, String)> =
-            sqlx::query_as("SELECT id, display_name FROM users WHERE id = ANY($1)")
-                .bind(ids.into_iter().collect::<Vec<_>>())
-                .fetch_all(&self.pool)
-                .await?;
-        let person = |(id, name)| {
-            let person = Person {
-                user_id: UserId(id),
-                display_name: decode(name)?,
-            };
-            Ok((id, person))
-        };
-        names.into_iter().map(person).collect()
-    }
-
     /// Gives a version another name, or takes the name away. Then it can be deleted because of its age, as soon as the
-    /// server looks at it the next time.
+    /// server looks at it the next time. The answer is the version as it is then.
     ///
     /// # Errors
     ///
@@ -317,7 +263,7 @@ impl Db {
         page: PageId,
         version: VersionId,
         name: Option<&VersionName>,
-    ) -> Result<(), DbError> {
+    ) -> Result<KeptVersion, DbError> {
         retry(|| self.rename_version_once(scope, page, version, name)).await
     }
 
@@ -327,28 +273,87 @@ impl Db {
         page: PageId,
         version: VersionId,
         name: Option<&VersionName>,
-    ) -> Result<(), DbError> {
+    ) -> Result<KeptVersion, DbError> {
         let mut tx = self.write_in(scope).await?;
         let page = page_with_history(&mut tx, page).await?;
-        let kept_at: Option<OffsetDateTime> = sqlx::query_scalar(
+        let named = sqlx::query(
             "UPDATE page_revision
                 SET name = $4, thinned = CASE WHEN $4 IS NULL THEN 0 ELSE thinned END
-              WHERE workspace_id = $1 AND page_id = $2 AND id = $3 RETURNING created_at",
+              WHERE workspace_id = $1 AND page_id = $2 AND id = $3",
         )
         .bind(scope.workspace_id().0)
         .bind(page.page_id().0)
         .bind(version.0)
         .bind(name.map(VersionName::as_str))
-        .fetch_optional(tx.conn())
+        .execute(tx.conn())
         .await?;
-        let kept_at = kept_at.ok_or(Refusal::NO_VERSION)?;
-        let naming = match name {
-            Some(_) => VersionNaming::Given,
-            None => VersionNaming::TakenAway,
-        };
-        tx.tell_version_name(&page, kept_at.into(), naming).await?;
-        tx.commit().await
+        if named.rows_affected() == 0 {
+            return Err(Refusal::NO_VERSION.into());
+        }
+        let ids = (scope.workspace_id().0, page.page_id().0);
+        let renamed = stored_version(tx.conn(), ids, version).await?;
+        tx.commit().await?;
+        Ok(renamed.version)
     }
+}
+
+/// A version of a page, which is named after its workspace, and which one is before it.
+async fn stored_version(
+    conn: &mut PgConnection,
+    (workspace, page): (Uuid, Uuid),
+    version: VersionId,
+) -> Result<StoredVersion, DbError> {
+    // It, and the one before it.
+    let rows: Vec<VersionRow> = sqlx::query_as(
+        "SELECT v.id, v.generation, v.seq, v.writer, v.created_at, v.name, v.cause, v.title, v.letters,
+                v.contributors, v.contributor_vias AS vias, v.contributor_tokens AS tokens
+           FROM page_revision it
+           JOIN page_revision v ON v.workspace_id = $1 AND v.page_id = $2
+                               AND (v.generation, v.seq) <= (it.generation, it.seq)
+          WHERE it.workspace_id = $1 AND it.page_id = $2 AND it.id = $3
+          ORDER BY v.generation DESC, v.seq DESC LIMIT 2",
+    )
+    .bind(workspace)
+    .bind(page)
+    .bind(version.0)
+    .fetch_all(&mut *conn)
+    .await?;
+    let people = contributors(conn, &rows).await?;
+    let mut rows = rows.into_iter();
+    let row = rows.next().ok_or(Refusal::NO_VERSION)?;
+    let before = rows.next();
+    Ok(StoredVersion {
+        version: row.read(before.as_ref(), &people)?,
+        before: before.map(|before| VersionId(before.id)),
+    })
+}
+
+/// Whoever has written these, also if they have left the workspace.
+async fn contributors(
+    conn: impl PgExecutor<'_>,
+    rows: &[VersionRow],
+) -> Result<BTreeMap<Uuid, Person>, DbError> {
+    let ids: BTreeSet<Uuid> = rows
+        .iter()
+        .flat_map(|row| &row.contributors)
+        .copied()
+        .collect();
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let names: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, display_name FROM users WHERE id = ANY($1)")
+            .bind(ids.into_iter().collect::<Vec<_>>())
+            .fetch_all(conn)
+            .await?;
+    let person = |(id, name)| {
+        let person = Person {
+            user_id: UserId(id),
+            display_name: decode(name)?,
+        };
+        Ok((id, person))
+    };
+    names.into_iter().map(person).collect()
 }
 
 /// The same as [`Db::page_history`], for a change.

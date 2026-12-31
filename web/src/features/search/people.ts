@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { UserId, WorkspaceId } from "@/api/types";
 
@@ -15,7 +16,9 @@ export function peopleQuery(workspace: WorkspaceId) {
     queryKey: [...keys.members(workspace), "names"] as const,
     queryFn: async ({ signal }): Promise<Named<UserId>[]> => {
       const path = { workspace_id: workspace };
-      const members = await request("GET /api/workspaces/{workspace_id}/members", { path }, signal);
+      const members = await itemsOf(
+        request("GET /api/workspaces/{workspace_id}/members", { path }, signal),
+      );
       return members.map(({ user_id, display_name }) => ({ id: user_id, name: display_name }));
     },
     staleTime: 60_000,

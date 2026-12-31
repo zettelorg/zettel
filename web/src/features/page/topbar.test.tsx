@@ -9,25 +9,26 @@ import { aPage, positions } from "@/test/sharing";
 import { aWorkspace } from "@/test/people";
 
 import { addressOf, budget, crumbs, open, plan, roadmap, serve, titleField } from "./testing";
+import { detached, inPage } from "@/test/pages";
 
 /** "Q1" in "Budget", and "January" in that: five steps above it with the space. */
 const q1 = aPage({
   id: testId("PageId", 12),
   title: "Q1",
-  placement: { at: "child", parent_id: budget.node.id },
-  position: positions[0],
+  ...inPage(budget.id),
+  sort_key: positions[0],
 });
 const january = aPage({
   id: testId("PageId", 13),
   title: "January",
-  placement: { at: "child", parent_id: q1.node.id },
-  position: positions[0],
+  ...inPage(q1.id),
+  sort_key: positions[0],
 });
 const deep = [roadmap, plan, budget, q1, january];
 
 describe("the breadcrumbs of a page", () => {
   it("name the space, the pages above and the page, and lead to the pages", async () => {
-    const { user, router } = await open(addressOf(budget.node), serve());
+    const { user, router } = await open(addressOf(budget), serve());
     await titleField();
     expect(crumbs()).toEqual(["General", "Roadmap", "Plan", "Budget"]);
     const nav = screen.getByRole("navigation", { name: "Breadcrumb" });
@@ -35,12 +36,12 @@ describe("the breadcrumbs of a page", () => {
     expect(within(nav).queryByRole("link", { name: "General" })).not.toBeInTheDocument();
     await user.click(within(nav).getByRole("link", { name: "Plan" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Plan" })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe(addressOf(plan.node, "plan"));
+    expect(router.state.location.pathname).toBe(addressOf(plan, "plan"));
     expect(crumbs()).toEqual(["General", "Roadmap", "Plan"]);
   });
 
   it("fold the middle behind a button when the way is long", async () => {
-    const { user } = await open(addressOf(january.node), serve({ pages: deep }));
+    const { user } = await open(addressOf(january), serve({ pages: deep }));
     await titleField();
     expect(crumbs()).toEqual(["General", "", "Budget", "Q1", "January"]);
     await user.click(screen.getByRole("button", { name: "Pages above this one" }));
@@ -52,7 +53,7 @@ describe("the breadcrumbs of a page", () => {
 
   it("show only the page on a narrow screen, with everything above it behind the button", async () => {
     setMediaQuery(NARROW_QUERY, true);
-    const { user } = await open(addressOf(budget.node), serve());
+    const { user } = await open(addressOf(budget), serve());
     await titleField();
     expect(crumbs()).toEqual(["", "Budget"]);
     await user.click(screen.getByRole("button", { name: "Pages above this one" }));
@@ -65,26 +66,28 @@ describe("the breadcrumbs of a page", () => {
   it("start at the page itself when the reader may not know where it is", async () => {
     const shared: Page = {
       ...plan,
-      node: { ...plan.node, placement: { at: "detached" }, position: null, level: "view" },
+      ...detached(),
+      sort_key: null,
+      level: "view",
     };
-    await open(addressOf(plan.node), serve({ pages: [shared] }));
+    await open(addressOf(plan), serve({ pages: [shared] }));
     await screen.findByRole("heading", { level: 1, name: "Plan" });
     expect(crumbs()).toEqual(["Plan"]);
   });
 
   it("follow the title as it is renamed by somebody else", async () => {
     const served = serve();
-    await open(addressOf(plan.node), served);
+    await open(addressOf(plan), served);
     await titleField();
-    served.change({ ...plan, node: { ...plan.node, title: "Plan 2027" } });
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    served.change({ ...plan, title: "Plan 2027" });
+    served.say({ type: "pages_changed", page_ids: [plan.id] });
     expect(await screen.findByRole("heading", { level: 1, name: "Plan 2027" })).toBeInTheDocument();
     expect(crumbs()).toEqual(["General", "Roadmap", "Plan 2027"]);
   });
 
   it("cut a long title at its end, whichever way its script runs", async () => {
-    const arabic: Page = { ...plan, node: { ...plan.node, title: "ملاحظات الاجتماع الأسبوعي" } };
-    await open(addressOf(plan.node), serve({ pages: [roadmap, arabic] }));
+    const arabic: Page = { ...plan, title: "ملاحظات الاجتماع الأسبوعي" };
+    await open(addressOf(plan), serve({ pages: [roadmap, arabic] }));
     await titleField();
     const nav = screen.getByRole("navigation", { name: "Breadcrumb" });
     const here = within(nav).getByText("ملاحظات الاجتماع الأسبوعي");
@@ -97,14 +100,14 @@ describe("the breadcrumbs of a page", () => {
 
 describe("the top bar of a page", () => {
   it("offers to share the page, but not to a guest", async () => {
-    await open(addressOf(plan.node), serve());
+    await open(addressOf(plan), serve());
     await titleField();
     expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
   });
 
   it("offers a guest no sharing", async () => {
     const guest = { workspaces: [aWorkspace({ role: "guest" })] };
-    await open(addressOf(plan.node), serve({ me: guest }));
+    await open(addressOf(plan), serve({ me: guest }));
     await titleField();
     expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Page actions" })).toBeInTheDocument();

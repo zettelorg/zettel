@@ -23,7 +23,7 @@ use url::Url;
 use zettel_api::{PreviewDescription, PreviewHost, PreviewTitle};
 use zettel_db::files::{CHUNK_BYTES, Incoming, PutError, Stored};
 use zettel_db::previews::{BusyWith, FoundPreview, LedTo, PreviewCost, PreviewJob, PreviewOutcome};
-use zettel_db::{Db, DbError};
+use zettel_db::{Db, DbError, in_time};
 use zettel_doc::media::MediaType;
 use zettel_fetch::{Described, Failure, Fetcher, Meter, Page, STEP_TIME};
 
@@ -119,7 +119,8 @@ impl Worker {
         let mut tasks = JoinSet::new();
         loop {
             while running.len() < IN_ALL {
-                match self.db.claim_preview(&busy_with(&running)).await {
+                let busy = busy_with(&running);
+                match in_time(self.db.claim_preview(&busy)).await {
                     Ok(Some(job)) => {
                         running.push(job.clone());
                         let worker = Arc::clone(&self);
@@ -167,9 +168,12 @@ impl Worker {
         match error {
             DbError::Unavailable(_) | DbError::OutcomeUnknown(_) => {}
             // Something about this one. It may be what stops the server each time.
-            DbError::Constraint { .. } | DbError::Refused(_) | DbError::Internal(_) => return,
+            DbError::Constraint { .. }
+            | DbError::Refused(_)
+            | DbError::RefusedNamed { .. }
+            | DbError::Internal(_) => return,
         }
-        while self.db.give_back_preview(job).await.is_err() {
+        while in_time(self.db.give_back_preview(job)).await.is_err() {
             sleep(TRY_AGAIN).await;
         }
     }
@@ -177,7 +181,7 @@ impl Worker {
     async fn try_work_on(&self, job: &PreviewJob) -> Result<(), DbError> {
         let (began, meter) = (Instant::now(), Meter::default());
         let fetched = match &self.fetcher {
-            Some(fetcher) if self.db.may_fetch_preview(job).await? => {
+            Some(fetcher) if in_time(self.db.may_fetch_preview(job)).await? => {
                 self.fetch(fetcher, job, &meter).await?
             }
             Some(_) | None => Failure::NotAllowed.into(),
@@ -204,7 +208,8 @@ impl Worker {
             }),
             Err(_) => PreviewOutcome::Failed,
         };
-        self.db.finish_preview(job, outcome, cost).await?;
+        let finishing = in_time(self.db.finish_preview(job, outcome, cost));
+        finishing.await?;
         // Whoever reads the log is not to read what people link to.
         tracing::info!(
             workspace = %job.workspace_id().0,
@@ -291,7 +296,8 @@ impl Worker {
         if !is_picture(stored.media) {
             return Ok(Err(Failure::NotThere));
         }
-        let Some(incoming) = self.db.take_picture_room(job, stored.size).await? else {
+        let room = in_time(self.db.take_picture_room(job, stored.size));
+        let Some(incoming) = room.await? else {
             return Ok(Ok(None));
         };
         let blob = incoming.blob();

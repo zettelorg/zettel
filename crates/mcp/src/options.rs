@@ -11,13 +11,11 @@ pub struct Options {
 /// Which tools a client has in front of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Shown {
-    /// `core`: the usual ones, those that only their own name runs, and three that find the others and run them,
-    /// and nothing that this list has.
+    /// `core`: the usual ones, and three that find the others and run them.
     #[default]
     Core,
     /// `all`: every one under its own name, for clients that load the definition of a tool only when they need it.
-    /// The tools of a few areas are in no list (`definition::is_listed`), and the two that run others run those
-    /// and nothing that this list has.
+    /// A few tools are in no list (`definition::is_listed`): the two that run others are there for those.
     All,
 }
 
@@ -29,6 +27,17 @@ pub enum BadOption {
     Tools(String),
     #[error("`tools` is there more than once")]
     Twice,
+}
+
+impl BadOption {
+    /// The name in the query that it is about.
+    #[must_use]
+    pub fn option(&self) -> &str {
+        match self {
+            Self::Name(name) => name,
+            Self::Tools(_) | Self::Twice => "tools",
+        }
+    }
 }
 
 impl Options {

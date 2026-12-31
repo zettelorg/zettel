@@ -3,6 +3,7 @@
 use clap::builder::{PossibleValuesParser, StringValueParser, TypedValueParser as _, ValueParser};
 use clap::{Arg, ArgAction, ArgMatches, parser::ValueSource};
 use serde_json::Value;
+use zettel_api::IdText;
 use zettel_ops::{Asked, Body, Kind, Named, Need, Operation, Parameter, Place, SchemaRef, Schemas};
 
 use crate::lists::Lists;
@@ -228,6 +229,8 @@ fn collect(schemas: &Schemas, schema: &SchemaRef, within: &Within<'_>, all: &mut
         return;
     };
     let tag = fields.tag.take();
+    // An older `ztl` said it that way.
+    fields.all.retain(|field| !field.is_deprecated);
     fields.all.sort_by_key(|field| {
         (
             Some(&field.name) != tag.as_ref(),
@@ -358,12 +361,23 @@ fn parameter_help<'l>(
     parameter: &Parameter,
 ) -> String {
     let help = one_line(&parameter.description);
+    let help = if parameter.is_deprecated {
+        format!("Deprecated. {help}")
+    } else {
+        help
+    };
     match kind {
         // One in the query says itself where it comes from.
-        Kind::Id(of) if parameter.place == Place::Path => match list(of) {
-            Some(list) => format!("Its id, which `{list}` shows"),
-            None => "Its id".to_owned(),
-        },
+        Kind::Id(of) if parameter.place == Place::Path => {
+            let id = match list(of) {
+                Some(list) => format!("Its id, which `{list}` shows"),
+                None => "Its id".to_owned(),
+            };
+            match IdText::of(of.name()) {
+                IdText::Id => id,
+                IdText::IdOrAddress => format!("{id}, or its address in the app"),
+            }
+        }
         Kind::Id(_)
         | Kind::Words(_)
         | Kind::Secret
@@ -441,7 +455,7 @@ fn parser(kind: &Kind) -> ValueParser {
         Kind::Words(words) => PossibleValuesParser::new(words.clone())
             .map(Value::String)
             .into(),
-        Kind::Id(_) => ValueParser::new(id),
+        Kind::Id(of) => id(IdText::of(of.name())),
         Kind::Integer => ValueParser::new(|text: &str| text.parse::<i64>().map(Value::from)),
         Kind::Number => ValueParser::new(|text: &str| text.parse().map(Value::Number)),
         Kind::Boolean => ValueParser::new(|text: &str| text.parse().map(Value::Bool)),
@@ -452,20 +466,12 @@ fn parser(kind: &Kind) -> ValueParser {
     }
 }
 
-fn id(text: &str) -> Result<Value, &'static str> {
-    if is_id(text) {
-        return Ok(Value::from(text));
-    }
-    Err("an id looks like 0192f3a4-5b6c-7d8e-9f00-112233445566")
-}
-
-/// Whether it is a UUID in the only form that the server takes.
-pub(crate) fn is_id(text: &str) -> bool {
-    let fits = |(at, byte): (usize, u8)| match at {
-        8 | 13 | 18 | 23 => byte == b'-',
-        _ => byte.is_ascii_hexdigit(),
-    };
-    text.len() == 36 && text.bytes().enumerate().all(fits)
+/// What the server is sent is the id in its own form, whatever was given: an older one takes no other.
+fn id(how: IdText) -> ValueParser {
+    ValueParser::new(move |text: &str| {
+        let id = how.read(text).ok_or(how.wanted())?;
+        Ok::<_, &'static str>(Value::from(id.to_string()))
+    })
 }
 
 /// The way to say what the server calls `field`, if this command has it.

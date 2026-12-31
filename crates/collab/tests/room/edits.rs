@@ -1,18 +1,22 @@
 //! Changes by the server.
 
+use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Weak};
 
 use zettel_api::{
-    Block, BlockContent, EditRefusal as EditRefusalOnPage, PageServerMessage, ThreadId, WIRE_LIMITS,
+    Block, BlockContent, EditRefusal as EditRefusalOnPage, HeadingLevel, Indent, Inline,
+    PageServerMessage, ThreadId, WIRE_LIMITS,
 };
 use zettel_collab::{
-    Allowance, CloseReason, EditName, EditRefused, EditTicket, Input, Output, Plan, Policy,
-    Receipt, ReloadReason, SaveResult,
+    Allowance, CloseReason, EditName, EditRefused, EditTicket, Input, Output, Plan, Planned,
+    Policy, Receipt, ReloadReason, SaveResult,
 };
-use zettel_doc::blocks::{COMMENT_RANGE, KnownThreads, comment_mark};
+use zettel_doc::blocks::{COMMENT_RANGE, KnownThreads, comment_mark, read};
 use zettel_doc::engine::{
     DocEngine, Edit, EditRefusal, Element, MarkName, Node, NodePath, TextRange, TextRun,
 };
+use zettel_doc::markdown::{Names, parse};
+use zettel_doc::words::HeadingError;
 
 use crate::support::account;
 use crate::support::db::Db;
@@ -227,6 +231,93 @@ fn programs_and_browsers_make_no_page_of_too_many_blocks() {
     .unwrap();
     assert_eq!(rig.text().len(), 3);
     assert_eq!(rig.why_closed(&bob), None);
+}
+
+/// The heading is looked for when the room makes the change, on the page that people type into.
+#[test]
+fn text_goes_under_a_heading_as_the_page_is_by_then() {
+    let mut rig = Rig::new();
+    let blocks = |markdown: &str| parse(markdown, &Names::default()).unwrap().blocks;
+    let page = Plan::append(blocks("# Bread\n\nrye\n\n# Milk"), drop);
+    plan(&mut rig, 1, page).unwrap();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(2, "a", "typed");
+    rig.send(&ana, update);
+
+    let (tell, told) = sync_channel(2);
+    let under = |heading: &str| {
+        let tell = tell.clone();
+        let tell = move |planned| tell.send(planned).unwrap();
+        Plan::append_under(heading.to_owned(), Names::default(), blocks("oat"), tell)
+    };
+    plan(&mut rig, 2, under("# Bread")).unwrap();
+    assert_eq!(told.recv().unwrap(), Planned::Made);
+    assert_eq!(rig.text(), ["Bread", "rye", "typed", "oat", "Milk"]);
+
+    assert_eq!(
+        plan(&mut rig, 3, under("Butter")),
+        Err(EditRefused::Changed)
+    );
+    let refused = told.recv().unwrap();
+    assert!(
+        matches!(&refused, Planned::NoSection(HeadingError::Missing { headings }) if headings.listed().len() == 2),
+        "{refused:?}"
+    );
+    assert_eq!(rig.text().len(), 5);
+}
+
+/// A heading can be inside of a toggle, and so is the text that goes under it.
+#[test]
+fn text_under_a_heading_in_a_toggle_stays_in_it() {
+    let mut rig = Rig::new();
+    let block = |indent: u8, content: BlockContent| Block {
+        id: None,
+        indent: Indent::try_from(indent).unwrap(),
+        content,
+    };
+    let line = |text: &str| {
+        vec![Inline::Text {
+            text: text.to_owned(),
+            marks: Vec::new(),
+        }]
+    };
+    let level = HeadingLevel::One;
+    let page = vec![
+        block(0, BlockContent::Toggle { text: line("more") }),
+        block(
+            1,
+            BlockContent::Heading {
+                level,
+                text: line("Bread"),
+            },
+        ),
+        block(0, BlockContent::Paragraph { text: line("end") }),
+    ];
+    plan(&mut rig, 1, Plan::append(page, drop)).unwrap();
+    let blocks = parse("oat\n\n- a\n  - b", &Names::default())
+        .unwrap()
+        .blocks;
+    let under = Plan::append_under("Bread".to_owned(), Names::default(), blocks, drop);
+    plan(&mut rig, 2, under).unwrap();
+    assert_eq!(rig.text(), ["more", "Bread", "oat", "a", "b", "end"]);
+    let now = read(&rig.db.document().tree().unwrap());
+    let indents: Vec<u8> = now.iter().map(|block| block.indent.get()).collect();
+    assert_eq!(indents, [0, 1, 1, 1, 2, 0]);
+}
+
+/// Whoever says which version they have read adds nothing to another one, also one that is not stored yet.
+#[test]
+fn text_is_added_only_to_the_version_that_was_named() {
+    let mut rig = Rig::new();
+    let first = plan(&mut rig, 1, Plan::append(paragraphs(1), drop)).unwrap();
+    let on_it = |read| Plan::append(paragraphs(1), drop).only_on(read);
+    let second = plan(&mut rig, 2, on_it(first)).unwrap();
+    assert_eq!(rig.text().len(), 2);
+    let late = plan(&mut rig, 3, on_it(first));
+    assert_eq!(late, Err(EditRefused::Changed));
+    assert_eq!(rig.text().len(), 2);
+    plan(&mut rig, 4, on_it(second)).unwrap();
+    assert_eq!(rig.text().len(), 3);
 }
 
 /// Whoever asks for the same once more waits for this to go.

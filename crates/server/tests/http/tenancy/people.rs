@@ -4,8 +4,8 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
-    AfterGroup, ApiErrorCode, AuditAction, AuditPage, Group, Member, RemovedFromGroup, TokenScope,
-    WorkspaceRole,
+    AfterGroup, ApiErrorCode, AuditAction, AuditPage, Group, GroupList, Member, MemberList,
+    RemovedFromGroup, TokenScope, WorkspaceRole,
 };
 
 use super::{send, send_with_token, uri, world};
@@ -22,7 +22,7 @@ async fn members_change_roles_leave_and_are_removed() -> Result<()> {
         Value::Null,
     )
     .await?;
-    assert_eq!(list.json::<Vec<Member>>()?.len(), 5);
+    assert_eq!(list.json::<MemberList>()?.items.len(), 5);
 
     let of =
         |actor: &zettel_test_support::fixtures::Actor| uri(a, &format!("/members/{}", actor.id.0));
@@ -105,11 +105,11 @@ async fn groups_are_made_filled_and_deleted() -> Result<()> {
                 let next = done.json::<RemovedFromGroup>()?.afterwards;
                 assert_eq!(next, AfterGroup::StaysOut, "{time}");
             } else {
-                assert_eq!(done.status, StatusCode::NO_CONTENT, "{time}");
+                assert_eq!(done.json::<Group>()?.member_ids, members, "{time}");
             }
         }
         let list = send(&app, &a.member, Method::GET, &groups, Value::Null).await?;
-        let list: Vec<Group> = list.json()?;
+        let list = list.json::<GroupList>()?.items;
         let kids = list.iter().find(|group| group.id == made.id);
         assert_eq!(kids.context("not listed")?.member_ids, members);
     }
@@ -122,7 +122,7 @@ async fn groups_are_made_filled_and_deleted() -> Result<()> {
     let log = send(&app, admin, Method::GET, &uri(a, "/audit"), Value::Null).await?;
     let actions: Vec<_> = log
         .json::<AuditPage>()?
-        .entries
+        .items
         .iter()
         .map(|entry| entry.action)
         .collect();
@@ -155,15 +155,15 @@ async fn the_log_is_read_page_by_page() -> Result<()> {
         .await?
         .json()?;
     let next = first.next.context("one page only")?.0;
-    let next = format!("{path}?before={next}");
+    let next = format!("{path}?after={next}");
     let second: AuditPage = send(&app, admin, Method::GET, &next, Value::Null)
         .await?
         .json()?;
     assert_eq!(
-        (first.entries.len(), second.entries.len(), second.next),
+        (first.items.len(), second.items.len(), second.next),
         (100, 1, None)
     );
-    let junk = format!("{path}?before=junk");
+    let junk = format!("{path}?after=junk");
     let refused = send(&app, admin, Method::GET, &junk, Value::Null).await?;
     assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
     db.close().await

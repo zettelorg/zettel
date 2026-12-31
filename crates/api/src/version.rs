@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-use crate::body::decided;
-use crate::newtypes::wire_name;
+use crate::newtypes::{composed, is_invisible, wire_name};
+use crate::parts::wire_list;
+use crate::text::{is_single_line, wire_text};
 use crate::words::words;
 use crate::{Block, Editor, MarkdownLoss, PageTitle, PageVersion, Timestamp, VersionId};
 
@@ -13,6 +14,33 @@ wire_name! {
     /// What somebody calls a version of a page: a single line. White space around it is removed. Two versions
     /// may have the same one.
     VersionName, "name of a version", max = 100
+}
+
+wire_text! {
+    /// What to call a version of a page, or `""` to take its name away.
+    #[derive(Debug)]
+    VersionNameInput {
+        what: "name of a version",
+        rule: "characters on one line, or \"\" for none",
+        format: "single-line",
+        chars: 0..=100,
+        normalize: |raw| composed(&raw),
+        accept: |text| is_single_line(text) && (text.is_empty() || !text.chars().all(is_invisible)),
+        read: as_str,
+        typescript: (type = "string"),
+    }
+}
+
+impl From<VersionNameInput> for Option<VersionName> {
+    fn from(input: VersionNameInput) -> Self {
+        (!input.0.is_empty()).then_some(VersionName(input.0))
+    }
+}
+
+impl From<Option<VersionName>> for VersionNameInput {
+    fn from(name: Option<VersionName>) -> Self {
+        Self(name.map(String::from).unwrap_or_default())
+    }
 }
 
 /// Why a version is kept.
@@ -56,8 +84,8 @@ pub struct KeptVersion {
     /// When it was kept.
     pub at: Timestamp,
     /// One with a name stays for as long as the page does. Of those without one the last of every ten minutes stays for
-    /// a day, of every hour for a week, of every day for 90 days, and then of every month. For the first day one from
-    /// before a restore or a replacement stays beside the automatic ones that follow it.
+    /// a day, of every hour for a week, of every day for 90 days, and then of every month. One from before a restore or
+    /// a replacement stays beside those that follow it: for a week, and for 90 days if a person had written something in it.
     pub name: Option<VersionName>,
     pub cause: VersionCause,
     /// What the page was called then. Restoring a version does not bring it back.
@@ -72,12 +100,9 @@ pub struct KeptVersion {
     pub letters_more: Option<i32>,
 }
 
-/// Up to 50 versions of a page, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct VersionList {
-    pub versions: Vec<KeptVersion>,
-    /// Where the next part starts; `null` on the last one.
-    pub next: Option<PageVersion>,
+wire_list! {
+    /// The versions of a page, newest first.
+    VersionList of KeptVersion, after PageVersion, at most 50
 }
 
 /// A version with what was on the page.
@@ -143,10 +168,8 @@ pub struct VersionChanges {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct RenameVersion {
-    /// `null` takes the name away, which has to be said: the version may be deleted then.
-    #[serde(deserialize_with = "decided")]
-    #[schema(required = true)]
-    pub name: Option<VersionName>,
+    /// `""` takes the name away. The version may be deleted then, like any other without one.
+    pub name: VersionNameInput,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -178,13 +201,41 @@ mod tests {
     #[test]
     fn a_name_is_taken_away_only_by_somebody_who_says_so() {
         let rename = |json| serde_json::from_value::<RenameVersion>(json);
-        assert_eq!(rename(json!({ "name": null })).unwrap().name, None);
-        let name = rename(json!({ "name": "  Before the move " }))
-            .unwrap()
-            .name;
-        assert_eq!(name.unwrap().as_str(), "Before the move");
-        for wrong in [json!({}), json!({ "name": " " }), json!({ "name": "a\nb" })] {
+        let named = |json| Option::<VersionName>::from(rename(json).unwrap().name);
+        assert_eq!(named(json!({ "name": "" })), None);
+        let name = named(json!({ "name": "  Before the move " })).unwrap();
+        assert_eq!(name.as_str(), "Before the move");
+        assert_eq!(
+            VersionNameInput::from(Some(name.clone())).as_str(),
+            name.as_str()
+        );
+        // Neither what is left out nor what shows nothing is a name that somebody gave up.
+        for wrong in [
+            json!({}),
+            json!({ "name": null }),
+            json!({ "name": "\u{200b}" }),
+            json!({ "name": "a\nb" }),
+            json!({ "name": "a".repeat(101) }),
+        ] {
             assert!(rename(wrong.clone()).is_err(), "{wrong}");
+        }
+    }
+
+    /// Whatever is a name by itself is the same one here.
+    #[test]
+    fn a_name_that_is_sent_is_checked_like_any_name() {
+        assert_eq!(VersionNameInput::MAX_CHARS, VersionName::MAX_CHARS);
+        for text in [
+            "a",
+            " a ",
+            "e\u{301}",
+            "\u{200b}",
+            "a\u{2028}",
+            "a\u{202e}b",
+        ] {
+            let sent = VersionNameInput::try_from(text.to_owned()).ok();
+            let name = VersionName::try_from(text.to_owned()).ok();
+            assert_eq!(sent.and_then(Option::<VersionName>::from), name, "{text:?}");
         }
     }
 }

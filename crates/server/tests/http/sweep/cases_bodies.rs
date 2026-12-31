@@ -3,7 +3,7 @@
 use axum::http::StatusCode;
 use serde_json::json;
 
-use super::world::{Caller, World};
+use super::world::{Caller, EVERYTHING, World};
 use super::{Case, after_the_start, no_body, no_query};
 
 pub(super) fn on_page(world: &World, page: zettel_api::PageId) -> Vec<(&'static str, String)> {
@@ -61,7 +61,10 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/markdown",
             path: read_by_all,
-            query: no_query,
+            query: |w| {
+                let version = String::from(w.read);
+                format!("?part=1&{EVERYTHING}&expected={version}")
+            },
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,

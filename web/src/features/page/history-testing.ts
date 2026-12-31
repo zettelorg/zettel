@@ -37,7 +37,7 @@ export const today = (n: number, changes: Partial<KeptVersion> = {}) =>
 /** Plays the history of "Plan": its versions, and the same changes for every one of them. */
 export function history(versions: KeptVersion[], more: MockHandlers = {}): MockHandlers {
   return {
-    [`GET ${V}`]: () => ({ versions, next: null }),
+    [`GET ${V}`]: () => ({ items: versions, next: null }),
     [`GET ${V}/{version_id}/changes`]: () => ({ blocks: someChanges }),
     [`GET ${P}/body`]: () => ({ version: aPageVersion("0"), blocks: [aBlock("Milk")] }),
     ...more,
@@ -46,7 +46,7 @@ export function history(versions: KeptVersion[], more: MockHandlers = {}): MockH
 
 /** "Plan" as Ana, who may edit it, with its history open. */
 export async function openHistory(served: Served) {
-  const app = await open(addressOf(plan.node), served);
+  const app = await open(addressOf(plan), served);
   await titleField();
   await app.user.click(screen.getByRole("button", { name: /^Edited/ }));
   return { ...app, dialog: await screen.findByRole("dialog", { name: "Version history" }) };

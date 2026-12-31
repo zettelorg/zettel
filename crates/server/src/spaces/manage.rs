@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{NewSpace, Space, SpaceEdit, SpaceId, WorkspaceId};
+use zettel_api::{ChangeSpace, NewSpace, Space, SpaceEdit, SpaceId, SpaceList, WorkspaceId};
 
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, FullMemberWithFull, PageScoped, Scoped, WorkspaceAdmin};
@@ -27,24 +27,25 @@ pub(crate) struct SpacePath {
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
         ("x-in-space" = json!(true)),
-        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "The spaces", body = [Space]),
+        (status = 200, description = "The spaces", body = SpaceList),
         Refusals,
     )
 )]
 pub(crate) async fn list_spaces(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
-) -> Result<Json<Vec<Space>>, AppError> {
-    Ok(Json(state.db().spaces(&scope).await?))
+) -> Result<Json<SpaceList>, AppError> {
+    Ok(Json(state.db().spaces(&scope).await?.into()))
 }
 
 /// Makes a team space, to which the caller has full access.
+///
+/// Without `everyone` nobody else can open it until they are let in with `set_space_access`.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/spaces",
@@ -72,10 +73,12 @@ pub(crate) async fn create_space(
     Ok((StatusCode::CREATED, Json(made)))
 }
 
-/// Renames a space, changes its icon, or moves it among the others.
+/// Renames a space, changes its icon and moves it among the others: one of them, or several at once.
 ///
-/// `conflict`: a private space keeps its name, and has no place among the others. `bad_request`:
-/// `before` or `after` names a space the caller cannot open.
+/// What is left out stays as it is, and if one of them cannot be done, none is. `icon` as `""` takes the icon away. For
+/// its place say `position`, or `before_space_id` or `after_space_id` with the other space. `conflict`: a private space
+/// keeps its name, and has no place among the others. `bad_request`: `before_space_id` or `after_space_id` is no team
+/// space that the caller can open.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/spaces/{space_id}",
@@ -90,7 +93,7 @@ pub(crate) async fn create_space(
         ("workspace_id" = WorkspaceId, Path),
         ("space_id" = SpaceId, Path),
     ),
-    request_body = SpaceEdit,
+    request_body = ChangeSpace,
     responses(
         (status = 200, description = "The changed space", body = Space),
         Refusals,
@@ -101,9 +104,10 @@ pub(crate) async fn change_space(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberWithFull>,
     PathParams(SpacePath { space_id }): PathParams<SpacePath>,
-    Body(body): Body<SpaceEdit>,
+    Body(body): Body<ChangeSpace>,
 ) -> Result<Json<Space>, AppError> {
-    let changed = state.db().edit_space(&scope, space_id, &body).await?;
+    let edit = SpaceEdit::try_from(body)?;
+    let changed = state.db().edit_space(&scope, space_id, &edit).await?;
     Ok(Json(changed))
 }
 

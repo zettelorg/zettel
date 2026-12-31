@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { keys } from "./keys";
+import { itemsOf } from "./list";
 import { request } from "./request";
 import type { AccessLevel, Space, UserId, WorkspaceId } from "./types";
 
@@ -13,10 +14,12 @@ export const spacesQuery = (workspace: WorkspaceId) =>
   queryOptions({
     queryKey: keys.spaces(workspace),
     queryFn: ({ signal }) =>
-      request(
-        "GET /api/workspaces/{workspace_id}/spaces",
-        { path: { workspace_id: workspace } },
-        signal,
+      itemsOf(
+        request(
+          "GET /api/workspaces/{workspace_id}/spaces",
+          { path: { workspace_id: workspace } },
+          signal,
+        ),
       ),
   });
 

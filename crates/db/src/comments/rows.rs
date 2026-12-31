@@ -5,11 +5,11 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, Comment, CommentAuthor, CommentBody, CommentId, CommentNames, CommentSaid,
+    AccessLevel, Comment, CommentAuthor, CommentBody, CommentId, CommentNames, CommentSaid, Limit,
     LinkedPage, NamedInComments, PageId, Person, Thread, ThreadAnchor, ThreadId, ThreadState,
-    ThreadStatus, Timestamp, UserId,
+    ThreadStatus, ThreadWithComments, Timestamp, UserId,
 };
-use zettel_doc::markdown::Names;
+use zettel_doc::markdown::{Names, render_remark};
 
 use crate::DbError;
 use crate::codec::decode;
@@ -33,7 +33,8 @@ pub(crate) struct Stored {
     id: CommentId,
     author: UserId,
     how: How,
-    said: CommentSaid,
+    /// Nothing if it cannot be read: see [`read_said`].
+    said: Option<CommentBody>,
     created_at: Timestamp,
     edited_at: Option<Timestamp>,
 }
@@ -89,13 +90,22 @@ pub(super) fn read_body(json: &str) -> Option<CommentBody> {
 
 /// What a stored comment says. One that is damaged fails nobody's request: the comment says of itself that it
 /// cannot be read, to everybody who reads the others, and `zettel verify` names it.
-fn said(comment: CommentId, json: &str) -> CommentSaid {
-    match read_body(json) {
-        Some(text) => CommentSaid::Text { text },
-        None => {
-            tracing::warn!(comment = %comment.0, "what is stored of a comment cannot be read");
-            CommentSaid::Unreadable
-        }
+fn read_said(comment: CommentId, json: &str) -> Option<CommentBody> {
+    let body = read_body(json);
+    if body.is_none() {
+        tracing::warn!(comment = %comment.0, "what is stored of a comment cannot be read");
+    }
+    body
+}
+
+/// What a comment says, for a reader who knows these names.
+pub(super) fn told(body: Option<&CommentBody>, names: &Names) -> CommentSaid {
+    match body {
+        Some(text) => CommentSaid::Text {
+            markdown: render_remark(text.as_slice(), names),
+            text: text.clone(),
+        },
+        None => CommentSaid::Unreadable,
     }
 }
 
@@ -131,7 +141,7 @@ impl Row {
 }
 
 impl SaidRow {
-    /// The comment of this row. Words that cannot be read fail nothing: see [`said`].
+    /// The comment of this row. Words that cannot be read fail nothing: see [`read_said`].
     ///
     /// # Errors
     ///
@@ -142,7 +152,7 @@ impl SaidRow {
             id,
             author: UserId(self.author_id),
             how: How::read(self.via, self.token_name)?,
-            said: said(id, &self.body),
+            said: read_said(id, &self.body),
             created_at: self.created_at.into(),
             edited_at: self.edited_at.map(Timestamp::from),
         })
@@ -197,7 +207,7 @@ impl Stored {
     pub(crate) fn name_into(&self, all: &mut CommentNames) {
         all.people.insert(self.author);
         // What cannot be read names nobody.
-        if let CommentSaid::Text { text } = &self.said {
+        if let Some(text) = &self.said {
             let CommentNames { people, pages } = text.named();
             all.people.extend(people);
             all.pages.extend(pages);
@@ -217,7 +227,7 @@ impl Stored {
         Comment {
             id: self.id,
             by,
-            said: self.said.clone(),
+            said: told(self.said.as_ref(), names),
             created_at: self.created_at,
             edited_at: self.edited_at,
         }
@@ -252,10 +262,10 @@ impl Kept {
         })
     }
 
-    /// Keeps `most` of the comments that were asked for, and the two that the thread begins and ends with.
+    /// Keeps as many of the comments that were asked for as a part has, and the two that the thread begins and ends with.
     /// If more were asked for, it says with which comment the part ends that is left.
-    pub(super) fn cut(&mut self, most: usize) -> Option<CommentId> {
-        let most = u32::try_from(most).unwrap_or(u32::MAX);
+    pub(super) fn cut(&mut self, limit: Limit<ThreadWithComments>) -> Option<CommentId> {
+        let most = u32::from(limit.get());
         let (mut end, mut is_longer) = (None, false);
         for said in &mut self.comments {
             if said.listed > most {

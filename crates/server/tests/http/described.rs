@@ -4,15 +4,16 @@
 //!
 //! [`Call::send`](crate::support::Call::send) does this for every request.
 
-use std::collections::BTreeSet;
-use std::sync::LazyLock;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::http::{Method, header};
 use serde_json::Value;
+use zettel_api::{ApiErrorBody, ApiErrorCode};
 use zettel_doc::media::MediaType;
 use zettel_ops::{
-    Answer as Documented, Body, Catalog, Media, Operation, Place, SchemaRef, Shape, Written,
+    Answer as Documented, Body, Catalog, ITEMS, Media, Operation, Place, SchemaRef, Shape, Written,
 };
 
 use crate::support::Answer;
@@ -53,10 +54,28 @@ pub(crate) fn exchange(
         let status = got.status.as_u16();
         let is_known = operation.refusals.contains(&status);
         ensure!(is_known, "the document does not know the refusal {status}");
+        if let Ok(ApiErrorBody {
+            code: ApiErrorCode::BadRequest,
+            message,
+            field,
+            ..
+        }) = got.error()
+        {
+            ensure!(field.is_some(), "nobody is told what to change: {message}");
+        }
         return Ok(());
     }
     request(operation, query, body)?;
     answer(operation, got)
+}
+
+/// Whoever watches the server asks these, with whatever a monitor or a proxy adds to an address.
+const ANY_QUERY: [&str; 3] = ["GET /api/health", "GET /api/ready", "GET /api/info"];
+
+/// Whether the route takes names in its query that the document does not have.
+pub(crate) fn takes_any_query(operation: &Operation) -> bool {
+    let route = format!("{} {}", operation.method, operation.path.as_str());
+    ANY_QUERY.contains(&route.as_str())
 }
 
 /// Compares what is sent. `query` is without its `?`, and `body` is empty for none.
@@ -77,8 +96,9 @@ pub(crate) fn request(operation: &Operation, query: &str, body: &[u8]) -> Result
             "the document wants {name} in the query"
         );
     }
+    let takes_any = takes_any_query(operation);
     for name in sent {
-        let is_known = known.clone().any(|parameter| parameter.name == name);
+        let is_known = takes_any || known.clone().any(|parameter| parameter.name == name);
         ensure!(is_known, "the document does not know {name} in the query");
     }
     match &operation.body {
@@ -89,7 +109,9 @@ pub(crate) fn request(operation: &Operation, query: &str, body: &[u8]) -> Result
         ),
         Body::Bytes => {}
         Body::Json(schema) => {
-            let body = serde_json::from_slice(body).context("the document wants a body")?;
+            let mut body = serde_json::from_slice(body).context("the document wants a body")?;
+            let written = written_out(schema)?;
+            leave_out_nulls(&written, &written.schema, &mut body);
             fits(schema, &body).context("the body is not what the document says")?;
         }
     }
@@ -143,7 +165,7 @@ fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
                 json.to_string().len() == answer.body.len(),
                 "the answer is not written as `serde_json` does it"
             );
-            shown(shape, &json).context("the answer is not what the document says")?;
+            fits(shape.schema(), &json).context("the answer is not what the document says")?;
         }
     }
     Ok(())
@@ -208,22 +230,11 @@ fn a_route_that_is_not_built_says_so_in_words() -> Result<()> {
     Ok(())
 }
 
-fn shown(shape: &Shape, json: &Value) -> Result<()> {
-    match shape {
-        Shape::One(schema) | Shape::Part { whole: schema, .. } => fits(schema, json),
-        Shape::List(schema) => {
-            let items = json.as_array().context("not a list")?;
-            items.iter().try_for_each(|item| fits(schema, item))
-        }
-    }
-}
-
 /// Whether there is something in an answer that is a list. An empty one fits every type.
 pub(crate) fn has_items(operation: &Operation, answer: &Answer) -> Result<bool> {
     let list = match &operation.answer {
-        Documented::Json(Shape::List(_)) => serde_json::from_slice(&answer.body)?,
-        Documented::Json(Shape::Part { items, .. }) => {
-            serde_json::from_slice::<Value>(&answer.body)?[items].take()
+        Documented::Json(Shape::List { .. }) => {
+            serde_json::from_slice::<Value>(&answer.body)?[ITEMS].take()
         }
         Documented::Json(Shape::One(_))
         | Documented::Nothing
@@ -235,9 +246,90 @@ pub(crate) fn has_items(operation: &Operation, answer: &Answer) -> Result<bool> 
     Ok(list.as_array().is_some_and(|items| !items.is_empty()))
 }
 
+/// Each type that was compared so far, written out once: that takes longer than most requests do, and a test makes
+/// thousands of them.
+static WRITTEN: LazyLock<Mutex<BTreeMap<String, Arc<Written>>>> = LazyLock::new(Mutex::default);
+
+fn written_out(schema: &SchemaRef) -> Result<Arc<Written>> {
+    let schemas = catalog()?.schemas();
+    let mut all = WRITTEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let written = all
+        .entry(schema.name().to_owned())
+        .or_insert_with(|| Arc::new(schemas.written_out(schema)));
+    Ok(Arc::clone(written))
+}
+
 fn fits(schema: &SchemaRef, json: &Value) -> Result<()> {
-    let written = catalog()?.schemas().written_out(schema);
+    let written = written_out(schema)?;
     check(&written, &written.schema, json).with_context(|| schema.name().to_owned())
+}
+
+/// Takes out what is `null` and only belongs to another variant than the one whose word is there: it says nothing either.
+fn leave_out_of_others(written: &Written, variants: &[Value], json: &mut Value) {
+    let Some(object) = json.as_object_mut() else {
+        return;
+    };
+    let resolved = variants
+        .iter()
+        .map(|variant| match variant["$ref"].as_str() {
+            Some(name) => written.defs.get(name.trim_start_matches("#/$defs/")),
+            None => Some(variant),
+        });
+    let fields = resolved.filter_map(|it| it?["properties"].as_object());
+    let fields: Vec<_> = fields.collect();
+    // A field in which every variant has words of its own.
+    let is_mark = |name: &String| {
+        fields
+            .iter()
+            .all(|all| all.get(name).is_some_and(|it| it["enum"].is_array()))
+    };
+    let is_meant = |all: &&serde_json::Map<String, Value>| {
+        let mut marks = all.iter().filter(|(name, _)| is_mark(name));
+        let has_word = |(name, field): (&String, &Value)| {
+            let words = field["enum"].as_array();
+            words.is_some_and(|words| object.get(name).is_some_and(|it| words.contains(it)))
+        };
+        marks.clone().next().is_some() && marks.all(has_word)
+    };
+    let Some(meant) = fields.iter().copied().find(is_meant) else {
+        return;
+    };
+    let is_of_another = |name: &String| {
+        !meant.contains_key(name) && fields.iter().any(|all| all.contains_key(name))
+    };
+    object.retain(|name, value| !(value.is_null() && is_of_another(name)));
+}
+
+/// In a request, `null` for a field that may be left out says that it was. Only there: an answer has what its schema says.
+fn leave_out_nulls(written: &Written, schema: &Value, json: &mut Value) {
+    if let Some(name) = schema["$ref"].as_str() {
+        if let Some(target) = written.defs.get(name.trim_start_matches("#/$defs/")) {
+            leave_out_nulls(written, target, json);
+        }
+        return;
+    }
+    if let Some(variants) = schema["oneOf"].as_array() {
+        leave_out_of_others(written, variants, json);
+    }
+    for variant in schema["oneOf"].as_array().into_iter().flatten() {
+        // `check` finds the one that is meant: a field that another one does not have is no field of it.
+        leave_out_nulls(written, variant, json);
+    }
+    if let Some(items) = json.as_array_mut() {
+        for item in items {
+            leave_out_nulls(written, &schema["items"], item);
+        }
+    } else if let Some(object) = json.as_object_mut() {
+        let required = schema["required"].as_array();
+        let is_required = |name: &str| required.is_some_and(|all| all.iter().any(|it| it == name));
+        for (name, field) in schema["properties"].as_object().into_iter().flatten() {
+            if object.get(name).is_some_and(Value::is_null) && !is_required(name) {
+                object.remove(name);
+            } else if let Some(value) = object.get_mut(name) {
+                leave_out_nulls(written, field, value);
+            }
+        }
+    }
 }
 
 /// A small part of JSON Schema: what the types of the API use. A field that the schema does not know is

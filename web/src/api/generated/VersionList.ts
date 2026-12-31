@@ -3,10 +3,10 @@ import type { KeptVersion } from "./KeptVersion";
 import type { PageVersion } from "./PageVersion";
 
 /**
- * Up to 50 versions of a page, newest first.
+ * The versions of a page, newest first.
  */
-export type VersionList = { versions: Array<KeptVersion>, 
+export type VersionList = { items: Array<KeptVersion>, 
 /**
- * Where the next part starts; `null` on the last one.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: PageVersion | null, };

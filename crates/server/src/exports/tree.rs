@@ -4,9 +4,7 @@
 //! its reader can open, and knows of no others.
 
 use time::OffsetDateTime;
-use zettel_api::{
-    ExportFormat, FileName, PageNode, Placement, Space, SpaceId, SpaceName, TreePage,
-};
+use zettel_api::{ExportFormat, FileName, PageNode, PartOf, Space, SpaceId, SpaceName};
 use zettel_db::{PageAccess, Refusal, Scope};
 use zettel_export::{Exported, Folder, Head, Leaf, Plan, WorkspaceRecord};
 
@@ -62,8 +60,8 @@ impl Wanted {
     fn may_have(&self, node: &PageNode) -> bool {
         match self {
             Self::Workspace => true,
-            Self::Space(space) => node.space_id == Some(*space),
-            Self::Page(page) => node.space_id == page.space_id(),
+            Self::Space(space) => node.in_space_id == Some(*space),
+            Self::Page(page) => node.in_space_id == page.space_id(),
         }
     }
 }
@@ -135,16 +133,16 @@ async fn leaves(
     let (mut leaves, mut bytes, mut after) = (Vec::new(), 0_usize, None);
     loop {
         // The rows of a database are pages as well, and the tree of the sidebar leaves them out.
-        let TreePage { pages, next } = state.db().every_page(scope, after).await?;
-        for node in pages.into_iter().filter(|node| wanted.may_have(node)) {
+        let part = state.db().every_page(scope, PartOf::behind(after)).await?;
+        for node in part.items.into_iter().filter(|node| wanted.may_have(node)) {
             bytes += FOR_A_PAGE + 2 * node.title.as_str().len();
             leaves.push(leaf(node));
         }
         // Before the next part is asked for: what is not counted is never there.
         kept.grow_to(bytes).await?;
-        match next {
-            Some(next) => after = Some(next),
-            None => return Ok(leaves),
+        after = part.next;
+        if after.is_none() {
+            return Ok(leaves);
         }
     }
 }
@@ -152,12 +150,9 @@ async fn leaves(
 fn leaf(node: PageNode) -> Leaf {
     Leaf {
         id: node.id,
-        space: node.space_id,
-        above: match node.placement {
-            Placement::Child { parent_id } => Some(parent_id),
-            Placement::Root | Placement::Detached => None,
-        },
-        position: node.position,
+        space: node.in_space_id,
+        above: node.parent_page_id,
+        position: node.sort_key,
         title: node.title,
     }
 }

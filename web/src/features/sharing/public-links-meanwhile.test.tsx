@@ -1,12 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { keys } from "@/api/keys";
+import { SURE_MS } from "@/api/named-once";
 import { apiFailure } from "@/test/api-mock";
 import { aPublicLink } from "@/test/sharing";
 
 import { ADDRESS, asked, L, open, plain, press } from "./links-testing";
-import { page_id, workspace_id } from "./testing";
+import { P, page_id, workspace_id } from "./testing";
 
 const RENEW = "Make a new address for the link without a name?";
 
@@ -30,6 +31,52 @@ describe("a link that somebody else has changed in the meantime", () => {
     // Not the end of that day in this browser: the very moment that somebody chose, wherever
     // they were. A new name must not make a link last longer, or shorter.
     expect(api.calls(`PUT ${L}`)[0]?.body).toEqual({ ...press.settings, name: "Radio" });
+  });
+
+  it("keeps what somebody else has narrowed when a name that was typed before is saved", async () => {
+    const wide = { ...press, settings: { ...press.settings, shows: "page_and_below" } } as const;
+    let now = asked([wide]);
+    const { user, api, act, row, queryClient } = await open(() => now, {
+      [`PUT ${L}`]: ({ body }) => aPublicLink({ id: press.id, settings: body }),
+    });
+    const change = async () => {
+      await act("the link “Press”", "Change…");
+      return within(await screen.findByRole("dialog", { name: "Change the link “Press”" }));
+    };
+    await row("Press");
+    await user.type((await change()).getByLabelText("Name"), " office");
+    await user.keyboard("{Escape}");
+    // Ben lets the link show the page alone, while her name for it waits in the browser.
+    now = asked([press]);
+    await queryClient.invalidateQueries();
+    await waitFor(async () => expect(await row("Press")).toHaveTextContent("Shows only this page"));
+    const form = await change();
+    expect(form.getByLabelText("Name")).toHaveValue("Press office");
+    await user.click(form.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.calls(`PUT ${L}`)).toHaveLength(1));
+    expect(api.calls(`PUT ${L}`)[0]?.body).toEqual({ ...press.settings, name: "Press office" });
+  });
+
+  it("says from the start that a day which was picked for a link is over by now", async () => {
+    const { user, part } = await open(() => asked([]));
+    const form = async () => {
+      await user.click(within(part).getByRole("button", { name: "New link…" }));
+      return within(await screen.findByRole("dialog", { name: "New public link" }));
+    };
+    const WHY = "A link cannot end on a day that is over.";
+    const first = await form();
+    // Nothing is wrong with a form that nobody has filled in.
+    expect(first.queryByText(WHY)).not.toBeInTheDocument();
+    // The days go by for a day that waits in the browser as they do for this one.
+    await user.type(first.getByLabelText("Ends on"), "2001-01-01");
+    await user.keyboard("{Escape}");
+    const again = await form();
+    expect(again.getByLabelText("Ends on")).toHaveValue("2001-01-01");
+    expect(again.getByRole("button", { name: "Make link" })).toBeDisabled();
+    expect(again.getByText(WHY)).toBeVisible();
+    await user.click(again.getByRole("button", { name: "No end day" }));
+    expect(again.queryByText(WHY)).not.toBeInTheDocument();
+    expect(again.getByRole("button", { name: "Make link" })).toBeEnabled();
   });
 
   it("does not say that the old address works when the link has ended", async () => {
@@ -118,5 +165,67 @@ describe("a list of links that could not be reloaded", () => {
     await waitFor(() => expect(part).toHaveTextContent("could not be reloaded"));
     expect(form).toBeInTheDocument();
     expect(within(form).getByLabelText("Name")).toHaveValue("Fair");
+  });
+});
+
+describe("a new link that the server has made before", () => {
+  const already = () =>
+    apiFailure("already_done", { made: { kind: "public_link", public_link_id: plain.id } });
+  const TAKE_BACK = "Take it back and make another";
+
+  /** The form for a new link, whose request comes to `answers` one after the other. */
+  async function making(...answers: (() => ReturnType<typeof apiFailure>)[]) {
+    const shownOnce = aPublicLink({ id: plain.id, address: "shown_once" });
+    const opened = await open(() => asked([shownOnce]), {
+      [`POST ${P}/public-links`]: () => answers.shift()?.() ?? { link: plain, address: ADDRESS },
+      [`DELETE ${L}`]: () => null,
+    });
+    const { user, part, row } = opened;
+    await row("No name");
+    const form = async () => {
+      await user.click(within(part).getByRole("button", { name: "New link…" }));
+      return within(await screen.findByRole("dialog", { name: "New public link" }));
+    };
+    return { ...opened, form };
+  }
+  const lost = (): never => {
+    throw new TypeError("Failed to fetch");
+  };
+
+  it("is not taken back when it may be in use by now: the next press makes another one beside it", async () => {
+    const { user, api, form } = await making(lost, already);
+    const first = await form();
+    await user.click(first.getByRole("button", { name: "Make link" }));
+    await first.findByText(/We don't know if the link was made/);
+    await user.click(first.getByRole("button", { name: "Cancel" }));
+
+    // She found it in the list and gave its address to Ben. An hour later she wants one for Cy.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 30 * SURE_MS);
+    const second = await form();
+    await user.click(second.getByRole("button", { name: "Make link" }));
+    await second.findByText(/This was done, but the answer got lost/);
+    expect(second.queryByText(/Take it back/)).not.toBeInTheDocument();
+    expect(second.queryByRole("button", { name: TAKE_BACK })).not.toBeInTheDocument();
+
+    await user.click(second.getByRole("button", { name: "Make link" }));
+    expect(await screen.findByDisplayValue(ADDRESS)).toBeInTheDocument();
+    expect(api.calls(`POST ${P}/public-links`)).toHaveLength(3);
+    expect(api.calls(`DELETE ${L}`)).toEqual([]);
+  });
+
+  it("is taken back in the form that has just said so, and never by one that is opened later", async () => {
+    const { user, api, form } = await making(already, already);
+    const first = await form();
+    await user.click(first.getByRole("button", { name: "Make link" }));
+    expect(await first.findByRole("button", { name: TAKE_BACK })).toBeInTheDocument();
+    await user.click(first.getByRole("button", { name: "Cancel" }));
+
+    // She may have given it a new address in the list meanwhile.
+    const later = await form();
+    expect(later.queryByRole("button", { name: TAKE_BACK })).not.toBeInTheDocument();
+    await user.click(later.getByRole("button", { name: "Make link" }));
+    await user.click(await later.findByRole("button", { name: TAKE_BACK }));
+    expect(await screen.findByDisplayValue(ADDRESS)).toBeInTheDocument();
+    expect(api.calls(`DELETE ${L}`)).toHaveLength(1);
   });
 });

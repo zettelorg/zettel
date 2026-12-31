@@ -8,10 +8,10 @@ import { SettingsPage } from "../shared/frame";
 
 function Audit() {
   const { id, name } = useWorkspace();
-  const log = useAuditLog(keys.audit(id), (before, signal) =>
+  const log = useAuditLog(keys.audit(id), (after, signal) =>
     request(
       "GET /api/workspaces/{workspace_id}/audit",
-      { path: { workspace_id: id }, query: { before } },
+      { path: { workspace_id: id }, query: { after } },
       signal,
     ),
   );

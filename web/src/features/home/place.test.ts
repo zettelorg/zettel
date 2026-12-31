@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildTree } from "@/features/tree";
 import { testId } from "@/test/ids";
-import { aChild, aDetached, aNode, aSpace } from "@/test/pages";
+import { aChild, aDetached, aNode, aSpace, atTop } from "@/test/pages";
 
 import { pathOf, shortPath, type Sources } from "./place";
 
@@ -25,7 +25,7 @@ describe("where a page is, for the right of its row", () => {
   });
 
   it("calls the reader's own space Private", () => {
-    const own = aNode(1, { space_id: testId("SpaceId", 2) });
+    const own = aNode(1, atTop(testId("SpaceId", 2)));
     expect(pathOf(sources(own), own)).toEqual(["Private"]);
   });
 
@@ -37,8 +37,14 @@ describe("where a page is, for the right of its row", () => {
     expect(pathOf(from, shared)).toEqual(["Shared with me"]);
   });
 
+  it("names the space of a page whose parent is not in the tree", () => {
+    // Page 2 can be opened, and is not here: the tree has no rows of a database, for one.
+    const below = aChild(3, 2);
+    expect(pathOf(sources(below), below)).toEqual(["Engineering"]);
+  });
+
   it("does not name a space the reader cannot open", () => {
-    const elsewhere = aNode(1, { space_id: null, position: null });
+    const elsewhere = aNode(1, { ...atTop(null), sort_key: null });
     expect(pathOf(sources(elsewhere), elsewhere)).toEqual(["Shared with me"]);
   });
 

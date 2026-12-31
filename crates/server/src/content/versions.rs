@@ -5,24 +5,23 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    Block, CompareWith, PageId, PageVersion, RenameVersion, VersionBody, VersionChanges, VersionId,
-    VersionList, VersionMarkdown, WorkspaceId,
+    Block, CompareWith, KeptVersion, PageId, PartOf, RenameVersion, VersionBody, VersionChanges,
+    VersionId, VersionList, VersionMarkdown, WorkspaceId,
 };
 use zettel_db::Scope;
 use zettel_db::body::{PageHistory, VersionText};
 use zettel_doc::blocks::compare;
 use zettel_doc::markdown::Rendered;
 
-use super::markdown::rendered;
 use super::memory::{Claim, Size, Work, claim, whose};
+use super::reading::rendered;
 use super::stored::{self, Content};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{Before, Body, PathParams, Query};
+use crate::http::{Body, PathParams, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState, Lane};
 
@@ -53,7 +52,7 @@ async fn blocks_of(
     Ok((text.blocks().await?, claim))
 }
 
-/// Lists up to 50 older versions of a page, newest first.
+/// Lists the older versions of a page, newest first.
 ///
 /// The first one is kept some seconds after the first words. Then one is kept about every ten minutes while people write,
 /// when all have left, and before something replaces the text. As they get older fewer and fewer are left, but for the
@@ -71,7 +70,7 @@ async fn blocks_of(
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
-        ("before" = Option<PageVersion>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<VersionList>,
     ),
     responses(
         (status = 200, description = "One part of the versions", body = VersionList),
@@ -82,10 +81,10 @@ pub(crate) async fn list_versions(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Query(Before { before }): Query<Before<PageVersion>>,
+    Query(part): Query<PartOf<VersionList>>,
 ) -> Result<Json<VersionList>, AppError> {
     let page = state.db().page_history(&scope, page_id).await?;
-    Ok(Json(state.db().versions(&page, before).await?))
+    Ok(Json(state.db().versions(&page, part).await?))
 }
 
 /// Gets an older version of a page as blocks.
@@ -273,7 +272,7 @@ async fn with_the_page(
 
 /// Gives an older version of a page a name, or takes the name away.
 ///
-/// A version with a name is kept as long as the page. Without one it can be deleted because of its age, within the
+/// `name` as `""` takes it away. A version with a name is kept as long as the page. Without one it can be deleted because of its age, within the
 /// hour.
 #[utoipa::path(
     put,
@@ -293,7 +292,7 @@ async fn with_the_page(
     ),
     request_body = RenameVersion,
     responses(
-        (status = 204, description = "It is called that now"),
+        (status = 200, description = "The version as it is now", body = KeptVersion),
         Refusals,
     )
 )]
@@ -305,10 +304,9 @@ pub(crate) async fn rename_version(
         version_id,
     }): PathParams<VersionPath>,
     Body(RenameVersion { name }): Body<RenameVersion>,
-) -> Result<StatusCode, AppError> {
-    let renamed = state
-        .db()
-        .rename_version(&scope, page_id, version_id, name.as_ref());
-    renamed.await?;
-    Ok(StatusCode::NO_CONTENT)
+) -> Result<Json<KeptVersion>, AppError> {
+    let name = Option::from(name);
+    let db = state.db();
+    let renamed = db.rename_version(&scope, page_id, version_id, name.as_ref());
+    Ok(Json(renamed.await?))
 }

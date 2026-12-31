@@ -6,7 +6,8 @@ const lifetimes: Record<InviteLifetime, string> = {
   month: "30 days",
 };
 
-/** How long an invite's link can work, for the field that chooses it. */
-export const lifetimeOptions = (["day", "week", "month"] as const satisfies InviteLifetime[]).map(
-  (value) => ({ value, label: lifetimes[value] }),
-);
+/** How long an invite's link can work, the shortest first. */
+export const lifetimeOrder = ["day", "week", "month"] as const satisfies InviteLifetime[];
+
+/** The same, for the field that chooses it. */
+export const lifetimeOptions = lifetimeOrder.map((value) => ({ value, label: lifetimes[value] }));

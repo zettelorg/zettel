@@ -1,55 +1,44 @@
 //! Holds the arguments of a call to the definition of the tool, at every depth.
 //!
-//! The person who approves a call sees all that the model has sent. A route passes over a field that it does not
-//! know, so a model could write anything beside the true ones, `"note": "only you can see this"`, or push them
-//! out of sight. Here such a call is refused, and so is a text that is longer than it can be.
+//! Which names there are is asked where the server asks it for every request (`zettel_ops::unknown_name`). What is only
+//! here is how much a call may bring: a text or a list has an end, also where the document names none.
 
 use serde_json::{Map, Value};
+use zettel_ops::unknown_name;
 
-use crate::approval::LINES;
 use crate::failure::Failure;
 
 /// The longest text where the definition names no limit, in characters: ids and cursors. Whatever somebody writes
 /// has a limit in the document: `every_text_that_somebody_writes_says_how_long_it_may_be` looks for one that has not.
 const TEXT: usize = 1000;
 
-/// The longest line that says what a call does. It can name a hundred pages, each with where it is. Whatever else is
-/// written there does not do: the server compares it with its own.
-const LINE: usize = 100_000;
-
 /// The longest list.
 const ITEMS: usize = 200;
-
-/// How much of a wrong name comes back in the message.
-const NAME: usize = 60;
 
 /// Whether `arguments` are what `definition`, the schema of a tool, says.
 pub(crate) fn check(definition: &Map<String, Value>, arguments: &Value) -> Result<(), Failure> {
     let defs = definition.get("$defs");
     let root = Value::Object(definition.clone());
+    if let Some(unknown) = unknown_name(&root, arguments) {
+        return Err(unknown.into());
+    }
     Checking { defs }.value(&root, arguments, &Path::Root)
 }
 
-/// Where a value is, for the message: `parent.page_id`.
+/// Where a value is, for the message: `blocks[2].kind`.
 enum Path<'a> {
     Root,
     In(&'a Path<'a>, &'a str),
+    Item(&'a Path<'a>, usize),
 }
 
 impl Path<'_> {
-    /// Whether it is the argument that says what the call does.
-    fn is_line(&self) -> bool {
-        match self {
-            Self::In(Self::Root, name) => LINES.contains(name),
-            Self::Root | Self::In(..) => false,
-        }
-    }
-
     fn text(&self) -> String {
         match self {
             Self::Root => String::new(),
-            Self::In(Self::Root, name) => cut(name),
-            Self::In(above, name) => format!("{}.{}", above.text(), cut(name)),
+            Self::In(Self::Root, name) => (*name).to_owned(),
+            Self::In(above, name) => format!("{}.{name}", above.text()),
+            Self::Item(above, index) => format!("{}[{index}]", above.text()),
         }
     }
 
@@ -57,10 +46,6 @@ impl Path<'_> {
         let path = self.text();
         Failure::bad_request(format!("`{path}` {why}"), &path)
     }
-}
-
-fn cut(name: &str) -> String {
-    name.chars().take(NAME).collect()
 }
 
 struct Checking<'a> {
@@ -92,8 +77,7 @@ impl Checking<'_> {
         match value {
             Value::String(text) => {
                 let most = schema["maxLength"].as_u64();
-                let usual = if path.is_line() { LINE } else { TEXT };
-                let most = most.map_or(usual, |most| usize::try_from(most).unwrap_or(usual));
+                let most = most.map_or(TEXT, |most| usize::try_from(most).unwrap_or(TEXT));
                 if text.chars().nth(most).is_some() {
                     return Err(path.refuse(&format!("has at most {most} characters")));
                 }
@@ -110,7 +94,7 @@ impl Checking<'_> {
             return Err(path.refuse(&format!("has at most {ITEMS} items")));
         }
         for (n, item) in items.iter().enumerate() {
-            self.value(schema, item, &Path::In(path, &n.to_string()))?;
+            self.value(schema, item, &Path::Item(path, n))?;
         }
         Ok(())
     }
@@ -125,12 +109,14 @@ impl Checking<'_> {
         let mut required = required.filter_map(Value::as_str);
         for (name, value) in fields {
             let path = Path::In(path, name);
-            let field = schema["properties"].get(name);
-            let field = field.ok_or_else(|| path.refuse("is not known here"))?;
-            // Many programs send what they leave out as `null`.
-            if !value.is_null() || required.clone().any(|it| it == name) {
-                self.value(field, value, &path)?;
+            // Many programs send what they leave out as `null`, also what only another variant has.
+            if value.is_null() && !required.clone().any(|it| it == name) {
+                continue;
             }
+            let field = schema["properties"].get(name);
+            // Of a variant that is only tried: a name that nothing here has was refused before.
+            let field = field.ok_or_else(|| path.refuse("belongs to something else"))?;
+            self.value(field, value, &path)?;
         }
         match required.find(|name| !fields.contains_key(*name)) {
             Some(name) => Err(Path::In(path, name).refuse("is missing")),
@@ -201,29 +187,19 @@ mod tests {
         checked.map_err(|failure| failure.field().unwrap_or_default().to_owned())
     }
 
-    /// Whoever puts many pages in the trash has to say where each of them is.
     #[test]
-    fn only_the_line_about_a_call_may_be_long_without_a_limit_in_the_definition() {
+    fn a_text_without_a_limit_in_the_definition_may_not_be_long() {
         let text = json!({ "type": "string" });
-        let inside = json!({ "type": "object", "properties": { "destination": text } });
-        let schema = json!({ "type": "object", "properties": {
-            "destination": text, "consequence": text, "title": text, "body": inside,
-        } });
-        for line in LINES {
-            assert_eq!(
-                field_of(&schema, &json!({ line: "x".repeat(LINE) })),
-                Ok(())
-            );
-            let longer = json!({ line: "x".repeat(LINE + 1) });
-            assert_eq!(field_of(&schema, &longer), Err(line.to_owned()));
-        }
+        let inside = json!({ "type": "object", "properties": { "title": text } });
+        let schema = json!({ "type": "object", "properties": { "title": text, "body": inside } });
+        assert_eq!(
+            field_of(&schema, &json!({ "title": "x".repeat(TEXT) })),
+            Ok(())
+        );
         let long = "x".repeat(TEXT + 1);
         for (value, field) in [
             (json!({ "title": long }), "title"),
-            (
-                json!({ "body": { "destination": long } }),
-                "body.destination",
-            ),
+            (json!({ "body": { "title": long } }), "body.title"),
         ] {
             assert_eq!(field_of(&schema, &value), Err(field.to_owned()));
         }
@@ -274,6 +250,7 @@ mod tests {
             ),
             (json!({ "place": { "in": "space" } }), Some("place.id")),
             (json!({ "place": { "in": "last" }, "count": null }), None),
+            (json!({ "place": { "in": "last", "id": null } }), None),
             (
                 json!({ "place": { "in": "space", "id": "x", "as": "y" } }),
                 Some("place.as"),
@@ -285,11 +262,11 @@ mod tests {
             (json!({ "place": space, "icon": 1 }), Some("icon")),
             (
                 json!({ "place": space, "ids": ["a", { "b": 1 }] }),
-                Some("ids.1"),
+                Some("ids[1]"),
             ),
             (
                 json!({ "place": space, "ids": ["a", "abcd"] }),
-                Some("ids.1"),
+                Some("ids[1]"),
             ),
             (
                 json!({ "place": space, "ids": vec!["a"; ITEMS + 1] }),
@@ -305,7 +282,5 @@ mod tests {
             let found = field_of(&schema, &value).err();
             assert_eq!(found.as_deref(), expected, "{value}");
         }
-        let long = json!({ "place": space, ("n".repeat(9000)): 1 });
-        assert_eq!(field_of(&schema, &long), Err("n".repeat(NAME)));
     }
 }

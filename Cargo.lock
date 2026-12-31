@@ -5736,6 +5736,7 @@ dependencies = [
 name = "zettel-api"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "hex",
  "regex",
  "serde",
@@ -5993,6 +5994,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+ "tokio-util",
  "tower",
  "tracing",
  "url",
@@ -6040,7 +6042,9 @@ dependencies = [
 name = "zettel-ops"
 version = "0.0.0"
 dependencies = [
+ "serde",
  "serde_json",
+ "strsim",
  "thiserror",
  "utoipa",
 ]
@@ -6094,6 +6098,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "serde_urlencoded",
  "sha2 0.11.3",
  "socket2",
  "tempfile",
@@ -6180,15 +6185,14 @@ name = "zettel-tools"
 version = "0.0.0"
 dependencies = [
  "axum",
- "base64 0.23.1",
  "proptest",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
+ "tokio-util",
  "tower",
  "tracing",
- "unicode-normalization",
  "url",
  "uuid",
  "zettel-api",

@@ -3,17 +3,50 @@
 use anyhow::Result;
 use axum::http::Method;
 use serde_json::{Value, json};
-use zettel_api::{Page, PageId, SearchResponse};
+use zettel_api::{IndexState, Page, PageId, SearchResponse};
 use zettel_test_support::fixtures::TagWorld;
 
 use super::{Library, filtered, query, titles};
 
 fn has(page: PageId) -> impl Fn(&SearchResponse) -> bool {
-    move |answer| answer.hits.iter().any(|hit| hit.page.id == page)
+    move |answer| answer.items.iter().any(|hit| hit.id == page)
 }
 
 fn has_not(page: PageId) -> impl Fn(&SearchResponse) -> bool {
     move |answer| !has(page)(answer)
+}
+
+/// A program makes a page and looks for it at once. It finds it, or is told that something is missing: it must never
+/// take it for a page that is not there, and make it twice.
+#[tokio::test]
+async fn whoever_makes_a_page_and_searches_at_once_finds_it_or_hears_that_it_is_missing()
+-> Result<()> {
+    let library = Library::new().await?;
+    let member = library.member();
+    let never_wrong = |page| {
+        move |answer: &SearchResponse| {
+            let is_there = has(page)(answer);
+            assert!(
+                is_there || answer.index == IndexState::Building,
+                "{answer:?}"
+            );
+            is_there
+        }
+    };
+    for word in ["Harbour", "Lighthouse", "Marigold"] {
+        let new = json!({ "space_id": library.pages.team.id, "title": word });
+        let made = library.act(member, Method::POST, "/pages", new).await?;
+        let page = made.json::<Page>()?.id;
+        library
+            .until(member, &query(word), never_wrong(page))
+            .await?;
+        let renamed = json!({ "title": format!("{word}s and boats") });
+        let at = format!("/pages/{}", page.0);
+        library.act(member, Method::PATCH, &at, renamed).await?;
+        let boats = query(&format!("{word}s boats"));
+        library.until(member, &boats, never_wrong(page)).await?;
+    }
+    library.close().await
 }
 
 /// Everything that changes what a search finds, one after the other, while the index is open.
@@ -26,15 +59,14 @@ async fn whatever_changes_is_found_by_what_it_is_now() -> Result<()> {
     assert_eq!(library.titles(member, &query("harbour")).await?, [""; 0]);
 
     let new = json!({
-        "parent": { "in": "space", "space_id": p.team.id }, "order": { "to": "last" },
-        "title": "Harbour walk", "icon": null,
+        "space_id": p.team.id, "title": "Harbour walk",
     });
     let made = library.act(member, Method::POST, "/pages", new).await?;
-    let page = made.json::<Page>()?.node.id;
+    let page = made.json::<Page>()?.id;
     let at = |rest: &str| format!("/pages/{}{rest}", page.0);
     library.until(member, &query("harbour"), has(page)).await?;
 
-    let renamed = json!({ "edit": "set_title", "title": "Lighthouse walk" });
+    let renamed = json!({ "title": "Lighthouse walk" });
     library.act(member, Method::PATCH, &at(""), renamed).await?;
     library
         .until(member, &query("lighthouse"), has(page))
@@ -43,14 +75,14 @@ async fn whatever_changes_is_found_by_what_it_is_now() -> Result<()> {
         .until(member, &query("harbour"), has_not(page))
         .await?;
 
-    let named = json!({ "edit": "set_other_names", "names": ["Leuchtturm"] });
+    let named = json!({ "other_names": ["Leuchtturm"] });
     library.act(member, Method::PATCH, &at(""), named).await?;
     library
         .until(member, &query("leuchtturm"), has(page))
         .await?;
 
     let tag = format!("{}/{}", at("/tags"), tags.unused.0);
-    let tagged = filtered("", &json!([{ "filter": "tag", "tag_id": tags.unused }]));
+    let tagged = filtered("", &json!({ "tag_ids": [tags.unused] }));
     library.act(member, Method::PUT, &tag, Value::Null).await?;
     library.until(member, &tagged, has(page)).await?;
     library
@@ -65,7 +97,7 @@ async fn whatever_changes_is_found_by_what_it_is_now() -> Result<()> {
     assert!(has_not(page)(
         &library.search(member, &query("lighthouse")).await?
     ));
-    let back = json!({ "to": "original" });
+    let back = json!({});
     library
         .act(member, Method::POST, &at("/restore"), back)
         .await?;

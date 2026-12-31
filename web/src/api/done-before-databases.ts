@@ -1,5 +1,6 @@
 import { asked, never, nothing, type Again, type Change } from "./done-before-kinds";
 import type { Ask } from "./found-again";
+import { itemsOf } from "./list";
 import type {
   Made,
   OptionId,
@@ -34,9 +35,11 @@ async function page(ask: Ask, workspace_id: WorkspaceId, page_id: PageId | undef
 
 /** A property that the reader knows, among all of them. One that only a database has is not there. */
 async function property(ask: Ask, workspace_id: WorkspaceId, property_id: PropertyId | undefined) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/properties", {
-    path: { workspace_id },
-  });
+  const all = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/properties", {
+      path: { workspace_id },
+    }),
+  );
   return all.find(({ id }) => id === property_id);
 }
 
@@ -65,11 +68,17 @@ async function view(ask: Ask, path: OfDatabase, view_id: ViewId | undefined) {
 }
 
 export const databases: { [Route in Here]: Again<Route> } = {
-  "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": ({
+    ask,
+    input: { path },
+  }) => database(ask, path),
   "DELETE /api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/properties/{property_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}": nothing,
-  "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": nothing,
+  "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}": ({
+    ask,
+    input: { path },
+  }) => database(ask, path),
   // Which rows a change of many took, only its first answer says.
   "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/rows": asked,
   "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/rows/{row_page_id}": asked,
@@ -81,9 +90,11 @@ export const databases: { [Route in Here]: Again<Route> } = {
     ask,
     input: { path },
   }) => {
-    const all = await ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/properties", {
-      path: { workspace_id: path.workspace_id, page_id: path.page_id },
-    });
+    const all = await itemsOf(
+      ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/properties", {
+        path: { workspace_id: path.workspace_id, page_id: path.page_id },
+      }),
+    );
     return all.find((one) => one.id === path.property_id)?.now;
   },
   "PATCH /api/workspaces/{workspace_id}/properties/{property_id}": ({ ask, input: { path } }) =>

@@ -4,8 +4,10 @@ use std::collections::BTreeSet;
 
 use anyhow::Result;
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, BlockColor, Tag, TagEdit, TagId, TokenScope};
-use zettel_db::{Constraint, DbError, Intent, WorkspaceSignal};
+use zettel_api::{
+    ApiErrorCode, BlockColor, PartOf, Tag, TagEdit, TagId, TokenActivityId, TokenScope,
+};
+use zettel_db::{Constraint, DbError, WorkspaceSignal};
 use zettel_test_support::fixtures::{PageWorld, TagWorld};
 
 use super::{name, new, rename, tagged, told_of_a_tag, touched};
@@ -45,7 +47,7 @@ async fn a_tag_is_made_changed_and_deleted() -> Result<()> {
         [WorkspaceSignal::TagsChanged(Vec::new())]
     );
     let color = BlockColor::Rose;
-    let edit = TagEdit::SetColor { color };
+    let edit = TagEdit::Recolor { color };
     let edited = db.edit_tag(member, soup.id, &edit);
     assert_eq!(edited.await?, Tag { color, ..renamed });
     assert_eq!(
@@ -75,7 +77,7 @@ async fn what_is_written_down_about_a_program_names_the_tag_that_it_made() -> Re
     let stage = Stage::new().await?;
     let (db, a) = (&stage.db, &stage.world.a);
     let program = token_scope(&stage.test_db, db, a, &a.member, TokenScope::Write).await?;
-    let program = db.begin_activity(program, "create_tag", None, Intent::ToChange);
+    let program = db.begin_activity(program, TokenActivityId::generate(), "create_tag", None);
     let made = db.create_tag(&program.await?, &new("Soup")?).await?;
     let about = "SELECT subject_id::text FROM token_activity WHERE operation = 'create_tag'";
     let about = stage.test_db.texts(about, &[]).await?;
@@ -171,7 +173,7 @@ async fn search_reads_nothing_again_for_a_new_name() -> Result<()> {
     let mut known = BTreeSet::new();
     touched(&stage, &mut known).await?;
     let color = BlockColor::Violet;
-    for edit in [rename("Other")?, TagEdit::SetColor { color }] {
+    for edit in [rename("Other")?, TagEdit::Recolor { color }] {
         db.edit_tag(&stage.member, tags.internal, &edit).await?;
     }
     assert_eq!(touched(&stage, &mut known).await?, BTreeSet::new());
@@ -198,7 +200,7 @@ async fn a_tag_of_another_workspace_is_unknown() -> Result<()> {
         let edited = db.edit_tag(&both, tag, &rename("Mine")?).await;
         assert_eq!(refused_as(edited), Some(ApiErrorCode::NotFound));
         db.delete_tag(&both, tag).await?;
-        let listed = db.tagged_pages(&both, tag, None).await;
+        let listed = db.tagged_pages(&both, tag, PartOf::default()).await;
         assert_eq!(code(listed), Some(ApiErrorCode::NotFound));
     }
     assert_eq!(tenant_rows(&stage.test_db, b.id).await?, before);

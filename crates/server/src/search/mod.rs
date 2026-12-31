@@ -11,10 +11,12 @@ mod listen;
 mod look;
 mod marks;
 mod opening;
+mod own;
 mod place;
 mod room;
 mod service;
 mod shared;
+mod spaces;
 #[cfg(test)]
 mod stale_tests;
 #[cfg(test)]
@@ -49,12 +51,16 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(rebuild_search))
 }
 
-/// Searches the titles and the text of the pages that the caller can see, up to 20 at a time.
+/// Finds pages by words, place, tag, person or date, up to 20 at a time.
 ///
-/// Without any text, it lists the newest pages that the filters leave. A filter that names something the
-/// caller cannot see leaves none. A POST, so that no address says what somebody looks for. To go on, send the
-/// same search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters, or
-/// `after` is from another search. `search_too_broad`: it matches too much to look through.
+/// It finds only pages that the caller can see. Every field may be left out, and a page has to fit all that are there.
+/// Without `text` it lists the pages that were edited last. Of the things in one list a page has to fit one: `{"text":
+/// "invoice", "tags": ["Taxes", "2026"], "edited_from": "2026-12-01"}` finds pages with either tag. Something that the
+/// caller cannot see fits no page, but a name in `tags` or `created_by` that is none is refused. `spaces` in the answer are
+/// spaces that are called so: `get_page_tree` shows what is in one. A day is one in UTC, and either end may
+/// stand alone. A POST, so that no address says what somebody looks for. To go on, send the same search with the `next`
+/// of the answer as its `after`. `bad_request`: there is no tag of that name, several people are called that, a list names
+/// more than 20 things, or `after` is from another search. `not_found`: nobody is called that. `search_too_broad`: it matches too much to look through.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/search",
@@ -83,9 +89,11 @@ pub(crate) async fn search_pages(
     place: Place,
     Body(search): Body<SearchRequest>,
 ) -> Result<Json<SearchResponse>, AppError> {
+    // It keeps its place meanwhile: nothing else says how many may wait there at the same time.
+    let own = own::wait(state.search(), &scope).await?;
     // Searches have a line of their own. Somebody whose searches take long can still open a page.
     place.give_back();
-    Ok(Json(flow::search(&state, &scope, search).await?))
+    Ok(Json(flow::search(&state, &scope, search, own).await?))
 }
 
 /// Shows the state of the search index of the workspace.

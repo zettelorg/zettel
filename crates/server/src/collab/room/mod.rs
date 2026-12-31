@@ -12,9 +12,12 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use tokio::sync::{mpsc, oneshot};
-use zettel_api::{AccessLevel, BodyPoint, UserId};
-use zettel_collab::{CloseReason, EditRefused, Entering, PeerId, Plan, Reserve, Room, StateVector};
+use zettel_api::{AccessLevel, BodyPoint, QuotedWords, UserId};
+use zettel_collab::{
+    CloseReason, EditRefused, Entering, PeerId, Plan, QuoteRefused, Reserve, Room, StateVector,
+};
 use zettel_doc::engine::{OctoEngine, TextRange, UpdateWeight};
+use zettel_doc::markdown::Names;
 
 use super::memory::Load;
 use super::outbox::Outbox;
@@ -76,6 +79,13 @@ pub(super) enum ToRoom {
     Words {
         range: TextRange,
         reply: oneshot::Sender<Result<Vec<String>, EditRefused>>,
+    },
+    /// Where the words are that somebody has quoted for a comment.
+    Quoted {
+        quote: QuotedWords,
+        /// What the pages and people in the text are called for whoever asks.
+        names: Names,
+        reply: oneshot::Sender<Result<TextRange, QuoteRefused>>,
     },
     /// How far the document is, if it is exactly at this entry.
     HowFar {

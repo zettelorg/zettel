@@ -5,12 +5,16 @@ use zettel_api::ApiErrorCode;
 use zettel_ops::{Operation, Schemas};
 
 use crate::arguments::how_to_say;
-use crate::client::{ClientError, Code, Refusal, Sent};
+use crate::client::{ClientError, Code, Refusal};
 use crate::done_before;
 use crate::exit::Exit;
 use crate::output::{self, Form};
 use crate::problem::{Problem, checked};
 use crate::text::Clean;
+
+/// For a change of which nobody says whether it was made.
+pub(crate) const LOOK_FIRST: &str =
+    "It may have been done: check first, and do not simply repeat it";
 
 /// Says on standard error what went wrong. `route` is the one that the command was made from.
 pub(crate) fn failure(
@@ -40,18 +44,23 @@ fn error(problem: &Problem) -> Option<&ClientError> {
 
 /// What went wrong, and what somebody can do about it.
 pub(crate) fn line(problem: &Problem, route: Option<(&Schemas, &Operation)>) -> String {
-    let said = match error(problem) {
-        Some(ClientError::Refused(refusal)) => said(refusal, route),
+    let said = match error(problem).map(ClientError::last) {
+        Some(ClientError::Refused(refusal) | ClientError::OtherVersion { refusal, .. }) => {
+            said(refusal, route)
+        }
         Some(_) | None => problem.to_string(),
     };
     let next = match problem {
-        Problem::Unsure { check, .. } => Some(format!(
-            "It may have been done: check first, and do not simply repeat it{}",
-            checked(check.as_deref())
-        )),
+        Problem::Unsure { check, .. } => Some(format!("{LOOK_FIRST}{}", checked(check.as_deref()))),
         Problem::Client(ClientError::Refused(refusal)) if refusal.is_done() => {
             Some(done_before::next(refusal.made, route))
         }
+        Problem::Client(ClientError::OtherVersion { server_version, .. }) => Some(format!(
+            "The server is another version, {}, and this ztl is {}: they may not say the same in the same way. Use the \
+             ztl of the server's version",
+            Clean::line(server_version).cut(100).as_str(),
+            crate::VERSION
+        )),
         Problem::Client(error) => next_step(error).map(str::to_owned),
         Problem::Usage(_)
         | Problem::SignedOut(_)
@@ -78,18 +87,22 @@ fn said(refusal: &Refusal, route: Option<(&Schemas, &Operation)>) -> String {
 fn next_step(error: &ClientError) -> Option<&'static str> {
     match error {
         ClientError::Refused(refusal) => after_refusal(refusal),
-        ClientError::Unreachable { sent, .. } => Some(match sent {
-            Sent::Nothing => "Nothing was sent: check the address and try again",
-            Sent::Perhaps => "Try again",
+        ClientError::Unreachable { loss, .. } => Some(if loss.may_have_arrived() {
+            "Try again"
+        } else {
+            "Nothing was sent: check the address and try again"
         }),
         ClientError::TooOld { .. }
+        | ClientError::OtherVersion { .. }
         | ClientError::Foreign { .. }
         | ClientError::Redirected { .. }
         | ClientError::TooLarge { .. }
         | ClientError::NotUnderstood { .. }
         | ClientError::Path(_)
         | ClientError::NoRoute(_)
-        | ClientError::NoClient(_) => None,
+        | ClientError::NoClient(_)
+        // `Problem::Unsure` has said more than this.
+        | ClientError::Repeated(_) => None,
     }
 }
 
@@ -118,7 +131,7 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
             "If anybody with the link may read it, repeat it with --public accept. A token cannot agree to that",
         ),
         ApiErrorCode::TitleChanged => {
-            Some("Look at the page with `ztl pages get`, then say that title with --expected")
+            Some("Look at the page with `ztl pages get`, then say that title with --expected-titles")
         }
         ApiErrorCode::InheritedAccessIsWider => {
             Some("Restrict the page first, with `ztl sharing restrict-page`")
@@ -128,7 +141,7 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         }
         ApiErrorCode::ValueChanged => {
             Some(
-                "Read the properties of the page again, and say what is there now with --expected.seen: empty, text with --expected.text, or url with --expected.url",
+                "Read what is there now, and say that as what may be replaced. For a page: --expected-icon or --expected-other-names. For a property of one: --expected.seen, as empty, text with --expected.text, or url with --expected.url",
             )
         }
         ApiErrorCode::PageDamaged => {
@@ -140,7 +153,8 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         ApiErrorCode::OutcomeUnknown
         | ApiErrorCode::Unavailable
         | ApiErrorCode::RateLimited
-        | ApiErrorCode::PageBusy => Some("Try again later"),
+        | ApiErrorCode::PageBusy
+        | ApiErrorCode::StillFetching => Some("Try again later"),
         ApiErrorCode::BadRequest
         | ApiErrorCode::NotYourImport
         // Its own words say what to do.

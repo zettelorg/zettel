@@ -16,7 +16,7 @@ pub(super) async fn caller(parts: &Parts, state: &AppState) -> Result<Caller, Ap
     let credential = program.as_ref().map(|program| program.credential());
     let Some(Credential::Token {
         workspace_id,
-        scope,
+        power,
         space,
         ..
     }) = credential
@@ -27,7 +27,7 @@ pub(super) async fn caller(parts: &Parts, state: &AppState) -> Result<Caller, Ap
     let authorization = authorization.ok_or(Refusal::SIGN_IN_FIRST)?;
     Ok(Caller {
         workspace_id: *workspace_id,
-        scope: *scope,
+        power: *power,
         reach: *space,
         authorization: secret(authorization),
     })
@@ -41,7 +41,7 @@ fn secret(mut value: HeaderValue) -> HeaderValue {
 
 #[cfg(test)]
 mod tests {
-    use zettel_api::{TokenScope, WorkspaceId};
+    use zettel_api::{TokenPower, TokenScope, WorkspaceId};
 
     use super::*;
 
@@ -49,7 +49,7 @@ mod tests {
     fn a_caller_can_be_written_down_without_the_token() {
         let caller = Caller {
             workspace_id: WorkspaceId::generate(),
-            scope: TokenScope::Read,
+            power: TokenPower::OfScope(TokenScope::Read),
             reach: None,
             authorization: secret(HeaderValue::from_static("Bearer ztl_pat_x")),
         };

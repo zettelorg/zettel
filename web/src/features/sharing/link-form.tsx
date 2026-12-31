@@ -6,6 +6,7 @@ import { messageAt } from "@/api/form-problem";
 import { limits } from "@/api/limits";
 import type { PublicLinkSettings, PublicReach } from "@/api/types";
 import { FormDialog, problemIn, type Refusals } from "@/features/settings";
+import { useFormDraft } from "@/lib/form-draft";
 import { IconButton, Select, TextField } from "@/ui";
 
 import { dayOf, endOf, today } from "./end-day";
@@ -15,6 +16,8 @@ export const reachNames: Record<PublicReach, string> = {
   page_and_below: "this page and the pages below it",
   page: "only this page",
 };
+
+const reachOrder = ["page_and_below", "page"] as const satisfies PublicReach[];
 
 const reaches: { value: PublicReach; label: string }[] = [
   { value: "page_and_below", label: "This page and the pages below it" },
@@ -27,6 +30,8 @@ const reachMeans: Record<PublicReach, string> = {
 };
 
 export interface LinkFormProps {
+  /** What the form is of, by which it is kept while it is filled in: see `useFormDraft`. */
+  about: string;
   title: string;
   description: string;
   /** The verb of what the form does: "Make link". */
@@ -39,7 +44,8 @@ export interface LinkFormProps {
   known: Refusals;
   /** What to say when no answer came: the whole sentence. */
   unknown: string;
-  onSubmit: (settings: PublicLinkSettings) => void;
+  /** Sends the settings, and tells when the server has them: nothing of them is kept then. */
+  onSubmit: (settings: PublicLinkSettings) => Promise<unknown>;
   onClose: () => void;
 }
 
@@ -48,6 +54,7 @@ export interface LinkFormProps {
  * the day on which it ends. Nothing is sent before the button is pressed, and no day that is over.
  */
 export function LinkForm({
+  about,
   title,
   description,
   submitLabel,
@@ -58,10 +65,14 @@ export function LinkForm({
   onSubmit,
   onClose,
 }: LinkFormProps) {
-  const [name, setName] = useState<string>(settings.name ?? "");
-  const [shows, setShows] = useState(settings.shows);
-  const [day, setDay] = useState(settings.ends_at === null ? "" : dayOf(settings.ends_at));
-  const [left, setLeft] = useState(false);
+  const form = useFormDraft(about, (kept) => ({
+    name: kept.text("name", settings.name ?? ""),
+    shows: kept.choice("shows", reachOrder, settings.shows),
+    day: kept.text("day", settings.ends_at === null ? "" : dayOf(settings.ends_at)),
+  }));
+  const { name, shows, day } = form.fields;
+  // A day that the form begins with was not typed just now: one that is over by now is said at once.
+  const [left, setLeft] = useState(true);
   const first = today();
   // A day that was not changed stays the very moment that it was: whoever picked it may have been in
   // another time zone, and a new name must not make the link last longer.
@@ -84,14 +95,21 @@ export function LinkForm({
       error={messageAt(problem, "form")}
       onSubmit={() => {
         const said = name.trim();
-        onSubmit({ name: said === "" ? null : said, shows, ends_at: day === "" ? null : ends_at });
+        form.storedBy(
+          onSubmit({
+            name: said === "" ? null : said,
+            shows,
+            ends_at: day === "" ? null : ends_at,
+          }),
+        );
       }}
       onClose={onClose}
+      draft={form}
     >
       <TextField
         label="Name"
         value={name}
-        onValueChange={setName}
+        onValueChange={(next) => form.change({ name: next })}
         maxLength={limits.public_link_name_chars}
         autoComplete="off"
         description="Tells this link from the others of the page: who it is for. Only people with full access to the page and the admins of the workspace see it, never a visitor."
@@ -100,7 +118,7 @@ export function LinkForm({
       <Select
         label="Shows"
         value={shows}
-        onValueChange={setShows}
+        onValueChange={(next) => form.change({ shows: next })}
         options={reaches}
         description={reachMeans[shows]}
       />
@@ -110,7 +128,7 @@ export function LinkForm({
         min={first}
         value={day}
         onValueChange={(typed) => {
-          setDay(typed);
+          form.change({ day: typed });
           setLeft(false);
         }}
         onBlur={() => setLeft(true)}
@@ -125,7 +143,7 @@ export function LinkForm({
               variant="ghost"
               label="No end day"
               icon={X}
-              onClick={() => setDay("")}
+              onClick={() => form.change({ day: "" })}
             />
           )
         }

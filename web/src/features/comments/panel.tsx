@@ -49,7 +49,7 @@ function Listed({ state, who, frozen }: ListedProps) {
   const named = useMemo(() => asked.data?.pages.map((part) => part.named), [asked.data]);
   const reader = useReader(who, named);
   const { detached, others } = useMemo(
-    () => apart((asked.data?.pages ?? []).flatMap((part) => part.threads)),
+    () => apart((asked.data?.pages ?? []).flatMap((part) => part.items)),
     [asked.data],
   );
   if (asked.data === undefined) {

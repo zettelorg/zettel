@@ -4,13 +4,15 @@
 //! its migrations, which never change again, and the data of a small server with their schema.
 
 mod there;
+mod tokens;
 
 use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, CreatedPublicLink, InstanceRole, PagePublicLinks, PublicLinkAddress,
-    PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach, ShownAddress,
+    ActivityOutcome, ApiErrorCode, ApiTokenList, CreatedPublicLink, InstanceRole, PagePublicLinks,
+    PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach, ShownAddress,
+    TokenActivityPage, TokenReach, TokenScope,
 };
 use zettel_e2e::{CallError, Person, Settings, shipped, typed};
 use zettel_test_support::{TestDb, migrations};
@@ -213,6 +215,56 @@ async fn an_answer_in_a_thread_from_before_the_upgrade_tells_who_wrote_in_it() -
     db.close().await
 }
 
+/// An AI client that asked first what a change would do, as one had to. No later server has a word for that.
+const ASKED: &str = "INSERT INTO token_activity
+                         (workspace_id, id, user_id, token_id, token_name, via, operation, outcome)
+                     SELECT workspace_id, uuidv7(), user_id, id, name, 'mcp', 'trash_page', 'asked'
+                       FROM api_tokens WHERE scope = 'write'";
+
+/// The box that let AI clients write with a token for the whole workspace.
+const TICKED: &str = "UPDATE api_tokens SET mcp_writes_everywhere = TRUE WHERE scope = 'write'";
+
+/// The list goes back 90 days, and one day this data will be older than that.
+const OF_TODAY: &str = "UPDATE token_activity SET at = now()";
+
+/// The list of what programs changed can be read, with everything in it that was a change, and the token goes on.
+#[tokio::test]
+async fn what_ai_clients_asked_an_older_server_is_forgotten_and_what_they_did_is_not() -> Result<()>
+{
+    let small = Shipped::V0_1;
+    let db = TestDb::left_at(Some(small.last())).await?;
+    db.load(small.data()).await?;
+    for change in [ASKED, TICKED] {
+        assert_eq!(db.run(change, &[]).await?, 1, "{change}");
+    }
+    db.run(OF_TODAY, &[]).await?;
+    let settings = Settings::new(&db.url())?.set("ZETTEL_SECRET_KEY", shipped::SECRET_KEY);
+    let server = settings.start().await?;
+    let (member, me) = there::sign_in(&server, "member-a").await?;
+    let [workspace] = &me.workspaces[..] else {
+        anyhow::bail!("{me:?}");
+    };
+    let member = member.member_of(workspace.id);
+    let list = member.call("list_token_activity", &[]);
+    let lines = list.get::<TokenActivityPage>().await?.items;
+    let lines: Vec<_> = lines
+        .iter()
+        .map(|it| (it.operation.as_str(), it.outcome))
+        .collect();
+    let done = ActivityOutcome::Done;
+    assert_eq!(lines, [("write_page", done), ("create_page", done)]);
+    let tokens = member
+        .call("list_tokens", &[])
+        .get::<ApiTokenList>()
+        .await?
+        .items;
+    let writes = tokens.iter().filter(|it| it.scope == TokenScope::Write);
+    let reach: Vec<_> = writes.map(|it| it.reach).collect();
+    assert_eq!(reach, [TokenReach::EVERYWHERE]);
+    server.stop().await?;
+    db.close().await
+}
+
 /// Chunks of a blob that is gone and on no list. Up to 0.1.1 a server could leave such behind when it was killed
 /// while it deleted the bytes of files, and nothing ever looked for them.
 const LOST: &str = "INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)
@@ -371,7 +423,7 @@ async fn a_link_of_an_older_server_gets_an_address_that_is_kept() -> Result<()> 
     let owner = owner.member_of(workspace.id);
     let page = seen.page.page_id;
     let listed: PagePublicLinks = owner.call("list_page_public_links", &[&page]).get().await?;
-    let [link] = &listed.links[..] else {
+    let [link] = &listed.items[..] else {
         anyhow::bail!("{listed:?}");
     };
     ensure!(

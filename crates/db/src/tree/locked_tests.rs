@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, Grantee, SharingMode};
+use zettel_api::{ApiErrorCode, Grantee, ParentRef, SharingMode};
 use zettel_test_support::fixtures::{Actor, PageWorld, Tree};
 
 use super::*;
@@ -70,7 +70,7 @@ async fn a_page_is_found_where_it_is_with_its_list() -> Result<()> {
         (pages.trashed_child, pages.trashed)
     );
     assert_eq!(
-        (trashed.space_id(), trashed.parent_id()),
+        (trashed.space_id(), trashed.parent_id),
         (pages.team.id, Some(pages.trashed))
     );
     let inherited = PageList::Inherited(pages.team.list);

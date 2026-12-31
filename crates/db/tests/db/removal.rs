@@ -10,17 +10,15 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, ensure};
 use tokio::time::timeout;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, NewWorkspace, Placement, RestorePage,
-    TokenScope, WorkspaceName, WorkspaceSlug,
+    AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, NewWorkspace, PageRestore, PartOf,
+    Placement, TokenScope, WorkspaceName, WorkspaceSlug,
 };
-use zettel_db::approval::{Deed, Hidden};
 use zettel_db::body::start;
 use zettel_db::{Channel, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Fixture, PageWorld, Tree};
 
 use self::kept::UNTIL_REMOVED;
-use crate::approver::Always;
 use crate::support::{by_a_rule, handle, principal, refusal, refused_as, scope, session, world};
 use crate::tenancy::{furnish, tenant_rows, until_waiting};
 
@@ -122,7 +120,10 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
         let page = db.page_access(&member, pages.root, AccessLevel::View);
         assert_eq!(refused_as(page.await), Some(ApiErrorCode::NotFound));
         ensure!(
-            db.tree_page(&member, None).await?.pages.is_empty(),
+            db.tree_page(&member, PartOf::default())
+                .await?
+                .items
+                .is_empty(),
             "{when}"
         );
         ensure!(
@@ -208,7 +209,7 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
                 Some(ApiErrorCode::NotFound),
                 "{when}"
             );
-            for page in db.trash(reader, None).await?.pages {
+            for page in db.trash(reader, PartOf::default()).await?.items {
                 ensure!(
                     !page.title.as_str().starts_with("Page "),
                     "{when}: {page:?}"
@@ -216,19 +217,10 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
             }
         }
         assert_eq!(db.orphans(&admin).await?, spaces, "{when}");
-        // Whoever has to agree that a program deletes the tag is not told of a page that they cannot see.
-        let approver = Always::new(false);
-        let asking = owner.clone().asking(approver.clone());
-        let refused = db.delete_tag(&asking, tag).await;
-        assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict), "{when}");
-        let [Deed::DeleteTag { pages: on, .. }] = &approver.asked()[..] else {
-            anyhow::bail!("{when}: {approver:?}");
-        };
-        assert_eq!((on.seen, on.hidden), (0, Hidden::Nothing), "{when}");
         for behind in started.db.bodies_behind(None, 1000).await? {
             ensure!(behind.body.page_id() != pages.child, "{when}");
         }
-        let back = db.restore_page(&owner, pages.child, &RestorePage::Original);
+        let back = db.restore_page(&owner, pages.child, &PageRestore::Original);
         assert_eq!(
             refused_as(back.await),
             Some(ApiErrorCode::NotFound),
@@ -264,18 +256,8 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
         "{soon:?}"
     );
 
-    // The page that they were in has nothing below it that anybody would have to be told of.
-    let approver = Always::new(false);
-    let asking = owner.clone().asking(approver.clone());
-    let refused = db.delete_page(&asking, pages.root).await;
-    assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict));
-    let [Deed::DeletePage { keeps_some, .. }] = &approver.asked()[..] else {
-        anyhow::bail!("{approver:?}");
-    };
-    assert!(!keeps_some, "{approver:?}");
-
     // What they were in goes for good, or comes back, as if they were gone.
-    db.restore_page(&owner, pages.root, &RestorePage::Original)
+    db.restore_page(&owner, pages.root, &PageRestore::Original)
         .await?;
     db.trash_page(&owner, pages.root).await?;
     db.delete_page(&owner, pages.root).await?;

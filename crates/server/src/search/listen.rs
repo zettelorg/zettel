@@ -5,7 +5,7 @@ use std::sync::Arc;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use zettel_api::{PageId, WorkspaceId};
-use zettel_db::{Committed, PageSet, WorkspaceSignal};
+use zettel_db::{Committed, WorkspaceSignal};
 
 use super::shared::Shared;
 
@@ -42,36 +42,15 @@ fn hear(shared: &Arc<Shared>, commit: &Committed) {
                 shared.desk(*id).is_deleted();
                 return;
             }
-            let pages: Vec<PageId> = signals.iter().flat_map(changed).copied().collect();
+            let pages: Vec<PageId> = signals
+                .iter()
+                .flat_map(WorkspaceSignal::in_search)
+                .copied()
+                .collect();
             if !pages.is_empty() {
                 note(shared, *id, &pages);
             }
         }
-    }
-}
-
-/// The pages of which an index has something else now.
-fn changed(signal: &WorkspaceSignal) -> &[PageId] {
-    match signal {
-        WorkspaceSignal::BodyProjected(page) => std::slice::from_ref(page),
-        WorkspaceSignal::Pages(
-            PageSet::Appeared { page_ids, .. }
-            | PageSet::Disappeared { page_ids, .. }
-            | PageSet::Changed { page_ids, .. },
-        ) => page_ids,
-        // What concerns a page is in `Pages` as well.
-        WorkspaceSignal::WorkspaceChanged
-        | WorkspaceSignal::WorkspaceDeleted
-        | WorkspaceSignal::MembersChanged
-        | WorkspaceSignal::AccessChanged(_)
-        | WorkspaceSignal::SpacesChanged(_)
-        | WorkspaceSignal::FavoritesChanged(_)
-        | WorkspaceSignal::InboxChanged(_)
-        | WorkspaceSignal::TagsChanged(_)
-        // A value that is searched for says so by itself, as a tag does.
-        | WorkspaceSignal::Values { .. }
-        | WorkspaceSignal::PropertiesChanged { .. }
-        | WorkspaceSignal::TokenEnded(_) => &[],
     }
 }
 

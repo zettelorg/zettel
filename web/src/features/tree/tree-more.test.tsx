@@ -6,6 +6,8 @@ import { NARROW_QUERY } from "@/lib/useMediaQuery";
 import { apiFailure } from "@/test/api-mock";
 import { setMediaQuery } from "@/test/dom";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
+import { atTop } from "@/test/pages";
 import { aWorkspace } from "@/test/people";
 import { addressOf } from "@/test/workspace";
 
@@ -29,7 +31,7 @@ const family = [
   aNode(1, { title: "Plan" }),
   aChild(2, 1, { title: "Budget" }),
   aNode(4, { title: "Notes", level: "view" }),
-  aNode(5, { title: "Diary", space_id: mine.id }),
+  aNode(5, { title: "Diary", ...atTop(mine.id) }),
 ];
 
 describe("the buttons of a row", () => {
@@ -115,7 +117,7 @@ describe("the menu of a page", () => {
     const { user, api } = await openTree({
       pages: family,
       more: {
-        [`POST ${P}/{page_id}/duplicate`]: () => ({ page: aPage(copy), skipped_restricted: 2 }),
+        [`POST ${P}/{page_id}/duplicate`]: () => ({ ...aPage(copy), skipped_restricted: 2 }),
       },
     });
     fireEvent.contextMenu(row("Plan"));
@@ -141,9 +143,9 @@ describe("the menu of a page", () => {
           mine: { level: "full", source: { from: "here" } },
           entries: [],
         }),
-        [`GET ${P}/{page_id}/guest-invites`]: () => [],
-        [`GET ${W}/members`]: () => [],
-        [`GET ${W}/groups`]: () => [],
+        [`GET ${P}/{page_id}/guest-invites`]: () => listOf([]),
+        [`GET ${W}/members`]: () => listOf([]),
+        [`GET ${W}/groups`]: () => listOf([]),
       },
     });
     fireEvent.contextMenu(row("Plan"));
@@ -162,8 +164,8 @@ describe("the menu of a page", () => {
     await user.click(await screen.findByRole("menuitem", { name: "New page" }));
     await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
     expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({
-      parent: { in: "space", space_id: engineering.id },
-      order: { to: "last" },
+      space_id: engineering.id,
+      position: "last",
     });
   });
 });
@@ -190,7 +192,7 @@ describe("“Move to…”", () => {
         [`POST ${P}/{page_id}/move`]: ({ body }) =>
           body.access_change === "ask"
             ? apiFailure("access_would_change")
-            : aPage(aNode(1, { title: "Plan", space_id: mine.id })),
+            : aPage(aNode(1, { title: "Plan", ...atTop(mine.id) })),
       },
     });
     fireEvent.contextMenu(row("Plan"));

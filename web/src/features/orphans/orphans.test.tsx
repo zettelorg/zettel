@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { OrphanedAccess, WorkspaceRole } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { emptySettings } from "@/test/settings";
@@ -34,7 +35,7 @@ function serve(role: WorkspaceRole, orphans = [ofPage, ofSpace], more: MockHandl
   const api = mockApi({
     ...emptySettings,
     "GET /api/session": () => signedIn({ workspaces: [aWorkspace({ role })] }),
-    [`GET ${W}/orphans`]: () => now,
+    [`GET ${W}/orphans`]: () => listOf(now),
     ...more,
   });
   return {

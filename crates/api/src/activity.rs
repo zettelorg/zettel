@@ -5,8 +5,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::parts::wire_list;
 use crate::words::words;
-use crate::{ApiErrorCode, ApiTokenId, Day, ParentRef, Timestamp, TokenActivityId, TokenName};
+use crate::{
+    ApiErrorCode, ApiTokenId, Day, PageWas, ParentRef, Timestamp, TokenActivityId, TokenName,
+};
 
 /// How a program reached the server: `rest` for a script or the command line, `mcp` for an AI client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
@@ -45,9 +48,16 @@ pub struct TokenActivity {
     /// The id of what it is about: a page, a group, an account and so on, which is why it has no id type
     /// of its own.
     pub subject: Option<String>,
+    /// How many pages it is about, if it is more than one, also for what was not made: `subject` is `null` then. `null`
+    /// for everything else, and for what the token was not let in for.
+    pub page_count: Option<u32>,
     /// Where a page was before it was moved; `null` for everything else, and for a place that is gone or
     /// that the reader cannot see.
     pub moved_from: Option<ParentRef>,
+    /// What a page was called and its icon, before its title, its icon or its other names were changed: what the change
+    /// made another one, with what it made of it as `expected_titles`, `expected_icon` and `expected_other_names`. `null` for everything else, for a page that is gone or that the reader cannot see, and for a
+    /// change from before this was written down.
+    pub was: Option<PageWas>,
     pub outcome: ActivityOutcome,
     /// How often, for a change that the token or the role of its owner did not allow: the refusals of one
     /// hour that are alike are one entry. Then `subject` is `null` unless it was the same every time. 1 for
@@ -55,12 +65,9 @@ pub struct TokenActivity {
     pub attempts: u32,
 }
 
-/// Up to 100 entries, newest first. They are kept for 90 days.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct TokenActivityPage {
-    pub entries: Vec<TokenActivity>,
-    /// Where the next page starts; `null` on the last one.
-    pub next: Option<TokenActivityId>,
+wire_list! {
+    /// What programs did, newest first. It is kept for 90 days.
+    TokenActivityPage of TokenActivity, after TokenActivityId, at most 100
 }
 
 /// How much one token read on one day.
@@ -75,9 +82,14 @@ pub struct TokenReads {
     pub searches: u32,
 }
 
+wire_list! {
+    /// How much the tokens of the caller read, one line for each token and day.
+    TokenReadsList of TokenReads, whole
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     TokenActivityPage::export_all(config)?;
-    TokenReads::export_all(config)
+    TokenReadsList::export_all(config)
 }
 
 #[cfg(test)]

@@ -25,8 +25,8 @@ describe("a trash that comes in parts", () => {
     const { api } = serve([], {
       [`GET ${W}/trash`]: ({ query }) =>
         query["after"] === undefined
-          ? { pages: [plan], next: cursor() }
-          : { pages: [budget], next: null },
+          ? { items: [plan], next: cursor() }
+          : { items: [budget], next: null },
     });
     renderApp(path);
     expect(await row("Budget")).toBeInTheDocument();
@@ -43,8 +43,8 @@ describe("a trash that comes in parts", () => {
     const { api } = serve([], {
       [`GET ${W}/trash`]: ({ query }) =>
         query["after"] === undefined
-          ? { pages: many, next: cursor() }
-          : { pages: [budget], next: null },
+          ? { items: many, next: cursor() }
+          : { items: [budget], next: null },
     });
     const user = userEvent.setup();
     renderApp(path);
@@ -65,8 +65,8 @@ describe("a trash that comes in parts", () => {
     let fail = true;
     serve([], {
       [`GET ${W}/trash`]: ({ query }) => {
-        if (query["after"] === undefined) return { pages: [plan], next: cursor() };
-        return fail ? apiFailure("unavailable") : { pages: [budget], next: null };
+        if (query["after"] === undefined) return { items: [plan], next: cursor() };
+        return fail ? apiFailure("unavailable") : { items: [budget], next: null };
       },
     });
     const user = userEvent.setup();
@@ -186,7 +186,7 @@ describe("what the trash does not know", () => {
         return aPage();
       },
       [`GET ${W}/trash`]: () =>
-        down ? apiFailure("unavailable") : { pages: [plan, budget], next: null },
+        down ? apiFailure("unavailable") : { items: [plan, budget], next: null },
     });
     const user = userEvent.setup();
     renderApp(path);
@@ -205,7 +205,7 @@ describe("what the trash does not know", () => {
   it("does not say that a page was not restored when the answer to the consent never came", async () => {
     serve([budget], {
       [`POST ${P}/restore`]: ({ body }) => {
-        if (body.to === "into" && body.access_change === "accept") {
+        if (body.space_id !== undefined && body.access_change === "accept") {
           throw new TypeError("Failed to fetch");
         }
         return apiFailure("access_would_change");

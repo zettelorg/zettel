@@ -79,7 +79,7 @@ fn whatever_reads_an_inbox_begins_with_the_one_statement() -> Result<()> {
     assert_eq!(statements.matches("FROM notifications").count(), 0);
     assert_eq!(statements.matches("JOIN notifications").count(), 0);
     assert_eq!(
-        statements.matches("inbox_cte!()").count(),
+        statements.matches("inbox_cte!(").count(),
         2,
         "the list and the count"
     );

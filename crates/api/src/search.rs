@@ -6,15 +6,21 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::blocks::small_number;
-use crate::lists::a_few;
+use crate::body::left_out;
+use crate::lists::up_to;
 use crate::newtypes::wire_bytes;
+use crate::parts::{InParts, wire_list};
 use crate::text::{is_single_line, wire_text};
-use crate::{Day, PageId, PageNode, PageTitle, SpaceId, SpaceName, TagId, Timestamp, UserId};
+use crate::tree::{as_page_line, page_line};
+use crate::{
+    Day, PageId, PageNode, PageTitle, SaidPerson, SpaceId, SpaceName, TagId, TagName, Timestamp,
+    UserId, WrongField,
+};
 
 wire_text! {
     /// What somebody typed into the search, as they typed it: white space at the end says that the last word
     /// is whole. May be empty.
-    #[derive(Debug)]
+    #[derive(Debug, Default)]
     SearchText {
         what: "text to search for",
         rule: "characters on one line",
@@ -52,33 +58,6 @@ pub enum SearchSort {
     CreatedOldest,
 }
 
-/// Which pages to look at. One that names something the reader cannot see leaves nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "filter", rename_all = "snake_case")]
-pub enum SearchFilter {
-    /// Pages below this one, at any depth.
-    Below {
-        page_id: PageId,
-    },
-    Space {
-        space_id: SpaceId,
-    },
-    Tag {
-        tag_id: TagId,
-    },
-    CreatedBy {
-        user_id: UserId,
-    },
-    Edited {
-        within: DateRange,
-    },
-    Created {
-        within: DateRange,
-    },
-    /// Looks for the words in titles and other names only.
-    TitleOnly,
-}
-
 /// Some days, in UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "range", rename_all = "snake_case")]
@@ -93,6 +72,41 @@ pub enum DateRange {
         from: Day,
         to: Day,
     },
+}
+
+/// Some days in UTC: from a first one, to a last one, or between two. The named ones are part of it, and there is always
+/// one, because only `DaySpan::read` makes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DaySpan {
+    from: Option<Day>,
+    to: Option<Day>,
+}
+
+impl DaySpan {
+    /// What two fields of a request mean. `None` if neither says anything.
+    fn read(
+        from: Option<Day>,
+        to: Option<Day>,
+        backwards: WrongField,
+    ) -> Result<Option<Self>, WrongField> {
+        if from.zip(to).is_some_and(|(from, to)| from > to) {
+            return Err(backwards);
+        }
+        let is_said = from.is_some() || to.is_some();
+        Ok(is_said.then_some(Self { from, to }))
+    }
+
+    /// The first day, if the days do not begin with the calendar.
+    #[must_use]
+    pub fn from(self) -> Option<Day> {
+        self.from
+    }
+
+    /// The last day, if they have an end.
+    #[must_use]
+    pub fn to(self) -> Option<Day> {
+        self.to
+    }
 }
 
 wire_bytes! {
@@ -176,30 +190,73 @@ impl SearchCursor {
     }
 }
 
-small_number! {
-    /// How many pages a search gives at most.
-    SearchLimit(u8, "u8"), "the limit of a search", 1..=20
-}
-
-/// Only the text is needed. A program, or somebody at a shell, seldom has more to say.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+/// What to search for, and where. Nothing of it is needed: without any of it, it is a list of the pages that were edited
+/// last. A page has to fit everything that is said. Of the things in one list it has to fit one, and `tags` and `tag_ids`
+/// are one list, as are `created_by` and `created_by_ids`. One that names something the reader cannot see fits no page.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 pub struct SearchRequest {
+    /// The words to look for.
+    #[serde(default, deserialize_with = "left_out")]
     pub text: SearchText,
     /// Left out, it is `complete`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "left_out")]
     pub typing: Typing,
-    /// At most 20. Filters of one kind widen each other, and different kinds narrow. Left out, there are none.
-    #[serde(default, deserialize_with = "some_filters")]
-    pub filters: Vec<SearchFilter>,
-    /// Left out, it is `best`.
-    #[serde(default)]
+    /// Below one of these pages, at any depth.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub below_page_ids: Vec<PageId>,
+    /// In one of these spaces.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub space_ids: Vec<SpaceId>,
+    /// With one of these tags, from `list_tags`.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub tag_ids: Vec<TagId>,
+    /// With one of the tags of these names.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub tags: Vec<TagName>,
+    /// Made by one of these people, from `list_members`.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub created_by_ids: Vec<UserId>,
+    /// Made by one of these: `me`, email addresses or whole names.
+    #[serde(default, deserialize_with = "some_things")]
+    #[schema(max_items = 20)]
+    pub created_by: Vec<SaidPerson>,
+    /// Edited last on this day (UTC) or later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub edited_from: Option<Day>,
+    /// Edited last on this day or before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub edited_to: Option<Day>,
+    /// Made on this day or later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub created_from: Option<Day>,
+    /// Made on this day or before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub created_to: Option<Day>,
+    /// `true`: only in titles and other names.
+    #[serde(default, deserialize_with = "left_out")]
+    pub title_only: bool,
+    /// `best` by default.
+    #[serde(default, deserialize_with = "left_out")]
     pub sort: SearchSort,
-    /// The `next` of the part before this one. Left out, it is the first part.
+    /// The `next` of the answer before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub after: Option<SearchCursor>,
-    /// Left out, it is 20.
+    /// 1 to 20 pages; 20 by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
@@ -207,11 +264,40 @@ pub struct SearchRequest {
 }
 
 impl SearchRequest {
-    pub const MAX_FILTERS: usize = 20;
+    /// How many things one of its lists names at most.
+    pub const MAX_NAMED: usize = 20;
+
+    /// On which days a page was edited last.
+    ///
+    /// # Errors
+    ///
+    /// If they end before they begin.
+    pub fn edited(&self) -> Result<Option<DaySpan>, WrongField> {
+        let backwards = WrongField {
+            field: "edited_from",
+            message: "`edited_from` is after `edited_to`: no day is between them",
+        };
+        DaySpan::read(self.edited_from, self.edited_to, backwards)
+    }
+
+    /// On which days it was made.
+    ///
+    /// # Errors
+    ///
+    /// If they end before they begin.
+    pub fn created(&self) -> Result<Option<DaySpan>, WrongField> {
+        let backwards = WrongField {
+            field: "created_from",
+            message: "`created_from` is after `created_to`: no day is between them",
+        };
+        DaySpan::read(self.created_from, self.created_to, backwards)
+    }
 }
 
-fn some_filters<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<SearchFilter>, D::Error> {
-    a_few(json, 0..=SearchRequest::MAX_FILTERS, "filters")
+fn some_things<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    json: D,
+) -> Result<Vec<T>, D::Error> {
+    up_to(json, SearchRequest::MAX_NAMED, "of them")
 }
 
 /// How a piece of text is shown: `matched` is what somebody looked for.
@@ -289,22 +375,56 @@ pub enum PathStep {
     Hidden,
 }
 
-/// A page that was found.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct SearchHit {
-    pub page: PageNode,
-    pub title: Vec<TextPart>,
-    /// The other name of the page that fits better than its title; `null` if none does.
-    pub name: Option<Vec<TextPart>>,
-    /// From the space down, without the page itself.
+page_line! {
+    /// A page that was found.
+    pub struct SearchHit {
+        /// The title once more, cut where what was found begins and ends.
+        pub title_parts: Vec<TextPart>,
+        /// The other name of the page that fits better than its title; `null` if none does.
+        pub found_as: Option<Vec<TextPart>>,
+        /// From the space down, without the page itself.
+        pub path: Vec<PathStep>,
+        /// `null` if nothing in the text of the page was found.
+        pub snippet: Option<SearchSnippet>,
+        pub reason: SearchReason,
+        pub certainty: SearchCertainty,
+        pub coverage: SearchCoverage,
+        /// Where a browser opens the page.
+        pub url: String,
+    }
+}
+
+/// Why and where a page was found: what its line in the results has beside the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundBy {
+    pub title_parts: Vec<TextPart>,
+    pub found_as: Option<Vec<TextPart>>,
     pub path: Vec<PathStep>,
-    /// `null` if nothing in the text of the page was found.
     pub snippet: Option<SearchSnippet>,
     pub reason: SearchReason,
     pub certainty: SearchCertainty,
     pub coverage: SearchCoverage,
-    /// Where a browser opens the page.
     pub url: String,
+}
+
+impl SearchHit {
+    #[must_use]
+    pub fn new(page: PageNode, found: FoundBy) -> Self {
+        let FoundBy {
+            title_parts,
+            found_as,
+            path,
+            snippet,
+            reason,
+            certainty,
+            coverage,
+            url,
+        } = found;
+        as_page_line!(
+            PageNode {} = page;
+            SearchHit { title_parts, found_as, path, snippet, reason, certainty, coverage, url }
+        )
+    }
 }
 
 /// How a word was read, if not as it was typed. Every word is on a page of this part.
@@ -331,15 +451,36 @@ pub enum IndexProgress {
     Building { percent: u32 },
 }
 
-/// Up to 20 pages, or as many as were asked for. There is no total: it would count pages that the reader cannot see.
+/// A space whose name was found. Its pages are not in the results for that.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct SearchResponse {
-    pub hits: Vec<SearchHit>,
-    pub read_as: Vec<ReadAs>,
-    pub index: IndexState,
-    /// Where this part ends, to ask for the next one with; `null` on the last part.
-    pub next: Option<SearchCursor>,
+pub struct FoundSpace {
+    pub id: SpaceId,
+    pub name: SpaceName,
 }
+
+wire_list! {
+    /// The pages that were found. There is no total: it would count pages that the reader cannot see.
+    SearchResponse of SearchHit, after SearchCursor, at most 20, {
+        /// Spaces whose name fits the words, the best first, at most 5. Only in the first part of a `complete` search that
+        /// is limited to nothing, and left out if there are none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        spaces: Vec<FoundSpace>,
+        read_as: Vec<ReadAs>,
+        index: IndexState,
+    }
+}
+
+impl SearchResponse {
+    /// The most spaces that are named beside the pages.
+    pub const MAX_SPACES: usize = 5;
+}
+
+small_number! {
+    /// How many pages a search gives at once.
+    SearchLimit(u16, "u16"), "the limit of a search", 1..=20
+}
+
+const _: () = assert!(SearchLimit::MAX.get() == <SearchResponse as InParts>::MOST);
 
 /// The search index of a workspace. How many pages it has is not said: an admin would learn how many private ones
 /// there are.
@@ -358,92 +499,5 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn a_place_in_the_results_is_a_rank_a_moment_and_a_page() {
-        let page_id = PageId::generate();
-        let id = page_id.0.simple();
-        let best = |certainty, score| SearchRank::Best { certainty, score };
-        for (rank, text) in [
-            (best(SearchCertainty::Complete, 1.5), "003ff8000000000000"),
-            (best(SearchCertainty::Guessed, -2.0), "01c000000000000000"),
-            (SearchRank::Date { at: 258 }, "020000000000000102"),
-            (SearchRank::Date { at: -1 }, "02ffffffffffffffff"),
-        ] {
-            let place = SearchPlace {
-                as_of: 17,
-                rank,
-                page_id,
-            };
-            let cursor = SearchCursor::from(place);
-            assert_eq!(cursor.read(), Some(place));
-            let written = serde_json::to_value(cursor).unwrap();
-            assert_eq!(written, json!(format!("{text}0000000000000011{id}")));
-            let read = serde_json::from_value::<SearchCursor>(written);
-            assert_eq!(read.unwrap(), cursor);
-        }
-        for bad in ["", "003ff8000000000000", "next"] {
-            assert!(serde_json::from_value::<SearchCursor>(json!(bad)).is_err());
-        }
-        // Another kind, and no number.
-        for made_up in ["03", "007ff8", "01fff0"] {
-            let text = format!("{made_up:0<66}");
-            let read = serde_json::from_value::<SearchCursor>(json!(text));
-            assert_eq!(read.unwrap().read(), None, "{text}");
-        }
-    }
-
-    #[test]
-    fn a_search_has_a_bounded_number_of_filters() {
-        for (count, is_fine) in [(0, true), (20, true), (21, false)] {
-            let filters = vec![json!({ "filter": "title_only" }); count];
-            let search = json!({ "text": "", "typing": "complete", "filters": filters, "sort": "best",
-                                 "after": null });
-            let read = serde_json::from_value::<SearchRequest>(search);
-            assert_eq!(read.is_ok(), is_fine, "{count}: {read:?}");
-        }
-    }
-
-    #[test]
-    fn a_text_is_enough() {
-        let read: SearchRequest = serde_json::from_value(json!({ "text": "soup" })).unwrap();
-        let expected = SearchRequest {
-            text: SearchText::try_from("soup".to_owned()).unwrap(),
-            typing: Typing::Complete,
-            filters: Vec::new(),
-            sort: SearchSort::Best,
-            after: None,
-            limit: None,
-        };
-        assert_eq!(read, expected);
-        let null = json!({ "text": "soup", "after": null });
-        let read: SearchRequest = serde_json::from_value(null).unwrap();
-        assert_eq!(read, expected);
-        assert!(serde_json::from_value::<SearchRequest>(json!({})).is_err());
-    }
-
-    #[test]
-    fn a_search_answers_with_1_to_20_pages() {
-        for (limit, is_fine) in [(0, false), (1, true), (20, true), (21, false)] {
-            let search = json!({ "text": "soup", "limit": limit });
-            let read = serde_json::from_value::<SearchRequest>(search);
-            assert_eq!(read.is_ok(), is_fine, "{limit}");
-        }
-    }
-
-    /// Whether a word is whole can be seen at its end, so nothing is trimmed.
-    #[test]
-    fn the_text_is_kept_as_it_was_typed() {
-        let read = |text: &str| SearchText::try_from(text.to_owned()).map(String::from);
-        for kept in ["", "soup ", " \"pea soup\" -ham", &"é".repeat(500)] {
-            assert_eq!(read(kept).as_deref(), Ok(kept));
-        }
-        for refused in ["a\nb", "a\0", "\u{202e}", &"é".repeat(501)] {
-            assert!(read(refused).is_err(), "{refused:?}");
-        }
-    }
-}
+#[path = "search_tests.rs"]
+mod tests;

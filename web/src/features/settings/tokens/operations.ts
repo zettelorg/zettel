@@ -14,8 +14,8 @@ export type Undo =
   | "restore_it"
   /** A page was moved: the old place is known, the old position among its siblings is not. */
   | "move_back"
-  /** A title or an icon was changed: the old one is kept nowhere. */
-  | "not_kept"
+  /** A title, an icon or other names were changed: the old ones are known. */
+  | "put_back"
   /** Who can open something was changed: by hand, and whoever read it meanwhile has read it. */
   | "by_hand"
   /** Deleted for good. */
@@ -92,10 +92,21 @@ const databases: Record<string, Deed> = {
   change_rows: deed("changed rows of {page}", "change rows of {page}"),
 };
 
+/** What is done to several pages at once: `pages` is what they are called, with how many there are if that is known. */
+const ofSeveral = {
+  move_pages: (pages: string) => deed(`moved ${pages}`, `move ${pages}`),
+  restore_pages: (pages: string) =>
+    deed(`took ${pages} out of the trash`, `take ${pages} out of the trash`),
+  tag_pages: (pages: string) => deed(`changed the tags of ${pages}`, `change the tags of ${pages}`),
+  trash_pages: (pages: string) => deed(`put ${pages} in the trash`, `put ${pages} in the trash`),
+};
+/** The same by the name of an operation, which may be any. */
+const severalByName = new Map(Object.entries(ofSeveral));
+
 /**
  * Every operation that an API token can use to change something, by its name in the API
- * document, and the two that AI clients call by another name when a move changes who can see
- * the page.
+ * document, and the two names that AI clients once had for a move that changes who can see the
+ * page: the list goes back 90 days, and can still have them.
  */
 export const deeds: Record<string, Deed> = {
   create_page: deed("made {page}", "make {page}", "trash_it"),
@@ -106,15 +117,17 @@ export const deeds: Record<string, Deed> = {
     "trash_copy",
   ),
   change_page: deed(
-    "changed the title or the icon of {page}",
-    "change the title or the icon of {page}",
-    "not_kept",
+    "changed the title, the icon or the other names of {page}",
+    "change the title, the icon or the other names of {page}",
+    "put_back",
   ),
   move_page: moved,
+  move_pages: ofSeveral.move_pages("pages"),
   move_page_changing_access: movedToReaders,
   trash_page: deed("put {page} in the trash", "put {page} in the trash", "restore_it"),
-  trash_several_pages: deed("put several pages in the trash", "put several pages in the trash"),
+  trash_pages: ofSeveral.trash_pages("pages"),
   restore_page: restored,
+  restore_pages: ofSeveral.restore_pages("pages"),
   restore_page_changing_access: restoredToReaders,
   delete_page: deed("deleted {page} for good", "delete {page} for good", "from_backup"),
   set_page_access: deed("changed who can open {page}", "change who can open {page}", "by_hand"),
@@ -135,8 +148,13 @@ export const deeds: Record<string, Deed> = {
     "name an older version of {page}, or take its name away",
   ),
   upload_file: deed("put a file on {page}", "put a file on {page}"),
+  fetch_file: deed(
+    "had the server put a file from the web on {page}",
+    "have the server put a file from the web on {page}",
+  ),
   copy_files: deed("copied files to {page}", "copy files to {page}"),
   tag_page: deed("put a tag on a page", "put a tag on a page"),
+  tag_pages: ofSeveral.tag_pages("pages"),
   untag_page: deed("took a tag off a page", "take a tag off a page"),
   create_tag: deed("made a tag", "make a tag"),
   change_tag: deed("renamed a tag, or changed its colour", "rename a tag, or change its colour"),
@@ -144,7 +162,8 @@ export const deeds: Record<string, Deed> = {
   ...properties,
   ...databases,
   create_thread: deed("started a comment thread on {page}", "start a comment thread on {page}"),
-  add_comment: deed(
+  add_comment: deed("wrote a comment on a page", "write a comment on a page"),
+  answer_thread: deed(
     "answered in a comment thread on a page",
     "answer in a comment thread on a page",
   ),
@@ -188,10 +207,39 @@ export const deeds: Record<string, Deed> = {
 export const CHANGING_ACCESS = "_changing_access";
 
 /**
- * What an operation did. One that this build does not know yet, because the server is newer, is
- * told by its name, which is made of plain words.
+ * The same for one page, where there is an operation for several. Of one that the token was not let in for nobody
+ * has written down which pages it was about.
  */
-export function deedOf(operation: string): Deed {
+const forOne: Record<string, Deed | undefined> = {
+  move_pages: deeds["move_page"],
+  restore_pages: deeds["restore_page"],
+  tag_pages: deed("changed the tags of {page}", "change the tags of {page}"),
+  trash_pages: deeds["trash_page"],
+};
+
+/** What was called otherwise in an older version of the server: its lines are kept for 90 days. */
+const before: Record<string, Deed | undefined> = {
+  trash_several_pages: deeds["trash_pages"],
+};
+
+/**
+ * What an operation did, and to which page: the line about a change of several pages names one if
+ * there was no other, and says how many there were otherwise. An operation that this build does not know yet, because the server is newer,
+ * is told by its name, which is made of plain words.
+ */
+export function deedOf({
+  operation,
+  subject,
+  page_count: count,
+}: {
+  operation: string;
+  subject: string | null;
+  page_count: number | null;
+}): Deed {
+  const alone = subject === null ? undefined : forOne[operation];
+  if (alone !== undefined) return alone;
+  const several = severalByName.get(operation);
+  if (count !== null && several !== undefined) return several(`${count} pages`);
   const name = `“${operation.replaceAll("_", " ")}”`;
-  return deeds[operation] ?? deed(`used ${name}`, `use ${name}`);
+  return deeds[operation] ?? before[operation] ?? deed(`used ${name}`, `use ${name}`);
 }

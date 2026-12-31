@@ -1,11 +1,11 @@
 //! What a result looks like in the answer.
 
 use zettel_api::{
-    Edge, Emphasis, ReadAs, SearchCertainty, SearchCoverage, SearchHit, SearchRank, SearchReason,
-    SearchSnippet, TextPart,
+    Edge, Emphasis, FoundBy, ReadAs, SearchCertainty, SearchCoverage, SearchHit, SearchRank,
+    SearchReason, SearchSnippet, TextPart,
 };
-use zettel_db::Scope;
 use zettel_db::search::FoundPage;
+use zettel_db::{Scope, Way};
 use zettel_doc::blocks::SearchText;
 use zettel_text::{Block, Segment, Snippet, TitleWord, title_words};
 
@@ -43,21 +43,20 @@ impl Page {
             .is_some()
     }
 
-    pub(super) fn into_hit(self, snippet: Option<Snippet>, typed: &str, url: &str) -> SearchHit {
+    pub(super) fn into_hit(self, snippet: Option<Snippet>, typed: &str) -> SearchHit {
         let Self { row, found } = self;
         let FoundPage {
             node,
-            path,
+            way: Way { path, url },
             text: _,
-            workspace,
         } = found;
         // It may have been renamed since it was found.
         let name = row
             .name
             .filter(|name| node.other_names.iter().any(|it| it.as_str() == name));
-        SearchHit {
-            title: parts(row.marks.title(node.title.as_str())),
-            name: name.map(|name| parts(row.marks.title(&name))),
+        let found = FoundBy {
+            title_parts: parts(row.marks.title(node.title.as_str())),
+            found_as: name.map(|name| parts(row.marks.title(&name))),
             path,
             snippet: snippet.map(|snippet| SearchSnippet {
                 parts: parts(snippet.segments),
@@ -85,9 +84,9 @@ impl Page {
             } else {
                 SearchCoverage::Whole
             },
-            url: format!("{url}/w/{}/p/{}", workspace.as_str(), node.id.0.simple()),
-            page: node,
-        }
+            url,
+        };
+        SearchHit::new(node, found)
     }
 }
 

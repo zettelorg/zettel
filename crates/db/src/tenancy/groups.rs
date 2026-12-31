@@ -10,7 +10,6 @@ use zettel_api::{
 use super::members::NO_MEMBER;
 use super::{commit_people, read_all};
 use crate::access::{held, readers_of, stamp};
-use crate::approval::{Named, Turn};
 use crate::codec::decode;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit};
@@ -212,7 +211,6 @@ impl Db {
             .execute(tx.conn())
             .await?;
         tx.tell_made(Made::Group { group_id: group });
-        tx.tell_name(Named::NewGroup).await?;
         let made = self::group(tx.conn(), scope.workspace_id(), group).await?;
         commit_people(tx, None, &WorkspaceAudit::GroupCreated { group, name }).await?;
         Ok(made)
@@ -245,7 +243,6 @@ impl Db {
         if group.name == *name {
             return Ok(group);
         }
-        tx.tell_group_name(id).await?;
         sqlx::query("UPDATE groups SET name = $3 WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
             .bind(id.0)
@@ -276,7 +273,6 @@ impl Db {
         require_by_people(&group)?;
         let members = readers_of(&mut tx, Grantee::Group { group_id: id }).await?;
         let before = held(&mut tx).await?;
-        tx.tell_group_gone(id).await?;
         sqlx::query("DELETE FROM groups WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
             .bind(id.0)
@@ -290,7 +286,7 @@ impl Db {
         commit_people(tx, Some(members), &entry).await
     }
 
-    /// Puts a member of the workspace in a group. Does nothing if they are in it.
+    /// Puts a member of the workspace in a group. Does nothing if they are in it. The answer is the group as it is then.
     ///
     /// # Errors
     ///
@@ -301,7 +297,7 @@ impl Db {
         scope: &Scope,
         id: GroupId,
         user: UserId,
-    ) -> Result<(), DbError> {
+    ) -> Result<Group, DbError> {
         retry(|| self.add_group_member_once(scope, id, user)).await
     }
 
@@ -310,19 +306,19 @@ impl Db {
         scope: &Scope,
         id: GroupId,
         user: UserId,
-    ) -> Result<(), DbError> {
+    ) -> Result<Group, DbError> {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
         require_by_people(&group)?;
-        let person = tx.look_at_person(user).await?;
         if !put_in_group(&mut tx, id, user, None).await? {
-            return Ok(());
+            return Ok(group);
         }
-        tx.tell_group(person, user, id, Turn::In).await?;
+        let with_them = self::group(tx.conn(), scope.workspace_id(), id).await?;
         let entry = WorkspaceAudit::GroupMemberAdded {
             user,
             group: &group.name,
         };
-        commit_people(tx, Some(Readers::People(vec![user])), &entry).await
+        commit_people(tx, Some(Readers::People(vec![user])), &entry).await?;
+        Ok(with_them)
     }
 
     /// Takes someone out of a group, also of one that the sign-in provider fills. Does nothing if they are not
@@ -349,13 +345,11 @@ impl Db {
     ) -> Result<AfterGroup, DbError> {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
         let after = after(&group);
-        let person = tx.look_at_person(user).await?;
         if !take_from_group(&mut tx, id, user).await? {
             // The same as for putting them in: nothing is said about somebody who is not in the workspace.
             tx.role_of(user).await?.ok_or(NO_MEMBER)?;
             return Ok(after);
         }
-        tx.tell_group(person, user, id, Turn::Out).await?;
         let entry = WorkspaceAudit::GroupMemberRemoved {
             user,
             group: &group.name,

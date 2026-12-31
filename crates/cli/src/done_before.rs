@@ -1,12 +1,67 @@
 //! What to say when a change was made by a request before this one, whose answer went nowhere.
 
+use serde_json::{Value, json};
 use zettel_api::Made;
 use zettel_ops::{Answer, Operation, Schemas};
+
+use crate::aftermath::Aftermath;
+use crate::client::{ClientError, Refusal};
+use crate::output::{Form, note};
+use crate::problem::Problem;
+
+/// The route that a command was made from, if the document has it.
+type Route<'a> = Option<(&'a Schemas, &'a Operation)>;
+
+/// Says that a change is done, whose answer was lost before the same change was sent again. What was asked for is
+/// done, so that is no failure, unless there was a secret in the answer: nobody has that, and no script may go on
+/// as if it had.
+///
+/// Whoever reads JSON gets [`done`].
+pub(crate) fn tell(
+    refusal: Box<Refusal>,
+    route: Route<'_>,
+    form: Form,
+    after: &Aftermath,
+) -> Result<(), Problem> {
+    if route.is_some_and(|(schemas, operation)| answers_a_secret(schemas, operation)) {
+        return Err(Problem::Client(ClientError::Refused(refusal)));
+    }
+    let next = next(refusal.made, route);
+    note(&format!(
+        "ztl: it was done once, and its answer was lost on the way. {next}"
+    ));
+    match form {
+        Form::Text => Ok(()),
+        Form::Json => {
+            // As the server sent it: of a newer one it can be something that this program does not know.
+            let sent: Value = serde_json::from_str(&refusal.sent).unwrap_or_default();
+            let written = form.answer(&done(&sent).to_string());
+            written.map_err(|problem| after.unwritten(problem))
+        }
+    }
+}
+
+/// The answer about a change that was found done, in the place of the one that is lost. `told` is the body that says
+/// `already_done`.
+pub(crate) fn done(told: &Value) -> Value {
+    json!({ "done": true, "made": told["made"] })
+}
+
+fn answers_a_secret(schemas: &Schemas, operation: &Operation) -> bool {
+    match &operation.answer {
+        Answer::Json(shape) => schemas.secret_in(shape.schema()).is_some(),
+        Answer::Nothing
+        | Answer::Bytes(_)
+        | Answer::Events(_)
+        | Answer::Socket
+        | Answer::Redirect => false,
+    }
+}
 
 /// What somebody can do then. `route` is the one that the command was made from.
 ///
 /// A secret that was in that answer is seen by nobody, so what it belongs to has to go.
-pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) -> String {
+pub(crate) fn next(made: Option<Made>, route: Route<'_>) -> String {
     let take_back = |what: &str, command: String| {
         format!(
             "Nobody has seen the secret of that {what}: take it back with `ztl {command}`, then make another"
@@ -64,7 +119,7 @@ const ANOTHER_LINK: &str = "Nobody has seen the address of the link. In the brow
                             it from the list of its links, or give the link a new address";
 
 /// What it made has no id, or is gone, or the server could not say.
-fn unnamed(route: Option<(&Schemas, &Operation)>) -> &'static str {
+fn unnamed(route: Route<'_>) -> &'static str {
     let Some((schemas, operation)) = route else {
         return "Do not repeat it";
     };
@@ -78,7 +133,7 @@ fn unnamed(route: Option<(&Schemas, &Operation)>) -> &'static str {
         Answer::Json(shape) if shape.schema().name() == "CopyableLink" => {
             "Nobody has seen the link that it made: repeat it for a new one, which takes its place"
         }
-        Answer::Json(shape) if schemas.secret_in(shape.schema()).is_some() => {
+        Answer::Json(_) if answers_a_secret(schemas, operation) => {
             "Nobody has seen its secret, and another one does not take its place: if it is in the list, revoke \
              it"
         }
@@ -155,12 +210,12 @@ mod tests {
                 format!("about the tag {}", tag_id.0),
             ),
             (
-                "create_thread",
+                "add_comment",
                 Some(Made::Thread { thread_id }),
                 format!("about the thread {}", thread_id.0),
             ),
             (
-                "add_comment",
+                "answer_thread",
                 Some(Made::Comment { comment_id }),
                 format!("about the comment {}", comment_id.0),
             ),

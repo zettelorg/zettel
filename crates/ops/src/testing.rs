@@ -16,7 +16,7 @@ pub(crate) fn document(routes: &[(&str, Value)], types: &Value) -> OpenApi {
     }
     let mut schemas = json!({
         "Page": { "type": "object", "properties": { "id": reference("PageId") } },
-        "PageId": { "type": "string", "format": "uuid" },
+        "PageId": { "type": "string", "format": "id" },
         "PageEdit": { "type": "object", "properties": {} },
     });
     for (name, schema) in types.as_object().expect("types") {

@@ -1,13 +1,13 @@
 //! The order of spaces.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{AccessLevel, ApiErrorCode, SpaceEdit, SpaceId, SpaceOrder};
+use zettel_api::{AccessLevel, ApiErrorCode, SpaceId, SpaceOrder};
 use zettel_db::{Committed, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Fixture, PageWorld, TestSpace, Tree};
 
 use super::spaces::names;
-use super::{new_space, person};
+use super::{new_space, person, reorder};
 use crate::support::{scope, world};
 use crate::tenancy::{announced, code};
 
@@ -87,14 +87,12 @@ async fn a_space_goes_first_last_and_next_to_another() -> Result<()> {
         (a, before(d), ["A", "D", "C"], ["hidden", "A", "D", "C"]),
     ] {
         let mut signals = db.signals();
-        let moved = db
-            .edit_space(&owner, space.id, &SpaceEdit::Reorder { order })
-            .await?;
+        let moved = db.edit_space(&owner, space.id, &reorder(order)).await?;
         let spaces = db.spaces(&owner).await?;
         assert_eq!(names(&spaces), seen);
         assert_eq!(order_of(&stored(&test_db).await?), all);
         // The same in every answer, and nothing in it hints at the hidden one.
-        let positions: Vec<_> = spaces.iter().map(|space| space.position.as_str()).collect();
+        let positions: Vec<_> = spaces.iter().map(|space| space.sort_key.as_str()).collect();
         assert_eq!(positions, ["a0", "a1", "a2"]);
         assert!(spaces.contains(&moved));
         let told = Committed::Workspace {
@@ -125,9 +123,7 @@ async fn a_hidden_neighbour_and_an_unknown_one_are_the_same() -> Result<()> {
             SpaceOrder::Before { space_id },
             SpaceOrder::After { space_id },
         ] {
-            let moved = db
-                .edit_space(&owner, pages.team.id, &SpaceEdit::Reorder { order })
-                .await;
+            let moved = db.edit_space(&owner, pages.team.id, &reorder(order)).await;
             answers.push(moved.err().context("it found the neighbour")?);
         }
     }
@@ -174,8 +170,7 @@ async fn spaces_are_renumbered_before_positions_get_too_long() -> Result<()> {
             if round % 2 == 0 { c } else { d },
             SpaceOrder::After { space_id: a.id },
         );
-        db.edit_space(&owner, space.id, &SpaceEdit::Reorder { order })
-            .await?;
+        db.edit_space(&owner, space.id, &reorder(order)).await?;
         let told = announced(&mut signals);
         let [Committed::Workspace { signals: told, .. }] = &told[..] else {
             anyhow::bail!("not one change: {told:?}");

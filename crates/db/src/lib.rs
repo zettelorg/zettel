@@ -7,9 +7,9 @@
 //! query cache. The tests in `tests/` are what check the SQL.
 
 pub mod access;
-pub mod approval;
 pub mod assistant;
 mod audit;
+mod authority;
 pub mod body;
 mod cleanup;
 mod clock;
@@ -26,6 +26,8 @@ pub mod inbox;
 mod inspect;
 mod last_used;
 mod once;
+mod one_moment;
+mod one_of_several;
 mod password;
 mod personal;
 pub mod previews;
@@ -33,6 +35,7 @@ mod principal;
 pub mod properties;
 pub mod public;
 mod queue;
+mod reach;
 mod refusals;
 mod removal;
 pub mod rows;
@@ -42,6 +45,7 @@ mod secret;
 mod signal;
 pub mod sql;
 pub mod sso;
+mod steps;
 mod stub;
 pub mod tags;
 mod tenancy;
@@ -50,23 +54,26 @@ mod write;
 
 pub use access::{PageList, ReadableLists, Standing, Visit};
 pub use audit::{Actor, InstanceAudit, WorkspaceAudit};
+pub use authority::Authority;
 pub use clock::Clock;
-pub use connect::{connect_to_change, connect_to_inspect};
+pub use connect::{PLANNER, connect_to_change, connect_to_inspect};
 pub use error::{Constraint, DbError, Refusal};
 pub use identity::{NewAccount, NewSession, ResetIssuer, SESSION_LIFETIME, SetupState};
 pub use inspect::{Table, Totals, Walk, is_unreadable};
-pub use once::{DoneAlready, NameOfChange, NamedChange};
+pub use once::{DoneAlready, NameOfChange, NamedChange, StepName, StepNumber};
+pub use one_of_several::{Candidate, Mixed, Named, PersonSaid};
 pub use password::{NotAHash, PasswordHash, VerifiedPassword};
 pub use principal::{
-    Channel, ClientInfo, Credential, InstanceAdmin, Principal, Reach, SessionPrincipal,
+    Arrival, Channel, ClientInfo, Credential, InstanceAdmin, Principal, Reach, SessionPrincipal,
 };
 pub use removal::Removed;
-pub use scope::{Authority, Scope};
+pub use scope::{CameWith, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
 pub use signal::{AccountSignal, Committed, KnownTo, PageSet, Readers, WorkspaceSignal};
+pub use steps::in_time;
 pub use stub::NotBuilt;
-pub use tenancy::{ActivityLine, Intent, Invitee, NewReads, NewWorkspaceRules, WorkspaceMakers};
-pub use tree::{PageAccess, PageIds, PagePlace};
+pub use tenancy::{ActivityLine, Invitee, NewReads, NewWorkspaceRules, WorkspaceMakers};
+pub use tree::{PageAccess, PageFacts, PageIds, PagePlace, TreeFrom, WantedTree, Way};
 pub use write::WRITE_LIMIT;
 
 use std::sync::Arc;
@@ -84,6 +91,7 @@ use crate::public::{AddressKeeping, Opened};
 use crate::queue::Queue;
 use crate::removal::Removals;
 use crate::signal::Hub;
+use crate::write::Places;
 
 /// How long [`Db::close`] waits for commits that are still running. More than one may take.
 const CLOSE_LIMIT: Duration = Duration::from_secs(15);
@@ -110,11 +118,15 @@ pub struct Db {
     removals: Removals,
     hub: Hub,
     queue: Queue,
+    /// How many changes are on their way, and of which nobody knows the end: see `write/places.rs`.
+    places: Places,
     last_used: LastUsed,
     /// How often public links were opened, until it is stored.
     opened: Opened,
     /// Whether they open anything on this server, whatever the workspaces say.
     public_links: PublicLinksSwitch,
+    /// Where browsers find this server, such as `https://notes.example.org`.
+    origin: Arc<str>,
     /// Whether this server can show the address of a public link again.
     addresses: AddressKeeping,
     /// Whether anybody is shown what was found behind a link.
@@ -150,9 +162,12 @@ impl Db {
             removals: Removals::default(),
             hub: Hub::new(),
             queue: Queue::default(),
+            places: Places::default(),
             last_used: LastUsed::default(),
             opened: Opened::default(),
             public_links: PublicLinksSwitch::On,
+            // The addresses of pages are paths for a handle that nobody has told of its server.
+            origin: Arc::default(),
             // Nothing is shown again by a handle that nobody has told of a secret key.
             addresses: AddressKeeping::ShownOnce,
             stored_previews: StoredPreviews::Shown,
@@ -169,6 +184,16 @@ impl Db {
     pub fn with_public_links(self, public_links: PublicLinksSwitch) -> Self {
         Self {
             public_links,
+            ..self
+        }
+    }
+
+    /// The same handle for a server that browsers find at `origin`: a scheme, a host and a port. The addresses of pages
+    /// begin with it.
+    #[must_use]
+    pub fn with_origin(self, origin: &str) -> Self {
+        Self {
+            origin: origin.into(),
             ..self
         }
     }
@@ -198,6 +223,12 @@ impl Db {
     pub async fn ping(&self) -> Result<(), DbError> {
         sqlx::query("SELECT 1").execute(&self.pool).await?;
         Ok(())
+    }
+
+    /// Whether every connection for requests is in use, so that nobody else gets one before somebody is done.
+    #[must_use]
+    pub fn is_busy(&self) -> bool {
+        self.pool.num_idle() == 0 && self.pool.size() >= self.pool.options().get_max_connections()
     }
 
     /// Everything committed from now on, in the order it was committed within each workspace. A

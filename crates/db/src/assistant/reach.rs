@@ -9,7 +9,8 @@ use crate::{DbError, Refusal};
 const NO_WORKSPACE_TO_CHOOSE: Refusal = Refusal::new(
     ApiErrorCode::BadRequest,
     "one of the workspaces does not exist",
-);
+)
+.in_field("reach");
 
 /// `ai_connections.reach` of a connection for every workspace that an admin of the server made. The rule below has
 /// the word once more, and a test compares the two.

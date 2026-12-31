@@ -1,7 +1,9 @@
 //! The pages of a workspace, as a tree.
 
 mod change;
+mod page_tree;
 mod read;
+mod several;
 mod trash;
 
 use serde::Deserialize;
@@ -20,6 +22,7 @@ pub(crate) struct PagePath {
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(read::list_page_tree))
+        .routes(routes!(page_tree::get_page_tree))
         .routes(routes!(read::list_pages, change::create_page))
         .routes(routes!(
             read::get_page,
@@ -30,8 +33,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(change::duplicate_page))
         .routes(routes!(trash::trash_page))
         .routes(routes!(trash::restore_page))
-        .routes(routes!(
-            trash::list_trashed_pages,
-            trash::trash_several_pages
-        ))
+        .routes(routes!(trash::list_trashed_pages, several::trash_pages))
+        .routes(routes!(several::move_pages))
+        .routes(routes!(several::restore_pages))
 }

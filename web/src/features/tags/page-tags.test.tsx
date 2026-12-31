@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { READ_AFTER_MS } from "@/features/changes";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { listOf } from "@/test/lists";
 import { aWorkspace } from "@/test/people";
 import { found } from "@/test/search";
 import { addressOf, openApp, W } from "@/test/workspace";
@@ -71,7 +72,10 @@ describe("the tags of a page", () => {
     const server = tagServer();
     const answer = deferred();
     const { tags, user } = await openPlan(server, {
-      more: { [`PUT ${P}/tags/{tag_id}`]: () => answer.promise.then(() => null) },
+      more: {
+        [`PUT ${P}/tags/{tag_id}`]: ({ path }) =>
+          answer.promise.then(() => ({ id: path.page_id, tags: [] })),
+      },
     });
     await user.click(await field());
     await user.keyboard("idea{Enter}");
@@ -97,6 +101,16 @@ describe("the tags of a page", () => {
     );
     expect(chips(tags)).toEqual([]);
     expect(await field()).toHaveFocus();
+  });
+
+  it("puts the name of a new tag back into the field when it was not added", async () => {
+    const { tags, user } = await openPlan(tagServer(), {
+      more: { [`POST ${W}/tags`]: () => apiFailure("unavailable") },
+    });
+    await user.click(await field());
+    await user.keyboard("Garden shed{Enter}");
+    expect(await within(tags).findByRole("alert")).toHaveTextContent("“Garden shed”");
+    await waitFor(async () => expect(await field()).toHaveValue("Garden shed"));
   });
 
   it("brings a tag back where it was when the server refuses to take it off", async () => {
@@ -136,7 +150,7 @@ describe("the tags of a page", () => {
         // To the server "STRASSE" is taken. To this browser the two are not the same name.
         [`POST ${W}/tags`]: () =>
           apiFailure("conflict", { field: "name", message: "a tag has this name" }),
-        [`GET ${W}/tags`]: ({ query }) => ("name" in query ? [strasse] : []),
+        [`GET ${W}/tags`]: ({ query }) => ("name" in query ? listOf([strasse]) : listOf([])),
       },
     });
     await user.click(await field());
@@ -282,7 +296,9 @@ describe("what the workspace says about tags", () => {
   it("reads the tags of the page again when the page is said to have changed", async () => {
     const server = tagServer([home, work], [work]);
     // The tree asks for the page that changed.
-    const { tags, say } = await openPlan(server, { more: { [`GET ${W}/pages`]: () => [plan] } });
+    const { tags, say } = await openPlan(server, {
+      more: { [`GET ${W}/pages`]: () => listOf([plan]) },
+    });
     await waitFor(() => expect(chips(tags)).toEqual(["Work"]));
     server.tag(home);
     say({ type: "pages_changed", page_ids: [plan.id] });

@@ -1,6 +1,6 @@
 //! Which workspace a command is about: the routes want its id, and people know its address.
 
-use zettel_api::SessionState;
+use zettel_api::{IdText, SessionState};
 
 use crate::client::{Client, GET_SESSION, GET_TOKEN};
 use crate::credentials::Credential;
@@ -19,8 +19,8 @@ pub(crate) async fn id(
             "say which --workspace, by its address or its id",
         ));
     };
-    if crate::arguments::is_id(workspace) {
-        return Ok(Segment::new(workspace)?);
+    if let Some(id) = IdText::Id.read(workspace) {
+        return Ok(Segment::new(&id.to_string())?);
     }
     let unknown = || {
         Problem::usage(format!(

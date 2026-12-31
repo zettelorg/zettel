@@ -2,8 +2,8 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AiTurnFailure, AiTurnId, AiTurnStanding, AiTurnState, ApiErrorCode, PageId, WIRE_LIMITS,
-    WorkspaceRole,
+    AiTurnFailure, AiTurnId, AiTurnStanding, AiTurnState, ApiErrorCode, PageId, PartOf,
+    WIRE_LIMITS, WorkspaceRole,
 };
 use zettel_db::Refusal;
 use zettel_db::assistant::{
@@ -415,18 +415,27 @@ async fn a_part_of_a_conversation_weighs_no_more_than_it_may() -> Result<()> {
     for _ in 0..3 {
         ids.push(t.answered(&half, &[]).await?);
     }
-    let part = async |before| {
-        let read = t.db.ai_conversation(&t.member, t.conversation, before);
+    let part = async |wanted| {
+        let read = t.db.ai_conversation(&t.member, t.conversation, wanted);
         let read = read.await?;
         let turns: Vec<_> = read.turns.iter().map(|turn| turn.id).collect();
-        anyhow::Ok((turns, read.earlier))
+        anyhow::Ok((turns, read.next))
     };
     // Two of them are exactly what a part may weigh.
-    assert_eq!(part(None).await?, (ids[1..].to_vec(), Some(ids[1])));
-    assert_eq!(part(Some(ids[1])).await?, (ids[..1].to_vec(), None));
+    assert_eq!(
+        part(PartOf::default()).await?,
+        (vec![ids[2], ids[1]], Some(ids[1]))
+    );
+    assert_eq!(
+        part(PartOf::behind(Some(ids[1]))).await?,
+        (ids[..1].to_vec(), None)
+    );
     // With a page that the last one rests on, it is more. The last one is always there.
     let last = t.answered(&half, &[t.pages.root]).await?;
-    assert_eq!(part(None).await?, (vec![last], Some(last)));
-    assert_eq!(part(Some(last)).await?, (ids[1..].to_vec(), Some(ids[1])));
+    assert_eq!(part(PartOf::default()).await?, (vec![last], Some(last)));
+    assert_eq!(
+        part(PartOf::behind(Some(last))).await?,
+        (vec![ids[2], ids[1]], Some(ids[1]))
+    );
     t.test_db.close().await
 }

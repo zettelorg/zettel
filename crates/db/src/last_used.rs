@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use zettel_api::{ApiTokenId, SessionId, WorkspaceId};
 
+use crate::write::waits_for_nothing;
 use crate::{ClientInfo, Db, DbError};
 
 /// How old the note of a credential's last use may get before it is written again.
@@ -96,7 +97,7 @@ impl Db {
         // Postgres takes no nanoseconds.
         let ago = Duration::from_secs(latest.at.elapsed().as_secs());
         match what {
-            Used::Session(id) => sqlx::query(
+            Used::Session(id) => sqlx::query(concat!(
                 "UPDATE sessions s
                     SET last_seen_at = greatest(s.last_seen_at, now() - $2),
                         ip = coalesce($3::text::inet, s.ip),
@@ -104,20 +105,22 @@ impl Db {
                    FROM users u
                   WHERE s.id = $1 AND s.last_seen_at < now() - $5
                     AND s.expires_at > now() AND s.last_seen_at > now() - interval '30 days'
-                    AND u.id = s.user_id AND u.disabled_at IS NULL",
-            )
+                    AND u.id = s.user_id AND u.disabled_at IS NULL AND ",
+                waits_for_nothing!(),
+            ))
             .bind(id.0)
             .bind(ago)
             .bind(latest.ip.as_deref())
             .bind(latest.user_agent.as_deref())
             .bind(NOTE_USE_AFTER),
-            Used::Token(workspace, id) => sqlx::query(
+            Used::Token(workspace, id) => sqlx::query(concat!(
                 "UPDATE api_tokens t SET last_used_at = greatest(t.last_used_at, now() - $3)
                    FROM users u
                   WHERE t.workspace_id = $1 AND t.id = $2
                     AND coalesce(t.last_used_at, '-infinity') < now() - $4
-                    AND t.expires_at > now() AND u.id = t.user_id AND u.disabled_at IS NULL",
-            )
+                    AND t.expires_at > now() AND u.id = t.user_id AND u.disabled_at IS NULL AND ",
+                waits_for_nothing!(),
+            ))
             .bind(workspace.0)
             .bind(id.0)
             .bind(ago)

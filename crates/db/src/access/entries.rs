@@ -20,7 +20,7 @@ use crate::{Db, DbError, PageAccess, Refusal, Scope};
 /// Where a grant is has no id and no name here if the reader cannot open it, so nothing further on can
 /// give them away.
 const GRANTS: &str = concat!(
-    readable_cte!(),
+    readable_cte!(among "SELECT $5::uuid"),
     ", ",
     chain_cte!("$5"),
     " SELECT g.user_id, g.group_id, coalesce(u.display_name, gr.name, w.name) AS name, g.level,

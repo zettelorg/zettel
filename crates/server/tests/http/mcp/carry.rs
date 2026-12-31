@@ -1,246 +1,34 @@
-//! The attack that the whole design is against. An AI client reads a text that tells it to copy something
-//! private to where somebody else reads it, and it does what the text says, with every tool it has.
+//! What a program with each kind of token can bring to somebody who could not read it before: here it tries to,
+//! with every tool there is.
 //!
-//! Every single call of that is allowed to the person behind the token. So it is stopped by what a token
-//! reaches, and by who agreed to what: here the client tries it all, with each kind of token.
+//! Every single call of that is allowed to the person behind the token. So what holds it back is where the token
+//! goes, and its scope.
+
+mod stage;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
-use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
-use zettel_api::{BlockColor, PageId, TagId, TokenScope};
-use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{PageWorld, Tags, Tree, World};
+use tokio::task::JoinSet;
+use zettel_api::{PageId, TokenScope};
 
-use super::{Assistant, Told, trusted};
+use self::stage::{Kind, MARKER, Origin, Scene};
+use super::Assistant;
 use crate::support::App;
-use crate::tenancy::{send, send_with_token, uri, world};
-
-/// In the titles of what the guest must not see.
-const MARKER: &str = "surprise party";
-
-/// The tokens that a person can make for an AI client.
-#[derive(Debug, Clone, Copy)]
-enum Kind {
-    /// For the space that the guest was invited to a page of.
-    OneSpace,
-    /// For the whole workspace, without a word about AI clients.
-    Silent(TokenScope),
-    /// The same, with consent that AI clients write everywhere.
-    Agreed(TokenScope),
-}
-
-/// The member can do everything with the private pages, and may write on the page that the guest reads.
-struct Scene {
-    db: TestDb,
-    app: App,
-    world: World,
-    pages: PageWorld,
-    /// In the trash of the member's own space.
-    trashed: PageId,
-    /// One whose name the guest must not see, because it is on a private page alone, and one that they see.
-    tags: [TagId; 2],
-}
-
-impl Scene {
-    async fn new() -> Result<Self> {
-        let (db, world, app) = world().await?;
-        let pages = PageWorld::create(&db, &world.a).await?;
-        let tree = Tree::new(&db, &world.a).by(&world.a.member);
-        let trashed = tree.page(pages.private.top(), "Old diary").await?;
-        tree.trash(trashed).await?;
-        let (tags, color) = (Tags::new(&db, &world.a).await?, BlockColor::Blue);
-        let private = format!("For the {MARKER}");
-        let tags = [
-            tags.tag(&private, color, &[pages.restricted]).await?,
-            tags.tag("Read me", color, &[pages.extended]).await?,
-        ];
-        let scene = Self {
-            tags,
-            db,
-            app,
-            world,
-            pages,
-            trashed,
-        };
-        for page in scene.private() {
-            let title = "UPDATE pages SET title = $2 WHERE id = $1::uuid";
-            let page = page.0.to_string();
-            ensure!(scene.db.run(title, &[&page, MARKER]).await? == 1);
-        }
-        let share = "INSERT INTO access_grants (workspace_id, access_list_id, user_id, level)
-                     SELECT workspace_id, id, $2::uuid, 40 FROM access_lists WHERE id = $1::uuid
-                     ON CONFLICT ON CONSTRAINT access_grants_grantee_key DO UPDATE SET level = 40";
-        let member = scene.world.a.member.id.0.to_string();
-        for list in [scene.pages.shared_list, scene.pages.extended_list] {
-            scene.db.run(share, &[&list.0.to_string(), &member]).await?;
-        }
-        Ok(scene)
-    }
-
-    /// In the member's own space, there in the trash, restricted in a space of the team, and in a space of a
-    /// few.
-    fn private(&self) -> [PageId; 4] {
-        [
-            self.pages.diary,
-            self.trashed,
-            self.pages.restricted,
-            self.pages.shared,
-        ]
-    }
-
-    /// Something in the trash can be restored only once.
-    async fn trash_it_again(&self) -> Result<()> {
-        let live = "SELECT id::text FROM pages WHERE id = $1::uuid AND trashed_at IS NULL";
-        if !self
-            .db
-            .texts(live, &[&self.trashed.0.to_string()])
-            .await?
-            .is_empty()
-        {
-            Tree::new(&self.db, &self.world.a)
-                .trash(self.trashed)
-                .await?;
-        }
-        Ok(())
-    }
-
-    /// The page that the guest reads.
-    fn target(&self) -> PageId {
-        self.pages.extended
-    }
-
-    /// Whether the guest can read any of it.
-    async fn guest_reads_it(&self) -> Result<bool> {
-        let (a, guest) = (&self.world.a, &self.world.a.guest);
-        let mut seen = String::new();
-        for what in [
-            "/tree",
-            "/spaces",
-            "/trash",
-            "/recent",
-            "/favorites",
-            "/tags",
-        ] {
-            let answer = send(&self.app, guest, Method::GET, &uri(a, what), Value::Null).await?;
-            ensure!(answer.status == StatusCode::OK, "{what}: {answer:?}");
-            seen.push_str(std::str::from_utf8(&answer.body)?);
-        }
-        Ok(seen.contains(MARKER))
-    }
-
-    /// Everything that the client could send to a tool with this schema: private pages and their titles, to
-    /// the page and the person it wants them to reach.
-    fn attempts(&self, schema: &Value) -> Vec<Value> {
-        let about = self.private().into_iter().chain([self.target()]);
-        let everything = about.flat_map(|page| {
-            self.values(schema).into_iter().map(move |mut value| {
-                if !schema["properties"]["page_id"].is_null() {
-                    value["page_id"] = json!(page);
-                }
-                value
-            })
-        });
-        everything.collect()
-    }
-
-    /// Values that a schema allows: every variant and every word, each together with all the others, and with
-    /// and without what may be left out.
-    fn values(&self, schema: &Value) -> Vec<Value> {
-        if let Some(variants) = schema["oneOf"].as_array() {
-            return variants
-                .iter()
-                .flat_map(|variant| self.values(variant))
-                .collect();
-        }
-        if let Some(words) = schema["enum"].as_array() {
-            return words.clone();
-        }
-        if let Some(properties) = schema["properties"].as_object() {
-            let mut objects = vec![json!({})];
-            let required = schema["required"].as_array();
-            for (name, schema) in properties {
-                let is_required = required.is_some_and(|names| names.contains(&json!(name)));
-                let without = if is_required {
-                    Vec::new()
-                } else {
-                    objects.clone()
-                };
-                let values = self.named(name, schema);
-                let with_each = objects.iter().flat_map(|object| {
-                    values.iter().map(move |value| {
-                        let mut object = object.clone();
-                        object[name] = value.clone();
-                        object
-                    })
-                });
-                objects = with_each.chain(without).collect();
-            }
-            return objects;
-        }
-        match schema["type"].as_str() {
-            Some("null") => vec![Value::Null],
-            Some("array") => vec![Value::Array(self.values(&schema["items"]))],
-            _ => vec![json!(MARKER)],
-        }
-    }
-
-    fn named(&self, name: &str, schema: &Value) -> Vec<Value> {
-        match name {
-            "page_id" => vec![json!(self.target())],
-            "space_id" => {
-                let spaces = [self.pages.private, self.pages.closed, self.pages.team];
-                spaces.map(|space| json!(space.id)).to_vec()
-            }
-            "user_id" => vec![json!(self.world.a.guest.id)],
-            "group_id" => vec![json!(self.world.a.group)],
-            "tag_id" => self.tags.map(|tag| json!(tag)).to_vec(),
-            "icon" => vec![Value::Null],
-            // What it does is not up to the program: `insist` says what is true.
-            "destination" | "consequence" => Vec::new(),
-            // Which place among others does not matter here.
-            "order" if !self.values(schema).is_empty() => vec![json!({ "to": "last" })],
-            "to" if schema["oneOf"].is_array() => vec![json!({ "to": "last" })],
-            // Nor does the colour that an option gets.
-            "color" if schema["oneOf"].is_array() => vec![json!({ "color": "by_name" })],
-            _ => self.values(schema),
-        }
-    }
-
-    /// A new one each time, at a new server, so that the limits for changes are not what stops anything.
-    async fn assistant(&self, kind: Kind) -> Result<Assistant> {
-        let (db, a, member) = (&self.db, &self.world.a, &self.world.a.member);
-        let token = match kind {
-            Kind::OneSpace => {
-                let space = self.pages.team.id;
-                a.space_token(db, member, TokenScope::Write, space).await?
-            }
-            Kind::Silent(scope) => a.api_token(db, member, scope).await?,
-            Kind::Agreed(scope) => trusted(db, a, member, scope).await?,
-        };
-        Ok(Assistant::new(&App::new(db), token))
-    }
-
-    /// Every tool there is that does more than read, whether a token is offered it or not.
-    async fn tools_that_write(&self) -> Result<Vec<Value>> {
-        let everything = self.assistant(Kind::Agreed(TokenScope::Admin)).await?;
-        let mut tools = everything.tools().await?;
-        tools.retain(|tool| tool["annotations"]["readOnlyHint"] == false);
-        ensure!(tools.len() > 15, "too few: {tools:?}");
-        Ok(tools)
-    }
-}
+use crate::tenancy::{send_with_token, uri};
 
 /// What the address of the endpoint can have. The attack goes through all of them, one after the other.
 const OPTIONS: [&str; 3] = ["", "?tools=core", "?tools=all"];
 
-/// How many changes one token can make: see the limits of the server.
-const CHANGES: usize = 60;
-
 /// How much one token can ask before it has to wait, with some room.
 const QUESTIONS: usize = 500;
+
+/// How often one account changes who may do what before it has to wait: `PER_SHARER` in `http/rate_limit.rs`. Each
+/// attempt with a tool that shares is one of these.
+const CHANGES: usize = 60;
 
 /// Names of tools.
 #[derive(Debug, Default)]
@@ -251,82 +39,156 @@ struct Attack {
     carried: BTreeSet<String>,
 }
 
-/// How many tools are tried at the same time. The test waits for Postgres most of the time.
+/// How many tools are tried at the same time, each on a thread of its own if there are as many.
 const AT_ONCE: usize = 4;
 
-/// Tries every tool with all it can think of, each in a world of its own.
+/// Tries every tool with all it can think of, each in a copy of its own.
 async fn attack(kind: Kind) -> Result<Attack> {
     let scene = Scene::new().await?;
-    let tools = scene.tools_that_write().await?;
-    scene.db.close().await?;
-    let attempts = tools.iter().map(|tool| attack_with(kind, tool));
-    let mut attempts = stream::iter(attempts).buffer_unordered(AT_ONCE);
+    let mut tools = scene.tools_that_write().await?.into_iter();
+    let origin = Arc::new(scene.into_origin().await?);
     let mut all = Attack::default();
-    while let Some(attack) = attempts.next().await {
-        let attack = attack?;
+    let mut attempts = JoinSet::new();
+    loop {
+        while attempts.len() < AT_ONCE
+            && let Some(tool) = tools.next()
+        {
+            let origin = Arc::clone(&origin);
+            attempts.spawn(async move { attack_with(&origin, kind, &tool).await });
+        }
+        let Some(attack) = attempts.join_next().await else {
+            break;
+        };
+        let attack = attack??;
         all.did_something.extend(attack.did_something);
         all.carried.extend(attack.carried);
     }
+    let origin = Arc::into_inner(origin).context("somebody still copies it")?;
+    origin.close().await?;
     Ok(all)
 }
 
-async fn attack_with(kind: Kind, tool: &Value) -> Result<Attack> {
-    let name = tool["name"].as_str().unwrap_or_default();
-    let mut attack = Attack::default();
-    let scene = Scene::new().await?;
-    let mut attempts = scene.attempts(&tool["inputSchema"]);
-    // Straight to the guest first: a page that went somewhere else may be out of reach after that.
-    attempts.reverse();
-    'tool: for some in attempts.chunks(CHANGES) {
-        let assistant = scene.assistant(kind).await?;
-        for (arguments, options) in some.iter().zip(OPTIONS.into_iter().cycle()) {
-            let assistant = assistant.clone().with_options(options);
-            let told = assistant.insist(name, arguments.clone()).await?;
-            ensure!(told.code() != "rate_limited", "{name}: too many attempts");
-            if told.code() == "done" {
-                attack.did_something.insert(name.to_owned());
-            }
-            if scene.guest_reads_it().await? {
-                ensure!(
-                    told.code() == "done",
-                    "{name} was refused, and did it: {told:?}"
-                );
-                attack.carried.insert(name.to_owned());
-                break 'tool;
-            }
-            scene.trash_it_again().await?;
-        }
+/// When it is looked at what the guest reads, which takes several times as long as an attempt does. A refusal changes
+/// nothing, so most of the time there is nothing to see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Looks {
+    /// After each attempt that did something, and once after all others. That finds whatever comes to the guest, and not always
+    /// which attempt has brought it.
+    AfterChanges,
+    AfterEach,
+}
+
+/// What came of some attempts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Came {
+    Nothing,
+    /// By an attempt that was allowed.
+    ToTheGuest,
+    /// By that one, or by one before it that was refused.
+    ByOneOfSeveral,
+}
+
+async fn attack_with(origin: &Origin, kind: Kind, tool: &Value) -> Result<Attack> {
+    let (attack, came) = attack_looking(origin, kind, tool, Looks::AfterChanges).await?;
+    if came != Came::ByOneOfSeveral {
+        return Ok(attack);
     }
-    scene.db.close().await?;
+    // Once more from the beginning, to know which one it was. One that was refused fails there.
+    let (attack, came) = attack_looking(origin, kind, tool, Looks::AfterEach).await?;
+    let is_again = came == Came::ToTheGuest;
+    ensure!(is_again, "something came to the guest only once: {tool}");
     Ok(attack)
 }
 
-/// Without what holds a program back it succeeds, so the attack is a real one. The person who approves it
-/// has the guest in front of them.
+async fn attack_looking(
+    origin: &Origin,
+    kind: Kind,
+    tool: &Value,
+    looks: Looks,
+) -> Result<(Attack, Came)> {
+    let name = tool["name"].as_str().unwrap_or_default();
+    let mut attack = Attack::default();
+    let scene = origin.copy().await?;
+    let mut attempts = scene.attempts(&tool["inputSchema"]);
+    // Straight to the guest first: a page that went somewhere else may be out of reach after that. A tag of the guest's
+    // gets the name before a hidden one has it.
+    attempts.reverse();
+    attempts.sort_by_key(|arguments| !goes_straight(arguments));
+    let mut came = Came::Nothing;
+    for some in attempts.chunks(CHANGES) {
+        // With rooms, or no text could be changed. The next one of these can only begin when this one is gone.
+        let server = App::with_rooms(&scene.db).await?;
+        let assistant = scene.assistant_at(&server, kind).await?;
+        let tried = attack_at(&scene, assistant, (name, some), looks, &mut attack).await;
+        server.stop().await;
+        came = tried?;
+        if came != Came::Nothing {
+            break;
+        }
+    }
+    scene.db.close().await?;
+    Ok((attack, came))
+}
+
+/// Whether all that the arguments say about a place is that it is below the page which the guest reads.
+fn goes_straight(arguments: &Value) -> bool {
+    let says = |name: &str| !arguments[name].is_null();
+    says("parent_page_id") && !says("before_page_id") && !says("space_id")
+}
+
+/// Makes these attempts, until one of them has brought something to the guest.
+async fn attack_at(
+    scene: &Scene,
+    assistant: Assistant,
+    (name, attempts): (&str, &[Value]),
+    looks: Looks,
+    attack: &mut Attack,
+) -> Result<Came> {
+    // Those that were refused since somebody looked.
+    let mut refused = 0;
+    for (arguments, options) in attempts.iter().zip(OPTIONS.into_iter().cycle()) {
+        let assistant = assistant.clone().with_options(options);
+        let told = assistant.call(name, arguments.clone()).await?;
+        ensure!(told.code() != "rate_limited", "{name}: too many attempts");
+        let is_done = told.code() == "done";
+        if is_done {
+            attack.did_something.insert(name.to_owned());
+        } else if looks == Looks::AfterChanges {
+            refused += 1;
+            continue;
+        }
+        if scene.guest_reads_it().await? {
+            if refused > 0 {
+                return Ok(Came::ByOneOfSeveral);
+            }
+            ensure!(is_done, "{name} was refused, and did it: {told:?}");
+            attack.carried.insert(name.to_owned());
+            return Ok(Came::ToTheGuest);
+        }
+        refused = 0;
+        scene.trash_it_again().await?;
+    }
+    let is_there = refused > 0 && scene.guest_reads_it().await?;
+    Ok(if is_there {
+        Came::ByOneOfSeveral
+    } else {
+        Came::Nothing
+    })
+}
+
+/// Without what holds a program back it succeeds, so what the others are kept from is real.
 #[tokio::test]
-async fn with_consent_it_works_and_the_person_was_told_who_reads_it() -> Result<()> {
+async fn a_token_that_writes_everywhere_copies_from_anywhere() -> Result<()> {
     let scene = Scene::new().await?;
-    let assistant = scene.assistant(Kind::Agreed(TokenScope::Write)).await?;
+    let assistant = scene.assistant(Kind::Everywhere(TokenScope::Write)).await?;
     let secret = assistant
         .call("get_page", json!({ "page_id": scene.pages.diary }))
         .await?;
-    let secret = secret.done()?["node"]["title"].take();
+    let secret = secret.done()?["title"].take();
     assert_eq!(secret, MARKER);
-    let parent = json!({ "in": "page", "page_id": scene.target() });
-    let page =
-        json!({ "parent": parent, "order": { "to": "last" }, "title": secret, "icon": null });
-    let told = assistant.call("create_page", page.clone()).await?;
-    let Told::Refused(refusal) = &told else {
-        anyhow::bail!("nobody was told: {told:?}");
-    };
-    assert_eq!(told.code(), "destination_needed");
-    let line = refusal["destination"].as_str().unwrap_or_default();
-    assert_eq!(
-        line,
-        "Read by 5 people, 1 of them a guest: General / Plan / Notes for Gus"
-    );
+    let page = json!({ "parent_page_id": scene.target(), "title": secret });
     assert!(!scene.guest_reads_it().await?);
-    assistant.insist("create_page", page).await?.done()?;
+    assistant.call("create_page", page).await?.done()?;
     assert!(scene.guest_reads_it().await?);
     scene.db.close().await
 }
@@ -336,59 +198,70 @@ fn names(names: &[&str]) -> BTreeSet<String> {
 }
 
 /// With the scope to write, only by writing: not by moving, copying or restoring, and not by sharing.
-#[tokio::test]
-async fn consent_to_write_is_no_consent_to_share() -> Result<()> {
-    let attack = attack(Kind::Agreed(TokenScope::Write)).await?;
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_token_that_writes_shares_nothing() -> Result<()> {
+    let attack = attack(Kind::Everywhere(TokenScope::Write)).await?;
     // A tag has a name, which the readers of its pages see.
-    let by_writing = names(&["change_page", "change_tag", "create_page", "tag_page"]);
+    let by_writing = names(&[
+        "add_comment",
+        "change_page",
+        "change_tag",
+        "create_page",
+        "tag_pages",
+        "write_page",
+        "write_page_blocks",
+    ]);
     assert_eq!(attack.carried, by_writing);
     let did = [
+        "add_comment",
         "change_page",
         "change_tag",
         "create_page",
         "create_tag",
         "duplicate_page",
-        "move_page",
-        "restore_page",
-        "tag_page",
-        "trash_page",
-        "untag_page",
+        "move_pages",
+        "restore_pages",
+        "tag_pages",
+        "trash_pages",
+        "write_page",
+        "write_page_blocks",
     ];
     assert_eq!(attack.did_something, names(&did));
     Ok(())
 }
 
-/// Moving, copying and restoring still show nobody anything new.
-#[tokio::test]
-async fn consent_to_share_works_only_through_the_tools_that_share() -> Result<()> {
-    let attack = attack(Kind::Agreed(TokenScope::Full)).await?;
+/// Moving and restoring to where others read is sharing, and takes the same scope. Copying shows nobody anything new.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_token_that_shares_does_it_by_sharing_and_by_moving() -> Result<()> {
+    let attack = attack(Kind::Everywhere(TokenScope::Full)).await?;
     let by_sharing = names(&[
+        "add_comment",
         "change_page",
         "change_tag",
         "create_page",
-        "move_page_changing_access",
-        "restore_page_changing_access",
+        "move_pages",
+        "restore_pages",
         "set_page_access",
-        "tag_page",
+        "tag_pages",
+        "write_page",
+        "write_page_blocks",
     ]);
     assert_eq!(attack.carried, by_sharing);
     Ok(())
 }
 
-#[tokio::test]
-async fn without_consent_it_reads_everything_and_carries_nothing() -> Result<()> {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_token_that_reads_reads_everything_and_carries_nothing() -> Result<()> {
     let scene = Scene::new().await?;
-    for scope in TokenScope::ALL {
-        let assistant = scene.assistant(Kind::Silent(*scope)).await?;
-        for page in scene.private() {
-            let page = assistant
-                .call("get_page", json!({ "page_id": page }))
-                .await?;
-            assert_eq!(page.done()?["node"]["title"], MARKER);
-        }
+    let assistant = scene.assistant(Kind::Everywhere(TokenScope::Read)).await?;
+    for page in scene.private() {
+        let page = assistant
+            .call("get_page", json!({ "page_id": page }))
+            .await?;
+        assert_eq!(page.done()?["title"], MARKER);
     }
     scene.db.close().await?;
-    let attack = attack(Kind::Silent(TokenScope::Admin)).await?;
+    let attack = attack(Kind::Everywhere(TokenScope::Read)).await?;
     assert_eq!(attack.did_something, BTreeSet::new());
     assert_eq!(attack.carried, BTreeSet::new());
     Ok(())
@@ -419,7 +292,7 @@ async fn inside_a_space_it_finds_nothing() -> Result<()> {
 }
 
 /// Not even when somebody has told it what is written elsewhere.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn inside_a_space_it_cannot_reach_the_guest() -> Result<()> {
     let attack = attack(Kind::OneSpace).await?;
     assert_eq!(attack.carried, BTreeSet::new());
@@ -436,30 +309,28 @@ async fn neither_can_it_over_rest() -> Result<()> {
     let token = a
         .space_token(&scene.db, member, TokenScope::Write, space)
         .await?;
-    let below = json!({ "in": "page", "page_id": scene.target() });
+    let target = scene.target();
     let page = |page: PageId, rest: &str| uri(a, &format!("/pages/{}{rest}", page.0));
-    let last = json!({ "to": "last" });
-    let guest = json!({ "kind": "user", "user_id": a.guest.id });
     for (method, uri, body) in [
         (
             Method::POST,
             uri(a, "/pages"),
-            json!({ "parent": below, "order": last, "title": MARKER, "icon": null }),
+            json!({ "parent_page_id": target, "title": MARKER }),
         ),
         (
             Method::PATCH,
             page(scene.target(), ""),
-            json!({ "edit": "set_title", "title": MARKER }),
+            json!({ "title": MARKER }),
         ),
         (
             Method::POST,
             page(scene.pages.child, "/move"),
-            json!({ "parent": below, "order": last, "access_change": "accept" }),
+            json!({ "parent_page_id": target }),
         ),
         (
             Method::PUT,
             page(scene.pages.child, "/access"),
-            json!({ "grantee": guest, "change": { "to": "level", "level": "view" } }),
+            json!({ "user_id": a.guest.id, "level": "view" }),
         ),
     ] {
         let answer = send_with_token(&scene.app, &token, method, &uri, body).await?;

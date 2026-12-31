@@ -65,7 +65,7 @@ const bare = (count: ReturnType<typeof countWords>) =>
  */
 function Opener({ page, open, onOpenChange, withWord }: OpenerProps) {
   const asked = useInfiniteQuery(threadsQuery(useWhere(page), "open"));
-  const known = asked.data?.pages.reduce((sum, part) => sum + part.threads.length, 0) ?? 0;
+  const known = asked.data?.pages.reduce((sum, part) => sum + part.items.length, 0) ?? 0;
   const count = countWords(known, asked.hasNextPage);
   // With its word the button is named by what it shows.
   const named = withWord ? null : bare(count);
@@ -169,7 +169,7 @@ function UnderTitle(props: PageCommentsProps) {
   const asked = useInfiniteQuery(threadsQuery(useWhere(node.id), "open"));
   // The line was pressed: the field opens as soon as its code is there.
   const [isWanted, setWanted] = useState(false);
-  const hasThreads = asked.data?.pages.some((part) => part.threads.length > 0) ?? false;
+  const hasThreads = asked.data?.pages.some((part) => part.items.length > 0) ?? false;
   // Once the threads are drawn they stay: a field that somebody writes in does not go with the
   // last thread that another person deletes.
   const [isDrawn, setDrawn] = useState(false);

@@ -11,7 +11,7 @@ import { useNewWorkspace } from "./use-new-workspace";
  */
 export function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {
   const form = useId();
-  const { attach, submit, problem, pending, waiting, name, setName, slug, setSlug } =
+  const { attach, submit, problem, pending, waiting, name, setName, slug, setSlug, giveUp } =
     useNewWorkspace(onClose);
   return (
     <Dialog
@@ -22,7 +22,7 @@ export function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {
       description="A workspace has its own pages and its own members. You become its owner."
       footer={
         <>
-          <DialogClose>
+          <DialogClose onClick={giveUp}>
             <Button>Cancel</Button>
           </DialogClose>
           <Button

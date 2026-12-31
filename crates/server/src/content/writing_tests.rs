@@ -2,14 +2,25 @@ use std::sync::Mutex;
 
 use anyhow::Result;
 use zettel_api::{BlockContent, ThreadId};
-use zettel_db::body::Projection;
-use zettel_test_support::TestDb;
+use zettel_collab::Position;
+use zettel_doc::markdown::parse;
 use zettel_test_support::fixtures::paragraph;
+use zettel_test_support::{TestDb, until_equal};
 
 use super::*;
 use crate::content::testing::Stage;
 
 const MIB: usize = 1 << 20;
+
+impl Writing<'_> {
+    /// At the end, whatever is there.
+    pub(in crate::content) async fn append(
+        &self,
+        blocks: Vec<Block>,
+    ) -> Result<BodyPoint, AppError> {
+        self.add(blocks, None, Expected::Any).await
+    }
+}
 
 /// One line, whatever was there.
 struct OneLine;
@@ -177,18 +188,27 @@ async fn each_try_knows_the_threads_that_the_page_has_then() -> Result<()> {
 async fn a_change_that_the_room_refuses_leaves_no_version() -> Result<()> {
     let stage = Stage::new().await?;
     let page = Writing::begin(&stage.state, &stage.scope, stage.pages.root).await?;
-    let at = page.append(vec![paragraph("a line")]).await?.into();
+    let at: Position = page.append(vec![paragraph("a line")]).await?.into();
     let poll = Block::new(BlockContent::Unsupported {
         name: "poll".into(),
         text: "Which day?".into(),
     });
     let content = PageContent::new(vec![paragraph("a line"), poll.clone()]);
-    let stored = Projection {
-        at,
-        content: content.clone(),
-    };
     let body = page.page.body();
-    assert!(page.store.store_projection(body, stored).await?);
+    // The room stores its own blocks for this entry as soon as it can, and a version. From then on it has nothing to do.
+    let id = stage.pages.root.0.to_string();
+    // The snapshot is the last that it stores.
+    let settled = "SELECT snapshot_seq::text FROM page_doc WHERE page_id = $1::uuid";
+    let last = vec![Some(at.seq.get().to_string())];
+    until_equal("the page is settled", &last, async || {
+        stage.test_db.texts(settled, &[&id]).await
+    })
+    .await?;
+    let blocks = serde_json::to_string(&[paragraph("a line"), poll.clone()])?;
+    let instead = "UPDATE page_projection SET blocks = $2::jsonb WHERE page_id = $1::uuid";
+    assert_eq!(stage.test_db.run(instead, &[&id, &blocks]).await?, 1);
+    let none = "DELETE FROM page_revision WHERE page_id = $1::uuid";
+    stage.test_db.run(none, &[&id]).await?;
     let refused = async || {
         let wanted = Becomes(vec![paragraph("another"), poll.clone()]);
         let replaced = page.replace(Expected::Any, &wanted).await;
@@ -206,6 +226,44 @@ async fn a_change_that_the_room_refuses_leaves_no_version() -> Result<()> {
     refused().await;
     let there = page.store.capture_revision(body, auto).await?;
     assert_eq!(there.and_then(|kept| kept.was), Some(cause));
+
+    drop(page);
+    stage.close().await
+}
+
+/// The names of the headings are read before the room is asked. A link that somebody puts into one just then has a name
+/// that nobody has looked up.
+#[tokio::test]
+async fn a_heading_that_gets_a_link_meanwhile_is_found_by_its_name() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = Writing::begin(&stage.state, &stage.scope, stage.pages.root).await?;
+    let before = page.headings().await?;
+    let link = format!(
+        "# Ask in [Budget](zettel:page/{})\n\nWhen?\n\n# Home\n",
+        stage.pages.child.0
+    );
+    page.append(parse(&link, &Names::default())?.blocks).await?;
+    let heading = |words: &str| HeadingWords::try_from(words.to_owned());
+    let line = || vec![paragraph("Now")];
+    page.add_under(heading("Ask in Budget")?, line(), before, Expected::Any)
+        .await?;
+    let (there, claim) = stored::read(&stage.state, &page.page).await?;
+    drop(claim);
+    let said: Vec<_> = there.blocks.iter().map(|it| it.content.clone()).collect();
+    let at = |words: &str| {
+        let line = paragraph(words).content;
+        said.iter().position(|it| *it == line)
+    };
+    assert!(at("When?").is_some(), "{said:?}");
+    assert_eq!(at("Now"), at("When?").map(|when| when + 1), "{said:?}");
+
+    // One that nobody has changed is refused at once, in the words about headings.
+    let now = page.headings().await?;
+    let nowhere = page.add_under(heading("Garden")?, vec![], now, Expected::Any);
+    let nowhere = nowhere.await;
+    let is_about_it =
+        matches!(&nowhere, Err(AppError::BadRequest { field, .. }) if field == "heading");
+    assert!(is_about_it, "{nowhere:?}");
 
     drop(page);
     stage.close().await

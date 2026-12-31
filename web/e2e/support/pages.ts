@@ -1,6 +1,18 @@
 import { type Browser, expect, type Page } from "@playwright/test";
 
-import { at, call, newPerson, ORIGIN, pathOf, type Person, read, workspaceId } from "./app.ts";
+import type { AcceptInvite } from "../../src/api/types.ts";
+import {
+  at,
+  call,
+  itemsIn,
+  newPerson,
+  ORIGIN,
+  pathOf,
+  type Person,
+  type Plain,
+  read,
+  workspaceId,
+} from "./app.ts";
 
 /** The workspace that these helpers are about: the one that `claim(page, person, "Family")` makes. */
 const SLUG = "family";
@@ -71,8 +83,12 @@ export async function joinHere(
     pathOf(read(invite.body, "link", "url"))
       .split("#")
       .at(-1) ?? "";
+  const data: Plain<AcceptInvite> = {
+    token,
+    account: { kind: "new", with: { email, display_name: name, password } },
+  };
   const accepted = await joined.request.post("/api/auth/invites/accept", {
-    data: { token, account: { kind: "new", with: { email, display_name: name, password } } },
+    data,
     headers: { origin: ORIGIN },
   });
   expect(accepted.status(), await accepted.text()).toBe(200);
@@ -84,8 +100,7 @@ async function spaces(page: Page): Promise<unknown[]> {
   const { body } = await call(page, `GET ${W}/spaces`, {
     path: { workspace_id: await workspaceId(page, SLUG) },
   });
-  const all: unknown[] = Array.isArray(body) ? body : [];
-  return all;
+  return itemsIn(body);
 }
 
 /** The id of a team space, to put pages in. */
@@ -100,18 +115,22 @@ export async function ownSpace(page: Page): Promise<string> {
   return read(found, "id");
 }
 
+/** What a page is in. */
+export type Parent = { in: "space"; space_id: string } | { in: "page"; page_id: string };
+
+/** How a request says that a page goes there. */
+export function within(parent: Parent) {
+  return parent.in === "page" ? { parent_page_id: parent.page_id } : { space_id: parent.space_id };
+}
+
 /** Makes a page through the API in the name of the person of `page`, and answers with its id. */
-export async function makePage(
-  page: Page,
-  title: string,
-  parent: { in: "space"; space_id: string } | { in: "page"; page_id: string },
-): Promise<string> {
+export async function makePage(page: Page, title: string, parent: Parent): Promise<string> {
   const { status, body } = await call(page, `POST ${W}/pages`, {
     path: { workspace_id: await workspaceId(page, SLUG) },
-    body: { parent, order: { to: "last" }, title, icon: null },
+    body: { ...within(parent), title },
   });
   expect(status, JSON.stringify(body)).toBe(201);
-  return read(body, "node", "id");
+  return read(body, "id");
 }
 
 /** What the server says to the person of `page` about one page: 200, or 404. */

@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { at, call, claim, ORIGIN, read, workspaceId } from "./support/app.ts";
-import { type Assistant, insist, send, tell, tokenOf } from "./support/assistant.ts";
+import { at, call, claim, itemsIn, ORIGIN, read, workspaceId } from "./support/app.ts";
+import { type Assistant, send, tell, tokenOf } from "./support/assistant.ts";
 import { expectAccessibleAtEverySize } from "./support/axe.ts";
 import { makePage, ownSpace, teamSpace } from "./support/pages.ts";
 
@@ -148,24 +148,19 @@ test("Ana connects two programs, one after the other, and sees what each did and
   await expect(guide.getByRole("combobox", { name: whichProgram })).toBeFocused();
 
   // The program makes a page, moves one, and tries to take one out of its space.
-  const order = { to: "last" };
-  const made = await insist(claude, "create_page", {
-    parent: { in: "space", space_id: general },
-    order,
+  const made = await tell(claude, "create_page", {
+    space_id: general,
     title: "Shopping list",
-    icon: null,
   });
   expect(made.code, JSON.stringify(made.answer)).toBe("done");
-  const moved = await insist(claude, "move_page", {
-    page_id: soup,
-    parent: { in: "page", page_id: archive },
-    order,
+  const moved = await tell(claude, "move_pages", {
+    page_ids: [soup],
+    parent_page_id: archive,
   });
   expect(moved.code, JSON.stringify(moved.answer)).toBe("done");
-  const out = await insist(claude, "move_page", {
-    page_id: soup,
-    parent: { in: "space", space_id: await ownSpace(page) },
-    order,
+  const out = await tell(claude, "move_pages", {
+    page_ids: [soup],
+    space_id: await ownSpace(page),
   });
   expect(out.code).toBe("not_found");
   await shown.getByRole("button", { name: "I have copied it" }).click();
@@ -206,16 +201,16 @@ test("Ana connects two programs, one after the other, and sees what each did and
 
   // It reads, and what it may not do it tries in vain: twice.
   expect((await tell(codex, "list_spaces", {})).code).toBe("done");
-  const rename = { page_id: soup, body: { edit: "set_title", title: "Mine now" } };
+  const rename = { page_id: soup, title: "Mine now" };
   for (const _attempt of [1, 2])
     expect((await tell(codex, "change_page", rename)).code).toBe("forbidden");
 
   // The first program goes on with its own token and what that may do, not with the second one's.
   expect(await tokenOf(claude)).toEqual({ name: CLAUDE, scope: "write" });
   expect(await tokenOf(codex)).toEqual({ name: CODEX, scope: "read" });
-  const renamed = await insist(claude, "change_page", {
+  const renamed = await tell(claude, "change_page", {
     page_id: recipes,
-    body: { edit: "set_title", title: "Recipes of the family" },
+    title: "Recipes of the family",
   });
   expect(renamed.code, JSON.stringify(renamed.answer)).toBe("done");
 
@@ -223,8 +218,7 @@ test("Ana connects two programs, one after the other, and sees what each did and
   await expect
     .poll(async () => {
       const { body } = await call(page, `GET ${W}/token-activity`, { path: { workspace_id } });
-      const entries = at(body, "entries");
-      const all: unknown[] = Array.isArray(entries) ? entries : [];
+      const all = itemsIn(body);
       return all.map(
         (entry) => `${read(entry, "outcome", "kind")} ${String(at(entry, "attempts"))}`,
       );
@@ -239,10 +233,10 @@ test("Ana connects two programs, one after the other, and sees what each did and
   const did = page.getByRole("table", { name: "What your tokens did" }).getByRole("row");
   await expect(did).toHaveCount(6);
   await expect(did.nth(1)).toContainText(
-    `${CLAUDE} changed the title or the icon of the page “Recipes of the family”, as an AI client.`,
+    `${CLAUDE} changed the title, the icon or the other names of the page “Recipes of the family”, as an AI client.`,
   );
   await expect(did.nth(2)).toContainText(
-    `${CODEX} tried to change the title or the icon of the page “Soup”, as an AI client.`,
+    `${CODEX} tried to change the title, the icon or the other names of the page “Soup”, as an AI client.`,
   );
   await expect(did.nth(2)).toContainText(
     "It was not done: the token, or your own role, does not allow it.",
@@ -274,7 +268,7 @@ test("Ana connects two programs, one after the other, and sees what each did and
   await expect
     .poll(async () => {
       const { body } = await call(page, `GET ${W}/pages/{page_id}`, { path: where });
-      return read(body, "node", "placement", "parent_id");
+      return read(body, "parent_page_id");
     })
     .toBe(recipes);
 

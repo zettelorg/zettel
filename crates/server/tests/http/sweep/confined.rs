@@ -10,7 +10,7 @@ use zettel_api::{AccessLevel, ApiErrorCode, PageId, ParentRef, TokenScope};
 use zettel_test_support::fixtures::Tree;
 
 use super::world::{Credential, World};
-use super::{Case, Promise, Sweep, cases_pages, levels, promises};
+use super::{Case, Origin, Promise, Sweep, cases_pages, levels, promises};
 use crate::support::Answer;
 
 /// For the space `team`, which holds most of the pages that cases are about.
@@ -32,8 +32,8 @@ pub(super) async fn is_refused(sweep: &Sweep<'_>) -> Result<()> {
 }
 
 /// For a route that does.
-pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
-    let sweep = Sweep::new(case, promise).await?;
+pub(super) async fn check(origin: &Origin, case: &Case, promise: &Promise) -> Result<()> {
+    let sweep = Sweep::new(origin, case, promise).await?;
     let checked = stays_inside(&sweep).await;
     sweep.db.close().await?;
     checked
@@ -229,7 +229,8 @@ async fn a_page_goes_into_the_trash_unless_something_hidden_goes_along() -> Resu
     let cases = cases_pages::cases();
     let case = cases.iter().find(|case| case.op == TRASH);
     let case = case.context("no such case")?;
-    let sweep = Sweep::new(case, &promises[TRASH]).await?;
+    let origin = Origin::new().await?;
+    let sweep = Sweep::new(&origin, case, &promises[TRASH]).await?;
     let token = confined(&sweep).await?;
     let tree = Tree::new(&sweep.db, &sweep.world.a);
     let (parent, team) = (sweep.world.pages.child, sweep.world.pages.team.list);
@@ -252,15 +253,16 @@ async fn a_page_goes_into_the_trash_unless_something_hidden_goes_along() -> Resu
         sweep.db.texts(trashed, &[&team.0.to_string()]).await?.len(),
         2
     );
-    sweep.db.close().await
+    sweep.db.close().await?;
+    origin.close().await
 }
 
 /// `move` and `restore` are for tokens that write, but not where other people read the page then.
 #[tokio::test]
 async fn showing_a_page_to_other_people_takes_a_token_that_may_share() -> Result<()> {
-    let promises = promises()?;
+    let (promises, origin) = (promises()?, Origin::new().await?);
     for case in &cases_pages::consenting() {
-        let sweep = Sweep::new(case, &promises[case.op]).await?;
+        let sweep = Sweep::new(&origin, case, &promises[case.op]).await?;
         let (a, both) = (&sweep.world.a, &sweep.world.both);
         for (scope, status) in [
             (TokenScope::Write, StatusCode::FORBIDDEN),
@@ -276,7 +278,7 @@ async fn showing_a_page_to_other_people_takes_a_token_that_may_share() -> Result
         }
         sweep.db.close().await?;
     }
-    Ok(())
+    origin.close().await
 }
 
 /// What such a token cannot see must not change behind its back either, though it is in the space.
@@ -286,7 +288,8 @@ async fn a_change_of_a_restricted_page_in_the_space_is_noticed() -> Result<()> {
     let cases = cases_pages::cases();
     let is_change = |case: &&Case| case.op.starts_with("PATCH");
     let case = cases.iter().find(is_change).context("no case")?;
-    let sweep = Sweep::new(case, &promises[case.op]).await?;
+    let origin = Origin::new().await?;
+    let sweep = Sweep::new(&origin, case, &promises[case.op]).await?;
     let pages = &sweep.world.pages;
     let title = "UPDATE pages SET title = title || '!' WHERE id = $1::uuid";
     let grant = "UPDATE access_grants SET level = 10 WHERE access_list_id = $1::uuid";
@@ -304,5 +307,6 @@ async fn a_change_of_a_restricted_page_in_the_space_is_noticed() -> Result<()> {
         let is_noticed = rows_outside(&sweep).await? != before;
         ensure!(is_noticed == is_outside, "{sql} {id}: {is_noticed}");
     }
-    sweep.db.close().await
+    sweep.db.close().await?;
+    origin.close().await
 }

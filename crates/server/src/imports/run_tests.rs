@@ -7,7 +7,7 @@ use futures_util::stream;
 use zettel_api::{FileName, Import, ImportStatus, ImportWarning, StartImport, UnlinkedChoice};
 use zettel_db::body::{ServerLock, Started};
 use zettel_db::files::CHUNK_BYTES;
-use zettel_db::{ClientInfo, Scope, SecretHash, SessionSecret};
+use zettel_db::{ClientInfo, Db, Scope, SecretHash, SessionSecret};
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
 use zettel_test_support::trilium::{TriliumNote, export};
 use zettel_test_support::{TestDb, until_found};
@@ -25,6 +25,7 @@ const MIB: usize = 1 << 20;
 /// A server with an import, and nobody who does anything for it but the test.
 struct Rig {
     test_db: TestDb,
+    db: Db,
     world: World,
     pages: PageWorld,
     collab: Collab,
@@ -60,7 +61,7 @@ impl Rig {
         let store = WriterDb::new(db.clone(), writer.clone());
         let collab = Collab::new(store, Cpu::default(), setting.memory);
         let worker = Worker {
-            db,
+            db: db.clone(),
             writer,
             purse: Purse::with_patience(collab.clone(), setting.most_refused),
             longest_step: setting.longest_step,
@@ -69,6 +70,7 @@ impl Rig {
         };
         Ok(Self {
             test_db,
+            db,
             world,
             pages,
             collab,
@@ -81,12 +83,9 @@ impl Rig {
     async fn scope(&self, who: &Actor) -> Result<Scope> {
         let secret = SessionSecret::parse(&who.session_token).context("no secret")?;
         let secret = SecretHash::of(&secret);
-        let caller = self
-            .worker
-            .db
-            .principal_by_session(&secret, ClientInfo::default());
+        let caller = self.db.principal_by_session(&secret, ClientInfo::default());
         let caller = caller.await?.context("not signed in")?.into();
-        Ok(self.worker.db.enter(&caller, self.world.a.id).await?)
+        Ok(self.db.enter(&caller, self.world.a.id).await?)
     }
 
     async fn upload(&self, zip: &[u8]) -> Result<ImportId> {
@@ -95,7 +94,7 @@ impl Rig {
     }
 
     async fn upload_as(&self, scope: &Scope, zip: &[u8]) -> Result<ImportId> {
-        let db = &self.worker.db;
+        let db = &self.db;
         let name = FileName::try_from("notes.zip".to_owned())?;
         let upload = db.begin_import(scope, &name, zip.len() as u64).await?;
         let mut findings = Findings::default();
@@ -115,7 +114,7 @@ impl Rig {
 
     async fn import(&self, id: ImportId) -> Result<Import> {
         let scope = self.scope(&self.world.a.member).await?;
-        Ok(self.worker.db.import(&scope, id).await?)
+        Ok(self.db.import(&scope, id).await?)
     }
 
     async fn turn(&mut self) -> Next {
@@ -139,7 +138,7 @@ impl Rig {
             tags: Vec::new(),
             unlinked_attachments: UnlinkedChoice::Leave,
         };
-        self.worker.db.start_import(&scope, id, &start).await?;
+        self.db.start_import(&scope, id, &start).await?;
         Ok(())
     }
 
@@ -189,7 +188,7 @@ impl Rig {
 
     async fn end(self) -> Result<()> {
         self.collab.stop().await;
-        self.worker.db.close().await;
+        self.db.close().await;
         self.test_db.close().await
     }
 }
@@ -538,7 +537,7 @@ async fn wherever_it_is_stopped_no_link_leads_to_nothing_in_the_end() -> Result<
                 rig.turn().await;
             }
             let scope = rig.scope(&rig.world.a.member).await?;
-            rig.worker.db.cancel_import(&scope, id).await?;
+            rig.db.cancel_import(&scope, id).await?;
             rig.settle_links().await?;
             let missing = rig.test_db.texts(without_row, &[]).await?;
             assert!(missing.is_empty(), "{first} and {second}: {missing:?}");

@@ -8,7 +8,7 @@ use zettel_test_support::until_equal;
 use anyhow::{Context as _, Result, anyhow};
 use serde_json::Value;
 use tempfile::TempDir;
-use zettel_api::{NewPage, PageOrder, PageTitle, SearchCoverage};
+use zettel_api::{NewPlace, PageDraft, PageTitle, SearchCoverage};
 use zettel_db::{Committed, ReadableLists};
 
 use super::super::listen::listen;
@@ -37,11 +37,8 @@ async fn a_page_that_nobody_can_read_is_left_out_and_no_other() -> Result<()> {
     let found = async |search: Value| {
         let answer = stage.ask(&member, search).await;
         let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
-        let hits = answer.hits.into_iter();
-        anyhow::Ok(
-            hits.map(|hit| (hit.page.id, hit.coverage))
-                .collect::<Vec<_>>(),
-        )
+        let hits = answer.items.into_iter();
+        anyhow::Ok(hits.map(|hit| (hit.id, hit.coverage)).collect::<Vec<_>>())
     };
     let in_part = SearchCoverage::InPart;
     stage.search().desk(stage.workspace());
@@ -286,12 +283,11 @@ async fn an_index_that_cannot_be_written_is_replaced() -> Result<()> {
             fs::set_permissions(&folder, Permissions::from_mode(0o500))?;
         }
         let owner = stage.scope(&stage.world.a.owner).await?;
-        let new = NewPage {
-            parent: stage.pages.team.top(),
-            order: PageOrder::Last,
+        let new = PageDraft {
+            place: NewPlace::last_in(stage.pages.team.top()),
             title: PageTitle::try_from("Marigold".to_owned())?,
             icon: None,
-            markdown: None,
+            tags: Vec::new(),
         };
         stage.db().create_page(&owner, &new).await?;
         let found = vec!["Marigold".to_owned()];

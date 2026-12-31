@@ -13,6 +13,7 @@ use utoipa::ToSchema;
 use crate::newtypes::is_joiner;
 #[cfg(test)]
 use crate::newtypes::{is_forbidden, is_invisible};
+use crate::parts::wire_list;
 use crate::signs::{Left, left};
 use crate::text::wire_text;
 use crate::words::words;
@@ -213,12 +214,9 @@ pub struct LinkPreviewContent {
     pub fetched_at: Timestamp,
 }
 
-/// Up to 100 previews of a page, oldest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct LinkPreviewList {
-    pub previews: Vec<LinkPreview>,
-    /// The last id of this part, to ask for the next one with; `null` on the last part.
-    pub next: Option<LinkPreviewId>,
+wire_list! {
+    /// The previews of a page, oldest first.
+    LinkPreviewList of LinkPreview, after LinkPreviewId, at most 100
 }
 
 /// How much this server fetches, for its admins. It names no link and no site.

@@ -15,6 +15,7 @@ import type {
 } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aNode } from "@/test/pages";
 import { addressOf, openApp, W } from "@/test/workspace";
 
@@ -34,12 +35,19 @@ export const plain = (text: string): Inline => ({ type: "text", text, marks: [] 
 
 const by = (person: Person): CommentAuthor => ({ kind: "person", person, through: null });
 
+/** The words of a comment as the server answers with them. The app shows the pieces, and Markdown is for programs. */
+export const saying = (text: Inline[]): Comment["said"] => ({
+  kind: "text",
+  text,
+  markdown: text.map((piece) => (piece.type === "text" ? piece.text : "")).join(""),
+});
+
 /** Comment `n`, written at minute `n` of an hour long ago. */
 export function aComment(n: number, person: Person, text: string | Inline[]): Comment {
   return {
     id: testId("CommentId", n),
     by: by(person),
-    said: { kind: "text", text: typeof text === "string" ? [plain(text)] : text },
+    said: saying(typeof text === "string" ? [plain(text)] : text),
     created_at: testTime(`2026-12-01T09:${String(n).padStart(2, "0")}:00Z`),
     edited_at: null,
   };
@@ -173,14 +181,14 @@ const reads = (store: Store): MockHandlers => ({
     const state = query["state"] ?? "open";
     const inState = [...store.all.values()].filter(({ status }) => status.state === state);
     const { part, next } = partOf(inState, query["after"], store.part);
-    return { threads: part.map(shown), next, named: store.named };
+    return { items: part.map(shown), next, named: store.named };
   },
   [`GET ${T}`]: ({ path, query }) => {
     if (store.isDown) return apiFailure("internal");
     const thread = store.all.get(path.thread_id);
     if (thread === undefined) return apiFailure("not_found");
     const { part, next } = partOf(thread.comments, query["after"], store.part);
-    return { thread: shown(thread), comments: part, next, named: store.named };
+    return { thread: shown(thread), items: part, next, named: store.named };
   },
 });
 
@@ -193,7 +201,7 @@ async function unlessRefused<Answer>(store: Store, change: () => Answer) {
 const sends = (store: Store): MockHandlers => ({
   [`POST ${P}/threads`]: ({ body }) =>
     unlessRefused(store, () => {
-      const thread = aThread(store.made + 1, [written(store, body.text)]);
+      const thread = aThread(store.made + 1, [written(store, body.text ?? [])]);
       store.all.set(thread.id, thread);
       return shown(thread);
     }),
@@ -202,7 +210,7 @@ const sends = (store: Store): MockHandlers => ({
       const thread = store.all.get(path.thread_id);
       if (thread === undefined) return apiFailure("not_found");
       if (thread.status.state === "resolved") return apiFailure("conflict");
-      const comment = written(store, body.text);
+      const comment = written(store, body.text ?? []);
       thread.comments.push(comment);
       return comment;
     }),
@@ -231,11 +239,11 @@ const commentChanges = (store: Store): MockHandlers => ({
       if (thread === undefined || was === undefined) return apiFailure("not_found");
       const now: Comment = {
         ...was,
-        said: { kind: "text", text: body.text },
+        said: saying(body.text ?? []),
         edited_at: testTime("2026-12-03T09:00:00Z"),
       };
       thread.comments[at] = now;
-      return now;
+      return { comment: now, was: was.said };
     }),
   [`DELETE ${T}/comments/{comment_id}`]: ({ path }) =>
     unlessRefused(store, () => {
@@ -261,7 +269,8 @@ export async function openPlan(
     ...options,
     more: {
       // Told of a change to a page, the tree asks for the page again.
-      [`GET ${W}/pages`]: ({ query }) => pages.filter(({ id }) => query["ids"]?.includes(id)),
+      [`GET ${W}/pages`]: ({ query }) =>
+        listOf(pages.filter(({ id }) => query["ids"]?.includes(id))),
       ...server.handlers,
       ...options.more,
     },

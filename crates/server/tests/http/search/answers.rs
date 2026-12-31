@@ -7,15 +7,15 @@ use axum::http::Method;
 use serde_json::json;
 use zettel_api::{
     ApiErrorCode, Edge, IndexState, PathStep, SearchCertainty, SearchCoverage, SearchHit,
-    SearchReason, SearchResponse,
+    SearchReason, SearchResponse, SpaceId,
 };
 use zettel_test_support::fixtures::TagWorld;
 
 use super::{Library, filtered, query, shown, titles, with};
 
 fn only(answer: &SearchResponse) -> Result<&SearchHit> {
-    assert_eq!(answer.hits.len(), 1, "{answer:?}");
-    answer.hits.first().context("nothing found")
+    assert_eq!(answer.items.len(), 1, "{answer:?}");
+    answer.items.first().context("nothing found")
 }
 
 #[tokio::test]
@@ -33,7 +33,7 @@ async fn a_result_says_where_the_page_is_what_was_found_and_how() -> Result<()> 
     assert_eq!((answer.index, answer.next), (IndexState::Ready, None));
     assert_eq!(answer.read_as, []);
     let hit = only(&answer)?;
-    assert_eq!(hit.page.id, page);
+    assert_eq!(hit.id, page);
     let slug = &library.world.a.slug;
     let url = format!("http://localhost:8080/w/{slug}/p/{}", page.0.simple());
     assert_eq!(hit.url, url);
@@ -47,7 +47,7 @@ async fn a_result_says_where_the_page_is_what_was_found_and_how() -> Result<()> 
         })
         .collect();
     assert_eq!(steps, ["General", "Plan"]);
-    assert_eq!(shown(&hit.title), ("Garden".to_owned(), vec![]));
+    assert_eq!(shown(&hit.title_parts), ("Garden".to_owned(), vec![]));
     let snippet = hit.snippet.as_ref().context("no snippet")?;
     let (text, marked) = shown(&snippet.parts);
     assert_eq!(text, lines.join("\n"));
@@ -55,12 +55,18 @@ async fn a_result_says_where_the_page_is_what_was_found_and_how() -> Result<()> 
     assert_eq!((snippet.start, snippet.end), (Edge::Whole, Edge::Whole));
     assert_eq!(hit.reason, SearchReason::AsTyped);
     assert_eq!(hit.certainty, SearchCertainty::Complete);
-    assert_eq!((hit.coverage, &hit.name), (SearchCoverage::Whole, &None));
+    assert_eq!(
+        (hit.coverage, &hit.found_as),
+        (SearchCoverage::Whole, &None)
+    );
 
     // In the title only.
     let answer = library.search(library.member(), &query("gard")).await?;
     let hit = only(&answer)?;
-    assert_eq!(shown(&hit.title), ("Garden".to_owned(), vec!["Garden"]));
+    assert_eq!(
+        shown(&hit.title_parts),
+        ("Garden".to_owned(), vec!["Garden"])
+    );
     assert_eq!(hit.snippet, None);
     library.close().await
 }
@@ -72,15 +78,15 @@ async fn whatever_a_page_was_found_by_is_marked() -> Result<()> {
     let top = library.pages.team.top();
     let lines = ["Whoever is abroad on 2026-12-24 tells the secretary."];
     let page = library.page(top, "Annual leave rules", &lines).await?;
-    let names = json!({ "edit": "set_other_names", "names": ["Vacation", "Días libres"] });
+    let names = json!({ "other_names": ["Vacation", "Días libres"] });
     let at = format!("/pages/{}", page.0);
     let owner = &library.world.a.owner;
     library.act(owner, Method::PATCH, &at, names).await?;
 
     let find = async |text: &str| {
         let answer = library.search(library.member(), &query(text)).await?;
-        let hit = answer.hits.first().context("nothing found")?.clone();
-        assert_eq!(hit.page.id, page, "{text}: {answer:?}");
+        let hit = answer.items.first().context("nothing found")?.clone();
+        assert_eq!(hit.id, page, "{text}: {answer:?}");
         anyhow::Ok((hit, answer.read_as))
     };
     let (hit, read_as) = find("secretery").await?;
@@ -102,9 +108,9 @@ async fn whatever_a_page_was_found_by_is_marked() -> Result<()> {
     assert_eq!((hit.reason, read_as), (SearchReason::AsTyped, vec![]));
 
     let (hit, _) = find("dias").await?;
-    let name = hit.name.context("no other name")?;
+    let name = hit.found_as.context("no other name")?;
     assert_eq!(shown(&name), ("Días libres".to_owned(), vec!["Días"]));
-    assert_eq!(shown(&hit.title).1, Vec::<&str>::new());
+    assert_eq!(shown(&hit.title_parts).1, Vec::<&str>::new());
 
     // A word that is nowhere, as it was typed.
     let (hit, _) = find("annual rules Übermut,").await?;
@@ -152,8 +158,8 @@ async fn parts_follow_each_other_without_a_gap_and_without_repeating() -> Result
             let place = after.map_or_else(|| json!({}), |after| json!({ "after": after }));
             let part = with(search.clone(), &place);
             let part = library.search(library.member(), &part).await?;
-            sizes.push(part.hits.len());
-            found.extend(part.hits.iter().map(|hit| hit.page.clone()));
+            sizes.push(part.items.len());
+            found.extend(part.items);
             after = part.next;
             if after.is_none() {
                 break;
@@ -183,12 +189,6 @@ async fn filters_narrow_what_is_found_and_list_pages_without_words() -> Result<(
     let (p, a) = (&library.pages, &library.world.a);
     let tags = TagWorld::create(&library.db, a, p).await?;
     let member = library.member();
-    let tag = |tag: zettel_api::TagId| json!({ "filter": "tag", "tag_id": tag });
-    let below = json!({ "filter": "below", "page_id": p.root });
-    let mine = json!({ "filter": "created_by", "user_id": member.id });
-    let space = json!({ "filter": "space", "space_id": p.closed.id });
-    let today = json!({ "filter": "edited", "within": { "range": "today" } });
-    let old = json!({ "filter": "created", "within": { "range": "between", "from": "2020-01-01", "to": "2020-12-31" } });
     let sorted = |mut titles: Vec<String>| {
         titles.sort_unstable();
         titles
@@ -196,26 +196,52 @@ async fn filters_narrow_what_is_found_and_list_pages_without_words() -> Result<(
     for (text, filters, expected) in [
         (
             "",
-            json!([tag(tags.read_me)]),
+            json!({ "tag_ids": [tags.read_me] }),
             vec!["Budget", "Notes for Gus"],
         ),
-        ("notes", json!([tag(tags.read_me)]), vec!["Notes for Gus"]),
+        (
+            "notes",
+            json!({ "tags": ["READ ME"] }),
+            vec!["Notes for Gus"],
+        ),
+        // By its name or by its id, it is one of the tags.
         (
             "",
-            json!([tag(tags.read_me), tag(tags.personnel)]),
+            json!({ "tags": ["Read me"], "tag_ids": [tags.personnel] }),
             vec!["Budget", "Notes for Gus", "Salaries"],
         ),
-        ("", json!([below, tag(tags.personnel)]), vec!["Salaries"]),
-        ("", json!([mine]), vec!["Diary"]),
-        ("", json!([mine, below]), vec![]),
+        (
+            "",
+            json!({ "below_page_ids": [p.root], "tag_ids": [tags.personnel] }),
+            vec!["Salaries"],
+        ),
+        ("", json!({ "created_by_ids": [member.id] }), vec!["Diary"]),
+        ("", json!({ "created_by": ["me"] }), vec!["Diary"]),
+        ("", json!({ "created_by": ["Member-A"] }), vec!["Diary"]),
+        // Both lists are one.
+        (
+            "diary",
+            json!({ "created_by": [a.admin.email], "created_by_ids": [member.id] }),
+            vec!["Diary"],
+        ),
+        (
+            "",
+            json!({ "created_by_ids": [member.id], "below_page_ids": [p.root] }),
+            vec![],
+        ),
         // The member reads one page there, and not the space.
-        ("", json!([space]), vec![]),
+        ("", json!({ "space_ids": [p.closed.id] }), vec![]),
         (
             "plan",
-            json!([today, { "filter": "title_only" }]),
+            json!({ "edited_from": "2020-01-01", "title_only": true }),
             vec!["Plan"],
         ),
-        ("", json!([old]), vec![]),
+        ("plan", json!({ "edited_to": "2020-12-31" }), vec![]),
+        (
+            "",
+            json!({ "created_from": "2020-01-01", "created_to": "2020-12-31" }),
+            vec![],
+        ),
     ] {
         let found = library.titles(member, &filtered(text, &filters)).await?;
         assert_eq!(sorted(found), expected, "{text:?} {filters}");
@@ -224,9 +250,61 @@ async fn filters_narrow_what_is_found_and_list_pages_without_words() -> Result<(
         query("x"),
         &json!({ "after": format!("02{}", "0".repeat(64)) }),
     );
-    let refused = library.ask(member, &wrong).await?;
-    assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
-    assert_eq!(refused.error()?.field.as_deref(), Some("after"));
+    let no_tag = filtered("", &json!({ "tags": ["Nowhere"] }));
+    let backwards = json!({ "edited_from": "2026-01-02", "edited_to": "2026-01-01" });
+    // Nobody is called that, and whoever has it in their name is listed.
+    let nobody = library
+        .ask(member, &filtered("", &json!({ "created_by": ["admin"] })))
+        .await?;
+    assert_eq!(nobody.refused_as()?, (404, ApiErrorCode::NotFound));
+    let error = nobody.error()?;
+    assert_eq!(error.field.as_deref(), Some("created_by"));
+    assert!(error.message.contains(&a.admin.email), "{error:?}");
+    // What was sent before is not left out without a word.
+    let old = json!({ "filters": [{ "filter": "title_only" }] });
+    for (search, field) in [
+        (wrong, "after"),
+        (no_tag, "tags"),
+        (filtered("", &backwards), "edited_from"),
+        (filtered("", &old), "filters"),
+    ] {
+        let refused = library.ask(member, &search).await?;
+        assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
+        assert_eq!(refused.error()?.field.as_deref(), Some(field), "{search}");
+    }
+    library.close().await
+}
+
+/// Somebody who is told to look "in General" searches for that. It is no page, so the answer names the space.
+#[tokio::test]
+async fn a_space_is_named_beside_the_pages_if_its_name_was_searched_for() -> Result<()> {
+    let library = Library::new().await?;
+    let (member, team) = (library.member(), library.pages.team.id);
+    let spaces = async |who, search: serde_json::Value| -> Result<Vec<SpaceId>> {
+        let found = library.search(who, &search).await?.spaces;
+        Ok(found.into_iter().map(|space| space.id).collect())
+    };
+    let typed = |text: &str| with(query(text), &json!({ "typing": "complete" }));
+    let by_title = with(typed("general"), &json!({ "title_only": true }));
+    for search in [typed("general"), typed("Genaral"), by_title] {
+        assert_eq!(spaces(member, search.clone()).await?, [team], "{search}");
+    }
+    // Neither for whoever cannot open it, nor while somebody types, nor for a search that is limited to something.
+    assert_eq!(spaces(&library.world.a.guest, typed("general")).await?, []);
+    for limits in [
+        json!({ "typing": "in_progress" }),
+        json!({ "space_ids": [team] }),
+        json!({ "created_by": ["me"] }),
+        json!({ "text": "" }),
+        json!({ "text": "soup" }),
+    ] {
+        let search = with(typed("general"), &limits);
+        assert_eq!(spaces(member, search).await?, [], "{limits}");
+    }
+    // An answer without any has no word of them.
+    let without = library.ask(member, &typed("soup")).await?;
+    let without: serde_json::Value = without.json()?;
+    assert!(without.get("spaces").is_none(), "{without}");
     library.close().await
 }
 
@@ -265,7 +343,9 @@ async fn a_search_answers_with_as_many_pages_as_are_wanted() -> Result<()> {
     }
     let member = library.member();
     let all = query("kohlrabi");
-    let found = library.until(member, &all, |it| it.hits.len() == 3).await?;
+    let found = library
+        .until(member, &all, |it| it.items.len() == 3)
+        .await?;
     assert_eq!(
         titles(&found),
         by_title,

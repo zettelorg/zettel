@@ -3,8 +3,8 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, GroupId, MovePage,
-    PageId, PageOrder, ParentRef, PasswordSignIn, PublicLinkStanding, PublicLinksSwitch,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, GroupId, NewPlace,
+    PageId, PageMove, ParentRef, PartOf, PasswordSignIn, PublicLinkStanding, PublicLinksSwitch,
     RestrictKeep, SetGrant, UserChange, WorkspaceRole,
 };
 use zettel_db::{Db, Scope};
@@ -81,8 +81,11 @@ impl Stage {
 async fn a_link_opens_again_when_its_keeper_is_back() -> Result<()> {
     let stage = Stage::new().await?;
     let standing = async || {
-        let links = stage.db.public_links(&stage.owner, None).await?;
-        let links = links.links.into_iter().map(|it| it.link.standing);
+        let links = stage
+            .db
+            .public_links(&stage.owner, PartOf::default())
+            .await?;
+        let links = links.items.into_iter().map(|it| it.link.standing);
         anyhow::Ok(links.collect::<Vec<_>>())
     };
     assert_eq!(standing().await?, [PublicLinkStanding::Open; 2]);
@@ -109,7 +112,7 @@ async fn a_link_that_rests_opens_again_when_somebody_else_keeps_it() -> Result<(
     stage.is_suspended(true).await?;
     assert!(!stage.opens(&stage.shared).await?, "it opens");
     let page = db.page_access(owner, stage.beds, AccessLevel::Full).await?;
-    let links = db.page_public_links(&page).await?.links;
+    let links = db.page_public_links(&page).await?.items;
     let link = links.first().context("it has ended")?;
     assert_eq!(link.standing, PublicLinkStanding::Rests);
 
@@ -128,11 +131,10 @@ async fn a_page_below_one_whose_link_rests_becomes_public_only_with_a_yes() -> R
     stage.is_suspended(true).await?;
     let tree = Tree::new(&stage.test_db, &stage.world.a);
     let moved = tree.page(stage.pages.team.top(), "Beside").await?;
-    let below = MovePage {
-        parent: ParentRef::Page {
+    let below = PageMove {
+        place: NewPlace::last_in(ParentRef::Page {
             page_id: stage.beds,
-        },
-        order: PageOrder::Last,
+        }),
         access_change: AccessChangeConsent::Accept,
     };
     let refused = stage.db.move_page(&stage.owner, moved, &below).await;
@@ -165,8 +167,8 @@ impl Stage {
         let user_id = self.member.user_id();
         match how {
             "ended" => end_all(db, owner, sheets).await?,
-            "in the trash" => db.trash_page(owner, sheets).await?,
-            "in the trash with what is above" => db.trash_page(owner, beds).await?,
+            "in the trash" => db.trash_page(owner, sheets).await.map(drop)?,
+            "in the trash with what is above" => db.trash_page(owner, beds).await.map(drop)?,
             "its date" => {
                 let past = "UPDATE public_links SET ends_at = now() - interval '1 second'";
                 self.test_db.run(past, &[]).await?;
@@ -185,15 +187,16 @@ impl Stage {
                 db.restrict_page(owner, sheets, RestrictKeep::OnlyMe)
                     .await?;
             }
-            "shared like what is above" => db.inherit_page_access(owner, beds).await?,
+            "shared like what is above" => {
+                db.inherit_page_access(owner, beds).await?;
+            }
             "out of the group" => {
                 db.remove_group_member(owner, group, user_id).await?;
             }
             "without the group" => db.delete_group(owner, group).await?,
             "moved away" => {
-                let to = MovePage {
-                    parent: self.pages.team.top(),
-                    order: PageOrder::Last,
+                let to = PageMove {
+                    place: NewPlace::last_in(self.pages.team.top()),
                     access_change: AccessChangeConsent::Accept,
                 };
                 db.move_page(owner, sheets, &to).await?;

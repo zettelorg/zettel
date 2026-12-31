@@ -25,9 +25,8 @@ pub(super) enum Written<'a> {
     },
 }
 
-/// Tells whoever is to hear of a comment on `page` that was just written or changed, and returns how many
-/// people are told of it who were not before. What it tells each person is for `inbox::recipients` to say,
-/// and it is asked here, in the transaction that writes the comment.
+/// Tells whoever is to hear of a comment on `page` that was just written or changed. What it tells each person is
+/// for `inbox::recipients` to say, and it is asked here, in the transaction that writes the comment.
 ///
 /// After a change it is asked again, for the people whom the comment mentions now and did not before, and for
 /// those whom it mentioned and does not any more: what they were told says what the comment is to them now,
@@ -37,7 +36,7 @@ pub(super) async fn tell_people(
     page: &LivePage,
     at: (ThreadId, CommentId),
     written: Written<'_>,
-) -> Result<u32, DbError> {
+) -> Result<(), DbError> {
     page.belongs_to(tx)?;
     match written {
         Written::Said { says } | Written::SaidUnplaced { says } => {
@@ -59,7 +58,7 @@ pub(super) async fn tell_people(
             let now = says.named().people;
             let whose: BTreeSet<UserId> = before.symmetric_difference(&now).copied().collect();
             if whose.is_empty() {
-                return Ok(0);
+                return Ok(());
             }
             let wrote = Wrote { at, mentions: &now };
             let told = recipients(tx, page, wrote).await?;

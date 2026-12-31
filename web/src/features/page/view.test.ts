@@ -9,7 +9,7 @@ import { pageView, type Asked } from "./view";
 
 const nothing: Asked = { data: undefined, error: null };
 const plan = aPage();
-const inTree: PageNode = { ...plan.node, title: "Plan, renamed" };
+const inTree: PageNode = { ...plan, title: "Plan, renamed" };
 const trashed: Page = {
   ...plan,
   state: {
@@ -67,7 +67,7 @@ describe("what the screen makes of what it knows about a page", () => {
       node: undefined,
       asked: { data: plan, error: null },
     });
-    expect(view).toMatchObject({ status: "open", node: plan.node, state: { state: "live" } });
+    expect(view).toMatchObject({ status: "open", node: plan, state: { state: "live" } });
   });
 
   it("shows a trashed page as the server says it, whatever the tree still holds", () => {
@@ -75,7 +75,7 @@ describe("what the screen makes of what it knows about a page", () => {
     for (const node of [undefined, inTree]) {
       expect(pageView({ id: page_id, node, asked })).toMatchObject({
         status: "open",
-        node: trashed.node,
+        node: trashed,
         state: trashed.state,
       });
     }
@@ -104,7 +104,7 @@ describe("what the screen makes of what it knows about a page", () => {
   it("says that a public link shows the page as the tree does, whatever an older answer has", () => {
     // The tree is told of every link that comes or goes. An answer that was kept from before is not
     // the newer word, and the bar must not say another thing than the row of the tree.
-    const linked: Page = { ...plan, node: { ...plan.node, is_public: true } };
+    const linked: Page = { ...plan, is_public: true };
     const marked: PageNode = { ...inTree, is_public: true };
     for (const [node, data] of [
       [inTree, linked],

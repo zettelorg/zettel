@@ -3,7 +3,8 @@
 //! Searches read the index that is here, and leave out the pages that have moved since (`zettel_db::search`).
 //! The keeper (`keeper.rs`) is the only one who puts an index here and takes one away.
 
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -100,6 +101,9 @@ pub(super) enum Rebuild {
 #[derive(Debug, Default)]
 struct Changes {
     pages: HashSet<PageId>,
+    /// Pages that searches wait for, and how many do. They wait for no others.
+    hurried: HashMap<PageId, usize>,
+    last: Turn,
     /// When the first of these came.
     since: Option<Instant>,
     /// Nobody knows which pages changed.
@@ -108,6 +112,72 @@ struct Changes {
     is_damaged: bool,
     /// The workspace is gone.
     is_deleted: bool,
+}
+
+/// Whose pages were read last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Turn {
+    /// Those that a search waited for.
+    Hurried,
+    #[default]
+    Others,
+}
+
+impl Changes {
+    /// The pages to read now, which are nobody's afterwards. Those that a search waits for go at once, and by
+    /// themselves: whoever waits for them would have to wait for what others have changed too.
+    ///
+    /// The others have waited for them once when they are due, and go next. Somebody who changes something and searches
+    /// for it all the time would otherwise keep them out for as long as that goes on, and nobody would be told.
+    fn next_batch(&mut self) -> Option<Job> {
+        let is_due = self.since?.elapsed() >= TOGETHER || self.pages.len() >= BATCH;
+        let hurried = self.hurried.keys().filter(|it| self.pages.contains(*it));
+        let hurried: Vec<PageId> = hurried.take(BATCH).copied().collect();
+        let others: Vec<PageId> = if is_due && (hurried.is_empty() || self.last == Turn::Hurried) {
+            let others = self.pages.iter();
+            let others = others.filter(|it| !self.hurried.contains_key(*it));
+            others.take(BATCH).copied().collect()
+        } else {
+            Vec::new()
+        };
+        let (batch, turn) = match (others.is_empty(), hurried.is_empty()) {
+            (false, _) => (others, Turn::Others),
+            (true, false) => (hurried, Turn::Hurried),
+            (true, true) => return None,
+        };
+        self.last = turn;
+        for page in &batch {
+            self.pages.remove(page);
+        }
+        if self.pages.is_empty() {
+            self.since = None;
+        }
+        Some(match turn {
+            Turn::Hurried => Job::Hurry(batch),
+            Turn::Others => Job::Read(batch),
+        })
+    }
+}
+
+/// For as long as this is there, these pages are read as soon as somebody notes them.
+#[derive(Debug)]
+pub(super) struct Hurried {
+    desk: Arc<Desk>,
+    pages: HashSet<PageId>,
+}
+
+impl Drop for Hurried {
+    fn drop(&mut self) {
+        let hurried = &mut self.desk.state().changes.hurried;
+        for page in &self.pages {
+            if let Entry::Occupied(mut count) = hurried.entry(*page) {
+                *count.get_mut() -= 1;
+                if *count.get() == 0 {
+                    count.remove();
+                }
+            }
+        }
+    }
 }
 
 /// An index to search in.
@@ -138,6 +208,8 @@ pub(super) enum Job {
     Compare,
     Rebuild,
     Read(Vec<PageId>),
+    /// The same with pages that a search waits for. Whatever else is left has to get on as well.
+    Hurry(Vec<PageId>),
 }
 
 /// Why nobody waits for the desk any longer.
@@ -223,6 +295,14 @@ impl Desk {
         .await
     }
 
+    /// Waits until nobody can search, which may never be. If this is closed, the next one has to say it.
+    pub(super) async fn no_search(&self) {
+        let none = self.wait_for(|state| (!state.can_search).then_some(()));
+        if none.await == Err(Closed) {
+            std::future::pending().await
+        }
+    }
+
     /// `None` if nobody can search now.
     pub(super) async fn report(&self, db: &Db) -> Result<Option<Report>, Closed> {
         self.wait_for(|state| {
@@ -280,6 +360,21 @@ impl Desk {
         drop(state);
         self.work.notify_one();
         Ok(())
+    }
+
+    /// Has these pages read before others and at once, also if they are noted only later. A search calls this for
+    /// what whoever searches has changed themselves.
+    pub(super) fn hurry(self: &Arc<Self>, pages: HashSet<PageId>) -> Hurried {
+        let mut state = self.state();
+        for page in &pages {
+            *state.changes.hurried.entry(*page).or_default() += 1;
+        }
+        drop(state);
+        self.work.notify_one();
+        Hurried {
+            desk: Arc::clone(self),
+            pages,
+        }
     }
 
     /// Something changed, and nobody knows what.
@@ -354,19 +449,7 @@ impl Desk {
         if state.rebuild == Rebuild::Wanted {
             return Some(Job::Rebuild);
         }
-        let changes = &mut state.changes;
-        let is_due = changes.since?.elapsed() >= TOGETHER || changes.pages.len() >= BATCH;
-        if !is_due {
-            return None;
-        }
-        let batch: Vec<PageId> = changes.pages.iter().take(BATCH).copied().collect();
-        for page in &batch {
-            changes.pages.remove(page);
-        }
-        if changes.pages.is_empty() {
-            changes.since = None;
-        }
-        Some(Job::Read(batch))
+        state.changes.next_batch()
     }
 
     /// Waits until there may be something to [`take`](Self::take).
@@ -395,6 +478,12 @@ impl Desk {
     /// Something else that a search waits for has changed.
     pub(super) fn tell(&self) {
         self.changed.notify_waiters();
+    }
+
+    /// How many pages somebody waits for.
+    #[cfg(test)]
+    pub(super) fn hurried(&self) -> usize {
+        self.state().changes.hurried.len()
     }
 
     #[cfg(test)]

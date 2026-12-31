@@ -42,7 +42,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/threads",
             path: read_by_all,
-            query: |_| "?state=open&after=00000000-0000-7000-8000-000000000000".to_owned(),
+            query: |_| "?state=open&after=00000000-0000-7000-8000-000000000000&limit=20".to_owned(),
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,
@@ -53,8 +53,16 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: |_| {
                 let body = json!([{ "type": "text", "text": WORDS, "marks": [] }]);
-                json!({ "target": { "on": "page" }, "text": body })
+                json!({ "text": body })
             },
+            caller: Caller::Member,
+            success: StatusCode::CREATED,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/comments",
+            path: edited_by_members,
+            query: no_query,
+            body: |_| json!({ "markdown": "Who brings the **map**?" }),
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },
@@ -62,7 +70,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}",
             path: read,
             // Whatever comes after no comment at all: the whole thread.
-            query: |_| "?after=00000000-0000-7000-8000-000000000000".to_owned(),
+            query: |_| "?after=00000000-0000-7000-8000-000000000000&limit=20".to_owned(),
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,
@@ -95,7 +103,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}",
             path: said,
             query: no_query,
-            body: |_| json!({ "text": [{ "type": "text", "text": WORDS, "marks": [] }] }),
+            body: |_| json!({ "markdown": WORDS }),
             // Nobody else may: a comment is changed by whoever wrote it.
             caller: Caller::Both,
             success: StatusCode::OK,

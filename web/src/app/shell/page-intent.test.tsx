@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Page, PageNode } from "@/api/types";
 import { mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { holdClock, passes } from "@/test/rest";
@@ -11,30 +12,31 @@ import { aPage, aSpace, positions } from "@/test/sharing";
 import { mockSockets, workspaceSockets } from "@/test/socket-mock";
 
 import { INTENT_AFTER_MS } from "./page-intent";
+import { atTop } from "@/test/pages";
 
 const W = "/api/workspaces/{workspace_id}";
-const plan = aPage({ placement: { at: "root" }, position: positions[0] });
+const plan = aPage({ ...atTop(), sort_key: positions[0] });
 const budget = aPage({
   id: testId("PageId", 11),
   title: "Budget",
-  placement: { at: "root" },
-  position: positions[1],
+  ...atTop(),
+  sort_key: positions[1],
 });
 
 /** The home of Family with two pages in the tree, and a server that counts who asks for a page. */
 async function openHome() {
   const sockets = mockSockets();
-  const pages = new Map<PageNode["id"], Page>([plan, budget].map((page) => [page.node.id, page]));
+  const pages = new Map<PageNode["id"], Page>([plan, budget].map((page) => [page.id, page]));
   const asked: string[] = [];
   mockApi({
     "GET /api/session": () => signedIn(),
-    [`GET ${W}/tree`]: () => ({ pages: [plan.node, budget.node], next: null }),
-    [`GET ${W}/spaces`]: () => [aSpace()],
-    [`GET ${W}/favorites`]: () => [],
-    [`GET ${W}/recent`]: () => [],
+    [`GET ${W}/tree`]: () => ({ items: [plan, budget], next: null }),
+    [`GET ${W}/spaces`]: () => listOf([aSpace()]),
+    [`GET ${W}/favorites`]: () => listOf([]),
+    [`GET ${W}/recent`]: () => listOf([]),
     [`GET ${W}/pages/{page_id}`]: ({ path }) => {
       const page = pages.get(path.page_id) ?? plan;
-      asked.push(page.node.title);
+      asked.push(page.title);
       return page;
     },
     [`PUT ${W}/pages/{page_id}/visit`]: () => null,

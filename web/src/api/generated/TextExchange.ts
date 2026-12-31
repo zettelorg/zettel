@@ -5,6 +5,14 @@
  */
 export type TextExchange = { 
 /**
- * It has to occur exactly once in the page.
+ * Just as `read_page` shows it, and there only once.
  */
-old: string, new: string, };
+old: string, 
+/**
+ * `""` takes it away.
+ */
+new: string, 
+/**
+ * `true` changes it wherever it is.
+ */
+all: boolean, };

@@ -16,7 +16,7 @@ import { daysAfter, fromNow, useNow, When } from "../shared/time";
 import { ActivitySection } from "./activity";
 import { ConnectGuide } from "./connect-guide";
 import { NewTokenDialog } from "./new-token";
-import { ReachCell, writesByAi } from "./reach";
+import { aiNote, ReachCell } from "./reach";
 import { scopes } from "./scopes";
 import { knownSpaces, useSpaceChoices } from "./use-spaces";
 import { useRevokeToken, useTokens, type Made } from "./use-tokens";
@@ -46,6 +46,17 @@ const expiryNotes: Record<Expiry, (token: ApiToken, now: Timestamp) => string | 
 function ExpiryBadge({ token, now }: { token: ApiToken; now: Timestamp }) {
   const note = expiryNotes[expiryOf(token, now)](token, now);
   return note === null ? null : <Badge tone="warn">{note}</Badge>;
+}
+
+/** The marks of a token, in its row, where they show at every width. */
+function Badges({ token, now }: { token: ApiToken; now: Timestamp }) {
+  const note = aiNote(token.reach);
+  return (
+    <>
+      <ExpiryBadge token={token} now={now} />
+      {note !== null && <Badge>{note}</Badge>}
+    </>
+  );
 }
 
 function RevokeDialog({ token, onClose }: { token: ApiToken; onClose: () => void }) {
@@ -130,12 +141,7 @@ export function TokensPage() {
               <span className="font-mono">{token.last_four}</span>
             </>
           }
-          badges={
-            <>
-              <ExpiryBadge token={token} now={now} />
-              {writesByAi(token.reach) && <Badge tone="warn">AI may write</Badge>}
-            </>
-          }
+          badges={<Badges token={token} now={now} />}
         />
       ),
     },

@@ -3,12 +3,12 @@
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Block, LastGoodBody, PageId, PageVersion, RecoverBody, VersionCause,
-    WorkspaceId, WrittenBody,
+    AccessLevel, ApiErrorCode, Block, LastGoodBody, PageId, PageVersion, RecoverBody,
+    RecoveredBody, VersionCause, WorkspaceId,
 };
 use zettel_collab::StoredBody;
 use zettel_db::Refusal;
-use zettel_db::body::{Beginning, NewBody, NewRevision, PageContent, Recovery};
+use zettel_db::body::{NewBody, NewRevision, PageContent, Recovery};
 use zettel_doc::blocks::{SeedError, read, seed_again};
 use zettel_doc::engine::{DocEngine as _, SnapshotError};
 
@@ -88,7 +88,7 @@ pub(crate) async fn get_page_recovery(
     ),
     request_body = RecoverBody,
     responses(
-        (status = 200, description = "The version it starts with", body = WrittenBody),
+        (status = 200, description = "The version it starts with", body = RecoveredBody),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -98,7 +98,7 @@ pub(crate) async fn recover_page(
     Scoped(scope, _): Scoped<AnyMemberSession>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Body(RecoverBody { from }): Body<RecoverBody>,
-) -> Result<Json<WrittenBody>, AppError> {
+) -> Result<Json<RecoveredBody>, AppError> {
     let page = state.db().text_to_change(&scope, page_id).await?;
     let body = page.body();
     let _turn = recovering(&state, scope.user_id()).await?;
@@ -117,12 +117,11 @@ pub(crate) async fn recover_page(
         cause: VersionCause::BeforeRestart,
         content: PageContent::new(good.blocks.clone()),
     });
-    let (beginning, blocks) = match from {
-        None => (Beginning::Empty, Vec::new()),
+    let blocks = match from {
+        None => Vec::new(),
         Some(from) => {
             let good = offered.filter(|good| good.version == from);
-            let good = good.ok_or(OTHER_VERSION)?;
-            (Beginning::AsItWas(good.at), good.blocks)
+            good.ok_or(OTHER_VERSION)?.blocks
         }
     };
     let takes = Work::Anew.takes(Size::of_blocks(&blocks));
@@ -137,13 +136,12 @@ pub(crate) async fn recover_page(
     })?;
     let recovery = Recovery {
         damaged: damaged.generation,
-        with: beginning,
         // Whoever begins without text may not know what others could still read.
         kept,
     };
     let begun = store.recover_body(&scope, page_id, recovery, new).await?;
     let version = PageVersion::of(page_id, begun.ok_or(NOT_DAMAGED)?.into());
-    Ok(Json(WrittenBody { version }))
+    Ok(Json(RecoveredBody { version }))
 }
 
 const NOT_DAMAGED: Refusal = Refusal::new(ApiErrorCode::Conflict, "this page is not damaged");

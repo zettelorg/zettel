@@ -7,8 +7,10 @@ import type { PageSharing } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 
 import { ShareButton } from "./ShareButton";
+import { levelSet } from "@/test/sharing";
 import {
   anEntry,
   aPage,
@@ -24,6 +26,7 @@ import {
   serveSharing,
   W,
 } from "./testing";
+import { atTop } from "@/test/pages";
 
 async function open(user = userEvent.setup()) {
   const view = renderInWorkspace(<ShareButton page={page_id} isPublic={false} />);
@@ -61,7 +64,7 @@ describe("a change that is more than it looks like", () => {
           mode: "restricted",
           entries: restricted.entries.filter(({ name }) => name !== "Ben"),
         });
-        return null;
+        return levelSet;
       },
     });
     const { user, dialog } = await open();
@@ -74,8 +77,8 @@ describe("a change that is more than it looks like", () => {
 
     await waitFor(() => expect(api.calls(`PUT ${P}/access`)).toHaveLength(1));
     expect(api.calls(`PUT ${P}/access`)[0]?.body).toEqual({
-      grantee: { kind: "user", user_id: ben },
-      change: { change: "remove" },
+      user_id: ben,
+      level: "none",
     });
     // His line is gone, and he is not: the dialog keeps saying so.
     expect(
@@ -105,7 +108,7 @@ describe("a change that is more than it looks like", () => {
                 ),
               },
         );
-        return null;
+        return levelSet;
       },
     });
     const { user, dialog } = await open();
@@ -133,7 +136,9 @@ describe("a change that is more than it looks like", () => {
         anEntry({ kind: "everyone" }, "Family", { level, direct: level }),
       ],
     });
-    const { api } = serveSharing(withEveryone("edit"), { [`PUT ${P}/access`]: () => null });
+    const { api } = serveSharing(withEveryone("edit"), {
+      [`PUT ${P}/access`]: () => levelSet,
+    });
     const { user } = await open();
     await choose(user, "Everyone in Family", "Full access");
     const confirm = await screen.findByRole("alertdialog", {
@@ -153,7 +158,7 @@ describe("a change that is more than it looks like", () => {
 
   it("removes at once somebody the server says is out without their line", async () => {
     // Ben is in Design, which is on the list. The browser draws no conclusion from that.
-    const { api } = serveSharing(restricted, { [`PUT ${P}/access`]: () => null });
+    const { api } = serveSharing(restricted, { [`PUT ${P}/access`]: () => levelSet });
     const { user } = await open();
     await choose(user, "Ben", "Remove from this page");
     await waitFor(() => expect(api.calls(`PUT ${P}/access`)).toHaveLength(1));
@@ -174,7 +179,7 @@ describe("a change that is more than it looks like", () => {
   });
 
   it("asks before the reader lowers the line that gives them their own full access", async () => {
-    const { api } = serveSharing(throughGroup(null), { [`PUT ${P}/access`]: () => null });
+    const { api } = serveSharing(throughGroup(null), { [`PUT ${P}/access`]: () => levelSet });
     const { user } = await open();
     await choose(user, "Design", "Can comment");
     const confirm = await screen.findByRole("alertdialog", {
@@ -208,7 +213,9 @@ describe("a change that is more than it looks like", () => {
   });
 
   it("does not ask when the server says the reader keeps full access without the line", async () => {
-    const { api } = serveSharing(throughGroup("full"), { [`PUT ${P}/access`]: () => null });
+    const { api } = serveSharing(throughGroup("full"), {
+      [`PUT ${P}/access`]: () => levelSet,
+    });
     const { user } = await open();
     await choose(user, "Design", "Can view");
     await waitFor(() => expect(api.calls(`PUT ${P}/access`)).toHaveLength(1));
@@ -275,8 +282,8 @@ describe("what the dialog says about the reader", () => {
 
   it("calls a page without a title that, in the dialog and in its questions", async () => {
     serveSharing(restricted, {
-      [`GET ${P}`]: () => aPage({ title: "", placement: { at: "root" } }),
-      [`GET ${W}/spaces`]: () => [aSpace()],
+      [`GET ${P}`]: () => aPage({ title: "", ...atTop() }),
+      [`GET ${W}/spaces`]: () => listOf([aSpace()]),
     });
     const user = userEvent.setup();
     renderInWorkspace(<ShareButton page={page_id} isPublic={false} />);

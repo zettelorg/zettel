@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::response::Response;
 use serde::Deserialize;
-use zettel_api::{AccessLevel, FileDisposition, FileId, FileList, PageId, WorkspaceId};
+use zettel_api::{AccessLevel, FileDisposition, FileId, FileList, PageId, PartOf, WorkspaceId};
 
 use super::answer::{Asked, answer};
 use super::download::Reader;
@@ -28,13 +28,7 @@ pub(crate) struct Shown {
     pub(crate) disposition: Option<FileDisposition>,
 }
 
-/// `?after=`
-#[derive(Debug, Deserialize)]
-pub(crate) struct AfterFile {
-    after: Option<FileId>,
-}
-
-/// Lists up to 500 files of a page, oldest first.
+/// Lists the files of a page, oldest first.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/files",
@@ -48,7 +42,7 @@ pub(crate) struct AfterFile {
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
-        ("after" = Option<FileId>, Query, description = "The `next` of the part before this one, which is the last id of the part before; left out for the first part"),
+        PartOf<FileList>,
     ),
     responses(
         (status = 200, description = "One part of the files", body = FileList),
@@ -59,10 +53,10 @@ pub(crate) async fn list_files(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Query(AfterFile { after }): Query<AfterFile>,
+    Query(part): Query<PartOf<FileList>>,
 ) -> Result<Json<FileList>, AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::View);
-    Ok(Json(state.db().page_files(&page.await?, after).await?))
+    Ok(Json(state.db().page_files(&page.await?, part).await?))
 }
 
 /// Downloads a file of a page, or a part of it.

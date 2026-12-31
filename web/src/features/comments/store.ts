@@ -22,7 +22,7 @@ function eachThread(
       ? list
       : {
           ...list,
-          pages: list.pages.map((part) => ({ ...part, threads: part.threads.map(change) })),
+          pages: list.pages.map((part) => ({ ...part, items: part.items.map(change) })),
         },
   );
 }
@@ -40,7 +40,7 @@ function wholeThread(
 }
 
 const has = (list: Threads, id: ThreadId): boolean =>
-  list.pages.some((part) => part.threads.some((thread) => thread.id === id));
+  list.pages.some((part) => part.items.some((thread) => thread.id === id));
 
 /** A thread that was started is the last of the open ones, if the list is read to its end. */
 export function started(client: QueryClient, where: Where, thread: Thread): void {
@@ -49,7 +49,7 @@ export function started(client: QueryClient, where: Where, thread: Thread): void
     if (list === undefined || last?.next !== null || has(list, thread.id)) {
       return list;
     }
-    const end = { ...last, threads: [...last.threads, thread] };
+    const end = { ...last, items: [...last.items, thread] };
     return { ...list, pages: [...list.pages.slice(0, -1), end] };
   });
 }
@@ -57,9 +57,9 @@ export function started(client: QueryClient, where: Where, thread: Thread): void
 /** The comments of a part with one more at its end, unless it is there or more parts follow. */
 function withComment(whole: WholeThread, comment: Comment): WholeThread {
   const last = whole.pages.at(-1);
-  const isThere = whole.pages.some((part) => part.comments.some(({ id }) => id === comment.id));
+  const isThere = whole.pages.some((part) => part.items.some(({ id }) => id === comment.id));
   if (last?.next !== null || isThere) return whole;
-  const end = { ...last, comments: [...last.comments, comment] };
+  const end = { ...last, items: [...last.items, comment] };
   return { ...whole, pages: [...whole.pages.slice(0, -1), end] };
 }
 
@@ -94,7 +94,7 @@ export function changed(
   }
   wholeThread(client, where, thread, (whole) => ({
     ...whole,
-    pages: whole.pages.map((part) => ({ ...part, comments: part.comments.map(now) })),
+    pages: whole.pages.map((part) => ({ ...part, items: part.items.map(now) })),
   }));
 }
 

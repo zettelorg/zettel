@@ -14,7 +14,7 @@ use crate::tenancy::{send, uri};
 impl Stage {
     async fn edited_by(&self, who: &Actor, page: PageId) -> Result<Option<Editor>> {
         let read = self.ask(who, Method::GET, (page, ""), Value::Null);
-        Ok(read.await?.json::<Page>()?.node.edited_by)
+        Ok(read.await?.json::<Page>()?.edited_by)
     }
 
     /// Waits until it was `who` who has edited the page last. The date of a text moves some time after the answer.
@@ -59,14 +59,14 @@ async fn a_page_says_who_edited_it_last_and_through_what() -> Result<()> {
     let tree = uri(a, "/tree");
     let tree = send(&stage.app, &a.guest, Method::GET, &tree, Value::Null);
     let tree: TreePage = tree.await?.json()?;
-    let node = tree.pages.iter().find(|node| node.id == page);
+    let node = tree.items.iter().find(|node| node.id == page);
     let shown = node.context("not in the tree")?.edited_by.as_ref();
     assert_eq!(shown, Some(&theirs));
 
     // The versions say the same of each who has written. One is kept once nobody has the page open.
     until(async || {
         let list = stage.ask(&a.member, Method::GET, (page, "/versions"), Value::Null);
-        let versions = list.await?.json::<VersionList>()?.versions;
+        let versions = list.await?.json::<VersionList>()?.items;
         ensure!(versions.iter().all(|it| it.change == VersionChange::Edited));
         let mut editors = versions.iter().flat_map(|version| &version.contributors);
         Ok(editors.any(|it| it.person.user_id == a.admin.id && it.through == through))
@@ -74,15 +74,15 @@ async fn a_page_says_who_edited_it_last_and_through_what() -> Result<()> {
     .await?;
 
     // A new title is an edit as well, and an icon is none.
-    let title = json!({ "edit": "set_title", "title": "Shopping" });
+    let title = json!({ "title": "Shopping" });
     let titled = stage.ask(&a.owner, Method::PATCH, (page, ""), title);
     let titled: Page = titled.await?.json()?;
-    let last = titled.node.edited_by.context("nobody")?;
+    let last = titled.edited_by.context("nobody")?;
     assert_eq!((last.person.user_id, &last.through), (a.owner.id, &None));
-    let icon = json!({ "edit": "set_icon", "icon": "\u{1f95a}" });
+    let icon = json!({ "icon": "\u{1f95a}" });
     let changed = stage.ask(&a.member, Method::PATCH, (page, ""), icon);
     let changed: Page = changed.await?.json()?;
-    assert_eq!(changed.node.edited_by, Some(last));
+    assert_eq!(changed.edited_by, Some(last));
     stage.close().await
 }
 
@@ -97,8 +97,8 @@ async fn whoever_makes_or_copies_a_page_is_its_first_editor() -> Result<()> {
         (page, "/duplicate"),
         json!({ "subpages": "none" }),
     );
-    let copy = copy.await?.json::<zettel_api::DuplicatedPage>()?.page;
-    let editor = copy.node.edited_by.context("nobody")?;
+    let copy = copy.await?.json::<zettel_api::DuplicatedPage>()?;
+    let editor = copy.edited_by.context("nobody")?;
     assert_eq!(editor.person.user_id, a.admin.id);
     ensure!(
         matches!(editor.through, Some(EditedThrough::Rest { token: Some(_) })),
@@ -106,7 +106,7 @@ async fn whoever_makes_or_copies_a_page_is_its_first_editor() -> Result<()> {
     );
     // An account that is gone has no name.
     let gone = "UPDATE pages SET edited_by = uuidv7() WHERE id = $1::uuid";
-    let id = copy.node.id;
+    let id = copy.id;
     stage.db.run(gone, &[&id.0.to_string()]).await?;
     assert_eq!(stage.edited_by(&a.member, id).await?, None);
     stage.close().await

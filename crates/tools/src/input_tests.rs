@@ -1,12 +1,11 @@
 use std::collections::BTreeSet;
 
 use zettel_api::TokenScope;
-use zettel_ops::Catalog;
 
 use super::*;
 use crate::Caller;
 use crate::testing::{
-    FakeApi, LINE, caller, catalog, catalog_of_the_api, change, object, reference, run, run_from,
+    FakeApi, caller, catalog, catalog_of_the_api, change, object, reference, run, run_from,
 };
 use crate::tools::Tools;
 
@@ -17,11 +16,6 @@ async fn sent(name: &str, arguments: Value) -> Result<(String, Value), Failure> 
         FakeApi::default(),
     );
     let caller = caller(TokenScope::Admin);
-    let line = approval::argument(tools.find(name).unwrap().effect());
-    let mut arguments = arguments;
-    if let Some(line) = line {
-        arguments[line] = LINE.into();
-    }
     run(&tools, (name, arguments), &caller, &fake).await?;
     let got = fake.got().pop().unwrap();
     let workspace = caller.workspace_id.0.to_string();
@@ -67,15 +61,15 @@ async fn arguments_go_where_the_route_wants_them() {
             none.clone(),
         ),
         (
-            "list_page_tree",
-            json!({ "after": ONE }),
-            format!("GET /api/workspaces/W/tree?after={ONE}"),
+            "list_tagged_pages",
+            json!({ "tag_id": TWO, "after": ONE }),
+            format!("GET /api/workspaces/W/tags/{TWO}/pages?after={ONE}"),
             none.clone(),
         ),
         (
-            "list_page_tree",
-            json!({ "after": null }),
-            "GET /api/workspaces/W/tree".to_owned(),
+            "list_tagged_pages",
+            json!({ "tag_id": TWO, "after": null }),
+            format!("GET /api/workspaces/W/tags/{TWO}/pages"),
             none,
         ),
         (
@@ -86,9 +80,9 @@ async fn arguments_go_where_the_route_wants_them() {
         ),
         (
             "change_space",
-            json!({ "space_id": ONE, "body": { "edit": "rename", "name": "Home" } }),
+            json!({ "space_id": ONE, "name": "Home", "icon": "" }),
             format!("PATCH /api/workspaces/W/spaces/{ONE}"),
-            json!({ "edit": "rename", "name": "Home" }),
+            json!({ "name": "Home", "icon": "" }),
         ),
     ] {
         assert_eq!(sent(name, arguments).await, (route, body), "{name}");
@@ -130,7 +124,11 @@ async fn an_argument_that_is_wrong_is_an_error_and_names_itself() {
             json!({ "workspace_id": ONE }),
             "workspace_id",
         ),
-        ("list_page_tree", json!({ "after": "x&after=y" }), "after"),
+        (
+            "list_tagged_pages",
+            json!({ "tag_id": TWO, "after": "x&after=y" }),
+            "after",
+        ),
         ("list_pages", json!({ "ids": ONE }), "ids"),
         ("list_pages", json!({ "ids": [ONE, "x"] }), "ids"),
         (
@@ -138,12 +136,6 @@ async fn an_argument_that_is_wrong_is_an_error_and_names_itself() {
             json!({ "space_id": ONE, "edit": "clear_icon" }),
             "edit",
         ),
-        (
-            "change_space",
-            json!({ "space_id": ONE, "body": "clear_icon" }),
-            "body",
-        ),
-        ("change_space", json!({ "space_id": ONE }), "body"),
     ] {
         assert_eq!(
             refused(name, arguments.clone()).await,
@@ -156,105 +148,67 @@ async fn an_argument_that_is_wrong_is_an_error_and_names_itself() {
 /// An id is written anew, so all its spellings are one and the same address.
 #[tokio::test]
 async fn an_id_reaches_the_address_only_as_an_id() {
-    let odd = format!("urn:uuid:{}", ONE.to_uppercase());
+    let short = ONE.replace('-', "");
+    let odd = short.to_uppercase();
     let (route, _) = sent("rename_group", json!({ "group_id": odd, "name": "x" }))
         .await
         .unwrap();
     assert_eq!(route, format!("PATCH /api/workspaces/W/groups/{ONE}"));
+    // What somebody has copied from their browser.
+    let address = format!("https://notes.example.org/w/family/p/soup-{short}?comment={TWO}");
+    let (route, _) = sent("get_page", json!({ "page_id": address }))
+        .await
+        .unwrap();
+    assert_eq!(route, format!("GET /api/workspaces/W/pages/{ONE}"));
+    let group = json!({ "group_id": address, "name": "x" });
+    assert_eq!(refused("rename_group", group).await, bad("group_id"));
 }
 
+/// The place of a page is said in plain arguments, and nobody has to agree to anything twice.
 #[tokio::test]
-async fn no_model_agrees_to_a_change_of_access_by_an_argument() {
+async fn a_page_goes_somewhere_else_by_plain_arguments() {
+    let sent = async |name, arguments| sent(name, arguments).await.unwrap().1;
+    let to = json!({ "page_ids": [ONE], "parent_page_id": TWO });
+    let back = json!({ "page_ids": [ONE] });
+    let beside = json!({ "page_ids": [ONE], "after_page_id": TWO, "access_change": "ask" });
+    for (name, arguments) in [
+        ("move_pages", to.clone()),
+        ("restore_pages", to),
+        ("restore_pages", back),
+        ("move_pages", beside),
+    ] {
+        assert_eq!(sent(name, arguments.clone()).await, arguments, "{name}");
+    }
+}
+
+/// A client with the old definition hears what the argument is called now.
+#[tokio::test]
+async fn an_argument_of_before_says_what_it_is_now() {
     let parent = json!({ "in": "page", "page_id": TWO });
-    let order = json!({ "to": "last" });
-    for name in ["move_page", "move_page_changing_access"] {
-        for consent in ["accept", "ask"] {
-            let top = json!({ "page_id": ONE, "parent": parent, "order": order, "access_change": consent });
-            assert_eq!(refused(name, top).await, bad("access_change"));
-            let deep = json!({ "in": "page", "page_id": TWO, "access_change": consent });
-            let deep = json!({ "page_id": ONE, "parent": deep, "order": order });
-            assert_eq!(refused(name, deep).await, bad("parent.access_change"));
-        }
-    }
-    let body = json!({ "to": "into", "parent": parent, "access_change": "accept" });
-    let restore = json!({ "page_id": ONE, "body": body });
-    assert_eq!(
-        refused("restore_page", restore).await,
-        bad("body.access_change")
+    let old = json!({ "page_ids": [ONE], "parent": parent });
+    let failure = sent("move_pages", old).await.unwrap_err().into_body();
+    assert_eq!(failure["field"], "parent");
+    let message = failure["message"].as_str().unwrap();
+    assert!(
+        message.contains("did you mean `parent_page_id`?"),
+        "{message}"
     );
 }
 
-/// The body that a tool sends, whatever it says about the destination.
-fn body(name: &str, arguments: Value) -> Value {
-    let tools = Tools::read(&catalog_of_the_api()).unwrap();
-    let Value::Object(arguments) = arguments else {
-        panic!("an object");
-    };
-    let call = tools.find(name).unwrap().call(arguments, Uuid::nil());
-    match call.unwrap().body {
-        Sent::Json(body) => body.into(),
-        other @ (Sent::Nothing | Sent::File(_)) => panic!("{other:?}"),
-    }
-}
-
+/// The route still takes it from a program of before, and a model is not to learn it.
 #[test]
-fn the_answer_to_the_question_is_filled_in_where_it_is_asked() {
-    let parent = json!({ "in": "page", "page_id": TWO });
-    let to_move = json!({ "page_id": ONE, "parent": parent, "order": { "to": "last" } });
-    let into = json!({ "page_id": ONE, "body": { "to": "into", "parent": parent } });
-    let back = json!({ "page_id": ONE, "body": { "to": "original" } });
-    for (tool, word) in [("", "ask"), ("_changing_access", "accept")] {
-        let moved = body(&format!("move_page{tool}"), to_move.clone());
-        assert_eq!(moved["access_change"], word);
-        let restore = format!("restore_page{tool}");
-        assert_eq!(body(&restore, into.clone())["access_change"], word);
-        assert_eq!(body(&restore, back.clone()), json!({ "to": "original" }));
-    }
-}
-
-/// As `write_page` will be.
-fn catalog_with_texts() -> Catalog {
-    let word = |word: &str| json!({ "type": "string", "enum": [word] });
-    let version = json!({ "type": ["string", "null"] });
-    let text = json!({ "type": "string" });
-    let types = json!({ "WriteMarkdown": { "oneOf": [
-        object(&json!({ "mode": word("append"), "markdown": text })),
-        object(&json!({ "mode": word("replace"), "markdown": text, "expected": version })),
-    ] } });
-    let route = change("change_text", &[], "WriteMarkdown");
-    catalog(
-        &json!({ "/api/workspaces/{workspace_id}/pages/{page_id}/markdown": { "put": route } }),
-        &types,
-    )
-}
-
-/// Whoever replaces what they have not read undoes somebody else's work without knowing.
-#[test]
-fn a_text_is_replaced_only_by_whoever_has_read_it() {
-    let tools = Tools::read(&catalog_with_texts()).unwrap();
-    let call = |body: Value| {
-        let arguments = json!({ "page_id": ONE, "body": body });
-        let Value::Object(arguments) = arguments else {
-            panic!("an object");
-        };
-        let call = tools
-            .find("change_text")
-            .unwrap()
-            .call(arguments, Uuid::nil());
-        call.map(drop)
-            .map_err(|failure| failure.field().map(str::to_owned))
-    };
-    let expected = Err(Some("expected".to_owned()));
-    assert_eq!(
-        call(json!({ "mode": "replace", "markdown": "x" })),
-        expected
-    );
-    assert_eq!(
-        call(json!({ "mode": "replace", "markdown": "x", "expected": null })),
-        expected
-    );
-    assert!(call(json!({ "mode": "replace", "markdown": "x", "expected": "7" })).is_ok());
-    assert!(call(json!({ "mode": "append", "markdown": "x" })).is_ok());
+fn a_deprecated_field_is_no_argument() {
+    let old = json!({ "type": "string", "deprecated": true });
+    let body =
+        json!({ "type": "object", "properties": { "title": reference("Title"), "edit": old } });
+    let types = json!({ "Title": { "type": "string" }, "ChangeThing": body });
+    let route = change("change_thing", &[], "ChangeThing");
+    let paths =
+        json!({ "/api/workspaces/{workspace_id}/pages/{page_id}/things": { "patch": route } });
+    let tools = Tools::read(&catalog(&paths, &types)).unwrap();
+    let schema = tools.find("change_thing").unwrap().schema();
+    let names: Vec<_> = schema["properties"].as_object().unwrap().keys().collect();
+    assert_eq!(names, ["page_id", "title"]);
 }
 
 #[test]
@@ -265,9 +219,6 @@ fn a_route_that_would_be_unclear_or_unsafe_as_a_tool_is_refused() {
     let types = json!({
         "Name": { "type": "string" },
         "Same": object(&json!({ "title": reference("Name") })),
-        "Own": object(&json!({ "destination": reference("Name") })),
-        "Inner": object(&json!({ "agree": reference("AccessChangeConsent") })),
-        "Hidden": object(&json!({ "inner": reference("Inner") })),
         "Plain": object(&json!({ "text": reference("Name") })),
         "Whole": { "oneOf": [reference("Same"), reference("Plain")] },
     });
@@ -285,7 +236,6 @@ fn a_route_that_would_be_unclear_or_unsafe_as_a_tool_is_refused() {
     assert_eq!(fault(&[query("name", "Name")], "Plain"), None);
     assert_eq!(fault(&[query("title", "Name")], "Same"), same("title"));
     assert_eq!(fault(&[query("body", "Name")], "Whole"), same("body"));
-    assert_eq!(fault(&[], "Own"), same("destination"));
     assert_eq!(
         fault(&[path], "Plain"),
         Some(Fault::Parameter("name".to_owned()))
@@ -294,7 +244,6 @@ fn a_route_that_would_be_unclear_or_unsafe_as_a_tool_is_refused() {
         fault(&[query("thing", "Plain")], "Same"),
         Some(Fault::Parameter("thing".to_owned()))
     );
-    assert_eq!(fault(&[], "Hidden"), Some(Fault::HiddenConsent));
 }
 
 #[tokio::test]
@@ -309,7 +258,7 @@ async fn answers_and_errors_become_something_a_model_can_read() {
         answer.map_err(Failure::into_body)
     };
     assert_eq!(
-        ask(200, json!([{ "a": 1 }])).await,
+        ask(200, json!({ "items": [{ "a": 1 }] })).await,
         Ok(json!({ "items": [{ "a": 1 }] }))
     );
     assert_eq!(ask(200, json!({ "a": 1 })).await, Ok(json!({ "a": 1 })));

@@ -10,7 +10,7 @@ import { leaveWhenSaved } from "./leaving";
 import type { PageAnswer } from "./machine";
 import { type Connect, Session } from "./session";
 import type { Maker } from "./view";
-import { hasWork, workOf } from "./work";
+import { hasWork, wordsToKeep, workOf } from "./work";
 
 /** How many pages are kept open at most, the ones on screen among them. */
 export const WARM_PAGES = 5;
@@ -284,6 +284,11 @@ export class Pool {
   /** How much this tab has that would be gone with its pages. */
   work(): UnsavedWork {
     return workOf(this.sessions);
+  }
+
+  /** The words among it, to be written down in case the tab goes. */
+  words(): ReturnType<typeof wordsToKeep> {
+    return wordsToKeep(this.sessions);
   }
 
   /**

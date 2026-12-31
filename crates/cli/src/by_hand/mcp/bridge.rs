@@ -4,15 +4,18 @@ use std::collections::HashMap;
 use std::io;
 
 use reqwest::header::ACCEPT;
-use reqwest::{Method, Url};
+use reqwest::{Method, RequestBuilder, Url};
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::task::{AbortHandle, Id, JoinError, JoinSet};
-use zettel_api::ChangeKey;
 
 use super::message::{Kind, Message, Passed, no_answer};
+use super::others;
 use crate::aftermath::Aftermath;
-use crate::client::{Client, ClientError, Reply, deliver, named};
+use crate::client::{
+    Client, ClientError, Earlier, End, Errand, Last, Refusing, Repeat, Reply, Waits, deliver,
+    judged, named, patiently,
+};
 use crate::output::note;
 use crate::problem::Problem;
 use crate::report;
@@ -35,7 +38,7 @@ pub(super) struct Bridge<'a> {
 
 struct Answered {
     passed: Passed,
-    reply: Result<Reply, ClientError>,
+    end: End<Reply>,
 }
 
 /// What happens next.
@@ -127,17 +130,21 @@ impl<'a> Bridge<'a> {
         for (name, value) in &passed.headers {
             request = request.header(*name, value);
         }
-        if passed.kind == Kind::Call {
-            request = named(request, ChangeKey::generate());
-        }
+        let repeat = match passed.kind {
+            Kind::Call => Repeat::of_tool(),
+            Kind::First | Kind::Other => Repeat::Reads,
+        };
+        let request = named(request, repeat);
         let address = self.client.address_of_server();
         let id = passed.id.clone();
         let work = self.working.spawn(async move {
-            let reply = deliver(request, &address).await;
-            Answered {
-                passed,
-                reply: reply.map_err(ClientError::from),
-            }
+            let errand = Errand {
+                repeat,
+                waits: Waits::AiClient,
+                address: &address,
+            };
+            let end = send(&request, errand).await;
+            Answered { passed, end }
         });
         if let Some(id) = id {
             self.open.insert(id, work);
@@ -148,7 +155,12 @@ impl<'a> Bridge<'a> {
     /// The line for an answer that has come. `None` if nobody waits for one.
     fn answer(&mut self, done: Result<(Id, Answered), JoinError>) -> Option<String> {
         // Only a request that was cancelled ends without an answer.
-        let (work, Answered { passed, reply }) = done.ok()?;
+        let (work, Answered { passed, end }) = done.ok()?;
+        let End { last, earlier } = end;
+        let reply = match last {
+            Last::Answered(reply) | Last::Refused(reply) => Ok(reply),
+            Last::Failed(error) => Err(error),
+        };
         let Some(id) = passed.id.clone() else {
             // Nobody waits for the answer to a notification.
             if let Err(why) = reply.and_then(|reply| self.taken(&reply)) {
@@ -159,6 +171,11 @@ impl<'a> Bridge<'a> {
             return None;
         };
         let answer = reply.and_then(|reply| self.read(&passed, &id, &reply));
+        let answer = match (answer, earlier) {
+            (Ok(answer), Earlier::Nothing) => Ok(answer),
+            (Ok(answer), Earlier::Perhaps) => Ok(others::told(answer)),
+            (Err(error), _) => Err(error.after(earlier, Refusing::JustRefuses)),
+        };
         // It may have been cancelled just after it came, or a second request has the same id.
         if self.open.get(&id).is_none_or(|open| open.id() != work) {
             return None;
@@ -199,6 +216,20 @@ impl<'a> Bridge<'a> {
         }
         self.client.json(reply)
     }
+}
+
+/// Sends a message, again if that can help: when the connection broke, or when the server could not even let it in.
+/// What a tool says about its own trouble is an answer like any other, and passed on. The server has tried again by
+/// then, and nobody does that work twice.
+async fn send(request: &RequestBuilder, errand: Errand<'_>) -> End<Reply> {
+    let address = errand.address;
+    let once = || {
+        let again = request.try_clone().ok_or_else(|| {
+            ClientError::NoClient("a message of this kind cannot be sent twice".to_owned())
+        });
+        async move { Ok(judged(deliver(again?, address).await?)) }
+    };
+    patiently(errand, once).await
 }
 
 /// The answer to a request when the server's names another or none. The client would wait for ever for its

@@ -3,7 +3,7 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{AuditAction, AuditEntryId, Made};
-use zettel_collab::{BodyId, EditName, LoggedEdit, Receipt, ThreadMark};
+use zettel_collab::{BodyId, EditMakes, EditName, LoggedEdit, Receipt};
 
 use super::{NamedChange, answer};
 use crate::audit::record_edit;
@@ -86,11 +86,14 @@ struct Names {
 }
 
 impl Names {
-    /// An edit that marks the words of a new thread has made that thread: whoever asks for it a second time
-    /// is told which one it is.
-    fn add(&mut self, body: BodyId, name: EditName, marks: Option<ThreadMark>) {
-        let made = marks.map(|mark| Made::Thread {
-            thread_id: mark.thread(),
+    /// An edit that marks the words of a new thread has made that thread, and one that shows a new file that file:
+    /// whoever asks for it a second time is told which one it is.
+    fn add(&mut self, body: BodyId, name: EditName, makes: Option<EditMakes>) {
+        let made = makes.map(|makes| match makes {
+            EditMakes::Mark(mark) => Made::Thread {
+                thread_id: mark.thread(),
+            },
+            EditMakes::File(file_id) => Made::File { file_id },
         });
         self.accounts.push(name.account.0);
         self.keys.push(name.key.to_vec());
@@ -137,7 +140,7 @@ pub(crate) async fn store_receipts(
     let mut names = Names::default();
     for (body, receipt) in receipts {
         if let Some(name) = receipt.name {
-            names.add(*body, name, receipt.marks);
+            names.add(*body, name, receipt.makes);
         }
     }
     names.store(conn).await?;

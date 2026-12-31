@@ -2,8 +2,8 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, Grantee, OtherName, Page, PageId, PageNode, PageState, ParentRef, Placement,
-    Position, SubpageCopy,
+    AccessLevel, Grantee, OtherName, Page, PageId, PageNode, PageState, ParentRef, PartOf,
+    Placement, Position, SubpageCopy,
 };
 use zettel_db::PageIds;
 use zettel_test_support::fixtures::{PageWorld, Tree};
@@ -36,13 +36,13 @@ async fn a_long_tree_comes_in_parts_without_gaps() -> Result<()> {
     assert_eq!(made.rows_affected(), 5001);
 
     let member = scope(&db, &world.a.member, world.a.id).await?;
-    let first = db.tree_page(&member, None).await?;
-    assert_eq!(first.pages.len(), 5000);
+    let first = db.tree_page(&member, PartOf::default()).await?;
+    assert_eq!(first.items.len(), 5000);
     let next = first.next.context("there is one more")?;
-    assert_eq!(first.pages.last().map(|page| page.id), Some(next));
-    let second = db.tree_page(&member, Some(next)).await?;
-    assert_eq!((second.pages.len(), second.next), (1, None));
-    let mut all: Vec<PageId> = [first.pages, second.pages]
+    assert_eq!(first.items.last().map(|page| page.id), Some(next));
+    let second = db.tree_page(&member, PartOf::behind(Some(next))).await?;
+    assert_eq!((second.items.len(), second.next), (1, None));
+    let mut all: Vec<PageId> = [first.items, second.items]
         .concat()
         .iter()
         .map(|page| page.id)
@@ -58,8 +58,8 @@ async fn a_long_tree_comes_in_parts_without_gaps() -> Result<()> {
             &[&all[0].0.to_string()],
         )
         .await?;
-    let only = db.tree_page(&member, None).await?;
-    assert_eq!((only.pages.len(), only.next), (5000, None));
+    let only = db.tree_page(&member, PartOf::default()).await?;
+    assert_eq!((only.items.len(), only.next), (5000, None));
     test_db.close().await
 }
 
@@ -70,12 +70,12 @@ async fn a_page_does_not_name_what_its_reader_cannot_see() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let pages = PageWorld::create(&test_db, &world.a).await?;
     let guest = scope(&db, &world.a.guest, world.a.id).await?;
-    let tree = db.tree_page(&guest, None).await?;
-    let [node] = tree.pages.as_slice() else {
+    let tree = db.tree_page(&guest, PartOf::default()).await?;
+    let [node] = tree.items.as_slice() else {
         panic!("the guest sees one page: {tree:?}");
     };
     assert_eq!(
-        (node.id, node.space_id, node.placement, &node.position),
+        (node.id, node.in_space_id, node.placement(), &node.sort_key),
         (pages.extended, None, Placement::Detached, &None)
     );
     assert_eq!(node.level, AccessLevel::Comment);
@@ -93,11 +93,11 @@ async fn a_page_does_not_name_what_its_reader_cannot_see() -> Result<()> {
     }
 
     let member = scope(&db, &world.a.member, world.a.id).await?;
-    let tree = db.tree_page(&member, None).await?;
-    let at = |page| tree.pages.iter().find(|node| node.id == page);
+    let tree = db.tree_page(&member, PartOf::default()).await?;
+    let at = |page| tree.items.iter().find(|node| node.id == page);
     let shared = at(pages.shared).context("the member may edit it")?;
     assert_eq!(
-        (shared.space_id, shared.placement, &shared.position),
+        (shared.in_space_id, shared.placement(), &shared.sort_key),
         (None, Placement::Root, &None)
     );
     let restricted = at(pages.restricted).context("it is theirs")?;
@@ -105,11 +105,11 @@ async fn a_page_does_not_name_what_its_reader_cannot_see() -> Result<()> {
         parent_id: pages.child,
     };
     assert_eq!(
-        (restricted.space_id, restricted.placement),
+        (restricted.in_space_id, restricted.placement()),
         (Some(pages.team.id), below_child)
     );
     let first = Position::try_from("a0".to_owned())?;
-    assert_eq!(restricted.position, Some(first));
+    assert_eq!(restricted.sort_key, Some(first));
     test_db.close().await
 }
 
@@ -119,8 +119,8 @@ async fn trashed_pages_are_in_no_list_but_can_be_opened() -> Result<()> {
     let pages = PageWorld::create(&test_db, &world.a).await?;
     let member = scope(&db, &world.a.member, world.a.id).await?;
     let trashed = [pages.trashed, pages.trashed_child];
-    let tree = db.tree_page(&member, None).await?;
-    assert!(tree.pages.iter().all(|page| !trashed.contains(&page.id)));
+    let tree = db.tree_page(&member, PartOf::default()).await?;
+    assert!(tree.items.iter().all(|page| !trashed.contains(&page.id)));
     assert_eq!(db.pages_by_id(&member, &ids(&trashed)?).await?, []);
     for page in trashed {
         let access = db.page_access(&member, page, AccessLevel::View).await?;
@@ -150,8 +150,8 @@ async fn the_other_names_of_a_page_come_wherever_its_title_does() -> Result<()> 
     };
     let guest = scope(&db, &world.a.guest, world.a.id).await?;
     let access = db.page_access(&guest, page, AccessLevel::View).await?;
-    let opened = db.page(&access).await?.node;
-    let tree = db.tree_page(&guest, None).await?.pages;
+    let opened = db.page(&access).await?.into();
+    let tree = db.tree_page(&guest, PartOf::default()).await?.items;
     let asked = db.pages_by_id(&guest, &ids(&[page])?).await?;
     for node in [&opened, &tree[0], &asked[0]] {
         assert_eq!(
@@ -162,7 +162,7 @@ async fn the_other_names_of_a_page_come_wherever_its_title_does() -> Result<()> 
     // They lead to one page, so a copy does not have them.
     let member = scope(&db, &world.a.member, world.a.id).await?;
     let copy = copy_pages(&db, &member, page, SubpageCopy::None).await?;
-    assert_eq!(names(&copy.page.node), [""; 0]);
+    assert_eq!(copy.other_names, []);
     test_db.close().await
 }
 
@@ -215,8 +215,8 @@ async fn whoever_sees_nothing_gets_an_empty_tree_and_an_empty_trash() -> Result<
     let old = tree.page(space.top(), "Old").await?;
     tree.trash(old).await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
-    let part = db.tree_page(&owner, None).await?;
-    assert_eq!((part.pages, part.next), (Vec::new(), None));
-    assert_eq!(db.trash(&owner, None).await?.pages, []);
+    let part = db.tree_page(&owner, PartOf::default()).await?;
+    assert_eq!((part.items, part.next), (Vec::new(), None));
+    assert_eq!(db.trash(&owner, PartOf::default()).await?.items, []);
     test_db.close().await
 }

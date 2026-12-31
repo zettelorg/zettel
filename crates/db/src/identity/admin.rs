@@ -4,17 +4,18 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccountStatus, AdminUser, ApiErrorCode, AuditEntryId, AuditPage, DisabledBy, InstanceRole,
+    AccountStatus, AdminUser, ApiErrorCode, AuditPage, DisabledBy, InstanceRole, PartOf,
     PasswordSignIn, UserChange, UserId,
 };
 
 use super::disabling::{disable_account, enable_account, is_last_admin, lock_admins};
 use super::resets::forget_links_made_by;
-use crate::audit::{PAGE_ROWS, older_than, page};
+use crate::audit::page;
 use crate::codec::decode;
 use crate::principal::still_admin;
 use crate::sso::accounts::{clear_admin_grant, end_password_sessions};
 use crate::sso::{distrust_token, keep_after_all, overrule_list};
+use crate::tree::part;
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
 
@@ -130,7 +131,7 @@ impl Db {
         rows.into_iter().map(AdminUser::try_from).collect()
     }
 
-    /// One page of the server's log, newest first: the entries before `before`, or the latest.
+    /// A part of the server's log, newest first.
     ///
     /// # Errors
     ///
@@ -138,7 +139,7 @@ impl Db {
     pub async fn instance_audit(
         &self,
         _: &InstanceAdmin,
-        before: Option<AuditEntryId>,
+        wanted: PartOf<AuditPage>,
     ) -> Result<AuditPage, DbError> {
         let rows = sqlx::query_as(
             "SELECT l.id, l.at, l.actor_id, u.display_name AS actor_name, l.action, l.subject_id,
@@ -147,11 +148,11 @@ impl Db {
                LEFT JOIN users s ON s.id = l.subject_id
               WHERE l.id < $1 ORDER BY l.id DESC LIMIT $2",
         )
-        .bind(older_than(before))
-        .bind(i64::from(PAGE_ROWS))
+        .bind(part::before(wanted.after.map(|entry| entry.0)))
+        .bind(part::limit(wanted.limit))
         .fetch_all(&self.pool)
         .await?;
-        page(rows)
+        page(rows, wanted.limit)
     }
 
     /// Disables or enables an account, or changes whether it is an admin. A change that is in place

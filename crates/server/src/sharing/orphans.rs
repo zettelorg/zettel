@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{AccessListId, OrphanedAccess, Takeover, WorkspaceId};
+use zettel_api::{AccessListId, OrphanedAccessList, Takeover, WorkspaceId};
 
 use crate::AppState;
 use crate::app_error::AppError;
@@ -30,15 +30,15 @@ pub(crate) struct OrphanPath {
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "What can be taken over", body = [OrphanedAccess]),
+        (status = 200, description = "What can be taken over", body = OrphanedAccessList),
         Refusals,
     )
 )]
 pub(crate) async fn list_orphans(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<WorkspaceAdminSession>,
-) -> Result<Json<Vec<OrphanedAccess>>, AppError> {
-    Ok(Json(state.db().orphans(&scope).await?))
+) -> Result<Json<OrphanedAccessList>, AppError> {
+    Ok(Json(state.db().orphans(&scope).await?.into()))
 }
 
 /// Gives the caller full access to a space or a page that nobody has full access to.

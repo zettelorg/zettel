@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{NewTag, SearchText, Tag, TagEdit, TagId, WorkspaceId};
+use zettel_api::{ChangeTag, NewTag, SearchText, Tag, TagEdit, TagId, TagList, WorkspaceId};
 
 use super::TagPath;
 use crate::app_error::AppError;
@@ -36,7 +36,7 @@ pub(crate) struct Named {
         ("name" = Option<SearchText>, Query, description = "Only the tags that have this in their name, whatever its case and accents"),
     ),
     responses(
-        (status = 200, description = "The tags", body = [Tag]),
+        (status = 200, description = "The tags", body = TagList),
         Refusals,
     )
 )]
@@ -44,12 +44,13 @@ pub(crate) async fn list_tags(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     Query(Named { name }): Query<Named>,
-) -> Result<Json<Vec<Tag>>, AppError> {
+) -> Result<Json<TagList>, AppError> {
     let db = state.db();
-    Ok(Json(match name {
+    let tags = match name {
         None => db.tags(&scope).await?,
         Some(part) => db.tags_named(&scope, &part).await?,
-    }))
+    };
+    Ok(Json(tags.into()))
 }
 
 /// Makes a tag that is on no page yet.
@@ -84,9 +85,9 @@ pub(crate) async fn create_tag(
     Ok((StatusCode::CREATED, Json(tag)))
 }
 
-/// Gives a tag another name or colour, on every page that has it.
+/// Gives a tag another name, another colour, or both, on every page that has it.
 ///
-/// `conflict`: there is another one with this name, whatever its case (`field` is `name`).
+/// What is left out stays as it is. `conflict`: there is another one with this name, whatever its case (`field` is `name`).
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/tags/{tag_id}",
@@ -100,7 +101,7 @@ pub(crate) async fn create_tag(
         ("workspace_id" = WorkspaceId, Path),
         ("tag_id" = TagId, Path),
     ),
-    request_body = TagEdit,
+    request_body = ChangeTag,
     responses(
         (status = 200, description = "The changed tag", body = Tag),
         Refusals,
@@ -111,8 +112,9 @@ pub(crate) async fn change_tag(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMember>,
     PathParams(TagPath { tag_id }): PathParams<TagPath>,
-    Body(edit): Body<TagEdit>,
+    Body(edit): Body<ChangeTag>,
 ) -> Result<Json<Tag>, AppError> {
+    let edit = TagEdit::try_from(edit)?;
     Ok(Json(state.db().edit_tag(&scope, tag_id, &edit).await?))
 }
 

@@ -1,6 +1,5 @@
 //! Threads about a page, and the comments in them.
 
-mod approval;
 mod bodies;
 mod deletes;
 mod inspect;
@@ -12,8 +11,8 @@ mod writes;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiTokenSecret, Comment, CommentAuthor, CommentBody, CommentSaid, Inline, NewThread, PageId,
-    Thread, ThreadTarget, TokenScope, UserId,
+    ApiTokenSecret, Comment, CommentAuthor, CommentBody, CommentSaid, Inline, PageId, Thread,
+    TokenScope, UserId,
 };
 use zettel_db::{Channel, Scope, SecretHash};
 use zettel_test_support::fixtures::{CommentWorld, words};
@@ -29,13 +28,6 @@ async fn commented() -> Result<(Stage, CommentWorld)> {
 
 fn body(text: &str) -> Result<CommentBody> {
     Ok(CommentBody::try_from(words(text))?)
-}
-
-fn new(text: &str) -> Result<NewThread> {
-    Ok(NewThread {
-        target: ThreadTarget::Page,
-        text: body(text)?,
-    })
 }
 
 /// The text of a comment, without what else is in it.
@@ -54,7 +46,7 @@ fn text_of(comment: &Comment) -> String {
 /// What a comment says, if that can be read.
 fn said(comment: &Comment) -> Option<&CommentBody> {
     match &comment.said {
-        CommentSaid::Text { text } => Some(text),
+        CommentSaid::Text { text, .. } => Some(text),
         CommentSaid::Unreadable => None,
     }
 }

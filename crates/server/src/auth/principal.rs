@@ -5,10 +5,10 @@ use std::convert::Infallible;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{Extensions, HeaderMap, HeaderValue, header};
-use zettel_api::{ApiErrorCode, ApiTokenSecret};
+use zettel_api::{ApiErrorCode, ApiTokenSecret, WorkspaceId};
 use zettel_db::{
-    Channel, Credential, Db, DbError, InstanceAdmin, NamedChange, Principal, Refusal, SecretHash,
-    SessionPrincipal, SessionSecret,
+    Arrival, Channel, Credential, Db, DbError, InstanceAdmin, NamedChange, Principal, Refusal,
+    SecretHash, SessionPrincipal, SessionSecret,
 };
 
 use super::SessionCookie;
@@ -123,24 +123,39 @@ pub(crate) async fn principal(
     parts: &Parts,
     state: &AppState,
 ) -> Result<Option<Principal>, AppError> {
+    let arrival = arrival(parts, state, None).await?;
+    Ok(arrival.map(Arrival::into_caller))
+}
+
+/// The same, with what they are in the workspace that the request asks for. Both are one question to the database, and
+/// whoever goes into that workspace ([`Db::let_in`]) asks no other.
+pub(super) async fn arrival(
+    parts: &Parts,
+    state: &AppState,
+    workspace: Option<WorkspaceId>,
+) -> Result<Option<Arrival>, AppError> {
     let channel = channel(&parts.extensions);
-    match presented(&parts.headers, state.session_cookie(), channel) {
-        Presented::Nothing => Ok(None),
+    let found = match presented(&parts.headers, state.session_cookie(), channel) {
+        Presented::Nothing => return Ok(None),
         Presented::Session(secret) => {
-            Ok(session(&secret, parts, state).await?.map(Principal::from))
+            let client = client_info(parts, &state.config().trusted_proxies);
+            let directory = directory(parts, state)?;
+            directory
+                .session_arrives(&secret, client, workspace)
+                .await?
         }
         Presented::Token(secret) => {
             let directory = directory(parts, state)?;
-            let found = directory.principal_by_token(&secret, channel).await?;
-            Ok(found.map(|program| program.naming(change(parts))))
+            directory.token_arrives(&secret, channel, workspace).await?
         }
         // A session that has ended is nobody here either. The person did not come themselves, so this is no
-        // use of it, and nothing is written down about it.
+        // use of it, and nothing is written down about it. It changes nothing, so it names nothing.
         Presented::Assistant(secret) => {
             let directory = directory(parts, state)?;
-            Ok(directory.assistant_by_session(&secret).await?)
+            return Ok(directory.assistant_arrives(&secret, workspace).await?);
         }
-    }
+    };
+    Ok(found.map(|caller| caller.naming(change(parts))))
 }
 
 /// The AI client that sent the request to `/api/mcp`. A session cookie does not count there.
@@ -233,12 +248,7 @@ impl FromRequestParts<AppState> for CurrentSession {
                 .await?
             {
                 None => None,
-                Some(_program) => {
-                    return Err(AppError::refused(
-                        ApiErrorCode::Forbidden,
-                        "an API token cannot do this, sign in with a browser",
-                    ));
-                }
+                Some(_program) => return Err(Refusal::TAKES_A_PERSON.into()),
             },
         };
         person

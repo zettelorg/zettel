@@ -1,3 +1,4 @@
+import { atTop } from "@/test/pages";
 import { describe, expect, it } from "vitest";
 
 import type { TreeView } from "./store";
@@ -27,7 +28,7 @@ describe("the spaces", () => {
     const { store, parts, spaces, views } = aStore(true);
     store.reload();
     await spaces[0]?.answer([aSpace(1), aSpace(2)]);
-    await parts[0]?.answer(aPart([aNode(1), aNode(2, { space_id: aSpace(2).id })]));
+    await parts[0]?.answer(aPart([aNode(1), aNode(2, atTop(aSpace(2).id))]));
     views.length = 0;
 
     // Space 2 is no longer the reader's to open: its pages and its name go together.

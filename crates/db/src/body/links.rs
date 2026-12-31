@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::PgExecutor;
 use uuid::Uuid;
-use zettel_api::{DisplayName, PageId, PageList, PageTitle, UserId};
+use zettel_api::{DisplayName, PageId, PageList, PageTitle, PartOf, UserId};
 use zettel_doc::markdown::Names;
 
 use crate::access::{as_reader, readable_cte};
@@ -13,8 +13,8 @@ use crate::tree::linking_part;
 use crate::{Db, DbError, PageAccess, Scope};
 
 impl Db {
-    /// The live pages that link to a page and that its reader can see, by id: the first 100, or those that
-    /// follow `after`. Nothing says whether there are others.
+    /// The live pages that link to a page and that its reader can see, by id: a part of
+    /// them. Nothing says whether there are others.
     ///
     /// # Errors
     ///
@@ -22,9 +22,9 @@ impl Db {
     pub async fn backlinks(
         &self,
         page: &PageAccess,
-        after: Option<PageId>,
+        wanted: PartOf<PageList>,
     ) -> Result<PageList, DbError> {
-        linking_part(&self.pool, page, after).await
+        linking_part(&self.pool, page, wanted).await
     }
 
     /// The titles of those of `pages` that the caller can see, in the trash or not, and the names of those of
@@ -42,29 +42,30 @@ impl Db {
         people: &BTreeSet<UserId>,
     ) -> Result<Names, DbError> {
         let people = names_of_people(&self.pool, scope, people);
-        let (pages, people) = tokio::try_join!(self.titles(scope, pages), people)?;
+        let (pages, people) = tokio::try_join!(titles_of(&self.pool, scope, pages), people)?;
         Ok(Names { pages, people })
     }
+}
 
-    async fn titles(
-        &self,
-        scope: &Scope,
-        pages: &BTreeSet<PageId>,
-    ) -> Result<BTreeMap<PageId, PageTitle>, DbError> {
-        if pages.is_empty() {
-            return Ok(BTreeMap::new());
-        }
-        let sql = concat!(
-            readable_cte!(),
-            "SELECT id, title FROM pages WHERE workspace_id = $1 AND id = ANY($5)
-                AND access_list_id IN (SELECT id FROM readable)"
-        );
-        let ids: Vec<Uuid> = pages.iter().map(|page| page.0).collect();
-        let rows = as_reader::<(Uuid, String)>(sql, scope).bind(ids);
-        let rows = rows.fetch_all(&self.pool).await?.into_iter();
-        rows.map(|(id, title)| Ok((PageId(id), decode(title)?)))
-            .collect()
+/// The titles of those of `pages` that the caller can see, in the trash or not.
+pub(crate) async fn titles_of(
+    conn: impl PgExecutor<'_>,
+    scope: &Scope,
+    pages: &BTreeSet<PageId>,
+) -> Result<BTreeMap<PageId, PageTitle>, DbError> {
+    if pages.is_empty() {
+        return Ok(BTreeMap::new());
     }
+    let sql = concat!(
+        readable_cte!(),
+        "SELECT id, title FROM pages WHERE workspace_id = $1 AND id = ANY($5)
+            AND access_list_id IN (SELECT id FROM readable)"
+    );
+    let ids: Vec<Uuid> = pages.iter().map(|page| page.0).collect();
+    let rows = as_reader::<(Uuid, String)>(sql, scope).bind(ids);
+    let rows = rows.fetch_all(conn).await?.into_iter();
+    rows.map(|(id, title)| Ok((PageId(id), decode(title)?)))
+        .collect()
 }
 
 /// The names of those of `people` who are in the workspace, as everybody there may know them. The assistant is

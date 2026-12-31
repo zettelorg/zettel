@@ -55,7 +55,8 @@ pub struct Policy {
     pub rescue: Duration,
     /// A room that nobody is in closes after this.
     pub empty: Duration,
-    /// Settling starts this long after the last save, and while saves go on, this often.
+    /// Settling starts this long after the last save, and while saves go on, this often. In a room that nobody is in it
+    /// starts at once.
     pub settle_after: Duration,
     pub settle_every: Duration,
     /// A job to settle that nobody hears of again counts as failed after this.

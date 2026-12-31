@@ -2,11 +2,12 @@
 
 use rmcp::model::{MetaObject, Tool as Definition, ToolAnnotations};
 use zettel_ops::{Effect, Method, Operation};
-use zettel_tools::{Caller, Reached, Tool, Tools};
+use zettel_tools::{Caller, JsonObject, Tool, Tools};
 
 use crate::finder;
 use crate::options::{Options, Shown};
 use crate::short::in_short;
+use crate::whole::whole;
 
 /// What `tools/list` answers: always in the same order, and by token and address alone.
 pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<Definition> {
@@ -18,51 +19,67 @@ pub(crate) fn listed(tools: &Tools, caller: &Caller, options: Options) -> Vec<De
     listed
 }
 
-/// What the tools are about that no list has, by the group of their routes: few conversations need them, and the
-/// longest list has no room for more (`the_lists_stay_small`). `find_tools` knows them, and the tools that run
-/// others run them, as they do for the usual list. One that only its own name reaches is in the list of `all` all
-/// the same: nothing runs it there.
-const ONLY_FOUND: [&str; 2] = ["databases", "properties"];
+/// What the tools are about that no list has, by the group of their routes: few conversations need them, and every
+/// other tool is easier to choose without them. `find_tools` knows them, and the tools that run others run them.
+const ONLY_FOUND: [&str; 7] = [
+    "audit",
+    "databases",
+    "invites",
+    "previews",
+    "properties",
+    "search",
+    "workspaces",
+];
 
-/// Tools of those areas that change something with a token of full access, and that the usual list leaves out
-/// all the same: there `run_tool` runs them, and says with its mark that a person decides each time. Neither
-/// shares anything or deletes anything for good. One more here is a decision about what an "always" for
-/// `run_tool` covers for a client that does not know the mark.
-const FOUND_WITH_FULL_ACCESS: [&str; 2] = ["change_page_to_database", "restore_property"];
+/// The same for single tools of an area that the lists have. Blocks are for a program that shows a page: a model reads and
+/// writes one as Markdown.
+const ONLY_FOUND_ALONE: [&str; 2] = ["get_page_blocks", "write_page_blocks"];
+
+fn is_only_found(tool: &Tool) -> bool {
+    ONLY_FOUND.contains(&tool.route().group.as_str()) || ONLY_FOUND_ALONE.contains(&tool.name())
+}
 
 /// Whether a list has a tool under its own name. What it does not have is found, and run by another tool
-/// (`finder::runner_of`): this is the one place that says which.
+/// (`finder::runner_of`): this is the one place that says which. The usual list has the few that are used most, which their
+/// routes say of themselves (`x-mcp`).
 pub(crate) fn is_listed(tool: &Tool, shown: Shown) -> bool {
-    match (shown, tool.reached()) {
-        (_, Reached::InCore) | (Shown::All, Reached::ByName) => true,
-        (Shown::Core, Reached::ByFinding) => false,
-        (Shown::All, Reached::ByFinding) => !ONLY_FOUND.contains(&tool.route().group.as_str()),
-        (Shown::Core, Reached::ByName) => !FOUND_WITH_FULL_ACCESS.contains(&tool.name()),
+    match shown {
+        Shown::All => !is_only_found(tool),
+        Shown::Core => tool.is_core(),
     }
 }
 
-/// Usual enough to be in every list, but few conversations need them, and what they take is long.
-const USUAL_IN_SHORT: [&str; 2] = ["change_page", "move_page"];
+/// What nearly every conversation about notes needs. A client that loads the definition of a tool only when somebody has
+/// searched for it has these from the start, so the first call is the right one.
+const ALWAYS_THERE: [&str; 8] = [
+    "change_page",
+    "create_page",
+    "get_page_tree",
+    "move_pages",
+    "read_page",
+    "search_pages",
+    "trash_pages",
+    "write_page",
+];
 
-/// Whether a list has everything about a tool. Those are for searching, reading, writing and making pages.
-fn is_whole(tool: &Tool) -> bool {
-    tool.reached() == Reached::InCore && !USUAL_IN_SHORT.contains(&tool.name())
-}
+/// How a tool says that to Claude Code (<https://code.claude.com/docs/en/mcp>). Other clients pass over it.
+const ALWAYS_LOAD: &str = "anthropic/alwaysLoad";
 
 /// A tool as it is in a list: whole, or in short.
 pub(crate) fn define(tool: &Tool) -> Definition {
-    let (text, schema) = if is_whole(tool) {
-        (tool.text().to_owned(), tool.schema().clone())
+    let (text, schema) = if tool.is_core() {
+        whole(tool)
     } else {
         in_short(tool)
     };
-    let hints = hints(tool.effect(), is_repeatable(tool.route()), words_of(tool));
+    let hints = hints(tool.effect(), is_repeatable(tool.route()), world_of(tool));
     let name = tool.name().to_owned();
-    let definition = Definition::new(name, text, schema).with_annotations(hints);
-    match tool.reached() {
-        Reached::InCore | Reached::ByFinding => definition,
-        Reached::ByName => definition.with_meta(a_person_decides()),
+    let mut definition = Definition::new(name, text, schema).with_annotations(hints);
+    if ALWAYS_THERE.contains(&tool.name()) {
+        let mark = JsonObject::from_iter([(ALWAYS_LOAD.to_owned(), true.into())]);
+        definition.meta = Some(MetaObject(mark));
     }
+    definition
 }
 
 /// These replace what is there, or add something to it, by what they are told. What is added twice is there twice.
@@ -73,8 +90,7 @@ fn is_repeatable(route: &Operation) -> bool {
         && !ADDS_EACH_TIME.contains(&route.id.as_str())
 }
 
-/// Whose words an answer can have in it. A client goes by the hint that is made of this when it decides how far
-/// to trust what a tool gave back.
+/// Whose words an answer can have in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Words {
     /// What people of the workspace wrote, and what the server says itself.
@@ -83,7 +99,7 @@ pub(crate) enum Words {
     AlsoOfStrangers,
 }
 
-/// The tools that answer with text of other sites. This list decides their hint, and that their definition in
+/// The tools that answer with text of other sites. This list decides that their definition in
 /// short keeps [`OF_STRANGERS`], which each of them says in its text.
 const STRANGERS_SPEAK: [&str; 1] = ["list_previews"];
 
@@ -99,38 +115,47 @@ pub(crate) fn words_of(tool: &Tool) -> Words {
     }
 }
 
-/// What a tool can answer with that runs any of these.
-pub(crate) fn words_of_any(tools: &Tools) -> Words {
-    let mut each = tools.all().iter().map(words_of);
-    if each.any(|words| words == Words::AlsoOfStrangers) {
-        Words::AlsoOfStrangers
-    } else {
-        Words::OfTheWorkspace
+/// How far a tool goes, for the hint by which a client decides what runs without a question and how far to trust what came
+/// back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum World {
+    /// It stays in this server.
+    Closed,
+    /// It answers with words of other sites, or has this server ask an address that the model chooses.
+    Open,
+}
+
+pub(crate) fn world_of(tool: &Tool) -> World {
+    match (words_of(tool), tool.asks_the_web()) {
+        (Words::OfTheWorkspace, false) => World::Closed,
+        (Words::AlsoOfStrangers, _) | (Words::OfTheWorkspace, true) => World::Open,
     }
 }
 
-pub(crate) fn hints(effect: Effect, is_repeatable: bool, words: Words) -> ToolAnnotations {
-    let (reads, may_destroy) = match effect {
-        Effect::Read => (true, false),
-        Effect::Add => (false, false),
-        Effect::Change | Effect::Share | Effect::Destroy => (false, true),
-    };
+/// How far a tool goes that runs any of these.
+pub(crate) fn world_of_any<'a>(tools: impl IntoIterator<Item = &'a Tool>) -> World {
+    let mut each = tools.into_iter().map(world_of);
+    if each.any(|world| world == World::Open) {
+        World::Open
+    } else {
+        World::Closed
+    }
+}
+
+/// What the protocol takes for true if nothing is said is not said: every definition is shorter by that. A tool that changes
+/// something can destroy, one that only reads cannot, and whether a second call changes nothing more is said if it is so.
+pub(crate) fn hints(effect: Effect, is_repeatable: bool, world: World) -> ToolAnnotations {
     let hints = ToolAnnotations::new()
-        .read_only(reads)
-        .destructive(may_destroy)
-        .open_world(words == Words::AlsoOfStrangers);
-    // Without the word it is not: every definition is shorter by that.
+        .read_only(effect == Effect::Read)
+        .open_world(world == World::Open);
+    let hints = match effect {
+        Effect::Add => hints.destructive(false),
+        Effect::Read | Effect::Change | Effect::Share | Effect::Destroy => hints,
+    };
     if is_repeatable {
         return hints.idempotent(true);
     }
     hints
-}
-
-/// Asks Claude Code for a prompt that no setting and no earlier "always" answers.
-pub(crate) fn a_person_decides() -> MetaObject {
-    let mut meta = MetaObject::new();
-    meta.insert("anthropic/requiresUserInteraction".to_owned(), true.into());
-    meta
 }
 
 #[cfg(test)]

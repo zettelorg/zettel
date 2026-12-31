@@ -46,9 +46,9 @@ export function pageView({ id, node, asked }: Known): PageView {
   // The server's last word, whatever was known before it.
   if (error !== null && behaviourOf(error) === "page") return { status: "missing" };
   if (data?.state.state === "trashed") {
-    return { status: "open", node: data.node, state: data.state };
+    return { status: "open", node: data, state: data.state };
   }
-  const known = node ?? data?.node;
+  const known = node ?? data;
   if (known !== undefined) {
     return { status: "open", node: known, state: live };
   }
