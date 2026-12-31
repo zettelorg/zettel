@@ -61,3 +61,40 @@ async fn a_model_reads_on_where_a_part_was_cut() -> Result<()> {
     assert!(names_the_child(&now), "{:?}", now.turn.sources);
     stage.close().await
 }
+
+/// The words of a link have no room beside anything, nor alone. What stands behind it is reached all the same.
+#[tokio::test]
+async fn a_link_that_is_longer_than_the_room_does_not_hold_a_model_back() -> Result<()> {
+    let stage = Stage::new().await?;
+    let little = "UPDATE ai_models SET context_tokens = 4000";
+    ensure!(stage.db.run(little, &[]).await? > 0, "there is no model");
+    let words = "words of a link without an end ".repeat(100);
+    let text = format!(
+        "The inventory begins. [{}](zettel:page/{}) The heron is behind it.",
+        words.trim(),
+        stage.pages.child.0
+    );
+    stage.write(stage.pages.root, &text).await?;
+    stage.until_found("inventory", stage.pages.root).await?;
+    let mut from = 0;
+    for says in [
+        "The inventory begins.",
+        "(a link with words that have no room here) The heron is behind it.",
+    ] {
+        stage.provider.script([
+            call("search_pages", json!({ "words": "inventory" })),
+            call("read_page", json!({ "page": 1, "from": from })),
+            say("So."),
+        ]);
+        stage.answered("Where is the heron?").await?;
+        let sent = stage.sent().pop().context("nothing was sent")?;
+        ensure!(sent.contains(says), "{says}: {sent}");
+        if from == 0 {
+            from = cut_at(&sent)?;
+            ensure!(from > 0, "it is cut where it begins");
+        } else {
+            ensure!(!sent.contains("Cut here"), "{sent}");
+        }
+    }
+    stage.close().await
+}

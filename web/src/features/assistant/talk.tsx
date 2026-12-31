@@ -205,7 +205,10 @@ export function Talk({ talk, onTalk, onOpen, field, running, onRunning }: TalkPr
   const asking = useAsk({ onTalk, onRunning });
   const stop = useStop();
   const pending = asking.isPending ? asking.variables : null;
-  const problem = asking.error ?? stop.error;
+  // That it did not stop is said where that was tried, and for as long as there is something to stop.
+  const tried = stop.variables;
+  const isAboutThis = tried?.turn === running?.turn_id && tried?.pressedIn === talk;
+  const problem = asking.error ?? (isAboutThis ? stop.error : null);
   return (
     <>
       {talk === null ? (
@@ -233,7 +236,12 @@ export function Talk({ talk, onTalk, onOpen, field, running, onRunning }: TalkPr
         onStop={
           running === null
             ? null
-            : () => stop.mutate({ talk: running.conversation_id, turn: running.turn_id })
+            : () =>
+                stop.mutate({
+                  talk: running.conversation_id,
+                  turn: running.turn_id,
+                  pressedIn: talk,
+                })
         }
       />
     </>

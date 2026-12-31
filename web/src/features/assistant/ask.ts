@@ -82,17 +82,26 @@ export function useAsk({ onTalk, onRunning }: Heard) {
   }
 }
 
+interface Stopping {
+  talk: AiConversationId;
+  turn: AiTurnId;
+  /** What was open when somebody pressed the button: it is there in every conversation. */
+  pressedIn: AiConversationId | null;
+}
+
 /** Stops a question that is being answered. What came of the answer stays. */
 export function useStop() {
   const { id } = useWorkspace();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ talk, turn }: { talk: AiConversationId; turn: AiTurnId }) =>
+    mutationFn: ({ talk, turn }: Stopping) =>
       request(`POST ${TURN}/stop`, {
         path: { workspace_id: id, conversation_id: talk, turn_id: turn },
       }),
     onSettled: (_nothing, _error, { talk }) =>
       client.invalidateQueries({ queryKey: talkKeys.one(id, talk) }),
+    // The panel says it, beside the button.
+    meta: { handles: "form" },
   });
 }
 
