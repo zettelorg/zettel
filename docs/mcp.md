@@ -117,7 +117,8 @@ list: `get_page_blocks`, `write_page_blocks`.
 
 Tell the assistant to undo it: the answer to each of its changes said what was there before. Or do it yourself. Under
 **Settings → API tokens**, "What your tokens did" has every change that your tokens made or tried in the last 90 days, and how
-many pages each read. A change that `run_tool` turned away, because the tool has a line of its own in the list, is there as refused.
+many pages each read. A change that `run_tool` turned away, because the tool has a line of its own in the list, is there as refused, and so is one that
+was tried with `run_read_tool`, which only reads.
 Only you see it.
 
 | What it did                   | How you undo it                                                         |

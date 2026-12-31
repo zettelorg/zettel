@@ -194,9 +194,20 @@ async fn take(
     Ok(after)
 }
 
-/// One world, in which `count` things happen. Everybody reads everything in the middle and at the end: that is what takes the
-/// time, and not the changes.
-pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Result<Tally> {
+/// Whether everybody reads everything once it has happened. Each single change is looked at anyway.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reading {
+    Never,
+    AtTheEnd,
+}
+
+/// One world, in which `count` things happen.
+pub(super) async fn world(
+    seed: u64,
+    count: u32,
+    reading: Reading,
+    changes: &mut Changes,
+) -> Result<Tally> {
     let mut stage = Stage::new().await?;
     let pages = super::furnish(&stage.db, &stage.world.a).await?;
     super::furnish(&stage.db, &stage.world.b).await?;
@@ -221,7 +232,6 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
     };
     let mut truth = Truth::read(&stage.db).await?;
     truth.databases.has_a_row_alone(&truth, &stage.callers)?;
-    let mut tally = Tally::default();
     for number in 0..count {
         let kind = steps.chance.of(&[0, 0, 0, 1, 1, 2, 3, 4, 5]).copied();
         let next = match kind {
@@ -254,29 +264,29 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
                 )
             })?;
         }
-        if number + 1 == count / 2 || number + 1 == count {
-            // What the server does by itself would change what is there while it is read, which takes minutes on a slow
-            // machine.
-            stage.close_rooms().await?;
-            truth = truth.next(&stage.db).await?;
-            let read = everything(
-                (&stage, Readers::Everybody),
-                steps.workspace,
-                &truth,
-                &mut tally,
-            )
-            .await;
-            read.with_context(|| format!("world {seed}, after step {number}"))?;
-            let asked = super::links::everybody_asks(&stage, steps.workspace, &truth).await;
-            asked.with_context(|| format!("world {seed}, addresses after step {number}"))?;
-            let read = super::visitors::everything(&stage, &truth).await;
-            read.with_context(|| format!("world {seed}, visitors after step {number}"))?;
-            stage.open_rooms().await?;
-            // Whoever keeps a link has said something about its pages there.
-            truth = truth.next(&stage.db).await?;
-        }
     }
+    let tally = match reading {
+        Reading::Never => Tally::default(),
+        Reading::AtTheEnd => everybody_reads(&mut stage, &truth, steps.workspace)
+            .await
+            .with_context(|| format!("world {seed}, after {count} steps"))?,
+    };
     stage.app.stop().await;
     stage.db.close().await?;
+    Ok(tally)
+}
+
+/// Reads every route about everything, as everybody, and what a visitor with a public link gets.
+async fn everybody_reads(stage: &mut Stage, truth: &Truth, workspace: Uuid) -> Result<Tally> {
+    let mut tally = Tally::default();
+    // What the server does by itself would change what is there while it is read, which takes minutes on a slow machine.
+    stage.close_rooms().await?;
+    let truth = truth.next(&stage.db).await?;
+    let asked = (&*stage, Readers::Everybody);
+    everything(asked, workspace, &truth, &mut tally).await?;
+    let asked = super::links::everybody_asks(stage, workspace, &truth).await;
+    asked.context("addresses")?;
+    let read = super::visitors::everything(stage, &truth).await;
+    read.context("visitors")?;
     Ok(tally)
 }

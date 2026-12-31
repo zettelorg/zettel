@@ -199,7 +199,14 @@ function extensions({ label, pages, people, send, close }: FieldOptions): AnyExt
     Undo,
     TypedLinks,
     Keys.configure({ label, send, close }),
-    PageLinks.configure({ pages, people: { find: people, subscribe: () => () => undefined } }),
+    PageLinks.configure({
+      pages,
+      people: {
+        find: people,
+        // Names can come after the field has opened, as for a kept draft right after a reload.
+        subscribe: (draw) => pages?.people?.subscribe(draw) ?? (() => undefined),
+      },
+    }),
     ...suggestions(pages),
   ];
 }

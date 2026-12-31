@@ -149,6 +149,43 @@ describe("words for a comment whose place is gone", () => {
     expect(said).not.toHaveTextContent("was not sent");
   });
 
+  it("do not say so of other words, which were typed after that and never sent", async () => {
+    const one = asked();
+    const server = threadServer([one]);
+    const { user, told } = await openPlan(server);
+    await user.click(await screen.findByRole("button", { name: "Answer…" }));
+    await waitFor(async () => expect(await field("Answer")).toHaveFocus());
+    server.refuse("internal");
+    await user.keyboard("The 15th{Enter}");
+    await screen.findByText(/We don't know if your comment was sent/);
+    await user.click(await field("Answer"));
+    await user.keyboard(", or later");
+    server.drop(one);
+    told();
+    const said = await screen.findByText(/^You wrote the answer/);
+    expect(said).toHaveTextContent(/or later.*” to a thread that is gone, which was not sent\./);
+    expect(said).not.toHaveTextContent("We don't know");
+  });
+
+  it("stay on the screen while others are put away", async () => {
+    typed(`thread:${testId("ThreadId", 7)}`, "On Monday", 7);
+    typed(`thread:${testId("ThreadId", 8)}`, "On Friday", 8);
+    let isSlow = false;
+    const { user } = await openPlan(threadServer([asked()]), {
+      more: {
+        [`GET ${P}/threads/{thread_id}`]: () =>
+          isSlow ? new Promise<never>(() => undefined) : apiFailure("not_found"),
+      },
+    });
+    const sentences = () => screen.queryAllByText(/^You wrote the answer/);
+    await waitFor(() => expect(sentences()).toHaveLength(2));
+    // Nobody says again what became of the others.
+    isSlow = true;
+    const [away] = screen.getAllByRole("button", { name: "Put it away" });
+    if (away !== undefined) await user.click(away);
+    expect(sentences()).toHaveLength(1);
+  });
+
   it("are shown if they were about marked words, which nobody knows after a reload", async () => {
     typed(`words:${plan.id}`, "Which one?");
     await openPlan(threadServer());

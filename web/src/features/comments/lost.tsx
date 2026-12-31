@@ -178,6 +178,8 @@ export function LostDrafts({ may, begun, isWritten, onGoOn }: LostDraftsProps) {
         ),
       ),
     enabled: drafts.length > 0,
+    // What is known of the others stays while the list of places is another one.
+    placeholderData: (before) => before,
     meta: { handles: "all" },
   });
   return drafts.map((draft) => {

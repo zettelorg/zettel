@@ -1,7 +1,12 @@
 use anyhow::Result;
 use futures_util::FutureExt as _;
-use zettel_api::{AccessLevel, BlockContent, ExportFormat, Inline, Mark};
+use zettel_api::{
+    AccessLevel, BlockContent, ExportFormat, Inline, Mark, PublicLinkId, PublicLinkSecret,
+    PublicLinkSettings, PublicReach,
+};
 use zettel_collab::{Position, StoredBody, fresh_document};
+use zettel_db::SecretHash;
+use zettel_db::public::{KeptAddress, LinkPlace, NewAddress};
 use zettel_doc::blocks::{Copies, bring_back, compare, copy_of, links, read, seed, seed_again};
 use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, weigh_document};
 use zettel_doc::markdown::{Names, Rewrite, render, rewrite, weigh_markdown};
@@ -11,6 +16,7 @@ use zettel_test_support::until_equal;
 use super::*;
 use crate::Config;
 use crate::collab::load;
+use crate::content::share::for_visitor;
 use crate::content::stored;
 use crate::content::testing::Stage;
 use crate::content::writing::Writing;
@@ -250,6 +256,58 @@ async fn a_page_is_read_when_there_is_memory_for_it_and_not_before() -> Result<(
     let (content, _claim) = read?;
     assert_eq!(content.blocks.len(), 1);
     drop(page);
+    stage.close().await
+}
+
+/// The same for somebody with a public link, who waits in the line of their network.
+#[tokio::test]
+async fn a_visitor_reads_a_page_when_there_is_memory_for_it_and_not_before() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (state, root) = (&stage.state, stage.pages.root);
+    let owner = stage.scope_of(&stage.world.a.owner).await?;
+    let network = Network::nearest(Some([192, 0, 2, 7].into()));
+    let store = async |blocks: Vec<Block>| {
+        let store = "INSERT INTO page_projection (workspace_id, page_id, generation, seq, writer, projector_version, blocks, search_text)
+                     SELECT workspace_id, id, 1, 1, id, 1, $2::jsonb, '' FROM pages WHERE id = $1::uuid
+                     ON CONFLICT (workspace_id, page_id) DO UPDATE SET blocks = EXCLUDED.blocks";
+        let blocks = serde_json::to_string(&blocks)?;
+        stage
+            .test_db
+            .run(store, &[&root.0.to_string(), &blocks])
+            .await
+    };
+    let long = paragraph(vec![text(&"many words ".repeat(MIB / 88), vec![])]);
+    store(vec![long; 16]).await?;
+    let secret = SecretHash::of(&PublicLinkSecret::from_bytes(&[7; 32]));
+    let place = LinkPlace {
+        workspace: owner.workspace_id(),
+        link: PublicLinkId::generate(),
+    };
+    let settings = PublicLinkSettings {
+        name: None,
+        shows: PublicReach::Page,
+        ends_at: None,
+    };
+    let address = NewAddress::new(place, secret, KeptAddress::ShownOnce);
+    state
+        .db()
+        .create_public_link(&owner, root, &settings, &address)
+        .await?;
+    let visitor = state.db().visitor(&secret).await?;
+
+    let large = state.collab().room_for_content().unwrap().all / 4;
+    let first = claim_for_visitor(state, (owner.workspace_id(), network), large).await?;
+    let line = state.content_turns().visits.line(network.largest());
+    let meanwhile = async {
+        until_equal("somebody waits", &2, async || Ok(line.others())).await?;
+        store(vec![paragraph(vec![text("short", vec![])])]).await?;
+        drop(first);
+        anyhow::Ok(())
+    };
+    let (read, changed) = tokio::join!(for_visitor(state, &visitor, (network, root)), meanwhile);
+    changed?;
+    let (now, _claim) = read?.unwrap();
+    assert_eq!(now.blocks().await?.len(), 1);
     stage.close().await
 }
 
