@@ -903,7 +903,7 @@ ask from the beginning.
     "limit": {
       "description": "1 to 500 items; 300 by default",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 500,
       "minimum": 1,
       "type": "integer"
     },
@@ -992,7 +992,7 @@ Each part has the thread itself, with its first comment and its newest. A thread
     "limit": {
       "description": "1 to 50 items; 50 by default",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 50,
       "minimum": 1,
       "type": "integer"
     },
@@ -1132,7 +1132,7 @@ What was changed in the workspace, and by whom, newest first.
     "limit": {
       "description": "1 to 100 items; 100 by default",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 100,
       "minimum": 1,
       "type": "integer"
     }
@@ -1175,7 +1175,7 @@ Lists the files of a page, oldest first.
     "limit": {
       "description": "1 to 500 items; 500 by default",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 500,
       "minimum": 1,
       "type": "integer"
     },
@@ -1265,7 +1265,7 @@ about a page in the trash. `named` is as for a thread.
     "limit": {
       "description": "1 to 50 items; 50 by default",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 50,
       "minimum": 1,
       "type": "integer"
     },
@@ -1300,7 +1300,7 @@ seconds.
     "limit": {
       "description": "1 to 100 items; 100 by default",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 100,
       "minimum": 1,
       "type": "integer"
     },
@@ -1365,7 +1365,7 @@ picture of one is given out.
     "limit": {
       "description": "1 to 100 items; 100 by default",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 100,
       "minimum": 1,
       "type": "integer"
     },
@@ -1381,7 +1381,7 @@ picture of one is given out.
 }
 
 === list_recent_pages
-Lists the pages the caller opened last, newest first, at most 200.
+Lists the pages the caller opened last, newest first.
 
 A page that they cannot see any more, or that is in the trash, is left out.
 
@@ -1391,8 +1391,15 @@ A page that they cannot see any more, or that is in the trash, is left out.
   "properties": {
     "after": {
       "description": "The `next` of the answer before",
-      "maxLength": 40,
+      "format": "recent-cursor",
       "type": "string"
+    },
+    "limit": {
+      "description": "1 to 200 items; 200 by default",
+      "format": "int32",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
     }
   },
   "required": [],
@@ -1434,7 +1441,7 @@ caller is `not_found`.
     "limit": {
       "description": "1 to 100 items; 100 by default",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 100,
       "minimum": 1,
       "type": "integer"
     },
@@ -1521,7 +1528,7 @@ comment whose `said` is `unreadable` is damaged where it is stored.
     "limit": {
       "description": "1 to 25 items; 25 by default",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 25,
       "minimum": 1,
       "type": "integer"
     },
@@ -1559,7 +1566,7 @@ Lists what the caller can see of the trash, newest first.
     "limit": {
       "description": "1 to 500 items; 500 by default",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 500,
       "minimum": 1,
       "type": "integer"
     }
@@ -1588,7 +1595,7 @@ newest one and those with a name. A page in the trash is `not_found` here.
     "limit": {
       "description": "1 to 50 items; 50 by default",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 50,
       "minimum": 1,
       "type": "integer"
     },
@@ -2108,7 +2115,7 @@ of the answer as its `after`. `bad_request`: there is no tag of that name, a lis
     "limit": {
       "description": "1 to 20 pages; 20 by default.",
       "format": "int32",
-      "maximum": 5000,
+      "maximum": 20,
       "minimum": 1,
       "type": "integer"
     },
@@ -3008,6 +3015,14 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
                     "minLength": 1,
                     "type": "string"
                   },
+                  "long_lines": {
+                    "description": "Left out, they scroll.",
+                    "enum": [
+                      "scroll",
+                      "wrap"
+                    ],
+                    "type": "string"
+                  },
                   "text": {
                     "maxLength": 8388608,
                     "type": "string"
@@ -3069,6 +3084,15 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
               },
               {
                 "properties": {
+                  "align": {
+                    "description": "Left out, it is where the text begins.",
+                    "enum": [
+                      "start",
+                      "center",
+                      "end"
+                    ],
+                    "type": "string"
+                  },
                   "alt": {
                     "maxLength": 8388608,
                     "type": "string"
