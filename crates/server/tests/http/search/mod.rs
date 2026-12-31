@@ -4,6 +4,7 @@ mod access;
 mod answers;
 mod freshness;
 mod index;
+mod places;
 
 use std::time::Duration;
 

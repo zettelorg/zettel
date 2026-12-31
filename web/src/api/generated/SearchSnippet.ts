@@ -5,4 +5,8 @@ import type { TextPart } from "./TextPart";
 /**
  * A piece of the text of a page, around what was found in it.
  */
-export type SearchSnippet = { parts: Array<TextPart>, start: Edge, end: Edge, };
+export type SearchSnippet = { parts: Array<TextPart>, start: Edge, end: Edge, 
+/**
+ * The heading that it stands under, which `read_page` takes as its `heading`; `null` if there is none above it.
+ */
+heading: string | null, };

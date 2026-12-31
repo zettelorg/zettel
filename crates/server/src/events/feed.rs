@@ -143,6 +143,7 @@ impl Listener {
                 | WorkspaceSignal::FavoritesChanged(_)
                 | WorkspaceSignal::InboxChanged(_)
                 | WorkspaceSignal::TagsChanged(_)
+                | WorkspaceSignal::SearchedAnew(_)
                 | WorkspaceSignal::Values { .. }
                 | WorkspaceSignal::PropertiesChanged { .. } => {}
             }
@@ -212,8 +213,8 @@ pub(super) fn tell(
             }
             // `hear` has seen to these.
             WorkspaceSignal::WorkspaceDeleted | WorkspaceSignal::TokenEnded(_) => {}
-            // Not for browsers: they hear of the page itself.
-            WorkspaceSignal::BodyProjected(_) => {}
+            // Not for browsers: they hear of the page itself, or of the tag.
+            WorkspaceSignal::BodyProjected(_) | WorkspaceSignal::SearchedAnew(_) => {}
             WorkspaceSignal::AccessChanged(readers) => {
                 is_touched |= before.is_among(readers) || after.is_among(readers);
             }

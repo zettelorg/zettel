@@ -328,6 +328,8 @@ pub struct SearchSnippet {
     pub parts: Vec<TextPart>,
     pub start: Edge,
     pub end: Edge,
+    /// The heading that it stands under, which `read_page` takes as its `heading`; `null` if there is none above it.
+    pub heading: Option<String>,
 }
 
 /// Why a page is in the results.
@@ -343,13 +345,14 @@ pub enum SearchReason {
     },
 }
 
-/// Whether a page has all that was typed. All `complete` ones come before the first `guessed` one.
+/// Whether a page is sure to have all that was typed. What lacks a word comes after every page that has all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum SearchCertainty {
-    /// It has every word as typed, or in a form that is certainly the same word.
+    /// It has every word as typed, or in a form that is certainly the same word, or a page that it is in has it in its
+    /// title. In a long text the words are near each other.
     Complete,
-    /// Something is taken for what was typed, or missing: see `reason`.
+    /// Something is taken for what was typed, or missing (see `reason`), or the words are far apart in a long text.
     Guessed,
 }
 
@@ -359,6 +362,25 @@ pub enum SearchCertainty {
 pub enum SearchCoverage {
     Whole,
     InPart,
+}
+
+/// Where a page has something of what was looked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum FoundIn {
+    Title,
+    /// Another name of it: see `found_as`.
+    OtherName,
+    Heading,
+    Text,
+    /// The name of a tag.
+    Tag,
+    /// What somebody said about it: `list_comment_threads` has it.
+    Comment,
+    /// The title of a page that it is in.
+    PageAbove,
+    /// The name of whoever made it.
+    Author,
 }
 
 /// A step on the way down to a page.
@@ -389,6 +411,10 @@ page_line! {
         pub reason: SearchReason,
         pub certainty: SearchCertainty,
         pub coverage: SearchCoverage,
+        /// Where it was found, the places that say most first.
+        pub found_in: Vec<FoundIn>,
+        /// How many words the text of the page has, about.
+        pub words: u32,
         /// Where a browser opens the page.
         pub url: String,
     }
@@ -404,6 +430,8 @@ pub struct FoundBy {
     pub reason: SearchReason,
     pub certainty: SearchCertainty,
     pub coverage: SearchCoverage,
+    pub found_in: Vec<FoundIn>,
+    pub words: u32,
     pub url: String,
 }
 
@@ -418,11 +446,13 @@ impl SearchHit {
             reason,
             certainty,
             coverage,
+            found_in,
+            words,
             url,
         } = found;
         as_page_line!(
             PageNode {} = page;
-            SearchHit { title_parts, found_as, path, snippet, reason, certainty, coverage, url }
+            SearchHit { title_parts, found_as, path, snippet, reason, certainty, coverage, found_in, words, url }
         )
     }
 }
@@ -432,6 +462,30 @@ impl SearchHit {
 pub struct ReadAs {
     pub typed: String,
     pub words: Vec<String>,
+}
+
+/// How the text of a search was understood, where that may not be what was meant.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct QueryRead {
+    /// Common words that no page has to have.
+    pub ignored: Vec<String>,
+    /// What stood behind a dash: a page that has it is not in the answer.
+    pub excluded: Vec<String>,
+    /// Words, and words in quotes, that no page has as they were typed.
+    pub not_found: Vec<String>,
+}
+
+/// How many pages have all that was typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "counted", rename_all = "snake_case")]
+pub enum SearchCount {
+    All {
+        pages: u32,
+    },
+    /// So many, and maybe more: they were not all looked at.
+    AtLeast {
+        pages: u32,
+    },
 }
 
 /// Whether the reader can find every page that they can open. It says nothing about others.
@@ -459,13 +513,16 @@ pub struct FoundSpace {
 }
 
 wire_list! {
-    /// The pages that were found. There is no total: it would count pages that the reader cannot see.
+    /// The pages that were found.
     SearchResponse of SearchHit, after SearchCursor, at most 20, {
         /// Spaces whose name fits the words, the best first, at most 5. Only in the first part of a `complete` search that
         /// is limited to nothing, and left out if there are none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         spaces: Vec<FoundSpace>,
         read_as: Vec<ReadAs>,
+        query: QueryRead,
+        /// Only pages that the reader can see are counted.
+        complete: SearchCount,
         index: IndexState,
     }
 }

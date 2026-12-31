@@ -9,7 +9,7 @@ use std::io::{Cursor, Read as _};
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use zettel_api::{AccessLevel, ApiErrorCode, NotificationList, PageId, Unread};
 use zettel_export::Manifest;
 use zettel_test_support::fixtures::Actor;
@@ -121,6 +121,9 @@ fn is_part_of_nothing(list: &Map<String, Value>) -> bool {
         "next" => value.is_null(),
         // How far the search index is, and what the workspace allows. Both are the same whatever somebody can open.
         "index" | "allowed" => true,
+        // What was typed, as it was read, and how many pages have it.
+        "query" => true,
+        "complete" => *value == json!({ "counted": "all", "pages": 0 }),
         // What the comments of an inbox name is of pages and people.
         "named" => (value.as_object()).is_some_and(|named| named.values().all(is_empty)),
         _ => false,

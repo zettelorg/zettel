@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use anyhow::{Result, anyhow};
 use zettel_api::{AccessListId, SpaceId, UserId};
-use zettel_index::{Asker, Index, Tag, Version};
+use zettel_index::{Asker, Index, Version};
 use zettel_text::{Block, BlockKind};
 
 use super::super::testing::query;
@@ -34,7 +34,8 @@ impl Kitchen {
                 list,
                 space: SpaceId::generate(),
                 author: None,
-                tags: &[] as &[Tag],
+                parent: None,
+                tags: &[],
                 edited: now.into(),
                 created: now.into(),
                 title: &format!("Soup {number}"),
@@ -43,6 +44,7 @@ impl Kitchen {
                     kind: BlockKind::Text,
                     text: "Soup with salt",
                 }],
+                comments: &[],
             })?;
         }
         writer.commit()?;

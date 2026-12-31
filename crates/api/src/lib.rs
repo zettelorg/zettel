@@ -280,10 +280,10 @@ pub use scim::{
     ScimHeld, ScimHeldAccount, ScimSettings, ScimSilent, ScimWaiting, ScimWaitingFor,
 };
 pub use search::{
-    DateRange, DaySpan, Edge, Emphasis, FoundBy, FoundSpace, IndexProgress, IndexState, PathStep,
-    ReadAs, SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchLimit,
-    SearchPlace, SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet,
-    SearchSort, SearchText, TextPart, Typing,
+    DateRange, DaySpan, Edge, Emphasis, FoundBy, FoundIn, FoundSpace, IndexProgress, IndexState,
+    PathStep, QueryRead, ReadAs, SearchCertainty, SearchCount, SearchCoverage, SearchCursor,
+    SearchHit, SearchIndexInfo, SearchLimit, SearchPlace, SearchRank, SearchReason, SearchRequest,
+    SearchResponse, SearchSnippet, SearchSort, SearchText, TextPart, Typing,
 };
 pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,

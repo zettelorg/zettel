@@ -118,6 +118,7 @@ impl Watched {
             | WorkspaceSignal::FavoritesChanged(_)
             | WorkspaceSignal::InboxChanged(_)
             | WorkspaceSignal::TagsChanged(_)
+            | WorkspaceSignal::SearchedAnew(_)
             | WorkspaceSignal::Values { .. }
             | WorkspaceSignal::PropertiesChanged { .. } => {}
         }

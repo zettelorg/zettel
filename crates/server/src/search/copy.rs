@@ -418,14 +418,39 @@ impl Of {
         }
     }
 
-    /// The title, the names and the text of a page, as far as they are read.
-    fn part(self, page: &PageToIndex) -> (&str, &[String], Vec<Block<'_>>) {
+    /// What is read of a page.
+    fn part(self, page: &PageToIndex) -> Part<'_> {
+        let tags = page
+            .tags
+            .iter()
+            .map(|(tag, name)| (Tag(tag.0), name.as_str()));
+        let whole = Part {
+            title: &page.title,
+            names: &page.names,
+            tags: tags.collect(),
+            body: page.text.lines().collect(),
+            comments: page.comments.iter().map(String::as_str).collect(),
+        };
         match self {
-            Self::Whole => (&page.title, &page.names, page.text.lines().collect()),
-            Self::Title => (&page.title, &page.names, Vec::new()),
-            Self::Nothing => ("", &[], Vec::new()),
+            Self::Whole => whole,
+            Self::Title => Part {
+                title: whole.title,
+                names: whole.names,
+                ..Part::default()
+            },
+            Self::Nothing => Part::default(),
         }
     }
+}
+
+/// The words of a page, as far as they are read.
+#[derive(Default)]
+struct Part<'a> {
+    title: &'a str,
+    names: &'a [String],
+    tags: Vec<(Tag, &'a str)>,
+    body: Vec<Block<'a>>,
+    comments: Vec<&'a str>,
 }
 
 fn write(
@@ -437,8 +462,13 @@ fn write(
         writer.remove(*page)?;
     }
     for page in pages {
-        let tags: Vec<Tag> = page.tags.iter().map(|tag| Tag(tag.0)).collect();
-        let (title, names, body) = of.part(page);
+        let Part {
+            title,
+            names,
+            tags,
+            body,
+            comments,
+        } = of.part(page);
         #[cfg(test)]
         super::testing::trip(title, &body);
         let to_write = zettel_index::Page {
@@ -446,6 +476,7 @@ fn write(
             version: Version(page.version.0),
             list: page.list,
             space: page.space,
+            parent: page.parent,
             author: page.author,
             tags: &tags,
             edited: page.edited.into(),
@@ -453,6 +484,7 @@ fn write(
             title,
             names,
             body: &body,
+            comments: &comments,
         };
         if of == Of::Whole {
             writer.put(&to_write)?;

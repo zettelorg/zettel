@@ -29,12 +29,14 @@ fn marked(
             list,
             space: SpaceId::generate(),
             author: None,
+            parent: None,
             tags: &[],
             edited: now.into(),
             created: now.into(),
             title,
             names: &[],
             body: &body,
+            comments: &[],
         })
         .unwrap();
     writer.commit().unwrap();
