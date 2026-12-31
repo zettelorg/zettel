@@ -27660,7 +27660,7 @@
             }
           },
           {
-            "description": "1 to 5 levels below the first; 3 by default",
+            "description": "1 to 5 levels below the first; 2 by default",
             "in": "query",
             "name": "depth",
             "required": false,
