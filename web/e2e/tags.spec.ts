@@ -76,6 +76,8 @@ test("1. tags are typed one after another, and are on the other person's screen 
   await page.keyboard.press("Enter");
   await expect(field(page)).toBeFocused();
   await expect(field(page)).toHaveValue("");
+  // Whoever hears of both at once reads them in the order of their names, and there would be nothing to keep.
+  await expect(chips(bobs)).toHaveText(["work"]);
   await page.keyboard.type("Garden");
   await page.keyboard.press("Enter");
   await expect(field(page)).toBeFocused();
