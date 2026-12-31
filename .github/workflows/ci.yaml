@@ -530,7 +530,9 @@ jobs:
   publish:
     name: Publish the image and the Helm chart
     needs: [ci, image]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+    # Without a word about how the jobs before it ended, GitHub leaves out a job if any job before it was left out, however far
+    # back: `desktop` is, for the tag of a release.
+    if: ${{ !cancelled() && needs.ci.result == 'success' && needs.image.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

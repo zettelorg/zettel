@@ -3,7 +3,9 @@
 //! `ci_parity` wants every other job, and has rules of its own instead:
 //!
 //! - it needs the `ci` job;
-//! - it has the condition [`ONLY_FROM_MAIN`], so that it does not run for a pull request or another branch;
+//! - it has the condition [`ONLY_FROM_MAIN`], so that it does not run for a pull request or another branch. That one asks how
+//!   `ci` ended: a condition that says nothing of it means `success()`, which is false as soon as any job further back was
+//!   left out, as the desktop app is for the tag of a release (`ci_left_out`). The release 0.3.0 got no image that way;
 //! - it runs no gate, which would fail after the verdict.
 //!
 //! And there has to be a job for each of those tasks, and no other job may write anything to GitHub.
@@ -14,7 +16,8 @@ use crate::ci_jobs::{self, CI_JOB};
 use crate::ci_parity::workflow_tasks;
 
 /// The condition of a publishing job, as it has to be written.
-pub(crate) const ONLY_FROM_MAIN: &str = "    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')";
+pub(crate) const ONLY_FROM_MAIN: &str = "    if: ${{ !cancelled() && needs.ci.result == 'success' && needs.image.result == 'success' && \
+     github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') }}";
 
 /// The publishing jobs of a workflow.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -111,8 +114,10 @@ mod tests {
         for (good_part, bad, said) in [
             ("[ci, a]", "[a]", "last: does not need `ci`"),
             ("    needs: [ci, a]\n", "", "last: does not need `ci`"),
-            ("== 'tag')", "== 'tag') || true", &condition),
-            ("    if: github", "    # if: github", &condition),
+            ("== 'tag')", "== 'tag' || true)", &condition),
+            ("!cancelled() && ", "", &condition),
+            ("needs.ci.result == 'success' && ", "", &condition),
+            ("    if: ${{", "    # if: ${{", &condition),
             ("run prepare", "run gate", "last: runs the gate gate"),
         ] {
             assert_eq!(
