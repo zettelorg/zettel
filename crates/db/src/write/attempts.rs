@@ -13,7 +13,7 @@ use crate::DbError;
 const LEAST_FOR_ANOTHER: Duration = Duration::from_secs(2);
 
 /// How often a write is tried at most. A statement that brings Postgres down would do it as often.
-const MOST_ATTEMPTS: u32 = 4;
+pub(super) const MOST_ATTEMPTS: u32 = 4;
 
 /// Between two attempts. Each time four times as long, and nobody waits exactly as long as somebody else: those who
 /// lost their connection together would meet again.
