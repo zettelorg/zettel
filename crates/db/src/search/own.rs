@@ -132,16 +132,11 @@ impl Own {
         at: Mark,
     ) {
         if let AskedBy::Somebody(author) = asked_by {
-            let who = (workspace, author);
-            for signal in signals {
-                for page in signal.in_search() {
-                    self.add(who, *page, Change::now(Lacks::reading(at)));
-                }
-                if let WorkspaceSignal::SearchedLater(pages) = signal {
-                    for page in pages {
-                        self.add(who, *page, Change::now(Lacks::told_later()));
-                    }
-                }
+            let later = signals.iter().flat_map(WorkspaceSignal::in_search_later);
+            let later = later.map(|page| (page, Lacks::told_later()));
+            let read = signals.iter().flat_map(WorkspaceSignal::in_search);
+            for (page, lacks) in read.map(|page| (page, Lacks::reading(at))).chain(later) {
+                self.add((workspace, author), *page, Change::now(lacks));
             }
             self.keep_within_bounds();
         }

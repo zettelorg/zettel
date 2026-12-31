@@ -140,6 +140,16 @@ pub enum WorkspaceSignal {
 }
 
 impl WorkspaceSignal {
+    /// The pages of which it will have something else once the server has gone through them.
+    #[must_use]
+    pub fn in_search_later(&self) -> &[PageId] {
+        if let Self::SearchedLater(pages) = self {
+            pages
+        } else {
+            &[]
+        }
+    }
+
     /// The pages of which a search index has something else now.
     #[must_use]
     pub fn in_search(&self) -> &[PageId] {
