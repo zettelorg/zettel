@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import { ownSpace } from "@/api/spaces";
+import { ownSpace, SPACE_OPENS } from "@/api/spaces";
 import type { Space } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { readStored, writeStored } from "@/lib/storage";
@@ -14,13 +14,15 @@ export interface FirstLookProps {
   spaces: readonly Space[];
   /** How many pages the person has opened in this workspace, or `undefined` until that is known. */
   opened: number | undefined;
+  /** It is gone, with the button that had the focus. */
+  onRead: () => void;
 }
 
 /**
- * Where pages are, for somebody who has just come to a workspace. It goes for good once it was read, or once they have
- * opened a few pages. A guest has no spaces, only the pages that were shared with them.
+ * Where pages are, for somebody who has just come to a workspace. It goes once it was read, which this browser
+ * remembers until they sign out, or once they have opened a few pages, which the server remembers. A guest has no spaces, only the pages that were shared with them.
  */
-export function FirstLook({ spaces, opened }: FirstLookProps) {
+export function FirstLook({ spaces, opened, onRead }: FirstLookProps) {
   const { name, role } = useWorkspace();
   const me = useMe().user_id;
   const heading = useId();
@@ -29,6 +31,7 @@ export function FirstLook({ spaces, opened }: FirstLookProps) {
   const done = () => {
     writeStored(READ, "yes");
     setRead(true);
+    onRead();
   };
   return (
     <section
@@ -40,7 +43,7 @@ export function FirstLook({ spaces, opened }: FirstLookProps) {
       </h2>
       <p>
         <strong className="font-semibold">Spaces</strong> are sections of {name}, one for each
-        topic. Whoever can open a space can open its pages.
+        topic. {SPACE_OPENS}
       </p>
       {ownSpace(spaces, me) !== undefined && (
         <p>

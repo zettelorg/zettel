@@ -162,7 +162,7 @@ export function SpacesPage() {
   return (
     <SettingsPage
       title="Spaces"
-      description={`${spaceMeans(workspace.name)} A page can be restricted to fewer people. ${
+      description={`${spaceMeans(workspace.name)} ${
         mayCreate ? "" : whoMakesSpaces(workspace.name)
       }`}
       action={

@@ -12,15 +12,18 @@ import { belowPage, PublicConfirm } from "./PublicConfirm";
 import { useLive, useTree } from "./tree";
 import { useTreeActions } from "./use-tree-actions";
 
-/** Whether each of the pages is in the private space of the reader now. */
-function useInPrivate(): (pages: readonly PageId[]) => boolean {
+/**
+ * Whether each of the pages is at the top of the private space of the reader, which nobody else can open: then nobody loses
+ * them by a move. One that is below another page there may have readers by that one.
+ */
+function useAtTopOfPrivate(): (pages: readonly PageId[]) => boolean {
   const state = useTree();
   const me = useMe().user_id;
   const own = useSpaces()?.find((space) => isOwnSpace(space, me));
   return (pages) =>
     own !== undefined &&
     state.status === "ready" &&
-    pages.every((page) => state.tree.byId.get(page)?.in_space_id === own.id);
+    pages.every((page) => state.tree.byId.get(page)?.space_id === own.id);
 }
 
 /**
@@ -33,7 +36,7 @@ export function MoveConsent() {
   const [asked] = useSyncExternalStore(asking.subscribe, asking.get);
   const state = useTree();
   const { accept } = useTreeActions();
-  const inPrivate = useInPrivate();
+  const atTopOfPrivate = useAtTopOfPrivate();
   // A page that is gone cannot be moved any more: its question goes with it, unasked.
   const moves = (asked?.moves ?? []).filter(
     ({ page }) => state.status !== "ready" || state.tree.byId.has(page),
@@ -47,7 +50,7 @@ export function MoveConsent() {
   const { page, parent } = first;
   const title = state.status === "ready" ? (state.tree.byId.get(page)?.title ?? "") : "";
   const count = moves.length;
-  const fromPrivate = inPrivate(moves.map((move) => move.page));
+  const fromPrivate = atTopOfPrivate(moves.map((move) => move.page));
   const dialog = {
     // The yes to one question may bring the other: that one is put, and this dialog is done.
     onConfirm: () =>

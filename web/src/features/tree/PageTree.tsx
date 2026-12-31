@@ -12,8 +12,9 @@ import {
 
 import { pageIdOf } from "@/api/page-ref";
 import type { PageId, Space } from "@/api/types";
-import { makesSpaces, ownSpace } from "@/api/spaces";
+import { canEdit, makesSpaces, ownSpace } from "@/api/spaces";
 import { useMe, useWorkspace } from "@/app/session";
+import { newSpace } from "@/lib/new-space";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { ContextMenu, showToast } from "@/ui";
 
@@ -147,12 +148,16 @@ interface LoadedProps {
 
 function LoadedTree({ ui, view, spaces }: LoadedProps) {
   const me = useMe().user_id;
-  const { role } = useWorkspace();
-  const { tree, pending } = view;
+  const { id, role } = useWorkspace();
+  const { tree, pending, complete } = view;
   const rowsNow = useMemo<RowList>(() => {
-    const rows = flatten(tree, { spaces, me }, ui.toggled);
+    const rows = flatten(
+      tree,
+      { spaces, me, makesSpaces: makesSpaces[role], isCut: !complete },
+      ui.toggled,
+    );
     return { tree, rows, index: indexRows(rows) };
-  }, [tree, spaces, me, ui.toggled]);
+  }, [tree, spaces, me, role, complete, ui.toggled]);
   // While a row is dragged the rows stand still: the page under the pointer stays the page that
   // was aimed at, whatever others change meanwhile. What they changed shows when it is let go.
   const [held, setHeld] = useState<RowList | null>(null);
@@ -271,7 +276,12 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
         isAboutAll ? (
           <SeveralMenu keys={selected.keys} rows={selected.meant(asked)} on={events} />
         ) : (
-          <RowMenu row={asked} on={events} sharing={role !== "guest"} spaces={makesSpaces[role]} />
+          <RowMenu
+            row={asked}
+            on={events}
+            sharing={role !== "guest"}
+            newSpace={makesSpaces[role] ? () => newSpace.ask(id) : null}
+          />
         )
       }
       onOpenChange={menu.onOpenChange}
@@ -329,13 +339,14 @@ function TreeNotice({ view, spaces }: { view: TreeView; spaces: readonly Space[]
     );
   }
   if (view.tree.byId.size > 0) return null;
+  const inSpaces = spaces.some(({ kind, level }) => kind.kind === "team" && canEdit[level]);
   return (
     <p className="px-2 py-1.5 text-sm text-pretty text-ink-muted">
       {spaces.length === 0 && "Nothing has been shared with you yet."}
       {spaces.length > 0 &&
         (ownSpace(spaces, me) === undefined
           ? "No pages yet. “New page” starts the first one."
-          : "“New page” starts a page in Private. To start one in a space, point at the space and press its +.")}
+          : `“New page” starts a page in Private.${inSpaces ? " The + beside a space starts one there." : ""}`)}
     </p>
   );
 }

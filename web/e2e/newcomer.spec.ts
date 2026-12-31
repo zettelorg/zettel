@@ -17,7 +17,7 @@ test("somebody new finds out what goes where, and makes a space instead of a sec
   await expect(first).toContainText("Spaces are sections of Family, one for each topic.");
   await expect(first).toContainText("Private is for your own pages.");
   await expect(page.getByText("No pages yet. Only you see them.")).toBeVisible();
-  await expect(page.getByText(/To start one in a space, point at the space/)).toBeVisible();
+  await expect(page.getByText(/The \+ beside a space starts one there/)).toBeVisible();
   await expectAccessible(page);
 
   // She wants a place for the garden, and thinks of a second workspace.
@@ -26,11 +26,13 @@ test("somebody new finds out what goes where, and makes a space instead of a sec
   const workspace = page.getByRole("dialog", { name: "New workspace" });
   await expect(workspace).toContainText("a space in Family is enough");
   await expectAccessible(page);
+  await expect(workspace.getByLabel("Name")).toBeFocused();
+  await page.keyboard.type("Garden");
   await workspace.getByRole("button", { name: "New space instead…" }).click();
   const space = page.getByRole("dialog", { name: "New space" });
   await expect(workspace).toBeHidden();
   await expect(space).toContainText("A space is a section of Family for one topic.");
-  await space.getByLabel("Name").fill("Garden");
+  await expect(space.getByLabel("Name")).toHaveValue("Garden");
   await space.getByRole("button", { name: "Create space" }).click();
   await expect(space).toBeHidden();
   await expect(row(page, "Garden")).toBeVisible();
@@ -38,16 +40,17 @@ test("somebody new finds out what goes where, and makes a space instead of a sec
   // The next one by the menu of the heading, with the keyboard.
   await page.getByRole("button", { name: "About spaces" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("menu")).toContainText("A space is a section of Family");
-  await page.getByRole("menuitem", { name: "New space…" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(space).toBeVisible();
+  const about = page.getByRole("dialog", { name: "About spaces" });
+  await expect(about).toContainText("A space is a section of Family");
+  await about.getByRole("button", { name: "New space…" }).press("Enter");
+  await expect(space.getByLabel("Name")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(space).toBeHidden();
 
   // What she has read does not come back.
   await first.getByRole("button", { name: "Got it" }).click();
   await expect(first).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1, name: "Family" })).toBeFocused();
   await page.reload();
   await expect(row(page, "Garden")).toBeVisible();
   await expect(first).toBeHidden();
@@ -59,6 +62,8 @@ test("somebody new finds out what goes where, and makes a space instead of a sec
   await expectFits(bens);
   await bens.getByRole("button", { name: "Open sidebar" }).click();
   await bens.getByRole("button", { name: "About spaces" }).click();
-  await expect(bens.getByRole("menu")).toContainText("The admins of Family make new spaces.");
+  await expect(bens.getByRole("dialog", { name: "About spaces" })).toContainText(
+    "The admins of Family make new spaces.",
+  );
   await bens.context().close();
 });

@@ -3,36 +3,33 @@ import { Ellipsis, Plus } from "lucide-react";
 import { makesSpaces, spaceMeans, whoMakesSpaces } from "@/api/spaces";
 import { useWorkspace } from "@/app/session";
 import { newSpace } from "@/lib/new-space";
-import { IconButton, Menu, MenuItem, MenuNote, MenuSeparator } from "@/ui";
+import { Button, Icon, IconButton, Popover, PopoverClose } from "@/ui";
 
-/** Words in a menu, in as many lines as they need: a menu is no wider for them. */
-export function MenuWords({ children }: { children: string }) {
-  return (
-    <MenuNote>
-      <span className="block max-w-56 text-pretty whitespace-normal">{children}</span>
-    </MenuNote>
-  );
-}
-
-/** The menu of the heading "Spaces": what a space is, and the way to another one or to whoever makes them. */
+/**
+ * Behind the heading "Spaces": what a space is, and the way to another one or to whoever makes them. It is no menu: words in
+ * a menu are not read out, and for most people there is nothing here to choose.
+ */
 export function SpacesMenu() {
-  const workspace = useWorkspace();
+  const { id, name, role } = useWorkspace();
   return (
-    <Menu
+    <Popover
       align="end"
+      aria-label="About spaces"
+      className="grid max-w-64 gap-2 text-sm text-pretty"
       trigger={
         <IconButton icon={Ellipsis} label="About spaces" size="sm" className="text-ink-faint" />
       }
     >
-      <MenuWords>{spaceMeans(workspace.name)}</MenuWords>
-      <MenuSeparator />
-      {makesSpaces[workspace.role] ? (
-        <MenuItem icon={Plus} onClick={newSpace.ask}>
-          New space…
-        </MenuItem>
+      <p>{spaceMeans(name)}</p>
+      {makesSpaces[role] ? (
+        <PopoverClose onClick={() => newSpace.ask(id)}>
+          <Button size="sm" iconStart={<Icon icon={Plus} />}>
+            New space…
+          </Button>
+        </PopoverClose>
       ) : (
-        <MenuWords>{whoMakesSpaces(workspace.name)}</MenuWords>
+        <p>{whoMakesSpaces(name)}</p>
       )}
-    </Menu>
+    </Popover>
   );
 }

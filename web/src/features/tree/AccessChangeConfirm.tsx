@@ -24,7 +24,7 @@ export interface AccessChangeConfirmProps {
    * that there may be such people, and never that there are none.
    */
   sharedWith?: readonly string[] | undefined;
-  /** It is in the reader's own private space now, where nobody loses it by the place. */
+  /** It is at the top of the reader's own private space now, so nobody loses it by the place. */
   fromPrivate?: boolean;
   /** Sends the change with the person's consent. The dialog closes when it succeeded. */
   onConfirm: () => Promise<unknown>;

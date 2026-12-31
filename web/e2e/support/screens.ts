@@ -149,11 +149,10 @@ export const screens: readonly Screen[] = [
   {
     route: "/w/$slug/",
     name: "about spaces",
-    part: MENU,
     open: async (page) => {
       await showSidebar(page);
       await press(page, "About spaces");
-      return page.getByRole("menu");
+      return page.getByRole("dialog", { name: "About spaces" });
     },
   },
   {

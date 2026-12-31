@@ -75,6 +75,10 @@ export interface Sections {
   /** The spaces the reader can open. */
   spaces: readonly Space[];
   me: UserId;
+  /** Whether the reader may make spaces: their heading is there before the first one is. */
+  makesSpaces?: boolean;
+  /** Some pages are not in the tree, because there are too many. */
+  isCut?: boolean;
 }
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -179,7 +183,7 @@ function listPages(rows: Row[], tree: Tree, toggled: ReadonlySet<string>, first:
 export function flatten(tree: Tree, sections: Sections, toggled: ReadonlySet<string>): Row[] {
   const rows: Row[] = [];
   const groups = groupsOf(tree, sections);
-  if (groups.some(({ group }) => group === "team")) {
+  if (sections.makesSpaces === true || groups.some(({ group }) => group === "team")) {
     rows.push({ kind: "label", key: "label:spaces", text: "Spaces", is: "heading" });
   }
   groups.forEach((group, index) => {
@@ -194,7 +198,7 @@ export function flatten(tree: Tree, sections: Sections, toggled: ReadonlySet<str
       setsize: groups.length,
     });
     // Under its heading alone nobody new would know what it is for.
-    if (group.isOwn && twist === "none") {
+    if (group.isOwn && twist === "none" && sections.isCut !== true) {
       const text = "No pages yet. Only you see them.";
       rows.push({ kind: "label", key: "label:private", text, is: "nothing_yet" });
     }

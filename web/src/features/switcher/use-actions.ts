@@ -55,7 +55,7 @@ const newPageIn = (place: string | null, { run }: Latest) =>
  */
 export function useActions(onScreen: PageId | null): readonly Action[] {
   const router = useRouter();
-  const { slug, role } = useWorkspace();
+  const { id, slug, role } = useWorkspace();
   const { workspaces } = useMe();
   const { resolved, setPreference } = useTheme();
   const { makers, here, home } = usePlaces(onScreen);
@@ -67,7 +67,7 @@ export function useActions(onScreen: PageId | null): readonly Action[] {
       // Where one is comes first; the row says where, and so who will be able to read the page.
       new_page_here: newPageIn(here, makers.here),
       new_page: newPageIn(home, makers.home),
-      new_space: makesSpaces[role] ? { label: "New space…", run: newSpace.ask } : null,
+      new_space: makesSpaces[role] ? { label: "New space…", run: () => newSpace.ask(id) } : null,
       home: {
         label: "Home",
         run: () => void router.navigate({ to: "/w/$slug", params: { slug } }),
@@ -115,7 +115,7 @@ export function useActions(onScreen: PageId | null): readonly Action[] {
         run: () => void router.navigate({ to: "/w/$slug", params: { slug: workspace.slug } }),
       }));
     return [...own, ...elsewhere];
-  }, [makers, here, home, mayInvite, resolved, role, router, setPreference, slug, workspaces]);
+  }, [makers, here, home, id, mayInvite, resolved, role, router, setPreference, slug, workspaces]);
 }
 
 /**

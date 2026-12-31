@@ -251,7 +251,7 @@ describe("before there is a tree", () => {
     expect(screen.getByText("No pages yet. Only you see them.")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "“New page” starts a page in Private. To start one in a space, point at the space and press its +.",
+        "“New page” starts a page in Private. The + beside a space starts one there.",
       ),
     ).toBeInTheDocument();
     expect(rowNames()).toEqual(["Engineering", "Private"]);

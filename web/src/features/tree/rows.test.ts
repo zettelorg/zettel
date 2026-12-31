@@ -127,6 +127,11 @@ describe("flatten", () => {
     ]);
   });
 
+  it("does not call Private empty when some pages are not in the tree", () => {
+    const cut = flatten(buildTree([aNode(1)]), { ...sections, isCut: true }, new Set());
+    expect(drawn(cut)).toEqual(["# Spaces", "Engineering v", ".Page 1", "Private"]);
+  });
+
   it("never lists a page twice when pages name each other as parent", () => {
     const loop = buildTree([aNode(1), aChild(2, 3), aChild(3, 2)]);
     expect(drawn(flatten(loop, sections, keys(inPage(2), inPage(3))))).toEqual([

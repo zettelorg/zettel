@@ -38,12 +38,15 @@ const NewSpaceDialog = lazy(async () => ({
   default: (await import("@/features/spaces")).NewSpaceDialog,
 }));
 
-/** The dialog for a new space of `workspace`, whoever asked for it. It stays when the menu or the drawer that did is gone. */
+/**
+ * The dialog for a new space of `workspace`, whoever asked for it. It stays when the menu or the drawer that did is gone, and
+ * goes with the workspace: what was typed would become a space of another one.
+ */
 function NewSpace({ workspace }: { workspace: WorkspaceSummary | undefined }) {
   const asked = useSyncExternalStore(newSpace.subscribe, newSpace.get);
-  // Nothing is asked of the next shell, for whoever signs in then.
-  useEffect(() => newSpace.close, []);
-  if (!asked || workspace === undefined) return null;
+  const here = workspace?.id;
+  useEffect(() => newSpace.close, [here]);
+  if (workspace === undefined || asked !== here) return null;
   return (
     <WorkspaceScope value={workspace}>
       <Suspense>

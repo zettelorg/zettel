@@ -39,9 +39,12 @@ export const makesSpaces = {
   guest: false,
 } as const satisfies Record<WorkspaceRole, boolean>;
 
+/** Who can read what is in a space. */
+export const SPACE_OPENS = "Whoever can open a space can open its pages, except restricted ones.";
+
 /** What a space is, where somebody meets one or is about to make one. */
 export const spaceMeans = (workspace: string): string =>
-  `A space is a section of ${workspace} for one topic. Whoever can open it can open its pages.`;
+  `A space is a section of ${workspace} for one topic. ${SPACE_OPENS}`;
 
 /** For whoever cannot make one. */
 export const whoMakesSpaces = (workspace: string): string =>

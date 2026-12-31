@@ -7,12 +7,12 @@ import type { AccessLevel, Space } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { FormDialog, problemIn } from "@/features/settings";
 import { useFormDraft } from "@/lib/form-draft";
+import { beginNewSpace, newSpaceForm, openingOrder } from "@/lib/new-space-form";
 import { Select, showToast, TextField } from "@/ui";
 
 import { editRefusals, useCreateSpace, useSpaceEdit } from "./use-spaces";
 
-/** Who can open a new space from the start. */
-type Opening = "everyone_edits" | "everyone_views" | "invited";
+type Opening = (typeof openingOrder)[number];
 
 const openings: Record<Opening, { everyone: AccessLevel | null; means: string }> = {
   everyone_edits: {
@@ -35,8 +35,6 @@ const openingLabels = (workspace: string): Record<Opening, string> => ({
   everyone_views: `Everyone in ${workspace} can view`,
   invited: "Only people I add",
 });
-
-const order = ["everyone_edits", "everyone_views", "invited"] as const satisfies Opening[];
 
 interface IconFieldProps {
   value: string;
@@ -70,11 +68,7 @@ export interface NewSpaceDialogProps {
 /** A name, an icon and who can open it. Whoever makes a space has full access to it. */
 export function NewSpaceDialog({ onClose, says = false }: NewSpaceDialogProps) {
   const workspace = useWorkspace();
-  const draft = useFormDraft(`new-space:${workspace.id}`, (kept) => ({
-    name: kept.text("name", ""),
-    icon: kept.text("icon", ""),
-    opening: kept.choice("opening", order, "everyone_edits"),
-  }));
+  const draft = useFormDraft(newSpaceForm(workspace.id), beginNewSpace);
   const { name, icon, opening } = draft.fields;
   const create = useCreateSpace();
   const problem = problemIn(create.error, { inputs });
@@ -125,7 +119,7 @@ export function NewSpaceDialog({ onClose, says = false }: NewSpaceDialogProps) {
         label="Who can open it"
         value={opening}
         onValueChange={(next) => draft.change({ opening: next })}
-        options={order.map((value) => ({ value, label: labels[value] }))}
+        options={openingOrder.map((value) => ({ value, label: labels[value] }))}
         description={openings[opening].means}
       />
     </FormDialog>

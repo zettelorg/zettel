@@ -27,7 +27,7 @@ several, one for each reader, and you can end one without ending the others. Sev
 workspaces on one server know nothing of each other.
 
 **Keep topics apart.** A workspace is a group of people and their pages. In it are spaces, which are its sections, one for each
-topic, and everybody has a **Private** of their own for pages that nobody else can open. For another topic with the same people make
+topic, and every member has a **Private** of their own, whose pages nobody else can open unless they are shared. For another topic with the same people make
 a space. Another workspace is for other people.
 
 ![The dialog that shares a page, with who can open it and what they may do](docs/images/share.png)

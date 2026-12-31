@@ -1,22 +1,25 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 
 import { messageAt } from "@/api/form-problem";
 import { makesSpaces, whoMakesSpaces } from "@/api/spaces";
 import type { WorkspaceSummary } from "@/api/types";
 import { newSpace } from "@/lib/new-space";
+import { nameNewSpace } from "@/lib/new-space-form";
 import { Button, Callout, Dialog, DialogClose, FormError, TextField } from "@/ui";
 
 import { useNewWorkspace } from "./use-new-workspace";
 
 /**
  * Before somebody makes a second workspace: most who want to keep topics apart need a space. Which of the two is right goes
- * by the people.
+ * by the people. The name that was typed goes along.
  */
 function OrSpace({
-  present: { name, role },
+  present: { id, name, role },
+  typed,
   onLeave,
 }: {
   present: WorkspaceSummary;
+  typed: string;
   onLeave: () => void;
 }) {
   return (
@@ -27,7 +30,8 @@ function OrSpace({
             size="sm"
             onClick={() => {
               onLeave();
-              newSpace.ask();
+              if (typed.trim() !== "") nameNewSpace(id, typed);
+              newSpace.ask(id);
             }}
           >
             New space instead…
@@ -43,7 +47,7 @@ function OrSpace({
 }
 
 export interface NewWorkspaceDialogProps {
-  /** The workspace that the person is in now. */
+  /** The workspace that the person is in now. A guest is offered no space of it. */
   present: WorkspaceSummary | undefined;
   onClose: () => void;
 }
@@ -54,6 +58,7 @@ export interface NewWorkspaceDialogProps {
  */
 export function NewWorkspaceDialog({ present, onClose }: NewWorkspaceDialogProps) {
   const form = useId();
+  const nameField = useRef<HTMLInputElement>(null);
   const { attach, submit, problem, pending, waiting, name, setName, slug, setSlug, giveUp } =
     useNewWorkspace(onClose);
   return (
@@ -61,6 +66,8 @@ export function NewWorkspaceDialog({ present, onClose }: NewWorkspaceDialogProps
       open
       onOpenChange={onClose}
       size="sm"
+      // The offer above it is to be read, and no answer to what was asked for.
+      initialFocus={nameField}
       title="New workspace"
       description="A workspace is a separate group of people with pages of its own. You become its owner."
       footer={
@@ -82,9 +89,10 @@ export function NewWorkspaceDialog({ present, onClose }: NewWorkspaceDialogProps
       }
     >
       <form ref={attach} id={form} onSubmit={submit} noValidate className="grid gap-4">
-        {present !== undefined && (
+        {present !== undefined && present.role !== "guest" && (
           <OrSpace
             present={present}
+            typed={name}
             onLeave={() => {
               giveUp();
               onClose();
@@ -92,6 +100,7 @@ export function NewWorkspaceDialog({ present, onClose }: NewWorkspaceDialogProps
           />
         )}
         <TextField
+          ref={nameField}
           label="Name"
           name="name"
           autoComplete="off"

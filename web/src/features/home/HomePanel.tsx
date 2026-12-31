@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 
 import { timestamp } from "@/api/boundary";
 import type { PageNode, Timestamp } from "@/api/types";
@@ -136,6 +136,7 @@ export function HomePanel() {
   const me = useMe().user_id;
   const state = useTree();
   const spaces = useSpaces();
+  const panel = useRef<HTMLDivElement>(null);
   const recent = useRecent();
   const favourites = useFavourites();
   // The clock when the screen was drawn: a list that changed under the reader would be worse.
@@ -145,11 +146,15 @@ export function HomePanel() {
   const opened = entriesOf(recent.list, sources, ({ visited_at }) => visited_at);
 
   return (
-    <div className="mx-auto max-w-measure px-gutter py-10 shell:py-14">
+    <div ref={panel} className="mx-auto max-w-measure px-gutter py-10 shell:py-14">
       <PageHeading title={name} className="wrap-anywhere" />
       <RoleLine />
       {spaces !== undefined && !recent.failed && (
-        <FirstLook spaces={spaces} opened={recent.list?.length} />
+        <FirstLook
+          spaces={spaces}
+          opened={recent.list?.length}
+          onRead={() => panel.current?.querySelector("h1")?.focus()}
+        />
       )}
       <List
         title="Recently opened"
