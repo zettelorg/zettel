@@ -129,10 +129,11 @@ export const done = withOutcome(counts);
 export const withRecord = (mib: number): Import => withOutcome(counts, mib);
 
 /** What an import has left behind under its page. */
-export const leftPages = (made: number): ImportLeft => ({
+export const leftPages = (made: number, record_mib = report.record_mib): ImportLeft => ({
   is: "pages",
   root_page_id: root.id,
   made,
+  record_mib,
 });
 
 export const titled = (title: string): ImportedNote => ({ is: "shown", title, above: null });

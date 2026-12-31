@@ -7,7 +7,13 @@ use std::collections::BTreeSet;
 use super::sources;
 
 /// The questions whose answer is a whole text.
-const ASKS: [&str; 3] = [".projected_body(", ".version_text(", ".read_body("];
+const ASKS: [&str; 5] = [
+    ".projected_body(",
+    ".version_text(",
+    ".read_body(",
+    ".visited_blocks(",
+    ".last_good(",
+];
 
 #[test]
 fn a_text_is_read_in_the_places_of_the_list() {
@@ -25,6 +31,9 @@ fn a_text_is_read_in_the_places_of_the_list() {
     let listed = BTreeSet::from([
         // The place, for every request: with a claim, and no longer than that is enough for.
         "server/src/content/share.rs",
+        // What is left of a damaged page. How long that is turns out only when it is put together, so nobody can have a claim
+        // for it: one person after the other looks at one, on the whole server (`recovering`).
+        "server/src/content/recovery.rs",
         // For the work in the background, which claims a job first (`read_in_turn`), and the store that it asks.
         "server/src/collab/settle.rs",
         "server/src/collab/store.rs",

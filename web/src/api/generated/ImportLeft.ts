@@ -12,4 +12,8 @@ root_page_id: PageId,
 /**
  * How many notes had got their page.
  */
-made: number, };
+made: number, 
+/**
+ * How much of the workspace what is kept of the export takes, in MiB, as in the report. 0: nothing is kept.
+ */
+record_mib: number, };
