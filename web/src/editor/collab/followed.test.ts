@@ -93,6 +93,24 @@ function follow(client: Client): Letters {
   return lettersIn(client.editor.state, range);
 }
 
+/** Whether they are all in one place, and nothing else in it. */
+function areAlone(client: Client): boolean {
+  const place = placeByTags(client);
+  return readLines(client).every(({ start, text, tagged }) =>
+    Array.from({ length: text.length }, (_, at) => start + at).every(
+      (at) => tagged.includes(at - start) === (place !== null && at >= place.from && at < place.to),
+    ),
+  );
+}
+
+const countOf = (letters: Letters): number => letters.reduce((sum, { len }) => sum + len, 0);
+
+/** Not with some of them gone: an undo would bring back what they have not marked then. */
+function markAgain(person: Person): void {
+  const letters = placeByTags(person.client) ? follow(person.client) : [];
+  if (countOf(letters) === countOf(person.letters)) person.letters = letters;
+}
+
 /** A person of a trace, with what they follow and what others have not got yet. */
 interface Person {
   client: Client;
@@ -244,6 +262,8 @@ function trace(seed: number, mode: Mode): { wrong: Wrong; steps: string } | null
       const { client } = rng.pick(people);
       steps.push(`${client.index} ${act(rng, client)}`);
     }
+    // Somebody can mark them at any time, whatever was done before.
+    if (step === 4) people.filter(({ client }) => areAlone(client)).forEach(markAgain);
     for (const person of people) {
       const wrong = wrongWith(person);
       if (wrong === null) continue;

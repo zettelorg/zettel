@@ -1,4 +1,4 @@
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
 import { deletedItems, isAddedBy, isAlive, type Struct } from "./changes";
 import { Lineage } from "./lineage";
@@ -54,6 +54,9 @@ export class Rewritten {
   constructor(body: Y.XmlFragment, known: Lineage) {
     this.lineage = new Lineage(body);
     known.tell((from, to) => this.hear(from, to));
+    const store = body.doc?.store;
+    if (!store) return;
+    for (const span of spansOf(Y.createDeleteSetFromStructStore(store))) this.deleted.add(span);
   }
 
   /**

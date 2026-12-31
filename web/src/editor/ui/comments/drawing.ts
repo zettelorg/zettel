@@ -6,7 +6,8 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { parseId } from "@/api/boundary";
 import type { ThreadId } from "@/api/types";
 
-import { guardOf, placeOfLetters } from "../../collab/followed";
+import { placeOfLetters } from "../../collab/followed";
+import { guardOf } from "../../collab/guardOf";
 import { causedByYjs } from "../../schema/origin";
 import type { Drawing } from "../drawnLater";
 import type { Range } from "../kept";

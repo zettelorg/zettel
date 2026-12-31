@@ -1,6 +1,7 @@
 import type { AnyExtension } from "@tiptap/core";
 
 import { Layer } from "../ui/layer";
+import { sharedFormat } from "../ui/format/lazy";
 import type { PageDirectory } from "../ui/pages/directory";
 import { pageSources } from "../ui/pages/source";
 import { type Source, Suggest } from "../ui/suggest/suggest";
@@ -19,7 +20,9 @@ export function suggestions(pages: PageDirectory | null): AnyExtension[] {
       parts: [
         {
           name: "suggest",
-          Part: ({ editor }) => <SuggestMenu editor={editor} sources={sources} />,
+          Part: ({ editor }) => (
+            <SuggestMenu editor={editor} sources={sources} lazy={sharedFormat} />
+          ),
         },
       ],
     }),

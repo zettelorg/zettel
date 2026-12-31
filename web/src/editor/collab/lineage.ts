@@ -52,8 +52,11 @@ export class Lineage {
     return spans.every((span) => [...this.rootsOf(span)].every(isOriginal));
   }
 
-  /** From now on somebody is told all that is learnt here, before it is. */
+  /** Tells somebody all that is known here, and from now on whatever is learnt, before it is. */
   tell(learner: (from: Span, to: Span) => void): void {
+    for (const written of this.written.values()) {
+      for (const { root, span } of written) learner(root, span);
+    }
     this.learner = learner;
   }
 

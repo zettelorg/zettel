@@ -1,13 +1,14 @@
-import { Extension } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
-import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
+import type { EditorState } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
 import { blocksOf } from "./blocks";
 import { isAlive } from "./changes";
 import { blocksWith, Layout } from "./layout";
+import { guardOf } from "./guardOf";
 import type { MergeGuard } from "./mergeGuard";
+import { Rewritten } from "./rewritten";
 import { itemsIn, partOf, type Span } from "./spans";
 
 /**
@@ -17,6 +18,9 @@ import { itemsIn, partOf, type Span } from "./spans";
  * of the editor, for others by what their update names. So **these letters are found by themselves and
  * never by what they say**. The same words somewhere else are other words, and what no change has
  * written again is gone, until an undo brings it back.
+ *
+ * Only a comment that is being written needs it, so it is fetched with what draws those. Whatever the editor itself
+ * loads from here would be in its first file.
  */
 export type Letters = readonly Span[];
 
@@ -26,23 +30,16 @@ interface Stretch {
   to: number;
 }
 
-const key = new PluginKey<MergeGuard>("followed");
+const trackers = new WeakMap<MergeGuard, Rewritten>();
 
-/** Lets whatever follows letters of the page ask where they are. */
-export const Followed = Extension.create<{ guard: MergeGuard | null }>({
-  name: "followed",
-  // Before whatever asks: a plugin sees only the ones in front of it while the page changes.
-  priority: 1000,
-  addOptions: () => ({ guard: null }),
-  addProseMirrorPlugins() {
-    const { guard } = this.options;
-    if (!guard) throw new Error("Followed needs a guard");
-    return [new Plugin({ key, state: { init: () => guard, apply: () => guard } })];
-  },
-});
-
-/** The guard of the page that an editor shows, or `null` without a shared document. */
-export const guardOf = (state: EditorState): MergeGuard | null => key.getState(state) ?? null;
+/** What learns where text goes. It begins with the first letters that are followed, and knows all that the guard does. */
+function trackerOf(guard: MergeGuard): Rewritten {
+  const known = trackers.get(guard);
+  if (known) return known;
+  const tracker = guard.track((body, lineage) => new Rewritten(body, lineage));
+  trackers.set(guard, tracker);
+  return tracker;
+}
 
 /** The blocks of the shared document. `null` without one, and while it says something else than the page. */
 function blocksIn(state: EditorState): Y.XmlElement[] | null {
@@ -53,8 +50,9 @@ function blocksIn(state: EditorState): Y.XmlElement[] | null {
 
 /** The letters in a stretch of the page. */
 export function lettersIn(state: EditorState, { from, to }: Stretch): Letters {
-  const blocks = blocksIn(state);
-  if (!blocks) return [];
+  const [guard, blocks] = [guardOf(state), blocksIn(state)];
+  if (!guard || !blocks) return [];
+  trackerOf(guard);
   const layout = new Layout(state.doc, blocks, isAlive);
   const letters: Span[] = [];
   state.doc.forEach((block, pos, index) => {
@@ -93,7 +91,7 @@ interface Together extends Stretch {
 export function placeOfLetters(state: EditorState, letters: Letters): Stretch | null {
   const [guard, blocks] = [guardOf(state), blocksIn(state)];
   if (!guard || !blocks) return null;
-  const live = guard.liveOf(letters);
+  const live = trackerOf(guard).lineage.liveOf(letters);
   const store = blocks[0]?.doc?.store;
   const items = live
     .spans()

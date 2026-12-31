@@ -538,6 +538,10 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   text is a file of its own (`drawnLater`), because the file of the editor is at its cap. What somebody typed for a comment is kept by
   `web/src/api/comment-drafts.ts` with its page and its thread, so that it can be shown when they are gone (`features/comments/lost.tsx`,
   `kept.tsx`); the test beside it lists who may drop one. A thread in an address stands behind the `#` (`threadHash`). `docs/comments.md` says it for people.
+- **The editor's first file** has a cap, and what answers a key, a paste or a drop is in it; what only draws is fetched when there is
+  nothing else to do (`editor/ui/lazy.ts`). A menu that opens while typing has its names from the start, and its signs from
+  `format/formatParts.ts`. Tables and the simple marks are our own (`schema/table.ts`, `schema/simpleMarks.ts`), because Tiptap's bring
+  Markdown and column widths along.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.
