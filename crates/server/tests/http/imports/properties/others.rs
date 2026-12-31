@@ -222,7 +222,7 @@ async fn an_old_value_takes_no_name_that_is_somebody_elses() -> Result<()> {
     ];
     // In another transaction than the first page.
     pages.extend((100..130).map(|number| page(number, None, "Between")));
-    pages.push(page(2, None, "Garden").database(&[status.clone()], &[]));
+    pages.push(page(2, None, "Garden").database(std::slice::from_ref(&status), &[]));
     pages.push(page(3, Some(2), "Seeds").value(&status, now(&later, 1)));
     assert_eq!(
         told(&stage, pages).await?,

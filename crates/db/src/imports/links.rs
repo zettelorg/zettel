@@ -63,9 +63,9 @@ const COUNT_WAITING: &str = concat!(
     ", there AS MATERIALIZED (
        SELECT n.ordinal, o.values_ahead
          FROM import_items n CROSS JOIN LATERAL (
-           SELECT * FROM import_items o WHERE o.page_id = n.page_id AND o.state IN ('imported', 'failed') OFFSET 0) o
+           SELECT * FROM import_items o WHERE o.page_id = n.page_id AND o.values_ahead <> '[]' OFFSET 0) o
         WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.state = 'existing' AND o.workspace_id = $1
-          AND o.values_ahead <> '[]'
+          AND o.state IN ('imported', 'failed')
      ), waits AS MATERIALIZED (
        SELECT there.ordinal, it -> 'value' ->> 'property' AS property, it -> 'value' -> 'cell' -> 'pages' AS pages,
               it -> 'relation' ->> 'database' AS database

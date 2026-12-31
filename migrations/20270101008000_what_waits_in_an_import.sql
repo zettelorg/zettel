@@ -14,3 +14,5 @@ ALTER TABLE import_items
 -- For whoever stores the last of both.
 DROP INDEX import_items_links_ahead;
 CREATE INDEX import_items_ahead ON import_items (import_id, ordinal) WHERE links_ahead <> '{}' OR values_ahead <> '[]';
+-- For a later import of the same page, which says what that still waits for. Few pages wait for anything.
+CREATE INDEX import_items_waiting ON import_items (page_id) WHERE values_ahead <> '[]';

@@ -515,14 +515,13 @@ async fn whoever_has_the_page_open_is_told_of_what_has_waited() -> Result<()> {
             continue;
         };
         for signal in signals {
-            match signal {
-                WorkspaceSignal::Values { page_ids, .. } => pages.extend(page_ids),
-                WorkspaceSignal::PropertiesChanged {
-                    databases: some, ..
-                } => {
-                    databases.extend(some.iter().map(|(page, _)| page));
-                }
-                _ => {}
+            if let WorkspaceSignal::Values { page_ids, .. } = signal {
+                pages.extend(page_ids.iter().copied());
+            } else if let WorkspaceSignal::PropertiesChanged {
+                databases: some, ..
+            } = signal
+            {
+                databases.extend(some.iter().map(|(page, _)| *page));
             }
         }
     }
