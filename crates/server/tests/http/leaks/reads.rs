@@ -385,7 +385,7 @@ impl Tally {
 const AT_ONCE: usize = 12;
 
 /// Runs these on [`AT_ONCE`] threads, each of which takes the next one when it is done with one, and waits for them all.
-/// Most of the time goes into working out what an answer may say, so readers that take turns on one thread wait for each
+/// The other third goes into working out what an answer may say, so readers that take turns on one thread wait for each
 /// other. The test that calls this has a runtime with several threads: it is that one which goes on with what the
 /// readers wait for.
 fn side_by_side<T: Send>(readings: Vec<impl Future<Output = T> + Send>) -> Vec<T> {
