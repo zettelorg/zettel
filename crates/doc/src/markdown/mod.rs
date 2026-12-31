@@ -56,6 +56,7 @@ mod files;
 mod foreign;
 mod icon;
 mod inline;
+mod masked;
 mod merge;
 mod names;
 mod pairs;
@@ -84,6 +85,7 @@ pub use foreign::{
     Address, Changed, Dialect, Foreign, Glance, Leads, Surroundings, glance, picture_width,
     read_foreign, read_foreign_line, weigh_foreign,
 };
+pub use masked::Masked;
 pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
 pub use reading::{NamedThere, OtherWords, Reading, parse_as};

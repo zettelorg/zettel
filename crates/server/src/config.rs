@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use anyhow::{Context as _, bail, ensure};
 use ipnet::IpNet;
 use url::Url;
-use zettel_api::{PasswordSignIn, PublicLinksSwitch};
+use zettel_api::{Offered, PasswordSignIn, PublicLinksSwitch};
 use zettel_db::WorkspaceMakers;
 
 use crate::memory::Memory;
@@ -38,7 +38,9 @@ pub struct Config {
     pub password_sign_in: PasswordSignIn,
     /// Who makes workspaces, besides the admins of the server (`ZETTEL_NEW_WORKSPACES`).
     pub new_workspaces: WorkspaceMakers,
-    /// Whether AI clients can connect (`ZETTEL_MCP`).
+    /// Whether this server has anything to do with AI (`ZETTEL_AI`): the assistant, and AI clients.
+    pub ai: Ai,
+    /// Whether AI clients can connect (`ZETTEL_MCP`). Where [`Config::ai`] is off they cannot, whatever this says.
     pub mcp: Mcp,
     /// Whether the server fetches what links lead to, and from where (`ZETTEL_LINK_PREVIEWS…`).
     pub link_previews: LinkPreviews,
@@ -54,6 +56,25 @@ pub struct Config {
     pub cache_dir: PathBuf,
     /// What the process may use (`ZETTEL_MEMORY`). By default, what its container or the machine has.
     pub memory: Memory,
+}
+
+/// Every feature that has to do with AI, with one switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Ai {
+    #[default]
+    On,
+    /// Nothing is sent to a language model, whatever is set up, and no AI client can connect. What was set up and
+    /// asked before is kept.
+    Off,
+}
+
+impl From<Ai> for Offered {
+    fn from(ai: Ai) -> Self {
+        match ai {
+            Ai::On => Self::On,
+            Ai::Off => Self::Off,
+        }
+    }
 }
 
 /// The endpoint for AI clients, `/api/mcp`.
@@ -195,6 +216,7 @@ impl Config {
                 .map(|word| parse_makers(&word))
                 .transpose()?
                 .unwrap_or_default(),
+            ai: switch("ZETTEL_AI", var("ZETTEL_AI")?, Ai::On, Ai::Off)?.unwrap_or_default(),
             mcp: switch("ZETTEL_MCP", var("ZETTEL_MCP")?, Mcp::On, Mcp::Off)?.unwrap_or_default(),
             link_previews: previews::read_config(var)?,
             embeds: switch(
@@ -238,6 +260,7 @@ impl Config {
             sso: None,
             password_sign_in: PasswordSignIn::Everyone,
             new_workspaces: WorkspaceMakers::Anyone,
+            ai: Ai::On,
             mcp: Mcp::On,
             link_previews: LinkPreviews::default(),
             embeds: Embeds::On,

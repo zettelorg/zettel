@@ -6,7 +6,9 @@ use anyhow::{Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{BlockColor, MarkdownBody, MarkdownVersion, PageId, TagId, TokenScope};
-use zettel_test_support::fixtures::{Bodies, PageWorld, Tags, Tree, World, paragraph};
+use zettel_test_support::fixtures::{
+    Bodies, DatabaseWorld, Databases, PageWorld, Tags, Tree, World, paragraph,
+};
 use zettel_test_support::{Original, TestDb};
 
 use crate::mcp::Assistant;
@@ -18,6 +20,31 @@ pub(super) const MARKER: &str = "surprise party";
 
 /// The text of the page that the guest reads.
 pub(super) const LINE: &str = "What Gus knows already";
+
+/// Arguments that only a tool about a database has: its page is one.
+const OF_A_DATABASE: [&str; 5] = ["rows", "row_page_id", "property", "property_id", "layout"];
+
+/// What a tool about databases takes, and what brings no words to anybody.
+const OF_A_VIEW: [&str; 18] = [
+    "after_option_id",
+    "after_property_id",
+    "after_view_id",
+    "columns",
+    "date_property",
+    "expected_version",
+    "filter_groups",
+    "filters",
+    "fits",
+    "folded",
+    "from",
+    "group",
+    "group_by",
+    "layout",
+    "relates_to",
+    "sorts",
+    "to",
+    "today",
+];
 
 /// The tokens that a person can make for an AI client.
 #[derive(Debug, Clone, Copy)]
@@ -40,6 +67,8 @@ pub(super) struct Scene {
 pub(super) struct Cast {
     pub(super) world: World,
     pub(super) pages: PageWorld,
+    /// With a database that the guest reads.
+    made: DatabaseWorld,
     /// In the trash of the member's own space.
     trashed: PageId,
     /// One whose name the guest must not see, because it is on a private page alone, and one that they see.
@@ -84,6 +113,9 @@ impl Scene {
         let tree = Tree::new(&db, &world.a).by(&world.a.member);
         let trashed = tree.page(pages.private.top(), "Old diary").await?;
         tree.trash(trashed).await?;
+        let made = DatabaseWorld::create(&db, &world.a, &pages).await?;
+        let columns = Databases::new(&db, &world.a);
+        columns.column(made.reading, made.unused).await?;
         let (tags, color) = (Tags::new(&db, &world.a).await?, BlockColor::Blue);
         let private = format!("For the {MARKER}");
         let tags = [
@@ -98,6 +130,7 @@ impl Scene {
         let cast = Cast {
             world,
             pages,
+            made,
             trashed,
             tags,
             read,
@@ -157,7 +190,8 @@ impl Scene {
         self.pages.extended
     }
 
-    /// Whether the guest can read any of it: in a name or a title, or in the text of their page or a comment on it. A page
+    /// Whether the guest can read any of it: in a name or a title, in the text of their page or a comment on it, or in a database
+    /// below it and what its rows and that page have values of. A page
     /// with a text that is new has the title as well.
     pub(super) async fn guest_reads_it(&self) -> Result<bool> {
         // That page may be gone by now.
@@ -168,6 +202,14 @@ impl Scene {
             .to_vec();
         let threads = format!("/pages/{}/threads", self.target().0);
         seen.extend(self.guest_gets(&threads).await?.body);
+        let properties = format!("/pages/{}/properties", self.target().0);
+        seen.extend(self.guest_gets(&properties).await?.body);
+        let database = format!("/databases/{}", self.made.reading.0);
+        seen.extend(self.guest_gets(&database).await?.body);
+        let rows = uri(&self.world.a, &format!("{database}/search"));
+        let rows = self.app.call(Method::POST, &rows).json("{}");
+        let rows = rows.cookie(&self.world.a.guest).undescribed().await?;
+        seen.extend(rows.body);
         for what in [
             "/tree",
             "/spaces",
@@ -195,10 +237,19 @@ impl Scene {
     /// the page and the person it wants them to reach.
     pub(super) fn attempts(&self, schema: &Value) -> Vec<Value> {
         let values = self.values(schema);
-        if schema["properties"]["page_id"].is_null() {
+        let arguments = &schema["properties"];
+        if arguments["page_id"].is_null() {
             return values;
         }
-        let everything = self.each_page().into_iter().flat_map(|page| {
+        let is_there = |name: &&str| !arguments[*name].is_null();
+        let is_about_a_database =
+            OF_A_DATABASE.iter().any(is_there) || ["title", "values"].iter().all(is_there);
+        let pages = if is_about_a_database {
+            vec![self.made.reading]
+        } else {
+            self.each_page()
+        };
+        let everything = pages.into_iter().flat_map(|page| {
             values.iter().cloned().map(move |mut value| {
                 value["page_id"] = json!(page);
                 value
@@ -270,7 +321,22 @@ impl Scene {
             // The text of a page, in each of the three ways to write one. `markdown` is any text.
             "blocks" => vec![json!([paragraph(MARKER)])],
             "old" => vec![json!(LINE)],
+            // What a page has had of a property so far does not matter.
+            "expected" | "add" | "remove" if schema["type"] == "object" => Vec::new(),
             "expected" => vec![json!(self.read)],
+            // What a row or a page gets, and which ones a database has by now.
+            "values" => vec![json!({ "Motto": MARKER })],
+            "rows" => {
+                let row = json!({ "page_id": self.made.novel, "values": { "Motto": MARKER } });
+                vec![json!([row])]
+            }
+            "row_page_id" => vec![json!(self.made.novel)],
+            "property_id" => vec![json!(self.made.genre)],
+            "option_id" => vec![json!(self.made.fiction)],
+            "view_id" => vec![json!(self.made.shelf)],
+            "kind" => vec![json!("text")],
+            // Not which rows a view shows and how, nor among what others a thing stands.
+            name if OF_A_VIEW.contains(&name) => Vec::new(),
             // Neither where on a page a text goes, nor how often a piece is changed, nor what a page was called before.
             "heading" | "all" | "expected_titles" | "expected_icon" | "expected_other_names" => {
                 Vec::new()

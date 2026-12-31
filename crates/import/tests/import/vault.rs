@@ -12,7 +12,9 @@ use zettel_import::{
     Program, Thing, Vault, Written,
 };
 
-use crate::support::{Reader, zip};
+use zip::CompressionMethod;
+
+use crate::support::{Reader, zip, zip_with};
 
 /// On the last day of 2026.
 fn asked() -> Asked<'static> {
@@ -377,7 +379,13 @@ fn an_odd_file_stays_out_and_is_named() -> Result<()> {
         ("a//b.md", "x"),
         ("good.md", "x"),
     ];
-    let vault = open(&files)?;
+    let bytes: Vec<_> = files
+        .iter()
+        .map(|(name, text)| (*name, text.as_bytes()))
+        .collect();
+    let packed = |files: &[(&str, &[u8])]| zip_with(CompressionMethod::Deflated, files);
+    let archive = Archive::open(Cursor::new(packed(&bytes)?), &Limits::default())?;
+    let vault = Vault::of(archive, &Limits::default(), asked())?;
     let ids: Vec<_> = vault.leaves().iter().map(|leaf| &*leaf.id).collect();
     assert_eq!(ids, ["/good.md", "/Q: What.md"]);
     let odd: Vec<_> = vault.unusable().map(|it| (&*it.name, it.reason)).collect();
@@ -389,14 +397,9 @@ fn an_odd_file_stays_out_and_is_named() -> Result<()> {
         ]
     );
     // An export of a program has none.
-    let mut files: Vec<_> = files
-        .iter()
-        .map(|(name, text)| (*name, text.as_bytes()))
-        .collect();
-    files.push(("!!!meta.json", b"{}"));
     for odd in [1, 2] {
         let archive = Archive::open(
-            Cursor::new(zip(&[files[odd], files[4]])?),
+            Cursor::new(packed(&[bytes[odd], ("!!!meta.json", b"{}")])?),
             &Limits::default(),
         );
         assert!(matches!(

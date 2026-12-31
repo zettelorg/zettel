@@ -71,6 +71,11 @@ impl Told {
             return Ok(None);
         };
         let told: Value = serde_json::from_str(plan)?;
+        // The body of a function such as `folded`, which has no text. For a value that it knows, Postgres runs one while it plans;
+        // in a plan for all values it is a part of the statement, which tells of it.
+        if told["Query Text"] == "" {
+            return Ok(None);
+        }
         let plan = told.get("Plan").context("no plan")?;
         let number = |name: &str| plan[name].as_f64().context("a number is missing");
         Ok(Some(Self {

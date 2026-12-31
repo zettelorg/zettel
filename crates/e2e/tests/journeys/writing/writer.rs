@@ -27,6 +27,7 @@ use super::by_assistant;
 use super::picture::PICTURE;
 use super::rules::{self, Rules};
 
+mod databases;
 mod words;
 
 /// What became of a change that was not answered.
@@ -190,10 +191,7 @@ impl Writer {
         db: &TestDb,
         (wire, commit): (&Wire, Commit),
     ) -> Result<Vec<Fate>> {
-        self.member.name_changes();
-        if let Some((root, _)) = &mut self.root {
-            root.name_changes();
-        }
+        self.name_changes();
         self.connect().await?;
         let mut dice = dice(0);
         let mut fates = Vec::new();
@@ -227,6 +225,14 @@ impl Writer {
             fates.extend(self.compare(db).await?);
         }
         Ok(fates)
+    }
+
+    /// From now on each change of theirs has a name of its own.
+    fn name_changes(&mut self) {
+        self.member.name_changes();
+        if let Some((root, _)) = &mut self.root {
+            root.name_changes();
+        }
     }
 
     /// A comment that says `title` and mentions the one who only reads.
@@ -385,6 +391,7 @@ impl Writer {
                 delete.done().await?;
             }
             Change::Tag(change) => return self.send_tag(change).await,
+            Change::Database(change) => return self.send_database(change).await,
             Change::Rules(change) => {
                 let root = self.root.as_ref().map(|(root, _)| root);
                 self.book.rules().send(change, root, &title).await?;

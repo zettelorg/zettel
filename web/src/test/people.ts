@@ -20,6 +20,7 @@ export function aPerson(changes: Partial<Me> = {}): Me {
     instance_role: "user",
     workspaces: [aWorkspace()],
     new_workspaces: { state: "allowed" },
+    ai: "on",
     ...changes,
   };
 }

@@ -11,19 +11,22 @@
 //! sent again: the model looks things up anew, as the assistant may then.
 
 use sqlx::PgConnection;
-use zettel_api::{AiAddress, AiConnectionId, AiModelName, AiProvider, AiTurnFailure, PageId};
+use zettel_api::{
+    AiAddress, AiConnectionId, AiModelName, AiProvider, AiTurnFailure, Offered, PageId, Timestamp,
+};
 
 use super::connections::connection_of;
-use super::rests::{Earlier, hand_out};
+use super::end::TurnEnd;
+use super::rests::{Earlier, HandedOut, hand_out};
 use super::sealed::SealedKey;
-use super::turns::{RunningTurn, TurnEnd, is_running};
+use super::turns::{RunningTurn, is_running};
 use super::usage::{Reservation, reserve};
-use super::workspace::{AssistantFor, assistant_for};
+use super::workspace::{AssistantFor, AssistantInUse, assistant_for};
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, Refusal};
+use crate::{Db, DbError, Refusal, Scope};
 
 /// Where one call to a provider goes: the connection as it was stored at the moment that the call was decided
-/// about. Only [`Db::go_on_with_ai_turn`] makes one, so there is no address to send to that was not decided
+/// about. Only `Under::way` makes one, so there is no address to send to that was not decided
 /// about.
 #[derive(Debug, Clone)]
 pub struct Destination {
@@ -72,7 +75,8 @@ impl Destination {
 }
 
 /// The go-ahead for one call to a provider: what may go in it, and where it goes. Nothing else may, and
-/// nowhere else.
+/// nowhere else. Only [`Db::go_on_with_ai_turn`] and [`Db::begin_text_help`] give one, for a person who has asked, who has agreed to that
+/// address, on a server whose admin has AI turned on. So whoever has one has all of that.
 #[derive(Debug)]
 pub struct MaySend {
     earlier: Vec<Earlier>,
@@ -119,6 +123,91 @@ impl MaySend {
     }
 }
 
+/// Under what something of a person goes to a provider: who they are, what the workspace used when they asked, and when
+/// they had agreed to that. All of it is asked again before each call, whatever the call is for.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Under<'a> {
+    pub(super) scope: &'a Scope,
+    pub(super) used: &'a AssistantInUse,
+    pub(super) agreed_at: Timestamp,
+}
+
+impl Under<'_> {
+    /// Where a call goes at this moment, if everything is as it was when the person asked. Nobody changes the
+    /// connection before the transaction ends.
+    pub(super) async fn way(
+        &self,
+        tx: &mut WorkspaceTx,
+    ) -> Result<Result<Destination, Over>, DbError> {
+        let connection = self.used.choice.connection_id;
+        if !hold(tx.conn(), connection).await? {
+            return Ok(Err(failed(AiTurnFailure::SwitchedOff)));
+        }
+        if let Err(over) = self.still_holds(tx).await? {
+            return Ok(Err(over));
+        }
+        let Some(to) = connection_of(tx.conn(), connection).await? else {
+            return Ok(Err(failed(AiTurnFailure::SwitchedOff)));
+        };
+        Ok(Ok(Destination {
+            connection,
+            provider: to.provider,
+            address: to.address,
+            origin: to.origin,
+            key: to.key,
+            model: self.used.choice.model.clone(),
+        }))
+    }
+
+    /// Takes so many tokens of the day for one call. This is the one way to a [`MaySend`]: `to` is what
+    /// [`Under::way`] has said in this transaction, and the one who commits hands it out.
+    pub(super) async fn take(
+        &self,
+        tx: &mut WorkspaceTx,
+        (to, handed): (Destination, HandedOut),
+        tokens: u32,
+    ) -> Result<Result<MaySend, Over>, DbError> {
+        let by = (self.scope.workspace_id(), self.scope.user_id());
+        let reserved = match reserve(tx.conn(), by, to.connection, tokens).await? {
+            None => return Ok(Err(failed(AiTurnFailure::SwitchedOff))),
+            Some(Err(no_room)) => return Ok(Err(Over::End(no_room.into()))),
+            Some(Ok(reserved)) => reserved,
+        };
+        Ok(Ok(MaySend {
+            earlier: handed.earlier,
+            left_out: handed.left_out,
+            from_before: handed.from_before,
+            gone: handed.gone,
+            to,
+            reserved,
+        }))
+    }
+
+    /// Whether the assistant is for this person what it was when they asked: they are a full member who has agreed, and
+    /// the connection, its address, the model and the agreement are the same.
+    pub(super) async fn still_holds(
+        &self,
+        tx: &mut WorkspaceTx,
+    ) -> Result<Result<(), Over>, DbError> {
+        let (workspace, person) = (self.scope.workspace_id(), self.scope.user_id());
+        let (used, at) = match assistant_for(tx.conn(), workspace, person).await? {
+            AssistantFor::Off | AssistantFor::NotForGuests => {
+                return Ok(Err(failed(AiTurnFailure::SwitchedOff)));
+            }
+            AssistantFor::NotAgreed { .. } => return Ok(Err(failed(AiTurnFailure::NotAgreed))),
+            AssistantFor::Agreed { used, at } => (used, at),
+        };
+        // It began for one address, one model and one agreement. Another one of any is another question.
+        if used != *self.used {
+            return Ok(Err(failed(AiTurnFailure::SwitchedOff)));
+        }
+        if at != self.agreed_at {
+            return Ok(Err(failed(AiTurnFailure::NotAgreed)));
+        }
+        Ok(Ok(()))
+    }
+}
+
 /// Whether a turn may call the provider once more.
 #[derive(Debug)]
 pub enum GoOn {
@@ -148,7 +237,7 @@ impl From<Over> for GoOn {
     }
 }
 
-const fn failed(why: AiTurnFailure) -> Over {
+pub(super) const fn failed(why: AiTurnFailure) -> Over {
     Over::End(TurnEnd::Failed { why })
 }
 
@@ -192,44 +281,27 @@ impl Db {
         turn: &RunningTurn,
         about_to_send: &(impl Fn(&[Earlier]) -> u32 + Send + Sync),
     ) -> Result<GoOn, DbError> {
+        // The person agrees below, and the server here: there is no go-ahead without both.
+        if self.ai == Offered::Off {
+            return Ok(failed(AiTurnFailure::SwitchedOff).into());
+        }
         let mut tx = match self.running(turn).await? {
             Ok(tx) => tx,
             Err(over) => return Ok(over.into()),
         };
-        let connection = turn.used.choice.connection_id;
-        if !hold(tx.conn(), connection).await? {
-            return Ok(failed(AiTurnFailure::SwitchedOff).into());
-        }
-        if let Err(over) = still_for(&mut tx, turn).await? {
-            return Ok(over.into());
-        }
-        let Some(to) = connection_of(tx.conn(), connection).await? else {
-            return Ok(failed(AiTurnFailure::SwitchedOff).into());
+        let under = turn.under();
+        let to = match under.way(&mut tx).await? {
+            Ok(to) => to,
+            Err(over) => return Ok(over.into()),
         };
         let handed = hand_out(&mut tx, turn).await?;
-        let by = (turn.scope.workspace_id(), turn.scope.user_id());
         let taking = about_to_send(&handed.earlier);
-        let reserved = match reserve(tx.conn(), by, connection, taking).await? {
-            None => return Ok(failed(AiTurnFailure::SwitchedOff).into()),
-            Some(Err(no_room)) => return Ok(GoOn::End(no_room.into())),
-            Some(Ok(reserved)) => reserved,
+        let may = match under.take(&mut tx, (to, handed), taking).await? {
+            Ok(may) => may,
+            Err(over) => return Ok(over.into()),
         };
         tx.commit().await?;
-        Ok(GoOn::Send(Box::new(MaySend {
-            earlier: handed.earlier,
-            left_out: handed.left_out,
-            from_before: handed.from_before,
-            gone: handed.gone,
-            to: Destination {
-                connection,
-                provider: to.provider,
-                address: to.address,
-                origin: to.origin,
-                key: to.key,
-                model: turn.used.choice.model.clone(),
-            },
-            reserved,
-        })))
+        Ok(GoOn::Send(Box::new(may)))
     }
 
     /// Whether `turn` has ended meanwhile for a reason that is not its own: its person is signed out, the
@@ -240,12 +312,15 @@ impl Db {
     ///
     /// Fails if a query fails.
     pub async fn is_ai_turn_over(&self, turn: &RunningTurn) -> Result<Option<Over>, DbError> {
+        if self.ai == Offered::Off {
+            return Ok(Some(failed(AiTurnFailure::SwitchedOff)));
+        }
         retry(|| async {
             let mut tx = match self.running(turn).await? {
                 Ok(tx) => tx,
                 Err(over) => return Ok(Some(over)),
             };
-            Ok(still_for(&mut tx, turn).await?.err())
+            Ok(turn.under().still_holds(&mut tx).await?.err())
         })
         .await
     }
@@ -253,38 +328,28 @@ impl Db {
     /// The transaction in which a turn is looked at, under the lock of its workspace, if its person is signed
     /// in and the turn is running.
     async fn running(&self, turn: &RunningTurn) -> Result<Result<WorkspaceTx, Over>, DbError> {
-        let mut tx = match self.write_in(&turn.scope).await {
-            Err(DbError::Refused(Refusal::SIGN_IN_FIRST)) => {
-                return Ok(Err(failed(AiTurnFailure::SignedOut)));
-            }
-            // Whoever has left has no conversation any more either: the turn went with it.
-            Err(DbError::Refused(Refusal::NO_WORKSPACE)) => return Ok(Err(Over::NotThere)),
-            tx => tx?,
+        let mut tx = match self.signed_in(&turn.scope).await? {
+            Ok(tx) => tx,
+            Err(over) => return Ok(Err(over)),
         };
         if !is_running(tx.conn(), turn).await? {
             return Ok(Err(Over::NotThere));
         }
         Ok(Ok(tx))
     }
-}
 
-/// Whether the assistant is for the person of `turn` what it was when the turn began: they are a full member
-/// who has agreed, and the connection, its address, the model and the agreement are the same.
-async fn still_for(tx: &mut WorkspaceTx, turn: &RunningTurn) -> Result<Result<(), Over>, DbError> {
-    let (workspace, person) = (turn.scope.workspace_id(), turn.scope.user_id());
-    let (used, at) = match assistant_for(tx.conn(), workspace, person).await? {
-        AssistantFor::Off | AssistantFor::NotForGuests => {
-            return Ok(Err(failed(AiTurnFailure::SwitchedOff)));
+    /// A transaction under the lock of the workspace of whoever asked, if they are signed in still.
+    pub(super) async fn signed_in(
+        &self,
+        scope: &Scope,
+    ) -> Result<Result<WorkspaceTx, Over>, DbError> {
+        match self.write_in(scope).await {
+            Err(DbError::Refused(Refusal::SIGN_IN_FIRST)) => {
+                Ok(Err(failed(AiTurnFailure::SignedOut)))
+            }
+            // Whoever has left has no conversation any more either: the turn went with it.
+            Err(DbError::Refused(Refusal::NO_WORKSPACE)) => Ok(Err(Over::NotThere)),
+            tx => Ok(Ok(tx?)),
         }
-        AssistantFor::NotAgreed { .. } => return Ok(Err(failed(AiTurnFailure::NotAgreed))),
-        AssistantFor::Agreed { used, at } => (used, at),
-    };
-    // It began for one address, one model and one agreement. Another one of any is another turn.
-    if used != turn.used {
-        return Ok(Err(failed(AiTurnFailure::SwitchedOff)));
     }
-    if at != turn.agreed_at {
-        return Ok(Err(failed(AiTurnFailure::NotAgreed)));
-    }
-    Ok(Ok(()))
 }

@@ -31,6 +31,11 @@ impl ApartTx {
         self.signals.push(signal);
     }
 
+    /// Changes nothing, and has let go of all that it locked when this is over: see [`super::undo`].
+    pub(crate) async fn undo(self) {
+        self.open.undo().await;
+    }
+
     pub(crate) async fn commit(self) -> Result<(), DbError> {
         let committed = Committed::Workspace {
             id: self.workspace,

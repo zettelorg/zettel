@@ -2,7 +2,7 @@
 
 use axum::http::StatusCode;
 use serde_json::json;
-use zettel_api::{ViewId, ViewSetup};
+use zettel_api::ViewId;
 
 use super::cases_bodies::on_page;
 use super::cases_properties::with_property;
@@ -33,7 +33,13 @@ pub(super) fn cases() -> Vec<Case> {
             op: "POST /api/workspaces/{workspace_id}/databases",
             path: in_workspace,
             query: no_query,
-            body: |w| json!({ "parent_page_id": w.pages.root, "title": "Books" }),
+            body: |w| {
+                let columns = json!([
+                    { "name": "Status", "kind": "select", "options": ["To read", "Read"] },
+                    { "name": "Of", "kind": "relation", "relates_to": w.databases.reading },
+                ]);
+                json!({ "parent_page_id": w.pages.root, "title": "Books", "columns": columns })
+            },
             caller: Caller::Member,
             success: StatusCode::CREATED,
         },
@@ -61,8 +67,8 @@ pub(super) fn cases() -> Vec<Case> {
             body: |w| {
                 json!({
                     "title": "Weed the beds",
-                    "order": { "to": "after", "page_id": w.databases.seeds },
-                    "values": [],
+                    "after_page_id": w.databases.seeds,
+                    "values": { "Status": w.databases.doing, "due": "2026-05-01", "Who": "me" },
                 })
             },
             caller: Caller::Member,
@@ -77,11 +83,11 @@ pub(super) fn cases() -> Vec<Case> {
             },
             query: no_query,
             body: |w| {
-                let status = w.databases.status;
-                let edit = json!({ "edit": "set_option", "option_id": w.databases.doing });
+                let status = w.databases.status.0.to_string();
                 json!({
-                    "values": [{ "property_id": status, "edit": edit }],
-                    "order": { "order": "to", "to": { "to": "last" } },
+                    "values": { status.clone(): w.databases.waiting },
+                    "expected": { status: "Doing" },
+                    "after_page_id": w.databases.beds,
                 })
             },
             caller: Caller::Member,
@@ -93,9 +99,9 @@ pub(super) fn cases() -> Vec<Case> {
             query: no_query,
             body: |w| {
                 json!({
-                    "column": "new",
-                    "property": { "name": "Effort", "kind": { "kind": "number" } },
-                    "to": { "to": "after", "property_id": w.databases.status },
+                    "name": "Effort",
+                    "kind": "number",
+                    "after_property_id": w.databases.status,
                 })
             },
             caller: Caller::Member,
@@ -105,7 +111,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}",
             path: |w| with_property(edited_by_members(w), w.databases.status),
             query: no_query,
-            body: |_| json!({ "to": { "to": "last" } }),
+            body: |_| json!({ "position": "last" }),
             caller: Caller::Member,
             success: StatusCode::OK,
         },
@@ -123,10 +129,20 @@ pub(super) fn cases() -> Vec<Case> {
             path: edited_by_members,
             query: no_query,
             body: |w| {
+                let filters = json!([
+                    { "property": "Status", "is": "any_of", "value": [w.databases.doing] },
+                    { "field": "title", "is": "contains", "value": "seed" },
+                ]);
                 json!({
                     "name": "Everything",
-                    "setup": ViewSetup::table(),
-                    "to": { "to": "after", "view_id": w.databases.table },
+                    "layout": "board",
+                    "group_by": w.databases.status,
+                    "filters": filters,
+                    "sorts": [{ "property": w.databases.due }],
+                    "column_order": ["Who"],
+                    "hidden": ["Shop"],
+                    "widths": [{ "property": "Who", "width": 240 }, { "field": "title", "width": 320 }],
+                    "after_view_id": w.databases.table,
                 })
             },
             caller: Caller::Member,
@@ -136,7 +152,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}",
             path: view,
             query: no_query,
-            body: |_| json!({ "edit": "rename", "name": "All of them" }),
+            body: |_| json!({ "name": "All of them", "sorts": [{ "field": "title" }] }),
             caller: Caller::Member,
             success: StatusCode::OK,
         },

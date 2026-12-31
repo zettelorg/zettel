@@ -77,7 +77,25 @@ pub(super) enum Unstored {
     Unknown(anyhow::Error, Box<Unsettled>),
 }
 
+/// How long whoever has an answer waits until its transaction is undone. The answer is right without that.
+const UNDO_LIMIT: Duration = Duration::from_secs(1);
+
+/// Undoes a transaction and waits until that has happened. One that is only dropped is undone a moment later, when its
+/// connection is given back: until then what it has locked is locked, and whoever asks next for a row that they do not wait
+/// for (`SKIP LOCKED`, `NOWAIT`) hears of somebody else who is not there any more. So a function that answers without a
+/// `COMMIT`, about what others ask for in that way, calls this first.
+pub(crate) async fn undo(tx: Transaction<'static, Postgres>) {
+    if let Err(error) = tokio::time::timeout(UNDO_LIMIT, tx.rollback()).await {
+        tracing::debug!(%error, "a transaction is undone later");
+    }
+}
+
 impl Ready {
+    /// Undoes it: see [`undo`].
+    pub(crate) async fn undo(self) {
+        undo(self.tx).await;
+    }
+
     /// Fails if a statement of the transaction has failed. Postgres would undo it at its `COMMIT` and call that a success.
     pub(crate) async fn make(
         mut tx: Transaction<'static, Postgres>,

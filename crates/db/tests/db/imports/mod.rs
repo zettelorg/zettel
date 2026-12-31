@@ -4,6 +4,7 @@ mod ending;
 mod folders;
 mod making;
 mod preparing;
+mod properties;
 mod record;
 mod said;
 mod schema;

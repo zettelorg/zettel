@@ -150,7 +150,9 @@ impl Held {
 }
 
 pub(crate) fn is_hidden(path: &str) -> bool {
-    let is_hidden = |name: &str| name.starts_with('.') || OF_SYSTEMS.contains(&name);
+    // `..` is the way out of a folder.
+    let begins_so = |name: &str| name.starts_with('.') && !name.trim_matches('.').is_empty();
+    let is_hidden = |name: &str| begins_so(name) || OF_SYSTEMS.contains(&name);
     path.split('/').any(is_hidden)
 }
 

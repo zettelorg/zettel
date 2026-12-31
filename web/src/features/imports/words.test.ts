@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { problemWords } from "./problem-words";
-import { skipWords, typeName, warningGroups, warningWords } from "./words";
+import { skipWords, typeName } from "./note-words";
+import { warningGroups, warningWords } from "./words";
 
 describe("the words of an import", () => {
   it("call the types of notes by what they are, and an unknown one by Trilium's name", () => {

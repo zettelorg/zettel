@@ -1,6 +1,14 @@
 import { parseText } from "./boundary";
 import { limits } from "./limits";
-import type { DateRange, Day, PageId, SearchRequest, SpaceId, TagId, UserId } from "./types";
+import type { Day, PageId, SearchRequest, SpaceId, TagId, UserId } from "./types";
+
+/** Some days in UTC, as somebody says them. A request has the first and the last of them. */
+export type DateRange =
+  | { range: "today" }
+  /** Today and the days before it, so many in all. */
+  | { range: "last_days"; days: number }
+  /** Both days are part of it. */
+  | { range: "between"; from: Day; to: Day };
 
 /** One thing that somebody narrows a search by, as the app thinks of it. */
 export type SearchFilter =

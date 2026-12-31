@@ -4,7 +4,9 @@ use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_ai_mock::{MODEL, MockModels};
-use zettel_api::{AiAgreement, AiSettings, AiStanding, ApiErrorCode, SpaceAssistant, WorkspaceId};
+use zettel_api::{
+    AiAgreement, AiOff, AiSettings, AiStanding, ApiErrorCode, SpaceAssistant, WorkspaceId,
+};
 use zettel_test_support::fixtures::{Actor, PageWorld};
 
 use super::{Rig, input, with};
@@ -30,7 +32,11 @@ async fn a_workspace_has_it_when_its_admins_say_so_and_each_member_is_asked() ->
     let new = with(input(&provider, none), "models", json!([MODEL]));
     let only = json!({ "to": "chosen", "workspace_ids": [a.id] });
     let connection = rig.add(with(new, "reach", only)).await?;
-    assert_eq!(rig.standing(&a.member).await?, AiStanding::Off);
+    // There is one to choose, and nobody has.
+    let off = AiStanding::Off {
+        why: AiOff::NotChosen,
+    };
+    assert_eq!(rig.standing(&a.member).await?, off);
 
     let settings = assistant(a.id, "/settings");
     let seen = rig.send(&a.admin, Method::GET, &settings, Value::Null);
@@ -83,10 +89,10 @@ async fn a_workspace_has_it_when_its_admins_say_so_and_each_member_is_asked() ->
         .send(&a.admin, Method::PUT, &settings, json!({}))
         .await?;
     assert_eq!(nothing.refused_as()?, (400, ApiErrorCode::BadRequest));
-    assert_ne!(rig.standing(&a.member).await?, AiStanding::Off);
-    let off = json!({ "choice": null });
-    rig.send(&a.admin, Method::PUT, &settings, off).await?;
-    assert_eq!(rig.standing(&a.member).await?, AiStanding::Off);
+    assert_ne!(rig.standing(&a.member).await?, off);
+    let switched = json!({ "choice": null });
+    rig.send(&a.admin, Method::PUT, &settings, switched).await?;
+    assert_eq!(rig.standing(&a.member).await?, off);
     // None of all this has sent anything.
     assert!(provider.got().is_empty());
     rig.db.close().await

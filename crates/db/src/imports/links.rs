@@ -1,4 +1,5 @@
-//! Links to pages that were made after those that name them. `page_link` needs both.
+//! Links to pages that were made after those that name them. `page_link` needs both. What names such a page in a property, or a
+//! property that is still to come, is stored with them: see `properties/waiting.rs`.
 //!
 //! They are the last steps of a run. When an import ends in another way, they are stored as far as the pages are
 //! there. The others wait for a later import of the same notes, which makes those pages with the ids that they were
@@ -8,6 +9,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{AccessLevel, ImportWarning, ItemOrdinal};
 
+use super::properties::put_waiting;
 use super::{ImportJob, ImportStage, Progress};
 use crate::access::{as_person, readable_cte};
 use crate::codec::decode;
@@ -68,9 +70,10 @@ impl Sources {
     async fn after(conn: &mut PgConnection, job: &ImportJob, last: i32) -> Result<Self, DbError> {
         let rows: Vec<(i32, Vec<Uuid>)> = sqlx::query_as(
             "WITH next AS (
-               SELECT ordinal, page_id || further_pages AS pages, cardinality(links_ahead) AS links
+               SELECT ordinal, page_id || further_pages AS pages,
+                      cardinality(links_ahead) + jsonb_array_length(values_ahead) AS links
                  FROM import_items
-                WHERE workspace_id = $1 AND import_id = $2 AND links_ahead <> '{}' AND ordinal > $3
+                WHERE workspace_id = $1 AND import_id = $2 AND (links_ahead <> '{}' OR values_ahead <> '[]') AND ordinal > $3
                 ORDER BY ordinal LIMIT $4
              ), counted AS (
                SELECT ordinal, pages, sum(links) OVER (ORDER BY ordinal) AS links,
@@ -187,6 +190,7 @@ impl Db {
             return Ok(None);
         };
         sources.link(tx.conn(), job).await?;
+        put_waiting(tx.conn(), job, &sources.ordinals).await?;
         tx.commit().await?;
         Ok(Some(ItemOrdinal(decode(last)?)))
     }

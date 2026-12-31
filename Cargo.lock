@@ -5707,7 +5707,9 @@ name = "zettel-ai"
 version = "0.0.0"
 dependencies = [
  "anthropic",
+ "futures-util",
  "http-body-util",
+ "proptest",
  "rcgen",
  "reqwest",
  "serde",
@@ -5799,6 +5801,7 @@ name = "zettel-db"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "bytes",
  "futures-util",
  "hex",

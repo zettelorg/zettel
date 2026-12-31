@@ -1,6 +1,7 @@
 //! A folder with notes as one ZIP, which is what the server takes.
 
-use std::fs::{self, File};
+use std::ffi::OsStr;
+use std::fs::{self, File, FileType};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -73,9 +74,12 @@ impl Packed {
             Ok(file.metadata()?.len())
         });
         let bytes = whole.map_err(failed())?;
-        note(&format!(
-            "{} files, {} as one ZIP.",
-            packing.files,
+        remark(&format!(
+            "{}, {} as one ZIP.",
+            match packing.files {
+                1 => "1 file".to_owned(),
+                files => format!("{files} files"),
+            },
             size(bytes)
         ));
         if packing.hidden > 0 {
@@ -84,6 +88,7 @@ impl Packed {
                 packing.hidden
             ));
         }
+        packing.left_out.sort_unstable();
         tell_left_out(&packing.left_out);
         Ok(Self { part, bytes })
     }
@@ -137,25 +142,51 @@ impl Packing {
     }
 
     fn entry(&mut self, entry: &fs::DirEntry, inside: &str) -> io::Result<()> {
-        let about = entry.file_type()?;
         let name = entry.file_name();
         let shown = format!("{inside}{}", name.to_string_lossy());
-        if name == OF_OBSIDIAN && about.is_dir() {
-            let marker = format!("{shown}/app.json");
-            self.zip.start_file(marker, SimpleFileOptions::default())?;
-        } else if name.as_encoded_bytes().starts_with(b".") {
-            self.hidden += 1;
-        } else if name.to_str().is_none_or(|name| name.contains('\\'))
-            || !(about.is_dir() || about.is_file())
-        {
-            self.left_out.push(shown);
-        } else if about.is_dir() {
-            self.open.push((entry.path(), format!("{shown}/")));
-        } else {
-            add(&mut self.zip, &shown, &entry.path())?;
-            self.files += 1;
+        match Kind::of(&name, entry.file_type()?) {
+            Kind::Settings => {
+                let marker = format!("{shown}/app.json");
+                self.zip.start_file(marker, SimpleFileOptions::default())?;
+            }
+            Kind::Hidden => self.hidden += 1,
+            Kind::Odd => self.left_out.push(shown),
+            Kind::Folder => self.open.push((entry.path(), format!("{shown}/"))),
+            Kind::File => {
+                add(&mut self.zip, &shown, &entry.path())?;
+                self.files += 1;
+            }
         }
         Ok(())
+    }
+}
+
+/// What there is in a folder.
+enum Kind {
+    Settings,
+    Hidden,
+    File,
+    Folder,
+    /// No file, or one with a name that no ZIP can have.
+    Odd,
+}
+
+impl Kind {
+    fn of(name: &OsStr, about: FileType) -> Self {
+        if name == OF_OBSIDIAN && about.is_dir() {
+            return Self::Settings;
+        }
+        if name.as_encoded_bytes().starts_with(b".") {
+            return Self::Hidden;
+        }
+        if name.to_str().is_none_or(|name| name.contains('\\')) {
+            return Self::Odd;
+        }
+        match (about.is_dir(), about.is_file()) {
+            (true, _) => Self::Folder,
+            (false, true) => Self::File,
+            (false, false) => Self::Odd,
+        }
     }
 }
 

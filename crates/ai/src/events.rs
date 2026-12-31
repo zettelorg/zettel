@@ -4,22 +4,39 @@ use crate::{Broken, Trouble};
 
 /// The longest line. An answer comes in many small ones.
 const LINE: usize = 1 << 20;
-/// All of it together.
+/// All of it together, unless somebody says another number.
 const ALL: usize = 4 << 20;
 
 /// Puts the pieces of an answer together again.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Lines {
     /// The beginning of a line whose end has not come.
     open: Vec<u8>,
     seen: usize,
+    /// How much of it there may be.
+    most: usize,
+}
+
+impl Default for Lines {
+    fn default() -> Self {
+        Self::of_at_most(ALL)
+    }
 }
 
 impl Lines {
+    /// For a stream of up to `most` bytes.
+    pub(crate) fn of_at_most(most: usize) -> Self {
+        Self {
+            open: Vec::new(),
+            seen: 0,
+            most,
+        }
+    }
+
     /// The data of every line that ends in this piece.
     pub(crate) fn take(&mut self, piece: &[u8]) -> Result<Vec<String>, Broken> {
         self.seen += piece.len();
-        if self.seen > ALL {
+        if self.seen > self.most {
             return Err(Trouble::BadAnswer.into());
         }
         let mut found = Vec::new();

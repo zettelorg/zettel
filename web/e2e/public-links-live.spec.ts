@@ -46,9 +46,9 @@ const known = { plan: "", budget: "", address: "" };
 async function shows(page: Page, page_id: string, reach: Reach): Promise<void> {
   const on = await path(page, page_id);
   const listed = await call(page, `GET ${P}/public-links`, { path: on });
-  const changed = await call(page, `PUT ${P}/public-links/{link_id}`, {
+  const changed = await call(page, `PATCH ${P}/public-links/{link_id}`, {
     path: { ...on, link_id: read(listed.body, "items", "0", "id") },
-    body: { name: "Press", shows: reach, ends_at: null },
+    body: { shows: reach },
   });
   expect(changed.status, JSON.stringify(changed.body)).toBe(200);
 }
@@ -313,9 +313,9 @@ test("7. somebody else with full access takes a link over, and it shows what was
 
   // Ana decides meanwhile that the pages below are not for everybody. Eva's row may say so or not yet.
   const on = await path(page, minutes);
-  const narrowed = await call(page, `PUT ${P}/public-links/{link_id}`, {
+  const narrowed = await call(page, `PATCH ${P}/public-links/{link_id}`, {
     path: { ...on, link_id },
-    body: { name: "Board", shows: "page", ends_at: null },
+    body: { shows: "page" },
   });
   expect(narrowed.status, JSON.stringify(narrowed.body)).toBe(200);
   const sent = evas.waitForRequest((request) => request.url().endsWith("/keeper"));
@@ -327,4 +327,30 @@ test("7. somebody else with full access takes a link over, and it shows what was
   expect(read(now.body, "items", "0", "settings", "shows")).toBe("page");
   expect(read(now.body, "items", "0", "kept_by", "display_name")).toBe("Eva");
   await evas.context().close();
+});
+
+test("8. the mark goes from a page that is open at the moment at which its link ends by itself", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, ana);
+  const general = { in: "space", space_id: await teamSpace(page, "General") } as const;
+  const menu = await makePage(page, "Menu", general);
+  const { id: link_id } = await link(page, menu, "page", "Guests");
+  const visitors = await newPerson(browser);
+  await signIn(visitors, eva);
+  await visitors.goto(pageAddress(menu));
+  await expect(badge(visitors)).toBeVisible();
+  const stillHere = await withoutReload(visitors);
+
+  const changed = await call(page, `PATCH ${P}/public-links/{link_id}`, {
+    path: { ...(await path(page, menu)), link_id },
+    body: { ends_at: new Date(Date.now() + 3_000).toISOString() },
+  });
+  expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+  // Nobody asks for the link, and nobody touches the page.
+  await expect(badge(visitors)).toHaveCount(0, { timeout: 20_000 });
+  await expect(row(visitors, "Menu")).toHaveAccessibleDescription("");
+  await stillHere();
+  await visitors.context().close();
 });

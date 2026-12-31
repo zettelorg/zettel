@@ -272,7 +272,7 @@ pub enum EarlierFolderChoice {
 /// Notes of one type.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TypeCount {
-    /// As Trilium calls it, such as `text` or `mindMap`. In an export of Zettel `page` or `space`.
+    /// As Trilium calls it, such as `text` or `mindMap`. In an export of Zettel `page`, `database` or `space`.
     pub note_type: String,
     pub importable: u32,
     pub skipped: u32,

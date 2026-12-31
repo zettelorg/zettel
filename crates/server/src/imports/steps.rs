@@ -257,6 +257,7 @@ impl Worker {
             let mut session = Session {
                 export,
                 places,
+                import: job.import_id(),
                 max_file_bytes: archive.max_file_bytes,
                 importer: job.importer(),
                 room: 0,

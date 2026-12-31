@@ -439,3 +439,31 @@ fn no_way_of_writing_it_brings_a_character_that_only_a_program_reads() {
     let by_number = shown(&as_blocks("&#x1F468;&#x200D;&#x1F469;", &[]));
     assert_eq!(by_number, "\u{1f468}\u{200d}\u{1f469}");
 }
+
+/// Models put several pages into one mark, however they are told to write it.
+#[test]
+fn a_mark_can_name_several_pages() {
+    let pages = [
+        (1, PageId::generate()),
+        (2, PageId::generate()),
+        (12, PageId::generate()),
+    ];
+    let cites = |text: &str| -> Vec<u32> {
+        let blocks = as_blocks(text, &pages);
+        let AiContent::Paragraph { text } = &blocks[0].content else {
+            panic!("{blocks:?}");
+        };
+        let cites = text.iter().filter_map(|inline| match inline {
+            AiInline::Cite { number } => Some(*number),
+            AiInline::Text { .. } | AiInline::LineBreak => None,
+        });
+        cites.collect()
+    };
+    assert_eq!(cites("Due [[s1, s2]]."), [1, 2]);
+    assert_eq!(cites("Due [[s1,12]] or [[s2]]."), [1, 12, 2]);
+    // One that is of no page is left out, and what is no mark stays as it is.
+    assert_eq!(cites("Due [[s1, s7]]."), [1]);
+    for other in ["Due [[s1 and s2]].", "Due [[some, thing]]."] {
+        assert!(cites(other).is_empty(), "{other}");
+    }
+}

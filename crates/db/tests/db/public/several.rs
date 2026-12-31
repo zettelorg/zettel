@@ -17,7 +17,7 @@ use super::kept::full;
 use super::told::{lists, names, told};
 use super::{
     ALONE, FOR_EVER, address, address_with, end, end_all, log, new_address, opened, publish,
-    publish_as, visitor,
+    publish_as, to, visitor,
 };
 use crate::support::{refusal, refused_as, scope, session_hash, token_scope};
 use crate::tree::support::Stage;
@@ -93,11 +93,11 @@ async fn a_change_of_what_one_link_shows_is_told_whatever_the_other_shows() -> R
     let (second, _) = publish(db, owner, pages.root).await?;
     let mut signals = db.signals();
     let it = (pages.root, second.id);
-    db.change_public_link(owner, it, &ALONE).await?;
+    db.change_public_link(owner, it, &to(&ALONE)).await?;
     let below = told(&mut signals);
     assert!(names(&below, pages.child), "the other shows them still");
     assert!(is_public(db, owner, pages.child).await?);
-    db.change_public_link(owner, (pages.root, first.id), &ALONE)
+    db.change_public_link(owner, (pages.root, first.id), &to(&ALONE))
         .await?;
     assert_eq!(told(&mut signals), below);
     assert!(!is_public(db, owner, pages.child).await?);
@@ -105,7 +105,7 @@ async fn a_change_of_what_one_link_shows_is_told_whatever_the_other_shows() -> R
     // A link is changed and ended by the page that it is of, and by no other.
     publish(db, owner, pages.extended).await?;
     let other = (pages.extended, first.id);
-    let changed = db.change_public_link(owner, other, &FOR_EVER).await;
+    let changed = db.change_public_link(owner, other, &to(&FOR_EVER)).await;
     assert_eq!(refused_as(changed), Some(ApiErrorCode::NotFound));
     let another = address(owner, first.id).0;
     let renewed = db.renew_public_link(owner, pages.extended, &another).await;
@@ -136,7 +136,7 @@ async fn a_link_ends_with_its_own_keeper_and_the_others_of_the_page_stay() -> Re
     let (_, of_owner) = publish_as(db, owner, page, &ALONE).await?;
     let (taken, of_taken) = publish(db, member, page).await?;
     // The owner changes one of the member's, and answers for it from then on.
-    db.change_public_link(owner, (page, taken.id), &taken.settings)
+    db.change_public_link(owner, (page, taken.id), &to(&taken.settings))
         .await?;
     let before = log(&stage.test_db).await?.len();
 
@@ -192,7 +192,7 @@ async fn a_page_has_at_most_twenty_links() -> Result<()> {
     let (first, _) = &made[0];
     let renewed = address(owner, first.id).0;
     db.renew_public_link(owner, page, &renewed).await?;
-    db.change_public_link(owner, (page, first.id), &ALONE)
+    db.change_public_link(owner, (page, first.id), &to(&ALONE))
         .await?;
 
     // One whose time is over does not count, and is gone when somebody asks.
@@ -240,7 +240,7 @@ async fn no_program_makes_changes_or_ends_a_link_or_gets_its_address() -> Result
             .create_public_link(program, page, &FOR_EVER, &new_address(program))
             .await;
         assert_eq!(refusal(made)?, *said);
-        let changed = db.change_public_link(program, it, &ALONE).await;
+        let changed = db.change_public_link(program, it, &to(&ALONE)).await;
         assert_eq!(refusal(changed)?, *said);
         let taken = db.keep_public_link(program, it).await;
         assert_eq!(refusal(taken)?, *said);

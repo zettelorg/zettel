@@ -1,5 +1,5 @@
-//! What each byte of JSON is, of a file for Zettel: enough to say what it will take, and to count comments without
-//! reading them.
+//! What each byte of JSON is, of a file for Zettel: enough to say what it will take, and to count comments and
+//! properties without reading them.
 
 /// What a byte is, or begins or ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +24,20 @@ const DEEP: usize = 5;
 const COMMENT: [u8; DEEP] = *b"{[{[{";
 const ITEM: &[u8] = b"{[{";
 const THREADS: &[u8] = b"threads";
+const PROPERTIES: &[u8] = b"properties";
+const DATABASE: &[u8] = b"database";
+/// A column or a view.
+const OF_DATABASE: &[u8] = b"{{[{";
+
+/// What there was in a file so far.
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct Counted {
+    pub(super) comments: usize,
+    pub(super) properties: usize,
+    pub(super) is_database: bool,
+    /// Columns and views.
+    pub(super) of_database: usize,
+}
 
 /// Where in the file a byte is.
 #[derive(Debug, Default)]
@@ -35,15 +49,29 @@ pub(super) struct Shape {
     depth: usize,
     /// The last text that was no part of a value of the file: the name of the field that comes. With one byte more than any
     /// that is looked for.
-    field: [u8; THREADS.len() + 1],
+    field: [u8; PROPERTIES.len() + 1],
     field_bytes: usize,
-    comments: usize,
+    counted: Counted,
 }
 
 impl Shape {
-    /// How many comments have begun.
-    pub(super) fn comments(&self) -> usize {
-        self.comments
+    /// How much of each has begun.
+    pub(super) fn counted(&self) -> Counted {
+        self.counted
+    }
+
+    /// Counts what begins here, if it is any of that.
+    fn count(&mut self) {
+        let Some(open) = self.open.get(..self.depth) else {
+            return;
+        };
+        match (self.field.get(..self.field_bytes), open) {
+            (Some(THREADS), open) if open == COMMENT => self.counted.comments += 1,
+            (Some(PROPERTIES), ITEM) => self.counted.properties += 1,
+            (Some(DATABASE), b"{{") => self.counted.is_database = true,
+            (Some(DATABASE), OF_DATABASE) => self.counted.of_database += 1,
+            _ => {}
+        }
     }
 
     pub(super) fn next(&mut self, byte: u8) -> Piece {
@@ -88,10 +116,7 @@ impl Shape {
             *place = byte;
         }
         self.depth = self.depth.saturating_add(1);
-        let is_comment = self.depth == DEEP && self.open == COMMENT;
-        if is_comment && self.field.get(..self.field_bytes) == Some(THREADS) {
-            self.comments += 1;
-        }
+        self.count();
         match byte {
             b'{' if self.depth == 3 && self.open.starts_with(ITEM) => Piece::Item,
             b'{' => Piece::Object,

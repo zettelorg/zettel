@@ -82,9 +82,10 @@ describe("what was chosen for an import", () => {
           unticked: ["todo", 7, null],
           unlinked: "everything",
           parent: { in: "page", id: "not an id" },
+          folder: "both",
         },
       }),
     );
-    expect(readChoices(one)).toEqual({ unticked: ["todo"], unlinked: "append", parent: null });
+    expect(readChoices(one)).toEqual({ ...noChoices, unticked: ["todo"] });
   });
 });

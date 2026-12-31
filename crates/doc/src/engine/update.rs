@@ -46,8 +46,10 @@ impl Attribute {
 
 /// What a value can be used for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Worth {
-    /// It is an id, or no text at all, and a block with such an id is one without.
+pub(super) enum Worth<'a> {
+    /// A text that could be an id.
+    Name(&'a str),
+    /// No text at all. A block with such an id is one without.
     Anything,
     /// A text that is no id.
     NoName,
@@ -81,7 +83,7 @@ pub(super) enum Holds<'a> {
     /// Where a mark begins or ends in a text.
     Mark,
     /// The value of an attribute.
-    Value(Worth),
+    Value(Worth<'a>),
     /// Something that was deleted.
     Nothing,
 }
@@ -340,8 +342,10 @@ impl<'a, N: Notes<'a>> Scanner<'a, '_, N> {
                 let count = self.reader.uint()?;
                 let mut worth = Worth::Anything;
                 for _ in 0..count {
-                    if self.value(0)? == Worth::NoName {
-                        worth = Worth::NoName;
+                    let value = self.value(0)?;
+                    // The last one is what counts, unless one of them is none that anybody may write.
+                    if worth != Worth::NoName {
+                        worth = value;
                     }
                 }
                 Ok((Holds::Value(worth), count))
@@ -378,7 +382,7 @@ impl<'a, N: Notes<'a>> Scanner<'a, '_, N> {
     }
 
     /// Reads past one value in lib0's `writeAny`.
-    fn value(&mut self, depth: usize) -> Result<Worth, WireError> {
+    fn value(&mut self, depth: usize) -> Result<Worth<'a>, WireError> {
         if depth > MAX_VALUE_DEPTH {
             return Err(WireError::NestedTooDeeply);
         }
@@ -390,9 +394,10 @@ impl<'a, N: Notes<'a>> Scanner<'a, '_, N> {
             123 | 122 => drop(self.reader.take(size_of::<f64>())?),
             119 => {
                 let text = self.reader.string()?;
-                if BlockId::try_from(text.to_owned()).is_err() {
-                    return Ok(Worth::NoName);
-                }
+                return Ok(match BlockId::try_from(text.to_owned()) {
+                    Ok(_) => Worth::Name(text),
+                    Err(_) => Worth::NoName,
+                });
             }
             118 => {
                 for _ in 0..self.reader.uint()? {

@@ -352,6 +352,38 @@ mod tests {
             .render_failure()
     }
 
+    /// Whoever compiles the UI into the server reads each file of `web/dist` while `build:ui` may be emptying it: with
+    /// `mise run ci` both are in one run. So each of them waits for that build, by the one task that they all begin with.
+    #[test]
+    fn whoever_compiles_the_ui_in_waits_until_it_is_built() {
+        const ENSURE: &str = "web:dist:ensure";
+        let mise: toml::Table =
+            toml::from_str(&repo::read(&repo::root().unwrap(), MISE).unwrap()).unwrap();
+        let tasks = mise["tasks"].as_table().unwrap();
+        let list = |task: &toml::Value, key: &str| -> Vec<String> {
+            let words = task.get(key).and_then(toml::Value::as_array).cloned();
+            let words = words.unwrap_or_default().into_iter();
+            words
+                .filter_map(|it| it.as_str().map(str::to_owned))
+                .collect()
+        };
+        assert_eq!(list(&tasks[ENSURE], "wait_for"), ["build:ui"]);
+        let compiles = |task: &toml::Value| {
+            let run = task.get("run").map(ToString::to_string).unwrap_or_default();
+            // The scripts have it as well.
+            ["--all-features", "nextest-run.sh", "nextest-archive.sh"]
+                .iter()
+                .any(|word| run.contains(word))
+        };
+        let compiling = tasks.iter().filter(|(_, task)| compiles(task));
+        let compiling: Vec<_> = compiling.collect();
+        assert!(compiling.len() >= 4, "too few: {compiling:?}");
+        for (name, task) in compiling {
+            let begins = list(task, "depends");
+            assert!(begins.iter().any(|it| it == ENSURE), "{name}: {begins:?}");
+        }
+    }
+
     #[test]
     fn workflow_tasks_cases() {
         let text = "jobs:\n  a:\n    steps:\n      - run: mise run lint:rust\n\

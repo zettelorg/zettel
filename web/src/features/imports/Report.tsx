@@ -9,7 +9,7 @@ import { Choices } from "./ReportChoices";
 import { Stale } from "./Waiting";
 import { Warnings } from "./Warnings";
 import { sourceWords } from "./source-words";
-import { typeName } from "./words";
+import { typeName } from "./note-words";
 
 /** What comes along beside the notes, and what does not, as lines with their numbers. */
 function alsoFigures(report: ImportReport, existing: number): Figure[] {

@@ -1,68 +1,9 @@
-import type { ImportSkip, ImportWarning } from "@/api/types";
+import type { ImportWarning } from "@/api/types";
 
 /**
- * The words of the import: what the names in an export mean, why a note is left out and what will
- * differ. Written for somebody who has never looked inside an export.
+ * The words of the import: what will differ from the original. Written for somebody who has never
+ * looked inside an export.
  */
-
-/** What the types of notes in an export are called here, in the plural. */
-const types: Partial<Record<string, string>> = {
-  page: "Pages",
-  space: "Spaces",
-  note: "Notes",
-  folder: "Folders",
-  files: "Files that no note shows",
-  file: "Files",
-  text: "Text notes",
-  code: "Code notes",
-  file: "Files",
-  image: "Images",
-  book: "Books and collections",
-  canvas: "Canvas drawings",
-  mermaid: "Mermaid diagrams",
-  mindMap: "Mind maps",
-  relationMap: "Relation maps",
-  render: "Rendered notes",
-  search: "Saved searches",
-  webView: "Web views",
-  noteMap: "Note maps",
-  launcher: "Launcher entries",
-  doc: "Built-in help pages",
-  contentWidget: "Built-in widgets",
-  spreadsheet: "Spreadsheets",
-};
-
-/** The name of a type of note. One that is not known here keeps the name that it has there. */
-export function typeName(noteType: string): string {
-  const known = Object.hasOwn(types, noteType) ? types[noteType] : undefined;
-  if (known !== undefined) return known;
-  return noteType === "" ? "Notes without a type" : `Notes of the type “${noteType}”`;
-}
-
-/** Why a note does not become a page. */
-export const skipWords = {
-  unsupported_type: "Zettel has nothing that could hold a note of this type.",
-  // Only an older server says so: today's keeps them as code.
-  script:
-    "It is a script or a widget of Trilium, which older versions of Zettel left out. Import the export again to bring it along as code.",
-  protected:
-    "It is protected in Trilium, and the export holds only a placeholder for it. Unlock your protected notes in Trilium and export again to bring it along.",
-  unsupported_format: "Its text was not exported as HTML.",
-  missing_file: "The export does not contain its file.",
-  too_large: "It is larger than this server takes.",
-  invalid_id: "The export gives it no usable id.",
-  duplicate_id: "The export gives another note the same id.",
-  clone_without_original: "It is a second place of a note that is not in this export.",
-  shared_file: "Its file is the content of another note in the export.",
-  unknown_packing:
-    "Its content is packed in a way that this server cannot read. Upload the file as it was exported.",
-  unreadable: "What the export says about it is damaged.",
-  unsafe_name:
-    "Its name is one that no path can have. Give it another one, and import the folder again.",
-  unpacks_too_far:
-    "It unpacks to far more than it takes in the ZIP, as a file does that attacks a server. A picture of one colour does so as well.",
-  no_file: "It is a link to something else, or no file at all.",
-} as const satisfies Record<ImportSkip, string>;
 
 /** What a warning means for the pages, from what is lost to what only looks different. */
 export type WarningGroup = "empty" | "text_only" | "left_out" | "changed" | "moved" | "export";
@@ -173,6 +114,26 @@ export const warningWords = {
     group: "left_out",
     what: "Comments that cannot be read, or that are more than a page can have or than there was memory for.",
   },
+  people_in_values_left_out: {
+    group: "left_out",
+    what: "People in the properties of pages and in the filters of databases. The same person can have another account here, or none, so only you stay in them.",
+  },
+  relations_left_out: {
+    group: "left_out",
+    what: "Relations to pages that are not in the export, or that whoever made it could not open.",
+  },
+  property_taken: {
+    group: "left_out",
+    what: "Columns and values of properties whose name this workspace has already for a property of another kind. The rest of the page is there.",
+  },
+  properties_left_out: {
+    group: "left_out",
+    what: "Columns, values, views and options that cannot be read, or that are more than there can be.",
+  },
+  view_parts_left_out: {
+    group: "left_out",
+    what: "Filters, sorts and the like in the views of databases that name something that did not come along.",
+  },
   shared_file: {
     group: "left_out",
     what: "Attachments whose file belongs to another note of the export. They come without it.",
@@ -180,6 +141,14 @@ export const warningWords = {
   continued_on_subpages: {
     group: "changed",
     what: "Further pages for notes that are too long for one. The rest of such a note goes on in pages below it, and each says where.",
+  },
+  property_without_database: {
+    group: "changed",
+    what: "Values of properties whose database is not in the export. The properties belong to the whole workspace now.",
+  },
+  option_added: {
+    group: "changed",
+    what: "Options that properties of this workspace did not have. They come after those that are there.",
   },
   space_as_page: {
     group: "changed",

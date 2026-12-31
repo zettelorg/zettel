@@ -14,7 +14,8 @@ workspace = true
 crc32fast = { workspace = true }
 flate2 = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
+# `raw_value`: one thing that cannot be read is passed over, and the reader goes on behind it.
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
 time = { workspace = true }
 unicode-normalization = { workspace = true }

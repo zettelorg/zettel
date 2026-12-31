@@ -39,14 +39,18 @@ pub enum WorkspaceEvent {
     /// A tag that the reader knows of was made, changed or deleted. A deleted one is on no page any more, and no
     /// page is named for that. A page that somebody puts a tag on or takes it off is in `pages_changed`.
     TagsChanged,
-    /// What these pages, at most 100, have of their properties changed: ask for it again. Nothing else about
-    /// them did, so their nodes are as they were.
+    /// What these pages, at most 100, have of their properties changed: ask for it again. Of their nodes only the date of the
+    /// last edit and who made it are other ones.
     ValuesChanged {
         page_ids: Vec<PageId>,
     },
     /// A property, an option, or a column or view of a database that the reader may know of was made, changed
-    /// or deleted, or more than 100 values at once: ask again for what is on the screen.
-    PropertiesChanged,
+    /// or deleted, or more than 100 values at once.
+    PropertiesChanged {
+        /// The databases that show it, of those that the reader can open: whoever has one of them on the screen asks for it again.
+        /// None for a property that no database shows. `null` if it can be any of them, or a page that is no row.
+        database_ids: Option<Vec<PageId>>,
+    },
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
@@ -69,7 +73,7 @@ mod tests {
             for (name, said) in kind["properties"].as_object().unwrap() {
                 match name.as_str() {
                     "type" => {}
-                    "page_ids" => {
+                    "page_ids" | "database_ids" => {
                         assert_eq!(said["items"]["$ref"], "#/components/schemas/PageId");
                     }
                     other => panic!("an event says `{other}`"),

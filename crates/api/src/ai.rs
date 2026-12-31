@@ -374,12 +374,26 @@ pub struct AiSettingsInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum AiStanding {
-    Off,
+    Off {
+        why: AiOff,
+    },
     On {
         model: AiModelName,
         destination: AiDestination,
         agreement: AiAgreement,
     },
+}
+
+/// Why a workspace has no assistant, which is also who can change that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AiOff {
+    /// The admin of the server has turned every AI feature off.
+    OnServer,
+    /// The admins of the server have connected no model that this workspace may use.
+    NotOffered,
+    /// There is one to choose, and the admins of the workspace have not.
+    NotChosen,
 }
 
 /// Whether somebody has agreed that their text goes to the destination of now.

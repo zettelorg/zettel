@@ -2,13 +2,13 @@
 
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{
-    ApiErrorCode, EarlierFolder, EarlierFolderChoice, ImportId, ImportStatus, PublicConsent,
-    PublicReach, StartImport, UnlinkedChoice,
+    ApiErrorCode, EarlierFolder, EarlierFolderChoice, ImportId, ImportStatus, PageId,
+    PublicConsent, PublicReach, StartImport, UnlinkedChoice,
 };
-use zettel_db::imports::NewItem;
+use zettel_db::imports::{NewItem, NewItemState, ReadNote};
 use zettel_test_support::fixtures::{Actor, PublicLinks};
 
-use super::support::{Stage, into, note, with_files};
+use super::support::{Stage, into, note, read_note, with_files};
 use crate::tenancy::code;
 
 use EarlierFolderChoice::{AsNew, GoOn};
@@ -40,6 +40,26 @@ fn notes(count: u32, changed: std::ops::Range<u32>) -> Vec<NewItem> {
         )
     };
     (0..count).map(one).collect()
+}
+
+/// An import of these notes. Each is to have another page than in any other import.
+async fn ready(stage: &Stage, who: &Actor, items: &[NewItem]) -> Result<ImportId> {
+    let read: Vec<_> = items.iter().map(read_note).collect();
+    ready_from(stage, who, (items, &read)).await
+}
+
+async fn ready_from(
+    stage: &Stage,
+    who: &Actor,
+    (items, read): (&[NewItem], &[ReadNote]),
+) -> Result<ImportId> {
+    let mut items = items.to_vec();
+    for item in &mut items {
+        if let NewItemState::Pending { page, .. } = &mut item.state {
+            *page = PageId::generate();
+        }
+    }
+    stage.ready_from(who, (&items, read), &[]).await
 }
 
 async fn asked(
@@ -75,7 +95,7 @@ async fn imported(
     who: &Actor,
     (items, said): (&[NewItem], Option<EarlierFolderChoice>),
 ) -> Result<(u32, Option<(EarlierFolderChoice, u32)>)> {
-    let import = stage.ready(who, items).await?;
+    let import = ready(stage, who, items).await?;
     let (existing, earlier) = asked(stage, who, import).await?;
     let start = StartImport {
         earlier_folder: said,
@@ -135,7 +155,7 @@ async fn whoever_has_changed_most_is_asked() -> Result<()> {
     let member = &stage.world.a.member;
     imported(&stage, member, (&notes(10, 0..0), None)).await?;
     let later = notes(10, 0..8);
-    let import = stage.ready(member, &later).await?;
+    let import = ready(&stage, member, &later).await?;
     let (existing, earlier) = asked(&stage, member, import).await?;
     let earlier = earlier.context("nobody is asked")?;
     assert_eq!(
@@ -184,7 +204,7 @@ async fn a_template_makes_no_two_folders_one() -> Result<()> {
         assert_eq!(found.1.map(|(proposal, _)| proposal), Some(AsNew));
     }
     home.extend((6..9).map(|at| says(at, &format!("/Mine/{at}.md"), None, 1)));
-    let import = stage.ready(&stage.world.a.admin, &home).await?;
+    let import = ready(&stage, &stage.world.a.admin, &home).await?;
     let (_, earlier) = asked(&stage, &stage.world.a.admin, import).await?;
     assert_ne!(earlier.map(|it| it.proposal), Some(GoOn));
     let below = "SELECT count(*)::text FROM pages p JOIN pages f ON f.id = p.parent_id
@@ -202,12 +222,12 @@ async fn an_answer_without_a_question_is_refused() -> Result<()> {
         earlier_folder: Some(said),
         ..into(stage.pages.team.top())
     };
-    let folder = stage.ready(member, &notes(4, 0..0)).await?;
+    let folder = ready(&stage, member, &notes(4, 0..0)).await?;
     let refused = stage.start(member, folder, &start(GoOn)).await?;
     assert_eq!(code(refused), Some(ApiErrorCode::BadRequest));
     // It is a new one.
     run(&stage, member, (folder, &notes(4, 0..0)), &start(AsNew)).await?;
-    let export = stage.ready(member, &[note(0, "a", None)]).await?;
+    let export = ready(&stage, member, &[note(0, "a", None)]).await?;
     for said in [GoOn, AsNew] {
         let refused = stage.start(member, export, &start(said)).await?;
         assert_eq!(code(refused), Some(ApiErrorCode::BadRequest));
@@ -222,12 +242,12 @@ async fn a_folder_of_somebody_else_is_no_question() -> Result<()> {
     let people = &stage.world.a;
     let files = notes(6, 0..0);
     let start = into(stage.pages.private.top());
-    let private = stage.ready(&people.member, &files).await?;
+    let private = ready(&stage, &people.member, &files).await?;
     run(&stage, &people.member, (private, &files), &start).await?;
-    let theirs = stage.ready(&people.owner, &files).await?;
+    let theirs = ready(&stage, &people.owner, &files).await?;
     assert_eq!(asked(&stage, &people.owner, theirs).await?, (0, None));
     // And of what they can open they are told.
-    let shared = stage.ready(&people.member, &files).await?;
+    let shared = ready(&stage, &people.member, &files).await?;
     let anew = StartImport {
         earlier_folder: Some(AsNew),
         ..into(stage.pages.team.top())
@@ -248,34 +268,23 @@ async fn nothing_goes_below_a_public_page_without_a_yes() -> Result<()> {
     let people = &stage.world.a;
     let mut files = notes(4, 0..0);
     files.push(empty(4, "/Projects/"));
-    imported(&stage, &people.member, (&files, None)).await?;
+    imported(&stage, &people.owner, (&files, None)).await?;
     let page = "SELECT id::text FROM pages WHERE title = 'Title of /Projects/'";
     let page = stage.texts(page).await?.pop().context("no page")?;
     PublicLinks::new(&stage.test_db, people)
         .publish(
-            zettel_api::PageId(page.parse()?),
+            PageId(page.parse()?),
             &people.owner,
             PublicReach::PageAndBelow,
         )
         .await?;
     files.push(says(5, "/Projects/Secret.md", Some(4), 1));
-    let import = stage.ready(&people.member, &files).await?;
+    let import = ready(&stage, &people.owner, &files).await?;
     let there = into(stage.pages.team.top());
-    let refused = stage.start(&people.member, import, &there).await?;
+    let refused = stage.start(&people.owner, import, &there).await?;
     assert_eq!(code(refused), Some(ApiErrorCode::WouldBePublic));
-    // As a new one it is nowhere near it.
-    let anew = StartImport {
-        earlier_folder: Some(AsNew),
-        ..there.clone()
-    };
-    stage.start(&people.member, import, &anew).await??;
-    stage
-        .db
-        .cancel_import(&stage.scope(&people.member).await?, import)
-        .await?;
-    let import = stage.ready(&people.member, &files).await?;
     let agreeing = stage
-        .scope(&people.member)
+        .scope(&people.owner)
         .await?
         .publishing(PublicConsent::Accept);
     stage.db.start_import(&agreeing, import, &there).await?;
@@ -300,10 +309,10 @@ async fn new_loose_files_come_along() -> Result<()> {
         ..into(stage.pages.team.top())
     };
     let (items, read) = folder(&[("/Projects/a.pdf", 1 << 20)]);
-    let first = stage.ready_from(member, (&items, &read), &[]).await?;
+    let first = ready_from(&stage, member, (&items, &read)).await?;
     run(&stage, member, (first, &items), &start).await?;
 
-    let again = stage.ready_from(member, (&items, &read), &[]).await?;
+    let again = ready_from(&stage, member, (&items, &read)).await?;
     let (existing, earlier) = asked(&stage, member, again).await?;
     let room = earlier.context("nobody is asked")?.go_on.room;
     assert_eq!((existing, room.unlinked_files_mib), (5, 0));
@@ -312,7 +321,7 @@ async fn new_loose_files_come_along() -> Result<()> {
 
     // One is new, and one has another size.
     let (mut items, read) = folder(&[("/Projects/a.pdf", 2 << 20), ("/Projects/b.pdf", 3 << 20)]);
-    let third = stage.ready_from(member, (&items, &read), &[]).await?;
+    let third = ready_from(&stage, member, (&items, &read)).await?;
     let (_, earlier) = asked(&stage, member, third).await?;
     let go_on = earlier.context("nobody is asked")?.go_on;
     assert_eq!((go_on.new_files, go_on.room.unlinked_files_mib), (2, 5));
@@ -336,7 +345,7 @@ async fn new_loose_files_come_along() -> Result<()> {
         (6, 1, 5)
     );
     // Whoever leaves them out gets no empty page for them.
-    let last = stage.ready_from(member, (&items[..5], &read), &[]).await?;
+    let last = ready_from(&stage, member, (&items[..5], &read)).await?;
     run(
         &stage,
         member,

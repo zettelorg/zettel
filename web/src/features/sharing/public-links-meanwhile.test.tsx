@@ -15,9 +15,10 @@ describe("a link that somebody else has changed in the meantime", () => {
   it("leaves the moment at which a link ends as it is when only its name changes", async () => {
     let now = asked([press]);
     const { user, api, act, row } = await open(() => now, {
-      [`PUT ${L}`]: ({ body }) => {
-        now = asked([aPublicLink({ id: press.id, settings: body })]);
-        return aPublicLink({ id: press.id, settings: body });
+      [`PATCH ${L}`]: () => {
+        const link = aPublicLink({ id: press.id, settings: { ...press.settings, name: "Radio" } });
+        now = asked([link]);
+        return { link };
       },
     });
     await row("Press");
@@ -28,16 +29,16 @@ describe("a link that somebody else has changed in the meantime", () => {
     await user.type(name, "Radio");
     await user.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(form).not.toBeInTheDocument());
-    // Not the end of that day in this browser: the very moment that somebody chose, wherever
-    // they were. A new name must not make a link last longer, or shorter.
-    expect(api.calls(`PUT ${L}`)[0]?.body).toEqual({ ...press.settings, name: "Radio" });
+    // Nothing is said of its end, nor of what it shows: a new name must not make a link last
+    // longer, or shorter, whatever somebody else has decided about that by now.
+    expect(api.calls(`PATCH ${L}`)[0]?.body).toEqual({ name: "Radio", expected_name: "Press" });
   });
 
   it("keeps what somebody else has narrowed when a name that was typed before is saved", async () => {
     const wide = { ...press, settings: { ...press.settings, shows: "page_and_below" } } as const;
     let now = asked([wide]);
     const { user, api, act, row, queryClient } = await open(() => now, {
-      [`PUT ${L}`]: ({ body }) => aPublicLink({ id: press.id, settings: body }),
+      [`PATCH ${L}`]: () => ({ link: press }),
     });
     const change = async () => {
       await act("the link “Press”", "Change…");
@@ -53,8 +54,37 @@ describe("a link that somebody else has changed in the meantime", () => {
     const form = await change();
     expect(form.getByLabelText("Name")).toHaveValue("Press office");
     await user.click(form.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(api.calls(`PUT ${L}`)).toHaveLength(1));
-    expect(api.calls(`PUT ${L}`)[0]?.body).toEqual({ ...press.settings, name: "Press office" });
+    await waitFor(() => expect(api.calls(`PATCH ${L}`)).toHaveLength(1));
+    const said = { name: "Press office", expected_name: "Press" };
+    expect(api.calls(`PATCH ${L}`)[0]?.body).toEqual(said);
+  });
+
+  it("says so when somebody else has changed the same meanwhile, and keeps what was typed", async () => {
+    const { user, act, row } = await open(() => asked([press]), {
+      [`PATCH ${L}`]: () => apiFailure("value_changed"),
+    });
+    await row("Press");
+    await act("the link “Press”", "Change…");
+    const form = await screen.findByRole("dialog", { name: "Change the link “Press”" });
+    await user.type(within(form).getByLabelText("Name"), " office");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent(
+      "Somebody else has changed the same of this link in the meantime.",
+    );
+    expect(within(form).getByLabelText("Name")).toHaveValue("Press office");
+  });
+
+  it("only keeps the link when nothing was changed in its form", async () => {
+    const { user, api, act, row } = await open(() => asked([press]), {
+      [`POST ${L}/keeper`]: () => press,
+    });
+    await row("Press");
+    await act("the link “Press”", "Change…");
+    const form = await screen.findByRole("dialog", { name: "Change the link “Press”" });
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(form).not.toBeInTheDocument());
+    expect(api.calls(`POST ${L}/keeper`)).toHaveLength(1);
+    expect(api.calls(`PATCH ${L}`)).toHaveLength(0);
   });
 
   it("says from the start that a day which was picked for a link is over by now", async () => {

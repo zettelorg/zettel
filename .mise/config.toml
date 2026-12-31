@@ -125,6 +125,11 @@ run = "pnpm install --frozen-lockfile"
 description = "Create web/dist if absent, so --all-features (embed-ui) compiles without a web build"
 # rust-embed's derive fails outright when its folder is missing. An empty directory is enough for
 # lint/test builds, which keeps `embed-ui` opt-in: a Rust-only contributor never needs node.
+#
+# rust-embed reads every file of the folder while it compiles, and `build:ui` empties the folder first. So whoever
+# compiles that way in the same run waits for the build (`mise run ci` has both). `wait_for` starts nothing: alone
+# this is the one `mkdir`. A test of xtask holds every such task to it (`ci_parity.rs`).
+wait_for = ["build:ui"]
 run = "mkdir -p web/dist"
 
 # ── Lint ──────────────────────────────────────────────────────────────────────────────────────

@@ -9,7 +9,7 @@
 /// the one question that the assistant is answering (`ai_turns_one_running`), which is looked for under the
 /// workspace's lock before another one begins, or the one number of a page in a conversation
 /// (`ai_sources_numbers`), which a question gives only to a page that it found none for under that lock.
-pub(super) const ONLY_A_BUG: [&str; 145] = [
+pub(super) const ONLY_A_BUG: [&str; 154] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -53,6 +53,9 @@ pub(super) const ONLY_A_BUG: [&str; 145] = [
     "database_columns.database_columns_property_fkey",
     "database_views.database_views_database_fkey",
     "databases.databases_page_fkey",
+    "deleted_option_pages.deleted_option_pages_option_fkey",
+    "deleted_option_pages.deleted_option_pages_page_fkey",
+    "deleted_options.deleted_options_property_fkey",
     "done_changes.done_changes_user_id_fkey",
     "dropped_blobs.dropped_blobs_store_id_fkey",
     "files.files_blob_fkey",
@@ -150,8 +153,14 @@ pub(super) const ONLY_A_BUG: [&str; 145] = [
     "sso_rules.sso_rules_same_key",
     "sso_sessions.sso_sessions_identity_fkey",
     "sso_sessions.sso_sessions_session_id_fkey",
+    "taken_values.taken_values_member_fkey",
+    "taken_values.taken_values_page_fkey",
+    "taken_values.taken_values_property_fkey",
     "token_activity.token_activity_member_fkey",
     "token_activity.token_activity_refused",
+    "token_activity_values.token_activity_values_line_fkey",
+    "token_activity_values.token_activity_values_page_fkey",
+    "token_activity_values.token_activity_values_property_fkey",
     "token_reads.token_reads_member_fkey",
     "workspace_storage.workspace_storage_workspace_id_fkey",
     "workspaces.workspaces_created_by_fkey",

@@ -21,40 +21,66 @@ use crate::write::WorkspaceTx;
 use crate::{DbError, Refusal};
 
 /// `opened`: what earlier imports have of the pending notes of `$5`, whoever made them, with the page if it is there and can be
-/// opened by the caller. `found`: for each note the newest of these pages, and if `$6` also of a folder.
+/// opened by the caller. `found`: for each note the newest of these pages. Of a folder that is one from an import in
+/// `same_folder`, which `$same` says.
 ///
 /// A page that they cannot open is as good as none, and nothing here says that it is there: what somebody else has imported
 /// counts only as far as they can open it. Trilium has a few ids that are the same in each instance, such as `root`. Two
 /// people who both import theirs would find each other's by those, so such an id only counts between two imports that have
 /// another note in common.
 ///
-/// `folders`: the earlier imports that can be of the same folder, because half of the smaller one of the two has the same paths,
-/// counting the notes that say something. It `is_same` if at least three of them and half of the smaller folder say the same as
-/// well: whoever has nothing in common but a template for each day has two folders. `nearest`: the one to ask about.
-///
 /// The notes were stored a moment ago, so Postgres does not know yet how many there are. The `OFFSET 0` keeps it
 /// from comparing all of them with all others: each is looked up by its id.
 macro_rules! existing_cte {
-    () => {
+    ($same:expr) => {
         concat!(
             readable_cte!(),
             ", known AS MATERIALIZED (
        SELECT n.ordinal, n.source_id ~ '^/' AS is_path, n.source_id ~ '^(root$|_)' AS is_in_all,
               n.source_sum & 4294967295 > 0 AS says_something, n.source_sum = old.source_sum AS is_same,
               old.import_id, old.page_id, old.state,
-              old.state IN ('imported', 'existing') OR old.state = 'failed' AND n.is_hopeless AS has_page,
-              n.files_charge, n.unlinked_charge
+              old.state = 'imported' OR old.state = 'existing' AND NOT old.is_hopeless
+                OR old.state IN ('existing', 'failed') AND n.is_hopeless AS has_page,
+              n.files_charge, n.unlinked_charge, n.unlinked <> '{}' AS has_loose
          FROM import_items n
         CROSS JOIN LATERAL (
-          SELECT o.workspace_id, o.import_id, o.page_id, o.state, o.source_sum FROM import_items o
+          SELECT o.workspace_id, o.import_id, o.page_id, o.state, o.source_sum, o.is_hopeless FROM import_items o
            WHERE o.source_id = n.source_id AND o.state <> 'skipped' AND o.state <> 'clone' OFFSET 0) old
         WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.state = 'pending' AND n.source_id <> '/'
           AND old.workspace_id = $1 AND old.import_id <> $5
      ), opened AS MATERIALIZED (
-       SELECT k.*, p.id AS open_page
-         FROM known k LEFT JOIN pages p ON p.workspace_id = $1 AND p.id = k.page_id AND p.trashed_at IS NULL AND k.has_page
-              AND p.access_list_id IN (SELECT id FROM readable)
-     ), agreeing AS (
+       SELECT k.*, CASE WHEN k.has_page AND p.access_list_id IN (SELECT id FROM readable) THEN p.id END AS open_page
+         FROM known k LEFT JOIN LATERAL (
+              SELECT p.id, p.access_list_id FROM pages p
+               WHERE p.workspace_id = $1 AND p.id = k.page_id AND p.trashed_at IS NULL OFFSET 0) p ON TRUE
+     ), ",
+            $same,
+            ", alike AS (
+       SELECT import_id FROM same_folder
+       UNION ALL
+       SELECT import_id FROM known WHERE NOT is_path GROUP BY import_id HAVING bool_or(NOT is_in_all)
+     ), found AS (
+       SELECT DISTINCT ON (ordinal) ordinal, open_page AS page_id, files_charge, unlinked_charge, has_loose FROM opened
+        WHERE open_page IS NOT NULL AND import_id IN (SELECT import_id FROM alike)
+        ORDER BY ordinal, import_id DESC
+     )"
+        )
+    };
+}
+
+/// The imports of the same folder that this one goes on with: [`goes_on`] has found them.
+macro_rules! given {
+    () => {
+        "same_folder AS (SELECT unnest($6::uuid[]) AS import_id)"
+    };
+}
+
+/// `folders`: the earlier imports that can be of the same folder, because half of the smaller one of the two has the same paths,
+/// counting the notes that say something. It `is_same` if at least three of them and half of the smaller folder say the same as
+/// well: whoever has nothing in common but a template for each day has two folders. `nearest`: the one to ask about.
+macro_rules! folders {
+    () => {
+        "agreeing AS (
        SELECT o.import_id, count(*) FILTER (WHERE o.is_same) AS equal, count(*) AS shared
          FROM opened o JOIN imports i ON i.workspace_id = $1 AND i.id = o.import_id
         WHERE o.is_path AND o.says_something AND (i.created_by = $2 OR o.open_page IS NOT NULL)
@@ -70,17 +96,7 @@ macro_rules! existing_cte {
      ), nearest AS (
        SELECT * FROM folders ORDER BY is_same DESC, equal DESC, import_id DESC LIMIT 1
      ), same_folder AS (
-       SELECT import_id FROM folders WHERE $6 AND (is_same OR import_id = (SELECT import_id FROM nearest))
-     ), alike AS (
-       SELECT import_id FROM same_folder
-       UNION ALL
-       SELECT import_id FROM known WHERE NOT is_path GROUP BY import_id HAVING bool_or(NOT is_in_all)
-     ), found AS (
-       SELECT DISTINCT ON (ordinal) ordinal, open_page AS page_id, files_charge, unlinked_charge FROM opened
-        WHERE open_page IS NOT NULL AND import_id IN (SELECT import_id FROM alike)
-        ORDER BY ordinal, import_id DESC
-     )"
-        )
+       SELECT import_id FROM folders WHERE is_same OR import_id = (SELECT import_id FROM nearest))"
     };
 }
 
@@ -89,36 +105,46 @@ macro_rules! existing_cte {
 ///
 /// What an earlier import was to leave out nobody has, and it comes along now if somebody wants it.
 macro_rules! new_files_cte {
-    () => {
+    ($same:expr) => {
         concat!(
-            existing_cte!(),
-            ", held AS (
-       SELECT unnest(o.shows) AS id, NULL::bigint AS size FROM import_items o
-        WHERE o.workspace_id = $1 AND o.import_id IN (SELECT import_id FROM same_folder) AND o.state IN ('imported', 'failed')
-       UNION
-       SELECT own ->> 0, (own ->> 1)::bigint FROM imports i
-         JOIN import_items o ON o.workspace_id = i.workspace_id AND o.import_id = i.id
+            existing_cte!($same),
+            ", with_loose AS (
+       SELECT n.attachments, n.unlinked
+         FROM (SELECT ordinal FROM found WHERE has_loose) f CROSS JOIN LATERAL (
+              SELECT n.attachments, n.unlinked FROM import_items n
+               WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.ordinal = f.ordinal OFFSET 0) n
+       UNION ALL
+       SELECT n.attachments, n.unlinked FROM import_items n
+        WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.state = 'pending' AND n.source_id = '/'
+     ), files AS (
+       SELECT own ->> 0 AS id, (own ->> 1)::bigint AS size, 'here' AS found_as
+         FROM with_loose w CROSS JOIN LATERAL jsonb_array_elements(w.attachments) AS own
+       UNION ALL
+       SELECT unnest(w.unlinked), NULL, 'loose' FROM with_loose w
+       UNION ALL
+       SELECT unnest(o.shows), NULL, 'shown'
+         FROM same_folder s CROSS JOIN LATERAL (
+              SELECT o.shows FROM import_items o WHERE o.workspace_id = $1 AND o.import_id = s.import_id
+                 AND o.state IN ('imported', 'failed') OFFSET 0) o
+       UNION ALL
+       SELECT own ->> 0, (own ->> 1)::bigint, 'kept'
+         FROM same_folder s JOIN imports i ON i.workspace_id = $1 AND i.id = s.import_id
+                                          AND i.choices ->> 'unlinked_attachments' = 'append'
+        CROSS JOIN LATERAL (
+              SELECT o.attachments FROM import_items o WHERE o.workspace_id = $1 AND o.import_id = i.id
+                 AND o.state IN ('imported', 'failed') OFFSET 0) o
         CROSS JOIN LATERAL jsonb_array_elements(o.attachments) AS own
-        WHERE i.workspace_id = $1 AND i.id IN (SELECT import_id FROM same_folder) AND o.state IN ('imported', 'failed')
-          AND i.choices ->> 'unlinked_attachments' = 'append'
-     ), ours AS (
-       SELECT n.ordinal, n.attachments, n.unlinked FROM import_items n
-        WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.state = 'pending' AND n.unlinked <> '{}'
-          AND (n.source_id = '/' OR n.ordinal IN (SELECT ordinal FROM found))
-          AND EXISTS (SELECT 1 FROM same_folder)
      ), news AS (
-       SELECT DISTINCT ON (id) id, size
-         FROM (SELECT ordinal, own ->> 0 AS id, (own ->> 1)::bigint AS size
-                 FROM ours CROSS JOIN LATERAL jsonb_array_elements(attachments) AS own) sized
-         JOIN (SELECT ordinal, unnest(unlinked) AS id FROM ours) loose USING (ordinal, id)
-        WHERE NOT EXISTS (SELECT 1 FROM held h WHERE h.id = sized.id AND (h.size IS NULL OR h.size = sized.size))
+       SELECT id, max(size) FILTER (WHERE found_as = 'here') AS size FROM files GROUP BY id
+       HAVING bool_or(found_as = 'here') AND bool_or(found_as = 'loose') AND NOT bool_or(found_as = 'shown')
+          AND NOT coalesce(max(size) FILTER (WHERE found_as = 'here') = ANY(array_agg(size) FILTER (WHERE found_as = 'kept')), FALSE)
      )"
         )
     };
 }
 
 const MARK_EXISTING: &str = concat!(
-    existing_cte!(),
+    existing_cte!(given!()),
     " UPDATE import_items n SET state = 'existing', page_id = found.page_id, files_charge = 0, unlinked_charge = 0,
             warnings = '[]'
         FROM found WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.ordinal = found.ordinal
@@ -129,7 +155,7 @@ const MARK_EXISTING: &str = concat!(
 /// pages which that has made name them already. It is one of the caller, or one that has made pages which they can open:
 /// of any other they must not find out that it was there.
 const TAKE_OVER_IDS: &str = concat!(
-    existing_cte!(),
+    existing_cte!(given!()),
     ", made AS (SELECT DISTINCT import_id FROM opened WHERE open_page IS NOT NULL
      ), promised AS (
        SELECT DISTINCT ON (k.ordinal) k.ordinal, k.page_id
@@ -147,7 +173,7 @@ const TAKE_OVER_IDS: &str = concat!(
 /// The page of the loose files gets those that are new. It comes last, and is not in the list yet if every file is in a folder
 /// with a page.
 const KEEP_NEW_FILES: &str = concat!(
-    new_files_cte!(),
+    new_files_cte!(given!()),
     " INSERT INTO import_items (workspace_id, import_id, ordinal, source_id, title, note_type, state, page_id, is_read,
                                 attachments, unlinked, unlinked_charge)
       SELECT $1, $5, (SELECT count(*) FROM import_items WHERE workspace_id = $1 AND import_id = $5 AND source_id <> '/'),
@@ -161,7 +187,7 @@ const KEEP_NEW_FILES: &str = concat!(
 
 /// If there are no new ones, that page is there already, as it is for a note.
 const MARK_FILES: &str = concat!(
-    existing_cte!(),
+    existing_cte!(given!()),
     " UPDATE import_items n SET state = 'existing', page_id = there.page_id, unlinked_charge = 0, warnings = '[]'
         FROM (SELECT p.id AS page_id FROM import_items o
                 JOIN pages p ON p.workspace_id = $1 AND p.id = o.page_id AND p.trashed_at IS NULL
@@ -172,7 +198,7 @@ const MARK_FILES: &str = concat!(
 );
 
 const COUNT_EXISTING: &str = concat!(
-    new_files_cte!(),
+    new_files_cte!(folders!()),
     ", marked AS (
        SELECT count(*) AS notes, coalesce(sum(files_charge), 0)::bigint AS files_charge,
               coalesce(sum(unlinked_charge), 0)::bigint AS unlinked_charge FROM found
@@ -180,7 +206,7 @@ const COUNT_EXISTING: &str = concat!(
        SELECT count(*) AS notes, coalesce(sum(n.unlinked_charge), 0)::bigint AS charge FROM import_items n
         WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.source_id = '/'
      ), new_files AS (SELECT count(*) AS files, coalesce(sum(storage_charge(size)), 0)::bigint AS charge FROM news)
-     SELECT marked.files_charge, new_files.files AS new_files,
+     SELECT marked.files_charge, new_files.files AS new_files, ARRAY(SELECT import_id FROM same_folder) AS same_folder,
             CASE WHEN nearest.import_id IS NULL OR new_files.files > 0 THEN marked.notes
                  ELSE marked.notes + loose.notes END AS notes, nearest.import_id AS earlier, i.created_at AS earlier_at, nearest.is_same,
             CASE WHEN nearest.import_id IS NULL THEN marked.unlinked_charge
@@ -200,6 +226,7 @@ pub(super) struct Existing {
     earlier: Option<Uuid>,
     earlier_at: Option<OffsetDateTime>,
     is_same: Option<bool>,
+    same_folder: Vec<Uuid>,
 }
 
 /// What all files of an import count, and how much room there is.
@@ -263,33 +290,43 @@ pub(super) async fn existing(
     creator: UserId,
 ) -> Result<Existing, DbError> {
     let counted = as_person::<Existing>(COUNT_EXISTING, workspace, creator, AccessLevel::Full);
-    Ok(counted.bind(import.0).bind(true).fetch_one(conn).await?)
+    Ok(counted.bind(import.0).fetch_one(conn).await?)
 }
 
-/// Whether an import goes on with an earlier one of the same folder: as somebody says it, or as the server proposes it.
+/// The earlier imports of the same folder that this one goes on with: none for a new one, and for one that is of no folder.
+#[derive(Debug)]
+pub(super) struct GoesOn {
+    is_folder: bool,
+    with: Vec<Uuid>,
+}
+
+/// What an import goes on with, as somebody says it, or as the server proposes it.
 pub(super) async fn goes_on(
     tx: &mut WorkspaceTx,
     import: ImportId,
     (is_folder, said): (bool, Option<EarlierFolderChoice>),
-) -> Result<bool, DbError> {
-    if !is_folder {
-        return match said {
-            None => Ok(false),
-            Some(_choice) => Err(Refusal::NO_FOLDER.into()),
-        };
+) -> Result<GoesOn, DbError> {
+    match (is_folder, said) {
+        (false, None) | (true, Some(EarlierFolderChoice::AsNew)) => {
+            return Ok(GoesOn {
+                is_folder,
+                with: Vec::new(),
+            });
+        }
+        (false, Some(_)) => return Err(Refusal::NO_FOLDER.into()),
+        (true, None | Some(EarlierFolderChoice::GoOn)) => {}
     }
-    if said == Some(EarlierFolderChoice::AsNew) {
-        return Ok(false);
-    }
-    let counted = as_reader::<Existing>(COUNT_EXISTING, tx.scope());
-    let counted = counted.bind(import.0).bind(true);
+    let counted = as_reader::<Existing>(COUNT_EXISTING, tx.scope()).bind(import.0);
     let found = counted.fetch_one(tx.conn()).await?;
-    match (said, found.proposal()) {
-        (Some(EarlierFolderChoice::GoOn), None) => Err(Refusal::NO_EARLIER_FOLDER.into()),
-        (Some(EarlierFolderChoice::GoOn), Some(_)) => Ok(true),
-        (Some(EarlierFolderChoice::AsNew), _) => Ok(false),
-        (None, proposal) => Ok(proposal == Some(EarlierFolderChoice::GoOn)),
+    let proposal = found.proposal();
+    if said.is_some() && proposal.is_none() {
+        return Err(Refusal::NO_EARLIER_FOLDER.into());
     }
+    let with = match said.or(proposal) {
+        Some(EarlierFolderChoice::GoOn) => found.same_folder,
+        Some(EarlierFolderChoice::AsNew) | None => Vec::new(),
+    };
+    Ok(GoesOn { is_folder, with })
 }
 
 /// Marks as `existing` every note whose page is there, and fails if a public link would show what is put below one of those
@@ -297,19 +334,24 @@ pub(super) async fn goes_on(
 pub(super) async fn mark_existing(
     tx: &mut WorkspaceTx,
     import: ImportId,
-    (goes_on, unlinked): (bool, UnlinkedChoice),
+    (goes_on, unlinked): (&GoesOn, UnlinkedChoice),
 ) -> Result<(), DbError> {
     // First the ids: which import they come from is seen by the pages that it has made of the other notes.
     let taken_over = as_reader::<(i32,)>(TAKE_OVER_IDS, tx.scope()).bind(import.0);
-    taken_over.bind(goes_on).fetch_all(tx.conn()).await?;
-    keep_loose_files(tx, import, (goes_on, unlinked)).await?;
+    taken_over.bind(&goes_on.with).fetch_all(tx.conn()).await?;
+    if goes_on.is_folder {
+        keep_loose_files(tx, import, (goes_on, unlinked)).await?;
+    }
     let marked = as_reader::<(i32,)>(MARK_EXISTING, tx.scope()).bind(import.0);
-    marked.bind(goes_on).fetch_all(tx.conn()).await?;
+    marked.bind(&goes_on.with).fetch_all(tx.conn()).await?;
     let filled: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT above.page_id FROM import_items n
-           JOIN import_items above ON above.workspace_id = n.workspace_id AND above.import_id = n.import_id
-                AND above.ordinal = n.parent_ordinal
-          WHERE n.workspace_id = $1 AND n.import_id = $2 AND n.state = 'pending' AND above.state = 'existing'",
+        "SELECT DISTINCT above.page_id
+           FROM (SELECT parent_ordinal FROM import_items
+                  WHERE workspace_id = $1 AND import_id = $2 AND state = 'pending' AND parent_ordinal IS NOT NULL OFFSET 0) n
+          CROSS JOIN LATERAL (
+                SELECT a.page_id FROM import_items a
+                 WHERE a.workspace_id = $1 AND a.import_id = $2 AND a.ordinal = n.parent_ordinal
+                   AND a.state = 'existing' OFFSET 0) above",
     )
     .bind(tx.scope().workspace_id().0)
     .bind(import.0)
@@ -324,7 +366,7 @@ pub(super) async fn mark_existing(
 async fn keep_loose_files(
     tx: &mut WorkspaceTx,
     import: ImportId,
-    choices: (bool, UnlinkedChoice),
+    choices: (&GoesOn, UnlinkedChoice),
 ) -> Result<(), DbError> {
     let before = pages_of_files(tx, import).await?;
     settle_page_of_files(tx, import, choices).await?;
@@ -358,16 +400,16 @@ async fn pages_of_files(tx: &mut WorkspaceTx, import: ImportId) -> Result<i64, D
 async fn settle_page_of_files(
     tx: &mut WorkspaceTx,
     import: ImportId,
-    (goes_on, unlinked): (bool, UnlinkedChoice),
+    (goes_on, unlinked): (&GoesOn, UnlinkedChoice),
 ) -> Result<(), DbError> {
     if unlinked == UnlinkedChoice::Append {
-        if !goes_on {
+        if goes_on.with.is_empty() {
             return Ok(());
         }
         for statement in [KEEP_NEW_FILES, MARK_FILES] {
             let done = as_reader::<(i32,)>(statement, tx.scope()).bind(import.0);
             if done
-                .bind(goes_on)
+                .bind(&goes_on.with)
                 .fetch_optional(tx.conn())
                 .await?
                 .is_some()

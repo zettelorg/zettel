@@ -1,4 +1,4 @@
-import { useWorkspace } from "@/app/session";
+import { useMe, useWorkspace } from "@/app/session";
 import { atLeast, LoadFailure, Section, SettingsPage } from "@/features/settings";
 import { Callout, Skeleton } from "@/ui";
 
@@ -42,7 +42,15 @@ function Own({ isAdmin }: { isAdmin: boolean }) {
 
 function Page() {
   const { role } = useWorkspace();
+  const { ai } = useMe();
   const isAdmin = atLeast(role, "admin");
+  if (ai === "off") {
+    return (
+      <Callout className="max-w-[64ch]">
+        The admin of this server has turned every AI feature off.
+      </Callout>
+    );
+  }
   return (
     <>
       {isAdmin && <SwitchSection />}
@@ -58,7 +66,7 @@ export function AssistantPage() {
   return (
     <SettingsPage
       title="Assistant"
-      description={`A language model that answers questions from the pages of ${name}. Nobody can ask it anything yet: that comes with a later version. This page is about what it may read then, and where that goes.`}
+      description={`A language model that answers questions from the pages of ${name}. This page is about whether it is on, what it may read, and where that goes. You ask it from the sidebar.`}
     >
       {atLeast(role, "member") ? (
         <Page />

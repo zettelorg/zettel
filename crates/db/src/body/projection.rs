@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
-use zettel_api::{AccessListId, Block, BodyPoint};
+use zettel_api::{AccessListId, Block, BodyPoint, UserId};
 use zettel_collab::Position;
 use zettel_doc::blocks::SearchText;
 
@@ -15,6 +15,7 @@ use super::within::Within;
 use super::{BodyRef, Writer};
 use crate::codec::decode;
 use crate::comments::store_standing;
+use crate::inbox::{Since, store_mentions};
 use crate::steps::in_time;
 use crate::write::ApartTx;
 use crate::{Db, DbError, PageSet, WorkspaceSignal};
@@ -62,7 +63,7 @@ pub struct Projection {
 }
 
 /// What differs from the content that was stored before.
-#[derive(Debug, Clone, Copy, FromRow)]
+#[derive(Debug, FromRow)]
 pub(super) struct Changes {
     pub(super) blocks: bool,
     text: bool,
@@ -71,6 +72,12 @@ pub(super) struct Changes {
     /// Whether a comment thread stands otherwise than before ([`store_standing`]).
     #[sqlx(skip)]
     threads: bool,
+    /// The content that was there: its generation and its last entry.
+    from_generation: i32,
+    from_seq: i64,
+    /// Whose inbox shows something else now ([`store_mentions`]).
+    #[sqlx(skip)]
+    pub(super) inboxes: Vec<UserId>,
 }
 
 /// When the browsers that show a page hear that its content is another one.
@@ -86,7 +93,7 @@ pub(super) enum Hears {
 }
 
 impl Changes {
-    fn heard(self, page: LockedPage) -> Hears {
+    fn heard(&self, page: LockedPage) -> Hears {
         match self {
             Self { threads: true, .. } => Hears::AtOnce(page),
             Self { blocks: true, .. } => Hears::InTurn(page),
@@ -115,8 +122,8 @@ pub(super) async fn lock_page(
     Ok(page.fetch_optional(conn).await?)
 }
 
-/// Stores blocks, text and links, and which comment threads stand on words of this content
-/// (`comments/standing.rs`). `None` if what is there is as new or newer; the page's row has to be locked. A
+/// Stores blocks, text and links, which comment threads stand on words of this content
+/// (`comments/standing.rs`), and whom it mentions (`inbox/mentions.rs`). `None` if what is there is as new or newer; the page's row has to be locked. A
 /// page without a projection counts as empty.
 ///
 /// **A preview goes with its link.** The previews of links that the text had before and has no more are removed
@@ -131,7 +138,7 @@ pub(super) async fn store_content(
     // Of two versions of the server the one that runs now is right, also after going back to an older one.
     let changes: Option<Changes> = sqlx::query_as(
         "WITH old AS (
-           SELECT blocks, search_text, web_links FROM page_projection WHERE workspace_id = $1 AND page_id = $2
+           SELECT blocks, search_text, web_links, generation, seq FROM page_projection WHERE workspace_id = $1 AND page_id = $2
          ), stored AS (
            INSERT INTO page_projection AS p (workspace_id, page_id, generation, seq, writer,
                                              projector_version, blocks, search_text, web_links)
@@ -151,7 +158,8 @@ pub(super) async fn store_content(
            RETURNING v.id
          ) SELECT stored.blocks <> COALESCE(old.blocks, '[]') AS blocks,
                   stored.search_text <> COALESCE(old.search_text, '') AS text,
-                  (SELECT count(*) FROM gone) AS previews_gone
+                  (SELECT count(*) FROM gone) AS previews_gone,
+                  COALESCE(old.generation, 0) AS from_generation, COALESCE(old.seq, 0) AS from_seq
              FROM stored LEFT JOIN old ON TRUE",
     )
     .bind(body.workspace.0)
@@ -170,6 +178,11 @@ pub(super) async fn store_content(
     };
     store_links(conn, body, columns.links).await?;
     changes.threads = store_standing(conn, (body, at), columns.standing).await?;
+    let since = Since {
+        from: (changes.from_generation, changes.from_seq),
+        to: at,
+    };
+    changes.inboxes = store_mentions(conn, body, since, &columns.mentions).await?;
     Ok(Some(changes))
 }
 
@@ -221,7 +234,7 @@ pub(super) async fn date_page(
     conn: &mut PgConnection,
     body: &BodyRef,
     at: Position,
-    changes: Changes,
+    changes: &Changes,
 ) -> Result<(), DbError> {
     if !changes.blocks && !changes.text {
         return Ok(());
@@ -305,11 +318,15 @@ impl Db {
             let Some(changes) = stored else {
                 return Ok(false);
             };
-            date_page(tx.conn(), body, *at, changes).await?;
+            date_page(tx.conn(), body, *at, &changes).await?;
             if changes.blocks || changes.text {
                 tx.signal(WorkspaceSignal::BodyProjected(body.page));
             }
-            self.commit_and_tell(tx, body, changes.heard(page)).await?;
+            let heard = changes.heard(page);
+            if !changes.inboxes.is_empty() {
+                tx.signal(WorkspaceSignal::InboxChanged(changes.inboxes));
+            }
+            self.commit_and_tell(tx, body, heard).await?;
             if changes.previews_gone > 0 {
                 // The pictures that they had.
                 self.dropped.notify_one();
@@ -367,7 +384,7 @@ impl Db {
                                   WHERE workspace_id = g.workspace_id AND page_id = g.id)
                     END AS is_opened, p.generation, p.seq, p.writer,
                     octet_length(written.json)::bigint AS bytes,
-                    CASE WHEN octet_length(written.json) <= $4 THEN written.json END AS blocks
+                    CASE WHEN octet_length(written.json) <= $4::bigint THEN written.json END AS blocks
                FROM pages g
                LEFT JOIN page_doc d ON d.workspace_id = g.workspace_id AND d.page_id = g.id
                LEFT JOIN page_projection p

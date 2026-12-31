@@ -16,7 +16,7 @@ use zettel_api::{
     Block, BlockContent, FileId, HeadingLevel, ImageAlign, ImportWarning, Inline, ItemOrdinal,
     MarkdownLoss, TagName,
 };
-use zettel_db::imports::{PageTimes, PastTime};
+use zettel_db::imports::{ImportedProperties, PageTimes, PastTime};
 use zettel_doc::blocks::held;
 use zettel_doc::markdown::{
     Address, Changed, Dialect, Foreign, Leads, Losses, ParseError, Surroundings as _, read_foreign,
@@ -62,6 +62,7 @@ fn extras(leaf: &Leaf) -> Extras {
         other_names: leaf.other_names.clone(),
         times: times.map(|(made, edited)| PageTimes::new(past(made), past(edited))),
         threads: Vec::new(),
+        properties: ImportedProperties::default(),
     }
 }
 

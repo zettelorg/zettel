@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
 
 import { testId } from "../test/ids";
+import { assistantSettingsKeys } from "./assistant-settings-keys";
 import { keys } from "./keys";
+import { talkKeys } from "./talk-keys";
 
 it("puts every key of a workspace below that workspace's own", () => {
   const w = testId("WorkspaceId", 1);
@@ -14,7 +16,7 @@ it("puts every key of a workspace below that workspace's own", () => {
   const { publicLink, linkPreviews, threads, ...ofPages } = withLinks;
   const { pageText, versions, versionChanges, ...rest } = ofPages;
   const { adminUsers, adminWorkspaces, adminAudit, adminSso, adminSsoRules, ...andMore } = rest;
-  const { adminAssistant, adminScim, ...forAll } = andMore;
+  const { adminScim, ...forAll } = andMore;
   const { session, info, devices, invitePreview, ...others } = forAll;
   const { signInMethods, accountSignIn, pendingConnection, appQuestion, ...inOne } = others;
   const { pageTags, taggedPages, import: anImport, importItems, ...withValues } = inOne;
@@ -48,7 +50,7 @@ it("puts every key of a workspace below that workspace's own", () => {
 
   const admin = [
     ...[adminUsers, adminWorkspaces, adminAudit],
-    ...[adminSso, adminSsoRules, adminScim, adminAssistant],
+    ...[adminSso, adminSsoRules, adminScim, assistantSettingsKeys.ofServer],
   ];
   const signIn = [
     ...[session, info, devices, signInMethods],
@@ -64,4 +66,21 @@ it("puts what is read of the versions of a page below the page, and below its li
   const one = keys.versionChanges(w, p, testId("VersionId", 6), "now");
   expect(one.slice(0, 4)).toEqual(keys.page(w, p));
   expect(one.slice(0, 5)).toEqual(keys.versions(w, p));
+});
+
+it("puts the settings of the assistant below what it is for the reader", () => {
+  const w = testId("WorkspaceId", 1);
+  expect(assistantSettingsKeys.ofWorkspace(w).slice(0, 3)).toEqual(keys.assistant(w));
+});
+
+it("puts the conversations with the assistant there, too", () => {
+  const w = testId("WorkspaceId", 1);
+  const talk = testId("AiConversationId", 2);
+  const below = [
+    talkKeys.all(w),
+    talkKeys.one(w, talk),
+    talkKeys.turn(w, talk, testId("AiTurnId", 3)),
+  ];
+  for (const key of below) expect(key.slice(0, 2)).toEqual(keys.workspace(w));
+  expect(new Set(below.map((key) => key[2])).size).toBe(below.length);
 });

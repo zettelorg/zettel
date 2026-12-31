@@ -5,7 +5,7 @@ use std::io::Cursor;
 
 use anyhow::{Context as _, Result};
 use sha2::{Digest as _, Sha256};
-use zettel_api::{ImportReport, ItemOrdinal, WarningCount};
+use zettel_api::{ImportId, ImportReport, ItemOrdinal, WarningCount};
 use zettel_db::imports::{ImportPlaces, NewItem, NewItemState, NotePlace, ReadNote, UnreadNote};
 
 use super::archive::limits;
@@ -40,6 +40,7 @@ pub(super) fn session(zip: Vec<u8>) -> Result<InMemory> {
     Ok(Session {
         places: Places::new(&export, stored, Vec::new())?,
         export,
+        import: ImportId::generate(),
         max_file_bytes: MOST_FILE,
         importer: None,
         room: 512 * MIB,

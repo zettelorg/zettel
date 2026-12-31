@@ -224,17 +224,22 @@ ids!(
     SessionId,
     zettel_api::AiConnectionId,
     zettel_api::AiConversationId,
+    zettel_api::AiTurnId,
+    zettel_api::TextHelpId,
     zettel_api::ApiTokenId,
     zettel_api::FileId,
     zettel_api::GroupId,
     zettel_api::ImportId,
+    zettel_api::OptionId,
     zettel_api::PageId,
+    zettel_api::PropertyId,
     zettel_api::PublicLinkId,
     zettel_api::SpaceId,
     zettel_api::VersionId,
     zettel_api::TagId,
     zettel_api::ThreadId,
-    zettel_api::UserId
+    zettel_api::UserId,
+    zettel_api::ViewId
 );
 
 /// What a visitor has.

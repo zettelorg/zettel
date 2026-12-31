@@ -45,6 +45,22 @@ fn ai_clients_can_connect_unless_that_is_turned_off() {
 }
 
 #[test]
+fn one_switch_turns_ai_off_and_says_nothing_else() {
+    for (raw, expected) in [
+        ("", Ai::On),
+        ("on", Ai::On),
+        ("off", Ai::Off),
+        ("false", Ai::Off),
+    ] {
+        let config = read(&[DATABASE, ("ZETTEL_AI", raw)]).unwrap();
+        // The router holds AI clients to both.
+        assert_eq!((config.ai, config.mcp), (expected, Mcp::On));
+    }
+    let error = read(&[DATABASE, ("ZETTEL_AI", "never")]).unwrap_err();
+    assert!(error.to_string().contains("ZETTEL_AI"), "{error}");
+}
+
+#[test]
 fn everybody_makes_workspaces_unless_that_is_for_admins() {
     for (raw, expected) in [
         ("", WorkspaceMakers::Anyone),
@@ -108,6 +124,7 @@ fn a_variable_that_is_not_unicode_is_named_and_not_ignored() {
         "ZETTEL_OIDC_CLIENT_SECRET",
         "ZETTEL_PASSWORD_SIGN_IN",
         "ZETTEL_NEW_WORKSPACES",
+        "ZETTEL_AI",
         "ZETTEL_MCP",
         "ZETTEL_LINK_PREVIEWS",
         "ZETTEL_LINK_PREVIEWS_ALLOW",

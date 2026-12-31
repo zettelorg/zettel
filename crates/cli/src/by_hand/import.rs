@@ -18,7 +18,7 @@ use crate::aftermath::Aftermath;
 use crate::arguments::WORKSPACE;
 use crate::client::{Client, ClientError, Delivered, GET_IMPORT, Outgoing, Payload, Repeat};
 use crate::credentials::{self, Wanted};
-use crate::output::{Form, note, remark};
+use crate::output::{Form, remark};
 use crate::path::{ApiPath, Segment};
 use crate::problem::Problem;
 use crate::profile::Target;
@@ -167,7 +167,7 @@ fn tell_earlier(import: &Import) {
     };
     let day = OffsetDateTime::from(earlier.at).date();
     let notes = earlier.go_on.existing;
-    note(&match earlier.proposal {
+    remark(&match earlier.proposal {
         EarlierFolderChoice::GoOn => format!(
             "This looks like the folder that was imported on {day}. The import goes on with that: {notes} notes have their \
              page, and new ones go beside and below those, where whoever can open those can open them. With \

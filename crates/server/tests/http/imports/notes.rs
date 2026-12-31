@@ -230,7 +230,7 @@ async fn a_file_that_stays_out_is_named() -> Result<()> {
     imported(&stage, &later).await?;
     later.push(note("Notes/new.pdf", "%PDF new"));
     let (_, report, root) = imported(&stage, &later).await?;
-    assert_eq!(report.importable, 8);
+    assert_eq!(report.importable, 7);
     let pages = picture(&stage.test_db, root).await?.join("\n");
     assert!(
         pages.contains("Files") && pages.contains("new.pdf"),

@@ -191,7 +191,7 @@ impl Db {
         .execute(tx.conn())
         .await?;
         let goes_on = goes_on(&mut tx, import, (is_folder, start.earlier_folder)).await?;
-        mark_existing(&mut tx, import, (goes_on, start.unlinked_attachments)).await?;
+        mark_existing(&mut tx, import, (&goes_on, start.unlinked_attachments)).await?;
         check_room(&mut tx, import, start.unlinked_attachments).await?;
         tx.tell_made(Made::Page { page_id: root });
         let started = import_on(tx.conn(), scope, import).await?;

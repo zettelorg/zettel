@@ -65,6 +65,10 @@ fn every_body_says_that_it_has_no_other_names() -> Result<()> {
             let mut objects = Vec::new();
             objects_in(&types[schema.name()], schema.name(), &mut objects);
             for (at, object) in objects {
+                // A map: its names are those that people gave to their properties, and nobody else knows them.
+                if object["properties"].is_null() && object["additionalProperties"].is_object() {
+                    continue;
+                }
                 assert_eq!(object["additionalProperties"], false, "{id}: {at}");
                 for unknown in ["allOf", "anyOf"] {
                     assert!(object[unknown].is_null(), "{id}: {at} has {unknown}");

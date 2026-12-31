@@ -58,11 +58,25 @@ const WITHOUT_THEIR_SNAPSHOT: &str = "SELECT DISTINCT d.page_id::text FROM page_
        AND u.generation = d.generation AND u.seq > d.snapshot_seq
      WHERE d.damage IS NULL";
 
+/// Waits until no question to the assistant is being answered, and nobody helps with a text: the end of either is stored
+/// after the answer to the request, and comes at once in these tests, where nobody is at the address of the provider.
+/// Of help with a text only the day of its person says so: more is counted there than was used, until it has ended.
+async fn until_answered(db: &TestDb) -> Result<()> {
+    let running = "SELECT id::text FROM ai_turns WHERE state = 'running'
+                   UNION ALL SELECT user_id::text FROM ai_usage
+                    WHERE counted <> input_tokens + cached_tokens + output_tokens";
+    until("no question is being answered", async || {
+        Ok(db.texts(running, &[]).await?.is_empty())
+    })
+    .await
+}
+
 /// Waits until everything is stored that follows from what is on the pages by now. A page that nobody has open gets it
 /// right after a change, but after the answer. Only a server with rooms does any of it.
 ///
 /// Whoever compares rows takes the first ones after this: what is settled later would look like a change, for good.
 pub(super) async fn until_settled(app: &App, db: &TestDb) -> Result<()> {
+    until_answered(db).await?;
     let Ok(state) = app.state() else {
         return Ok(());
     };

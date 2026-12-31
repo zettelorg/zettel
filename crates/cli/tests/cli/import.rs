@@ -131,14 +131,13 @@ async fn a_folder_is_packed_and_sent() {
         "{}",
         ran.err
     );
-    // What somebody would miss is named, and before anything is sent it says how much that is.
+    // What somebody would miss is named.
     assert!(
         ran.err
             .contains("names that no ZIP can have: Kitchen/a\\b.md, outside.md."),
         "{}",
         ran.err
     );
-    assert!(ran.err.contains("2 files, "), "{}", ran.err);
     let sent = server.changes().remove(0);
     assert!(
         sent.line.ends_with("/imports?name=Notes.zip"),
@@ -171,6 +170,8 @@ async fn nothing_of_a_folder_stays_after_ctrl_c() {
     std::fs::create_dir_all(&temp).unwrap();
     let home = home.set("TMPDIR", &temp.display().to_string());
     let mut terminal = home.at_terminal(&format!("import {}", notes.display()));
+    // Before it is sent it says how much that is.
+    terminal.wait_for("1 file, ");
     terminal.wait_for("The server reads the file");
     assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 1);
     terminal.gets(rustix::process::Signal::INT);
@@ -199,7 +200,7 @@ async fn a_file_that_cannot_be_packed_is_named() {
     assert!(server.changes().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_folder_that_was_imported_before_is_a_question() {
     let server = Fake::start(|_, _| {
         let mut status = ready();
@@ -211,9 +212,9 @@ async fn a_folder_that_was_imported_before_is_a_question() {
     })
     .await;
     let home = home(&server);
-    let ran = home
-        .run(&format!("import {}", home.path("family.zip").display()))
-        .await;
-    assert!(ran.err.contains("imported on 2026-12-03"), "{}", ran.err);
-    assert!(ran.err.contains("--earlier-folder as_new"), "{}", ran.err);
+    let line = format!("import {}", home.path("family.zip").display());
+    let mut terminal = home.at_terminal(&line);
+    terminal.wait_for("imported on 2026-12-03");
+    terminal.wait_for("--earlier-folder as_new");
+    assert_eq!(terminal.ends(), 0);
 }

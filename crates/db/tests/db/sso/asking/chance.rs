@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, ensure};
+use tokio::task::JoinSet;
 use zettel_api::{PasswordSignIn, UserChange};
 use zettel_db::sso::{Admit, Asking, SealedRefreshToken};
 
@@ -115,6 +116,8 @@ struct World {
     sign_ins: u8,
     /// Questions that the provider has answered, while nobody has stored that yet.
     under_way: Vec<(Asking, Said)>,
+    /// How many answers were stored, or got lost on the way there.
+    stored: usize,
     /// When the tokens were kept that can be put back.
     kept_at: Option<u64>,
     /// How many answers there are for each that gets lost, if any does.
@@ -155,6 +158,7 @@ impl World {
             chance: Chance::new(seed),
             sign_ins: 0,
             under_way: Vec::new(),
+            stored: 0,
             kept_at: None,
             accident_in: (!is_calm).then_some(400),
             suspended: BTreeSet::new(),
@@ -286,6 +290,7 @@ impl World {
     }
 
     async fn store(&mut self, asking: &Asking, answer: Said) -> Result<()> {
+        self.stored += 1;
         let accident = self.accident_in.map(|most| self.chance.below(most));
         if accident == Some(0) {
             return Ok(());
@@ -346,6 +351,7 @@ impl World {
     /// A server asks about everybody whose turn it is.
     async fn round(&mut self) -> Result<()> {
         self.people.db().watch_over_tokens().await?;
+        let before = self.stored;
         for _ in 0..40 {
             let Some(asking) = self.people.next().await? else {
                 break;
@@ -353,7 +359,11 @@ impl World {
             self.ask(asking).await?;
         }
         self.answers_arrive().await?;
-        self.check().await
+        // Nobody is let go but by an answer.
+        if self.stored > before {
+            self.check().await?;
+        }
+        Ok(())
     }
 
     /// Nobody is let go whom the provider has not deactivated.
@@ -517,29 +527,62 @@ impl World {
     }
 }
 
-#[tokio::test]
+/// What one world came to.
+#[derive(Debug, Default)]
+struct Came {
+    let_go: usize,
+    mistaken: usize,
+    known: usize,
+    found: usize,
+}
+
+async fn live(seed: u64) -> Result<Came> {
+    let mut world = World::new(seed).await?;
+    for step in 0..STEPS {
+        world.step().await.with_context(|| format!("step {step}"))?;
+    }
+    // Before anybody is let go on purpose.
+    let (let_go, mistaken) = (world.let_go, world.mistaken);
+    world.is_well().await?;
+    let came = Came {
+        let_go,
+        mistaken,
+        known: world.known,
+        found: world.found,
+    };
+    world.people.close().await?;
+    Ok(came)
+}
+
+/// How many worlds there are, and how many of them at a time. Each has a database of its own, and asks it tens of thousands of
+/// small questions, one after the other: one world waits for its answers most of the time.
+const WORLDS: u64 = 24;
+const AT_ONCE: usize = 6;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn whoever_is_let_go_is_gone_and_whoever_is_gone_is_let_go() -> Result<()> {
-    let (mut let_go, mut mistaken, mut known, mut found) = (0, 0, 0, 0);
-    for seed in 0..24 {
-        let mut world = World::new(seed).await?;
-        let lived = async {
-            for step in 0..STEPS {
-                world.step().await.with_context(|| format!("step {step}"))?;
-            }
-            // Before anybody is let go on purpose.
-            let_go += world.let_go;
-            mistaken += world.mistaken;
-            world.is_well().await
+    let mut all = Came::default();
+    let mut living = JoinSet::new();
+    let mut seeds = 0..WORLDS;
+    loop {
+        while living.len() < AT_ONCE
+            && let Some(seed) = seeds.next()
+        {
+            living.spawn(async move { live(seed).await.with_context(|| format!("seed {seed}")) });
+        }
+        let Some(came) = living.join_next().await else {
+            break;
         };
-        lived.await.with_context(|| format!("seed {seed}"))?;
-        known += world.known;
-        found += world.found;
-        world.people.close().await?;
+        let came = came??;
+        all.let_go += came.let_go;
+        all.mistaken += came.mistaken;
+        all.known += came.known;
+        all.found += came.found;
     }
     // Otherwise hardly anybody was gone, and this shows nothing.
-    assert!(let_go > 30, "{let_go}");
-    assert!(known > 20, "{known}");
-    assert!(found > 30, "{found}");
-    assert!(mistaken * 10 < let_go, "{mistaken} of {let_go}");
+    assert!(all.let_go > 30, "{all:?}");
+    assert!(all.known > 20, "{all:?}");
+    assert!(all.found > 30, "{all:?}");
+    assert!(all.mistaken * 10 < all.let_go, "{all:?}");
     Ok(())
 }

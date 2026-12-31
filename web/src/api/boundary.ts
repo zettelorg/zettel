@@ -49,6 +49,7 @@ import type {
   OptionId,
   PropertyId,
   ViewId,
+  TextHelpId,
   ThreadId,
   Timestamp,
   TokenActivityId,
@@ -98,6 +99,7 @@ export interface WireIds {
   OptionId: OptionId;
   PropertyId: PropertyId;
   ViewId: ViewId;
+  TextHelpId: TextHelpId;
   ThreadId: ThreadId;
   TokenActivityId: TokenActivityId;
   TreeItemId: TreeItemId;
@@ -296,6 +298,10 @@ export function socketEvent(frame: unknown): WorkspaceEvent | null {
   const listsPages = events[type as WorkspaceEvent["type"]];
   const ids = "page_ids" in event && Array.isArray(event.page_ids) ? event.page_ids : null;
   if (listsPages && !ids?.every(isId)) return null;
+  // `null` says that it can be any of them.
+  if ("database_ids" in event && event.database_ids !== null) {
+    if (!Array.isArray(event.database_ids) || !event.database_ids.every(isId)) return null;
+  }
   return event as WorkspaceEvent;
 }
 

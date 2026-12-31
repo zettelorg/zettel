@@ -13,33 +13,19 @@ pub(super) fn read_by_all(world: &World) -> Vec<(&'static str, String)> {
 }
 
 pub(super) fn cases() -> Vec<Case> {
-    vec![
-        Case {
-            op: "POST /api/workspaces/{workspace_id}/databases/{page_id}/search",
-            path: read_by_all,
-            query: no_query,
-            body: |w| {
-                json!({
-                    "by": { "by": "view", "view_id": w.databases.shelf },
-                    "wanted": { "wanted": "first" },
-                    "today": { "today": "utc" },
-                })
-            },
-            caller: Caller::Guest,
-            success: StatusCode::OK,
+    vec![Case {
+        op: "POST /api/workspaces/{workspace_id}/databases/{page_id}/search",
+        path: read_by_all,
+        query: no_query,
+        body: |w| {
+            json!({
+                "view_id": w.databases.shelf,
+                "group_by": w.databases.genre,
+                "filters": [{ "property": "Genre", "is": "any_of", "value": [w.databases.fiction] }],
+                "today": "2026-05-01",
+            })
         },
-        Case {
-            op: "POST /api/workspaces/{workspace_id}/databases/{page_id}/count",
-            path: read_by_all,
-            query: no_query,
-            body: |w| {
-                json!({
-                    "by": { "by": "view", "view_id": w.databases.shelf },
-                    "today": { "today": "utc" },
-                })
-            },
-            caller: Caller::Guest,
-            success: StatusCode::OK,
-        },
-    ]
+        caller: Caller::Guest,
+        success: StatusCode::OK,
+    }]
 }

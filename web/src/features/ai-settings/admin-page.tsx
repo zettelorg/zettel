@@ -2,6 +2,7 @@ import { Plus, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 import type { AiConnection, AiOverview } from "@/api/types";
+import { useMe } from "@/app/session";
 import { AdminFrame } from "@/features/admin";
 import { LoadFailure, SettingsPage } from "@/features/settings";
 import { Button, Callout, EmptyState, Icon, Skeleton } from "@/ui";
@@ -54,7 +55,21 @@ function Connections({ overview }: { overview: AiOverview }) {
   );
 }
 
+/** The switch of the server is where all its settings are, and not on this page. */
+function TurnedOff() {
+  return (
+    <Callout tone="warn" title="AI is turned off on this server" className="mb-7 max-w-[64ch]">
+      <p className="mt-0.5">
+        Nothing is sent to a language model, nobody sees the assistant, and no AI client can
+        connect, because <code className="font-mono text-xs">ZETTEL_AI</code> is off. What is set up
+        here is kept for when it is on again.
+      </p>
+    </Callout>
+  );
+}
+
 function Page() {
+  const { ai } = useMe();
   const overview = useConnections();
   const check = useCheckConnection();
   const [isAdding, setAdding] = useState(false);
@@ -66,9 +81,10 @@ function Page() {
   return (
     <SettingsPage
       title="Assistant"
-      description="Which language models this server may use, and which workspaces may choose them. Only admins of this server can enter an address or a key. Nobody can ask the assistant anything yet: that comes with a later version."
+      description="Which language models this server may use, and which workspaces may choose them. Only admins of this server can enter an address or a key."
       action={
-        overview.data !== undefined && (
+        overview.data !== undefined &&
+        ai === "on" && (
           <Button
             variant="primary"
             iconStart={<Icon icon={Plus} />}
@@ -79,6 +95,7 @@ function Page() {
         )
       }
     >
+      {ai === "off" && <TurnedOff />}
       {overview.data !== undefined && <Connections overview={overview.data} />}
       {overview.data === undefined && overview.error === null && (
         <div role="status" aria-label="Loading the connections" aria-busy="true">

@@ -40,13 +40,21 @@ Who can make any at all is [`ZETTEL_NEW_WORKSPACES`](configuration.md#zettel_new
 
 ## Notifications
 
-Each person has an [inbox](comments.md#the-inbox) in each workspace, with what they were told of comments.
+Each person has an [inbox](comments.md#the-inbox) in each workspace, with what they were told of comments and of mentions in the text of pages.
 
 - It keeps the newest 500 notifications, read or not, and none for longer than 180 days. What is older goes within an hour.
 - Of one writer it holds the newest 100 and never more. So somebody who writes much cannot push out what everybody else told a
   person: at most 100 of those go, and only from an inbox that is full.
 - "All as read" marks a notification and every older one. A notification of a page that was closed to somebody while they looked,
   and is open to them again when the mark arrives, is marked with the rest.
+
+## The assistant
+
+How much of a language model one person and one workspace may use in a day is set at its connection ([assistant.md](assistant.md)). Beside that:
+
+- One question at a time for each person in a workspace, of up to 8,000 characters. The server answers 32 at a time, and the others wait for their turn.
+- For one question the model looks things up at most ten times, gets something of at most 300 pages, and has twelve minutes in all.
+- Each person can keep 500 conversations in a workspace. Nobody deletes them but they themselves, and they go when that person leaves.
 
 ## Bringing notes in
 

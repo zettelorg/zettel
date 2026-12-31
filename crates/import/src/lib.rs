@@ -64,7 +64,7 @@ pub use vault::{
     Asked, Card, Front, Kind, Leaf, Property, Thing, Value, Vault, VaultFile, Written,
 };
 pub use warning::{ContentLoss, Counted, CountedWarning, LossKind, NoteWarning, Warning};
-pub use zettel_export::{PageRoom, ThreadRecord};
+pub use zettel_export::{DatabasePieces, PageRoom, ThreadRecord};
 
 pub use zettel::{
     Lack, Missing, Moved, PageFile, Pieces, Sheet, SheetId, ZettelError, ZettelExport,

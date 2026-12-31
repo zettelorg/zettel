@@ -275,7 +275,8 @@ fn an_oversized_entry_is_left_out_but_still_judged() -> Result<()> {
         Err(ArchiveError::TotalTooLarge { limit: 150 })
     ));
     let bomb = vec![0; usize::try_from(RATIO_FLOOR_BYTES)? + 1];
-    let bomb = zip_with(CompressionMethod::Deflated, &[("a", &bomb)])?;
+    let files: [(&str, &[u8]); 2] = [("a", &bomb), ("!!!meta.json", b"")];
+    let bomb = zip_with(CompressionMethod::Deflated, &files)?;
     assert!(matches!(
         open(bomb, limits),
         Err(ArchiveError::ExpansionTooHigh { .. })

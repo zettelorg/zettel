@@ -45,6 +45,8 @@ export const STEPS = [
   "pasteLink",
   "cut",
   "dropText",
+  // A suggestion of a language model, put on the page.
+  "help",
 ] as const;
 
 export type StepName = (typeof STEPS)[number];

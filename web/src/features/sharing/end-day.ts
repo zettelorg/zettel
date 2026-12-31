@@ -28,7 +28,7 @@ export function endOf(day: string): Timestamp | null {
 
 /**
  * Whether the moment at which a link ends has come, by the clock of the person. The server ends
- * such a link for good as soon as somebody asks for the list, so a row says this only until then.
+ * such a link for good at that moment, so a row says this only until the list is asked for again.
  */
 export const isOver = (ends_at: Timestamp | null): boolean =>
   ends_at !== null && Date.parse(ends_at) <= Date.now();
