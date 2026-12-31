@@ -167,6 +167,11 @@ async fn only_what_is_shown_or_changed_is_read() -> Result<()> {
             costs("renaming", 12 * all).await?;
             while db.read_again_step().await? {}
             costs("reading all of them again", (3 + 2 * round) * all).await?;
+            // Postgres clears away what is left of the rows whenever it finds the time. Here it would sometimes be counted
+            // among what the next round reads. Not before `ANALYZE`: this tells Postgres about the tables as well.
+            if knows == "everything" {
+                sqlx::query("VACUUM").execute(&pool).await?;
+            }
         }
     }
     let mut left = counter.read().await?;
