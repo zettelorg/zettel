@@ -2,6 +2,7 @@ download_file
 get_page
 get_page_audience
 get_page_blocks
+get_page_tree
 get_space_audience
 list_favorites
 list_files
