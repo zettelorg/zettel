@@ -211,6 +211,27 @@ pub(super) async fn relocate_all(
     Ok(Relocated { readers, was })
 }
 
+/// Puts a page in another order in what it is in: nothing changes about who reads it. Says which page stood before it, of
+/// those that the caller can see. The caller has read it as somebody who may edit it.
+///
+/// # Errors
+///
+/// As for `WorkspaceTx::place`, where the caller needs `edit`.
+pub(crate) async fn reorder(
+    tx: &mut WorkspaceTx,
+    page: LivePage,
+    place: NewPlace,
+) -> Result<Option<PageId>, DbError> {
+    let shown = tx.publicities(&[page.page_id()]).await?;
+    let to = PageMove {
+        place,
+        access_change: AccessChangeConsent::Ask,
+    };
+    let relocated = relocate_all(tx, vec![page], &to, &shown).await;
+    let Relocated { was, .. } = relocated.map_err(DbError::about_the_only_one)?;
+    Ok(was.into_iter().next().and_then(|it| it.place.after))
+}
+
 /// The answer about a page that was moved or restored alone, as it is now.
 pub(super) fn moved_alone(page: Page, Relocated { readers, was }: Relocated) -> MovedPage {
     let readers = readers.into_iter().next().map(|it| it.change);

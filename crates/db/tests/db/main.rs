@@ -8,6 +8,7 @@ mod body;
 mod cleanup;
 mod comments;
 mod connect;
+#[cfg(test)]
 mod databases;
 mod doors;
 mod errors;
@@ -22,9 +23,11 @@ mod plans;
 #[cfg(test)]
 mod previews;
 mod principal;
+#[cfg(test)]
 mod properties;
 mod public;
 mod removal;
+#[cfg(test)]
 mod rows;
 mod search;
 mod spelling;

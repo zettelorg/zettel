@@ -4,9 +4,8 @@ use anyhow::ensure;
 use sqlx::PgPool;
 use sqlx::types::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, BlockColor, ColumnWidth, Grantee, GroupKey, OptionId, PageId,
-    ParentRef, PropertyId, RowFilter, ShownColumn, UserId, ViewId, ViewLayout, ViewSetup,
-    WorkspaceId,
+    AccessLevel, AccessListId, BlockColor, Grantee, OptionId, PageId, ParentRef, PropertyId,
+    RowGroup, ShownColumn, UserId, ViewId, ViewLayout, ViewSetup, WorkspaceId,
 };
 
 use super::pages::{PageWorld, Tree, position};
@@ -255,22 +254,19 @@ impl<'a> Databases<'a> {
 
 /// A table that shows `columns`, and a board by `status`.
 fn views(columns: &[PropertyId], status: PropertyId) -> (ViewSetup, ViewSetup) {
-    let shown = |property_id: &PropertyId| ShownColumn {
-        property_id: *property_id,
-        width: ColumnWidth::Usual,
+    let shown = |id: &PropertyId| ShownColumn {
+        property: (*id).into(),
+        width: None,
     };
     let table = ViewSetup {
-        shown: columns.iter().map(shown).collect(),
-        ..ViewSetup::table()
+        columns: columns.iter().map(shown).collect(),
+        ..ViewSetup::default()
     };
     let board = ViewSetup {
-        layout: ViewLayout::Board {
-            property_id: status,
-            folded: vec![GroupKey::Nothing],
-        },
-        filter: RowFilter::none(),
-        sorts: Vec::new(),
-        shown: Vec::new(),
+        layout: ViewLayout::Board,
+        group_by: Some(status),
+        folded: vec![RowGroup::None.into()],
+        ..ViewSetup::default()
     };
     (table, board)
 }
@@ -381,7 +377,7 @@ impl DatabaseWorld {
         let waiting = make.option(status, "Waiting", BlockColor::Amber).await?;
         let finished = make.option(status, "Finished", BlockColor::Green).await?;
         let kind = make.property(in_tasks, "Kind", "multi_select").await?;
-        let garden = make.option(kind, "Garden", BlockColor::Green).await?;
+        let garden = make.option(kind, "Orchard", BlockColor::Green).await?;
         let house = make.option(kind, "House", BlockColor::Grey).await?;
         let estimate = make.property(in_tasks, "Estimate", "number").await?;
         let ticked = make.property(in_tasks, "Paid", "checkbox").await?;

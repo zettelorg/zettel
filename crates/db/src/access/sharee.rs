@@ -79,25 +79,35 @@ impl Db {
         if words.is_empty() {
             return Ok(Vec::new());
         }
-        let may_look = scope.knows_members();
         let mut conn = self.pool.acquire().await?;
         let mut people = Vec::new();
         for word in words {
-            let mut members = Members {
-                conn: &mut conn,
-                workspace: scope.workspace_id(),
-                said: PersonSaid::CreatedBy,
-            };
-            people.push(match word.who() {
-                PersonByWord::Me => scope.user_id(),
-                PersonByWord::Email(_) | PersonByWord::Name(_) if !may_look => {
-                    return Err(Refusal::NO_PEOPLE_BY_NAME.into());
-                }
-                PersonByWord::Email(email) => members.with_address(email).await?,
-                PersonByWord::Name(name) => members.called(name).await?,
-            });
+            people.push(person_by_word(&mut conn, scope, (word, PersonSaid::CreatedBy)).await?);
         }
         Ok(people)
+    }
+}
+
+/// The one member who is meant by a word, for whoever may know of them. See [`Db::people_called`].
+pub(crate) async fn person_by_word(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    (word, said): (&SaidPerson, PersonSaid),
+) -> Result<UserId, DbError> {
+    let mut members = Members {
+        conn,
+        workspace: scope.workspace_id(),
+        said,
+    };
+    match word.who() {
+        PersonByWord::Me => Ok(scope.user_id()),
+        PersonByWord::Email(_) | PersonByWord::Name(_) if !scope.knows_members() => {
+            Err(Refusal::NO_PEOPLE_BY_NAME
+                .in_field(said.name_field())
+                .into())
+        }
+        PersonByWord::Email(email) => members.with_address(email).await,
+        PersonByWord::Name(name) => members.called(name).await,
     }
 }
 
