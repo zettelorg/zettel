@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::openapi::path::{Parameter, ParameterBuilder, ParameterIn};
-use utoipa::openapi::schema::{ObjectBuilder, Type};
+use utoipa::openapi::schema::{AllOfBuilder, ObjectBuilder, Type};
 use utoipa::openapi::{Ref, RefOr, Required, Schema};
 use utoipa::{IntoParams, PartialSchema, ToSchema};
 
@@ -56,11 +56,6 @@ pub struct WrongLimit {
     most: u16,
 }
 
-impl WrongLimit {
-    /// The part of the request that it is about.
-    pub const FIELD: &str = LIMIT;
-}
-
 /// How many items a part of `List` has at most: always a number that this list gives.
 pub struct Limit<List> {
     count: u16,
@@ -89,7 +84,7 @@ impl<List: InParts> Limit<List> {
         self.count
     }
 
-    /// Reads what somebody asks for as `limit`, in a body. In a query it is read as this type.
+    /// The same number for this list, for whoever has it from elsewhere. In a query it is read as this type.
     ///
     /// # Errors
     ///
@@ -197,23 +192,35 @@ impl<List: InParts<Cursor: fmt::Debug>> fmt::Debug for PartOf<List> {
 /// What the document says about the two parameters, with the numbers of this list.
 impl<List: InParts<Cursor: ToSchema>> IntoParams for PartOf<List> {
     fn into_params(_: impl Fn() -> Option<ParameterIn>) -> Vec<Parameter> {
-        let parameter = |name: &str, schema: &str, description: String| {
+        let parameter = |name: &str, schema: RefOr<Schema>, description: String| {
             ParameterBuilder::new()
                 .name(name)
                 .parameter_in(ParameterIn::Query)
                 .required(Required::False)
                 .description(Some(description))
-                .schema(Some(Ref::from_schema_name(schema)))
+                .schema(Some(schema))
                 .build()
         };
         let (most, usual) = (List::MOST, List::USUAL);
         let after = "The `next` of the part before; left out for the first part".to_owned();
         let limit = format!("How many items at most, 1 to {most}; {usual} if it is left out");
         vec![
-            parameter(AFTER, &<List::Cursor as ToSchema>::name(), after),
-            parameter(LIMIT, &<ListLimit as ToSchema>::name(), limit),
+            parameter(AFTER, named(&<List::Cursor as ToSchema>::name()), after),
+            parameter(LIMIT, up_to(most), limit),
         ]
     }
+}
+
+fn named(schema: &str) -> RefOr<Schema> {
+    RefOr::Ref(Ref::from_schema_name(schema))
+}
+
+/// A [`ListLimit`] that is no larger than `most`. Its own bound is the one of the longest part of any list.
+fn up_to(most: u16) -> RefOr<Schema> {
+    let bound = ObjectBuilder::new().schema_type(Type::Integer);
+    let bound = bound.maximum(Some(usize::from(most)));
+    let both = AllOfBuilder::new().item(named(&<ListLimit as ToSchema>::name()));
+    RefOr::T(Schema::AllOf(both.item(bound).build()))
 }
 
 /// Declares an answer that is a list. What the list has beside its items stands in braces.

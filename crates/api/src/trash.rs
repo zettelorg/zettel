@@ -1,12 +1,10 @@
 //! The trash: what is in it. What goes there together is in `several.rs`.
 
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 use ts_rs::TS;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
-use crate::newtypes::branded;
+use crate::moments::moment_cursor;
 use crate::parts::wire_list;
 use crate::{AccessLevel, Icon, PageId, PageTitle, Person, Timestamp};
 
@@ -40,62 +38,12 @@ wire_list! {
     TrashPart of TrashedPage, after TrashCursor, at most 500
 }
 
-/// A place in the trash. Send back what `next` says. It holds the time as well as the page, so it still
-/// works when that page has left the trash.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(try_from = "String", into = "String")]
-#[schema(value_type = String, format = "trash-cursor")]
-#[ts(as = "<Self as crate::newtypes::Branded>::Brand")]
-pub struct TrashCursor((Timestamp, PageId));
-
-impl TrashCursor {
-    /// After the page `page_id`, which went to the trash at `at`.
-    #[must_use]
-    pub fn after(at: Timestamp, page_id: PageId) -> Self {
-        Self((at, page_id))
-    }
-
-    #[must_use]
-    pub fn at(self) -> Timestamp {
-        self.0.0
-    }
-
-    #[must_use]
-    pub fn page_id(self) -> PageId {
-        self.0.1
-    }
-}
-
-branded!(TrashCursor);
-
-/// Why text is no [`TrashCursor`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("a place in the trash must be the `next` of a part of it")]
-pub struct TrashCursorError;
-
-impl From<TrashCursor> for String {
-    /// The time in microseconds, which is all that Postgres stores, and the page.
-    fn from(cursor: TrashCursor) -> Self {
-        let micros = OffsetDateTime::from(cursor.at()).unix_timestamp_nanos() / 1000;
-        format!("{micros}_{}", cursor.page_id().0)
-    }
-}
-
-impl TryFrom<String> for TrashCursor {
-    type Error = TrashCursorError;
-
-    fn try_from(text: String) -> Result<Self, TrashCursorError> {
-        let read = || {
-            let (micros, page) = text.split_once('_')?;
-            let nanos = i128::from(micros.parse::<i64>().ok()?) * 1000;
-            let at = OffsetDateTime::from_unix_timestamp_nanos(nanos).ok()?;
-            Some(Self::after(at.into(), PageId(Uuid::try_parse(page).ok()?)))
-        };
-        // One place is written in one way.
-        read()
-            .filter(|cursor| String::from(*cursor) == text)
-            .ok_or(TrashCursorError)
-    }
+moment_cursor! {
+    /// A place in the trash. Send back what `next` says. It holds the time as well as the page, so it still
+    /// works when that page has left the trash.
+    TrashCursor, "trash-cursor";
+    #[error("a place in the trash must be the `next` of a part of it")]
+    TrashCursorError
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {

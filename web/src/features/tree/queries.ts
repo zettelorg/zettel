@@ -1,7 +1,7 @@
 import { queryOptions, skipToken } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
-import { itemsOf } from "@/api/list";
+import { beginningOf, itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { WorkspaceId } from "@/api/types";
 
@@ -23,15 +23,15 @@ export const favoritesQuery = (workspace: WorkspaceId) =>
       ),
   });
 
-/** The pages the reader opened last, newest first. */
+/** The pages the reader opened last, newest first: as many as the server gives at once. */
 export const recentQuery = (workspace: WorkspaceId) =>
   queryOptions({
     queryKey: keys.recent(workspace),
     queryFn: ({ signal }) =>
-      itemsOf(
+      beginningOf(
         request(
           "GET /api/workspaces/{workspace_id}/recent",
-          { path: { workspace_id: workspace } },
+          { path: { workspace_id: workspace }, query: { after: null } },
           signal,
         ),
       ),

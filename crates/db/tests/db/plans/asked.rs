@@ -47,7 +47,6 @@ pub(super) async fn reads(
         )
         .await?;
     round.ask((who, "favourites"), db.favorites(scope)).await?;
-    round.ask((who, "recent pages"), db.recent(scope)).await?;
     let known = round
         .ask((who, "tags"), db.tags(scope))
         .await?
@@ -533,7 +532,10 @@ pub(super) async fn imports(round: &mut Round, filled: &Filled, owner: &Scope) -
         .run("ANALYZE imports, import_items", &[])
         .await?;
     round
-        .ask((who, "those that wait"), db.imports(owner))
+        .ask(
+            (who, "those that wait"),
+            db.imports(owner, PartOf::default()),
+        )
         .await?;
     parts::of_an_import(round, owner, import).await?;
     round

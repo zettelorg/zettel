@@ -153,6 +153,7 @@ import type { PublicLinkSettings } from "./PublicLinkSettings";
 import type { PublicPage } from "./PublicPage";
 import type { PublicPageList } from "./PublicPageList";
 import type { ReadThrough } from "./ReadThrough";
+import type { RecentCursor } from "./RecentCursor";
 import type { RecentPageList } from "./RecentPageList";
 import type { RecoverBody } from "./RecoverBody";
 import type { RecoveredBody } from "./RecoveredBody";
@@ -312,7 +313,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/export": { path: { workspace_id: WorkspaceId }; query: { format: ExportFormat | null }; body: null; response: Blob };
   "GET /api/workspaces/{workspace_id}/favorites": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: FavoriteList };
   "GET /api/workspaces/{workspace_id}/groups": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: GroupList };
-  "GET /api/workspaces/{workspace_id}/imports": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: ImportList };
+  "GET /api/workspaces/{workspace_id}/imports": { path: { workspace_id: WorkspaceId }; query: { after: ImportId | null; limit?: ListLimit | null }; body: null; response: ImportList };
   "GET /api/workspaces/{workspace_id}/imports/{import_id}": { path: { workspace_id: WorkspaceId; import_id: ImportId }; query: null; body: null; response: Import };
   "GET /api/workspaces/{workspace_id}/imports/{import_id}/items": { path: { workspace_id: WorkspaceId; import_id: ImportId }; query: { state: ImportItemFilter | null; warning: ImportWarning | null; after: ItemOrdinal | null; limit?: ListLimit | null }; body: null; response: ImportItems };
   "GET /api/workspaces/{workspace_id}/invites": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: InviteList };
@@ -345,7 +346,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/markdown": { path: { workspace_id: WorkspaceId; page_id: PageId; version_id: VersionId }; query: null; body: null; response: VersionMarkdown };
   "GET /api/workspaces/{workspace_id}/properties": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: PropertyList };
   "GET /api/workspaces/{workspace_id}/public-links": { path: { workspace_id: WorkspaceId }; query: { after: PublicLinkId | null; limit?: ListLimit | null }; body: null; response: WorkspacePublicLinks };
-  "GET /api/workspaces/{workspace_id}/recent": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: RecentPageList };
+  "GET /api/workspaces/{workspace_id}/recent": { path: { workspace_id: WorkspaceId }; query: { after: RecentCursor | null; limit?: ListLimit | null }; body: null; response: RecentPageList };
   "GET /api/workspaces/{workspace_id}/search/state": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: SearchIndexInfo };
   "GET /api/workspaces/{workspace_id}/spaces": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: SpaceList };
   "GET /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: SpaceSharing };

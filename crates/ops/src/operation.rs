@@ -111,6 +111,8 @@ pub struct Parameter {
     pub is_deprecated: bool,
     /// A list is written as `a,b,c`.
     pub value: Named,
+    /// The largest number that this route takes, if its type has larger ones.
+    pub most: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

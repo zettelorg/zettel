@@ -13,8 +13,6 @@ use crate::codec::decode;
 use crate::tree::part;
 use crate::{Db, DbError, PageAccess};
 
-/// How many one part of the list has. The API says so too, at [`LinkPreviewList`].
-
 /// The columns `id, href, state, fetched_at, host, title, description, picture_id` of `link_previews`.
 #[derive(FromRow)]
 pub(crate) struct PreviewRow {

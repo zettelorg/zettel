@@ -89,6 +89,34 @@ describe("the start of an import", () => {
       "An import of BenRunning ·",
     ]);
     expect(rows[0]).toHaveAttribute("href", `${path}?import=${done.id}`);
+    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+  });
+
+  it("shows the rest of a long list part by part, and says when a part did not come", async () => {
+    const old = anImport(
+      { is: "cancelled", left: { is: "nothing" } },
+      { id: testId("ImportId", 2), file: named("old.zip") },
+    );
+    let away = true;
+    const { api, user } = await openImport({
+      more: {
+        [`GET ${W}/imports`]: ({ query }) => {
+          if (query["after"] === undefined) return { items: [done], next: done.id };
+          return away ? apiFailure("unavailable") : { items: [old], next: null };
+        },
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Show more" }));
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByRole("alert")).toHaveTextContent("The next imports could not be loaded.");
+    // What was there stays.
+    expect(screen.getByRole("link", { name: /notes\.zip/ })).toBeInTheDocument();
+    away = false;
+    await user.click(again);
+    const next = await screen.findByRole("link", { name: /old\.zip/ });
+    await waitFor(() => expect(next).toHaveFocus());
+    expect(api.calls(`GET ${W}/imports`).at(-1)?.query).toEqual({ after: done.id });
+    expect(screen.queryByRole("button", { name: /Show more|Try again/ })).not.toBeInTheDocument();
   });
 });
 

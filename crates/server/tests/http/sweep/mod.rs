@@ -57,7 +57,8 @@ use zettel_ops::{Answer as Documented, Audience, Body, Effect, Place};
 use zettel_test_support::TestDb;
 
 use self::given::{
-    after_the_newest, after_the_start, id_of, in_workspace, no_body, no_params, no_query,
+    after_the_latest, after_the_newest, after_the_start, id_of, in_workspace, no_body, no_params,
+    no_query,
 };
 use self::promise::{Promise, promises};
 use self::world::{Caller, Credential, World, swapped, tenant_rows};

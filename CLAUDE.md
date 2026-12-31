@@ -334,7 +334,7 @@ gets the Markdown alone, by the type of the answer (`crates/tools/src/comments.r
 **Every answer that is a list is `{ items, next }`**, with whatever else it says beside those, and only `wire_list!` (`crates/api/src/parts.rs`) declares one.
 One that comes `in parts` says there how many items a part has at most: its route has `PartOf<TheList>` among its `params` and reads
 `Query<PartOf<TheList>>`, which is `after` (whatever `next` said, also where the newest comes first) and `limit`, with its bounds in the document. The database takes that
-`PartOf`, asks for `part::limit(…)` rows and makes the part with `part::cut`. A list that is `whole` has a `next` that is always `null`
+`PartOf`, asks for `part::limit(…)` rows and makes the part with `part::cut`. The cursor of a list of pages that goes by a time is made by `moment_cursor!`. A list that is `whole` is never cut in its statement, and has a `next` that is always `null`
 (`NoNext`), so it can come in parts later. `zettel-ops` finds the lists (`crates/ops/src/read/lists.rs`), and `gen` names a route that answers with a bare
 list or asks for the next part in another way, and one that is called `list_…` and answers with none. A thing that has a list in it, such as a group with its members, is no list.
 **Names that the document does not have are refused** in every body and every query, by one walk over the document

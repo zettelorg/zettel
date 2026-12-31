@@ -8,8 +8,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     Import, ImportFile, ImportId, ImportItem, ImportItemFilter, ImportItemState, ImportItems,
-    ImportLeft, ImportReport, ImportRoom, ImportStatus, ImportWarning, ImportedNote, ItemOrdinal,
-    PageId, PartOf, ReportedLabels, UserId, WorkspaceRole,
+    ImportLeft, ImportList, ImportReport, ImportRoom, ImportStatus, ImportWarning, ImportedNote,
+    ItemOrdinal, PageId, PartOf, ReportedLabels, UserId, WorkspaceRole,
 };
 
 use super::over::WAITS;
@@ -18,11 +18,6 @@ use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::tree::part;
 use crate::{Db, DbError, Refusal, Scope};
-
-/// How many items one part of the list has. The API says so too, at [`ImportItems`].
-
-/// How many imports are listed. The others are over for a long time.
-const LISTED: i64 = 100;
 
 const MIB: i64 = 1 << 20;
 
@@ -293,20 +288,28 @@ async fn with_existing(
 }
 
 impl Db {
-    /// The caller's imports, the newest 100 first. An admin gets those of everybody, without what they are about.
+    /// The caller's imports, newest first: a part of them. An admin gets those of everybody, without what they are about.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn imports(&self, scope: &Scope) -> Result<Vec<Import>, DbError> {
-        let rows =
-            as_viewer::<ImportRow>(imports!("ORDER BY i.id DESC LIMIT $4"), scope).bind(LISTED);
+    pub async fn imports(
+        &self,
+        scope: &Scope,
+        wanted: PartOf<ImportList>,
+    ) -> Result<ImportList, DbError> {
+        let part = imports!("AND i.id < $4 ORDER BY i.id DESC LIMIT $5");
+        let rows = as_viewer::<ImportRow>(part, scope)
+            .bind(part::before(wanted.after.map(|import| import.0)))
+            .bind(part::limit(wanted.limit));
         let mut conn = self.pool.acquire().await?;
-        let mut imports = Vec::new();
-        for row in rows.fetch_all(&mut *conn).await? {
-            imports.push(with_existing(&mut conn, scope, row).await?);
+        let rows = rows.fetch_all(&mut *conn).await?;
+        let (rows, next) = part::cut(rows, wanted.limit, |row| ImportId(row.id));
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(with_existing(&mut conn, scope, row).await?);
         }
-        Ok(imports)
+        Ok(ImportList { items, next })
     }
 
     /// One of the imports that [`Db::imports`] lists.

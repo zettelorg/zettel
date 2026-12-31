@@ -1,19 +1,18 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { FileArchive } from "lucide-react";
 import { useRef, useState } from "react";
 
-import type { Import, ImportStatus } from "@/api/types";
-import { useMe, useWorkspace } from "@/app/session";
+import { useWorkspace } from "@/app/session";
 import { refusals, said } from "@/features/changes";
-import { When } from "@/features/settings";
 import { Button, Callout, cx, FormError, Icon } from "@/ui";
 
+import { EarlierImports } from "./EarlierImports";
 import { checkFiles } from "./file-check";
 import { useFileDrop } from "./use-file-drop";
 import { bytes } from "./numbers";
 import { Part, Prose, StepHeading } from "./parts";
 import { importUpload, type UploadEnd, type UploadState } from "./upload-store";
-import { useBusyElsewhere } from "./use-import";
+import { useBusyElsewhere, type Earlier } from "./use-import";
 
 const NOTHING_IMPORTED = "Nothing was imported.";
 
@@ -51,62 +50,6 @@ function endWords({ end, sent, size }: Ended): { tone: "neutral" | "warn"; text:
     },
   };
   return words[end.why];
-}
-
-/** What became of an import, in a few words, for the list of earlier ones. */
-function statusWords(status: ImportStatus): string {
-  switch (status.is) {
-    case "uploading":
-      return "Being uploaded";
-    case "analysing":
-      return "Being read";
-    case "ready":
-      return "Waiting to be started";
-    case "running":
-      return "Running";
-    case "done":
-      return "Imported";
-    case "failed":
-      return "Failed";
-    case "cancelled":
-      return status.left.is === "nothing" ? "Discarded" : "Stopped part-way";
-  }
-}
-
-function Earlier({ imports }: { imports: readonly Import[] }) {
-  const { slug } = useWorkspace();
-  const me = useMe().user_id;
-  if (imports.length === 0) return null;
-  return (
-    <Part title="Earlier imports">
-      <ul className="max-w-[36rem] divide-y divide-line border-y border-line">
-        {imports.map((one) => (
-          <li key={one.id}>
-            <Link
-              to="/w/$slug/settings/import"
-              params={{ slug }}
-              search={{ import: one.id }}
-              className="-mx-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-sm px-2 py-2 hover:bg-hover"
-            >
-              <span className="min-w-0 flex-1 basis-40 truncate">
-                {/* The name of the file is its owner's alone: it is the title of a note. */}
-                {one.file.is === "shown" && one.by?.user_id === me ? (
-                  <bdi className="font-medium">{one.file.name}</bdi>
-                ) : (
-                  <>
-                    An import of <bdi>{one.by?.display_name ?? "an account that was deleted"}</bdi>
-                  </>
-                )}
-              </span>
-              <span className="text-sm text-ink-muted">
-                {statusWords(one.status)} · <When at={one.created_at} form="relative" />
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </Part>
-  );
 }
 
 function HowTo() {
@@ -199,7 +142,7 @@ function Choose({ onChosen, held }: ChooseProps) {
 
 export interface StartProps {
   /** The imports that are over, and for an admin those of others. */
-  earlier: readonly Import[];
+  earlier: Earlier;
   /** How the last upload of this tab ended, if it did without the server having the file. */
   ended: Ended | null;
 }
@@ -241,7 +184,7 @@ export function Start({ earlier, ended }: StartProps) {
             : null
         }
       />
-      <Earlier imports={earlier} />
+      <EarlierImports earlier={earlier} />
     </div>
   );
 }

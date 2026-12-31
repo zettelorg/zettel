@@ -409,3 +409,19 @@ async fn a_part_that_is_too_long_is_asked_for_with_fewer_items() {
     let asked: Vec<_> = fake.got().into_iter().map(|got| got.route).collect();
     assert_eq!(asked, [route.clone(), format!("{route}?limit={fits}")]);
 }
+
+/// A model reads the number at the argument, and would otherwise ask for more than the list ever gives.
+#[test]
+fn the_limit_of_a_list_is_its_own() {
+    let tools = tools();
+    for (tool, most) in [
+        ("list_tagged_pages", 100),
+        ("list_trashed_pages", 500),
+        ("list_recent_pages", 200),
+        ("list_threads", 25),
+        ("search_pages", 20),
+    ] {
+        let schema = tools.find(tool).unwrap().schema();
+        assert_eq!(schema["properties"]["limit"]["maximum"], most, "{tool}");
+    }
+}

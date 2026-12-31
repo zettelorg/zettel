@@ -63,6 +63,7 @@ export type { PublicReach } from "../generated/PublicReach";
 export type { PublicTableCell } from "../generated/PublicTableCell";
 export type { PublicTableRow } from "../generated/PublicTableRow";
 export type { ReadAs } from "../generated/ReadAs";
+export type { RecentCursor } from "../generated/RecentCursor";
 export type { RecentPage } from "../generated/RecentPage";
 export type { RecoverBody } from "../generated/RecoverBody";
 export type { RenameVersion } from "../generated/RenameVersion";

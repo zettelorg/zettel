@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allParts, findInParts, itemsOf, joined, nextPart, type Part } from "./list";
+import { allParts, beginningOf, findInParts, itemsOf, joined, nextPart, type Part } from "./list";
 
 /** A list in three parts, each of which names the last of its items. It keeps what it was asked for. */
 function inThree() {
@@ -21,6 +21,12 @@ function inThree() {
 describe("a list of the server", () => {
   it("that is always whole is its items", async () => {
     expect(await itemsOf(Promise.resolve({ items: ["a", "b"], next: null }))).toEqual(["a", "b"]);
+  });
+
+  it("gives its beginning to whoever needs no more, and is asked once", async () => {
+    const { asked, ask } = inThree();
+    expect(await beginningOf(ask(null))).toEqual([1, 2]);
+    expect(asked).toEqual([null]);
   });
 
   it("is read to its end, each part after the one before", async () => {
