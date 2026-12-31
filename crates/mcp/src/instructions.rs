@@ -17,7 +17,7 @@ const ONLY_IF_ASKED: &str = "Share or delete for good only if the person asked f
 const FINDING: &str = "\
 Finding
 - `search_pages` finds pages by words, tag, place, person or date, and names spaces that are called so. `get_page_tree` shows \
-what is in a space or below a page, and without arguments all spaces with the pages at their top.
+what is in a space or below a page, and without arguments all spaces.
 - Ids come from these answers. The address of a page does as well as its id.";
 
 const WRITING: &str = "\
