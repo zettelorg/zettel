@@ -42,7 +42,6 @@ export interface OpenPage {
 
 // jsdom lays nothing out: `src/test/dom.ts` says where a caret is. What scrolls there scrolls nothing.
 Object.assign(Element.prototype, { scrollIntoView: () => undefined });
-Object.assign(document, { elementFromPoint: () => null });
 
 const open: OpenPage[] = [];
 
