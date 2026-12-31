@@ -8,11 +8,12 @@ use zettel_api::Timestamp;
 
 use super::front::Property;
 
-const MADE: [&str; 7] = [
+/// What a note is about as often as when it was made: a trip, a letter, somebody's birthday.
+const DATE: &str = "date";
+const MADE: [&str; 6] = [
     "created",
     "datecreated",
     "createdat",
-    "date",
     "creationdate",
     "ctime",
     "createdtime",
@@ -39,20 +40,29 @@ pub(super) fn plain(name: &str) -> String {
 pub(super) enum When {
     Made(OffsetDateTime),
     Changed(OffsetDateTime),
+    /// It can be when it was made, and something else as well.
+    Date(OffsetDateTime),
 }
 
-/// The time that a property says, if it is about one.
-pub(super) fn when(property: &Property) -> Option<When> {
+/// The time that a property says, if it is about one that a page can have: not after `now`, and not before anything was a file.
+pub(super) fn when(property: &Property, now: OffsetDateTime) -> Option<When> {
     let [text] = property.value.texts() else {
         return None;
     };
     let name = plain(&property.name);
-    let of = match (MADE.contains(&&*name), CHANGED.contains(&&*name)) {
-        (true, _) => When::Made,
-        (false, true) => When::Changed,
-        (false, false) => return None,
+    let of = if name == DATE {
+        When::Date
+    } else if MADE.contains(&&*name) {
+        When::Made
+    } else if CHANGED.contains(&&*name) {
+        When::Changed
+    } else {
+        return None;
     };
-    time(text.trim()).map(of)
+    let time = time(text.trim())?;
+    (OffsetDateTime::UNIX_EPOCH..=now)
+        .contains(&time)
+        .then(|| of(time))
 }
 
 /// A date, or one with a time. Without a zone it is taken for UTC.
@@ -103,10 +113,11 @@ mod tests {
     fn a_time_is_read_as_people_and_programs_write_it() {
         let of = |name: &str, text: &str| {
             let value = Value::One(text.to_owned());
-            when(&Property {
+            let property = Property {
                 name: name.to_owned(),
                 value,
-            })
+            };
+            when(&property, time::macros::datetime!(2026-12-31 00:00 UTC))
         };
         let day = time::macros::datetime!(2026-12-27 00:00 UTC);
         let hour = time::macros::datetime!(2026-12-27 10:30 UTC);
@@ -121,8 +132,10 @@ mod tests {
         );
         assert_eq!(
             of("date", "2026-12-27T11:30:00+01:00"),
-            Some(When::Made(hour))
+            Some(When::Date(hour))
         );
+        assert_eq!(of("created", "2027-06-01"), None);
+        assert_eq!(of("created", "1945-05-08"), None);
         assert_eq!(of("date", "last week"), None);
         assert_eq!(of("due", "2026-12-27"), None);
     }

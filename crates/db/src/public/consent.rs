@@ -102,6 +102,24 @@ impl WorkspaceTx {
         agreed.map_err(DbError::about_the_only_one)
     }
 
+    /// Refuses to put something below one of these pages if a public link shows what is there, unless somebody with full access
+    /// to it has agreed. A page that the caller cannot write in is left out: nothing is put there.
+    pub(crate) async fn agree_to_publish_below(&mut self, pages: &[PageId]) -> Result<(), DbError> {
+        let shown = self.publicities(pages).await?;
+        let mut public = Vec::new();
+        for page in shown.0 {
+            match self.live_page(page, AccessLevel::Edit).await {
+                Ok(page) => public.push((page.page_id(), page.level())),
+                Err(DbError::Refused(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let agreed = self
+            .agree_to_publish_all(&Publicities::none(), &public)
+            .await;
+        agreed.map_err(DbError::about_the_only_one)
+    }
+
     /// The same for several pages, each with what the caller may do with it. The refusal says which of them it is about.
     pub(crate) async fn agree_to_publish_all(
         &mut self,

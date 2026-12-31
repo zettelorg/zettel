@@ -5,12 +5,22 @@ use std::time::Instant;
 
 use anyhow::{Context as _, Result};
 use proptest::prelude::*;
+use time::macros::datetime;
 use zettel_doc::markdown::{Address, Dialect};
 use zettel_import::{
-    Archive, Front, ImportError, Kind, Leaf, Limits, MetaError, Program, Thing, Vault, Written,
+    Archive, ArchiveError, Asked, Front, IgnoredReason, ImportError, Kind, Leaf, Limits, MetaError,
+    Program, Thing, Vault, Written,
 };
 
 use crate::support::{Reader, zip};
+
+/// On the last day of 2026.
+fn asked() -> Asked<'static> {
+    Asked {
+        now: datetime!(2026-12-31 00:00 UTC),
+        is_over: &|| false,
+    }
+}
 
 type Files<'a> = &'a [(&'a str, &'a str)];
 
@@ -21,7 +31,7 @@ fn open_with(files: Files<'_>, limits: &Limits) -> Result<Vault<Reader>> {
         .collect();
     let archive = Archive::open(Cursor::new(zip(&files)?), limits)?;
     assert_eq!(Program::of(&archive), Some(Program::Notes));
-    Ok(Vault::of(archive, limits)?)
+    Ok(Vault::of(archive, limits, asked())?)
 }
 
 fn open(files: Files<'_>) -> Result<Vault<Reader>> {
@@ -168,7 +178,16 @@ fn a_note_says_what_its_page_is() -> Result<()> {
     assert!(text.starts_with("# Not this"));
 
     let plain = open(&vault_files[..3])?;
-    assert_eq!(titles(&plain), ["A title", "Heading", "Later"]);
+    assert_eq!(titles(&plain), ["A title", "Heading", "c"]);
+    // The name of its file is all that tells it from another one that begins with the same words.
+    let b = leaf(&plain, "/b.md")?.1;
+    assert_eq!(
+        b.other_names
+            .iter()
+            .map(|it| it.as_str())
+            .collect::<Vec<_>>(),
+        ["b"]
+    );
     assert_eq!(leaf(&plain, "/a.md")?.1.tags, ["x", "y/z"]);
     Ok(())
 }
@@ -196,9 +215,228 @@ fn nothing_of_a_folder_goes_without_a_word() -> Result<()> {
     };
     assert_eq!(files("/notes/")?, ["/notes/files/c.pdf"]);
     // Those that nobody would find, on a page of their own at the end.
-    assert_eq!(files("/")?, ["/alone/x/deep.pdf", "/loose.png"]);
-    let last = vault.leaves().last().context("no page")?;
+    let last = vault.loose();
     assert_eq!((last.kind, last.title.as_str()), (Kind::Files, "Files"));
+    let loose: Vec<_> = last
+        .files
+        .iter()
+        .map(|at| &*vault.files()[*at].id)
+        .collect();
+    assert_eq!(loose, ["/alone/x/deep.pdf", "/loose.png"]);
+    Ok(())
+}
+
+/// What a note says that no page can have stays at its top.
+#[test]
+fn a_time_that_a_page_cannot_have_stays() -> Result<()> {
+    let mut vault = open(&[
+        ("a.md", "---\ndate: 2027-06-01\n---\n"),
+        (
+            "b.md",
+            "---\ncreated: 1945-05-08\nupdated: 2027-01-01\n---\n",
+        ),
+        ("c.md", "---\ndate: 2026-02-03\n---\n"),
+        (
+            "d.md",
+            "---\ncreated: 2026-02-03\nupdated: 2025-01-01\n---\n",
+        ),
+        (
+            "e.md",
+            "---\ndate: 2026-02-03\ncreated: 2026-01-01\nupdated: 2026-04-01\n---\n",
+        ),
+    ])?;
+    let mut found = Vec::new();
+    for place in 0..5 {
+        let Some(Written::Note { front, .. }) = vault.written(place, 1 << 20)? else {
+            anyhow::bail!("no note");
+        };
+        let names: Vec<_> = match front {
+            Front::Properties(rest) => rest.into_iter().map(|it| it.name).collect(),
+            Front::None | Front::Source { .. } => Vec::new(),
+        };
+        let made = vault.leaves()[place].times.map(|(made, _)| made);
+        let made = serde_json::to_value(made)?;
+        let day = made.as_str().and_then(|made| made.get(..10));
+        found.push((names.join(" "), day.unwrap_or_default().to_owned()));
+    }
+    let found: Vec<_> = found
+        .iter()
+        .map(|(names, day)| (&**names, &**day))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("date", ""),
+            ("created updated", ""),
+            ("date", "2026-02-03"),
+            ("updated", "2026-02-03"),
+            ("date", "2026-01-01"),
+        ]
+    );
+    Ok(())
+}
+
+/// In plain Markdown a link has to be right. The file that a wrong one names is shown nowhere.
+#[test]
+fn a_file_that_is_named_wrongly_is_a_loose_one() -> Result<()> {
+    let files = [
+        ("a.md", "![](map.png) [[plan.pdf]]"),
+        ("x/map.png", ""),
+        ("x/plan.pdf", ""),
+    ];
+    let loose = |vault: &Vault<Reader>| vault.loose().files.len();
+    let with_link = open(&files)?;
+    assert_eq!(with_link.dialect(), Dialect::Obsidian);
+    assert_eq!(loose(&with_link), 0);
+    let plain = open(&[("a.md", "![](map.png)"), files[1], files[2]])?;
+    assert_eq!(plain.dialect(), Dialect::Markdown);
+    assert_eq!(loose(&plain), 2);
+    Ok(())
+}
+
+#[test]
+fn a_note_comes_before_a_folder_of_its_name() -> Result<()> {
+    let vault = open(&[
+        ("Projects/Garden.md", ""),
+        ("MOCs/Projects.md", ""),
+        ("Only/x.md", ""),
+        ("Home.md", "[[Projects]]"),
+    ])?;
+    let to = |address| leads(&vault, "/Home.md", address);
+    assert_eq!(
+        to(Address::Name("Projects"))?.as_deref(),
+        Some("/MOCs/Projects.md")
+    );
+    assert_eq!(to(Address::Name("Only"))?.as_deref(), Some("/Only/"));
+    // An address says exactly where.
+    assert_eq!(
+        to(Address::Relative("Projects/"))?.as_deref(),
+        Some("/Projects/")
+    );
+    Ok(())
+}
+
+/// Somebody has unpacked an export, and packed the folder of it.
+#[test]
+fn an_export_in_a_folder_is_that_export() -> Result<()> {
+    let of = |files: Files<'_>| -> Result<(Option<Program>, Vec<String>)> {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(name, text)| (*name, text.as_bytes()))
+            .collect();
+        let archive = Archive::open(Cursor::new(zip(&files)?), &Limits::default())?;
+        let paths = archive
+            .paths()
+            .map(|path| path.as_str().to_owned())
+            .collect();
+        Ok((Program::of(&archive), paths))
+    };
+    let own = |paths: &[&str]| {
+        paths
+            .iter()
+            .map(|path| (*path).to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        of(&[
+            ("e/!!!meta.json", ""),
+            ("e/a.md", ""),
+            ("__MACOSX/e/._a.md", "")
+        ])?,
+        (Some(Program::Trilium), own(&["!!!meta.json", "a.md"]))
+    );
+    assert_eq!(
+        of(&[
+            ("./my export/zettel/export.json", ""),
+            ("./my export/A/a.md", "")
+        ])?,
+        (
+            Some(Program::Zettel),
+            own(&["A/a.md", "zettel/export.json"])
+        )
+    );
+    // Beside other notes it is one more folder.
+    assert_eq!(
+        of(&[("e/!!!meta.json", ""), ("e/a.md", ""), ("b.md", "")])?.0,
+        Some(Program::Notes)
+    );
+    assert_eq!(
+        of(&[("a/e/!!!meta.json", ""), ("a/b.md", "")])?.0,
+        Some(Program::Notes)
+    );
+    Ok(())
+}
+
+/// One odd file is no attack on whoever has packed their own notes.
+#[test]
+fn an_odd_file_stays_out_and_is_named() -> Result<()> {
+    let blank = "\0".repeat(3 << 20);
+    let files = [
+        ("Q: What.md", "x"),
+        ("blank.bmp", &*blank),
+        ("a//b.md", "x"),
+        ("good.md", "x"),
+    ];
+    let vault = open(&files)?;
+    let ids: Vec<_> = vault.leaves().iter().map(|leaf| &*leaf.id).collect();
+    assert_eq!(ids, ["/good.md", "/Q: What.md"]);
+    let odd: Vec<_> = vault.unusable().map(|it| (&*it.name, it.reason)).collect();
+    assert_eq!(
+        odd,
+        [
+            ("blank.bmp", IgnoredReason::ExpansionTooHigh),
+            ("a//b.md", IgnoredReason::UnsafeName)
+        ]
+    );
+    // An export of a program has none.
+    let mut files: Vec<_> = files
+        .iter()
+        .map(|(name, text)| (*name, text.as_bytes()))
+        .collect();
+    files.push(("!!!meta.json", b"{}"));
+    for odd in [1, 2] {
+        let archive = Archive::open(
+            Cursor::new(zip(&[files[odd], files[4]])?),
+            &Limits::default(),
+        );
+        assert!(matches!(
+            archive,
+            Err(ArchiveError::ExpansionTooHigh { .. } | ArchiveError::UnsafePath { .. })
+        ));
+    }
+    Ok(())
+}
+
+/// Each path has a thousand folders of its own, and there are as many paths as a small archive has room for.
+#[test]
+fn files_in_deep_folders_are_found_a_place_quickly() -> Result<()> {
+    let files: Vec<(String, String)> = (0..1_000)
+        .map(|at| (format!("{at}/{}x.pdf", "a/".repeat(2_000)), String::new()))
+        .chain([(format!("{}note.md", "0/".repeat(1_000)), String::new())])
+        .collect();
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, text)| (&**name, &**text))
+        .collect();
+    let begun = Instant::now();
+    let vault = open(&files)?;
+    assert_eq!(vault.files().len(), 1_000);
+    assert!(begun.elapsed().as_secs() < 60, "{:?}", begun.elapsed());
+    Ok(())
+}
+
+#[test]
+fn it_ends_when_nobody_waits() -> Result<()> {
+    let archive = Archive::open(Cursor::new(zip(&[("a.md", b"x")])?), &Limits::default())?;
+    let asked = Asked {
+        is_over: &|| true,
+        ..asked()
+    };
+    let ended = Vault::of(archive, &Limits::default(), asked);
+    assert!(matches!(
+        ended,
+        Err(ImportError::Archive(ArchiveError::Read(_)))
+    ));
     Ok(())
 }
 
@@ -263,7 +501,7 @@ fn hostile_folders_take_no_more_than_their_share() -> Result<()> {
                 opened = Some(
                     archive
                         .map_err(ImportError::from)
-                        .and_then(|archive| Vault::of(archive, &limits)),
+                        .and_then(|archive| Vault::of(archive, &limits, asked())),
                 );
             });
             let most = u64::try_from(max_held_bytes)? + (4 << 20);
@@ -321,7 +559,7 @@ proptest! {
             return Ok(());
         };
         let count = archive.paths().count();
-        let vault = Vault::of(archive, &Limits::default()).unwrap();
+        let vault = Vault::of(archive, &Limits::default(), asked()).unwrap();
         let notes = vault.leaves().iter().filter(|leaf| leaf.note.is_some()).count();
         prop_assert_eq!(notes + vault.files().len() + vault.hidden(), count);
         let ids: std::collections::BTreeSet<&str> = vault.leaves().iter().map(|leaf| &*leaf.id).collect();

@@ -141,6 +141,8 @@ export type { DocAnchor } from "../generated/DocAnchor";
 export type { DuplicatePage } from "../generated/DuplicatePage";
 export type { DuplicatedPage } from "../generated/DuplicatedPage";
 export type { Edge } from "../generated/Edge";
+export type { EarlierFolder } from "../generated/EarlierFolder";
+export type { EarlierFolderChoice } from "../generated/EarlierFolderChoice";
 export type { EditRefusal } from "../generated/EditRefusal";
 export type { EmailAddress } from "../generated/EmailAddress";
 export type { Emphasis } from "../generated/Emphasis";

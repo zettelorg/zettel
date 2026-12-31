@@ -25,7 +25,7 @@ pub struct NewItem {
     pub ordinal: ItemOrdinal,
     /// The note's id in the program that it comes from. Another import finds the page by it.
     pub source_id: String,
-    /// Another number for another text, for a note without an id: see `existing_cte!` in `start.rs`.
+    /// Another number for another text, for a note without an id: see `existing_cte!` in `existing.rs`.
     pub source_sum: Option<i64>,
     pub title: String,
     pub note_type: String,

@@ -3,9 +3,14 @@
 //! [`Archive::open`] reads only the central directory. It refuses the whole archive when a cap is
 //! exceeded or a name is unsafe or ambiguous, so nothing is decompressed until every entry has
 //! been vetted. Symlinks, and entries over the size cap for one entry, are left out and listed.
+//!
+//! A program that writes an export writes no odd one, so there an unsafe entry is an attack. Whoever packs a folder of
+//! notes has whatever a system has let them have: one odd file stays out and is listed, and the others are read. Which
+//! of the two it is say the names alone ([`Packed`]), before any entry is vetted.
 
 mod entry;
 mod error;
+mod packed;
 mod path;
 
 use std::collections::BTreeMap;
@@ -15,7 +20,10 @@ use zip::read::{Config, ZipFileEntry};
 use zip::unstable::read::ZipIterable;
 
 use crate::limits::{Limits, RATIO_FLOOR_BYTES};
+use crate::program::Program;
 use crate::zettel::{is_for_zettel, is_text};
+
+use packed::{Packed, Whose};
 
 use entry::Entry;
 pub use error::ArchiveError;
@@ -80,6 +88,10 @@ pub enum IgnoredReason {
         /// Its decompressed size.
         size: u64,
     },
+    /// In a folder of notes: no path can have this name.
+    UnsafeName,
+    /// In a folder of notes: it is over [`Limits::max_expansion_ratio`].
+    ExpansionTooHigh,
 }
 
 impl<R: Read + Seek> Archive<R> {
@@ -97,12 +109,15 @@ impl<R: Read + Seek> Archive<R> {
                 limit: limits.max_entries,
             });
         }
-        let mut directory = Directory::new(*limits);
+        let mut packed = Packed::default();
+        for entry in listing.files()? {
+            packed.see(&entry?);
+        }
+        let mut directory = Directory::new(*limits, packed.whose());
         directory.entries.0.reserve_exact(listing.len());
         for entry in listing.files()? {
             directory.add(entry?)?;
         }
-        directory.take_other_names()?;
         directory.entries.sort()?;
         directory.check_repetitive()?;
         // Entries may share compressed bytes, so the sum is held against the real file size too.
@@ -340,6 +355,7 @@ fn copy(from: &mut dyn Read, out: &mut impl Write, path: &EntryPath) -> Result<u
 /// The central directory as it is being vetted.
 struct Directory {
     limits: Limits,
+    whose: Whose,
     entries: Names,
     oversized: BTreeMap<EntryPath, u64>,
     ignored: Vec<IgnoredEntry>,
@@ -347,33 +363,17 @@ struct Directory {
     total: u64,
     /// What the texts of an export of Zettel unpack to that say the same again and again.
     repetitive: u64,
-    /// The first of them that would be refused in the export of another program.
+    /// The first of them.
     suspect: Option<ArchiveError>,
-    /// Files whose names are not written as they should be, with what these are most likely.
-    others: Vec<Other>,
-    /// How many of them have been taken for what they most likely are.
+    /// How many files of a folder of notes have been taken for what they most likely are.
     guessed_names: usize,
 }
 
-/// A file whose name a program for ZIPs has written in its own way. An export of Trilium or Zettel has none, so there it is
-/// something else. Whoever packs a folder of notes on an older system has some.
-struct Other {
-    path: EntryPath,
-    entry: Entry,
-    odd: Odd,
-}
-
-enum Odd {
-    /// It is in the letters of an older system.
-    NotUtf8 { stored: String },
-    /// It has backslashes between its folders.
-    Backslash { stored: String },
-}
-
 impl Directory {
-    fn new(limits: Limits) -> Self {
+    fn new(limits: Limits, whose: Whose) -> Self {
         Self {
             limits,
+            whose,
             entries: Names::default(),
             oversized: BTreeMap::new(),
             ignored: Vec::new(),
@@ -381,115 +381,96 @@ impl Directory {
             total: 0,
             repetitive: 0,
             suspect: None,
-            others: Vec::new(),
             guessed_names: 0,
         }
     }
 
+    fn is_folder_of_notes(&self) -> bool {
+        self.whose.program.is_none()
+    }
+
+    fn ignore(&mut self, name: String, reason: IgnoredReason) {
+        self.ignored.push(IgnoredEntry { name, reason });
+    }
+
     fn add(&mut self, entry: ZipFileEntry<'static>) -> Result<(), ArchiveError> {
-        let lossy_name = String::from_utf8_lossy(entry.name_raw()).into_owned();
-        self.held_bytes += size_of::<(EntryPath, Entry)>() + lossy_name.len() + 32;
+        let stored = String::from_utf8_lossy(entry.name_raw()).into_owned();
+        self.held_bytes += size_of::<(EntryPath, Entry)>() + stored.len() + 32;
         if self.held_bytes > self.limits.max_held_bytes {
             let limit = self.limits.max_held_bytes;
             return Err(ArchiveError::NamesTooLong { limit });
         }
-        self.check_size(&lossy_name, &entry)?;
-        let reason = reason_to_ignore(&entry);
-        if self.is_other(&lossy_name, reason, &entry) {
+        let Some(name) = self.whose.inner(&stored).map(str::to_owned) else {
             return Ok(());
-        }
-        if let Some(reason) = reason {
-            self.ignored.push(IgnoredEntry {
-                name: lossy_name,
-                reason,
-            });
-            return Ok(());
-        }
-        let (name, is_directory) = match lossy_name.strip_suffix('/') {
-            Some(name) => (name, true),
-            None => (lossy_name.as_str(), false),
         };
-        let path = EntryPath::parse(name).map_err(|problem| ArchiveError::UnsafePath {
-            name: lossy_name.clone(),
-            problem,
-        })?;
+        let name = match self.is_folder_of_notes() {
+            true => self.likely_name(name, &entry),
+            false => name,
+        };
+        if let Some(reason) = reason_to_ignore(&entry) {
+            let is_guessed = reason == IgnoredReason::NameNotUtf8 && self.is_folder_of_notes();
+            if !is_guessed {
+                self.ignore(name, reason);
+                return Ok(());
+            }
+            self.guessed_names += 1;
+        }
+        let (plain, is_directory) = match name.strip_suffix('/') {
+            Some(plain) => (plain, true),
+            None => (name.as_str(), false),
+        };
+        let path = match EntryPath::parse(plain) {
+            Ok(path) => path,
+            Err(_problem) if self.is_folder_of_notes() => {
+                if !is_directory {
+                    self.ignore(name, IgnoredReason::UnsafeName);
+                }
+                return Ok(());
+            }
+            Err(problem) => return Err(ArchiveError::UnsafePath { name, problem }),
+        };
         if is_directory {
             return Ok(());
         }
+        self.add_file(path, (name, &entry))
+    }
+
+    fn add_file(
+        &mut self,
+        path: EntryPath,
+        (name, entry): (String, &ZipFileEntry<'_>),
+    ) -> Result<(), ArchiveError> {
         if entry.encrypted() {
             return Err(ArchiveError::Encrypted { path });
         }
         if self.oversized.contains_key(&path) {
             return Err(ArchiveError::DuplicateEntry { path });
         }
+        match self.check_size(&name, entry) {
+            Err(ArchiveError::ExpansionTooHigh { .. }) if self.is_folder_of_notes() => {
+                self.ignore(name, IgnoredReason::ExpansionTooHigh);
+                return Ok(());
+            }
+            checked => checked?,
+        }
         let size = entry.size();
-        if size > self.most(&lossy_name) {
+        if size > self.most(&name) {
             self.oversized.insert(path, size);
-            self.ignored.push(IgnoredEntry {
-                name: lossy_name,
-                reason: IgnoredReason::TooLarge { size },
-            });
+            self.ignore(name, IgnoredReason::TooLarge { size });
             return Ok(());
         }
-        self.entries.0.push((path, Entry::from(&entry)));
+        self.entries.0.push((path, Entry::from(entry)));
         Ok(())
     }
 
-    /// Keeps a file with an odd name until it is known whose archive this is.
-    fn is_other(
-        &mut self,
-        stored: &str,
-        reason: Option<IgnoredReason>,
-        entry: &ZipFileEntry<'_>,
-    ) -> bool {
-        let is_not_utf8 = reason == Some(IgnoredReason::NameNotUtf8);
-        if !is_not_utf8 && (reason.is_some() || !stored.contains('\\')) {
-            return false;
+    /// What a file is most likely called whose name a program for ZIPs has written in its own way: in the letters of an
+    /// older system, or with backslashes between its folders.
+    fn likely_name(&self, name: String, entry: &ZipFileEntry<'_>) -> String {
+        let is_utf8 = std::str::from_utf8(entry.name_raw()).is_ok();
+        if is_utf8 && !name.contains('\\') {
+            return name;
         }
-        let Ok(name) = entry.name() else {
-            return false;
-        };
-        let name = name.replace('\\', "/");
-        let is_plain = entry.is_dir() || name.ends_with('/') || entry.encrypted();
-        let fits = entry.size() <= self.most(&name);
-        let Some(path) = EntryPath::parse(&name).ok().filter(|_| !is_plain && fits) else {
-            return false;
-        };
-        let stored = stored.to_owned();
-        self.others.push(Other {
-            path,
-            entry: Entry::from(entry),
-            odd: match is_not_utf8 {
-                true => Odd::NotUtf8 { stored },
-                false => Odd::Backslash { stored },
-            },
-        });
-        true
-    }
-
-    /// Takes the files with odd names among the others, or refuses them as what they are in the export of a program.
-    fn take_other_names(&mut self) -> Result<(), ArchiveError> {
-        let has = |name: &str| self.entries.0.iter().any(|(path, _)| path.as_str() == name);
-        let is_of_program = has(META_FILE) || has(zettel_export::EntryPath::MANIFEST);
-        for Other { path, entry, odd } in std::mem::take(&mut self.others) {
-            match odd {
-                _ if !is_of_program => {
-                    self.guessed_names += usize::from(matches!(odd, Odd::NotUtf8 { .. }));
-                    self.entries.0.push((path, entry));
-                }
-                Odd::NotUtf8 { stored } => self.ignored.push(IgnoredEntry {
-                    name: stored,
-                    reason: IgnoredReason::NameNotUtf8,
-                }),
-                Odd::Backslash { stored } => {
-                    return Err(ArchiveError::UnsafePath {
-                        name: stored,
-                        problem: PathProblem::Backslash,
-                    });
-                }
-            }
-        }
-        Ok(())
+        entry.name().map_or(name, |name| name.replace('\\', "/"))
     }
 
     /// How large this entry may be.
@@ -507,7 +488,11 @@ impl Directory {
         let size = entry.size();
         let compressed = entry.compressed_size();
         let checked = self.check_expansion(name, size, compressed);
-        if is_text(name) && size > compressed.saturating_mul(self.limits.max_expansion_ratio) {
+        let is_ours = self.whose.program == Some(Program::Zettel);
+        if is_ours
+            && is_text(name)
+            && size > compressed.saturating_mul(self.limits.max_expansion_ratio)
+        {
             // One over the cap is left out, and is no part of the total either.
             if size <= self.most(name) {
                 self.repetitive = self.repetitive.saturating_add(size);
@@ -529,15 +514,11 @@ impl Directory {
         Ok(())
     }
 
-    /// Whether the texts that say the same again and again are those of an export of Zettel, and not too much. In any
-    /// other archive they are held against its size like everything else. The entries are sorted.
+    /// Whether the texts of an export of Zettel that say the same again and again are not too much.
     fn check_repetitive(&mut self) -> Result<(), ArchiveError> {
-        let has = |name| EntryPath::parse(name).is_ok_and(|path| self.entries.get(&path).is_some());
-        let is_ours = has(zettel_export::EntryPath::MANIFEST) && !has(META_FILE);
-        if is_ours && self.repetitive <= self.limits.max_repetitive_bytes {
+        if self.repetitive <= self.limits.max_repetitive_bytes {
             return Ok(());
         }
-        self.repetitive = 0;
         self.suspect.take().map_or(Ok(()), Err)
     }
 

@@ -16,24 +16,36 @@ impl<R> Vault<R> {
                 // Obsidian takes such an address for a name as well.
                 let is_name = is_vault && !address.split('/').any(|name| name == "..");
                 let name = || followed("", &address).filter(|name| is_name && !name.is_empty());
-                found.or_else(|| {
-                    let name = name()?;
-                    self.at(&name).or_else(|| self.ending(&name))
-                })
+                found.or_else(|| self.named("", &name()?))
             }
             Address::Name(name) if name.starts_with("./") || name.starts_with("../") => {
                 self.at(&followed(folder, name)?)
             }
-            Address::Name(name) => {
-                let name = name.trim_matches('/');
-                let beside = || self.at(&followed(folder, name)?);
-                self.at(name).or_else(beside).or_else(|| self.ending(name))
-            }
+            Address::Name(name) => self.named(folder, name.trim_matches('/')),
         }
+    }
+
+    /// What a name in double brackets means. Obsidian knows no pages of folders, so a note anywhere comes before one.
+    fn named(&self, folder: &str, name: &str) -> Option<Thing> {
+        let beside = followed(folder, name);
+        let beside = || beside.as_deref();
+        self.file_at_path(name)
+            .or_else(|| self.file_at_path(beside()?))
+            .or_else(|| self.ending(name))
+            .or_else(|| self.folder(name))
+            .or_else(|| self.folder(beside()?))
     }
 
     /// What is at a path: a file, a note without the end of its name, or a folder.
     fn at(&self, path: &str) -> Option<Thing> {
+        self.file_at_path(path).or_else(|| self.folder(path))
+    }
+
+    fn folder(&self, path: &str) -> Option<Thing> {
+        self.folders.get(&folded(path)).copied().map(Thing::Page)
+    }
+
+    fn file_at_path(&self, path: &str) -> Option<Thing> {
         let exact = |path: &str| {
             let whole = self.paths.first()?.as_str().get(..self.root)?;
             let whole = format!("{whole}{path}");
@@ -45,10 +57,7 @@ impl<R> Vault<R> {
                 .or_else(|| usize::try_from(self.names.exact(path)?).ok())?;
             self.things.get(place).copied()
         };
-        let folder = || self.folders.get(&folded(path)).copied().map(Thing::Page);
-        exact(path)
-            .or_else(|| exact(&format!("{path}.md")))
-            .or_else(folder)
+        exact(path).or_else(|| exact(&format!("{path}.md")))
     }
 
     fn ending(&self, path: &str) -> Option<Thing> {

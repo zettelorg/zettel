@@ -1,15 +1,15 @@
 //! A folder with notes as one ZIP, which is what the server takes.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use time::OffsetDateTime;
-use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
+use crate::files::Part;
 use crate::output::{note, remark};
 use crate::problem::Problem;
 
@@ -19,18 +19,14 @@ const OF_OBSIDIAN: &str = ".obsidian";
 /// A file of this size and more can be larger than the older kind of ZIP takes.
 const LARGE: u64 = 1 << 31;
 
-/// A ZIP that is there for as long as this is, in the folder for such files.
+/// How many names of files are said that stay here.
+const NAMED: usize = 20;
+
+/// A ZIP that is there for as long as this is, in the folder for such files, and no longer than this program.
 #[derive(Debug)]
 pub(super) struct Packed {
-    path: PathBuf,
+    part: Part,
     bytes: u64,
-}
-
-impl Drop for Packed {
-    fn drop(&mut self) {
-        // The system does it as well, later.
-        let _is_gone = fs::remove_file(&self.path);
-    }
 }
 
 impl Packed {
@@ -39,83 +35,128 @@ impl Packed {
         remark(&format!("Packing {}.", folder.display()));
         let from = folder.to_owned();
         let packed = tokio::task::spawn_blocking(move || Self::pack(&from)).await;
-        let packed = packed.unwrap_or_else(|gone| Err(io::Error::other(gone)));
-        packed.map_err(Problem::here(format!("cannot pack {}", folder.display())))
+        packed.unwrap_or_else(|gone| {
+            let gone = io::Error::other(gone);
+            Err(Problem::here(format!("cannot pack {}", folder.display()))(
+                gone,
+            ))
+        })
     }
 
     pub(super) fn path(&self) -> &Path {
-        &self.path
+        self.part.path()
     }
 
     pub(super) fn bytes(&self) -> u64 {
         self.bytes
     }
 
-    fn pack(folder: &Path) -> io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("ztl-{}.zip", Uuid::new_v4()));
-        let mut packed = Self { path, bytes: 0 };
+    fn pack(folder: &Path) -> Result<Self, Problem> {
+        let temporary = std::env::temp_dir();
+        let failed = || Problem::here(format!("cannot write into {}", temporary.display()));
+        let (part, file) = Part::begin(&temporary, ".zip").map_err(failed())?;
         let mut packing = Packing {
-            zip: ZipWriter::new(new_file(&packed.path)?),
+            zip: ZipWriter::new(file),
             open: vec![(folder.to_owned(), String::new())],
-            left_out: 0,
+            files: 0,
+            hidden: 0,
+            left_out: Vec::new(),
         };
         while let Some((folder, inside)) = packing.open.pop() {
-            let mut entries: Vec<fs::DirEntry> =
-                fs::read_dir(&folder)?.collect::<Result<_, _>>()?;
-            entries.sort_by_key(fs::DirEntry::file_name);
-            for entry in entries {
-                packing.entry(&entry, &inside)?;
-            }
+            packing
+                .folder(&folder, &inside)
+                .map_err(Problem::here(format!("cannot read {}", folder.display())))??;
         }
-        packing.zip.finish()?.sync_all()?;
-        packed.bytes = fs::metadata(&packed.path)?.len();
-        if packing.left_out > 0 {
-            let count = packing.left_out;
+        let whole = packing.zip.finish().map_err(io::Error::from);
+        let whole = whole.and_then(|file| {
+            file.sync_all()?;
+            Ok(file.metadata()?.len())
+        });
+        let bytes = whole.map_err(failed())?;
+        note(&format!(
+            "{} files, {} as one ZIP.",
+            packing.files,
+            size(bytes)
+        ));
+        if packing.hidden > 0 {
             note(&format!(
-                "Left out: {count} hidden files, links and the like."
+                "Left out: {} hidden files and folders.",
+                packing.hidden
             ));
         }
-        Ok(packed)
+        tell_left_out(&packing.left_out);
+        Ok(Self { part, bytes })
     }
+}
+
+/// So much, for a person.
+fn size(bytes: u64) -> String {
+    const KIB: u64 = 1 << 10;
+    match bytes / KIB {
+        0 => format!("{bytes} bytes"),
+        kib if kib < KIB => format!("{kib} KiB"),
+        kib => format!("{} MiB", kib / KIB),
+    }
+}
+
+fn tell_left_out(names: &[String]) {
+    if names.is_empty() {
+        return;
+    }
+    let shown: Vec<&str> = names.iter().take(NAMED).map(String::as_str).collect();
+    let more = match names.len() - shown.len() {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    note(&format!(
+        "Left out, because they are links or have names that no ZIP can have: {}{more}.",
+        shown.join(", ")
+    ));
 }
 
 struct Packing {
     zip: ZipWriter<File>,
     /// Folders that are still to be gone through, each with its name in the ZIP and a `/` behind it.
     open: Vec<(PathBuf, String)>,
-    left_out: usize,
+    files: usize,
+    hidden: usize,
+    /// What somebody would miss, by its path in the folder.
+    left_out: Vec<String>,
 }
 
 impl Packing {
+    /// Fails for the folder itself, and then for a file in it.
+    fn folder(&mut self, folder: &Path, inside: &str) -> io::Result<Result<(), Problem>> {
+        let mut entries: Vec<fs::DirEntry> = fs::read_dir(folder)?.collect::<Result<_, _>>()?;
+        entries.sort_by_key(fs::DirEntry::file_name);
+        let mut entries = entries.iter();
+        Ok(entries.try_for_each(|entry| {
+            let failed = Problem::here(format!("cannot pack {}", entry.path().display()));
+            self.entry(entry, inside).map_err(failed)
+        }))
+    }
+
     fn entry(&mut self, entry: &fs::DirEntry, inside: &str) -> io::Result<()> {
         let about = entry.file_type()?;
         let name = entry.file_name();
-        let Some(name) = name.to_str().filter(|name| !name.contains('\\')) else {
-            self.left_out += 1;
-            return Ok(());
-        };
-        let path = format!("{inside}{name}");
+        let shown = format!("{inside}{}", name.to_string_lossy());
         if name == OF_OBSIDIAN && about.is_dir() {
-            let marker = format!("{path}/app.json");
+            let marker = format!("{shown}/app.json");
             self.zip.start_file(marker, SimpleFileOptions::default())?;
-        } else if name.starts_with('.') || !(about.is_dir() || about.is_file()) {
-            self.left_out += 1;
+        } else if name.as_encoded_bytes().starts_with(b".") {
+            self.hidden += 1;
+        } else if name.to_str().is_none_or(|name| name.contains('\\'))
+            || !(about.is_dir() || about.is_file())
+        {
+            self.left_out.push(shown);
         } else if about.is_dir() {
-            self.open.push((entry.path(), format!("{path}/")));
+            self.open.push((entry.path(), format!("{shown}/")));
         } else {
-            add(&mut self.zip, &path, &entry.path())?;
+            add(&mut self.zip, &shown, &entry.path())?;
+            self.files += 1;
         }
         Ok(())
     }
-}
-
-/// One that nobody else can read, whatever their rights in that folder are.
-fn new_file(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)
 }
 
 fn add(zip: &mut ZipWriter<File>, name: &str, path: &Path) -> io::Result<()> {
@@ -146,6 +187,12 @@ mod tests {
     use std::time::{Duration, UNIX_EPOCH};
 
     use super::*;
+
+    #[test]
+    fn a_size_is_short() {
+        let sizes = [900, 2_048, 1 << 20, 5_000_000_000].map(size);
+        assert_eq!(sizes, ["900 bytes", "2 KiB", "1 MiB", "4768 MiB"]);
+    }
 
     #[test]
     fn a_time_is_the_same_in_a_zip() {

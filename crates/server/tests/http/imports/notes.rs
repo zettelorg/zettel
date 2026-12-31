@@ -192,3 +192,50 @@ async fn an_id_in_a_note_is_only_text() -> Result<()> {
     );
     stage.end().await
 }
+
+/// One odd file is no reason to refuse all others, and it is said which one it is.
+#[tokio::test]
+async fn a_file_that_stays_out_is_named() -> Result<()> {
+    let stage = Stage::new().await?;
+    let files = [
+        note("Q: What.md", "A question"),
+        note("blank.bmp", &"\0".repeat(3 << 20)),
+        note("Notes/a.md", "x"),
+        note("map.pdf", "%PDF"),
+    ];
+    let (import, report, _) = imported(&stage, &files).await?;
+    // Two notes, their folder and the page of the loose files.
+    assert_eq!((report.importable, report.skipped), (4, 1));
+    let items = stage
+        .items(&stage.world.a.member, import, "?state=skipped")
+        .await?;
+    let [item] = &items[..] else {
+        anyhow::bail!("{items:?}");
+    };
+    let named =
+        matches!(&item.note, zettel_api::ImportedNote::Shown { title, .. } if title == "blank.bmp");
+    assert!(named, "{item:?}");
+    assert_eq!(
+        item.state,
+        zettel_api::ImportItemState::Skipped {
+            reason: zettel_api::ImportSkip::UnpacksTooFar
+        }
+    );
+    // The same folder later: nothing is made twice, and a new file comes along.
+    let mut later = files.to_vec();
+    let more: Vec<File> = (1..=3)
+        .map(|at| note(&format!("Notes/{at}.md"), "y"))
+        .collect();
+    later.extend(more);
+    imported(&stage, &later).await?;
+    later.push(note("Notes/new.pdf", "%PDF new"));
+    let (_, report, root) = imported(&stage, &later).await?;
+    assert_eq!(report.importable, 8);
+    let pages = picture(&stage.test_db, root).await?.join("\n");
+    assert!(
+        pages.contains("Files") && pages.contains("new.pdf"),
+        "{pages}"
+    );
+    assert!(!pages.contains("map.pdf"), "{pages}");
+    stage.end().await
+}

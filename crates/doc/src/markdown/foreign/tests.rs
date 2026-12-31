@@ -267,7 +267,7 @@ fn obsidian_says_more() {
         &[],
     );
     is(
-        "a %%not\n\nthis%% b\nc ^name",
+        "a %%not\nthis%% b\nc ^name",
         "paragraph: a  b⏎c",
         &[(C::Anchor, 1), (C::CommentRemoved, 1)],
     );
@@ -314,9 +314,84 @@ fn obsidian_says_more() {
     );
 }
 
+/// Two signs that nobody has meant as a comment take nothing away.
+#[test]
+fn a_comment_ends_where_somebody_can_have_meant_it() {
+    use Changed as C;
+    let is = |text: &str, expected: &str, changed: &[(C, usize)]| {
+        is(text, Dialect::Obsidian, expected, changed)
+    };
+    is(
+        "Sales grew 100%% here\n\n## Why\n\n```\nx\n```\n\nCosts fell 50%% too",
+        "paragraph: Sales grew 100%% here\nheading Two: Why\ncode None \"x\":\nparagraph: Costs fell 50%% too",
+        &[],
+    );
+    is("- a 1%%\n- b 2%%", "bulleted: a 1%%\nbulleted: b 2%%", &[]);
+    is(
+        "| a 1%% | b 2%% |\n|---|---|\n| c | d |",
+        "table: a 1%% b 2%% c d",
+        &[],
+    );
+    is(
+        "$$\na %% one\n$$\n\nkept\n\n$$\nb %% two\n$$",
+        "code Some(\"latex\") \"a %% one\":\nparagraph: kept\ncode Some(\"latex\") \"b %% two\":",
+        &[(C::FormulaAsText, 2)],
+    );
+    // A sign that ends nothing does not take the next one along.
+    is(
+        "1%%\n\na %%b%% c",
+        "paragraph: 1%%\nparagraph: a  c",
+        &[(C::CommentRemoved, 1)],
+    );
+    is(
+        "a\n\n%%\nb\n\nc %%\n\nd",
+        "paragraph: a\nparagraph: d",
+        &[(C::CommentRemoved, 1)],
+    );
+}
+
+#[test]
+fn an_address_without_brackets_is_a_link() {
+    let is = |text: &str, expected: &str| is(text, Dialect::Obsidian, expected, &[]);
+    is(
+        "see https://example.org/a_b?c=1. And (http://b.org/x_(y)), `https://c.org`",
+        "paragraph: see [https://example.org/a_b?c=1|https://example.org/a_b?c=1]. And ([http://b.org/x_(y)|http://b.org/x_(y)]), [https://c.org|code]",
+    );
+    is("- https://a.org", "bulleted: [https://a.org|https://a.org]");
+    is(
+        "==https://a.org== xhttps://b.org https:// [w https://c.org](https://a.org)",
+        "paragraph: [https://a.org|https://a.org,lit] xhttps://b.org https:// [w https://c.org|https://a.org]",
+    );
+    is(
+        "> [!tip] At https://a.org\n> x",
+        "callout 💡 Green: At [https://a.org|https://a.org]\n  paragraph: x",
+    );
+    is(
+        "# https://a.org",
+        "heading One: [https://a.org|https://a.org]",
+    );
+}
+
+#[test]
+fn only_a_heading_at_the_top_is_a_title() {
+    let heading = |text: &str| glance(text).heading;
+    assert_eq!(heading("\n# *One*\n\n# Two").as_deref(), Some("One"));
+    let hidden = "<!-- for\n\nus -->\n# One";
+    assert_eq!(heading(hidden).as_deref(), Some("One"));
+    for text in [
+        "words\n\n# One",
+        "## Zero\n\n# One",
+        "- # One",
+        "***\n# One",
+        "<p>\n\n# One",
+    ] {
+        assert_eq!(heading(text), None, "{text}");
+    }
+}
+
 #[test]
 fn a_glance_says_what_a_text_names() {
-    let text = "---\n# The *trip*\n\n#travel and (#no) #2026 #a/b/ `#code` [[#x]] [#y](z.md)\n\n[[Trip#a|b]] ![[map.png]] [w](https://x.org)\n```\n#c\n```\n%%#d%% #é🍲, #e.";
+    let text = "# The *trip*\n\n#travel and (#no) #2026 #a/b/ `#code` [[#x]] [#y](z.md)\n\n[[Trip#a|b]] ![[map.png]] [w](https://x.org)\n```\n#c\n```\n%%#d%% #é🍲, #e.";
     let found = glance(text);
     assert_eq!(found.heading.as_deref(), Some("The trip"));
     assert_eq!(found.tags, ["travel", "a/b", "é🍲", "e"]);

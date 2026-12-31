@@ -14,6 +14,7 @@
 
 mod asked;
 mod filled;
+mod folders;
 mod forms;
 mod heard;
 mod parts;
@@ -142,6 +143,7 @@ async fn everything(plans: Plans) -> Result<(BTreeMap<Asked, Work>, BTreeSet<Str
     }
     asked::shares(&mut round, &filled, owner).await?;
     asked::imports(&mut round, &filled, owner).await?;
+    folders::imports(&mut round, &filled, owner).await?;
     if let Some(forms) = &round.forms {
         forms.prove_something()?;
     }

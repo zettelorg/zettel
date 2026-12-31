@@ -35,4 +35,15 @@ test("a vault of Obsidian that somebody has zipped becomes pages that link to ea
   await text.getByRole("link", { name: "Soup" }).click();
   await expect(heading(page, "Soup")).toBeVisible();
   await expect(text).toContainText("Water and salt.");
+
+  // Some time later there is one more note, and whose folder that is says the person.
+  await page.goto("/w/family/settings/import");
+  const later = vault(["Kitchen/Bread.md", "Flour."]);
+  await page.getByLabel("The ZIP file of the export").setInputFiles(asFile("Notes.zip", later));
+  await expect(page.getByText("the folder that was imported")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("radio", { name: "Go on with that import" }).check();
+  await expectFits(page);
+  await expectAccessible(page);
+  await page.getByRole("button", { name: /^Import 1 page/ }).click();
+  await expect(step("Your notes are here")).toBeVisible({ timeout: 60_000 });
 });

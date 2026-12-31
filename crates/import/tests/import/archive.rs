@@ -95,7 +95,8 @@ fn each_cap_has_its_own_error() -> Result<()> {
 #[test]
 fn zip_bombs_are_refused_before_unpacking() -> Result<()> {
     let zeros = vec![0; usize::try_from(RATIO_FLOOR_BYTES)? + 1];
-    let bomb = zip_with(CompressionMethod::Deflated, &[("a", &zeros)])?;
+    let files: [(&str, &[u8]); 2] = [("a", &zeros), ("!!!meta.json", b"")];
+    let bomb = zip_with(CompressionMethod::Deflated, &files)?;
     assert!(bomb.len() < 10_000);
     assert!(matches!(
         open(bomb, Limits::default()),
@@ -124,7 +125,7 @@ fn many_small_bombs_are_refused_together() -> Result<()> {
 
 #[test]
 fn unsafe_names_are_refused() -> Result<()> {
-    let bytes = zip(&[("ok", b""), ("aaaaaaaa", b"")])?;
+    let bytes = zip(&[("!!!meta.json", b""), ("aaaaaaaa", b"")])?;
     for (name, problem) in [
         ("../../ab", PathProblem::Traversal),
         ("aa/../bb", PathProblem::Traversal),

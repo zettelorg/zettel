@@ -148,9 +148,15 @@ pub fn picture_width(pixels: u32) -> ImageWidth {
 pub fn weigh_foreign(markdown: &str) -> usize {
     /// A highlight is a piece of its line, and so is what stands beside it.
     const PER_HIGHLIGHT: usize = 250;
+    /// So does an address, which is there as text and as a link.
+    const PER_ADDRESS: usize = 600;
     let signs = markdown.matches("==").count();
+    let addresses = markdown.matches("http").count();
     // An address can be a picture, which is there as text a few times.
-    super::weigh_markdown(markdown) + 4 * markdown.len() + signs * PER_HIGHLIGHT
+    super::weigh_markdown(markdown)
+        + 4 * markdown.len()
+        + signs * PER_HIGHLIGHT
+        + addresses * PER_ADDRESS
 }
 
 /// Reads a text from elsewhere, which has at most `max_blocks` blocks. Ask before whether there is memory for it:

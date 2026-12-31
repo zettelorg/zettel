@@ -60,7 +60,9 @@ pub use tree::{
     Attachment, AttachmentId, BodyFormat, ClonePlacement, InvalidId, MetaError, Note, NoteId,
     NoteTree, NoteType, RejectedNote, RejectedProblem,
 };
-pub use vault::{Card, Front, Kind, Leaf, Property, Thing, Value, Vault, VaultFile, Written};
+pub use vault::{
+    Asked, Card, Front, Kind, Leaf, Property, Thing, Value, Vault, VaultFile, Written,
+};
 pub use warning::{ContentLoss, Counted, CountedWarning, LossKind, NoteWarning, Warning};
 pub use zettel_export::{PageRoom, ThreadRecord};
 

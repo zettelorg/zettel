@@ -11,10 +11,12 @@ use std::borrow::Cow;
 use std::io::{Read, Seek, Write};
 use std::ops::Range;
 
+use time::OffsetDateTime;
 use zettel_api::{FileId, ImportReport, ItemOrdinal, PageTitle, UserId};
 use zettel_db::imports::NewItem;
 use zettel_import::{
-    Archive, ArchiveError, EntryPath, Export, ImportError, Limits, Program, Vault, ZettelExport,
+    Archive, ArchiveError, Asked, EntryPath, Export, ImportError, Limits, Program, Vault,
+    ZettelExport,
 };
 
 use super::blocks::{Draft, FileContent, WantedFile};
@@ -121,13 +123,20 @@ pub(super) struct NextItems {
 }
 
 impl<R: Read + Seek> Source<R> {
-    /// Vets an archive, and reads what it says of its notes.
-    pub(super) fn open(reader: R, limits: &Limits) -> Result<Self, ImportError> {
+    /// Vets an archive, and reads what it says of its notes. What comes of it counts only if somebody still waits.
+    pub(super) fn open(
+        reader: R,
+        limits: &Limits,
+        is_over: IsOver<'_>,
+    ) -> Result<Self, ImportError> {
         let archive = Archive::open(reader, limits)?;
         match Program::of(&archive) {
             Some(Program::Trilium) => Ok(Export::of(archive, limits)?.into()),
             Some(Program::Zettel) => Ok(ZettelExport::of(archive, limits)?.into()),
-            Some(Program::Notes) => Ok(Vault::of(archive, limits)?.into()),
+            Some(Program::Notes) => {
+                let now = OffsetDateTime::now_utc();
+                Ok(Vault::of(archive, limits, Asked { now, is_over })?.into())
+            }
             None => Err(ImportError::NotAnExport),
         }
     }
@@ -230,7 +239,7 @@ impl<R> Source<R> {
         match self {
             Self::Trilium(export) => trilium::List::new(export).count(),
             Self::Zettel(export) => export.sheets().len() + export.missing().len(),
-            Self::Notes(vault) => vault.leaves().len(),
+            Self::Notes(vault) => notes::count(vault),
         }
     }
 
@@ -273,7 +282,7 @@ impl<R> Source<R> {
                 let sheet = export.sheets().get(index(ordinal))?;
                 Some(zettel::source_id(sheet).into())
             }
-            Self::Notes(vault) => Some((&*vault.leaves().get(index(ordinal))?.id).into()),
+            Self::Notes(vault) => Some((&*notes::leaf(vault, index(ordinal))?.id).into()),
         }
     }
 
@@ -284,7 +293,7 @@ impl<R> Source<R> {
                 Some(PageTitle::nearest(&note.title))
             }
             Self::Zettel(export) => Some(export.sheets().get(index(ordinal))?.title.clone()),
-            Self::Notes(vault) => Some(vault.leaves().get(index(ordinal))?.title.clone()),
+            Self::Notes(vault) => Some(notes::leaf(vault, index(ordinal))?.title.clone()),
         }
     }
 
@@ -296,7 +305,7 @@ impl<R> Source<R> {
                 let sheet = export.sheets().get(index(ordinal))?;
                 Some(zettel::labelled(export, sheet))
             }
-            Self::Notes(vault) => vault.leaves().get(index(ordinal)).map(notes::labelled),
+            Self::Notes(vault) => notes::leaf(vault, index(ordinal)).map(notes::labelled),
         }
     }
 

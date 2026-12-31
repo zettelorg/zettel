@@ -12,6 +12,9 @@ const LONGEST: usize = 64 << 10;
 const MOST: usize = 500;
 const DEEPEST: usize = 16;
 
+/// What the comments of a front matter are called, which are of no property.
+const COMMENTS: &str = "#";
+
 /// What is at the top of a note, and the rest of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Front {
@@ -22,6 +25,19 @@ pub enum Front {
         language: &'static str,
         text: String,
     },
+}
+
+impl Front {
+    /// Whether the plugin for Excalidraw keeps a drawing in this note.
+    #[must_use]
+    pub fn is_of_drawing(&self) -> bool {
+        const SIGN: &str = "excalidraw-plugin";
+        match self {
+            Self::None => false,
+            Self::Properties(properties) => properties.iter().any(|it| it.name == SIGN),
+            Self::Source { text, .. } => text.contains(SIGN),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,8 +136,17 @@ fn properties(text: &str) -> Option<Vec<Property>> {
     for event in Parser::new_from_str(text) {
         let (event, _) = event.ok()?;
         match event {
+            // No row has a place for a type or for the name of an anchor.
+            Event::MappingStart { anchor_id, tag, .. }
+            | Event::SequenceStart { anchor_id, tag, .. }
+            | Event::Scalar { anchor_id, tag, .. }
+                if anchor_id != 0 || tag.is_some() =>
+            {
+                return None;
+            }
             Event::MappingStart { .. } => read.begin(Around::Map(None))?,
             Event::SequenceStart { .. } => read.begin(Around::LIST)?,
+            Event::Comment { value, .. } => read.comments.push(value.trim().to_owned()),
             Event::MappingEnd { .. } | Event::SequenceEnd { .. } => read.end()?,
             Event::Scalar { value, .. } => read.value(&value)?,
             Event::Alias { .. } | Event::UnresolvedAlias { .. } => return None,
@@ -135,6 +160,10 @@ fn properties(text: &str) -> Option<Vec<Property>> {
             | _ => {}
         }
     }
+    if !read.comments.is_empty() {
+        let comments = Value::Several(std::mem::take(&mut read.comments));
+        read.add(Some(COMMENTS.to_owned()), comments)?;
+    }
     Some(read.found)
 }
 
@@ -142,7 +171,9 @@ fn properties(text: &str) -> Option<Vec<Property>> {
 #[derive(Default)]
 struct Reading {
     found: Vec<Property>,
-    open: Vec<Around>,
+    /// What is open, each with how many were found before it.
+    open: Vec<(Around, usize)>,
+    comments: Vec<String>,
     /// The names of what is around the open one.
     path: Vec<String>,
 }
@@ -151,20 +182,24 @@ impl Reading {
     fn begin(&mut self, inner: Around) -> Option<()> {
         let is_map = matches!(inner, Around::Map(_));
         match self.open.last_mut() {
-            Some(around) => self.path.push(around.name()?),
+            Some((around, _)) => self.path.push(around.name()?),
             None if is_map => {}
             None => return None,
         }
-        self.open.push(inner);
+        self.open.push((inner, self.found.len()));
         (self.open.len() <= DEEPEST).then_some(())
     }
 
     fn end(&mut self) -> Option<()> {
-        let ended = self.open.pop();
-        if let Some(Around::List { texts, next }) = ended
-            && (!texts.is_empty() || next == 1)
-        {
-            self.add(None, Value::Several(texts))?;
+        match self.open.pop()? {
+            (Around::List { texts, next }, _) if !texts.is_empty() || next == 1 => {
+                self.add(None, Value::Several(texts))?;
+            }
+            // Its name is all that there is of it.
+            (Around::Map(_), before) if before == self.found.len() && !self.path.is_empty() => {
+                self.add(None, Value::One(String::new()))?;
+            }
+            (Around::List { .. } | Around::Map(_), _) => {}
         }
         self.path.pop();
         Some(())
@@ -173,7 +208,7 @@ impl Reading {
     fn value(&mut self, value: &str) -> Option<()> {
         // The parser says that of nothing as well.
         let value = if value == "~" { "" } else { value }.to_owned();
-        let name = match self.open.last_mut()? {
+        let name = match &mut self.open.last_mut()?.0 {
             Around::Map(name @ None) => {
                 *name = Some(value);
                 return Some(());
@@ -215,7 +250,7 @@ mod tests {
 
     #[test]
     fn properties_are_what_is_written() {
-        let text = "---\ntitle: \"The: trip\"\ntags: [travel, a/b]\nversion: 1.10\nempty:\nlink: \"[[Plan]]\"\nauthor:\n  name: Ana\n  pets:\n    - Tom\n    - name: Bo\n---\nText\n---\n";
+        let text = "---\ntitle: \"The: trip\"\ntags: [travel, a/b]\nversion: 1.10\nempty:\nlink: \"[[Plan]]\"\nnone: {}\n# why\nauthor: # who\n  name: Ana\n  pets:\n    - Tom\n    - name: Bo\n---\nText\n---\n";
         let one = |name: &str, texts: &[&str]| {
             (
                 name.to_owned(),
@@ -230,9 +265,11 @@ mod tests {
                 one("version", &["1.10"]),
                 one("empty", &[""]),
                 one("link", &["[[Plan]]"]),
+                one("none", &[""]),
                 one("author.name", &["Ana"]),
                 one("author.pets.2.name", &["Bo"]),
                 one("author.pets", &["Tom"]),
+                one("#", &["why", "who"]),
             ]
         );
         assert_eq!(split(text).1, "Text\n---\n");
@@ -292,16 +329,43 @@ mod tests {
         }
     }
 
+    /// What somebody can have written, without the signs that YAML has between it.
+    fn words(text: &str) -> Vec<String> {
+        let mut words: Vec<String> = text
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_owned)
+            .collect();
+        words.sort_unstable();
+        words
+    }
+
     proptest! {
-        /// Whatever it is, all of it is in one of the two or in the rest.
+        /// Whatever it is, each of its words is in the front or in the rest, as often as it is there.
         #[test]
-        fn nothing_of_a_front_goes_away(inside in "[a-c:\\-\\[\\]{}&*!|> \\n\"']{0,60}") {
+        fn nothing_of_a_front_goes_away(
+            pieces in prop::collection::vec(prop_oneof![
+                4 => Just(None),
+                6 => prop::sample::select(vec![
+                    ": ", ":\n  ", "\n", "\n", "\n- ", "- ", "\n  ", "[", "]", ", ", "{", "}", "#", " # ", "\"", "'", "|\n  ", ">\n  ", "&x ", "*x", "!t ", "\n---\n", "\n\n",
+                ]).prop_map(Some),
+            ], 0..24),
+        ) {
+            // Each word is another one, and none is in another one.
+            let inside: String = (10..).zip(&pieces).map(|(at, piece)| piece.map_or_else(|| format!("w{at}"), str::to_owned)).collect();
             let text = format!("---\n{inside}\n---\nrest");
             let (front, rest) = split(&text);
+            let mut kept = rest.to_owned();
             match front {
-                Front::None => prop_assert!(rest == text || inside.split("\n---").next().unwrap_or("").trim().is_empty() || inside.starts_with("---")),
-                Front::Properties(_) => prop_assert!(rest.ends_with("rest")),
-                Front::Source { text: source, .. } => prop_assert!(text.contains(&source)),
+                Front::None => {}
+                Front::Properties(properties) => for property in properties {
+                    kept = format!("{kept} {} {}", property.name, property.value.texts().join(" "));
+                },
+                Front::Source { text, .. } => kept = format!("{kept} {text}"),
+            }
+            let kept = words(&kept);
+            for word in words(&inside) {
+                prop_assert!(kept.contains(&word), "{word} is lost: {text:?}");
             }
         }
     }

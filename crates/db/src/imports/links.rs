@@ -2,7 +2,7 @@
 //!
 //! They are the last steps of a run. When an import ends in another way, they are stored as far as the pages are
 //! there. The others wait for a later import of the same notes, which makes those pages with the ids that they were
-//! to have: see `start.rs`.
+//! to have: see `existing.rs`.
 
 use sqlx::PgConnection;
 use uuid::Uuid;

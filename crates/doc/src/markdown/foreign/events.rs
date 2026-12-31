@@ -1,6 +1,7 @@
 //! What the parser finds in a text from elsewhere, as the steps that make a page of it.
 
 mod links;
+mod web;
 
 use std::collections::VecDeque;
 use std::iter::Peekable;
@@ -251,9 +252,7 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
             true => words.trim_start().to_owned().into(),
             false => words,
         };
-        if !words.is_empty() {
-            self.push(Step::Piece(Piece::Text(words)));
-        }
+        self.words_of_text(words);
     }
 
     /// The text of a task that is neither open nor done, such as `[/] half`.
@@ -355,7 +354,7 @@ impl<'a, 's, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, 's, I> {
         }
         self.in_title = goes_on || !title.is_empty();
         if self.in_title {
-            self.push(text(title));
+            self.words_of_text(title.into());
         } else {
             // Its first line is that of the callout.
             self.events

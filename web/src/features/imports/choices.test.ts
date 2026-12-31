@@ -14,12 +14,13 @@ const chosen: Choices = {
   unticked: ["todo", "كتاب"],
   unlinked: "leave",
   parent: { in: "page", page_id: testId("PageId", 7) },
+  folder: "go_on",
 };
 
 describe("what was chosen for an import", () => {
   it("is what is chosen before anybody has, until somebody does", () => {
     expect(readChoices(one)).toEqual(noChoices);
-    expect(noChoices).toEqual({ unticked: [], unlinked: "append", parent: null });
+    expect(noChoices).toEqual({ unticked: [], unlinked: "append", parent: null, folder: null });
   });
 
   it("is kept in this browser as it was chosen, a space as well as a page", () => {

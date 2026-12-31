@@ -3,17 +3,16 @@
 use std::collections::HashMap;
 
 use serde::Deserialize;
-use sqlx::{FromRow, PgConnection};
+use sqlx::FromRow;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, BlockColor, Import, ImportId, ImportReport, ImportSource, Made,
-    PageTitle, ReportedLabels, StartImport, TagName, UnlinkedChoice, UserId, WorkspaceId,
-    WorkspaceRole,
+    PageTitle, ReportedLabels, StartImport, TagName, UnlinkedChoice, UserId, WorkspaceRole,
 };
 
+use super::existing::{goes_on, mark_existing};
 use super::job::{ChosenTag, ImportChoices};
 use super::list::{import_on, import_room};
-use crate::access::{as_person, as_reader, readable_cte};
 use crate::public::Publicity;
 use crate::tags::ensure_colored_tags;
 use crate::tree::insert_import_root;
@@ -28,102 +27,6 @@ fn root_title(source: ImportSource) -> PageTitle {
         ImportSource::Markdown => "Imported from Markdown",
         ImportSource::Obsidian => "Imported from Obsidian",
     })
-}
-
-/// `known`: what earlier imports have of the pending notes of `$5`, whoever made them. `made`: those of them whose page
-/// is there and can be opened by the caller. `found`: for each note the newest of these.
-///
-/// A page that they cannot open is as good as none, and nothing here says that it is there. Every program
-/// gives a note an id that no other has. Trilium has a few that are the same in each instance, such as `root`. Two people who both
-/// import theirs would find each other's by those. So such an id only counts between two imports that have
-/// another note in common.
-///
-/// A note in a folder of Markdown has no id at all: it is known by its path, which begins with a `/`. Two folders that have
-/// nothing to do with each other can both have a `README.md` and a note for each day. So paths only count between two imports of
-/// one folder, and that they are if at least half of the notes that both have say the same: `is_same`. A note of a folder that was
-/// moved or renamed since is another one.
-///
-/// The notes were stored a moment ago, so Postgres does not know yet how many there are. The `OFFSET 0` keeps it
-/// from comparing all of them with all others: each is looked up by its id.
-macro_rules! existing_cte {
-    () => {
-        concat!(
-            readable_cte!(),
-            ", known AS MATERIALIZED (
-       SELECT n.ordinal, n.source_id ~ '^(root$|_|/)' AS is_in_all,
-              n.source_sum = old.source_sum AS is_same, old.import_id, old.page_id, old.state,
-              n.is_hopeless, n.files_charge, n.unlinked_charge
-         FROM import_items n
-        CROSS JOIN LATERAL (
-          SELECT o.workspace_id, o.import_id, o.page_id, o.state, o.source_sum FROM import_items o
-           WHERE o.source_id = n.source_id AND o.state <> 'skipped' AND o.state <> 'clone' OFFSET 0) old
-        WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.state = 'pending'
-          AND old.workspace_id = $1 AND old.import_id <> $5
-     ), alike AS (
-       SELECT import_id FROM known GROUP BY import_id
-       HAVING bool_or(NOT is_in_all)
-           OR count(is_same) > 0 AND 2 * count(*) FILTER (WHERE is_same) >= count(is_same)
-     ), made AS (
-       SELECT k.ordinal, k.import_id, p.id AS page_id, k.files_charge, k.unlinked_charge
-         FROM known k JOIN pages p ON p.workspace_id = $1 AND p.id = k.page_id AND p.trashed_at IS NULL
-        WHERE (k.state = 'imported' OR k.state = 'failed' AND k.is_hopeless)
-          AND p.access_list_id IN (SELECT id FROM readable)
-          AND (NOT k.is_in_all OR k.import_id IN (SELECT import_id FROM alike))
-     ), found AS (
-       SELECT DISTINCT ON (ordinal) * FROM made ORDER BY ordinal, import_id DESC
-     )"
-        )
-    };
-}
-
-const MARK_EXISTING: &str = concat!(
-    existing_cte!(),
-    " UPDATE import_items n SET state = 'existing', page_id = found.page_id, files_charge = 0, unlinked_charge = 0,
-            warnings = '[]'
-        FROM found WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.ordinal = found.ordinal
-      RETURNING n.ordinal"
-);
-
-/// Gives the notes that get a page now the ids that these were to have in an import that did not come to its end. The
-/// pages which that has made name them already. It is one of the caller, or one that has made pages which they can open:
-/// of any other they must not find out that it was there.
-const TAKE_OVER_IDS: &str = concat!(
-    existing_cte!(),
-    ", promised AS (
-       SELECT DISTINCT ON (k.ordinal) k.ordinal, k.page_id
-         FROM known k JOIN imports i ON i.workspace_id = $1 AND i.id = k.import_id
-        WHERE k.state = 'pending' AND i.status IN ('failed', 'cancelled')
-          AND (i.created_by = $2 OR k.import_id IN (SELECT import_id FROM made))
-          AND (NOT k.is_in_all OR k.import_id IN (SELECT import_id FROM alike))
-          AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.workspace_id = $1 AND p.id = k.page_id)
-        ORDER BY k.ordinal, k.import_id IN (SELECT import_id FROM made) DESC, k.import_id DESC
-     ) UPDATE import_items n SET page_id = promised.page_id
-         FROM promised WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.ordinal = promised.ordinal
-       RETURNING n.ordinal"
-);
-
-const COUNT_EXISTING: &str = concat!(
-    existing_cte!(),
-    " SELECT count(*) AS notes, coalesce(sum(files_charge), 0)::bigint AS files_charge,
-             coalesce(sum(unlinked_charge), 0)::bigint AS unlinked_charge FROM found"
-);
-
-/// The notes of an import that have a page already, and what their files would count for the workspace.
-#[derive(Debug, Default, FromRow)]
-pub(super) struct Existing {
-    pub(super) notes: i64,
-    pub(super) files_charge: i64,
-    pub(super) unlinked_charge: i64,
-}
-
-/// What would be marked if `creator` started the import now.
-pub(super) async fn existing(
-    conn: &mut PgConnection,
-    (workspace, import): (WorkspaceId, ImportId),
-    creator: UserId,
-) -> Result<Existing, DbError> {
-    let counted = as_person::<Existing>(COUNT_EXISTING, workspace, creator, AccessLevel::Full);
-    Ok(counted.bind(import.0).fetch_one(conn).await?)
 }
 
 #[derive(FromRow)]
@@ -224,12 +127,13 @@ async fn check_room(
 impl Db {
     /// Starts an import that is ready: makes its root page under the chosen parent and the chosen tags, and
     /// marks as `existing` every note whose page is there from an earlier import, outside of the trash, and
-    /// can be opened by the caller. A page that they cannot open is not mentioned: the note is imported.
+    /// can be opened by the caller. A page that they cannot open is not mentioned: the note is imported. Of a folder that is so
+    /// only if the import goes on with an earlier one: see [`EarlierFolder`](zettel_api::EarlierFolder).
     ///
     /// # Errors
     ///
     /// [`Refusal::NO_IMPORT`]; [`Refusal::NOT_YOUR_IMPORT`]; [`Refusal::IMPORT_NOT_READY`];
-    /// [`Refusal::NO_SUCH_LABEL`]; [`Refusal::NO_ROOM_FOR_IMPORT`]; `conflict` if the workspace would have more
+    /// [`Refusal::NO_SUCH_LABEL`]; [`Refusal::NO_FOLDER`]; [`Refusal::NO_EARLIER_FOLDER`]; [`Refusal::NO_ROOM_FOR_IMPORT`]; `conflict` if the workspace would have more
     /// than 5,000 tags; [`Refusal::WOULD_BE_PUBLIC`]; [`Constraint::ImportRunning`](crate::Constraint::ImportRunning); and as for a new page in
     /// the parent. Otherwise fails if a query fails.
     pub async fn start_import(
@@ -252,7 +156,9 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Member)?;
         let import_row = seen(&mut tx, import).await?;
-        let title = root_title(import_row.source()?);
+        let source = import_row.source()?;
+        let title = root_title(source);
+        let is_folder = matches!(source, ImportSource::Markdown | ImportSource::Obsidian);
         let root = insert_import_root(&mut tx, start.parent, &title).await;
         // Whoever cannot open the parent hears of nothing else. That an admin may not write there is not the
         // reason why they cannot start the import of somebody else.
@@ -284,11 +190,8 @@ impl Db {
         )
         .execute(tx.conn())
         .await?;
-        // First the ids: which import they come from is seen by the pages that it has made of the other notes.
-        let taken_over = as_reader::<(i32,)>(TAKE_OVER_IDS, tx.scope()).bind(import.0);
-        taken_over.fetch_all(tx.conn()).await?;
-        let marked = as_reader::<(i32,)>(MARK_EXISTING, tx.scope()).bind(import.0);
-        marked.fetch_all(tx.conn()).await?;
+        let goes_on = goes_on(&mut tx, import, (is_folder, start.earlier_folder)).await?;
+        mark_existing(&mut tx, import, (goes_on, start.unlinked_attachments)).await?;
         check_room(&mut tx, import, start.unlinked_attachments).await?;
         tx.tell_made(Made::Page { page_id: root });
         let started = import_on(tx.conn(), scope, import).await?;

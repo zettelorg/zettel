@@ -18,16 +18,18 @@ mod text;
 mod tree;
 
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Seek, Write};
+use std::fmt;
+use std::io::{ErrorKind, Read, Seek, Write};
 use std::sync::Arc;
 
+use time::OffsetDateTime;
 use zettel_api::{OtherName, PageEdit, PageTitle};
 use zettel_doc::markdown::{Address, Dialect, glance, weigh_markdown};
 
 use self::canvas::{PER_BYTE, cards};
 use self::dates::{are_told, of_archive};
 use self::front::split;
-use self::names::Names;
+use self::names::{Names, folded};
 use self::said::Said;
 use self::tree::Plan;
 use crate::archive::{Archive, ArchiveError, EntryPath, IgnoredEntry};
@@ -94,6 +96,7 @@ pub struct Vault<R> {
     dialect: Dialect,
     leaves: Vec<Leaf>,
     files: Vec<VaultFile>,
+    loose: Leaf,
     /// Every path that is not hidden, sorted, and what is there. Without the one folder around all of them.
     paths: Vec<EntryPath>,
     root: usize,
@@ -104,6 +107,25 @@ pub struct Vault<R> {
     hidden: usize,
     most_of_note: u64,
     held_bytes: usize,
+    now: OffsetDateTime,
+}
+
+/// The page of the files that are in no folder with a page.
+fn loose_files() -> Leaf {
+    Leaf {
+        id: tree::id(""),
+        kind: Kind::Files,
+        title: PageTitle::nearest("Files"),
+        other_names: Vec::new(),
+        tags: Vec::new(),
+        times: None,
+        parent: None,
+        is_too_deep: false,
+        sum: None,
+        note: None,
+        folder: Arc::from(""),
+        files: Vec::new(),
+    }
 }
 
 /// Counts what is kept of an archive.
@@ -127,7 +149,7 @@ impl Held {
     }
 }
 
-fn is_hidden(path: &str) -> bool {
+pub(crate) fn is_hidden(path: &str) -> bool {
     let is_hidden = |name: &str| name.starts_with('.') || OF_SYSTEMS.contains(&name);
     path.split('/').any(is_hidden)
 }
@@ -153,11 +175,37 @@ fn root_of(paths: &[EntryPath]) -> usize {
     }
 }
 
+/// What the time is, and whether somebody still waits.
+#[derive(Clone, Copy)]
+pub struct Asked<'a> {
+    /// No note was made after it.
+    pub now: OffsetDateTime,
+    /// It is asked between two notes, because nothing can end this from outside.
+    pub is_over: &'a dyn Fn() -> bool,
+}
+
+impl fmt::Debug for Asked<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Asked")
+            .field("now", &self.now)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Asked<'_> {
+    fn go_on(&self) -> Result<(), ArchiveError> {
+        match (self.is_over)() {
+            true => Err(ArchiveError::Read(ErrorKind::Interrupted.into())),
+            false => Ok(()),
+        }
+    }
+}
+
 /// What a look at a note has found.
 struct Glanced {
     said: Said,
-    /// The files that it names.
-    files: Vec<usize>,
+    /// The files that it shows if it is plain Markdown, and if it is a note of Obsidian, where an address can be a name.
+    files: [Vec<usize>; 2],
     /// Whether it names something that is there in the way of Obsidian.
     names_notes: bool,
 }
@@ -168,8 +216,8 @@ impl<R: Read + Seek> Vault<R> {
     /// # Errors
     ///
     /// [`ImportError::Meta`] if there are more notes, folders and names than the limits allow, and [`ImportError::Archive`]
-    /// if the archive can no longer be read.
-    pub fn of(archive: Archive<R>, limits: &Limits) -> Result<Self, ImportError> {
+    /// if the archive can no longer be read, or nobody waits for this any more.
+    pub fn of(archive: Archive<R>, limits: &Limits, asked: Asked<'_>) -> Result<Self, ImportError> {
         let mut held = Held {
             bytes: 0,
             most: limits.max_held_bytes.saturating_sub(archive.held_bytes()),
@@ -195,6 +243,7 @@ impl<R: Read + Seek> Vault<R> {
             dialect: Dialect::Markdown,
             leaves: Vec::new(),
             files: Vec::new(),
+            loose: loose_files(),
             things: std::mem::take(&mut plan.things),
             folders: std::mem::take(&mut plan.folders),
             names,
@@ -203,27 +252,37 @@ impl<R: Read + Seek> Vault<R> {
             hidden,
             most_of_note: limits.max_body_bytes,
             held_bytes: 0,
+            now: asked.now,
             archive,
         };
         let mut said = Vec::with_capacity(plan.leaves.len());
-        let mut shown = HashSet::new();
+        let mut shown = [HashSet::new(), HashSet::new()];
         let mut is_vault = has_settings;
         for leaf in &plan.leaves {
+            asked.go_on()?;
             let mut of_note = Said::default();
             let entry = leaf.note.and_then(|at| vault.paths.get(at)).cloned();
             if let Some(entry) = entry
                 && let Some(found) = vault.glanced(&entry, leaf, held.left())?
             {
                 is_vault |= found.names_notes;
-                shown.extend(found.files);
+                for (shown, files) in shown.iter_mut().zip(found.files) {
+                    shown.extend(files);
+                }
                 held.add(found.said.bytes())?;
                 of_note = found.said;
             }
             said.push(of_note);
         }
+        let [of_markdown, of_obsidian] = shown;
+        let shown = match is_vault {
+            true => of_obsidian,
+            false => of_markdown,
+        };
         if is_vault {
             vault.dialect = Dialect::Obsidian;
         }
+        asked.go_on()?;
         vault.finish(plan, said, &shown, held)
     }
 
@@ -245,10 +304,10 @@ impl<R: Read + Seek> Vault<R> {
         let (front, body) = split(&text);
         let mut said = Said::default();
         if let Front::Properties(properties) = front {
-            said.read(properties);
+            said.read(properties, self.now);
         }
         if weigh_markdown(body) > room {
-            let (files, names_notes) = (Vec::new(), false);
+            let (files, names_notes) = (Default::default(), false);
             return Ok(Some(Glanced {
                 said,
                 files,
@@ -256,12 +315,19 @@ impl<R: Read + Seek> Vault<R> {
             }));
         }
         let found = glance(body);
-        let (mut files, mut names_notes) = (Vec::new(), false);
+        let (mut files, mut names_notes) = (<[Vec<usize>; 2]>::default(), false);
         for address in found.addresses() {
-            let leads = self.find(&leaf.folder, address, true);
-            names_notes |= leads.is_some() && matches!(address, Address::Name(_));
-            if let Some(Thing::File(file)) = leads {
-                files.push(file);
+            let is_name = matches!(address, Address::Name(_));
+            for (files, is_vault) in files.iter_mut().zip([false, true]) {
+                // Double brackets are only text in plain Markdown.
+                if is_name && !is_vault {
+                    continue;
+                }
+                let leads = self.find(&leaf.folder, address, is_vault);
+                names_notes |= leads.is_some() && is_name;
+                if let Some(Thing::File(file)) = leads {
+                    files.push(file);
+                }
             }
         }
         said.heading = found.heading;
@@ -320,7 +386,7 @@ impl<R: Read + Seek> Vault<R> {
         let (front, body) = split(&text);
         let front = match front {
             Front::Properties(properties) => {
-                let rest = Said::default().read(properties);
+                let rest = Said::default().read(properties, self.now);
                 match rest.is_empty() {
                     true => Front::None,
                     false => Front::Properties(rest),
@@ -365,18 +431,23 @@ impl<R> Vault<R> {
         let are_told = are_told(notes.map(changed));
         for (planned, said) in plan.leaves.iter().zip(said) {
             let of_archive = of_archive(changed(planned).filter(|_| are_told));
-            let edited = said.changed.or(of_archive).or(said.made);
-            let made = said.made.or(edited);
+            let edited = said.changed.or(of_archive).or(said.made).or(said.date);
+            // It cannot be when it was made if the note was changed before it.
+            let date = said.date.filter(|date| Some(*date) <= edited);
+            let made = said.made.or(date).or(edited);
             let heading = said
                 .heading
                 .filter(|_| !is_vault)
                 .map(|it| PageTitle::nearest(&it));
             let heading = heading.filter(|it| !it.as_str().is_empty());
             let name = PageTitle::nearest(&planned.name);
+            let title = said.title.or(heading).unwrap_or_else(|| name.clone());
             let mut other_names = said.aliases;
-            // Whoever looks for a note of Obsidian looks for the name of its file.
-            if is_vault && said.title.as_ref().is_some_and(|title| *title != name) {
-                other_names.extend(OtherName::try_from(planned.name.clone()).ok());
+            // Whoever looks for a note looks for the name of its file, and it is all that tells `2026-01-05` from
+            // `2026-01-06` if both begin with "Notes".
+            let has_name = |known: &str| folded(known) == folded(name.as_str());
+            if !has_name(title.as_str()) && !other_names.iter().any(|it| has_name(it.as_str())) {
+                other_names.extend(OtherName::try_from(name.as_str().to_owned()).ok());
             }
             other_names.dedup();
             other_names.truncate(PageEdit::MAX_OTHER_NAMES);
@@ -388,7 +459,7 @@ impl<R> Vault<R> {
             self.leaves.push(Leaf {
                 id: planned.id.clone(),
                 kind: planned.kind,
-                title: said.title.or(heading).unwrap_or(name),
+                title,
                 other_names,
                 tags,
                 times: made.zip(edited),
@@ -408,45 +479,18 @@ impl<R> Vault<R> {
             let id = tree::id(entry.as_str().get(self.root..).unwrap_or_default());
             held.add(size_of::<VaultFile>() + id.len())?;
             self.files.push(VaultFile { entry, id });
-            let owner = match owner {
-                Some(owner) => Some(*owner),
+            let leaf = match owner {
+                Some(owner) => self.leaves.get_mut(*owner),
                 // Nothing would show it, and nobody would know of it.
-                None if !shown.contains(&file) => Some(self.loose_files()),
+                None if !shown.contains(&file) => Some(&mut self.loose),
                 None => None,
             };
-            if let Some(leaf) = owner.and_then(|owner| self.leaves.get_mut(owner)) {
+            if let Some(leaf) = leaf {
                 leaf.files.push(file);
             }
         }
         self.held_bytes = held.bytes;
         Ok(self)
-    }
-
-    /// The page of the files that are in no folder with a page.
-    fn loose_files(&mut self) -> usize {
-        let last = self.leaves.len().saturating_sub(1);
-        if self
-            .leaves
-            .last()
-            .is_some_and(|leaf| leaf.kind == Kind::Files)
-        {
-            return last;
-        }
-        self.leaves.push(Leaf {
-            id: tree::id(""),
-            kind: Kind::Files,
-            title: PageTitle::nearest("Files"),
-            other_names: Vec::new(),
-            tags: Vec::new(),
-            times: None,
-            parent: None,
-            is_too_deep: false,
-            sum: None,
-            note: None,
-            folder: Arc::from(""),
-            files: Vec::new(),
-        });
-        self.leaves.len() - 1
     }
 
     /// The archive that the notes came in.
@@ -467,7 +511,13 @@ impl<R> Vault<R> {
         self.dialect
     }
 
-    /// Every page, parents before children and siblings in their order.
+    /// The page of the files that no note shows and that are in no folder with a page. There may be none.
+    #[must_use]
+    pub fn loose(&self) -> &Leaf {
+        &self.loose
+    }
+
+    /// Every other page, parents before children and siblings in their order.
     #[must_use]
     pub fn leaves(&self) -> &[Leaf] {
         &self.leaves
@@ -500,7 +550,7 @@ impl<R> Vault<R> {
         self.archive.guessed_names()
     }
 
-    /// What else of the archive could not be used.
+    /// The files that somebody would miss and that stay out, each with the reason.
     pub fn unusable(&self) -> impl Iterator<Item = &IgnoredEntry> {
         let ignored = self.archive.ignored().iter();
         ignored.filter(|entry| !is_hidden(&entry.name))

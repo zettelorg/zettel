@@ -100,6 +100,7 @@ fn a_note_takes_no_more_memory_than_it_may() -> Result<()> {
         "==a== ".repeat(10_000),
         "> ".repeat(2_000) + "x",
         "%%a%% `b` ".repeat(8_000),
+        "https://a.org ".repeat(8_000),
         embedded,
         format!("---\n{}---\nx", "key: value\n".repeat(400)),
         "[x][a]\n\n".repeat(3_000) + "[a]: https://example.org/" + &"y".repeat(1_500),
@@ -129,13 +130,34 @@ fn a_note_takes_no_more_memory_than_it_may() -> Result<()> {
 /// Nothing gets lost in a note of any kind: each word is on its page, in its text or in the table at its top.
 #[test]
 fn every_word_is_on_the_page() -> Result<()> {
-    let text = "---\ntitle: T\nk1: w1\nk2: [w2, \"[[w3]]\"]\n---\n# w4\n\nw5 [w6](w7.md) ![w8](w9.png) [[w10|w11]] ![[w12]]\n\n> [!w13]- w14\n> w15\n\n- [w] w16\n\n[^w17]: w18\n\n<w19>w20</w19>\n\n$w21$ `w22`\n\n```w23\nw24\n```\n\n| w25 |\n|---|\n| w26 | w27 |\n";
+    // No word is a part of another one.
+    let text = "---\ntitle: T\nk1: w01\nk2: [w02, \"[[w03]]\"] # w28\ndate: 2099-01-01\n---\n# w04\n\nw05 [w06](w07.md) ![w08](w09.png) [[w10|w11]] ![[w12]]\n\n> [!w13]- w14\n> w15\n\n- [w] w16\n\n[^w17]: w18\n\n<w19>w20</w19>\n\n$w21$ `w22`\n\n```w23\nw24\n```\n\n| w25 |\n|---|\n| w26 | w27 |\n\n100%% w29\n\nhttps://w30.org/w31, 50%% w32\n";
     let mut session = session(pack(&[note("a.md", text), note(".obsidian/x", "")])?)?;
     let whole = made(&mut session, 0)?;
     let page = serde_json::to_string(&whole.parts[0].blocks)?.to_lowercase();
-    for word in (1..=27).map(|number| format!("w{number}")) {
+    let words = (1..=32).map(|number| format!("w{number:02}"));
+    for word in words.chain(["2099-01-01".to_owned()]) {
         assert!(page.contains(&word), "{word} is lost: {page}");
     }
     assert!(weigh(&whole.parts[0].blocks) > 0);
+    Ok(())
+}
+
+/// The plugin for Excalidraw keeps its drawing in a comment of the note, which no page shows.
+#[test]
+fn a_drawing_in_a_note_is_there_as_a_file() -> Result<()> {
+    let text = "---\nexcalidraw-plugin: parsed\n---\n# Text\nBridge ^a1\n%%\n## Drawing\n```json\n{}\n```\n%%\n";
+    let mut session = session(pack(&[
+        note("a.excalidraw.md", text),
+        note(".obsidian/x", ""),
+    ])?)?;
+    let whole = made(&mut session, 0)?;
+    let files: Vec<_> = whole.parts[0]
+        .files
+        .iter()
+        .map(|file| &*file.name)
+        .collect();
+    assert_eq!(files, ["a.excalidraw.md"]);
+    assert!(counts(&whole).contains(&(W::DrawingAsText, 1)));
     Ok(())
 }

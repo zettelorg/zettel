@@ -1,5 +1,11 @@
 import { parseId } from "@/api/boundary";
-import type { ImportId, ParentRef, Timestamp, UnlinkedChoice } from "@/api/types";
+import type {
+  EarlierFolderChoice,
+  ImportId,
+  ParentRef,
+  Timestamp,
+  UnlinkedChoice,
+} from "@/api/types";
 import { readStored, writeStored } from "@/lib/storage";
 
 /**
@@ -14,11 +20,13 @@ export interface Choices {
   unlinked: UnlinkedChoice;
   /** Where the pages go, or `null` while the person has not chosen. */
   parent: ParentRef | null;
+  /** Whether it goes on with an earlier import, or `null` while the server's proposal is what counts. */
+  folder: EarlierFolderChoice | null;
 }
 
 const NAME = "import-choices";
 
-export const noChoices: Choices = { unticked: [], unlinked: "append", parent: null };
+export const noChoices: Choices = { unticked: [], unlinked: "append", parent: null, folder: null };
 
 /** What is kept of one import: its choices, and until when the server keeps the upload. */
 interface Kept {
@@ -39,6 +47,10 @@ function placeOf(kept: unknown): ParentRef | null {
   return page_id === null ? null : { in: "page", page_id };
 }
 
+function folderOf(kept: unknown): EarlierFolderChoice | null {
+  return kept === "go_on" || kept === "as_new" ? kept : null;
+}
+
 /** One import's entry, read as nothing more than what it is: text that anybody can have edited. */
 function keptOf(entry: unknown): Kept | null {
   if (typeof entry !== "object" || entry === null) return null;
@@ -51,6 +63,7 @@ function keptOf(entry: unknown): Kept | null {
       unticked: unticked.filter((name) => typeof name === "string"),
       unlinked: "unlinked" in entry && entry.unlinked === "leave" ? "leave" : "append",
       parent: "parent" in entry ? placeOf(entry.parent) : null,
+      folder: "folder" in entry ? folderOf(entry.folder) : null,
     },
   };
 }
@@ -75,12 +88,12 @@ function readAll(): Map<string, Kept> {
 
 function writeAll(all: ReadonlyMap<string, Kept>): void {
   const entries = [...all].map(([id, { until, choices }]) => {
-    const { unticked, unlinked, parent } = choices;
+    const { unticked, unlinked, parent, folder } = choices;
     const place =
       parent === null
         ? null
         : { in: parent.in, id: parent.in === "space" ? parent.space_id : parent.page_id };
-    return [id, { until, unticked, unlinked, parent: place }] as const;
+    return [id, { until, unticked, unlinked, parent: place, folder }] as const;
   });
   writeStored(NAME, entries.length === 0 ? null : JSON.stringify(Object.fromEntries(entries)));
 }

@@ -1,0 +1,387 @@
+//! Which notes of an import have a page already, from an earlier one.
+//!
+//! Every program gives a note an id that no other has, and by that it is found. **A note in a folder of Markdown has none**: it
+//! is known by its path, and two folders that have nothing to do with each other can both have a `README.md` and a note for
+//! each day. So a path only counts between two imports of one folder. Whether they are of one, the server guesses and a person
+//! decides ([`EarlierFolder`]): whatever goes on with an earlier import puts new notes below pages that are there, and
+//! whoever can open those can open them.
+
+use sqlx::{FromRow, PgConnection};
+use time::OffsetDateTime;
+use uuid::Uuid;
+use zettel_api::{
+    AccessLevel, EarlierFolder, EarlierFolderChoice, ImportId, ImportNeeds, PageId, UnlinkedChoice,
+    UserId, WorkspaceId,
+};
+
+use super::list::import_room;
+use crate::access::{as_person, as_reader, readable_cte};
+use crate::codec::decode;
+use crate::write::WorkspaceTx;
+use crate::{DbError, Refusal};
+
+/// `opened`: what earlier imports have of the pending notes of `$5`, whoever made them, with the page if it is there and can be
+/// opened by the caller. `found`: for each note the newest of these pages, and if `$6` also of a folder.
+///
+/// A page that they cannot open is as good as none, and nothing here says that it is there: what somebody else has imported
+/// counts only as far as they can open it. Trilium has a few ids that are the same in each instance, such as `root`. Two
+/// people who both import theirs would find each other's by those, so such an id only counts between two imports that have
+/// another note in common.
+///
+/// `folders`: the earlier imports that can be of the same folder, because half of the smaller one of the two has the same paths,
+/// counting the notes that say something. It `is_same` if at least three of them and half of the smaller folder say the same as
+/// well: whoever has nothing in common but a template for each day has two folders. `nearest`: the one to ask about.
+///
+/// The notes were stored a moment ago, so Postgres does not know yet how many there are. The `OFFSET 0` keeps it
+/// from comparing all of them with all others: each is looked up by its id.
+macro_rules! existing_cte {
+    () => {
+        concat!(
+            readable_cte!(),
+            ", known AS MATERIALIZED (
+       SELECT n.ordinal, n.source_id ~ '^/' AS is_path, n.source_id ~ '^(root$|_)' AS is_in_all,
+              n.source_sum & 4294967295 > 0 AS says_something, n.source_sum = old.source_sum AS is_same,
+              old.import_id, old.page_id, old.state,
+              old.state IN ('imported', 'existing') OR old.state = 'failed' AND n.is_hopeless AS has_page,
+              n.files_charge, n.unlinked_charge
+         FROM import_items n
+        CROSS JOIN LATERAL (
+          SELECT o.workspace_id, o.import_id, o.page_id, o.state, o.source_sum FROM import_items o
+           WHERE o.source_id = n.source_id AND o.state <> 'skipped' AND o.state <> 'clone' OFFSET 0) old
+        WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.state = 'pending' AND n.source_id <> '/'
+          AND old.workspace_id = $1 AND old.import_id <> $5
+     ), opened AS MATERIALIZED (
+       SELECT k.*, p.id AS open_page
+         FROM known k LEFT JOIN pages p ON p.workspace_id = $1 AND p.id = k.page_id AND p.trashed_at IS NULL AND k.has_page
+              AND p.access_list_id IN (SELECT id FROM readable)
+     ), agreeing AS (
+       SELECT o.import_id, count(*) FILTER (WHERE o.is_same) AS equal, count(*) AS shared
+         FROM opened o JOIN imports i ON i.workspace_id = $1 AND i.id = o.import_id
+        WHERE o.is_path AND o.says_something AND (i.created_by = $2 OR o.open_page IS NOT NULL)
+        GROUP BY o.import_id HAVING bool_or(o.open_page IS NOT NULL)
+     ), folders AS (
+       SELECT a.import_id, a.equal, a.equal >= 3 AND 2 * a.equal >= least(ours.notes, theirs.notes) AS is_same
+         FROM agreeing a CROSS JOIN LATERAL (
+              SELECT count(*) AS notes FROM import_items o
+               WHERE o.workspace_id = $1 AND o.import_id = a.import_id AND o.source_sum & 4294967295 > 0) theirs
+        CROSS JOIN (SELECT count(*) AS notes FROM import_items n
+                     WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.source_sum & 4294967295 > 0) ours
+        WHERE 2 * a.shared >= least(ours.notes, theirs.notes)
+     ), nearest AS (
+       SELECT * FROM folders ORDER BY is_same DESC, equal DESC, import_id DESC LIMIT 1
+     ), same_folder AS (
+       SELECT import_id FROM folders WHERE $6 AND (is_same OR import_id = (SELECT import_id FROM nearest))
+     ), alike AS (
+       SELECT import_id FROM same_folder
+       UNION ALL
+       SELECT import_id FROM known WHERE NOT is_path GROUP BY import_id HAVING bool_or(NOT is_in_all)
+     ), found AS (
+       SELECT DISTINCT ON (ordinal) ordinal, open_page AS page_id, files_charge, unlinked_charge FROM opened
+        WHERE open_page IS NOT NULL AND import_id IN (SELECT import_id FROM alike)
+        ORDER BY ordinal, import_id DESC
+     )"
+        )
+    };
+}
+
+/// `news`: the files of the folder that no page has yet, though the notes that they belong to have one, each with its size.
+/// Those pages stay as they are, so the files go on a page of their own. A file of another size is another one.
+///
+/// What an earlier import was to leave out nobody has, and it comes along now if somebody wants it.
+macro_rules! new_files_cte {
+    () => {
+        concat!(
+            existing_cte!(),
+            ", held AS (
+       SELECT unnest(o.shows) AS id, NULL::bigint AS size FROM import_items o
+        WHERE o.workspace_id = $1 AND o.import_id IN (SELECT import_id FROM same_folder) AND o.state IN ('imported', 'failed')
+       UNION
+       SELECT own ->> 0, (own ->> 1)::bigint FROM imports i
+         JOIN import_items o ON o.workspace_id = i.workspace_id AND o.import_id = i.id
+        CROSS JOIN LATERAL jsonb_array_elements(o.attachments) AS own
+        WHERE i.workspace_id = $1 AND i.id IN (SELECT import_id FROM same_folder) AND o.state IN ('imported', 'failed')
+          AND i.choices ->> 'unlinked_attachments' = 'append'
+     ), ours AS (
+       SELECT n.ordinal, n.attachments, n.unlinked FROM import_items n
+        WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.state = 'pending' AND n.unlinked <> '{}'
+          AND (n.source_id = '/' OR n.ordinal IN (SELECT ordinal FROM found))
+          AND EXISTS (SELECT 1 FROM same_folder)
+     ), news AS (
+       SELECT DISTINCT ON (id) id, size
+         FROM (SELECT ordinal, own ->> 0 AS id, (own ->> 1)::bigint AS size
+                 FROM ours CROSS JOIN LATERAL jsonb_array_elements(attachments) AS own) sized
+         JOIN (SELECT ordinal, unnest(unlinked) AS id FROM ours) loose USING (ordinal, id)
+        WHERE NOT EXISTS (SELECT 1 FROM held h WHERE h.id = sized.id AND (h.size IS NULL OR h.size = sized.size))
+     )"
+        )
+    };
+}
+
+const MARK_EXISTING: &str = concat!(
+    existing_cte!(),
+    " UPDATE import_items n SET state = 'existing', page_id = found.page_id, files_charge = 0, unlinked_charge = 0,
+            warnings = '[]'
+        FROM found WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.ordinal = found.ordinal
+      RETURNING n.ordinal"
+);
+
+/// Gives the notes that get a page now the ids that these were to have in an import that did not come to its end. The
+/// pages which that has made name them already. It is one of the caller, or one that has made pages which they can open:
+/// of any other they must not find out that it was there.
+const TAKE_OVER_IDS: &str = concat!(
+    existing_cte!(),
+    ", made AS (SELECT DISTINCT import_id FROM opened WHERE open_page IS NOT NULL
+     ), promised AS (
+       SELECT DISTINCT ON (k.ordinal) k.ordinal, k.page_id
+         FROM known k JOIN imports i ON i.workspace_id = $1 AND i.id = k.import_id
+        WHERE k.state = 'pending' AND i.status IN ('failed', 'cancelled')
+          AND (i.created_by = $2 OR k.import_id IN (SELECT import_id FROM made))
+          AND (NOT k.is_path AND NOT k.is_in_all OR k.import_id IN (SELECT import_id FROM alike))
+          AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.workspace_id = $1 AND p.id = k.page_id)
+        ORDER BY k.ordinal, k.import_id IN (SELECT import_id FROM made) DESC, k.import_id DESC
+     ) UPDATE import_items n SET page_id = promised.page_id
+         FROM promised WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.ordinal = promised.ordinal
+       RETURNING n.ordinal"
+);
+
+/// The page of the loose files gets those that are new. It comes last, and is not in the list yet if every file is in a folder
+/// with a page.
+const KEEP_NEW_FILES: &str = concat!(
+    new_files_cte!(),
+    " INSERT INTO import_items (workspace_id, import_id, ordinal, source_id, title, note_type, state, page_id, is_read,
+                                attachments, unlinked, unlinked_charge)
+      SELECT $1, $5, (SELECT count(*) FROM import_items WHERE workspace_id = $1 AND import_id = $5 AND source_id <> '/'),
+             '/', 'Files', 'files', 'pending', uuidv7(), TRUE,
+             jsonb_agg(jsonb_build_array(id, size) ORDER BY id), array_agg(id ORDER BY id), sum(storage_charge(size))
+        FROM news HAVING count(*) > 0
+      ON CONFLICT (workspace_id, import_id, ordinal) DO UPDATE
+         SET attachments = excluded.attachments, unlinked = excluded.unlinked, unlinked_charge = excluded.unlinked_charge
+      RETURNING ordinal"
+);
+
+/// If there are no new ones, that page is there already, as it is for a note.
+const MARK_FILES: &str = concat!(
+    existing_cte!(),
+    " UPDATE import_items n SET state = 'existing', page_id = there.page_id, unlinked_charge = 0, warnings = '[]'
+        FROM (SELECT p.id AS page_id FROM import_items o
+                JOIN pages p ON p.workspace_id = $1 AND p.id = o.page_id AND p.trashed_at IS NULL
+               WHERE o.workspace_id = $1 AND o.import_id IN (SELECT import_id FROM same_folder) AND o.source_id = '/'
+                 AND o.state IN ('imported', 'existing') AND p.access_list_id IN (SELECT id FROM readable)
+               ORDER BY o.import_id DESC LIMIT 1) there
+       WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.source_id = '/' RETURNING n.ordinal"
+);
+
+const COUNT_EXISTING: &str = concat!(
+    new_files_cte!(),
+    ", marked AS (
+       SELECT count(*) AS notes, coalesce(sum(files_charge), 0)::bigint AS files_charge,
+              coalesce(sum(unlinked_charge), 0)::bigint AS unlinked_charge FROM found
+     ), loose AS (
+       SELECT count(*) AS notes, coalesce(sum(n.unlinked_charge), 0)::bigint AS charge FROM import_items n
+        WHERE n.workspace_id = $1 AND n.import_id = $5 AND n.source_id = '/'
+     ), new_files AS (SELECT count(*) AS files, coalesce(sum(storage_charge(size)), 0)::bigint AS charge FROM news)
+     SELECT marked.files_charge, new_files.files AS new_files,
+            CASE WHEN nearest.import_id IS NULL OR new_files.files > 0 THEN marked.notes
+                 ELSE marked.notes + loose.notes END AS notes, nearest.import_id AS earlier, i.created_at AS earlier_at, nearest.is_same,
+            CASE WHEN nearest.import_id IS NULL THEN marked.unlinked_charge
+                 ELSE marked.unlinked_charge + loose.charge - new_files.charge END AS unlinked_charge
+       FROM marked CROSS JOIN loose CROSS JOIN new_files LEFT JOIN nearest ON TRUE
+       LEFT JOIN imports i ON i.workspace_id = $1 AND i.id = nearest.import_id"
+);
+
+/// The notes of an import that have a page already, and what their files would count for the workspace. If there is an earlier
+/// import of what can be the same folder, that is how it is for whoever goes on with that.
+#[derive(Debug, Default, FromRow)]
+pub(super) struct Existing {
+    notes: i64,
+    new_files: i64,
+    files_charge: i64,
+    unlinked_charge: i64,
+    earlier: Option<Uuid>,
+    earlier_at: Option<OffsetDateTime>,
+    is_same: Option<bool>,
+}
+
+/// What all files of an import count, and how much room there is.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Charges {
+    pub(super) files: i64,
+    pub(super) unlinked: i64,
+    pub(super) free: i64,
+}
+
+impl Existing {
+    fn proposal(&self) -> Option<EarlierFolderChoice> {
+        self.is_same.map(|is_same| match is_same {
+            true => EarlierFolderChoice::GoOn,
+            false => EarlierFolderChoice::AsNew,
+        })
+    }
+
+    /// What the import finds and takes if nobody says anything else, and what there is to decide.
+    pub(super) fn needs(
+        &self,
+        all: Charges,
+    ) -> Result<(ImportNeeds, Option<EarlierFolder>), DbError> {
+        let found = ImportNeeds {
+            existing: decode(self.notes)?,
+            new_files: decode(self.new_files)?,
+            room: import_room(
+                all.files - self.files_charge,
+                all.unlinked - self.unlinked_charge,
+                all.free,
+            )?,
+        };
+        let earlier = self.earlier.zip(self.earlier_at).zip(self.proposal());
+        let Some(((import, at), proposal)) = earlier else {
+            return Ok((found, None));
+        };
+        let as_new = ImportNeeds {
+            existing: 0,
+            new_files: 0,
+            room: import_room(all.files, all.unlinked, all.free)?,
+        };
+        let proposed = match proposal {
+            EarlierFolderChoice::GoOn => found,
+            EarlierFolderChoice::AsNew => as_new,
+        };
+        let earlier = EarlierFolder {
+            import_id: ImportId(import),
+            at: at.into(),
+            proposal,
+            go_on: found,
+            as_new,
+        };
+        Ok((proposed, Some(earlier)))
+    }
+}
+
+/// What would be marked if `creator` started the import now.
+pub(super) async fn existing(
+    conn: &mut PgConnection,
+    (workspace, import): (WorkspaceId, ImportId),
+    creator: UserId,
+) -> Result<Existing, DbError> {
+    let counted = as_person::<Existing>(COUNT_EXISTING, workspace, creator, AccessLevel::Full);
+    Ok(counted.bind(import.0).bind(true).fetch_one(conn).await?)
+}
+
+/// Whether an import goes on with an earlier one of the same folder: as somebody says it, or as the server proposes it.
+pub(super) async fn goes_on(
+    tx: &mut WorkspaceTx,
+    import: ImportId,
+    (is_folder, said): (bool, Option<EarlierFolderChoice>),
+) -> Result<bool, DbError> {
+    if !is_folder {
+        return match said {
+            None => Ok(false),
+            Some(_choice) => Err(Refusal::NO_FOLDER.into()),
+        };
+    }
+    if said == Some(EarlierFolderChoice::AsNew) {
+        return Ok(false);
+    }
+    let counted = as_reader::<Existing>(COUNT_EXISTING, tx.scope());
+    let counted = counted.bind(import.0).bind(true);
+    let found = counted.fetch_one(tx.conn()).await?;
+    match (said, found.proposal()) {
+        (Some(EarlierFolderChoice::GoOn), None) => Err(Refusal::NO_EARLIER_FOLDER.into()),
+        (Some(EarlierFolderChoice::GoOn), Some(_)) => Ok(true),
+        (Some(EarlierFolderChoice::AsNew), _) => Ok(false),
+        (None, proposal) => Ok(proposal == Some(EarlierFolderChoice::GoOn)),
+    }
+}
+
+/// Marks as `existing` every note whose page is there, and fails if a public link would show what is put below one of those
+/// and nobody has agreed to it.
+pub(super) async fn mark_existing(
+    tx: &mut WorkspaceTx,
+    import: ImportId,
+    (goes_on, unlinked): (bool, UnlinkedChoice),
+) -> Result<(), DbError> {
+    // First the ids: which import they come from is seen by the pages that it has made of the other notes.
+    let taken_over = as_reader::<(i32,)>(TAKE_OVER_IDS, tx.scope()).bind(import.0);
+    taken_over.bind(goes_on).fetch_all(tx.conn()).await?;
+    keep_loose_files(tx, import, (goes_on, unlinked)).await?;
+    let marked = as_reader::<(i32,)>(MARK_EXISTING, tx.scope()).bind(import.0);
+    marked.bind(goes_on).fetch_all(tx.conn()).await?;
+    let filled: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT above.page_id FROM import_items n
+           JOIN import_items above ON above.workspace_id = n.workspace_id AND above.import_id = n.import_id
+                AND above.ordinal = n.parent_ordinal
+          WHERE n.workspace_id = $1 AND n.import_id = $2 AND n.state = 'pending' AND above.state = 'existing'",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(import.0)
+    .fetch_all(tx.conn())
+    .await?;
+    let filled: Vec<PageId> = filled.into_iter().map(PageId).collect();
+    tx.agree_to_publish_below(&filled).await
+}
+
+/// Sees to the page of the files that no note shows: it has the new ones, or is there already, or is left out, because it would
+/// be empty.
+async fn keep_loose_files(
+    tx: &mut WorkspaceTx,
+    import: ImportId,
+    choices: (bool, UnlinkedChoice),
+) -> Result<(), DbError> {
+    let before = pages_of_files(tx, import).await?;
+    settle_page_of_files(tx, import, choices).await?;
+    let more = pages_of_files(tx, import).await? - before;
+    if more == 0 {
+        return Ok(());
+    }
+    // Every note that the report counts comes to something, and nothing else does.
+    sqlx::query(
+        "UPDATE imports SET report = report || jsonb_build_object(
+                  'notes_in_export', (report ->> 'notes_in_export')::bigint + $3,
+                  'importable', (report ->> 'importable')::bigint + $3)
+          WHERE workspace_id = $1 AND id = $2",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(import.0)
+    .bind(more)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+async fn pages_of_files(tx: &mut WorkspaceTx, import: ImportId) -> Result<i64, DbError> {
+    let count = sqlx::query_scalar(
+        "SELECT count(*) FROM import_items WHERE workspace_id = $1 AND import_id = $2 AND source_id = '/'",
+    );
+    let count = count.bind(tx.scope().workspace_id().0).bind(import.0);
+    Ok(count.fetch_one(tx.conn()).await?)
+}
+
+async fn settle_page_of_files(
+    tx: &mut WorkspaceTx,
+    import: ImportId,
+    (goes_on, unlinked): (bool, UnlinkedChoice),
+) -> Result<(), DbError> {
+    if unlinked == UnlinkedChoice::Append {
+        if !goes_on {
+            return Ok(());
+        }
+        for statement in [KEEP_NEW_FILES, MARK_FILES] {
+            let done = as_reader::<(i32,)>(statement, tx.scope()).bind(import.0);
+            if done
+                .bind(goes_on)
+                .fetch_optional(tx.conn())
+                .await?
+                .is_some()
+            {
+                return Ok(());
+            }
+        }
+    }
+    sqlx::query(
+        "DELETE FROM import_items WHERE workspace_id = $1 AND import_id = $2 AND source_id = '/'",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(import.0)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}

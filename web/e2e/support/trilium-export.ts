@@ -52,8 +52,8 @@ export function zip(entries: readonly Entry[]): Buffer {
   return Buffer.concat([...files, listed, ...end]);
 }
 
-/** A vault of Obsidian that somebody has zipped: two notes, one of them in a folder, a picture and the settings. */
-export function vault(): Buffer {
+/** A vault of Obsidian that somebody has zipped: two notes, one of them in a folder, a picture and the settings, and more notes. */
+export function vault(...more: readonly (readonly [path: string, text: string])[]): Buffer {
   const pixel =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
   const trip = [
@@ -71,6 +71,7 @@ export function vault(): Buffer {
     ["Notes/Trip.md", Buffer.from(trip.join("\n"))],
     ["Notes/Kitchen/Soup.md", Buffer.from("Water and salt.")],
     ["Notes/Pictures/map.png", Buffer.from(pixel, "base64")],
+    ...more.map(([path, text]) => [`Notes/${path}`, Buffer.from(text)] as const),
   ]);
 }
 

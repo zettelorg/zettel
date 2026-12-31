@@ -182,7 +182,8 @@ ztl imports get <IMPORT> --workspace friends
 The first sends the file, or packs the folder and sends that, waits until the server has read it, and shows what would become of it: nothing is a page yet. The second makes the
 pages, and the third says how far it is. Name each tag that is to come along with a `--tags` of its own. Without any, say it with
 `--body <FILE>`: `{"parent": {"in": "space", "space_id": "<SPACE>"}, "tags": [], "unlinked_attachments": "append"}`. A file that the server cannot
-import ends the command with 1 and the reason. [import.md](import.md) says what comes along.
+import ends the command with 1 and the reason. If the folder can be one that was imported before, it says so: `--earlier-folder go_on` goes on with that import, and
+`--earlier-folder as_new` makes a new page of every note. [import.md](import.md) says what comes along.
 
 ## 4. In scripts
 

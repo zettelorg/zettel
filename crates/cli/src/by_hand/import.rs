@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use clap::{Arg, ArgMatches, Command, value_parser};
 use reqwest::Method;
+use time::OffsetDateTime;
 use tokio::time::sleep;
-use zettel_api::{FileName, Import, ImportStatus};
+use zettel_api::{EarlierFolderChoice, FileName, Import, ImportStatus};
 use zettel_ops::Catalog;
 
 use self::folder::Packed;
@@ -17,7 +18,7 @@ use crate::aftermath::Aftermath;
 use crate::arguments::WORKSPACE;
 use crate::client::{Client, ClientError, Delivered, GET_IMPORT, Outgoing, Payload, Repeat};
 use crate::credentials::{self, Wanted};
-use crate::output::{Form, remark};
+use crate::output::{Form, note, remark};
 use crate::path::{ApiPath, Segment};
 use crate::problem::Problem;
 use crate::profile::Target;
@@ -148,10 +149,36 @@ pub(super) async fn run(
     may_go_on(&import)?;
     form.answer(&to_json(&import)?)?;
     let id = import.id.0;
+    tell_earlier(&import);
     remark(&format!(
         "Nothing is a page yet. `ztl imports start {id}` makes the pages, and `ztl imports cancel {id}` forgets the file."
     ));
     Ok(())
+}
+
+/// Says that the folder can have been imported before, because the answer to that is to be given with the start.
+fn tell_earlier(import: &Import) {
+    let ImportStatus::Ready {
+        earlier: Some(earlier),
+        ..
+    } = &import.status
+    else {
+        return;
+    };
+    let day = OffsetDateTime::from(earlier.at).date();
+    let notes = earlier.go_on.existing;
+    note(&match earlier.proposal {
+        EarlierFolderChoice::GoOn => format!(
+            "This looks like the folder that was imported on {day}. The import goes on with that: {notes} notes have their \
+             page, and new ones go beside and below those, where whoever can open those can open them. With \
+             `--earlier-folder as_new` every note gets a new page."
+        ),
+        EarlierFolderChoice::AsNew => format!(
+            "This can be the folder that was imported on {day}, but most of it says something else. Every note gets a new \
+             page. With `--earlier-folder go_on` the {notes} notes that have a page keep it, and new ones go beside and below \
+             those, where whoever can open those can open them."
+        ),
+    });
 }
 
 /// Waits until the server has read all of the file.

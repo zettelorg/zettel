@@ -2,9 +2,11 @@
 
 use std::ops::Range;
 
-use zettel_api::{ImportReport, ImportWarning, PageId, ReportedLabels, StartImport};
+use zettel_api::{
+    ImportReport, ImportSkip, ImportWarning, PageId, PageTitle, ReportedLabels, StartImport,
+};
 use zettel_db::imports::{NewItem, NewItemState};
-use zettel_import::{Kind, Leaf, Vault};
+use zettel_import::{IgnoredEntry, IgnoredReason, Kind, Leaf, Vault};
 
 use super::super::labels::Labels;
 use super::super::source::IsOver;
@@ -21,17 +23,74 @@ fn type_of(leaf: &Leaf) -> &'static str {
     }
 }
 
+fn skip(reason: IgnoredReason) -> ImportSkip {
+    match reason {
+        IgnoredReason::Symlink | IgnoredReason::SpecialFile => ImportSkip::NoFile,
+        IgnoredReason::NameNotUtf8 | IgnoredReason::UnsafeName => ImportSkip::UnsafeName,
+        IgnoredReason::TooLarge { .. } => ImportSkip::TooLarge,
+        IgnoredReason::ExpansionTooHigh => ImportSkip::UnpacksTooFar,
+    }
+}
+
+/// How a file is called that stays out, among the types of notes.
+const FILE: &str = "file";
+
+/// What the list has.
+enum Listed<'a> {
+    Page(&'a Leaf),
+    /// A file that somebody would miss.
+    LeftOut(&'a IgnoredEntry),
+}
+
+/// First the pages in their order, then the files that stay out, and at the end the page of the loose files, if there are any.
+fn listed<R>(vault: &Vault<R>) -> impl Iterator<Item = Listed<'_>> {
+    let pages = vault.leaves().iter().map(Listed::Page);
+    let left_out = vault.unusable().map(Listed::LeftOut);
+    let loose = Some(vault.loose()).filter(|loose| !loose.files.is_empty());
+    pages.chain(left_out).chain(loose.map(Listed::Page))
+}
+
+pub(in crate::imports) fn count<R>(vault: &Vault<R>) -> usize {
+    listed(vault).count()
+}
+
+/// The page with this number. That of the loose files is there also if the list does not have it: an import that goes on with
+/// an earlier one can have some.
+pub(in crate::imports) fn leaf<R>(vault: &Vault<R>, at: usize) -> Option<&Leaf> {
+    let is_last = || at == vault.leaves().len() + vault.unusable().count();
+    let loose = || is_last().then_some(vault.loose());
+    vault.leaves().get(at).or_else(loose)
+}
+
 pub(in crate::imports) fn items<R>(
     vault: &Vault<R>,
     range: Range<usize>,
     is_over: IsOver<'_>,
 ) -> Vec<NewItem> {
-    let range = range.take_while(|_| !is_over());
-    let leaves = range.filter_map(|index| Some((index, vault.leaves().get(index)?)));
-    let items = leaves.map(|(index, leaf)| NewItem {
-        ordinal: ordinal(index),
-        source_sum: leaf.sum,
-        ..page(vault, leaf)
+    let items = listed(vault).enumerate().skip(range.start);
+    let items = items.take(range.len()).take_while(|_| !is_over());
+    let items = items.map(|(index, listed)| {
+        let item = match listed {
+            Listed::Page(leaf) => NewItem {
+                source_sum: leaf.sum,
+                ..page(vault, leaf)
+            },
+            Listed::LeftOut(file) => {
+                let state = NewItemState::Skipped(skip(file.reason));
+                let title = PageTitle::nearest(&file.name);
+                let about = (title.as_str(), FILE);
+                item(
+                    &format!("/{}", file.name),
+                    about,
+                    None,
+                    (state, Tally::default()),
+                )
+            }
+        };
+        NewItem {
+            ordinal: ordinal(index),
+            ..item
+        }
     });
     items.collect()
 }
@@ -62,16 +121,20 @@ fn page<R>(vault: &Vault<R>, leaf: &Leaf) -> NewItem {
 /// The report, as far as the list says it.
 pub(in crate::imports) fn report<R>(vault: &Vault<R>, is_over: IsOver<'_>) -> ImportReport {
     let (mut types, mut labels) = (Types::default(), Labels::default());
-    for leaf in vault.leaves().iter().take_while(|_| !is_over()) {
-        types.add(type_of(leaf), None);
-        labels.add(&labelled(leaf));
+    for listed in listed(vault).take_while(|_| !is_over()) {
+        match listed {
+            Listed::Page(leaf) => {
+                types.add(type_of(leaf), None);
+                labels.add(&labelled(leaf));
+            }
+            Listed::LeftOut(file) => types.add(FILE, Some(skip(file.reason))),
+        }
     }
     let (tags, left_out) = labels.most_used(StartImport::MAX_TAGS);
     let mut tally = Tally::default();
     tally.add(ImportWarning::TagsLeftOut, left_out);
     tally.add(ImportWarning::HiddenFiles, vault.hidden());
     tally.add(ImportWarning::NameGuessed, vault.guessed_names());
-    tally.add(ImportWarning::UnusableEntry, vault.unusable().count());
     let (importable, skipped) = (types.importable, types.skipped());
     let (skipped_by, by_type) = types.counts();
     ImportReport {

@@ -331,26 +331,25 @@ impl Plan {
     }
 
     fn keep_files(&mut self, paths: &[String]) {
-        for (at, path) in paths
-            .iter()
-            .enumerate()
-            .filter(|(_, path)| kind_of(path).is_none())
-        {
-            let mut folder = parent_of(path);
-            let owner = loop {
-                if folder.is_empty() {
-                    break None;
-                }
-                if let Some(page) = self.folders.get(&folded(folder)) {
-                    break Some(*page);
-                }
-                folder = parent_of(folder);
-            };
+        let files = paths.iter().enumerate();
+        for (at, path) in files.filter(|(_, path)| kind_of(path).is_none()) {
             if let Some(thing) = self.things.get_mut(at) {
                 *thing = Thing::File(self.files.len());
             }
-            self.files.push((at, owner));
+            self.files.push((at, self.nearest(parent_of(path))));
         }
+    }
+
+    /// The page of the nearest folder that has one. A folder with a page is in one with a page, so half of those that are
+    /// left are out of the question each time: a path can go through two thousand, and an archive have as many such paths
+    /// as it likes.
+    fn nearest(&self, folder: &str) -> Option<usize> {
+        let folder = folded(folder);
+        let mut ends: Vec<usize> = folder.match_indices('/').map(|(at, _)| at).collect();
+        ends.push(folder.len());
+        let page = |end: usize| self.folders.get(folder.get(..end)?).copied();
+        let with_page = ends.partition_point(|end| page(*end).is_some());
+        page(*ends.get(with_page.checked_sub(1)?)?)
     }
 }
 

@@ -37,9 +37,10 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   new limit of either side gets its case in `crates/export/tests/export/reliable.rs`, and no entry is packed tighter than `MOST_RATIO`.
   **A folder of Markdown**, also a vault of Obsidian, is `vault/`: it says what each note is and where each link leads, by paths. What its texts say is read by
   `read_foreign` in `crates/doc/src/markdown/foreign/`, which goes through the one parser and gives [`Changed`] for whatever a page says in another way. Such a note
-  is known by its path: `existing_cte!` in `crates/db/src/imports/start.rs` says when two imports are of one folder. What becomes of properties is
+  is known by its path: `existing_cte!` in `crates/db/src/imports/existing.rs` says when two imports are of one folder. What becomes of properties is
   one function, `crates/server/src/imports/notes/properties.rs`. The made-up vault with every feature is in `crates/test-support/src/vault.rs`, and what becomes of it in
-  `crates/server/tests/http/imports/vault.txt`.
+  `crates/server/tests/http/imports/vault.txt`. Whether a folder is that of an earlier import, the server proposes and a person decides (`imports/existing.rs` in `crates/db`):
+  nothing goes below a page that is there without that.
 - `crates/export` (`zettel-export`): what a workspace is as files in one ZIP: the names (`Name`, which only a `Folder`
   makes, with the room that the longest path leaves it), the `Plan` of where each page goes, a page as Markdown or HTML, the files for Zettel (`sidecar`: the
   types that a reader of an export has too) and the ZIP itself, written piece by piece. It is pure as well, and

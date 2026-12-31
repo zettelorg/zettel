@@ -1,5 +1,6 @@
 //! Which program an archive comes from. The archive says it by itself: each program puts a file into its exports that no
-//! other does. One without any is a folder of notes, if it has a note.
+//! other does. One without any is a folder of notes, if it has a note. An export that somebody has unpacked and packed again
+//! with the folder around it is the same export: [`Archive::open`] reads it without that folder.
 
 use crate::archive::{Archive, EntryPath, META_FILE};
 use crate::vault::is_note;

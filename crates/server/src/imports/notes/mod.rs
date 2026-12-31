@@ -23,10 +23,10 @@ use zettel_doc::markdown::{
     weigh_foreign,
 };
 use zettel_doc::words::without_title;
-use zettel_import::{Card, EntryPath, Front, ImportError, Kind, Leaf, Vault, Written};
+use zettel_import::{Card, EntryPath, Front, ImportError, Kind, Leaf, Vault, VaultFile, Written};
 
 use self::around::Around;
-pub(super) use self::listing::{items, report};
+pub(super) use self::listing::{count, items, leaf, report};
 use super::blocks::{Draft, Unfit, with_id};
 use super::labels::Labelled;
 use super::parts::Extras;
@@ -50,8 +50,8 @@ pub(super) fn labelled(leaf: &Leaf) -> Labelled {
     labelled
 }
 
-fn leaf<R>(vault: &Vault<R>, ordinal: ItemOrdinal) -> Result<&Leaf, Unfit> {
-    vault.leaves().get(index(ordinal)).ok_or(Unfit::TooLarge)
+fn numbered<R>(vault: &Vault<R>, ordinal: ItemOrdinal) -> Result<&Leaf, Unfit> {
+    listing::leaf(vault, index(ordinal)).ok_or(Unfit::TooLarge)
 }
 
 fn extras(leaf: &Leaf) -> Extras {
@@ -76,7 +76,7 @@ pub(super) fn content<R: Read + Seek>(
         Err(ImportError::NoRoom { .. }) => return Err(NoPages::NoRoom),
         Err(error) => return Err(error.into()),
     };
-    let leaf = leaf(vault, ordinal)?;
+    let leaf = numbered(vault, ordinal)?;
     let mut around = Around::new(vault, ordinal, beside);
     let mut blocks = match written {
         Some(Written::Note {
@@ -87,7 +87,13 @@ pub(super) fn content<R: Read + Seek>(
             if is_damaged {
                 around.tally.once(ImportWarning::InvalidUtf8);
             }
-            note(&front, &text, leaf, (&mut around, beside.room))?
+            let mut blocks = note(&front, &text, leaf, (&mut around, beside.room))?;
+            // The drawing itself is in what no page of Obsidian shows.
+            if front.is_of_drawing() {
+                around.tally.once(ImportWarning::DrawingAsText);
+                blocks.extend(original(leaf, &mut around));
+            }
+            blocks
         }
         Some(Written::Canvas(cards)) => {
             let mut blocks = canvas(cards, (&mut around, beside.room))?;
@@ -253,9 +259,16 @@ fn append<R>(
     blocks: &mut Vec<Block>,
 ) {
     let unlinked: HashSet<&str> = unlinked.iter().map(String::as_str).collect();
-    let files = leaf.files.iter();
-    let files = files.filter_map(|file| around.vault.files().get(*file));
-    for file in files.filter(|file| unlinked.contains(&*file.id)) {
+    let (own, all) = (leaf.files.iter(), around.vault.files());
+    // On the page of the loose files there are also new ones of a folder whose page is there and stays as it is.
+    let files: Vec<&VaultFile> = match leaf.kind {
+        Kind::Files => all.iter().collect(),
+        Kind::Note | Kind::Canvas | Kind::Folder => own.filter_map(|at| all.get(*at)).collect(),
+    };
+    for file in files
+        .into_iter()
+        .filter(|file| unlinked.contains(&*file.id))
+    {
         let file_id = around.file(&file.entry);
         blocks.push(shown(file_id, &file.entry, file.is_picture()));
     }
@@ -281,7 +294,7 @@ pub(super) fn without_content<R>(
     unlinked: &[String],
     beside: Beside<'_>,
 ) -> Result<(Draft, Extras), NoPages> {
-    let leaf = leaf(vault, ordinal)?;
+    let leaf = numbered(vault, ordinal)?;
     let mut around = Around::new(vault, ordinal, beside);
     let mut blocks = Vec::new();
     append(leaf, unlinked, &mut around, &mut blocks);

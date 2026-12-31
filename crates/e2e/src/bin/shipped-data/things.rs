@@ -144,6 +144,7 @@ async fn import(stage: &Stage, owner: &Member, member: &Member) -> Result<()> {
         parent: stage.pages.team.top(),
         tags: vec![typed("food")?],
         unlinked_attachments: UnlinkedChoice::Leave,
+        earlier_folder: None,
     };
     let start = owner.call("start_import", &[&import]).body(&start);
     start.get::<Import>().await?;

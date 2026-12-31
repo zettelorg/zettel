@@ -135,6 +135,7 @@ pub(super) fn into(parent: ParentRef) -> StartImport {
         parent,
         tags: Vec::new(),
         unlinked_attachments: UnlinkedChoice::Leave,
+        earlier_folder: None,
     }
 }
 
@@ -274,7 +275,12 @@ impl Stage {
         assert_eq!(stored, Progress::Stored);
         let notes = items.iter();
         let notes = notes.filter(|it| !matches!(it.state, NewItemState::CloneOf(_)));
+        let is_folder = items.iter().any(|item| item.source_id.starts_with('/'));
         let report = ImportReport {
+            source: match is_folder {
+                true => ImportSource::Obsidian,
+                false => ImportSource::Trilium,
+            },
             notes_in_export: u32::try_from(notes.count())?,
             ..report(labels)?
         };

@@ -12,6 +12,7 @@ const types: Partial<Record<string, string>> = {
   note: "Notes",
   folder: "Folders",
   files: "Files that no note shows",
+  file: "Files",
   text: "Text notes",
   code: "Code notes",
   file: "Files",
@@ -56,6 +57,11 @@ export const skipWords = {
   unknown_packing:
     "Its content is packed in a way that this server cannot read. Upload the file as it was exported.",
   unreadable: "What the export says about it is damaged.",
+  unsafe_name:
+    "Its name is one that no path can have. Give it another one, and import the folder again.",
+  unpacks_too_far:
+    "It unpacks to far more than it takes in the ZIP, as a file does that attacks a server. A picture of one colour does so as well.",
+  no_file: "It is a link to something else, or no file at all.",
 } as const satisfies Record<ImportSkip, string>;
 
 /** What a warning means for the pages, from what is lost to what only looks different. */

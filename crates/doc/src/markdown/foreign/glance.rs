@@ -2,13 +2,14 @@
 
 use pulldown_cmark::{Event, HeadingLevel, LinkType, Parser, Tag, TagEnd, TextMergeStream};
 
+use super::html::without_comments;
 use super::{Address, Dialect, comments};
 
 /// What a text says about itself. Whether it is one of Obsidian nobody knows yet: its links by name and its tags are there in
 /// any case.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Glance {
-    /// The first heading of the first level.
+    /// A heading of the first level that the text begins with.
     pub heading: Option<String>,
     /// The `#tags` in it, without the sign. Each as often as it is there.
     pub tags: Vec<String>,
@@ -47,6 +48,9 @@ pub fn glance(markdown: &str) -> Glance {
 struct Look {
     found: Glance,
     heading: Option<String>,
+    /// Whether there is something that a reader sees, and what HTML there was before that.
+    has_begun: bool,
+    html: String,
     is_code: bool,
     links: usize,
 }
@@ -57,6 +61,11 @@ impl Look {
             Event::Start(tag) => self.begin(tag),
             Event::End(TagEnd::Link | TagEnd::Image) => self.links = self.links.saturating_sub(1),
             Event::End(TagEnd::CodeBlock) => self.is_code = false,
+            Event::Html(html) if !self.has_begun => self.html.push_str(&html),
+            Event::End(TagEnd::HtmlBlock) => {
+                let html = std::mem::take(&mut self.html);
+                self.has_begun |= !without_comments(&html).0.trim().is_empty();
+            }
             Event::End(TagEnd::Heading(_)) => {
                 let heading = self.heading.take();
                 self.found.heading = self.found.heading.take().or(heading);
@@ -69,13 +78,13 @@ impl Look {
             }
             Event::Code(text) => self.words(&text),
             Event::SoftBreak | Event::HardBreak => self.words(" "),
+            Event::Rule => self.has_begun = true,
             Event::End(_)
             | Event::InlineMath(_)
             | Event::DisplayMath(_)
             | Event::Html(_)
             | Event::InlineHtml(_)
             | Event::FootnoteReference(_)
-            | Event::Rule
             | Event::TaskListMarker(_) => {}
         }
     }
@@ -96,16 +105,17 @@ impl Look {
             self.found.name(*link_type, dest_url);
         }
         self.is_code |= matches!(tag, Tag::CodeBlock(_));
-        let is_first = matches!(
+        let is_heading = matches!(
             tag,
             Tag::Heading {
                 level: HeadingLevel::H1,
                 ..
             }
         );
-        if is_first && self.found.heading.is_none() {
+        if is_heading && !self.has_begun {
             self.heading = Some(String::new());
         }
+        self.has_begun |= !matches!(tag, Tag::HtmlBlock);
     }
 
     fn words(&mut self, words: &str) {

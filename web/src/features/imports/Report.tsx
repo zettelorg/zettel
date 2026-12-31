@@ -158,7 +158,9 @@ export function Report({ shown, status, stale }: ReportProps) {
       </div>
       <Part title={`By type of ${words.note}`}>
         <Types report={report} />
-        <Figures figures={alsoFigures(report, status.existing)} />
+        <Figures
+          figures={alsoFigures(report, status.earlier === undefined ? status.existing : 0)}
+        />
       </Part>
       {report.skipped > 0 && (
         <Part title={`${words.Notes} that are left out, and why`}>

@@ -100,7 +100,8 @@ fn check_text(name: &str) -> Result<(), PathProblem> {
     if bytes.contains(&b'\\') {
         return Err(PathProblem::Backslash);
     }
-    let has_drive = matches!(bytes, [letter, b':', ..] if letter.is_ascii_alphabetic());
+    // "Q: What.md" is a question.
+    let has_drive = matches!(bytes, [letter, b':', b'/', ..] if letter.is_ascii_alphabetic());
     if has_drive || bytes.starts_with(b"/") {
         return Err(PathProblem::Absolute);
     }
@@ -161,6 +162,7 @@ mod tests {
         assert_eq!(ok("."), Err(PathProblem::Empty));
         assert_eq!(ok("/etc/passwd"), Err(PathProblem::Absolute));
         assert_eq!(ok("C:/x"), Err(PathProblem::Absolute));
+        assert_eq!(ok("Q: What.md").as_deref(), Ok("Q: What.md"));
         assert_eq!(ok("a/../b"), Err(PathProblem::Traversal));
         assert_eq!(ok("a//b"), Err(PathProblem::EmptyComponent));
         assert_eq!(ok("..\\x"), Err(PathProblem::Backslash));
