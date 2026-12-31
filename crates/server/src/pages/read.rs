@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use serde::de::{Error as _, IntoDeserializer as _};
 use serde::{Deserialize, Deserializer};
-use zettel_api::{Page, PageId, PagesById, PartOf, TreePage, WorkspaceId};
+use zettel_api::{Page, PageId, PageNodeList, PartOf, TreePage, WorkspaceId};
 use zettel_db::PageIds;
 
 use crate::AppState;
@@ -94,7 +94,7 @@ pub(crate) async fn list_page_tree(
         ("ids" = Vec<PageId>, Query, style = Form, explode = false, description = "1 to 100 ids, with commas between them"),
     ),
     responses(
-        (status = 200, description = "The pages that were found", body = PagesById),
+        (status = 200, description = "The pages that were found", body = PageNodeList),
         Refusals,
     )
 )]
@@ -102,7 +102,7 @@ pub(crate) async fn list_pages(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     Query(Wanted { ids }): Query<Wanted>,
-) -> Result<Json<PagesById>, AppError> {
+) -> Result<Json<PageNodeList>, AppError> {
     Ok(Json(state.db().pages_by_id(&scope, &ids).await?.into()))
 }
 

@@ -26,7 +26,7 @@ const BASE64: GeneralPurpose = GeneralPurpose::new(
 /// The bytes of a file, as base64.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(try_from = "String", into = "String")]
-#[schema(value_type = String, max_length = 955_736)]
+#[schema(value_type = String, max_length = 955_736, format = "base64")]
 #[ts(type = "string")]
 pub struct FileContent(Vec<u8>);
 

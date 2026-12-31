@@ -8,8 +8,8 @@ use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, ChangedPage, DuplicatedPage, MovedPage, Page, PageId, PageState, PageTree,
-    PagesById, Placement, RestorePlace, TokenScope, TrashPart, TreeItem, TreePage,
+    ApiErrorCode, ChangedPage, DuplicatedPage, MovedPage, Page, PageId, PageNodeList, PageState,
+    PageTree, Placement, RestorePlace, TokenScope, TrashPart, TreeItem, TreePage,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
@@ -100,11 +100,10 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
 
     let to_trash = path(page, "/trash");
     let trashed = stage.post(owner, &to_trash, Value::Null);
-    let trashed = trashed.await?;
-    assert_eq!(
-        (trashed.status, trashed.body.len()),
-        (StatusCode::NO_CONTENT, 0)
-    );
+    let trashed: Page = trashed.await?.json()?;
+    assert_eq!(trashed.id, page);
+    let is_trashed = matches!(trashed.state, PageState::Trashed { .. });
+    assert!(is_trashed, "{trashed:?}");
     let trash: TrashPart = stage.get(owner, "/trash").await?.json()?;
     let first = trash.items.first().context("the trash is empty")?;
     assert_eq!((first.id, first.restore), (page, RestorePlace::Original));
@@ -329,7 +328,7 @@ async fn pages_are_asked_for_by_up_to_a_hundred_ids() -> Result<()> {
     let found = stage
         .get(member, &ids(100))
         .await?
-        .json::<PagesById>()?
+        .json::<PageNodeList>()?
         .items;
     let found: Vec<PageId> = found.iter().map(|page| page.id).collect();
     assert_eq!(found, [pages.root]);
