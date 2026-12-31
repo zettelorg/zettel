@@ -468,6 +468,36 @@ fn a_glance_says_what_a_text_names() {
     );
 }
 
+/// Words that somebody has made up to keep this busy: each is as long as a note can be, and is looked at a few times.
+#[test]
+fn no_word_is_counted_again_for_each_of_its_letters() {
+    const LONG: usize = 4 << 20;
+    let nested = LONG / 20;
+    for text in [
+        format!("http://a.b{} ", ")".repeat(16_000)).repeat(LONG / 16_000),
+        format!("http://a.b/{}", ")]}".repeat(LONG / 3)),
+        "==http://a.b".repeat(LONG / 12),
+        "xhttp://a.b".repeat(LONG / 11),
+        format!(
+            "{}{}{}",
+            "![".repeat(nested),
+            "word ".repeat(LONG / 5),
+            "](a.png)".repeat(nested)
+        ),
+        "<!-- ".repeat(LONG / 5),
+        "#a/".repeat(LONG / 3),
+        "a %% ".repeat(LONG / 5),
+        "x==".repeat(LONG / 3),
+    ] {
+        let begun = std::time::Instant::now();
+        let read = read_foreign(&text, Dialect::Obsidian, &mut Files::default(), 2_000_000);
+        assert!(read.is_ok());
+        let _glance = glance(&text);
+        let took = begun.elapsed();
+        assert!(took.as_secs() < 30, "{}: {took:?}", &text[..20]);
+    }
+}
+
 /// A piece of a note: what is written, and whether its word `w` is in a comment.
 const PIECES: [(&str, bool); 14] = [
     ("w", false),

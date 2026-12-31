@@ -413,7 +413,8 @@ impl Directory {
                 self.ignore(name, reason);
                 return Ok(());
             }
-            self.guessed_names += 1;
+            // A folder is no file.
+            self.guessed_names += usize::from(!name.ends_with('/'));
         }
         let (plain, is_directory) = match name.strip_suffix('/') {
             Some(plain) => (plain, true),

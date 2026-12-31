@@ -40,26 +40,36 @@ fn end<'t>(before: &str, rest: &'t str) -> &'t str {
     // No address has these as they are, and a sentence goes on with them without a space.
     let is_sign = |c: char| matches!(c, '…' | '—' | '“'..='”' | '«' | '»' | '\u{3001}'..='\u{3003}' | '\u{3008}'..='\u{301b}' | '\u{ff01}'..='\u{ff0f}' | '\u{ff1a}'..='\u{ff1f}' | '\u{ff3b}'..='\u{ff3d}' | '\u{ff5b}'..='\u{ff65}');
     let is_end = |c: char| c.is_whitespace() || "<>\"`|".contains(c) || is_sign(c);
-    let mut address = rest.split(is_end).next().unwrap_or_default();
-    if before.ends_with("==") {
-        address = address.split("==").next().unwrap_or_default();
-    }
-    // Nobody can follow it, and whoever writes it has done so to keep this busy.
-    while address.len() < TOO_LONG {
-        let has_more = |open: char, close: char| {
-            address.matches(close).count() > address.matches(open).count()
-        };
-        let Some(last) = address.chars().next_back() else {
-            return address;
-        };
-        let is_outside = match last {
-            ')' => has_more('(', ')'),
-            ']' => has_more('[', ']'),
-            '}' => has_more('{', '}'),
-            last => ".,;:!?'*_~”’»。，".contains(last),
+    let is_lit = before.ends_with("==");
+    let ends = |(at, c): &(usize, char)| {
+        *at >= TOO_LONG
+            || is_end(*c)
+            || is_lit && rest.get(*at..).is_some_and(|it| it.starts_with("=="))
+    };
+    // No further than an address can be: there can be one after the other with nothing between them.
+    let end = rest.char_indices().find(ends);
+    let mut address = rest
+        .get(..end.map_or(rest.len(), |(at, _)| at))
+        .unwrap_or_default();
+    // How many more of each closing bracket there are than of the one that opens it. No opening one is taken off below.
+    let mut further = [('(', ')'), ('[', ']'), ('{', '}')].map(|(open, close)| {
+        let (opened, closed) = (
+            address.matches(open).count(),
+            address.matches(close).count(),
+        );
+        (close, closed.saturating_sub(opened))
+    });
+    while let Some(last) = address.chars().next_back() {
+        let is_outside = match further.iter_mut().find(|(close, _)| *close == last) {
+            Some((_, more)) if *more > 0 => {
+                *more -= 1;
+                true
+            }
+            Some(_) => false,
+            None => ".,;:!?'*_~”’»。，".contains(last),
         };
         if !is_outside {
-            return address;
+            break;
         }
         address = address
             .get(..address.len() - last.len_utf8())
