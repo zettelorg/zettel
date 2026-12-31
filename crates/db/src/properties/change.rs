@@ -486,7 +486,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`, and for [`change_values`].
+    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`, and for `change_values`.
     pub async fn change_page_values(
         &self,
         scope: &Scope,

@@ -344,10 +344,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// [`Refusal::PROPERTY_NAME_TAKEN`], `conflict` if the workspace has 500 properties, and as for `Db::write_in`. Otherwise
+    /// `Refusal::PROPERTY_NAME_TAKEN`, `conflict` if the workspace has 500 properties, and as for `Db::write_in`. Otherwise
     /// fails if a query fails.
-    ///
-    /// [`Refusal::PROPERTY_NAME_TAKEN`]: crate::Refusal::PROPERTY_NAME_TAKEN
     pub async fn create_property(
         &self,
         scope: &Scope,
