@@ -59,7 +59,8 @@ export function useTableActions({ table, grid, paste, active }: Around) {
     if (line === undefined || !mayWrite(line)) return;
     const column = columns.find(({ id }) => id === cell.column);
     if (line.is === "row" && column?.property?.kind === "checkbox") tick(line, column.id);
-    else grid.edit(cell, start);
+    // The line for a new row is one cell, whichever column somebody has come down from.
+    else grid.edit(line.is === "new" ? { ...cell, column: TITLE } : cell, start);
   };
   const isByHand = (own.sorts ?? view.sorts).length === 0;
   /** Moves a row by one place, where the order is the one that people give by hand, and says where it is then. */

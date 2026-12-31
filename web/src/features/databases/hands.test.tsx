@@ -43,6 +43,15 @@ describe("a cell that was only opened", () => {
   });
 });
 
+describe("the line for a new row", () => {
+  it("is empty again after each row, also for whoever comes down from another column", async () => {
+    const { user, server } = await openTasks(rows(1), few(points));
+    act(() => screen.getByRole("gridcell", { name: "1" }).focus());
+    await user.keyboard("{ArrowDown}Dig the beds{Enter}Compost{Enter}");
+    await waitFor(() => expect(server.titles()).toEqual(["Row 1", "Dig the beds", "Compost"]));
+  });
+});
+
 describe("somebody who is writing in a cell", () => {
   const typing = async () => {
     const app = await openTasks(rows(), { ...few(points), views: [aView(1)] });
