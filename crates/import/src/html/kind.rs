@@ -60,6 +60,11 @@ impl Kind {
             .unwrap_or(Self::UnknownPhrase)
     }
 
+    /// Whether HTML has an element of this name.
+    pub(super) fn is_known(tag: &str) -> bool {
+        block_kind(tag).or_else(|| inline_kind(tag)).is_some()
+    }
+
     /// Whether the element only formats the text in it.
     pub(super) fn is_text_style(tag: &str) -> bool {
         matches!(tag, "sub" | "sup" | "small" | "big")

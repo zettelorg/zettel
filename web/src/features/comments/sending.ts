@@ -212,5 +212,13 @@ export function post(posting: Posting): void {
     return between ? deliver(posting, { ...place, between }) : Promise.resolve(null);
   };
   const text = commentDraftsOf(where.page_id).find((kept) => kept.place === draft)?.text ?? "";
-  outbox.post({ page: where.page_id, draft, said: written.said, about, text, go });
+  outbox.post({
+    page: where.page_id,
+    draft,
+    said: written.said,
+    words: written.words,
+    about,
+    text,
+    go,
+  });
 }

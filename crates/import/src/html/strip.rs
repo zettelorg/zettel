@@ -7,6 +7,7 @@
 
 use super::kind::Kind;
 use super::srcset;
+use super::tags::{End, end_of_tag};
 use super::work::Work;
 use crate::links::{data_header, is_data};
 
@@ -111,6 +112,14 @@ impl<'a> Stripper<'a> {
             self.push_text(markup);
             return false;
         };
+        let tag = markup.get(..=end).unwrap_or(markup);
+        let is_declaration = tag.starts_with("<!");
+        if !is_declaration && matches!(end_of_tag(tag), End::Never(at) if at < tag.len()) {
+            // Another one begins in it, so these are words.
+            self.push_text("<");
+            self.rest = markup.get(1..).unwrap_or_default();
+            return true;
+        }
         self.rest = markup.get(end + 1..).unwrap_or_default();
         self.after_tag(markup.get(1..end).unwrap_or_default());
         true
@@ -230,7 +239,7 @@ impl<'a> Stripper<'a> {
 }
 
 /// Where a tag ends if its quoted values are respected.
-pub(super) fn tag_end(markup: &str) -> Option<usize> {
+fn tag_end(markup: &str) -> Option<usize> {
     let mut quote = None;
     let mut previous = b' ';
     for (position, byte) in markup.bytes().enumerate() {
@@ -247,11 +256,13 @@ pub(super) fn tag_end(markup: &str) -> Option<usize> {
     None
 }
 
+/// What begins with `<?` is none: PHP is an element by now, and the rest is what somebody wrote.
 fn starts_tag(markup: &str) -> bool {
-    markup
-        .as_bytes()
-        .get(1)
-        .is_some_and(|next| next.is_ascii_alphabetic() || matches!(next, b'/' | b'!' | b'?'))
+    match markup.as_bytes() {
+        [_, b'/', next, ..] | [_, next, ..] if next.is_ascii_alphabetic() => true,
+        [_, next, ..] => *next == b'!',
+        _ => false,
+    }
 }
 
 /// The value of an attribute in the text of a tag.
@@ -367,6 +378,8 @@ mod tests {
             ),
             ("<p \"a>b\">one</p>", "b\">one"),
             ("<title>no</title><p>one</p><title>two</title>", "one two"),
+            ("<p>a <b c</p>", "a <b c"),
+            ("<p>a <? b ?> c </ d></p>", "a <? b ?> c </ d>"),
         ] {
             assert_eq!(paragraphs(html).join(" "), expected, "{html}");
         }

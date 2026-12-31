@@ -302,6 +302,19 @@ fn what_was_said_about_a_page_comes_along() -> Result<()> {
     Ok(())
 }
 
+/// Nobody can choose a file that is not there, so it is said before.
+#[test]
+fn a_file_that_the_archive_does_not_have_is_counted() -> Result<()> {
+    let mut outside = file(31, "map.png");
+    outside["path"] = json!("../map.png");
+    let files = json!([file(30, "lost.png"), outside, file(32, "there.png")]);
+    let found = read(export(&[(files, json!([]), json!([]))], &["there.png"])?)?;
+    let told = found.warnings(&found.items[0]).into_iter();
+    let told: Vec<_> = told.map(|it| (it.warning, it.count)).collect();
+    assert_eq!(told, [(W::AttachmentWithoutContent, 2)]);
+    Ok(())
+}
+
 /// Nothing of it is lost: the page has the file that could not be read, and what people have read of it.
 #[test]
 fn a_page_that_cannot_be_read_has_its_original() -> Result<()> {
@@ -377,18 +390,19 @@ fn a_thread_goes_with_its_words() -> Result<()> {
 #[test]
 fn only_the_translation_reads_the_ids_of_a_file() -> Result<()> {
     let mut found = Vec::new();
-    let mut open = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut open = vec![sources.clone()];
     while let Some(folder) = open.pop() {
         for entry in std::fs::read_dir(folder)? {
             let path = entry?.path();
-            let name = path.display().to_string();
+            let name = path.strip_prefix(&sources)?.display().to_string();
             if path.is_dir() {
                 open.push(path);
             } else if name.ends_with(".rs")
                 && !name.contains("test")
                 && std::fs::read_to_string(&path)?.contains(".to_translate(")
             {
-                found.push(name.rsplit("src/").next().unwrap_or_default().to_owned());
+                found.push(name);
             }
         }
     }
