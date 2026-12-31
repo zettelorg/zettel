@@ -22,6 +22,7 @@ const nothing = {
   tag_ids: [],
   tags: [],
   created_by_ids: [],
+  created_by: [],
   title_only: false,
 };
 

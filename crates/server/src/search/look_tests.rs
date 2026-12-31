@@ -8,6 +8,7 @@ use zettel_index::{Asker, Index, Tag, Version};
 use zettel_text::{Block, BlockKind};
 
 use super::super::testing::query;
+use super::super::wanted::Called;
 use super::*;
 use crate::{Cpu, CpuPanic, Lane};
 
@@ -54,7 +55,7 @@ impl Kitchen {
 
     fn look(&self, search: serde_json::Value) -> Result<Look> {
         let request = serde_json::from_value(search)?;
-        let wanted = Wanted::read(request, Vec::new(), OffsetDateTime::now_utc());
+        let wanted = Wanted::read(request, Called::default(), OffsetDateTime::now_utc());
         let wanted = wanted.map_err(|error| anyhow!("{error:?}"))?;
         Ok(Look {
             lists: ReadableLists::new([self.list]),

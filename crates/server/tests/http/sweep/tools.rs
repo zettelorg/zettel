@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
+use url::form_urlencoded;
 use zettel_api::{SpaceId, TokenScope};
 use zettel_ops::{Exposure, Operation};
 use zettel_test_support::{TestDb, until_equal};
@@ -55,6 +56,18 @@ fn is_tool(operation: &Operation) -> bool {
     }
 }
 
+/// Fields that no tool has: no program is still typing, and a model says a tag or a person by name.
+const NOT_OFFERED: [&str; 3] = ["typing", "tag_ids", "created_by_ids"];
+
+/// What a tool can say of the body of a case.
+fn body(case: &Case, world: &World) -> Value {
+    let mut body = (case.body)(world);
+    if let Some(fields) = body.as_object_mut() {
+        fields.retain(|name, _| !NOT_OFFERED.contains(&name.as_str()));
+    }
+    body
+}
+
 /// The arguments of a tool for what `case` sends about `world`, by the definition of the tool.
 fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
     let properties = &definition["inputSchema"]["properties"];
@@ -65,32 +78,27 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
         }
     }
     let query = (case.query)(world);
-    for pair in query.trim_start_matches('?').split('&') {
-        let Some((name, value)) = pair.split_once('=') else {
-            continue;
-        };
+    let query = query.trim_start_matches('?').as_bytes();
+    for (name, value) in form_urlencoded::parse(query) {
         // Only a person can say this, so no tool has it.
         if name == "public" {
-            ensure!(properties[name].is_null(), "a program is asked");
+            ensure!(properties[name.as_ref()].is_null(), "a program is asked");
             continue;
         }
-        let value = match properties[name]["type"].as_str() {
+        let value = match properties[name.as_ref()]["type"].as_str() {
             Some("array") => value.split(',').map(Value::from).collect::<Value>(),
             Some("integer") => value.parse::<i64>()?.into(),
             Some("boolean") => value.parse::<bool>()?.into(),
-            Some(_) | None => value.into(),
+            Some(_) | None => value.into_owned().into(),
         };
-        arguments.insert(name.to_owned(), value);
+        arguments.insert(name.into_owned(), value);
     }
-    let mut body = (case.body)(world);
+    let mut body = body(case, world);
     // Of a route that takes bytes, these are the bytes.
     if let Some(bytes) = body.as_str() {
         arguments.insert("content".to_owned(), STANDARD.encode(bytes).into());
     }
     if let Some(body) = body.as_object_mut() {
-        // No program is still typing, and a model says a tag by its name.
-        body.remove("typing");
-        body.remove("tag_ids");
         // A body whose fields are no arguments is one argument as a whole. A field can be called `body` too.
         let is_whole = body.keys().any(|field| properties[field].is_null());
         if is_whole {
@@ -180,7 +188,7 @@ async fn attempts(sweep: &Sweep<'_>) -> Result<Vec<Attempt>> {
         let ids = |world: &World| {
             let path = (sweep.case.path)(world).into_iter();
             let path: Vec<_> = path.filter(|(name, _)| *name != "workspace_id").collect();
-            (path, (sweep.case.query)(world), (sweep.case.body)(world))
+            (path, (sweep.case.query)(world), body(sweep.case, world))
         };
         ids(here) != ids(there)
     };

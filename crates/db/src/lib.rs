@@ -61,7 +61,7 @@ pub use error::{Constraint, DbError, Refusal};
 pub use identity::{NewAccount, NewSession, ResetIssuer, SESSION_LIFETIME, SetupState};
 pub use inspect::{Table, Totals, Walk, is_unreadable};
 pub use once::{DoneAlready, NameOfChange, NamedChange, StepName, StepNumber};
-pub use one_of_several::{Candidate, Mixed, Named};
+pub use one_of_several::{Candidate, Mixed, Named, PersonSaid};
 pub use password::{NotAHash, PasswordHash, VerifiedPassword};
 pub use principal::{
     Arrival, Channel, ClientInfo, Credential, InstanceAdmin, Principal, Reach, SessionPrincipal,

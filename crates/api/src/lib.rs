@@ -101,6 +101,7 @@ mod previews;
 mod property;
 mod public;
 mod rows;
+mod said_person;
 mod saying;
 mod scim;
 mod search;
@@ -269,6 +270,7 @@ pub use rows::{
     RowPlace, RowSort, RowTest, Rows, RowsBy, RowsChange, RowsPart, RowsRequest, RowsWanted,
     SortBy, TagAmong, TextTest, Today,
 };
+pub use said_person::{PersonByWord, SaidPerson};
 pub use saying::{
     AddComment, AddedComment, ChangedComment, CommentInput, CommentMarkdown, CommentPlace,
     CommentWords, NewThread, QuotedWords, Remark, ThreadStart, ThreadTarget,
@@ -278,8 +280,8 @@ pub use scim::{
     ScimHeld, ScimHeldAccount, ScimSettings, ScimSilent, ScimWaiting, ScimWaitingFor,
 };
 pub use search::{
-    DateRange, DaySpan, Edge, Emphasis, FoundBy, IndexProgress, IndexState, PathStep, ReadAs,
-    SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchLimit,
+    DateRange, DaySpan, Edge, Emphasis, FoundBy, FoundSpace, IndexProgress, IndexState, PathStep,
+    ReadAs, SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchLimit,
     SearchPlace, SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet,
     SearchSort, SearchText, TextPart, Typing,
 };

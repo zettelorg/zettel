@@ -28,8 +28,8 @@ const BODY: &str = "body";
 /// pieces of a line, because it writes and reads one as Markdown.
 const NOT_FOR_A_MODEL: [&str; 2] = ["Typing", "CommentBody"];
 
-/// A field that says by id what another one says by name. A model has the name.
-const SAID_BY_NAME: &str = "tag_ids";
+/// Fields that say by id what another one says by name. A model has the name.
+const SAID_BY_NAME: [&str; 2] = ["tag_ids", "created_by_ids"];
 
 /// Why a route cannot be a tool as it is.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -149,7 +149,7 @@ impl Input {
         let mut written = schemas.written_out(body);
         for field in fields.iter().flat_map(|fields| &fields.all) {
             let is_of = |of: &SchemaRef| NOT_FOR_A_MODEL.contains(&of.name());
-            if field.of.as_ref().is_some_and(is_of) || field.name == SAID_BY_NAME {
+            if field.of.as_ref().is_some_and(is_of) || SAID_BY_NAME.contains(&field.name.as_str()) {
                 leave_out(&field.name, &mut written.schema);
             }
         }

@@ -7,7 +7,8 @@ use zettel_api::{
     AccessChangeConsent, AccessLevel, AiQuestion, ChangeKey, CommentBody, GrantChange, GrantWish,
     Grantee, ImportId, InviteToken, NewAiConversation, NewPlace, NewSpace, NotificationState,
     PageDraft, PageEdit, PageMove, PageOrder, PageTitle, PartOf, PublicLinkSecret, RestrictKeep,
-    SetGrant, Sharee, SpaceName, StartImport, SubpageCopy, TagName, ThreadState, UnlinkedChoice,
+    SaidPerson, SetGrant, Sharee, SpaceName, StartImport, SubpageCopy, TagName, ThreadState,
+    UnlinkedChoice,
 };
 use zettel_db::assistant::{AskedTurn, GoOn};
 use zettel_db::search::PageFilters;
@@ -102,6 +103,18 @@ pub(super) async fn reads(
         let names = [TagName::try_from(name.to_owned())?];
         round
             .ask((who, "tags by name"), db.tags_called(scope, &names))
+            .await?;
+    }
+    // And its people: one is not here, and some of those who ask may know of nobody.
+    for word in [
+        "me",
+        filled.world.a.admin.email.as_str(),
+        "admin-a",
+        "Nobody",
+    ] {
+        let words = [SaidPerson::try_from(word.to_owned())?];
+        round
+            .ask((who, "people by name"), db.people_called(scope, &words))
             .await?;
     }
     let filters = PageFilters {

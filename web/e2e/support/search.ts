@@ -103,6 +103,7 @@ export const searchFor = (text: string, tag_ids: string[] = []) => ({
   tag_ids,
   tags: [],
   created_by_ids: [],
+  created_by: [],
   title_only: false,
   sort: "best" as const,
 });

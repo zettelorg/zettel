@@ -7,7 +7,7 @@ use axum::http::Method;
 use serde_json::json;
 use zettel_api::{
     ApiErrorCode, Edge, IndexState, PathStep, SearchCertainty, SearchCoverage, SearchHit,
-    SearchReason, SearchResponse,
+    SearchReason, SearchResponse, SpaceId,
 };
 use zettel_test_support::fixtures::TagWorld;
 
@@ -216,6 +216,14 @@ async fn filters_narrow_what_is_found_and_list_pages_without_words() -> Result<(
             vec!["Salaries"],
         ),
         ("", json!({ "created_by_ids": [member.id] }), vec!["Diary"]),
+        ("", json!({ "created_by": ["me"] }), vec!["Diary"]),
+        ("", json!({ "created_by": ["Member-A"] }), vec!["Diary"]),
+        // Both lists are one.
+        (
+            "diary",
+            json!({ "created_by": [a.admin.email], "created_by_ids": [member.id] }),
+            vec!["Diary"],
+        ),
         (
             "",
             json!({ "created_by_ids": [member.id], "below_page_ids": [p.root] }),
@@ -244,6 +252,14 @@ async fn filters_narrow_what_is_found_and_list_pages_without_words() -> Result<(
     );
     let no_tag = filtered("", &json!({ "tags": ["Nowhere"] }));
     let backwards = json!({ "edited_from": "2026-01-02", "edited_to": "2026-01-01" });
+    // Nobody is called that, and whoever has it in their name is listed.
+    let nobody = library
+        .ask(member, &filtered("", &json!({ "created_by": ["admin"] })))
+        .await?;
+    assert_eq!(nobody.refused_as()?, (404, ApiErrorCode::NotFound));
+    let error = nobody.error()?;
+    assert_eq!(error.field.as_deref(), Some("created_by"));
+    assert!(error.message.contains(&a.admin.email), "{error:?}");
     // What was sent before is not left out without a word.
     let old = json!({ "filters": [{ "filter": "title_only" }] });
     for (search, field) in [
@@ -256,6 +272,37 @@ async fn filters_narrow_what_is_found_and_list_pages_without_words() -> Result<(
         assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
         assert_eq!(refused.error()?.field.as_deref(), Some(field), "{search}");
     }
+    library.close().await
+}
+
+/// Somebody who is told to look "in General" searches for that. It is no page, so the answer names the space.
+#[tokio::test]
+async fn a_space_is_named_beside_the_pages_if_its_name_was_searched_for() -> Result<()> {
+    let library = Library::new().await?;
+    let (member, team) = (library.member(), library.pages.team.id);
+    let spaces = async |who, search: serde_json::Value| -> Result<Vec<SpaceId>> {
+        let found = library.search(who, &search).await?.spaces;
+        Ok(found.into_iter().map(|space| space.id).collect())
+    };
+    let by_title = with(query("general"), &json!({ "title_only": true }));
+    for search in [query("general"), query("Genaral"), by_title] {
+        assert_eq!(spaces(member, search.clone()).await?, [team], "{search}");
+    }
+    // Neither for whoever cannot open it, nor for a search that is limited to something.
+    assert_eq!(spaces(&library.world.a.guest, query("general")).await?, []);
+    for limits in [
+        json!({ "space_ids": [team] }),
+        json!({ "created_by": ["me"] }),
+        json!({ "text": "" }),
+        json!({ "text": "soup" }),
+    ] {
+        let search = with(query("general"), &limits);
+        assert_eq!(spaces(member, search).await?, [], "{limits}");
+    }
+    // An answer without any has no word of them.
+    let without = library.ask(member, &query("soup")).await?;
+    let without: serde_json::Value = without.json()?;
+    assert!(without.get("spaces").is_none(), "{without}");
     library.close().await
 }
 

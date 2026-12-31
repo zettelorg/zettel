@@ -8,6 +8,7 @@ mod entries;
 mod forest;
 mod grants;
 mod matrix;
+mod named;
 mod nearest;
 mod orphans;
 mod page;
