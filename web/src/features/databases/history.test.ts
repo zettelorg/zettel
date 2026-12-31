@@ -29,6 +29,8 @@ describe("an undo", () => {
     const history = new History(() => sending.promise);
     history.add(step("the first"));
     const undone = history.undo();
+    // Whatever goes on by itself has gone on by now.
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
     history.add(step("the last"));
     sending.resolve();
     expect(await undone).toEqual({ is: "done", what: "the last" });
