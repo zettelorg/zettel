@@ -129,6 +129,23 @@ async fn a_model_that_may_call_nothing_answers() {
     }
 }
 
+/// Providers refuse a request that says which tool is to be called and names none.
+#[tokio::test]
+async fn whoever_has_no_tools_says_nothing_of_them() {
+    let provider = MockModels::start().await.unwrap();
+    for protocol in BOTH {
+        let said = [Said::Question("When?")];
+        let chat = Chat {
+            calls: Calls::NotNow,
+            ..chat(&said, &[])
+        };
+        let heard = endpoint(&provider, protocol).chat(&chat, &mut |_| {}).await;
+        assert_eq!(heard.unwrap().end, End::Done, "{protocol:?}");
+        let body = provider.got().pop().unwrap().body;
+        assert!(body["tools"].is_null() && body["tool_choice"].is_null());
+    }
+}
+
 #[tokio::test]
 async fn each_end_is_told_from_the_others() {
     let provider = MockModels::start().await.unwrap();

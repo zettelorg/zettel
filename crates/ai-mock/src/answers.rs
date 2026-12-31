@@ -60,6 +60,12 @@ pub(crate) async fn answer(
     if body["tools"].is_array() && model == WITHOUT_TOOLS {
         return refusal(StatusCode::BAD_REQUEST, "this model does not support tools");
     }
+    if !body["tools"].is_array() && !body["tool_choice"].is_null() {
+        return refusal(
+            StatusCode::BAD_REQUEST,
+            "`tool_choice` is only for a request with tools",
+        );
+    }
     let step = match step() {
         Some(step) => step,
         None if offers(body, LOOK_UP) => Step::Call {
