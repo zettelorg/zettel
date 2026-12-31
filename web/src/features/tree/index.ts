@@ -33,6 +33,7 @@ export { PageGlyph, RowTitle } from "./row-parts";
 export {
   called,
   isOwnSpace,
+  PLACE_DECIDES,
   PUBLIC,
   PUBLIC_MEANS,
   sentenceStart,

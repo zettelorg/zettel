@@ -42,11 +42,11 @@ const MARK: &str = "[[";
 const LONGEST: usize = AnswerText::MAX_CHARS * 4;
 
 /// Something that a model writes for somebody, as much of it as its reader is told beside the text.
-pub(super) trait Written: Clone + fmt::Debug {
+pub(super) trait Written: Clone + fmt::Debug + Send + Sync {
     /// What it is known by.
     type Id: Copy + Eq + Hash + fmt::Debug;
     /// What it belongs to. Whoever asks for it has to name that as well.
-    type Of: Copy + PartialEq + fmt::Debug;
+    type Of: Copy + PartialEq + fmt::Debug + Send + Sync;
 }
 
 impl Written for StoredTurn {
@@ -267,17 +267,30 @@ impl<W: Written> AllLive<W> {
         turn: W,
     ) -> Seat<W> {
         let whose = (scope.workspace_id(), scope.user_id());
-        for live in lock(&self.by_id).values() {
+        self.put_alone(id, Arc::new(Live::new(whose, of, turn)))
+    }
+
+    /// All under one lock: of two that come at the same moment the second one finds the first.
+    fn put_alone(self: &Arc<Self>, id: W::Id, new: Arc<Live<W>>) -> Seat<W> {
+        let whose = (new.workspace, new.person);
+        let mut all = lock(&self.by_id);
+        for live in all.values() {
             if (live.workspace, live.person) == whose {
                 live.stop();
                 live.replaced.cancel();
             }
         }
-        self.enter(scope, (id, of), turn)
+        all.insert(id, Arc::clone(&new));
+        drop(all);
+        self.seat(id, new)
     }
 
     fn put(self: &Arc<Self>, id: W::Id, live: Arc<Live<W>>) -> Seat<W> {
         lock(&self.by_id).insert(id, Arc::clone(&live));
+        self.seat(id, live)
+    }
+
+    fn seat(self: &Arc<Self>, id: W::Id, live: Arc<Live<W>>) -> Seat<W> {
         Seat {
             all: Arc::clone(self),
             id,

@@ -1,5 +1,7 @@
 import type { Fragment, Mark, Node } from "@tiptap/pm/model";
 
+import { charactersOf } from "../../collab/characters";
+
 /** A word, the space between two, a sign, or something in a line that is no text. */
 export interface Piece {
   /** Two pieces with the same one are the same, whatever they look like. */
@@ -11,7 +13,12 @@ export interface Piece {
   node: Node;
 }
 
-const WORDS = /\s+|[\p{L}\p{N}\p{M}_]+|./gsu;
+const WORDS = /\s+|[\p{L}\p{N}\p{M}_]+|[^\s\p{L}\p{N}\p{M}_]+/gu;
+const IS_WORD = /^[\s\p{L}\p{N}\p{M}_]/u;
+
+/** The words of a text. Of the signs between them each is one by itself, and nobody cuts an emoji in half. */
+const wordsOf = (text: string): string[] =>
+  [...text.matchAll(WORDS)].flatMap(([run]) => (IS_WORD.test(run) ? [run] : charactersOf([run])));
 
 /** An inline node by what it names. A mention has an id of its own as well, which says nothing about whom it names. */
 function nameOf({ type, attrs }: Node): string {
@@ -26,13 +33,16 @@ export function piecesOf(line: Fragment): Piece[] {
       pieces.push({ key: nameOf(node), at: offset, size: node.nodeSize, node });
       return;
     }
-    for (const { 0: words, index } of (node.text ?? "").matchAll(WORDS)) {
+    let index = 0;
+    for (const words of wordsOf(node.text ?? "")) {
+      const end = index + words.length;
       pieces.push({
         key: `text ${words}`,
         at: offset + index,
         size: words.length,
-        node: node.cut(index, index + words.length),
+        node: node.cut(index, end),
       });
+      index = end;
     }
   });
   return pieces;
@@ -116,6 +126,29 @@ export function compare(old: readonly Piece[], now: readonly Piece[]): Compared 
 
 /** What only the page knows of its words, and a suggestion never says. */
 const OWN = new Set(["color", "comment"]);
+
+const isSpace = ({ node }: Piece): boolean => node.isText && (node.text ?? "").trim() === "";
+
+/**
+ * What only the page knows of all these words together: other words in their place have it as well. What only some
+ * of them had goes with them: nobody can say which of the new words it would be about.
+ */
+export function sharedOwn(pieces: readonly Piece[]): Mark[] {
+  const words = pieces.filter((piece) => !isSpace(piece));
+  const [first, ...others] = words.length > 0 ? words : pieces;
+  const own = first?.node.marks.filter(({ type }) => OWN.has(type.name)) ?? [];
+  return own.filter((mark) => others.every(({ node }) => mark.isInSet(node.marks)));
+}
+
+/** The node with these marks as well, unless one of them would take away what it has. */
+export function withMarks(node: Node, marks: readonly Mark[]): Node {
+  if (!node.isInline) return node;
+  const all = marks.reduce((set, mark) => {
+    const more = mark.addToSet(set);
+    return set.every((one) => one.isInSet(more)) ? more : set;
+  }, node.marks);
+  return node.mark(all);
+}
 
 /** The marks that a kept word loses and gets, to look as the suggestion has it. */
 export function marksToChange(

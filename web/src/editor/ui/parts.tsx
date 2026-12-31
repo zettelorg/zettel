@@ -1,4 +1,4 @@
-import type { AnyExtension, Editor } from "@tiptap/core";
+import { type AnyExtension, type Editor, Extension } from "@tiptap/core";
 
 import { BlockSteps } from "./blocks/blockSteps";
 import { CaretBlockMark } from "./blocks/caretBlock";
@@ -136,8 +136,8 @@ const lazyOf = <Parts,>(load: (() => Promise<Parts>) | undefined, shared: Lazy<P
   load ? lazily(load) : shared;
 
 /** Help with the text of one page, and its card. */
-function helpWith(help: TextHelp | null, load: LoadHelp | undefined) {
-  const desk = help && createHelpDesk(help);
+function helpWith(help: TextHelp | null, load: LoadHelp | undefined, names: PageDirectory | null) {
+  const desk = help && createHelpDesk(help, names);
   const helpLazy = lazyOf(load, sharedHelp);
   const drawnHelp: Record<string, Part> = desk
     ? { help: ({ editor }) => <HelpShown editor={editor} desk={desk} lazy={helpLazy} /> }
@@ -145,11 +145,27 @@ function helpWith(help: TextHelp | null, load: LoadHelp | undefined) {
   return { desk, helpLazy, drawnHelp };
 }
 
+/** An open card is beside the text, as the bar is, and the same key leads to it: it is there in place of the bar. */
+const cardKey = (desk: HelpDesk): AnyExtension =>
+  Extension.create({
+    name: "helpKey",
+    // Before the bar.
+    priority: 110,
+    addKeyboardShortcuts: () => ({
+      "Alt-F10": () => {
+        const enter = desk.enter.get();
+        enter?.();
+        return enter !== null;
+      },
+    }),
+  });
+
 /** The marked words stand out while somebody has help with them. */
 const helped = (desk: HelpDesk | null, lazy: LazyHelp): AnyExtension[] =>
   desk === null
     ? []
     : [
+        cardKey(desk),
         drawnLater("help", {
           wanted: () => true,
           load: (editor) =>
@@ -173,7 +189,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     ...pageMakers(pages),
   };
   // The menu of blocks begins to fetch what its entries for pictures and files open.
-  const { desk, helpLazy, drawnHelp } = helpWith(help, loadHelp);
+  const { desk, helpLazy, drawnHelp } = helpWith(help, loadHelp, pages);
   const prepare = { image: lazy.want, file: lazy.want, goOn: helpLazy.want, write: helpLazy.want };
   const blocks = slashSource(makers, prepare, offersKind(links), helpMakers(desk));
   const sources: readonly Source[] = [blocks, ...(pages ? pageSources(pages) : [])];

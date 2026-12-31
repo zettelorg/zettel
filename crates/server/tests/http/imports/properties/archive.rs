@@ -5,7 +5,7 @@ use std::io::{Cursor, Write as _};
 use anyhow::Result;
 use serde_json::{Value, json};
 
-/// The one tag that every archive here knows, "garden".
+/// The one tag that an archive here knows, "garden", if anything in it names that.
 pub(super) const TAG: u32 = 9_999_999;
 
 pub(super) fn id(number: u32) -> String {
@@ -119,11 +119,19 @@ pub(super) fn view(number: u32, name: &str) -> Value {
 
 /// These pages, in this order.
 pub(super) fn zip(pages: Vec<Page>) -> Result<Vec<u8>> {
+    let is_named = |page: &Page| page.json.to_string().contains(&id(TAG));
+    let tag = json!({ "id": id(TAG), "name": "garden", "color": "green" });
+    let tags: Vec<Value> = pages
+        .iter()
+        .any(is_named)
+        .then_some(tag)
+        .into_iter()
+        .collect();
     let manifest = json!({
         "format": "zettel-export", "version": 1, "doc_schema_version": 5, "app_version": "0.0.0",
         "exported_at": "2026-12-27T10:00:00Z", "content": "markdown", "exported": { "what": "workspace" },
         "workspace": { "id": id(1), "name": "Elsewhere" }, "spaces": [],
-        "tags": [{ "id": id(TAG), "name": "garden", "color": "green" }], "people": [],
+        "tags": tags, "people": [],
         "counts": { "pages": 0, "files": 0, "file_bytes": 0 }, "left_out": [],
     });
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));

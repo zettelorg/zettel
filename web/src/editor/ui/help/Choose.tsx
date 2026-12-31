@@ -3,13 +3,15 @@ import { useEffect, useRef, useState } from "react";
 import { useFormDraft } from "@/lib/form-draft";
 import { Button, TextArea, TextField } from "@/ui";
 
+import { takeFocus } from "./focus";
 import type { About } from "./followed";
 import type { Wish } from "./talk";
 import { CHANGES } from "./words";
 
 interface ChooseProps {
   about: About;
-  ask: (wish: Wish) => void;
+  /** Fulfilled once the server has taken it. */
+  ask: (wish: Wish) => Promise<void>;
 }
 
 /** What is to be done: one of a few things by a press, a language, or what the person says themselves. */
@@ -24,13 +26,13 @@ export function Choose({ about, ask }: ChooseProps) {
   const { instruction, language } = draft.fields;
   const first = useRef<HTMLTextAreaElement>(null);
   const languageField = useRef<HTMLInputElement>(null);
-  useEffect(() => first.current?.focus({ preventScroll: true }), []);
+  useEffect(() => takeFocus(first.current), []);
   useEffect(() => {
     if (isTranslating) languageField.current?.focus();
   }, [isTranslating]);
   const askOwn = () => {
     const wish = instruction.trim();
-    if (wish !== "") ask({ task: "own", instruction: wish });
+    if (wish !== "") draft.storedBy(ask({ task: "own", instruction: wish }));
   };
   return (
     <>
@@ -68,13 +70,13 @@ export function Choose({ about, ask }: ChooseProps) {
       </form>
       <div role="group" aria-label="Or choose" className="hp-choices">
         {isNew ? (
-          <Button size="sm" onClick={() => ask({ task: "continue" })}>
+          <Button size="sm" onClick={() => void ask({ task: "continue" })}>
             Continue writing
           </Button>
         ) : (
           <>
             {CHANGES.map(({ task, label }) => (
-              <Button key={task} size="sm" onClick={() => ask({ task })}>
+              <Button key={task} size="sm" onClick={() => void ask({ task })}>
                 {label}
               </Button>
             ))}
@@ -93,7 +95,8 @@ export function Choose({ about, ask }: ChooseProps) {
           className="flex items-end gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            if (language.trim() !== "") ask({ task: "translate", language: language.trim() });
+            if (language.trim() !== "")
+              draft.storedBy(ask({ task: "translate", language: language.trim() }));
           }}
         >
           <TextField

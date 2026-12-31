@@ -1,6 +1,7 @@
 import { Layers, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { makesSpaces, spaceMeans, whoMakesSpaces } from "@/api/spaces";
 import type { Space, SpaceId, UserId, WorkspaceRole } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { ExportMenu } from "@/features/export";
@@ -156,13 +157,13 @@ export function SpacesPage() {
     },
     { id: "level", header: "You", cell: (space) => levelNames[space.level] },
   ];
-  const mayCreate = atLeast(workspace.role, "admin");
+  const mayCreate = makesSpaces[workspace.role];
 
   return (
     <SettingsPage
       title="Spaces"
-      description={`A space holds pages that are shared the same way: whoever can open the space can open its pages, unless a page is restricted. ${
-        mayCreate ? "" : `Admins of ${workspace.name} make new spaces.`
+      description={`${spaceMeans(workspace.name)} ${
+        mayCreate ? "" : whoMakesSpaces(workspace.name)
       }`}
       action={
         mayCreate && (

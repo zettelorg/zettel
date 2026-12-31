@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.1](https://github.com/zettelorg/zettel/compare/0.3.0...0.3.1) (2026-12-31)
+
+
+### Features
+
+* import Zettel's own exports, comments on selected words with an inbox, and public links that can always be copied ([#102](https://github.com/zettelorg/zettel/issues/102)) ([8c97f90](https://github.com/zettelorg/zettel/commit/8c97f90d617caf3b4eda49463776243864c35cd2))
+* **ui:** an open tab offers to reload after an update, and 0.3.0 is kept for upgrade tests ([#100](https://github.com/zettelorg/zettel/issues/100)) ([53bb6a5](https://github.com/zettelorg/zettel/commit/53bb6a540a4b9b7b0cfb01be3502cdbeeb73db1d))
+
+
+### Bug Fixes
+
+* the image and the Helm chart of a release are published again ([#103](https://github.com/zettelorg/zettel/issues/103)) ([c97278c](https://github.com/zettelorg/zettel/commit/c97278cca0dd1c3d9c82839cfe49f6ae6d568d26))
+
 ## [0.3.0](https://github.com/zettelorg/zettel/compare/0.2.2...0.3.0) (2026-12-31)
 
 

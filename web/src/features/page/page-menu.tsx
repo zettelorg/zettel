@@ -16,7 +16,7 @@ import type { PageNode } from "@/api/types";
 import { ExportMenu } from "@/features/export";
 import { lastEditedBy, preparePageHistory } from "@/features/history";
 import { OtherNames } from "@/features/search";
-import { PagePicker } from "@/features/tree";
+import { PagePicker, PLACE_DECIDES } from "@/features/tree";
 import { Dialog, IconButton, Menu, MenuItem, MenuNote, MenuSeparator, MenuSub } from "@/ui";
 
 import { editedMoment } from "./edited";
@@ -71,7 +71,7 @@ function MoveTo({ node, move, onClose }: MoveToProps) {
       }}
       size="sm"
       title={<span className="wrap-anywhere">Move {called(node)} to</span>}
-      description="Choose the space or the page to put it in."
+      description={`Choose the space or the page to put it in. ${PLACE_DECIDES}`}
     >
       <PagePicker
         exclude={exclude}

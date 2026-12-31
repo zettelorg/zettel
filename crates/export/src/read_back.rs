@@ -19,15 +19,15 @@ use serde::de::{
     DeserializeSeed, Deserializer, Error as _, IntoDeserializer as _, MapAccess, SeqAccess, Visitor,
 };
 use zettel_api::{
-    Block, Icon, OtherName, PageId, PageProperty, PageTitle, Placement, Position, PropertyId,
-    SpaceId, TagId, Timestamp,
+    Block, Icon, OtherName, PageId, PageProperty, PageTitle, Placement, Position, SpaceId, TagId,
+    Timestamp,
 };
 use zettel_doc::blocks::held;
 
 use self::meter::{Cost, GROWN, Skipped};
 pub use self::meter::{Metered, PageRoom};
-pub use self::properties::DatabasePieces;
-use self::properties::OwnColumns;
+use self::properties::{ColumnHeads, ValueHeads};
+pub use self::properties::{DatabasePieces, PropertyHead};
 use crate::sidecar::{FileRecord, Manifest, NotRead, PageRecord, ThreadRecord, Versions};
 
 /// What the file of a page says of it before what is on it: the fields of a [`PageRecord`] that whoever reads it back has a
@@ -47,9 +47,12 @@ pub struct PageHead {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub files: Vec<FileRecord>,
-    /// For a database, the properties that belong to it. The rest of what it is made of comes with its page.
+    /// The properties that the page has a value of. The values come with its page.
     #[serde(skip)]
-    pub database: Option<Vec<PropertyId>>,
+    pub properties: Vec<PropertyHead>,
+    /// For a database, its columns. The rest of what it is made of comes with its page.
+    #[serde(skip)]
+    pub database: Option<Vec<PropertyHead>>,
 }
 
 /// What is on a page, and what is said about it.
@@ -275,15 +278,20 @@ impl<'de> Visitor<'de> for HeadOf<'_> {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<(), A::Error> {
-        let mut database = None;
+        let (mut database, mut properties) = (None, Vec::new());
         let before = BeforeContent {
             map,
             cost: self.cost,
             has_files: false,
             database: &mut database,
+            properties: &mut properties,
         };
         let head = PageHead::deserialize(MapAccessDeserializer::new(before))?;
-        *self.to = Some(PageHead { database, ..head });
+        *self.to = Some(PageHead {
+            properties,
+            database,
+            ..head
+        });
         Ok(())
     }
 }
@@ -294,8 +302,9 @@ struct BeforeContent<'a, A> {
     map: A,
     cost: &'a Cost,
     has_files: bool,
-    /// It is read here, because it is no more than a list of ids.
-    database: &'a mut Option<Vec<PropertyId>>,
+    /// Both are read here: of each property there is only what it is called.
+    database: &'a mut Option<Vec<PropertyHead>>,
+    properties: &'a mut Vec<PropertyHead>,
 }
 
 impl<'de, A: MapAccess<'de>> MapAccess<'de> for BeforeContent<'_, A> {
@@ -308,10 +317,13 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for BeforeContent<'_, A> {
         while let Some(field) = self.map.next_key::<String>()? {
             match &*field {
                 "content" if self.has_files => return Ok(None),
-                "content" | "threads" | "properties" => {
-                    self.map.next_value_seed(Skipped(self.cost))?;
+                "content" | "threads" => self.map.next_value_seed(Skipped(self.cost))?,
+                "properties" => {
+                    *self.properties = self.map.next_value_seed(ValueHeads(self.cost))?;
                 }
-                "database" => *self.database = self.map.next_value_seed(OwnColumns(self.cost))?,
+                "database" => {
+                    *self.database = self.map.next_value_seed(ColumnHeads(self.cost))?;
+                }
                 name => {
                     self.has_files |= name == "files";
                     return seed.deserialize(field.into_deserializer()).map(Some);

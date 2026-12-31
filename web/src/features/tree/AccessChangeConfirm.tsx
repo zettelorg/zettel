@@ -24,6 +24,8 @@ export interface AccessChangeConfirmProps {
    * that there may be such people, and never that there are none.
    */
   sharedWith?: readonly string[] | undefined;
+  /** It is at the top of the reader's own private space now, so nobody loses it by the place. */
+  fromPrivate?: boolean;
   /** Sends the change with the person's consent. The dialog closes when it succeeded. */
   onConfirm: () => Promise<unknown>;
   onClose: () => void;
@@ -54,6 +56,14 @@ function whoThen(place: Place, sharedWith: readonly string[] | undefined): strin
     : `Everyone who can open ${place.name} will be able to open this page, and so will ${SEPARATELY}${named}.`;
 }
 
+/** Whoever can open the pages now and not then. The place that they leave decided for them. */
+function whoLoses(to: Place, fromPrivate: boolean, what: "it" | "them"): string {
+  if (fromPrivate) return "";
+  return to.onlyMine
+    ? ` Everybody else who can open ${what} now will lose ${what}.`
+    : ` People who can open ${what} only because of where ${what === "it" ? "it is" : "they are"} now will lose ${what}.`;
+}
+
 /**
  * The question before a page goes where other people can open it than now: the server refused
  * with `access_would_change`, and only does it once the person has agreed. A page without a list
@@ -64,6 +74,7 @@ export function AccessChangeConfirm({
   title,
   destination,
   sharedWith,
+  fromPrivate = false,
   onConfirm,
   onClose,
 }: AccessChangeConfirmProps) {
@@ -77,7 +88,7 @@ export function AccessChangeConfirm({
         if (!open) onClose();
       }}
       title={`${verb} “${title === "" ? UNTITLED : title}” to ${place.name}?`}
-      description={`${who} People who can open it only because of where it is now will lose it.`}
+      description={`${who}${whoLoses(place, fromPrivate, "it")}`}
       confirmLabel={verb}
       onConfirm={onConfirm}
       // An answer that never came is not a refusal: the page may be where it was to go.
@@ -88,7 +99,7 @@ export function AccessChangeConfirm({
 
 export interface AccessChangeConfirmSeveralProps extends Pick<
   AccessChangeConfirmProps,
-  "destination" | "onConfirm" | "onClose"
+  "destination" | "fromPrivate" | "onConfirm" | "onClose"
 > {
   /** How many pages go there. */
   count: number;
@@ -98,6 +109,7 @@ export interface AccessChangeConfirmSeveralProps extends Pick<
 export function AccessChangeConfirmSeveral({
   count,
   destination,
+  fromPrivate = false,
   onConfirm,
   onClose,
 }: AccessChangeConfirmSeveralProps) {
@@ -113,7 +125,7 @@ export function AccessChangeConfirmSeveral({
         if (!open) onClose();
       }}
       title={`Move ${countedPages(count)} to ${place.name}?`}
-      description={`${who} People who can open them only because of where they are now will lose them.`}
+      description={`${who}${whoLoses(place, fromPrivate, "them")}`}
       confirmLabel="Move"
       onConfirm={onConfirm}
       failureMessage={(error) =>

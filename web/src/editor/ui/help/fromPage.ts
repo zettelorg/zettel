@@ -51,7 +51,20 @@ function inlineOf(node: Node): Inline[] {
   }
 }
 
-export const lineOf = (node: Node): Inline[] => node.children.flatMap(inlineOf);
+/** What stands in a line. Two pieces of text that only a colour or a comment holds apart are one. */
+export function lineOf(node: Node): Inline[] {
+  const line: Inline[] = [];
+  for (const piece of node.children.flatMap(inlineOf)) {
+    const last = line.at(-1);
+    const isSame =
+      last?.type === "text" &&
+      piece.type === "text" &&
+      JSON.stringify(last.marks) === JSON.stringify(piece.marks);
+    if (isSame) line[line.length - 1] = { ...last, text: last.text + piece.text };
+    else line.push(piece);
+  }
+  return line;
+}
 
 function textContent(node: Node): BlockContent {
   const [text, { attrs }] = [lineOf(node), node];

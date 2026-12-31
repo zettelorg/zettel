@@ -65,6 +65,7 @@ macro_rules! existing_cte {
         )
     };
 }
+pub(super) use existing_cte;
 
 const MARK_EXISTING: &str = concat!(
     existing_cte!(),

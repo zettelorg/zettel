@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import { parseText } from "@/api/boundary";
 import type { Block } from "@/api/types";
 
+import type { PageDirectory } from "../pages/directory";
 import { type OpenPage, openPage } from "../testing";
 import * as helpParts from "./helpParts";
 import type { HelpStanding, HelpText, Suggestion, TextHelp, Wish } from "./talk";
@@ -50,8 +51,12 @@ export const paragraph = (text: string, id: string | null = null): Block => ({
 });
 
 /** A page with help beside its text, and what draws it here at once. */
-export const helpedPage = (lines: readonly string[], help: TextHelp): OpenPage =>
-  openPage(lines, { ui: [{ help, loadHelp: () => Promise.resolve(helpParts) }] });
+export const helpedPage = (
+  lines: readonly string[],
+  help: TextHelp,
+  pages: PageDirectory | null = null,
+): OpenPage =>
+  openPage(lines, { ui: [{ help, pages, loadHelp: () => Promise.resolve(helpParts) }] });
 
 /** Marks what stands between two places that are found by their words. */
 export function markWords({ editor }: OpenPage, first: string, last = first): void {

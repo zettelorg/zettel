@@ -1,19 +1,22 @@
 //! Databases and values of an import that ends anywhere, whose steps come twice, and while others change what is there.
 
+use std::collections::BTreeSet;
+
 use anyhow::{Context as _, Result, bail};
 use uuid::Uuid;
 use zettel_api::{
-    BlockColor, ImportId, ImportItemState, ImportStatus, ImportWarning as W, NewPropertyKind,
-    PageId, PartOf, PropertyId, ViewSetup,
+    AccessLevel, BlockColor, Grantee, ImportId, ImportItemState, ImportStatus, ImportWarning as W,
+    NewPropertyKind, PageId, PartOf, PropertyId, ViewSetup,
 };
 use zettel_db::imports::{
     ImportJob, ImportedCell, ImportedColumn, ImportedDatabase, ImportedOption, ImportedPage,
-    ImportedProperties, ImportedProperty, ImportedValue, ImportedView, NewItem, PageOutcome,
-    Progress, ValueOf,
+    ImportedProperties, ImportedProperty, ImportedValue, ImportedView, NewItem, Origin,
+    PageOutcome, Progress, ValueOf,
 };
-use zettel_test_support::fixtures::{Actor, paragraph};
+use zettel_db::{Committed, WorkspaceSignal};
+use zettel_test_support::fixtures::{Actor, Tree, paragraph};
 
-use super::support::{Stage, note, text};
+use super::support::{Stage, note, page_of, text};
 
 /// All that people read of properties here, by names.
 const ALL: &str = "
@@ -40,6 +43,7 @@ fn property(id: PropertyId, name: &str, kind: NewPropertyKind) -> Result<Importe
         kind,
         options: Vec::new(),
         relates_to: None,
+        origin: Origin::Workspace,
     })
 }
 
@@ -332,5 +336,211 @@ async fn a_guest_brings_no_property_of_the_workspace() -> Result<()> {
     assert_eq!(stage.texts(there).await?, ["0"]);
     let columns = "SELECT count(*)::text FROM database_columns";
     assert_eq!(stage.texts(columns).await?, ["4"]);
+    stage.end().await
+}
+
+/// A new note at the top with these values.
+fn beside(item: &NewItem, root: PageId, values: Vec<ImportedValue>) -> Result<ImportedPage> {
+    let mut page = page_of(item, &[root])?;
+    page.properties.values = values;
+    Ok(page)
+}
+
+/// What is right below a database is a row, and more of its text is none.
+#[tokio::test]
+async fn the_rest_of_the_text_of_a_database_is_no_row() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = &stage.world.a.member;
+    let import = stage.ready(member, &four()).await?;
+    let (job, root) = stage.started(member, import).await?;
+    let mut pages = next(&stage, (&job, root), PropertyId::generate(), 4).await?;
+    for (page, title) in pages.iter_mut().zip(["Before (2)", "Garden (2)"]) {
+        let rest = text(PageId::generate(), title, vec![paragraph(title)])?;
+        page.goes_on.push(rest);
+    }
+    let made = stage.db.commit_import_pages(&stage.writer, &job, &pages);
+    assert_eq!(made.await?, Progress::Stored);
+    let below = "SELECT p.title || ' in ' || above.title FROM pages p JOIN pages above ON above.id = p.parent_id
+                  WHERE p.title LIKE '%(2)' OR above.title LIKE '%Garden' ORDER BY 1";
+    assert_eq!(
+        stage.texts(below).await?,
+        [
+            "Before (2) in Title of Before",
+            "Garden (2) in Imported from Trilium",
+            "Title of Seeds in Title of Garden"
+        ]
+    );
+    stage.end().await
+}
+
+/// An option is for whoever may edit the database, by an import as by hand.
+#[tokio::test]
+async fn whoever_only_reads_a_database_gives_it_no_option() -> Result<()> {
+    for (level, options, told) in [
+        (
+            AccessLevel::View,
+            "Doing, Done",
+            vec![(W::PropertiesLeftOut, 1)],
+        ),
+        (
+            AccessLevel::Edit,
+            "Doing, Done, New",
+            vec![(W::OptionAdded, 1)],
+        ),
+    ] {
+        let stage = Stage::new().await?;
+        whole(&stage).await?;
+        let member = &stage.world.a.member;
+        let tree = Tree::new(&stage.test_db, &stage.world.a);
+        let garden = "SELECT id::text FROM pages WHERE title = 'Title of Garden'";
+        let garden = stage.texts(garden).await?.concat().parse()?;
+        let garden = PageId(garden);
+        // Its row would have the list of the garden as well.
+        let row = "DELETE FROM pages WHERE title = 'Title of Seeds'";
+        stage.test_db.run(row, &[]).await?;
+        let list = tree.restrict(garden).await?;
+        let alone = Grantee::User { user_id: member.id };
+        tree.grant(list, alone, level).await?;
+
+        let items = [
+            note(0, "Garden", None),
+            note(1, "New", None),
+            note(2, "Old", None),
+        ];
+        let import = stage.ready(member, &items).await?;
+        let (job, root) = stage.started(member, import).await?;
+        let of_garden = |name: &str| -> Result<ImportedValue> {
+            Ok(ImportedValue {
+                of: ValueOf::Column {
+                    id: own(garden, 2),
+                    database: garden,
+                },
+                cell: ImportedCell::Select(option(name)?),
+            })
+        };
+        let pages = [
+            beside(&items[1], root, vec![of_garden("New")?])?,
+            beside(&items[2], root, vec![of_garden("DONE")?])?,
+        ];
+        let made = stage.db.commit_import_pages(&stage.writer, &job, &pages);
+        assert_eq!(made.await?, Progress::Stored);
+        stage.end_run(&job).await?;
+        let there = "SELECT string_agg(o.name, ', ' ORDER BY o.position) FROM property_options o
+                       JOIN properties t ON t.id = o.property_id JOIN pages p ON p.id = t.database_id WHERE p.title = 'Title of Garden'";
+        assert_eq!(stage.texts(there).await?, [options], "{level:?}");
+        assert_eq!(warnings(&stage, import).await?, told, "{level:?}");
+        let old = "SELECT o.name FROM property_values v JOIN pages p ON p.id = v.page_id
+                     JOIN property_options o ON o.id = v.option_id WHERE p.title = 'Title of Old'";
+        assert_eq!(stage.texts(old).await?, ["Done"]);
+        stage.end().await?;
+    }
+    Ok(())
+}
+
+/// A relation to a hundred pages is as much work as a hundred links, and others wait meanwhile.
+#[tokio::test]
+async fn a_step_takes_on_no_more_than_it_can_carry() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = &stage.world.a.member;
+    let items = [
+        note(0, "One", None),
+        note(1, "Two", None),
+        note(2, "Three", None),
+    ];
+    let import = stage.ready(member, &items).await?;
+    let (job, root) = stage.started(member, import).await?;
+    let relations = (0..60).map(|nth| {
+        let id = PropertyId::generate();
+        property(id, &format!("Relation {nth}"), NewPropertyKind::Relation)
+    });
+    let relations: Vec<_> = relations.collect::<Result<_>>()?;
+    let mut pages = Vec::new();
+    for item in &items {
+        let values = relations.iter().map(|relation| ImportedValue {
+            of: ValueOf::Shared(relation.clone()),
+            cell: ImportedCell::Pages((0..100).map(|_| PageId::generate()).collect()),
+        });
+        pages.push(beside(item, root, values.collect())?);
+    }
+    let made = stage.db.commit_import_pages(&stage.writer, &job, &pages);
+    assert_eq!(made.await?, Progress::Stored);
+    let (mut steps, mut last) = (Vec::new(), None);
+    while let Some(linked) = stage.db.link_import_pages(&job, last).await? {
+        steps.push(linked.0);
+        last = Some(linked);
+    }
+    assert_eq!(steps, [0, 1, 2]);
+    stage.end().await
+}
+
+/// The page is there and names what never came. Whoever imports it once more is told that as well, as of a link.
+#[tokio::test]
+async fn what_an_earlier_import_waits_for_is_told_by_the_next_one() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = &stage.world.a.member;
+    let (job, _) = begun(&stage, member, (PropertyId::generate(), 1)).await?;
+    let scope = stage.scope(member).await?;
+    stage.db.cancel_import(&scope, job.import_id()).await?;
+    stage.settle_links().await?;
+    // This export has nothing but that page.
+    let items = [note(0, "Before", None)];
+    let import = stage.ready(member, &items).await?;
+    stage.run(member, import, &items).await?;
+    assert_eq!(
+        warnings(&stage, import).await?,
+        // Two pages, and two properties of a database that is not there.
+        [(W::RelationsLeftOut, 2), (W::PropertiesLeftOut, 2)]
+    );
+    // Once everything is there, there is nothing to tell.
+    stage.settle_links().await?;
+    whole(&stage).await?;
+    stage.settle_links().await?;
+    let import = stage.ready(member, &four()).await?;
+    stage.run(member, import, &four()).await?;
+    assert_eq!(warnings(&stage, import).await?, []);
+    stage.end().await
+}
+
+/// Somebody can have a page open that gets the rest of its values.
+#[tokio::test]
+async fn whoever_has_the_page_open_is_told_of_what_has_waited() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = &stage.world.a.member;
+    let (job, _) = begun(&stage, member, (PropertyId::generate(), 4)).await?;
+    let mut signals = stage.db.signals();
+    stage.link(&job).await?;
+    let (mut pages, mut databases) = (BTreeSet::new(), BTreeSet::new());
+    while let Ok(committed) = signals.try_recv() {
+        let Committed::Workspace { signals, .. } = &*committed else {
+            continue;
+        };
+        for signal in signals {
+            if let WorkspaceSignal::Values { page_ids, .. } = signal {
+                pages.extend(page_ids.iter().copied());
+            } else if let WorkspaceSignal::PropertiesChanged {
+                databases: some, ..
+            } = signal
+            {
+                databases.extend(some.iter().map(|(page, _)| *page));
+            }
+        }
+    }
+    let titles = async |ids: BTreeSet<&PageId>| -> Result<Vec<String>> {
+        let mut titles = Vec::new();
+        for id in ids {
+            let sql = "SELECT title FROM pages WHERE id = $1::uuid";
+            let title = stage.test_db.texts(sql, &[&id.0.to_string()]).await?;
+            titles.extend(title.into_iter().flatten());
+        }
+        titles.sort();
+        Ok(titles)
+    };
+    let waited = ["Title of Before", "Title of Seeds"];
+    assert_eq!(titles(pages.iter().collect()).await?, waited);
+    // The garden offers the rows of the house now, which was made after it.
+    assert_eq!(
+        titles(databases.iter().collect()).await?,
+        ["Title of Garden"]
+    );
     stage.end().await
 }

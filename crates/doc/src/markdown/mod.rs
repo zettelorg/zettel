@@ -47,6 +47,7 @@
 //!
 //! Text never is. For everything else, both directions say what they could not keep: see [`MarkdownLoss`].
 
+mod addresses;
 mod escape;
 mod exchange;
 mod fence;
