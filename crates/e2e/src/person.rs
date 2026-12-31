@@ -225,6 +225,7 @@ ids!(
     zettel_api::AiConnectionId,
     zettel_api::AiConversationId,
     zettel_api::AiTurnId,
+    zettel_api::TextHelpId,
     zettel_api::ApiTokenId,
     zettel_api::FileId,
     zettel_api::GroupId,

@@ -211,3 +211,5 @@ export type { CopiedFileList } from "../generated/CopiedFileList";
 export type { FavoriteList } from "../generated/FavoriteList";
 export type { GivenLevel } from "../generated/GivenLevel";
 export type { GroupList } from "../generated/GroupList";
+export type { HelpLanguage } from "../generated/HelpLanguage";
+export type { HelpWish } from "../generated/HelpWish";

@@ -187,6 +187,12 @@ impl Reading<'_> {
         } else if path.contains("{import_id}") {
             let imports = truth.imports.iter();
             imports.map(|it| vec![("{import_id}", it.id)]).collect()
+        } else if path.contains("{help_id}") {
+            // Help with a text is what its person has sent, changed: nobody else gets it, which `assistant/texts.rs` tries.
+            // Here nobody has asked for any, whichever page it is.
+            let help = ("{help_id}", Uuid::now_v7());
+            let some = truth.pages.iter().take(3);
+            some.map(|it| vec![page(it.id), help]).collect()
         } else if path.contains("{page_id}") {
             truth.pages.iter().map(|it| vec![page(it.id)]).collect()
         } else if path.contains("{space_id}") {

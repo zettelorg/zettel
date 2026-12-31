@@ -164,6 +164,9 @@ open_page_socket                 Read     read     no: Socket         -         
 list_tags_on_page                Read     read     listed             run_read_tool  listed         in a space
 tag_page                         Write    change   no: InAnother      -              -              -
 untag_page                       Write    change   no: InAnother      -              -              -
+start_text_help                  Refused  change   no: RefusesTokens  -              -              -
+get_text_help                    Refused  read     no: RefusesTokens  -              -              -
+cancel_text_help                 Refused  change   no: RefusesTokens  -              -              -
 list_threads                     Read     read     core               listed         listed         in a space
 create_thread                    Write    add      no: InAnother      -              -              -
 get_thread                       Read     read     listed             run_read_tool  listed         in a space

@@ -95,6 +95,10 @@ pub struct WireLimits {
     /// every answer as its model wrote it, and 700 for each page that it rests on and each thing that was looked up
     /// for it. One question is always sent, whatever it weighs.
     pub assistant_part_chars: usize,
+    /// Characters of a text that somebody marks to have help with it.
+    pub help_text_chars: usize,
+    /// Characters of what stands before the place where something new is to be written.
+    pub help_before_chars: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -144,6 +148,8 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     assistant_question_chars: AiQuestion::MAX_CHARS,
     assistant_answer_chars: 200_000,
     assistant_part_chars: 200_000,
+    help_text_chars: 20_000,
+    help_before_chars: 4_000,
 };
 
 #[cfg(test)]
@@ -216,6 +222,8 @@ mod tests {
             "assistant_question_chars": 8_000,
             "assistant_answer_chars": 200_000,
             "assistant_part_chars": 200_000,
+            "help_text_chars": 20_000,
+            "help_before_chars": 4_000,
         });
         let published = serde_json::to_value(WIRE_LIMITS).unwrap();
         let mut both = json.as_object().unwrap().clone();

@@ -36,6 +36,7 @@ use zettel_api::{
     Timestamp, UserId, WorkspaceId,
 };
 
+use super::asking::Under;
 use super::conversations::{of_caller, own, write_own};
 use super::end::TurnEnd;
 use super::stored::{AnswerText, Lookup};
@@ -97,6 +98,8 @@ pub enum NotBegun {
     /// They or the workspace have used what they may in a day. `limit` says which of the two it was, for the
     /// log of the server: the person is not told.
     OverLimit { resets_at: Timestamp, limit: Limit },
+    /// It needs more than they or the workspace may use in a whole day. For help with a text, which is as long as it is.
+    LimitTooSmall,
 }
 
 /// A question that this server is answering: what the database knows of it, and what the answer will rest on.
@@ -133,6 +136,15 @@ impl RunningTurn {
     #[must_use]
     pub fn id(&self) -> AiTurnId {
         self.id
+    }
+
+    /// Under what it goes to the provider.
+    pub(super) fn under(&self) -> Under<'_> {
+        Under {
+            scope: &self.scope,
+            used: &self.used,
+            agreed_at: self.agreed_at,
+        }
     }
 
     /// The connection and the model that it began with. It ends when the workspace uses another.
@@ -234,6 +246,21 @@ pub enum Ended {
     /// The turn was not running any more. Its conversation was deleted, its person has left, it was
     /// `interrupted`, or an end was stored before: also by an earlier try whose answer never came.
     NotThere,
+}
+
+/// How much the model reads at once, in tokens. `None` if nobody knows.
+pub(super) async fn context_of(
+    conn: &mut PgConnection,
+    used: &AssistantInUse,
+) -> Result<Option<u32>, DbError> {
+    let known: Option<Option<i64>> = sqlx::query_scalar(
+        "SELECT context_tokens FROM ai_models WHERE connection_id = $1 AND model = $2",
+    )
+    .bind(used.choice.connection_id.0)
+    .bind(used.choice.model.as_str())
+    .fetch_optional(conn)
+    .await?;
+    known.flatten().map(decode).transpose()
 }
 
 /// Whether a turn is still `running`.
@@ -343,14 +370,7 @@ impl Db {
         .bind(used.choice.model.as_str())
         .execute(tx.conn())
         .await?;
-        let context_tokens: Option<i64> = sqlx::query_scalar(
-            "SELECT context_tokens FROM ai_models WHERE connection_id = $1 AND model = $2",
-        )
-        .bind(used.choice.connection_id.0)
-        .bind(used.choice.model.as_str())
-        .fetch_optional(tx.conn())
-        .await?
-        .flatten();
+        let context_tokens = context_of(tx.conn(), &used).await?;
         let numbers: Vec<(Uuid, i32)> = sqlx::query_as(numbers!())
             .bind(workspace.0)
             .bind(asked.conversation.0)
@@ -369,7 +389,7 @@ impl Db {
             numbers,
             next_number: last.saturating_add(1),
             first_here: last.saturating_add(1),
-            context_tokens: context_tokens.map(decode).transpose()?,
+            context_tokens,
             given: Vec::new(),
             aside: 0,
             looked_up: Vec::new(),

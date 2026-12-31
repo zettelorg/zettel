@@ -120,3 +120,4 @@ export type { ListLimit } from "../generated/ListLimit";
 export type { MemberList } from "../generated/MemberList";
 export type { NoNext } from "../generated/NoNext";
 export type { OrphanedAccessList } from "../generated/OrphanedAccessList";
+export type { NewTextHelp } from "../generated/NewTextHelp";

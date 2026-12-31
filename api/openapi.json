@@ -5918,6 +5918,20 @@
         ],
         "type": "string"
       },
+      "HelpLanguage": {
+        "description": "A language, in the words of whoever asks for it: `French`, or `français`.",
+        "maxLength": 60,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "HelpWish": {
+        "description": "What somebody wants to have done with a text, in their own words. White space around it is removed.",
+        "format": "several-lines",
+        "maxLength": 2000,
+        "minLength": 1,
+        "type": "string"
+      },
       "HtmlHeight": {
         "description": "The height of what an HTML block shows, in pixels.",
         "format": "int32",
@@ -9652,6 +9666,41 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "NewTextHelp": {
+        "additionalProperties": false,
+        "description": "Asks for help with the text of a page.",
+        "properties": {
+          "before": {
+            "description": "What stands before the place where something new is to be written, for a task without marked text: the last of it\nis enough. At most `WIRE_LIMITS.help_before_chars`.",
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            },
+            "type": "array"
+          },
+          "blocks": {
+            "description": "The marked text, of its first and its last block only what is marked. With every task but `continue`, and `own`\ncan go without. At most `WIRE_LIMITS.help_text_chars`.",
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            },
+            "type": "array"
+          },
+          "instruction": {
+            "$ref": "#/components/schemas/HelpWish",
+            "description": "With `own`, and only there."
+          },
+          "language": {
+            "$ref": "#/components/schemas/HelpLanguage",
+            "description": "With `translate`, and only there."
+          },
+          "task": {
+            "$ref": "#/components/schemas/TextTask"
+          }
+        },
+        "required": [
+          "task"
         ],
         "type": "object"
       },
@@ -16251,6 +16300,137 @@
         ],
         "type": "object"
       },
+      "TextHelpId": {
+        "description": "Help with a text that somebody has asked for. The server knows it while somebody waits for it.",
+        "format": "id",
+        "type": "string"
+      },
+      "TextHelpNow": {
+        "description": "A suggestion as far as it has come.",
+        "properties": {
+          "blocks": {
+            "description": "The text that is suggested. A block that is still one of those that were sent has its id. While it is `running` this\nis the beginning.",
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            },
+            "type": "array"
+          },
+          "id": {
+            "$ref": "#/components/schemas/TextHelpId"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/AiRevision",
+            "description": "Send it as `seen` to hear of the next that comes."
+          },
+          "state": {
+            "$ref": "#/components/schemas/TextHelpState"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "blocks",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "TextHelpState": {
+        "description": "How far a suggestion has come.",
+        "oneOf": [
+          {
+            "description": "The model is still writing.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "running"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "done"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Whoever asked stopped it, or asked for something else.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "stopped"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It is longer than the model may write at once, and ends where that was.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "cut_off"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The model would not do it.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "declined"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "why": {
+                "$ref": "#/components/schemas/AiTurnFailure"
+              }
+            },
+            "required": [
+              "why",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "TextKind": {
         "description": "The kinds of blocks that are a line of text. The last two are a line that is one link, and are shown as\nsomething else than their text.",
         "enum": [
@@ -16281,6 +16461,21 @@
           "emphasis"
         ],
         "type": "object"
+      },
+      "TextTask": {
+        "description": "What to do with a text.",
+        "enum": [
+          "improve",
+          "shorten",
+          "lengthen",
+          "correct",
+          "simplify",
+          "translate",
+          "summarise",
+          "continue",
+          "own"
+        ],
+        "type": "string"
       },
       "Thread": {
         "description": "A conversation about a page, or about some words of it.",
@@ -30685,6 +30880,262 @@
         "x-level": "edit",
         "x-mcp": "off",
         "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/text-help": {
+      "post": {
+        "description": "The answer comes afterwards: read it again and again with `seen` until it is not `running` any more. It is a suggestion:\nnothing on the page is changed, and nothing of it is stored. Only by this something goes to a provider: the text in the\nrequest, without the addresses of its links and without the names of people and pages in it, and the title of the page\nwhere something new is written.\n\nA person has one of these at a time in a workspace: another one stops it. `forbidden`: AI is turned off on this server,\nthe workspace has no assistant, the page is in a space that is closed to it, or the caller has not agreed to where their\ntext goes. `conflict`: it needs more than there is for a whole day. `rate_limited`: the caller or the workspace has used\nwhat they may in a day, and `Retry-After` says when there is more.",
+        "operationId": "start_text_help",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTextHelp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextHelpNow"
+                }
+              }
+            },
+            "description": "It is being written"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Asks for help with the text of a page: to improve it, to translate it, to go on from there.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "change",
+        "x-level": "edit",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}": {
+      "get": {
+        "description": "While it is `running`, send the `revision` of the last answer as `seen`: then the next one comes as soon as there is\nmore. Each has all of the text so far. What nobody reads for 90 seconds is stopped, and what has ended is there for as\nlong and then gone: `not_found`.",
+        "operationId": "get_text_help",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "help_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TextHelpId"
+            }
+          },
+          {
+            "description": "The `revision` of the last answer: this one comes when there is something new, or after ten seconds. Without\nit the answer comes at once.",
+            "in": "query",
+            "name": "seen",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AiRevision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextHelpNow"
+                }
+              }
+            },
+            "description": "The suggestion"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets help with a text as far as it has come.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}/stop": {
+      "post": {
+        "description": "What the model has written until then stays to be read for a while. Nothing more is asked of the provider.",
+        "operationId": "cancel_text_help",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "help_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TextHelpId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is not being written any more"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Stops help that is being written.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "change",
+        "x-token": "none"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/threads": {

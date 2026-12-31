@@ -49,6 +49,7 @@ import type {
   OptionId,
   PropertyId,
   ViewId,
+  TextHelpId,
   ThreadId,
   Timestamp,
   TokenActivityId,
@@ -98,6 +99,7 @@ export interface WireIds {
   OptionId: OptionId;
   PropertyId: PropertyId;
   ViewId: ViewId;
+  TextHelpId: TextHelpId;
   ThreadId: ThreadId;
   TokenActivityId: TokenActivityId;
   TreeItemId: TreeItemId;

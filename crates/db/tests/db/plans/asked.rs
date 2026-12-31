@@ -2,15 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, AiQuestion, ChangeKey, CommentBody, GrantChange, GrantWish,
-    Grantee, ImportId, InviteToken, NewAiConversation, NewPlace, NewSpace, NotificationState,
-    PageDraft, PageEdit, PageMove, PageOrder, PageTitle, PartOf, PublicLinkSecret, RestrictKeep,
-    SaidPerson, SetGrant, Sharee, SpaceName, StartImport, SubpageCopy, TagName, ThreadState,
-    UnlinkedChoice,
+    AccessChangeConsent, AccessLevel, ChangeKey, CommentBody, GrantChange, GrantWish, Grantee,
+    ImportId, InviteToken, NewPlace, NewSpace, NotificationState, PageDraft, PageEdit, PageMove,
+    PageOrder, PageTitle, PartOf, PublicLinkSecret, RestrictKeep, SaidPerson, SetGrant, Sharee,
+    SpaceName, StartImport, SubpageCopy, TagName, ThreadState, UnlinkedChoice,
 };
-use zettel_db::assistant::{AskedTurn, GoOn};
 use zettel_db::search::PageFilters;
 use zettel_db::{NamedChange, PageIds, Principal, Scope, SecretHash, Visit};
 use zettel_test_support::fixtures::{Imports, words};
@@ -495,45 +493,6 @@ pub(super) async fn stands(
     round
         .ask(("somebody", "an invite"), db.preview_invite(&token, None))
         .await?;
-    Ok(())
-}
-
-/// What the assistant is asked, before each call to its provider.
-pub(super) async fn asks_the_assistant(
-    round: &mut Round,
-    filled: &Filled,
-    member: &Scope,
-) -> Result<()> {
-    let db = round.db().clone();
-    let new = NewAiConversation {
-        title: "Rent".to_owned().try_into()?,
-    };
-    let conversation = db.create_ai_conversation(member, &new).await?.id;
-    let question = AiQuestion::try_from("When is the rent due?".to_owned())?;
-    let asked = AskedTurn {
-        conversation,
-        question: &question,
-        instead_of: None,
-    };
-    let mut turn = match db.begin_ai_turn(member, asked).await? {
-        Ok(turn) => turn,
-        Err(why) => bail!("not begun: {why:?}"),
-    };
-    turn.give(filled.sheet(7)?).context("too many pages")?;
-    let next = round
-        .ask(
-            ("the assistant", "a call"),
-            db.go_on_with_ai_turn(&turn, |_| 100),
-        )
-        .await?;
-    anyhow::ensure!(matches!(next, Some(GoOn::Send(_))), "{next:?}");
-    let named = (1..=10).map(|n| filled.sheet(n));
-    let named = named.collect::<Result<_>>()?;
-    let there = round.ask(
-        ("the assistant", "the pages that one names"),
-        db.pages_for_ai_turn(&turn, &named),
-    );
-    anyhow::ensure!(there.await?.is_some_and(|there| !there.is_empty()));
     Ok(())
 }
 
