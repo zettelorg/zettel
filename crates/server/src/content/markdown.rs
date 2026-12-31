@@ -8,7 +8,7 @@ use zettel_api::{
     AndFiles, ApiErrorCode, Block, ExchangedPiece, MarkdownVersion, MarkdownWrite, PageId,
     WorkspaceId, WriteMarkdown, WrittenMarkdown,
 };
-use zettel_db::Scope;
+use zettel_db::{Refusal, Scope};
 use zettel_doc::blocks::{KnownThreads, held};
 use zettel_doc::markdown::{
     Exchange, Exchanged, Losses, NamesFingerprint, Occurs, ParseError, Parsed, Reading,
@@ -79,6 +79,7 @@ pub(crate) async fn write_page(
         turn: _turn,
     } = text;
     let AndFiles { mut change, files } = AndFiles::try_from(write)?;
+    check_read(&change)?;
     let to = (&scope, page_id);
     let (others, files) = ready_to_write(&state, to, (&mut change, files), by).await?;
     let written = written(&state, to, change, others).await;
@@ -90,7 +91,21 @@ pub(crate) async fn write_page(
     }))
 }
 
-/// Writes a text, and `others` after it.
+/// Refuses to replace a text for somebody who says themselves that they have not read all of it. No page and no file changes
+/// that, so it is asked before either.
+fn check_read(change: &MarkdownWrite) -> Result<(), Refusal> {
+    match change {
+        MarkdownWrite::Replace {
+            expected: Some(read),
+            ..
+        } if !read.is_whole() => Err(NOT_ALL_READ),
+        MarkdownWrite::Append { .. }
+        | MarkdownWrite::Replace { .. }
+        | MarkdownWrite::Exchange { .. } => Ok(()),
+    }
+}
+
+/// Writes a text, and `others` after it. [`check_read`] has let it pass.
 async fn written(
     state: &AppState,
     (scope, page_id): (&Scope, PageId),
@@ -119,9 +134,6 @@ async fn written(
             })
         }
         MarkdownWrite::Replace { markdown, expected } => {
-            if expected.is_some_and(|read| !read.is_whole()) {
-                return Err(NOT_ALL_READ.into());
-            }
             rewrite_page(state, &page, (Text::Whole(markdown), others), expected).await
         }
         MarkdownWrite::Exchange { pieces, expected } => {
