@@ -8,6 +8,7 @@
 //! What Markdown cannot say is not lost either, where a block is still the same one: see [`rewrite()`].
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use uuid::Uuid;
 use zettel_api::{
@@ -15,6 +16,7 @@ use zettel_api::{
     kept_of_answer,
 };
 
+use super::addresses::{Address, in_words, is_words};
 use super::{Names, RenderError, Rewrite, RewriteError, parse, render, rewrite};
 use crate::blocks::lines_mut;
 
@@ -44,43 +46,6 @@ fn numbered<T: PartialEq>(all: &mut Vec<T>, item: T) -> usize {
     })
 }
 
-/// What stands for an address: where it leads, and the words if these are the address themselves. An address that is
-/// only written in the text leads nowhere.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Address {
-    href: Option<LinkHref>,
-    said: Option<String>,
-}
-
-/// Whether the words of a link are its address, as somebody has typed it: with or without what it begins with.
-fn is_address_of(words: &str, href: &LinkHref) -> bool {
-    let bare = |text: &str| {
-        let text = text.trim().to_lowercase();
-        let text = text
-            .split_once("://")
-            .map_or(text.as_str(), |(_, rest)| rest);
-        let text = text.strip_prefix("mailto:").unwrap_or(text);
-        let text = text.strip_prefix("www.").unwrap_or(text);
-        text.trim_end_matches('/').to_owned()
-    };
-    let (words, address) = (bare(words), bare(href.as_str()));
-    !words.is_empty() && (words == address || words.contains('.') && address.starts_with(&words))
-}
-
-/// The first address that is written in `text`: where it begins, and how long it is.
-fn written_address(text: &str) -> Option<(usize, usize)> {
-    let at = ["https://", "http://"]
-        .iter()
-        .filter_map(|scheme| text.find(scheme))
-        .min()?;
-    let rest = &text[at..];
-    let end = rest.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"'));
-    let address = &rest[..end.unwrap_or(rest.len())];
-    // What ends a sentence is not a part of it.
-    let address = address.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '*', '_']);
-    Some((at, address.len()))
-}
-
 /// What the numbers stand for, by their places.
 #[derive(Debug, Clone, Default)]
 struct Held {
@@ -92,49 +57,69 @@ struct Held {
 }
 
 impl Held {
-    fn hide_text(&mut self, text: &mut String, marks: &mut [Mark]) {
+    /// Puts a number in the place of every address in these pieces, which stand one behind the other, and of what each
+    /// link leads to. An address can go over several of them, when some of it is bold: each piece has its part of it, and
+    /// each part is a number of its own, so that all of them come back as they were.
+    fn hide_words(&mut self, pieces: &mut [Inline]) {
+        let spans = in_words(pieces);
+        let mut start = 0;
+        for piece in pieces {
+            let Inline::Text { text, marks } = piece else {
+                continue;
+            };
+            let place = start..start + text.len();
+            start = place.end;
+            let covered = |span: &Range<usize>| span.start <= place.start && span.end >= place.end;
+            let is_covered = spans.iter().any(covered);
+            let is_link = self.hide_link(text, marks, is_covered);
+            if !(is_link && is_covered) {
+                *text = self.without(text, &place, &spans);
+            }
+        }
+    }
+
+    /// Puts a number in the place of where a link leads, and of its words if these are an address. Whether it is a link.
+    fn hide_link(&mut self, text: &mut String, marks: &mut [Mark], is_address: bool) -> bool {
         let href = marks.iter_mut().find_map(|mark| {
             if let Mark::Link { href } = mark {
                 return Some(href);
             }
             None
         });
-        if let Some(href) = href {
-            let said = is_address_of(text, href).then(|| text.clone());
-            let address = Address {
-                href: Some(href.clone()),
-                said,
-            };
-            let is_said = address.said.is_some();
-            let place = numbered(&mut self.links, address);
-            if let Some(stand_in) = link(place) {
-                if is_said {
-                    *text = stand_in.as_str().to_owned();
-                }
-                *href = stand_in;
-            }
-            return;
+        let Some(href) = href else {
+            return false;
+        };
+        let address = Address {
+            href: Some(href.clone()),
+            said: is_address.then(|| text.clone()),
+        };
+        let Some(stand_in) = link(numbered(&mut self.links, address)) else {
+            return true;
+        };
+        if is_address {
+            *text = stand_in.as_str().to_owned();
         }
-        // Code stays as it is, to the letter.
-        if marks.contains(&Mark::Code) {
-            return;
-        }
+        *href = stand_in;
+        true
+    }
+
+    /// `text`, which stands at `place`, with a number for each part of a span in it.
+    fn without(&mut self, text: &str, place: &Range<usize>, spans: &[Range<usize>]) -> String {
         let mut hidden = String::with_capacity(text.len());
-        let mut rest = text.as_str();
-        while let Some((at, length)) = written_address(rest) {
-            let said = rest[at..at + length].to_owned();
-            let place = numbered(
-                &mut self.links,
-                Address {
-                    href: None,
-                    said: Some(said),
-                },
-            );
-            hidden.push_str(&rest[..at]);
-            hidden.push_str(&format!("{LINK}{}", place + 1));
-            rest = &rest[at + length..];
+        let mut done = 0;
+        for span in spans {
+            let from = span.start.max(place.start) - place.start;
+            let to = span.end.min(place.end).saturating_sub(place.start);
+            if from >= to || from < done {
+                continue;
+            }
+            let said = Some(text[from..to].to_owned());
+            let number = numbered(&mut self.links, Address { href: None, said });
+            hidden.push_str(&text[done..from]);
+            hidden.push_str(&format!("{LINK}{}", number + 1));
+            done = to;
         }
-        *text = hidden + rest;
+        hidden + &text[done..]
     }
 
     /// The words with the addresses that were written in them.
@@ -157,12 +142,17 @@ impl Held {
     }
 
     fn hide_line(&mut self, line: &mut Vec<Inline>) {
+        for piece in line.iter_mut() {
+            if let Inline::Text { marks, .. } = piece {
+                marks.retain(|mark| !matches!(mark, Mark::Comment { .. }));
+            }
+        }
+        for pieces in line.chunk_by_mut(|one, next| is_words(one) && is_words(next)) {
+            self.hide_words(pieces);
+        }
         for piece in line {
             match piece {
-                Inline::Text { text, marks } => {
-                    marks.retain(|mark| !matches!(mark, Mark::Comment { .. }));
-                    self.hide_text(text, marks);
-                }
+                Inline::Text { .. } => {}
                 Inline::Mention { id, user_id } => {
                     self.mentions.push((id.take(), *user_id));
                     *user_id = UserId(stand_in(self.mentions.len() - 1));
