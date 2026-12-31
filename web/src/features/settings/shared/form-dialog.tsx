@@ -62,7 +62,7 @@ export function FormDialog({
   const overdue = useOverdue(pending, ALERT_DIALOG_PATIENCE_MS);
   const held = pending && !overdue;
   // Once for each request, however fast the button is pressed twice.
-  const press = useOnePress(pending);
+  const press = useOnePress(pending, draft?.ended);
   const leave = () => {
     // One that takes too long may not have arrived: what was typed is not given up with it.
     if (!overdue) draft?.forget();
