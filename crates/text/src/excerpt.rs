@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use super::block::{Block, BlockKind};
 use super::snippet::Edge;
+use super::token::has_words;
 
 /// How much of a page is read for a snippet, in bytes. It bounds the cost of a result whatever the
 /// size of its page: 64 KB are about 10,000 words.
@@ -39,7 +40,7 @@ impl Excerpt {
             if !read.is_empty() {
                 let goes_on = before.is_some_and(|before| block.kind.goes_on(before));
                 // A block without a word is none.
-                if !read.trim().is_empty() {
+                if has_words(read) {
                     before = Some(block.kind);
                 }
                 excerpt.push(read, goes_on);

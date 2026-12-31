@@ -315,8 +315,8 @@ it("puts the page below what was typed before its equal somewhere else", async (
   // Moved under the kitchen, a page is no longer below "Website", and neither is what is in it.
   titles.patch([page("b", "Meeting notes", "k")], []);
   await settle();
-  const lacking = titles.state().answer?.hits.every(({ guessed }) => guessed);
-  expect(lacking).toBe(true);
+  const guesses = titles.state().answer?.hits.map(({ guessed }) => guessed);
+  expect(guesses).toEqual([true, true, true, true]);
   titles.ask("kitchen meeting");
   await settle();
   expect(found(titles)).toEqual(["c", "a", "b", "k"]);

@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::block::{Block, BlockKind};
 use super::fold::has_accent;
 use super::lexeme::Lexeme;
-use super::token::{Token, groups};
+use super::token::{Token, groups, has_words};
 
 /// One thing a page can be found by, and where it is.
 ///
@@ -52,8 +52,8 @@ pub fn page_tokens<'a>(
             BlockKind::Tag => Place::Tag,
             BlockKind::Comment => Place::Comment,
         };
-        // An empty block is none.
-        if !block.text.trim().is_empty() {
+        // A block without a word is none.
+        if has_words(block.text) {
             let goes_on = before.is_some_and(|before| block.kind.goes_on(before));
             before = Some(block.kind);
             return (place, if goes_on { 1 } else { 2 }, block.text);
@@ -218,11 +218,34 @@ mod tests {
                 (6, "wi", Place::Heading),
                 (6, "wifi", Place::Heading),
                 (7, "fi", Place::Heading),
-                (8, "東京", Place::Text),
-                (9, "京", Place::Text),
-                (10, "runs", Place::Text),
-                (10, "=run", Place::Text),
+                (9, "東京", Place::Text),
+                (10, "京", Place::Text),
+                (11, "runs", Place::Text),
+                (11, "=run", Place::Text),
             ]
+        );
+    }
+
+    /// Three dots on a line of their own are nothing that a phrase goes on from: the title is what is before them.
+    #[test]
+    fn a_block_of_punctuation_joins_nothing() {
+        let places = |title: &str, blocks: &[(BlockKind, &str)]| -> Vec<u32> {
+            let blocks = blocks
+                .iter()
+                .map(|(kind, text)| Block { kind: *kind, text });
+            let words = page_tokens(title, [], blocks);
+            let words = words.filter(|token| crate::is_word_token(&token.lexeme));
+            words.map(|token| token.position).collect()
+        };
+        let (heading, text) = (BlockKind::Heading, BlockKind::Text);
+        assert_eq!(places("Kestrel", &[(text, "…"), (text, "table")]), [1, 3]);
+        assert_eq!(
+            places("", &[(heading, "Kestrel"), (text, "…"), (text, "table")]),
+            [1, 3]
+        );
+        assert_eq!(
+            places("", &[(text, "kestrel"), (text, "…"), (text, "table")]),
+            [1, 2]
         );
     }
 
