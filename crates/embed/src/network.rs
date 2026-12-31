@@ -8,7 +8,8 @@ use zettel_meaning::NUMBERS;
 
 use super::graph::{ROWS_INPUT, WEIGHTS};
 
-/// The network, and the one thread that it runs on.
+/// The network, and the one thread that it runs on. Opening it uses the threads of `rten` itself, too: see the notes about
+/// what holds in `lib.rs`.
 #[derive(Debug)]
 pub(crate) struct Network {
     model: rten::Model,

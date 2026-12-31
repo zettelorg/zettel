@@ -20,6 +20,9 @@ The backup is made and was read back: /home/ana/zettel/backups/zettel-2026-12-26
 
 If something goes wrong, it says why and makes no file. The older backups stay as they are: by hand it never deletes one.
 
+With [`ZETTEL_MEANING`](configuration.md#zettel_meaning) on, a backup also has what the model knows of the pages: about 13 MB more for 10,000 pages. After a restore nothing has to be
+read again.
+
 ### Every night
 
 Open your list of timed jobs with `crontab -e`, and add this line with your own folder in it:

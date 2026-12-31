@@ -1,0 +1,384 @@
+//! Pages that say what is meant: exact, and as if there were no other pages than the readable ones.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use proptest::prelude::*;
+use zettel_api::{PageId, SpaceId};
+use zettel_index::{
+    Broken, Comments, Coverage, Filters, LookIn, Near, NearPiece, Nearest, Nearness, Passages,
+    People, Tag,
+};
+use zettel_meaning::{
+    NUMBERS, OfComments, OfText, PagePassages, Passage, PassageVector, Passages as Of, PieceHash,
+    QueryVector, cut, cut_comment,
+};
+
+use crate::support::{Sheet, day, id, index, lists, lists_without_comments};
+
+/// A direction that few numbers say, so that many are the same.
+type Direction = [i8; 3];
+
+fn numbers(direction: Direction) -> Vec<f32> {
+    let mut numbers = vec![0.0; NUMBERS];
+    numbers[0] = 1.0;
+    for (number, part) in numbers.iter_mut().skip(1).zip(direction) {
+        *number = f32::from(part);
+    }
+    numbers
+}
+
+/// A page with what a model has made of it.
+#[derive(Debug, Clone)]
+struct Read {
+    sheet: Sheet,
+    text: Vec<Direction>,
+    said: Vec<Direction>,
+    /// No model has read it yet.
+    is_unread: bool,
+}
+
+fn passages<K>(directions: &[Direction], hash: impl Fn(usize) -> PieceHash<K>) -> Of<K> {
+    let all = directions.iter().enumerate();
+    let all = all.map(|(at, direction)| Passage {
+        hash: hash(at),
+        vector: PassageVector::of(&numbers(*direction)).unwrap(),
+    });
+    Of(all.collect())
+}
+
+fn of_text(says: &str) -> PieceHash<OfText> {
+    cut(says, []).next().unwrap().hash()
+}
+
+fn of_comment(says: &str) -> PieceHash<OfComments> {
+    cut_comment("", says).next().unwrap().hash()
+}
+
+impl Read {
+    fn passages(&self) -> Option<Arc<PagePassages>> {
+        let number = self.sheet.number;
+        (!self.is_unread).then(|| {
+            Arc::new(PagePassages {
+                text: passages(&self.text, |at| of_text(&format!("text {at} of {number}"))),
+                comments: passages(&self.said, |at| {
+                    of_comment(&format!("comment {at} of {number}"))
+                }),
+            })
+        })
+    }
+}
+
+/// Keeps the numbers of every page, whoever can read it, and knows for which it was asked.
+#[derive(Default)]
+struct Keeper {
+    pages: HashMap<PageId, Option<Arc<PagePassages>>>,
+    asked: HashSet<PageId>,
+}
+
+impl Keeper {
+    fn of(pages: &[Read]) -> Self {
+        let pages = pages.iter();
+        Self {
+            pages: pages
+                .map(|page| (PageId(id(page.sheet.number)), page.passages()))
+                .collect(),
+            asked: HashSet::new(),
+        }
+    }
+}
+
+impl Passages for Keeper {
+    type Stop = Broken;
+
+    fn read(&mut self, pages: &[PageId]) -> Result<Vec<Option<Arc<PagePassages>>>, Broken> {
+        self.asked.extend(pages);
+        Ok(pages.iter().map(|page| self.pages[page].clone()).collect())
+    }
+}
+
+const LISTS: [u32; 2] = [1, 2];
+
+fn direction() -> impl Strategy<Value = Direction> {
+    prop::array::uniform3(-2..=2_i8)
+}
+
+fn page(number: u32) -> impl Strategy<Value = Read> {
+    let place = (0..4_u32, 0..3_u32, 0..3_u32, 0..4_i64);
+    let directions = || prop::collection::vec(direction(), 0..4);
+    let read = (directions(), directions(), prop::bool::weighted(0.2));
+    (place, read).prop_map(
+        move |((list, space, tag, edited), (text, said, is_unread))| Read {
+            sheet: Sheet {
+                list,
+                space,
+                tags: vec![tag],
+                edited,
+                comments: vec!["Something".to_owned(); said.len()],
+                ..Sheet::new(number, "A page")
+            },
+            text,
+            said,
+            is_unread,
+        },
+    )
+}
+
+fn workspace() -> impl Strategy<Value = Vec<Read>> {
+    let pages = (0..40_u32).map(page).collect::<Vec<_>>();
+    (pages, 0..40_usize).prop_map(|(mut pages, count)| {
+        pages.truncate(count);
+        pages
+    })
+}
+
+fn wanted() -> impl Strategy<Value = Nearness> {
+    let least = prop_oneof![Just(-1.0_f32), Just(0.4)];
+    (least, 0..12_usize, prop_oneof![0..30_usize, Just(1_000)]).prop_map(
+        |(least, pages, passages)| Nearness {
+            least,
+            pages,
+            passages,
+        },
+    )
+}
+
+fn filters() -> impl Strategy<Value = Filters> {
+    let any = prop::option::weighted(0.3, 0..3_u32);
+    (any.clone(), any.clone(), any).prop_map(|(space, tag, edited)| Filters {
+        spaces: space.map(|space| SpaceId(id(space))).into_iter().collect(),
+        tags: tag.map(|tag| Tag(id(tag))).into_iter().collect(),
+        edited: edited
+            .map(|from| day(from.into())..day(9))
+            .into_iter()
+            .collect(),
+        ..Filters::default()
+    })
+}
+
+fn lets_through(filters: &Filters, sheet: &Sheet) -> bool {
+    let edited = filters.edited.iter();
+    let mut edited = edited.map(|range| range.contains(&day(sheet.edited)));
+    let tag = Tag(id(sheet.tags[0]));
+    (filters.spaces.is_empty() || filters.spaces.contains(&SpaceId(id(sheet.space))))
+        && (filters.tags.is_empty() || filters.tags.contains(&tag))
+        && (filters.edited.is_empty() || edited.any(|is_in| is_in))
+}
+
+/// The same by hand, over the pages that somebody can read and no others.
+fn by_hand(
+    readable: &[Read],
+    query: &QueryVector,
+    (filters, wanted, comments): (&Filters, Nearness, Comments),
+) -> Nearest {
+    let mut pages: Vec<&Read> = readable
+        .iter()
+        .filter(|page| lets_through(filters, &page.sheet))
+        .collect();
+    pages.sort_by_key(|page| (-page.sheet.edited, page.sheet.number));
+    let mut nearest = Nearest {
+        pages: Vec::new(),
+        coverage: Coverage::Whole,
+        unread: 0,
+    };
+    let mut room = wanted.passages;
+    for page in pages {
+        let Some(read) = page.passages() else {
+            nearest.unread += 1;
+            continue;
+        };
+        let text = read.text.0.iter();
+        let mut all: Vec<(NearPiece, &PassageVector)> = text
+            .map(|it| (NearPiece::Text(it.hash), &it.vector))
+            .collect();
+        if comments == Comments::Told {
+            let said = read.comments.0.iter();
+            all.extend(said.map(|it| (NearPiece::Comment(it.hash), &it.vector)));
+        }
+        let Some(left) = room.checked_sub(all.len()) else {
+            nearest.coverage = Coverage::InPart;
+            break;
+        };
+        room = left;
+        let mut best: Option<Near> = None;
+        for (piece, vector) in all {
+            let cosine = query.cosine(vector);
+            if cosine >= wanted.least && best.is_none_or(|best| cosine > best.cosine) {
+                best = Some(Near {
+                    page: PageId(id(page.sheet.number)),
+                    cosine,
+                    piece,
+                });
+            }
+        }
+        nearest.pages.extend(best);
+    }
+    nearest.pages.sort_by(|a, b| {
+        b.cosine
+            .partial_cmp(&a.cosine)
+            .unwrap()
+            .then(a.page.0.cmp(&b.page.0))
+    });
+    nearest.pages.truncate(wanted.pages);
+    nearest
+}
+
+/// What somebody finds, for how much work, and which pages were asked for on the way.
+fn find(
+    pages: &[Read],
+    parts: usize,
+    query: &QueryVector,
+    (filters, wanted, comments): (&Filters, Nearness, Comments),
+    without: &HashSet<PageId>,
+) -> (Nearest, u64, HashSet<PageId>) {
+    let sheets: Vec<Sheet> = pages.iter().map(|page| page.sheet.clone()).collect();
+    let index = index(&sheets, parts);
+    let lists = match comments {
+        Comments::Told => lists(LISTS),
+        Comments::Withheld => lists_without_comments(LISTS),
+    };
+    let view = index
+        .view_without(&lists, without, People::new([]))
+        .unwrap();
+    let mut keeper = Keeper::of(pages);
+    let nearest = view.nearest(query, &mut keeper, filters, wanted).unwrap();
+    (nearest, view.effort(), keeper.asked)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(150))]
+
+    /// Hidden pages, moved ones and deleted ones, each of them with the very numbers of the question, change neither what
+    /// is found nor how much work it is, and nobody is asked for one.
+    #[test]
+    fn it_is_as_if_there_were_only_readable_pages(
+        pages in workspace(),
+        asked in direction(),
+        (filters, wanted) in (filters(), wanted()),
+        parts in 1..5_usize,
+        told: bool,
+        moved in prop::collection::hash_set(0..40_u32, 0..6),
+    ) {
+        let query = QueryVector::of(&numbers(asked)).unwrap();
+        let comments = if told { Comments::Told } else { Comments::Withheld };
+        let asks = (&filters, wanted, comments);
+        let is_readable = |page: &Read| {
+            LISTS.contains(&page.sheet.list) && !moved.contains(&page.sheet.number)
+        };
+        let mut all = pages;
+        for page in &mut all {
+            if !is_readable(page) {
+                (page.text, page.said, page.is_unread) = (vec![asked; 3], vec![asked; 3], false);
+            }
+        }
+        let readable: Vec<Read> = all.iter().filter(|page| is_readable(page)).cloned().collect();
+        let without = moved.iter().map(|number| PageId(id(*number))).collect();
+        let (found, effort, touched) = find(&all, parts, &query, asks, &without);
+        prop_assert_eq!(&found, &by_hand(&readable, &query, asks));
+        let alone = find(&readable, 1, &query, asks, &HashSet::new());
+        prop_assert_eq!((found, effort), (alone.0, alone.1));
+        let may = readable.iter().map(|page| PageId(id(page.sheet.number))).collect();
+        prop_assert!(touched.is_subset(&may));
+    }
+
+    /// Whoever is not told what people say has the same as where nobody has said anything.
+    #[test]
+    fn what_people_say_changes_nothing_for_whoever_is_not_told(
+        pages in workspace(),
+        asked in direction(),
+        (filters, wanted) in (filters(), wanted()),
+    ) {
+        let query = QueryVector::of(&numbers(asked)).unwrap();
+        let asks = (&filters, wanted, Comments::Withheld);
+        let silent: Vec<Read> = pages.iter().cloned().map(|mut page| {
+            page.sheet.comments.clear();
+            page.said.clear();
+            page
+        }).collect();
+        let nobody = HashSet::new();
+        let (found, effort, _) = find(&pages, 1, &query, asks, &nobody);
+        let (expected, as_much, _) = find(&silent, 1, &query, asks, &nobody);
+        prop_assert_eq!((found, effort), (expected, as_much));
+    }
+}
+
+/// A question about titles is about words.
+#[test]
+fn titles_have_no_meaning_of_their_own() {
+    let page = Read {
+        sheet: Sheet {
+            list: 1,
+            ..Sheet::new(1, "A page")
+        },
+        text: vec![[1, 0, 0]],
+        said: Vec::new(),
+        is_unread: false,
+    };
+    let query = QueryVector::of(&numbers([1, 0, 0])).unwrap();
+    let wanted = Nearness {
+        least: 0.5,
+        pages: 5,
+        passages: 100,
+    };
+    for (look_in, count) in [(LookIn::Everything, 1), (LookIn::Titles, 0)] {
+        let filters = Filters {
+            look_in,
+            ..Filters::default()
+        };
+        let asks = (&filters, wanted, Comments::Told);
+        let found = find(
+            std::slice::from_ref(&page),
+            1,
+            &query,
+            asks,
+            &HashSet::new(),
+        );
+        assert_eq!(found.0.pages.len(), count);
+    }
+}
+
+/// The sources of all crates without their tests, by their path in `crates/`.
+fn sources() -> Vec<(String, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut open: Vec<PathBuf> = std::fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("src"))
+        .filter(|path| path.is_dir())
+        .collect();
+    let mut found = Vec::new();
+    while let Some(folder) = open.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.strip_prefix(root).unwrap().display().to_string();
+            if path.is_dir() {
+                open.push(path);
+            } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let code = text.split("\nmod tests {").next().unwrap_or_default();
+                found.push((name, code.to_owned()));
+            }
+        }
+    }
+    assert!(found.len() > 600, "too few files: {}", found.len());
+    found
+}
+
+/// Whoever compares a question with a passage has to know who may read it, and this is the one place that does.
+#[test]
+fn passages_are_compared_in_one_place() {
+    let sources = sources();
+    let files = |what: &str| -> BTreeSet<&str> {
+        let found = sources.iter().filter(|(_, code)| {
+            let mut code = code
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"));
+            code.any(|line| line.contains(what))
+        });
+        found.map(|(name, _)| name.as_str()).collect()
+    };
+    assert_eq!(files(".cosine("), BTreeSet::from(["index/src/nearest.rs"]));
+    // Whoever asks says how near is near. Nobody does yet.
+    let asks = BTreeSet::from(["index/src/lib.rs", "index/src/nearest.rs"]);
+    assert_eq!(files("Nearness"), asks);
+}

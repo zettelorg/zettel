@@ -177,8 +177,8 @@ the repository:
 mise run fetch:model
 ```
 
-**Without it these tests test nothing**, and `mise run test:rust` says so in a line that begins with `SKIPPED`. That is the one exception to the rule that there are
-no skipped tests, for whoever works on something else. If `ZETTEL_MEANING_MODEL` names a folder, the model has to be there, and the tests fail if it is not. All
+`mise run test:meaning` gets it if it is missing, and runs them. It is a gate, and in CI a job of its own. In `mise run test:rust` **these tests test nothing without the
+model**, and it says so in a line that begins with `SKIPPED`: the one exception to the rule that there are no skipped tests, for whoever works on something else. If `ZETTEL_MEANING_MODEL` names a folder, the model has to be there, and the tests fail if it is not. All
 other tests of that crate, and those of `crates/meaning`, need no file. Whoever only needs _a_ model for a test takes `MockModel` from `crates/embed-mock`.
 
 `scripts/dev/meaning-reference.py` writes those numbers again, for another revision of the model or with a text more. Its first lines say how to start it.

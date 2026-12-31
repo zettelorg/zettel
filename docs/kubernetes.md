@@ -321,6 +321,7 @@ kubectl logs deployment/zettel --tail 20
 | `asks for TLS`                                                   | The address of the database has `sslmode=require` or more. Zettel cannot do that yet.                                                              |
 | `nothing answers at`                                             | Postgres does not run there, or a NetworkPolicy is in between.                                                                                     |
 | `the search indexes live in memory`                              | It started, but cannot write to `ZETTEL_CACHE_DIR`. The end of the line says why.                                                                  |
+| `ZETTEL_MEANING is on, and`                                      | It started, and search finds words only: there is no model, or too little memory. The end of the line says which.                                  |
 | `another Zettel server is running on this database`              | Another one is still there, or a restore is bringing a backup up to date. After the loss of a machine it can take a moment until Postgres notices. |
 | `previously applied but is missing`                              | A newer Zettel has changed the database. Update, or put a backup back.                                                                             |
 

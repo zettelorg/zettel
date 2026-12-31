@@ -31,6 +31,12 @@ impl Memory {
         self.0
     }
 
+    /// What is left of it when somebody has taken so many bytes.
+    #[must_use]
+    pub(crate) const fn without(self, bytes: usize) -> Self {
+        Self(self.0.saturating_sub(bytes))
+    }
+
     /// Reads a setting such as `800MiB` or `2GiB`, or `2Gi` as Kubernetes writes it, or `2g` as Docker does.
     pub(crate) fn parse(raw: &str) -> anyhow::Result<Self> {
         let raw = raw.trim();

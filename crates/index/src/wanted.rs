@@ -71,32 +71,6 @@ impl Within {
         filters: &Filters,
         asker: &Asker,
     ) -> tantivy::Result<Self> {
-        let mut docs = Docs::clone(&segment.readable);
-        let ids = [
-            (
-                fields.page,
-                filters
-                    .among
-                    .as_ref()
-                    .map(|pages| ids(pages, |page| page.0)),
-            ),
-            (fields.space, some_ids(&filters.spaces, |space| space.0)),
-            (fields.author, some_ids(&filters.authors, |author| author.0)),
-            (fields.tag, some_ids(&filters.tags, |tag| tag.0)),
-        ];
-        for (field, ids) in ids {
-            if let Some(ids) = ids {
-                docs.keep(&segment.with_any(field, &ids)?);
-            }
-        }
-        let columns = &segment.columns;
-        keep_within(&mut docs, segment, &filters.edited, |doc| {
-            columns.edited(doc)
-        });
-        keep_within(&mut docs, segment, &filters.created, |doc| {
-            columns.created(doc)
-        });
-
         let mut own = HashMap::new();
         let mut is_own = segment.no_docs();
         for (page, what) in &asker.own {
@@ -105,7 +79,7 @@ impl Within {
             own.extend(docs.iter().map(|doc| (doc, *what)));
         }
         Ok(Self {
-            docs,
+            docs: filtered(segment, fields, filters)?,
             own,
             is_own,
             authored: segment.with_any(fields.author, &[asker.user.0])?,
@@ -129,6 +103,40 @@ impl Within {
             depth: 0,
         }
     }
+}
+
+/// The readable pages of a segment that the filters let through.
+pub(crate) fn filtered(
+    segment: &Segment,
+    fields: &Fields,
+    filters: &Filters,
+) -> tantivy::Result<Docs> {
+    let mut docs = Docs::clone(&segment.readable);
+    let ids = [
+        (
+            fields.page,
+            filters
+                .among
+                .as_ref()
+                .map(|pages| ids(pages, |page| page.0)),
+        ),
+        (fields.space, some_ids(&filters.spaces, |space| space.0)),
+        (fields.author, some_ids(&filters.authors, |author| author.0)),
+        (fields.tag, some_ids(&filters.tags, |tag| tag.0)),
+    ];
+    for (field, ids) in ids {
+        if let Some(ids) = ids {
+            docs.keep(&segment.with_any(field, &ids)?);
+        }
+    }
+    let columns = &segment.columns;
+    keep_within(&mut docs, segment, &filters.edited, |doc| {
+        columns.edited(doc)
+    });
+    keep_within(&mut docs, segment, &filters.created, |doc| {
+        columns.created(doc)
+    });
+    Ok(docs)
 }
 
 fn ids<T: Copy>(of: &[T], id: impl Fn(T) -> Uuid) -> Vec<Uuid> {

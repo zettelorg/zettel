@@ -115,6 +115,7 @@ impl Teller {
             | News::DamagedKey { .. }
             | News::DamagedAddress { .. }
             | News::DamagedComment(_)
+            | News::DamagedMeaning { .. }
             | News::DamagedDatabase(_) => {
                 self.named += 1;
                 if self.named <= NAMED {

@@ -70,6 +70,7 @@ zettel-collab = { path = "crates/collab" }
 zettel-doc = { path = "crates/doc" }
 zettel-db = { path = "crates/db" }
 zettel-embed = { path = "crates/embed" }
+zettel-embed-mock = { path = "crates/embed-mock" }
 zettel-export = { path = "crates/export" }
 zettel-fetch = { path = "crates/fetch" }
 zettel-fetch-mock = { path = "crates/fetch-mock" }
@@ -174,10 +175,20 @@ tantivy-fst = "=0.5.0"
 tantivy = { version = "=0.27.0", default-features = false, features = ["lz4-compression", "mmap"] }
 
 # --- the model behind search by meaning (crates/embed) ---
-# Runs an ONNX file, in Rust alone. Exact on purpose: a release can change the numbers of a text a little, and those
-# that are stored are not made again. The tests of crates/embed compare each with the official ones. Without the
+# Runs an ONNX file, in Rust alone. Exact on purpose: a release can change the numbers of a text a little, and all that
+# are stored are made again then (`RUNTIME` in its `model.rs`). The tests of crates/embed compare each with the official ones. Without the
 # operators that need a random number or a Fourier transform.
 rten = { version = "=0.28.0", default-features = false, features = ["onnx_format"] }
+# Its parts, which it asks for by a range. Nobody uses them: crates/embed names them only so that no update of the lockfile
+# brings another one.
+rten-base = "=0.28.0"
+rten-gemm = "=0.28.0"
+rten-onnx = "=0.28.0"
+rten-parallel = "=0.28.0"
+rten-shape-inference = "=0.28.0"
+rten-simd = "=0.28.0"
+rten-tensor = "=0.28.0"
+rten-vecmath = "=0.28.0"
 
 # --- document engine (Yjs) ---
 # Exact on purpose: a release can change how stored pages load or merge, and `zettel_doc::engine`

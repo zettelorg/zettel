@@ -20,6 +20,17 @@ lower the room for a workspace below what it has, nothing is deleted. Only new f
 
 The files are in the database, so it grows with them, and so does every backup.
 
+## Search by meaning
+
+Where [`ZETTEL_MEANING`](configuration.md#zettel_meaning) is on:
+
+- Of each page the first 64 pieces are read, about 55,000 characters, and then what people say about it, the newest first, as far as there is room among the 64. Words are found
+  in all of a page as ever.
+- A page is read when nobody has changed it for a minute, or every ten minutes while somebody writes without a pause. Only the pieces that changed are computed.
+- The first reading takes about half an hour for 10,000 pages of three pieces each, on one core. The last edited pages come first, and people can work meanwhile. On a machine with fewer
+  than four cores it takes twice as long, because the server rests in between.
+- It takes about 16 MB in the database for 10,000 such pages, and as much more in each backup.
+
 ## Workspaces
 
 This allows five workspaces for each person:

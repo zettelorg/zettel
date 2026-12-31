@@ -1,8 +1,10 @@
 //! Cutting a page into pieces.
 
+use std::marker::PhantomData;
+
 use zettel_text::{Block, BlockKind};
 
-use super::piece::{Piece, PieceOf};
+use super::piece::{Kind, OfComments, OfText, Piece};
 use super::split::{CONTEXT, PIECE, split, weight};
 
 /// The pieces of a page's title and text, in the order of the text. `body` is what the index of words gets, too.
@@ -12,24 +14,37 @@ use super::split::{CONTEXT, PIECE, split, weight};
 pub fn cut<'a>(
     title: &'a str,
     body: impl IntoIterator<Item = Block<'a>>,
-) -> impl Iterator<Item = Piece<'a>> {
-    Pieces::new(PieceOf::Text, title, body.into_iter())
+) -> impl Iterator<Item = Piece<'a, OfText>> {
+    // What does not fit in front of every piece is text of the first ones. So nothing is lost.
+    let (title, rest) = split(title.trim(), CONTEXT);
+    let unsaid = if title.is_empty() {
+        Unsaid::Nothing
+    } else {
+        Unsaid::Title
+    };
+    Pieces::new((title, unsaid), rest, body.into_iter())
 }
 
 /// The pieces of one comment on a page of this title. None if the comment says nothing.
-pub fn cut_comment<'a>(title: &'a str, said: &'a str) -> impl Iterator<Item = Piece<'a>> {
+pub fn cut_comment<'a>(
+    title: &'a str,
+    said: &'a str,
+) -> impl Iterator<Item = Piece<'a, OfComments>> {
     let lines = said.lines().map(|text| Block {
         kind: BlockKind::Text,
         text,
     });
-    Pieces::new(PieceOf::Comment, title, lines)
+    // The rest of the title is in the pieces of the text. Here it would be something that somebody has said.
+    let (title, _) = split(title.trim(), CONTEXT);
+    Pieces::new((title, Unsaid::Nothing), "", lines)
 }
 
-struct Pieces<'a, B> {
+struct Pieces<'a, K, B> {
     body: B,
     /// What is left of the line that is being cut.
     rest: &'a str,
     draft: Draft<'a>,
+    kind: PhantomData<K>,
 }
 
 enum Step<'a> {
@@ -37,25 +52,20 @@ enum Step<'a> {
     Line(&'a str),
 }
 
-impl<'a, B: Iterator<Item = Block<'a>>> Pieces<'a, B> {
-    fn new(of: PieceOf, title: &'a str, body: B) -> Self {
-        // What does not fit in front of every piece is text of the first ones. So nothing is lost.
-        let (title, rest) = split(title.trim(), CONTEXT);
-        let unsaid = match of {
-            PieceOf::Text if !title.is_empty() => Unsaid::Title,
-            PieceOf::Text | PieceOf::Comment => Unsaid::Nothing,
-        };
-        let draft = Draft {
-            piece: Piece {
-                of,
+impl<'a, K: Kind, B: Iterator<Item = Block<'a>>> Pieces<'a, K, B> {
+    fn new((title, unsaid): (&'a str, Unsaid), rest: &'a str, body: B) -> Self {
+        Self {
+            body,
+            rest,
+            draft: Draft {
                 title,
                 heading: "",
                 lines: Vec::new(),
+                weight: 0,
+                unsaid,
             },
-            weight: 0,
-            unsaid,
-        };
-        Self { body, rest, draft }
+            kind: PhantomData,
+        }
     }
 
     fn step(&mut self) -> Option<Step<'a>> {
@@ -75,10 +85,10 @@ impl<'a, B: Iterator<Item = Block<'a>>> Pieces<'a, B> {
     }
 }
 
-impl<'a, B: Iterator<Item = Block<'a>>> Iterator for Pieces<'a, B> {
-    type Item = Piece<'a>;
+impl<'a, K: Kind, B: Iterator<Item = Block<'a>>> Iterator for Pieces<'a, K, B> {
+    type Item = Piece<'a, K>;
 
-    fn next(&mut self) -> Option<Piece<'a>> {
+    fn next(&mut self) -> Option<Piece<'a, K>> {
         while let Some(step) = self.step() {
             let done = match step {
                 Step::Heading(text) => {
@@ -107,7 +117,9 @@ enum Unsaid {
 
 /// The piece that is being put together.
 struct Draft<'a> {
-    piece: Piece<'a>,
+    title: &'a str,
+    heading: &'a str,
+    lines: Vec<&'a str>,
     /// Of its lines.
     weight: usize,
     unsaid: Unsaid,
@@ -115,36 +127,33 @@ struct Draft<'a> {
 
 impl<'a> Draft<'a> {
     /// Goes on below another heading.
-    fn begin(&mut self, heading: &'a str) -> Option<Piece<'a>> {
+    fn begin<K: Kind>(&mut self, heading: &'a str) -> Option<Piece<'a, K>> {
         let done = match self.unsaid {
-            Unsaid::Title if self.piece.lines.is_empty() => None,
+            Unsaid::Title if self.lines.is_empty() => None,
             Unsaid::Nothing | Unsaid::Heading | Unsaid::Title => self.last(),
         };
-        self.piece.heading = heading;
+        self.heading = heading;
         self.unsaid = Unsaid::Heading;
         done
     }
 
-    fn add(&mut self, line: &'a str) -> Option<Piece<'a>> {
+    fn add<K: Kind>(&mut self, line: &'a str) -> Option<Piece<'a, K>> {
         let weight = weight(line);
-        let is_full = self.weight + weight > PIECE && !self.piece.lines.is_empty();
+        let is_full = self.weight + weight > PIECE && !self.lines.is_empty();
         let done = if is_full { self.last() } else { None };
-        self.piece.lines.push(line);
+        self.lines.push(line);
         self.weight += weight;
         done
     }
 
     /// The piece as it is, if it says something new.
-    fn last(&mut self) -> Option<Piece<'a>> {
-        if self.piece.lines.is_empty() && self.unsaid == Unsaid::Nothing {
+    fn last<K: Kind>(&mut self) -> Option<Piece<'a, K>> {
+        if self.lines.is_empty() && self.unsaid == Unsaid::Nothing {
             return None;
         }
         self.unsaid = Unsaid::Nothing;
         self.weight = 0;
-        let lines = std::mem::take(&mut self.piece.lines);
-        Some(Piece {
-            lines,
-            ..self.piece.clone()
-        })
+        let lines = std::mem::take(&mut self.lines);
+        Some(Piece::new(self.title, self.heading, lines))
     }
 }

@@ -1,6 +1,6 @@
 //! Ties how a page is cut to its version, because what is made of the pieces is stored.
 
-use zettel_meaning::{CUT_VERSION, Piece, cut_comment};
+use zettel_meaning::{CUT_VERSION, Kind, Piece, cut_comment};
 
 use crate::support::{body, pieces};
 
@@ -25,6 +25,9 @@ fn pages() -> Vec<(String, String)> {
         page("Words", "words without any end ".repeat(100)),
         page("One word", "x".repeat(2_000)),
         page("Digits", "1234567 ".repeat(200)),
+        page("Cells", "Mo\n7\n8:30\n".repeat(150)),
+        page("ߒߞߏ", "ߒߞߏ ߟߊ߬ߓߊ߰ߕߏ ".repeat(80)),
+        page("עִבְרִית", "בְּרֵאשִׁית בָּרָא אֱלֹהִים ".repeat(40)),
         page(
             "日本語",
             "東京都の会議は三月に開かれます。議事録はこちら！".repeat(40),
@@ -46,9 +49,9 @@ fn pages() -> Vec<(String, String)> {
     ]
 }
 
-fn show(piece: &Piece<'_>) -> String {
-    let said = piece.said().replace('\n', "\n  ");
-    format!("{:?} {:?}\n  {said}\n", piece.of(), piece.hash())
+fn show<K: Kind>(of: &str, piece: &Piece<'_, K>) -> String {
+    let said = piece.said().to_string().replace('\n', "\n  ");
+    format!("{of} {:?}\n  {said}\n", piece.hash())
 }
 
 #[test]
@@ -56,8 +59,12 @@ fn a_page_is_cut_as_its_version_says() {
     let mut actual = String::new();
     for (title, text) in pages() {
         let blocks = body(&text);
-        actual.extend(pieces(&title, &blocks).iter().map(show));
-        actual.extend(cut_comment("A comment", &text).map(|piece| show(&piece)));
+        actual.extend(
+            pieces(&title, &blocks)
+                .iter()
+                .map(|piece| show("Text", piece)),
+        );
+        actual.extend(cut_comment("A comment", &text).map(|piece| show("Comment", &piece)));
     }
     let path = format!(
         "{}/tests/meaning/golden/v{CUT_VERSION}.txt",

@@ -25,6 +25,7 @@ pub mod imports;
 pub mod inbox;
 mod inspect;
 mod last_used;
+pub mod meaning;
 mod once;
 mod one_moment;
 mod one_of_several;

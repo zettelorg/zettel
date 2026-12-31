@@ -19,6 +19,8 @@ const FOUND: Verified = Verified {
     damaged_notifications: 0,
     databases: 0,
     damaged_databases: 0,
+    meanings: 0,
+    damaged_meanings: 0,
     keys: Sealed::None,
     sealed_addresses: Sealed::None,
     damaged_sealed_addresses: 0,

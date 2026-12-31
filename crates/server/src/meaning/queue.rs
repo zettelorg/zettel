@@ -1,0 +1,337 @@
+//! Which page the model reads next.
+//!
+//! - A page that somebody edits waits until they have been quiet for a while. If they never are, it is read from time to
+//!   time. What was edited last goes first.
+//! - Then come the pages that a comparison with the database has found, in the same order: all of a new workspace, or
+//!   those that another model has read.
+//! - Workspaces take turns, page by page. So a large one keeps nobody waiting for long.
+//!
+//! It has the ids of a thousand pages of a workspace at most. If more are edited at once, as by an import, the workspace is
+//! compared once they are quiet.
+
+use std::collections::{HashMap, VecDeque};
+use std::time::Duration;
+
+use tokio::time::Instant;
+use zettel_api::{PageId, WorkspaceId};
+
+/// How many pages are known by name, of those that were edited and of those that were found.
+pub(super) const MOST: usize = if cfg!(test) { 4 } else { 1_000 };
+
+/// How long things wait.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Patience {
+    /// Since the last edit of a page.
+    pub(super) quiet: Duration,
+    /// Since the first one, while there is always another.
+    pub(super) steady: Duration,
+    /// Between two comparisons of a workspace, whatever was heard. Nothing should be found.
+    pub(super) compared: Duration,
+    /// After something failed.
+    pub(super) again: Duration,
+}
+
+pub(super) const PATIENCE: Patience = Patience {
+    quiet: Duration::from_secs(60),
+    steady: Duration::from_mins(10),
+    compared: Duration::from_hours(1),
+    again: Duration::from_secs(30),
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Step {
+    Read(WorkspaceId, PageId),
+    /// Ask the database which pages of it were not read.
+    Compare(WorkspaceId),
+    /// Nothing is due before that. `None`: nothing at all.
+    Wait(Option<Instant>),
+}
+
+#[derive(Debug)]
+pub(super) struct Queue {
+    patience: Patience,
+    /// Whose turn it is.
+    turns: VecDeque<WorkspaceId>,
+    workspaces: HashMap<WorkspaceId, Waiting>,
+}
+
+#[derive(Debug, Default)]
+struct Waiting {
+    edited: HashMap<PageId, Edited>,
+    /// The last edited first.
+    found: VecDeque<PageId>,
+    compare_at: Option<Instant>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Edited {
+    first: Instant,
+    last: Instant,
+}
+
+impl Edited {
+    fn due(self, patience: &Patience) -> Instant {
+        (self.last + patience.quiet).min(self.first + patience.steady)
+    }
+}
+
+impl Waiting {
+    fn compare(&mut self, at: Instant) {
+        self.compare_at = Some(self.compare_at.map_or(at, |before| before.min(at)));
+    }
+
+    /// The page that was edited last of those that are due.
+    fn take_due(&mut self, patience: &Patience, now: Instant) -> Option<PageId> {
+        let due = self.edited.iter();
+        let due = due.filter(|(_, edited)| edited.due(patience) <= now);
+        let (page, _) = due.max_by_key(|(page, edited)| (edited.last, page.0))?;
+        let page = *page;
+        self.edited.remove(&page);
+        Some(page)
+    }
+
+    fn next(&mut self, patience: &Patience, now: Instant) -> Option<Next> {
+        if let Some(page) = self
+            .take_due(patience, now)
+            .or_else(|| self.found.pop_front())
+        {
+            return Some(Next::Read(page));
+        }
+        self.compare_at.take_if(|at| *at <= now)?;
+        Some(Next::Compare)
+    }
+
+    fn next_at(&self, patience: &Patience) -> Option<Instant> {
+        let edited = self.edited.values().map(|edited| edited.due(patience));
+        edited.chain(self.compare_at).min()
+    }
+}
+
+enum Next {
+    Read(PageId),
+    Compare,
+}
+
+impl Queue {
+    pub(super) fn new(patience: Patience) -> Self {
+        Self {
+            patience,
+            turns: VecDeque::new(),
+            workspaces: HashMap::new(),
+        }
+    }
+
+    fn of(&mut self, workspace: WorkspaceId) -> &mut Waiting {
+        self.workspaces.entry(workspace).or_insert_with(|| {
+            self.turns.push_back(workspace);
+            Waiting::default()
+        })
+    }
+
+    /// Somebody has changed these pages just now.
+    pub(super) fn edited(&mut self, workspace: WorkspaceId, pages: &[PageId], now: Instant) {
+        let quiet = self.patience.quiet;
+        let waiting = self.of(workspace);
+        for page in pages {
+            if let Some(edited) = waiting.edited.get_mut(page) {
+                edited.last = now;
+            } else if waiting.edited.len() < MOST {
+                let edited = Edited {
+                    first: now,
+                    last: now,
+                };
+                waiting.edited.insert(*page, edited);
+            } else {
+                waiting.compare(now + quiet);
+            }
+        }
+    }
+
+    /// These are in the trash, or gone.
+    pub(super) fn gone(&mut self, workspace: WorkspaceId, pages: &[PageId]) {
+        if let Some(waiting) = self.workspaces.get_mut(&workspace) {
+            waiting.edited.retain(|page, _| !pages.contains(page));
+            waiting.found.retain(|page| !pages.contains(page));
+        }
+    }
+
+    pub(super) fn forget(&mut self, workspace: WorkspaceId) {
+        self.workspaces.remove(&workspace);
+        self.turns.retain(|other| *other != workspace);
+    }
+
+    /// The workspace is compared with the database.
+    pub(super) fn compare(&mut self, workspace: WorkspaceId, at: Instant) {
+        self.of(workspace).compare(at);
+    }
+
+    pub(super) fn compare_all(&mut self, at: Instant) {
+        self.workspaces.values_mut().for_each(|it| it.compare(at));
+    }
+
+    /// What a comparison has found, the last edited first. If it is [`MOST`], there can be more.
+    pub(super) fn found(&mut self, workspace: WorkspaceId, pages: Vec<PageId>, now: Instant) {
+        let compared = self.patience.compared;
+        let waiting = self.of(workspace);
+        waiting.compare(if pages.len() < MOST {
+            now + compared
+        } else {
+            now
+        });
+        // Somebody is writing there.
+        let quiet = pages.into_iter();
+        let quiet = quiet.filter(|page| !waiting.edited.contains_key(page));
+        waiting.found = quiet.collect();
+    }
+
+    /// It could not be read now.
+    pub(super) fn put_back(&mut self, workspace: WorkspaceId, page: PageId) {
+        self.of(workspace).found.push_front(page);
+    }
+
+    /// Takes the next step out of the queue.
+    pub(super) fn next(&mut self, now: Instant) -> Step {
+        for _ in 0..self.turns.len() {
+            self.turns.rotate_left(1);
+            let Some(workspace) = self.turns.back().copied() else {
+                break;
+            };
+            let waiting = self.workspaces.get_mut(&workspace);
+            match waiting.and_then(|it| it.next(&self.patience, now)) {
+                Some(Next::Read(page)) => return Step::Read(workspace, page),
+                Some(Next::Compare) => return Step::Compare(workspace),
+                None => {}
+            }
+        }
+        let waiting = self.workspaces.values();
+        Step::Wait(waiting.filter_map(|it| it.next_at(&self.patience)).min())
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_settled(&self, now: Instant) -> bool {
+        // While a workspace is compared, it has no time for the next comparison.
+        let is_compared = |it: &Waiting| it.compare_at.is_some_and(|at| at > now);
+        !self.workspaces.is_empty() && self.workspaces.values().all(is_compared) && self.len() == 0
+    }
+
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        let waiting = self.workspaces.values();
+        waiting.map(|it| it.edited.len() + it.found.len()).sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn page(number: u128) -> PageId {
+        PageId(Uuid::from_u128(number))
+    }
+
+    fn workspace(number: u128) -> WorkspaceId {
+        WorkspaceId(Uuid::from_u128(number))
+    }
+
+    const A_SECOND: Duration = Duration::from_secs(1);
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_is_read_when_whoever_writes_is_quiet() {
+        let begin = Instant::now();
+        let mut queue = Queue::new(PATIENCE);
+        let a = workspace(1);
+        assert_eq!(queue.next(begin), Step::Wait(None));
+        queue.edited(a, &[page(1)], begin);
+        queue.edited(a, &[page(2)], begin + 5 * A_SECOND);
+        queue.edited(a, &[page(1)], begin + 30 * A_SECOND);
+        let due = begin + 65 * A_SECOND;
+        assert_eq!(queue.next(begin + 50 * A_SECOND), Step::Wait(Some(due)));
+        assert_eq!(queue.next(due), Step::Read(a, page(2)));
+        // Both are due, and the one that was edited last goes first.
+        queue.edited(a, &[page(3)], begin + 20 * A_SECOND);
+        let later = begin + 100 * A_SECOND;
+        assert_eq!(queue.next(later), Step::Read(a, page(1)));
+        assert_eq!(queue.next(later), Step::Read(a, page(3)));
+        assert_eq!(queue.next(later), Step::Wait(None));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_that_never_rests_is_read_from_time_to_time() {
+        let begin = Instant::now();
+        let mut queue = Queue::new(PATIENCE);
+        let mut read = 0;
+        for second in 0..3_600 {
+            let now = begin + second * A_SECOND;
+            queue.edited(workspace(1), &[page(1)], now);
+            read += u32::from(matches!(queue.next(now), Step::Read(..)));
+        }
+        assert_eq!(read, 5);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn workspaces_take_turns() {
+        let now = Instant::now();
+        let mut queue = Queue::new(PATIENCE);
+        let (a, b) = (workspace(1), workspace(2));
+        queue.found(a, vec![page(1), page(2), page(3)], now);
+        queue.found(b, vec![page(7)], now);
+        let steps: Vec<Step> = (0..4).map(|_| queue.next(now)).collect();
+        assert_eq!(
+            steps,
+            [
+                Step::Read(a, page(1)),
+                Step::Read(b, page(7)),
+                Step::Read(a, page(2)),
+                Step::Read(a, page(3)),
+            ]
+        );
+        // Each is compared again after a while.
+        assert_eq!(queue.next(now), Step::Wait(Some(now + PATIENCE.compared)));
+        let later = now + PATIENCE.compared;
+        assert!(matches!(queue.next(later), Step::Compare(_)));
+        queue.compare_all(now);
+        assert!(matches!(queue.next(now), Step::Compare(_)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn very_many_pages_are_not_kept_by_name() {
+        let now = Instant::now();
+        let mut queue = Queue::new(PATIENCE);
+        let a = workspace(1);
+        let many: Vec<PageId> = (0..100).map(page).collect();
+        queue.edited(a, &many, now);
+        assert_eq!(queue.len(), MOST);
+        let quiet = now + PATIENCE.quiet;
+        for _ in 0..MOST {
+            assert!(matches!(queue.next(quiet), Step::Read(..)));
+        }
+        assert_eq!(queue.next(quiet), Step::Compare(a));
+        // As many as fit were found, so there can be more: it is asked again when they are read.
+        queue.found(a, many[..MOST].to_vec(), quiet);
+        for _ in 0..MOST {
+            assert!(matches!(queue.next(quiet), Step::Read(..)));
+        }
+        assert_eq!(queue.next(quiet), Step::Compare(a));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_is_gone_waits_no_more() {
+        let now = Instant::now();
+        let mut queue = Queue::new(PATIENCE);
+        let (a, b) = (workspace(1), workspace(2));
+        queue.edited(a, &[page(1), page(2)], now);
+        queue.found(a, vec![page(3), page(2), page(4)], now);
+        queue.found(b, vec![page(5)], now);
+        // Page 2 is being written, so it is not among those that were found.
+        assert_eq!(queue.len(), 5);
+        queue.gone(a, &[page(1), page(3)]);
+        queue.forget(b);
+        assert_eq!(queue.next(now), Step::Read(a, page(4)));
+        queue.put_back(a, page(4));
+        assert_eq!(queue.next(now), Step::Read(a, page(4)));
+        assert_eq!(queue.next(now + PATIENCE.quiet), Step::Read(a, page(2)));
+        assert_eq!(queue.len(), 0);
+    }
+}

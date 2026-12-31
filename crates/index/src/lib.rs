@@ -10,6 +10,7 @@
 //! | searching for a text                                | [`ReadableView::search`]    |
 //! | the best pages for it, asking whoever knows them    | [`ranked`]                  |
 //! | pages by date                                       | [`ReadableView::by_date`]   |
+//! | pages that say what is meant                        | [`ReadableView::nearest`]   |
 //!
 //! # Who may see what
 //!
@@ -64,6 +65,7 @@ mod listed;
 mod lists;
 mod matches;
 mod near;
+mod nearest;
 mod open;
 mod outlook;
 mod page;
@@ -96,6 +98,7 @@ pub use edition::EDITIONS;
 pub use index::{Index, Size, WRITER_MEMORY, Writer};
 pub use lists::{Comments, ReadableLists};
 pub use matches::{Candidate, Elsewhere, Matches, Respelling};
+pub use nearest::{Near, NearPiece, Nearest, Nearness, Passages};
 pub use open::{Opened, RebuildReason};
 pub use page::{Moment, Page, Stored, Tag, Version};
 pub use people::People;

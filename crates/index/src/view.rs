@@ -18,6 +18,7 @@ use crate::docs::Docs;
 use crate::effort::Effort;
 use crate::forms::{Inside, Proofs, Stored, Times, both, count, stored};
 use crate::listed::{Beginning, BeginningLike};
+use crate::lists::Comments;
 use crate::people::People;
 use crate::schema::{Fields, reversed};
 use crate::segment::{Look, Part, Segment};
@@ -35,6 +36,9 @@ pub struct ReadableView {
     pub(crate) tree: Arc<Tree>,
     pub(crate) fields: Fields,
     pub(crate) people: People,
+    /// Whether whoever sees this is told what people say. The pages are the right edition already: this is for what is
+    /// not in the index.
+    pub(crate) comments: Comments,
     pages: u32,
     effort: Arc<Effort>,
     memory: Mutex<Memory>,
@@ -89,7 +93,7 @@ enum What {
 impl ReadableView {
     pub(crate) fn new(
         (segments, tree): (Vec<Segment>, Arc<Tree>),
-        (fields, people): (Fields, People),
+        (fields, people, comments): (Fields, People, Comments),
         most_answers: usize,
         effort: Arc<Effort>,
     ) -> Self {
@@ -102,6 +106,7 @@ impl ReadableView {
             tree,
             fields,
             people,
+            comments,
             pages,
             effort,
             memory: Mutex::new(Memory {
@@ -320,6 +325,11 @@ impl ReadableView {
     #[must_use]
     pub fn files(&self) -> usize {
         self.segments.len()
+    }
+
+    /// Counts work on readable pages.
+    pub(crate) fn effort_of(&self, count: usize) -> tantivy::Result<()> {
+        self.effort.spend(count)
     }
 
     #[cfg(test)]

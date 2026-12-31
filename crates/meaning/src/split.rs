@@ -7,15 +7,23 @@ pub(crate) const PIECE: usize = 900;
 /// How much of a title or of a heading stands in front of each piece.
 pub(crate) const CONTEXT: usize = 200;
 
-/// How much a text counts. A character counts once, and twice if it takes a model about as many steps as a short
-/// word: a digit, a sign such as `/`, and whatever is behind the alphabets of Europe and the Middle East (Chinese, Thai,
-/// emoji and so on). So a piece in Japanese or a list of numbers is not longer than what a model reads at once.
-pub(crate) fn weight(text: &str) -> usize {
-    text.chars().map(weight_of).sum()
+/// The end of a line, which a model reads like a word, and what follows begins a new one.
+const LINE_END: usize = 2;
+
+/// How much a line counts, with its end. A character counts once, and twice if it takes a model about as many steps as a
+/// short word: a digit, a sign such as `/`, the points of Hebrew, and whatever is behind the alphabets of Europe and the
+/// Middle East (N'Ko, Chinese, Thai, emoji and so on). So a piece in Japanese or a table of numbers is about as long as what
+/// a model reads at once. Where this is wrong the model says so, and the piece is divided: see [`Said`](crate::Said).
+pub(crate) fn weight(line: &str) -> usize {
+    LINE_END + line.chars().map(weight_of).sum::<usize>()
 }
 
 fn weight_of(c: char) -> usize {
-    if c.is_ascii_digit() || c.is_ascii_punctuation() || c >= '\u{800}' {
+    if c.is_ascii_digit()
+        || c.is_ascii_punctuation()
+        || matches!(c, '\u{591}'..='\u{5c7}')
+        || c >= '\u{700}'
+    {
         2
     } else {
         1
@@ -33,6 +41,21 @@ pub(crate) fn split(line: &str, room: usize) -> (&str, &str) {
         .unwrap_or_else(|| after_character(line, end));
     let (first, rest) = line.split_at(cut);
     (first.trim_end(), rest.trim_start())
+}
+
+/// Two parts of about the same length: cut at the end of a line if one is near the middle, or else as [`split`] does. `None`
+/// for a text of one character.
+pub(crate) fn split_in_half(text: &str) -> Option<(&str, &str)> {
+    let middle = text.len() / 2;
+    let line = text.floor_char_boundary(middle + least(text.len()));
+    let line = text[..line]
+        .rfind('\n')
+        .filter(|at| *at > least(text.len()));
+    let (first, rest) = match line {
+        Some(at) => (text[..at].trim_end(), text[at..].trim_start()),
+        None => split(text, text.chars().map(weight_of).sum::<usize>() / 2),
+    };
+    (!first.is_empty() && !rest.is_empty()).then_some((first, rest))
 }
 
 /// Where the room ends, and nothing if the line ends before it. There is room for one character at least.

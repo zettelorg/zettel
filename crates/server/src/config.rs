@@ -52,6 +52,10 @@ pub struct Config {
     /// the server keeps no such key, and the addresses as they are. With the keys that were set before it
     /// (`ZETTEL_SECRET_KEY_BEFORE`).
     pub secret_key: Option<SecretKeys>,
+    /// Whether search also finds pages that say the same in other words (`ZETTEL_MEANING`).
+    pub meaning: ByMeaning,
+    /// The folder with the model for that (`ZETTEL_MEANING_MODEL`).
+    pub meaning_model: Option<PathBuf>,
     /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
     /// words of all pages in them.
     pub cache_dir: PathBuf,
@@ -101,6 +105,15 @@ pub enum Embeds {
     #[default]
     On,
     /// Browsers are told to show none, whatever is on a page.
+    Off,
+}
+
+/// Search by meaning. The model runs on this server and nothing leaves it, so [`Ai`] says nothing about this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ByMeaning {
+    On,
+    /// What the model has made of pages before is kept, for when this is on again.
+    #[default]
     Off,
 }
 
@@ -231,11 +244,16 @@ impl Config {
             )?
             .unwrap_or_default(),
             secret_key: secret_keys(var)?,
-            cache_dir: match var("ZETTEL_CACHE_DIR")?.map(PathBuf::from) {
-                None => default_cache(),
-                Some(folder) if folder.is_absolute() => folder,
-                Some(folder) => bail!("ZETTEL_CACHE_DIR={folder:?} must begin with a slash"),
-            },
+            meaning: switch(
+                "ZETTEL_MEANING",
+                var("ZETTEL_MEANING")?,
+                ByMeaning::On,
+                ByMeaning::Off,
+            )?
+            .unwrap_or_default(),
+            meaning_model: folder("ZETTEL_MEANING_MODEL", var("ZETTEL_MEANING_MODEL")?)?,
+            cache_dir: folder("ZETTEL_CACHE_DIR", var("ZETTEL_CACHE_DIR")?)?
+                .unwrap_or_else(default_cache),
             memory: match var("ZETTEL_MEMORY")? {
                 Some(memory) => Memory::parse(&memory)?,
                 None => Memory::of_this_process(),
@@ -263,6 +281,8 @@ impl Config {
             embeds: Embeds::On,
             public_links: PublicLinks::On,
             secret_key: None,
+            meaning: ByMeaning::Off,
+            meaning_model: None,
             cache_dir: default_cache(),
             memory: Memory::from_mib(1024),
         }
@@ -302,6 +322,14 @@ fn secret_keys(
         )
     })?;
     Ok(Some(keys))
+}
+
+fn folder(name: &str, value: Option<String>) -> anyhow::Result<Option<PathBuf>> {
+    let folder = value.map(PathBuf::from);
+    if let Some(folder) = folder.as_ref().filter(|folder| !folder.is_absolute()) {
+        bail!("{name}={folder:?} must begin with a slash");
+    }
+    Ok(folder)
 }
 
 fn default_cache() -> PathBuf {

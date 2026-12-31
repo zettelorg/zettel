@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::Path;
 
-use zettel_meaning::{MadeBy, PassageVector, Piece, QueryVector};
+use zettel_meaning::{MadeBy, PassageVector, QueryVector, Said};
 
 use super::files::{NETWORK, REPOSITORY, REVISION, WORDS};
 use super::graph::take_apart;
@@ -12,11 +12,15 @@ use super::network::Network;
 use super::table::Table;
 use super::wire::WireError;
 use super::words::Words;
-use super::{Embed, NoVector, NotOpened};
+use super::{Embed, NoVector, NotOpened, Read};
 
 /// The most words of a text that are read. The model could read 8,192, but nobody needs that for a piece, and time and
 /// memory grow with it.
 pub(crate) const MOST_WORDS: usize = 512;
+
+/// What runs the network. Another version can give other numbers, a little, so it is part of what the numbers are made by.
+/// Its crates are pinned to it, and a test compares the lockfile.
+const RUNTIME: &str = "rten 0.28.0";
 
 /// How the files are read. Goes up with every change after which the same text has other numbers.
 const READING: &str = "1";
@@ -87,11 +91,21 @@ impl Model {
         self.words.ids(text, MOST_WORDS)
     }
 
+    /// The words of a piece, if they can be read at once.
+    pub(crate) fn all_words(&self, said: &Said) -> Option<Vec<u32>> {
+        // One more tells that there are more.
+        let words = self.words.ids(&said.to_string(), MOST_WORDS + 1);
+        (words.len() <= MOST_WORDS).then_some(words)
+    }
+
     /// The numbers of a text, before they become a direction. This model reads a question as it reads a page.
     pub(crate) fn numbers(&self, text: &str) -> Result<Vec<f32>, NoVector> {
-        let words = self.words(text);
-        let rows = self.table.rows(&words)?;
-        self.network.run(&words, rows).map_err(NoVector::Failed)
+        self.numbers_of(&self.words(text))
+    }
+
+    fn numbers_of(&self, words: &[u32]) -> Result<Vec<f32>, NoVector> {
+        let rows = self.table.rows(words)?;
+        self.network.run(words, rows).map_err(NoVector::Failed)
     }
 }
 
@@ -99,15 +113,50 @@ impl Embed for Model {
     fn made_by(&self) -> MadeBy {
         let most = MOST_WORDS.to_string();
         let files = [NETWORK.sha256, WORDS.sha256];
-        MadeBy::model(&[REPOSITORY, REVISION, files[0], files[1], &most, READING])
+        MadeBy::model(&[
+            REPOSITORY, REVISION, files[0], files[1], &most, READING, RUNTIME,
+        ])
     }
 
-    fn passage(&self, piece: &Piece<'_>) -> Result<PassageVector, NoVector> {
-        Ok(PassageVector::of(&self.numbers(&piece.said())?)?)
+    fn passage(&self, said: &Said) -> Result<Read, NoVector> {
+        let Some(words) = self.all_words(said) else {
+            return Ok(Read::TooLong);
+        };
+        let passage = PassageVector::of(&self.numbers_of(&words)?)?;
+        Ok(Read::Whole(Box::new(passage)))
     }
 
     fn query(&self, asked: &str) -> Result<QueryVector, NoVector> {
         // A space at the end would change the numbers, and says nothing. A piece has none.
         Ok(QueryVector::of(&self.numbers(asked.trim())?)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RUNTIME;
+
+    /// Its parts are crates of their own, and any of them can change the numbers.
+    #[test]
+    fn the_runtime_is_the_one_in_the_lockfile() {
+        let lockfile = include_str!("../../../Cargo.lock");
+        let packages = lockfile.split("[[package]]").filter_map(|package| {
+            let mut lines = package.trim().lines();
+            let name = lines.next()?.strip_prefix("name = \"")?.strip_suffix('"')?;
+            let version = lines
+                .next()?
+                .strip_prefix("version = \"")?
+                .strip_suffix('"')?;
+            name.starts_with("rten").then_some(version)
+        });
+        let versions: Vec<&str> = packages.collect();
+        assert_eq!(versions.len(), 9, "{versions:?}");
+        let of_all = versions
+            .iter()
+            .all(|version| RUNTIME == format!("rten {version}"));
+        assert!(
+            of_all,
+            "{versions:?} are not {RUNTIME}: change it, and everything is read anew"
+        );
     }
 }

@@ -5,6 +5,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+# As `zettel` does for itself: `rten` starts a thread for each core otherwise.
+echo "RTEN_NUM_THREADS=1" >>"$NEXTEST_ENV"
+
 # Whoever names a folder means it. The tests fail if the model is not there.
 if [[ -n "${ZETTEL_MEANING_MODEL:-}" ]]; then
   exit 0

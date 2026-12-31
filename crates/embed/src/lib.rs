@@ -27,8 +27,11 @@
 //!
 //! - One text at a time, on one thread. A second one waits. All functions here block: run them where that is allowed.
 //! - No text makes it panic, and no file. A panic inside of `rten` becomes an error.
-//! - What is longer than the model reads at once is cut, and the beginning counts. A piece of `zettel-meaning` is
-//!   made to fit.
+//! - No piece of a page is read in part: one that is longer than the model reads at once is given back ([`Read::TooLong`]). Of
+//!   a question that long the beginning counts.
+//! - `rten` has a pool of threads for itself, which it uses once, while the model is opened. It is as large as the machine has
+//!   cores, and its threads stay and do nothing. Only `RTEN_NUM_THREADS=1` in the environment makes it one. `zettel` sees to that
+//!   before it starts, and whoever else opens a model has to.
 //! - It opens the two files of its folder and nothing else, and never writes.
 
 mod files;
@@ -50,19 +53,20 @@ use std::fmt;
 use std::io;
 
 pub use model::{Memory, Model};
-use zettel_meaning::{MadeBy, NoDirection, PassageVector, Piece, QueryVector};
+use zettel_meaning::{MadeBy, NoDirection, PassageVector, QueryVector, Said};
 
 /// Something that knows what a text means.
 pub trait Embed: fmt::Debug + Send + Sync {
     /// Changes with whatever changes the numbers.
     fn made_by(&self) -> MadeBy;
 
-    /// What a piece of a page says.
+    /// What a piece of a page says, if it can be read at once. If it cannot, nothing of it was read, and whoever asked
+    /// divides it.
     ///
     /// # Errors
     ///
     /// Fails if there are no numbers for it. The next text can go well.
-    fn passage(&self, piece: &Piece<'_>) -> Result<PassageVector, NoVector>;
+    fn passage(&self, said: &Said) -> Result<Read, NoVector>;
 
     /// What somebody looks for.
     ///
@@ -70,6 +74,14 @@ pub trait Embed: fmt::Debug + Send + Sync {
     ///
     /// Fails if there are no numbers for it. The next text can go well.
     fn query(&self, asked: &str) -> Result<QueryVector, NoVector>;
+}
+
+/// What came of reading a piece.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Read {
+    Whole(Box<PassageVector>),
+    /// It has more words than the model reads at once: see [`Said::divided`].
+    TooLong,
 }
 
 /// Why there are no numbers for a text. None of these says anything of the text.

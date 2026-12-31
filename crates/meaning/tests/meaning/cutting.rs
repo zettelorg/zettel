@@ -1,14 +1,14 @@
 //! What is in the pieces of a page.
 
 use proptest::prelude::*;
-use zettel_meaning::{Piece, PieceOf, cut, cut_comment};
+use zettel_meaning::{OfText, Piece, cut, cut_comment};
 use zettel_text::{Block, BlockKind};
 
 use crate::support::{blocks, body, line, pieces, section};
 
 fn said(title: &str, text: &str) -> Vec<String> {
     let pieces = pieces(title, &body(text));
-    pieces.iter().map(Piece::said).collect()
+    pieces.iter().map(|it| it.said().to_string()).collect()
 }
 
 fn letters(text: &str) -> String {
@@ -16,7 +16,7 @@ fn letters(text: &str) -> String {
 }
 
 /// The text of a page once, in its order: its title, each heading where it begins, and the lines.
-fn once(pieces: &[Piece<'_>]) -> String {
+fn once(pieces: &[Piece<'_, OfText>]) -> String {
     let mut all = String::new();
     let mut above = ("", "".as_ptr());
     all.push_str(pieces.first().map_or("", Piece::title));
@@ -56,7 +56,7 @@ fn a_page_without_text_is_its_title() {
 
 #[test]
 fn paragraphs_are_joined_as_long_as_there_is_room() {
-    let paragraph = "word ".repeat(60);
+    let paragraph = "word ".repeat(59);
     let page = [paragraph.as_str(); 7].join("\n");
     let pieces = pieces("Title", &body(&page));
     let lines: Vec<usize> = pieces.iter().map(|piece| piece.lines().len()).collect();
@@ -81,11 +81,31 @@ fn a_comment_is_in_pieces_of_its_own() {
     let comment = "I would add salt.\n\nAnd pepper.";
     let pieces: Vec<_> = cut_comment("Soup", comment).collect();
     assert_eq!(pieces.len(), 1);
-    assert_eq!(pieces[0].of(), PieceOf::Comment);
-    assert_eq!(pieces[0].said(), "Soup\nI would add salt.\nAnd pepper.");
-    assert!(cut("Soup", body("Hot")).all(|piece| piece.of() == PieceOf::Text));
+    assert_eq!(
+        pieces[0].said().to_string(),
+        "Soup\nI would add salt.\nAnd pepper."
+    );
     // A comment that says nothing is no piece, not even with the title.
     assert_eq!(cut_comment("Soup", " \n").count(), 0);
+}
+
+/// What a title has beyond what stands in front of every piece was said by nobody.
+#[test]
+fn a_long_title_is_no_part_of_a_comment() {
+    let title = "all of the words ".repeat(40);
+    let pieces: Vec<_> = cut_comment(&title, "Good.").collect();
+    assert_eq!(pieces.len(), 1);
+    assert_eq!(pieces[0].lines(), ["Good."]);
+    assert!(pieces[0].title().len() <= 200);
+    assert_eq!(cut_comment(&title, "").count(), 0);
+}
+
+/// A table, or a list of words: each line is as much as a word more.
+#[test]
+fn a_piece_has_fewer_short_lines() {
+    let lines = "ab\n".repeat(1_000);
+    let pieces = pieces("Title", &body(&lines));
+    assert!(pieces.iter().all(|piece| piece.lines().len() <= 225));
 }
 
 #[test]

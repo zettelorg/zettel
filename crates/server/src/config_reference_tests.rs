@@ -115,6 +115,18 @@ fn sources() -> Vec<(String, String)> {
     found
 }
 
+/// What the server asks about, and what another part of it reads. It is no setting of Zettel, so it is in the table of those
+/// alone.
+const OF_OTHER_PARTS: [&str; 1] = ["RTEN_NUM_THREADS"];
+
+#[test]
+fn what_other_parts_read_is_in_their_table() {
+    let table = table("Variables that other parts read");
+    for name in OF_OTHER_PARTS {
+        assert!(table.contains_key(name), "{name}");
+    }
+}
+
 /// Every variable that the server reads. Fails if one is read past [`Config::read`] with a name that is not
 /// written there.
 fn all_that_is_read() -> BTreeSet<String> {
@@ -124,6 +136,7 @@ fn all_that_is_read() -> BTreeSet<String> {
         for after in code.split("env::var").skip(1) {
             let (_, argument) = after.split_once('(').unwrap_or_default();
             match argument.strip_prefix('"').and_then(|it| it.split_once('"')) {
+                Some((name, _)) if OF_OTHER_PARTS.contains(&name) => {}
                 Some((name, _)) => drop(names.insert(name.to_owned())),
                 None => computed.push(file.clone()),
             }
@@ -275,6 +288,15 @@ fn defaults() -> BTreeMap<String, String> {
             }
             .to_owned(),
         ),
+        (
+            "ZETTEL_MEANING",
+            match bare.meaning {
+                ByMeaning::On => "on",
+                ByMeaning::Off => "off",
+            }
+            .to_owned(),
+        ),
+        ("ZETTEL_MEANING_MODEL", none(bare.meaning_model.is_none())),
         ("ZETTEL_MEMORY", "found".to_owned()),
         (
             "ZETTEL_NEW_WORKSPACES",

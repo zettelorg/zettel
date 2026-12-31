@@ -11,7 +11,7 @@ use zettel_text::{Block, BlockKind};
 
 use super::model::MOST_WORDS;
 use super::testing::model;
-use super::{Embed as _, Model};
+use super::{Embed as _, Model, Read};
 
 /// Written by `scripts/dev/meaning-reference.py` with the library that the author of the model names.
 const REFERENCE: &str = include_str!("../tests/reference.jsonl");
@@ -40,7 +40,10 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 
 fn is_near(a: &QueryVector, model: &Model, title: &str) -> f32 {
     let piece = cut(title, []).next().unwrap();
-    a.cosine(&model.passage(&piece).unwrap())
+    match model.passage(&piece.said()).unwrap() {
+        Read::Whole(passage) => a.cosine(&passage),
+        Read::TooLong => panic!("a title is short"),
+    }
 }
 
 #[test]
@@ -131,33 +134,86 @@ fn several_at_once_get_what_each_asked_for() {
     assert_eq!(alone, together);
 }
 
-/// What a piece takes in every script, so that the size of a piece fits what is read at once.
+/// Every word of a page is read, whatever the script, below a title and a heading that are as long as they can be. Only few
+/// pieces have to be divided for it.
 #[test]
 fn a_piece_is_read_to_its_end() {
     let Some(model) = model() else { return };
-    let sentences = [
-        "The committee agreed to postpone the renovation of the garden until the spring. ",
-        "委員会は、土壌がまだ検査されていないため、改修を春まで延期することに合意しました。",
-        "委员会同意将社区花园的翻修推迟到春季，因为土壤尚未经过检测。",
-        "위원회는 토양 검사가 아직 이루어지지 않았기 때문에 연기하기로 합의했습니다. ",
-        "คณะกรรมการตกลงเลื่อนการปรับปรุงสวนชุมชนออกไปจนถึงฤดูใบไม้ผลิ",
-        "Комитет согласился отложить ремонт общественного сада до весны. ",
-        "وافقت اللجنة على تأجيل تجديد الحديقة المجتمعية حتى الربيع. ",
-        "समिति ने सामुदायिक उद्यान के नवीनीकरण को वसंत तक स्थगित करने पर सहमति व्यक्त की। ",
-        "ኮሚቴው የማህበረሰቡን የአትክልት ስፍራ እድሳት እስከ ጸደይ ለማዘግየት ተስማምቷል። ",
-        "192.168.10.1 10.0.0.2 2026-12-31 1,234.56 ",
+    let scripts = [
+        (
+            "The committee agreed to postpone the renovation until spring. ",
+            1,
+        ),
+        (
+            "委員会は、土壌がまだ検査されていないため、延期することに合意しました。",
+            1,
+        ),
+        (
+            "委员会同意将社区花园的翻修推迟到春季，因为土壤尚未经过检测。",
+            1,
+        ),
+        (
+            "위원회는 토양 검사가 아직 이루어지지 않았기 때문에 연기했습니다. ",
+            2,
+        ),
+        ("คณะกรรมการตกลงเลื่อนการปรับปรุงสวนชุมชนออกไปจนถึงฤดูใบไม้ผลิ", 1),
+        (
+            "Комитет согласился отложить ремонт общественного сада до весны. ",
+            1,
+        ),
+        (
+            "وافقت اللجنة على تأجيل تجديد الحديقة المجتمعية حتى الربيع. ",
+            1,
+        ),
+        ("ኮሚቴው የማህበረሰቡን የአትክልት ስፍራ እድሳት ለማዘግየት ተስማምቷል። ", 4),
+        ("192.168.10.1 10.0.0.2 2026-12-31 1,234.56 ", 4),
+        ("ߒߞߏ ߟߊ߬ߓߊ߰ߕߏ ߛߓߍߛߎ߲ ", 4),
+        ("ܐܒܘܢ ܕܒܫܡܝܐ ܢܬܩܕܫ ܫܡܟ ", 4),
+        ("בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם ", 4),
+        ("Mo\n7\n8:30\nTu\n9\n", 4),
+        ("one\ntwo\nthree\n", 1),
     ];
-    for sentence in sentences {
-        let text = sentence.repeat(60);
-        let body = Block {
+    for (some, most_parts) in scripts {
+        let above = some.replace('\n', " ").repeat(30);
+        let text = some.repeat(60);
+        let body = text.lines().map(|text| Block {
             kind: BlockKind::Text,
-            text: &text,
+            text,
+        });
+        let heading = Block {
+            kind: BlockKind::Heading,
+            text: &above,
         };
-        for piece in cut("A title of usual length", [body]) {
-            let words = model.words(&piece.said()).len();
-            assert!(words < MOST_WORDS, "{words} for {sentence}");
+        for piece in cut(&above, [heading].into_iter().chain(body)) {
+            let mut left = vec![piece.said()];
+            let mut parts = 0;
+            while let Some(said) = left.pop() {
+                match model.all_words(&said) {
+                    Some(_) => parts += 1,
+                    None => {
+                        assert_eq!(model.passage(&said).unwrap(), Read::TooLong);
+                        left.extend(said.divided().unwrap());
+                    }
+                }
+            }
+            assert!(parts <= most_parts, "{parts} parts of {some:?}");
         }
     }
+}
+
+/// Whoever starts the program with `RTEN_NUM_THREADS=1`, as `zettel` does, has no idle threads: the setup script of nextest
+/// does the same.
+#[test]
+fn it_has_one_thread_to_open_it_and_one_to_run_it() {
+    let Some(_model) = model() else { return };
+    let threads = std::fs::read_dir("/proc/self/task");
+    // Only Linux says so.
+    let Ok(threads) = threads else { return };
+    let name = |thread: std::io::Result<std::fs::DirEntry>| {
+        std::fs::read_to_string(thread.unwrap().path().join("comm")).unwrap_or_default()
+    };
+    let of_rten = threads.map(name).filter(|name| name.starts_with("rten-"));
+    assert_eq!(of_rten.count(), 2);
 }
 
 /// The most that was there at once.

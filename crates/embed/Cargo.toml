@@ -19,6 +19,17 @@ sha2 = { workspace = true }
 thiserror = { workspace = true }
 zettel-meaning = { workspace = true }
 
+# For no target at all: this only holds the versions.
+[target.'cfg(any())'.dependencies]
+rten-base = { workspace = true }
+rten-gemm = { workspace = true }
+rten-onnx = { workspace = true }
+rten-parallel = { workspace = true }
+rten-shape-inference = { workspace = true }
+rten-simd = { workspace = true }
+rten-tensor = { workspace = true }
+rten-vecmath = { workspace = true }
+
 [dev-dependencies]
 allocation-counter = { workspace = true }
 proptest = { workspace = true }

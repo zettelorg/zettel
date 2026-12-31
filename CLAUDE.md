@@ -30,11 +30,12 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   whoever is not told what people say has a view of the second, so nothing else has to leave a comment out. The loop of a search is `ranked`, for the server and the evaluation alike. `crates/search-eval` measures whether it finds the right
   page, kind by kind and at every entrance: tests only. Half of its queries are held out: fit nothing to them (its `README.md`).
 - `crates/meaning` (`zettel-meaning`): search by meaning without the model: a page in pieces, and the numbers that stand for what each says. Pure
-  as well. A change to how a page is cut is a new `CUT_VERSION`, which `tests/meaning/golden.rs` holds. A piece of a comment is never one of the text, and a
-  `PassageVector` and a `QueryVector` are only compared with each other.
+  as well. A change to how a page is cut is a new `CUT_VERSION`, which `tests/meaning/golden.rs` holds. A piece of a comment is never one of the text: they are two types up to
+  the column of the database. Only `ReadableView::nearest` in `crates/index` compares a question with a passage, for the pages of its view alone.
 - `crates/embed` (`zettel-embed`): the model that makes those numbers. It is the only crate that uses `rten`, and has no network, no SQL and no async. `files.rs` alone says which
   files the model is, by their checksums, and `mise run fetch:model` gets them into `models/`. What it gives is compared with the official implementation (`tests/reference.jsonl`, written by
-  `scripts/dev/meaning-reference.py`). A change to how the files are read that changes the numbers is a new `READING` (`model.rs`). `crates/embed-mock` is a model without
+  `scripts/dev/meaning-reference.py`). A change to how the files are read that changes the numbers is a new `READING` (`model.rs`), and another `rten` a new `RUNTIME`.
+  A piece that is too long for the model is given back and divided, never cut. `crates/embed-mock` is a model without
   files, behind the same trait `Embed`, for the tests of others, and never a dependency of an app crate but for those.
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
   is saved together. `crates/{text,find,doc,collab,meaning}` are pure: no I/O, no async and no clock of their own.
@@ -76,6 +77,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now. A mention in the text of a page has a row in `page_mentions` for as long as the page is there, which holds that it tells once: `mentions.rs` stores it with the projection and finds who wrote it in the log, and `telling.rs` tells, a minute later, or within an hour of the page being shared. What one writer mentions somebody for on one page is told one by one, and is one entry where the inbox is read (`is_entry!`). Whatever stores a text without an entry of the log says with `Begins` whether its mentions are new), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag or a comment, calls
   `search::touch_search`, or `read_again_of_tag` for what very many pages have: that only writes down which ones (`search_again`), and the server has them read
   again later, a thousand at a time (`crates/server/src/search/again.rs`).
+  `meaning/` has the numbers of pages for search by meaning, and knows no rights: ask it for pages that somebody can read.
   `properties/`, `rows/` and `databases/` are for what pages have values of (`docs/databases.md` says it for people). `KnownProperties` (`properties/known.rs`) is the
   one place that says which properties somebody knows and which one a name means, and `change_values` the one that writes a value, but for tags: it takes a `Cell`, typed by the kind of the
   property. A filter is a `Test` (`databases/row_test.rs`), whose comparison goes with its operand, and a setup that was stored is read as `Resolved`, without whatever is gone or hidden. Which rows
@@ -141,7 +143,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   (`imports/memory.rs`). `previews/` has a worker as well, for the previews of links. What a page may have in a frame is in
   `http/frames.rs`. What becomes of one note of each kind is in
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
-  the processor longer than a moment.
+  the processor longer than a moment. `meaning/` has a model read every page in the background: what waits is no table but a comparison of versions
+  (`Db::pages_without_meaning`), and its memory is set aside before the open pages get theirs (`room.rs`). `zettel` is compiled with the feature `mock-model` for journeys, never for people.
   `content/share.rs` alone reads the stored text of a page or a version for a request, and has its share of the memory before it asks
   (`text_exits_tests.rs` has the list of files that ask). Versions of one page are kept one after the other: the store takes a
   `VersionTurn` (`collab/versions.rs`) and nothing else, because one that is taken back must have none that rests on it. A change of a
@@ -226,6 +229,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `gen:icons`                                                             | every file of the icon, from its one drawing    |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image     |
 | `build:find`                                                            | title search as WebAssembly, for `web/`         |
+| `test:meaning`                                                          | crates/embed with the real model                |
 | `fetch:model`                                                           | the model behind search by meaning, 230 MB      |
 | `build:desktop`                                                         | the desktop packages, one installed and started |
 | `pr:title`                                                              | PR title check                                  |

@@ -19,6 +19,7 @@ mod files;
 mod harness;
 mod imports;
 mod mcp;
+mod meaning;
 mod memory;
 mod mentions;
 mod new_server;

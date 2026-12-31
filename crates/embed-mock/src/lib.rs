@@ -4,16 +4,17 @@
 //! says which words mean the same:
 //!
 //! ```
-//! use zettel_embed::Embed as _;
+//! use zettel_embed::{Embed as _, Read};
 //! use zettel_embed_mock::MockModel;
 //! use zettel_meaning::cut;
 //!
 //! # fn main() -> Result<(), zettel_embed::NoVector> {
 //! let model = MockModel::new().same(&["ill", "sick"]);
-//! let mut pieces = cut("ill", []);
-//! let passage = pieces.next().map(|piece| model.passage(&piece)).transpose()?;
-//! let near = passage.map(|passage| model.query("sick").map(|asked| asked.cosine(&passage)));
-//! assert!(near.transpose()?.is_some_and(|near| near > 0.99));
+//! let asked = model.query("sick")?;
+//! for piece in cut("ill", []) {
+//!     let Read::Whole(passage) = model.passage(&piece.said())? else { continue };
+//!     assert!(asked.cosine(&passage) > 0.99);
+//! }
 //! # Ok(())
 //! # }
 //! ```
@@ -23,14 +24,16 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sha2::{Digest as _, Sha256};
-use zettel_embed::{Embed, NoVector};
-use zettel_meaning::{MadeBy, NUMBERS, PassageVector, Piece, QueryVector};
+use zettel_embed::{Embed, NoVector, Read};
+use zettel_meaning::{MadeBy, NUMBERS, PassageVector, QueryVector, Said};
 
 #[derive(Debug)]
 pub struct MockModel {
     name: String,
     same: Vec<Vec<String>>,
     failing: Option<String>,
+    /// How many words it reads at once.
+    most: Option<usize>,
     passages: AtomicUsize,
     queries: AtomicUsize,
 }
@@ -54,6 +57,7 @@ impl MockModel {
             name: name.to_owned(),
             same: Vec::new(),
             failing: None,
+            most: None,
             passages: AtomicUsize::new(0),
             queries: AtomicUsize::new(0),
         }
@@ -71,6 +75,13 @@ impl MockModel {
     #[must_use]
     pub fn failing_at(mut self, word: &str) -> Self {
         self.failing = Some(word.to_lowercase());
+        self
+    }
+
+    /// It reads so many words at once.
+    #[must_use]
+    pub fn reading_at_most(mut self, words: usize) -> Self {
+        self.most = Some(words);
         self
     }
 
@@ -121,9 +132,17 @@ impl Embed for MockModel {
         MadeBy::model(&[&self.name])
     }
 
-    fn passage(&self, piece: &Piece<'_>) -> Result<PassageVector, NoVector> {
+    fn passage(&self, said: &Said) -> Result<Read, NoVector> {
         self.passages.fetch_add(1, Ordering::SeqCst);
-        Ok(PassageVector::of(&self.numbers(&piece.said())?)?)
+        let said = said.to_string();
+        if self
+            .most
+            .is_some_and(|most| said.split_whitespace().count() > most)
+        {
+            return Ok(Read::TooLong);
+        }
+        let passage = PassageVector::of(&self.numbers(&said)?)?;
+        Ok(Read::Whole(Box::new(passage)))
     }
 
     fn query(&self, asked: &str) -> Result<QueryVector, NoVector> {
@@ -141,7 +160,10 @@ mod tests {
     fn near(model: &MockModel, asked: &str, title: &str) -> f32 {
         let piece = cut(title, []).next().unwrap();
         let asked = model.query(asked).unwrap();
-        asked.cosine(&model.passage(&piece).unwrap())
+        match model.passage(&piece.said()).unwrap() {
+            Read::Whole(passage) => asked.cosine(&passage),
+            Read::TooLong => panic!("a title is short"),
+        }
     }
 
     #[test]

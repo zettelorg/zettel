@@ -138,7 +138,7 @@ impl Views {
         self.remember(lists.clone(), now);
         Ok(ReadableView::new(
             (segments, self.tree.of(searcher)?),
-            (*fields, people),
+            (*fields, people, lists.comments()),
             self.limits.answers,
             effort,
         ))

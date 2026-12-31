@@ -22,6 +22,7 @@ A new push to a pull request ends the run of the one before it. Each push to `ma
 | `lint`           | linters, the Helm chart, ratchets, parity, the lockfile, cargo-deny, the script of a desktop release                                       | 1:00           | 0:40         |
 | `clippy`         | `lint:rust`                                                                                                                                | 2:10           | 1:00         |
 | `docs`           | `check:gen` and `check:docs`                                                                                                               | 4:20           | 1:00         |
+| `meaning`        | `test:meaning`: the model behind search by meaning, which it gets from Hugging Face                                                        | not measured   | not measured |
 | `web`            | formatting, eslint, tsc, the UI build and its size, the Renovate file                                                                      | 2:10           | 1:40         |
 | `web-test`       | `test:ui`, shared by three jobs                                                                                                            | 3:10 to 3:45   | 2:45 to 3:00 |
 | `build`          | compiles the Rust tests once                                                                                                               | 10:10          | 2:10         |
@@ -231,6 +232,7 @@ used for the longest time.
 | Name                               | What it holds                     | Used by                                   |
 | ---------------------------------- | --------------------------------- | ----------------------------------------- |
 | `tests-…`, `clippy-…`, `docs-…`, … | `target/`, as cargo left it       | `$/.github/actions/setup` with `compiled` |
+| `model-…`                          | the model of `meaning`, 230 MB    | `meaning`                                 |
 | `buildkit-…`, `index-buildkit-…`   | the layers of the container image | `image`, `layers`                         |
 
 **Only `main` writes them.** Everybody else reads what `main` has, so a branch compiles what is different from `main`, and
@@ -244,6 +246,9 @@ and compiles what does not fit.
 
 **Everything else is downloaded.** All tools of mise take 4 seconds, Rust 12, the crates 5 and `node_modules` 3. A cache of them would take
 as long, and without it each one is compared with the checksum in its lockfile every time.
+
+The model behind search by meaning is the exception, because it comes from a place that is not made for that many downloads. Its name in the cache is made of its
+checksums, and `fetch:model` compares them all the same.
 
 The cache may make a job faster and is not to make one fail. If it is empty or away, everything is compiled.
 

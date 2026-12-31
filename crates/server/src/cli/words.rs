@@ -33,6 +33,9 @@ const PLAIN_ADDRESSES_ARE_DAMAGED: &str = "An address that is stored as it is an
                                            stored.\nThe link still works for whoever has its address. Make a new \
                                            address for the link under Share on its page.\n";
 
+/// For what is stored for search by meaning, which nobody has to mend.
+const MEANINGS_ARE_DAMAGED: &str = "No page is lost by that, and nothing has to be done: a server with ZETTEL_MEANING on makes it anew within a day.\n";
+
 /// What to do then. The first instinct is to make a backup quickly, which would take the place of a good one.
 pub(super) const DISK_FAILS: &str = "A part of the disk cannot be read. Keep all backups that you have, and let no \
                                      new one take the place of an old one.\nRestore the newest one that is whole, \
@@ -74,6 +77,10 @@ pub(super) fn line(news: &News) -> String {
             format!("Public link {link} of page {page}: {wrong}.")
         }
         News::DamagedComment(damaged) => comment(damaged),
+        News::DamagedMeaning { page } => format!(
+            "Page {}: what is stored of its meaning for search cannot be read.",
+            page.0
+        ),
         News::DamagedDatabase(DamagedDatabase { page, view }) => match view {
             Some(view) => format!(
                 "View {} of the database {}: it cannot be read.",
@@ -174,6 +181,21 @@ pub(super) fn summary(found: &Verified) -> String {
             "Views that cannot be read or are missing",
         );
         let _ = writeln!(text, "Databases: {}. {databases}", grouped(found.databases));
+    }
+    if found.meanings + found.damaged_meanings > 0 {
+        let meanings = judged(
+            found.damaged_meanings,
+            "All of it can be read.",
+            "Cannot be read",
+        );
+        let _ = writeln!(
+            text,
+            "Pages with something stored for search by meaning: {}. {meanings}",
+            grouped(found.meanings)
+        );
+    }
+    if found.damaged_meanings > 0 {
+        text.push_str(MEANINGS_ARE_DAMAGED);
     }
     if found.waiting_pages > 0 {
         let _ = writeln!(

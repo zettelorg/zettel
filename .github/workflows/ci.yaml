@@ -115,6 +115,37 @@ jobs:
       - run: mise run check:gen
       - run: mise run check:docs
 
+  # The one job that has the model behind search by meaning. `test` runs the same tests without it, and says so.
+  meaning:
+    name: The model of search by meaning
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: rust aqua:nextest-rs/nextest/cargo-nextest
+          compiled: meaning
+      # 230 MB, by the checksums in that file. The task compares them again, and gets what is missing.
+      - name: Bring back the model
+        id: model
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models
+          key: model-${{ hashFiles('crates/embed/src/files.rs') }}
+      - run: mise run test:meaning
+      # As for every cache, only a push to main writes it.
+      - name: Keep the model
+        if: github.event_name == 'push' && github.ref_type == 'branch' && steps.model.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models
+          key: model-${{ hashFiles('crates/embed/src/files.rs') }}
+
   build:
     name: Build the Rust tests
     runs-on: ubuntu-24.04
@@ -480,6 +511,7 @@ jobs:
       - lint
       - clippy
       - docs
+      - meaning
       - build
       - test
       - web
@@ -500,6 +532,7 @@ jobs:
           LINT: ${{ needs.lint.result }}
           CLIPPY: ${{ needs.clippy.result }}
           DOCS: ${{ needs.docs.result }}
+          MEANING: ${{ needs.meaning.result }}
           BUILD: ${{ needs.build.result }}
           TEST: ${{ needs.test.result }}
           WEB: ${{ needs.web.result }}
@@ -515,10 +548,10 @@ jobs:
           DESKTOP_SERVER: ${{ needs.desktop-server.result }}
           CLI: ${{ needs.cli.result }}
         run: |
-          all="lint=$LINT clippy=$CLIPPY docs=$DOCS build=$BUILD test=$TEST web=$WEB web-test=$WEB_TEST changes=$CHANGES desktop=$DESKTOP image=$IMAGE browser=$BROWSER operate=$OPERATE desktop-server=$DESKTOP_SERVER cli=$CLI"
+          all="lint=$LINT clippy=$CLIPPY docs=$DOCS meaning=$MEANING build=$BUILD test=$TEST web=$WEB web-test=$WEB_TEST changes=$CHANGES desktop=$DESKTOP image=$IMAGE browser=$BROWSER operate=$OPERATE desktop-server=$DESKTOP_SERVER cli=$CLI"
           echo "$all"
           echo "whether the desktop app had something to test: $DESKTOP_ASKED"
-          for result in "$LINT" "$CLIPPY" "$DOCS" "$BUILD" "$TEST" "$WEB" "$WEB_TEST" "$CHANGES" "$DESKTOP" "$IMAGE" "$BROWSER" "$OPERATE" "$DESKTOP_SERVER" "$CLI"; do
+          for result in "$LINT" "$CLIPPY" "$DOCS" "$MEANING" "$BUILD" "$TEST" "$WEB" "$WEB_TEST" "$CHANGES" "$DESKTOP" "$IMAGE" "$BROWSER" "$OPERATE" "$DESKTOP_SERVER" "$CLI"; do
             if [ "$result" != "success" ]; then
               echo "::error::a CI job did not succeed ($all)"
               exit 1

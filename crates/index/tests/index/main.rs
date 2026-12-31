@@ -8,6 +8,8 @@ mod hidden;
 #[cfg(test)]
 mod long;
 #[cfg(test)]
+mod nearest;
+#[cfg(test)]
 mod scan;
 #[cfg(test)]
 mod split;

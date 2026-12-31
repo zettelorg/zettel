@@ -249,6 +249,12 @@ depends = ["web:dist:ensure"]
 # The two nextest runs are in the script. In CI it runs the binaries the `build` job compiled.
 run = "bash scripts/ci/nextest-run.sh"
 
+[tasks."test:meaning"]
+description = "The model behind search by meaning, compared with the official implementation (CI gate). Gets the model, 230 MB"
+# `test:rust` runs the same tests, and without the model they test nothing. Here it has to be there.
+depends = ["fetch:model"]
+run = 'ZETTEL_MEANING_MODEL="$PWD/models/bekko-embedding-v1-a25m" mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest run --locked -p zettel-embed'
+
 [tasks."test:rust:e2e"]
 description = "Only the journeys of crates/e2e, which test:rust runs too: the real programs, driven from outside. Needs Docker, or ZETTEL_TEST_DATABASE_URL"
 depends = ["web:dist:ensure"]
@@ -559,6 +565,7 @@ depends = [
   "lint:desktop",
   "check:desktop",
   "test:desktop",
+  "test:meaning",
   "test:rust",
   "test:ui",
   "build:ui",

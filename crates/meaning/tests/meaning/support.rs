@@ -1,7 +1,7 @@
 //! What several tests need.
 
 use proptest::prelude::*;
-use zettel_meaning::{Piece, cut};
+use zettel_meaning::{OfText, Piece, cut};
 use zettel_text::{Block, BlockKind};
 
 /// A page body, as the tests write it down: a line that begins with `# ` is a heading.
@@ -17,7 +17,7 @@ pub(crate) fn body<'a>(text: &'a str) -> Vec<Block<'a>> {
     lines.map(block).collect()
 }
 
-pub(crate) fn pieces<'a>(title: &'a str, blocks: &[Block<'a>]) -> Vec<Piece<'a>> {
+pub(crate) fn pieces<'a>(title: &'a str, blocks: &[Block<'a>]) -> Vec<Piece<'a, OfText>> {
     cut(title, blocks.iter().copied()).collect()
 }
 
