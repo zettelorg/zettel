@@ -1,7 +1,7 @@
 //! Pages that an import makes, many at a time and with ids that were chosen before.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 use zettel_api::{
@@ -17,6 +17,7 @@ use crate::access::list_in;
 use crate::codec::decode;
 use crate::editor::{EditedBy, edit_columns, edit_values};
 use crate::imports::PageTimes;
+use crate::public::Publicity;
 use crate::write::WorkspaceTx;
 use crate::{DbError, Refusal};
 
@@ -34,11 +35,28 @@ pub(crate) struct ImportedPlace<'a> {
     pub(crate) above: &'a [PageId],
 }
 
+/// The pages among those above that an import has found and not made.
+#[derive(Debug, Default)]
+pub(crate) struct FoundPages {
+    pub(crate) all: HashSet<PageId>,
+    /// Those that a public link may show with what is put there: a person has agreed.
+    pub(crate) agreed: HashSet<PageId>,
+}
+
+impl FoundPages {
+    /// Whether nobody has agreed that anybody can read what is put in the first of these, which a public link shows. What the
+    /// import has made itself is as public as the page that it has put it in.
+    fn is_closed(&self, above: &[PageId]) -> bool {
+        let found = above.iter().find(|page| self.all.contains(page));
+        found.is_some_and(|page| !self.agreed.contains(page))
+    }
+}
+
 /// Whether a page is where it belongs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Landed {
     InPlace,
-    /// Somebody has taken the page away that it was to go in.
+    /// Somebody has taken the page away that it was to go in, or has made it public since.
     FurtherUp,
 }
 
@@ -49,6 +67,7 @@ struct Spot {
     list: AccessListId,
     /// The position of the last page in it.
     last: Option<Position>,
+    publicity: Publicity,
 }
 
 /// Where pages can go, as far as it is known in this transaction.
@@ -88,6 +107,7 @@ async fn look_up(tx: &mut WorkspaceTx, page: PageId) -> Result<Result<Spot, Refu
         space: container.space_id(),
         list: list_in(tx, &container).await?,
         last: last.map(decode).transpose()?,
+        publicity: tx.publicity(page).await?,
     }))
 }
 
@@ -114,7 +134,8 @@ pub(crate) async fn insert_import_root(
     Ok(id)
 }
 
-/// Makes these pages, in their order, and announces them. A page may go in one that comes before it here.
+/// Makes these pages, in their order, and announces them. A page may go in one that comes before it here. None goes in a page
+/// that was there and that anybody can read, unless a person has agreed: where a page lands is only certain now.
 ///
 /// # Errors
 ///
@@ -122,6 +143,7 @@ pub(crate) async fn insert_import_root(
 pub(crate) async fn insert_imported(
     tx: &mut WorkspaceTx,
     pages: &[ImportedPlace<'_>],
+    there: &FoundPages,
 ) -> Result<Vec<Landed>, DbError> {
     let mut spots = Spots::default();
     let mut landed = Vec::with_capacity(pages.len());
@@ -131,6 +153,12 @@ pub(crate) async fn insert_imported(
         let mut found = Err(Refusal::NO_PAGE);
         for (distance, above) in page.above.iter().enumerate() {
             match spots.find(tx, *above).await? {
+                Ok(spot)
+                    if spot.publicity == Publicity::Public
+                        && there.is_closed(page.above.get(distance..).unwrap_or_default()) =>
+                {
+                    found = Err(Refusal::WOULD_BE_PUBLIC);
+                }
                 Ok(spot) => {
                     let position = between(spot.last.as_ref(), None)?;
                     spot.last = Some(position.clone());

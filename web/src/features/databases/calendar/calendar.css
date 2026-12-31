@@ -1,0 +1,149 @@
+/* The calendar of a database, which comes with its code. */
+@layer components {
+  /* ── The calendar ───────────────────────────────────────────────────────────────────────────── */
+
+  .db-week {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .db-day {
+    position: relative;
+    min-inline-size: 0;
+    border-inline-end: 1px solid var(--line);
+    border-block-end: 1px solid var(--line);
+    outline-offset: -2px;
+  }
+
+  .db-day:last-child {
+    border-inline-end: 0;
+  }
+
+  .db-week:last-child > .db-day {
+    border-block-end: 0;
+  }
+
+  .db-day[data-outside] {
+    background: color-mix(in srgb, var(--sunken) 50%, transparent);
+  }
+
+  .db-date {
+    position: absolute;
+    inset-block-start: 0.25rem;
+    inset-inline-start: 0.25rem;
+    display: grid;
+    block-size: 1.5rem;
+    min-inline-size: 1.5rem;
+    place-items: center;
+    border-radius: 999px;
+    padding-inline: 0.25rem;
+    color: var(--ink-muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .db-day[data-outside] > .db-date {
+    color: var(--ink-faint);
+  }
+
+  .db-day[aria-current="date"] > .db-date {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+
+  .db-add {
+    position: absolute;
+    inset-block-start: 0.25rem;
+    inset-inline-end: 0.25rem;
+    display: grid;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    place-items: center;
+    border-radius: 6px;
+    color: var(--ink-muted);
+  }
+
+  .db-add:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  .db-more {
+    position: absolute;
+    inset-block-end: 0.125rem;
+    inset-inline-start: 0.25rem;
+    z-index: 1;
+    border-radius: 4px;
+    padding-inline: 0.25rem;
+    color: var(--ink-muted);
+    font-size: 0.75rem;
+  }
+
+  .db-bar {
+    position: absolute;
+    inset-inline-start: 3px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: 4px;
+    background: var(--accent-soft);
+    padding-inline: 0.375rem;
+    color: var(--ink);
+    font-size: 0.75rem;
+    font-weight: 500;
+    outline-offset: 0;
+    text-align: start;
+    white-space: nowrap;
+  }
+
+  .db-bar:hover {
+    background: var(--selected);
+  }
+
+  .db-bar[data-before] {
+    inset-inline-start: 0;
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+  }
+
+  .db-bar[data-after] {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  .db-bar[data-carried] {
+    z-index: 10;
+    box-shadow: var(--elevation-md);
+    opacity: 0.8;
+  }
+
+  /* A day of a month on a phone: its number, and a dot if something is on it. */
+  .db-small-day {
+    display: grid;
+    min-block-size: 2.75rem;
+    place-content: center;
+    place-items: center;
+    gap: 0.125rem;
+    border-radius: 8px;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .db-small-day[aria-current="date"] {
+    color: var(--accent-text);
+    font-weight: 700;
+  }
+
+  .db-small-day[aria-pressed="true"] {
+    background: var(--accent-soft);
+  }
+
+  .db-dot {
+    inline-size: 0.25rem;
+    block-size: 0.25rem;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+}

@@ -8,6 +8,8 @@ export interface PageEntry {
   /** Empty for a page without a title. */
   title: string;
   icon: Icon | null;
+  /** It has rows, and the sign of a table where it has no icon of its own. */
+  isDatabase?: boolean;
   /** Where it is, in words: "Engineering / Architecture". */
   place: string;
 }
@@ -29,6 +31,8 @@ export interface PageDirectory {
   open: (id: PageId) => void;
   /** Makes a page below the one that is open. */
   createSubpage: () => Promise<PageId>;
+  /** Makes a database there. Without it none is offered. */
+  createDatabase?: () => Promise<PageId>;
   /** The people who can be mentioned beside the pages. Without them nobody is offered. */
   people?: PeopleDirectory;
 }

@@ -10,7 +10,7 @@ import { Button, FormError, Skeleton } from "@/ui";
 
 import { counted, many } from "./numbers";
 import { useItems } from "./use-import";
-import { skipWords, typeName } from "./words";
+import { skipWords, typeName } from "./note-words";
 
 /** The states of a note that the screens list one by one. */
 export type Listed = "skipped" | "failed";

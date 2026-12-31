@@ -506,6 +506,7 @@ pub(super) async fn imports(round: &mut Round, filled: &Filled, owner: &Scope) -
         parent: filled.pages.team.top(),
         tags: Vec::new(),
         unlinked_attachments: UnlinkedChoice::Leave,
+        earlier_folder: None,
     };
     let import_id = import.0.to_string();
     filled.test_db.run(MORE_ITEMS, &[&import_id]).await?;

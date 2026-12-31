@@ -102,6 +102,24 @@ impl WorkspaceTx {
         agreed.map_err(DbError::about_the_only_one)
     }
 
+    /// Refuses to put something below one of these pages if a public link shows what is there, unless somebody with full access
+    /// to it has agreed. Each has what the caller may do with it. Returns those that a link shows.
+    pub(crate) async fn agree_to_fill(
+        &mut self,
+        pages: &[(PageId, AccessLevel)],
+    ) -> Result<Vec<PageId>, DbError> {
+        let ids: Vec<PageId> = pages.iter().map(|(page, _)| *page).collect();
+        let shown = self.publicities(&ids).await?;
+        let public: Vec<_> = (pages.iter().copied())
+            .filter(|(page, _)| shown.of(*page) == Publicity::Public)
+            .collect();
+        let agreed = self
+            .agree_to_publish_all(&Publicities::none(), &public)
+            .await;
+        agreed.map_err(DbError::about_the_only_one)?;
+        Ok(shown.0.into_iter().collect())
+    }
+
     /// The same for several pages, each with what the caller may do with it. The refusal says which of them it is about.
     pub(crate) async fn agree_to_publish_all(
         &mut self,

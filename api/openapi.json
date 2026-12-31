@@ -5517,6 +5517,45 @@
         ],
         "type": "object"
       },
+      "EarlierFolder": {
+        "description": "An import of what can be the same folder of notes, some time ago. The notes of a folder have no ids, so this is a\nguess, by their paths and by what they say.",
+        "properties": {
+          "as_new": {
+            "$ref": "#/components/schemas/ImportNeeds"
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When it was uploaded."
+          },
+          "go_on": {
+            "$ref": "#/components/schemas/ImportNeeds"
+          },
+          "import_id": {
+            "$ref": "#/components/schemas/ImportId",
+            "description": "The one that most notes agree with."
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/EarlierFolderChoice",
+            "description": "What happens if nobody says anything else. `go_on` if nothing in the folder has changed, or if at least three notes and half\nof the smaller folder say the same as then."
+          }
+        },
+        "required": [
+          "import_id",
+          "at",
+          "proposal",
+          "go_on",
+          "as_new"
+        ],
+        "type": "object"
+      },
+      "EarlierFolderChoice": {
+        "description": "What an import does if an earlier one looks like the same folder.\n\n- `go_on`: a note that has a page since then gets no second one. New notes go where they are in the folder, so also below\n  pages that are there, and whoever can open those can open them.\n- `as_new`: every note gets a new page.",
+        "enum": [
+          "go_on",
+          "as_new"
+        ],
+        "type": "string"
+      },
       "Edge": {
         "description": "Whether the text of a page goes on where a snippet of it ends: `cut` if it does.",
         "enum": [
@@ -6542,6 +6581,32 @@
         ],
         "type": "object"
       },
+      "ImportNeeds": {
+        "description": "What an import finds and takes, by what somebody chooses.",
+        "properties": {
+          "existing": {
+            "description": "How many notes have a page already. Those pages stay as they are.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "new_files": {
+            "description": "How many files, which no note shows, are new in folders whose page is there. They go on a page of their own.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "room": {
+            "$ref": "#/components/schemas/ImportRoom"
+          }
+        },
+        "required": [
+          "existing",
+          "new_files",
+          "room"
+        ],
+        "type": "object"
+      },
       "ImportOutcome": {
         "description": "What became of the notes of an import, each counted once.",
         "properties": {
@@ -6741,7 +6806,7 @@
         "type": "object"
       },
       "ImportSkip": {
-        "description": "Why a note does not become a page.\n\n- `unsupported_type`: there is nothing here that could hold a note of this type.\n- `script`: it is a program or a widget for Trilium. Only older versions of this server left these out.\n- `protected`: the export has only a placeholder for it.\n- `unsupported_format`: its text was not exported as HTML.\n- `missing_file`: the export does not have its file, or not the page any more that was to be in it.\n- `too_large`: its content is larger than this server takes.\n- `invalid_id`, `duplicate_id`: the export gives it no id of its own.\n- `clone_without_original`: it is a further place of a note that is not in the export.\n- `shared_file`: its file is the content of another note.\n- `unreadable`: what the export says of the page is damaged.",
+        "description": "Why a note does not become a page.\n\n- `unsupported_type`: there is nothing here that could hold a note of this type.\n- `script`: it is a program or a widget for Trilium. Only older versions of this server left these out.\n- `protected`: the export has only a placeholder for it.\n- `unsupported_format`: its text was not exported as HTML.\n- `missing_file`: the export does not have its file, or not the page any more that was to be in it.\n- `too_large`: its content is larger than this server takes.\n- `invalid_id`, `duplicate_id`: the export gives it no id of its own.\n- `clone_without_original`: it is a further place of a note that is not in the export.\n- `shared_file`: its file is the content of another note.\n- `unreadable`: what the export says of the page is damaged.\n- `unsafe_name`: a file in a folder of notes has a name that no path can have.\n- `unpacks_too_far`: one of those unpacks to more than two hundred times its size in the ZIP. So does a picture of one\n  colour, and so does an attack.\n- `no_file`: one of those is a link to something else, or a device.",
         "enum": [
           "unsupported_type",
           "script",
@@ -6754,7 +6819,10 @@
           "clone_without_original",
           "shared_file",
           "unknown_packing",
-          "unreadable"
+          "unreadable",
+          "unsafe_name",
+          "unpacks_too_far",
+          "no_file"
         ],
         "type": "string"
       },
@@ -6762,7 +6830,9 @@
         "description": "The program that has made an export. The server finds it out by what is in the file.",
         "enum": [
           "trilium",
-          "zettel"
+          "zettel",
+          "markdown",
+          "obsidian"
         ],
         "type": "string"
       },
@@ -6803,6 +6873,10 @@
               "dropped_at": {
                 "$ref": "#/components/schemas/Timestamp",
                 "description": "When it is dropped, with its archive, if nobody has started it."
+              },
+              "earlier": {
+                "$ref": "#/components/schemas/EarlierFolder",
+                "description": "An earlier import that looks like one of the same folder. Whoever starts this one says with `earlier_folder` whether\nit goes on there. `existing` and `room` are those of the proposal. Only a folder of Markdown or a vault of Obsidian has\nit: a program that makes exports gives each note an id, so there nobody has to be asked."
               },
               "existing": {
                 "description": "How many of the `importable` notes have a page already that an earlier import has made. It is not in\nthe trash, and whoever uploaded this export can open it. Those are left as they are, and the import\nmakes one page for each of the others. Somebody can still delete some of them before it starts: the\noutcome says what became of each note.",
@@ -6938,7 +7012,7 @@
         ]
       },
       "ImportWarning": {
-        "description": "Something that will differ from the original, or was wrong with it.\n\nThe page is empty after `damaged_content`, `missing_file` and `unusable_file`, and has only text, addresses\nand alternative texts after `markup_too_complex`. After `…_lost`, `unsupported_element`, `unknown_callout`,\n`custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.\n`…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and\n`missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the\nnearest one that is imported. `nested_too_deep`: the note is more than 62 levels down, so its page is beside\nthose of the 62nd. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the\nexport says of a note. `truncated`: there were more kinds of warnings than are counted.\n\nThe others are about what a page here cannot hold or the export has no place for. `heading_level_lost`: a\nheading below the third level is one of that. `color_changed`: a colour is the nearest there is.\n`merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines\nof text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because\nloading it would tell its server who reads. `address_as_text`: an address that no link can have here stands\nbehind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `script_as_code`: a script or a\nwidget of Trilium is its source, and does not run. `link_in_code`: code has no links, so what one led to stands after\nthe code. `search_as_text`: of a saved\nsearch there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a\nlink. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the\noriginal as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was\nthere before it is still a link, to a page that never came or that the importer cannot open.\n`continued_on_subpages`: the note has more blocks than a page can have, and goes on in pages below its own;\nthe count is how many. `page_too_large`: the page has the original as a file, because its text\ndoes not fit, or takes more memory than the server has for it. `files_left_out`: a\npage has at most 2,000 files, none of them larger than this server takes, and the names of the others. `tags_left_out`: a page has at most 100 tags.\n`prefix_left_out`: the text that stood before a title in the tree. `attachment_without_content`,\n`unusable_entry` and `unknown_file`: files that the export does not have, that could not be read from it, or\nthat belong to no note. `damaged_file`: its content turned out to be damaged, and the page has its name.\n\nThe last ones are about an export of Zettel. `people_and_access_left_out`: who made and changed the pages, who could\nopen them, and their public links are never imported. `space_as_page`: a space is a page with its pages below\nit. `mention_as_text`: a mention of somebody is their name. `comment_by_another`: whoever imports a comment has written\nit here, and it begins with the name of who wrote it. `comment_as_own`: the file says that whoever imports it has written\nthat comment, so it has no name before it. `comments_left_out`: a comment that could not be read, or one of more than a\npage can have, or than there is memory for. An export says `damaged_content` also of a page whose text is there, if its\nfile is damaged after that.\n\nAnd about properties. `people_in_values_left_out`: a value or a filter names somebody, and no file can say who that is here.\nOnly whoever imports it stays, if the file says that it is them. `relations_left_out`: a relation leads to a page that is not\nin the export, or that whoever made it could not open. `property_taken`: the workspace has a property with this name and\nof another kind, so the value or the column stays out. `property_without_database`: the export does not have the database\nthat the property of a value belongs to, so it is a property of the workspace. `option_added`: an existing property has\none more option now. `properties_left_out`: a value, a column, a view or an option that could not be read, one of more\nthan there can be, or an option for a database that whoever imports it may not edit. `view_parts_left_out`: a filter, a sort or the like of a view that names something of these. A report that is ready\nsays `property_taken` and `option_added` as they are at that moment.",
+        "description": "Something that will differ from the original, or was wrong with it.\n\nThe page is empty after `damaged_content`, `missing_file` and `unusable_file`, and has only text, addresses\nand alternative texts after `markup_too_complex`. After `…_lost`, `unsupported_element`, `unknown_callout`,\n`custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.\n`…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and\n`missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the\nnearest one that is imported. `nested_too_deep`: the note is more than 62 levels down, so its page is beside\nthose of the 62nd. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the\nexport says of a note. `truncated`: there were more kinds of warnings than are counted.\n\nThe others are about what a page here cannot hold or the export has no place for. `heading_level_lost`: a\nheading below the third level is one of that. `color_changed`: a colour is the nearest there is.\n`merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines\nof text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because\nloading it would tell its server who reads. `address_as_text`: an address that no link can have here stands\nbehind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `script_as_code`: a script or a\nwidget of Trilium is its source, and does not run. `link_in_code`: code has no links, so what one led to stands after\nthe code. `search_as_text`: of a saved\nsearch there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a\nlink. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the\noriginal as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was\nthere before it is still a link, to a page that never came or that the importer cannot open.\n`continued_on_subpages`: the note has more blocks than a page can have, and goes on in pages below its own;\nthe count is how many. `page_too_large`: the page has the original as a file, because its text\ndoes not fit, or takes more memory than the server has for it. `files_left_out`: a\npage has at most 2,000 files, none of them larger than this server takes, and the names of the others. `tags_left_out`: a page has at most 100 tags.\n`prefix_left_out`: the text that stood before a title in the tree. `attachment_without_content`,\n`unusable_entry` and `unknown_file`: files that the export does not have, that could not be read from it, or\nthat belong to no note. `damaged_file`: its content turned out to be damaged, and the page has its name.\n\nThe last ones are about an export of Zettel. `people_and_access_left_out`: who made and changed the pages, who could\nopen them, and their public links are never imported. `space_as_page`: a space is a page with its pages below\nit. `mention_as_text`: a mention of somebody is their name. `comment_by_another`: whoever imports a comment has written\nit here, and it begins with the name of who wrote it. `comment_as_own`: the file says that whoever imports it has written\nthat comment, so it has no name before it. `comments_left_out`: a comment that could not be read, or one of more than a\npage can have, or than there is memory for. An export says `damaged_content` also of a page whose text is there, if its\nfile is damaged after that.\n\nAnd these about a folder of Markdown or a vault of Obsidian. `hidden_files`: files that are hidden there, such as the settings\nand the trash of Obsidian, stay out. `properties_as_table`: what stands at the top of a note is a table at the top of its page,\nand `front_matter_as_code`: it cannot be read, and stands there as it was written. `footnote_as_text`, `html_as_text`: these\nstay as they are written. `callout_as_toggle`: a callout that was folded. `picture_moved`: one in a heading or a table comes\nafter that. `picture_as_link`: one inside of bold words or the like. `comment_removed`: a comment that Obsidian shows nobody.\n`comment_unclear`: two signs `%%` can be the beginning and the end of a comment or not, so they stay with all that is between them.\n`anchor_lost`: a link to a heading leads to its page. `name_guessed`: the ZIP has the name of a file in the letters of an older\nsystem, and it can be another one.\n\nAnd about properties. `people_in_values_left_out`: a value or a filter names somebody, and no file can say who that is here.\nOnly whoever imports it stays, if the file says that it is them. `relations_left_out`: a relation leads to a page that is not\nin the export, or that whoever made it could not open. `property_taken`: the workspace has a property with this name and\nof another kind, so the value or the column stays out. `property_without_database`: the export does not have the database\nthat the property of a value belongs to, so it is a property of the workspace. `option_added`: an existing property has\none more option now. `properties_left_out`: a value, a column, a view or an option that could not be read, one of more\nthan there can be, or an option for a database that whoever imports it may not edit. `view_parts_left_out`: a filter, a sort or the like of a view that names something of these. A report that is ready\nsays `property_taken` and `option_added` as they are at that moment.",
         "enum": [
           "malformed_entry",
           "malformed_children",
@@ -7007,6 +7081,16 @@
           "comment_by_another",
           "comment_as_own",
           "comments_left_out",
+          "hidden_files",
+          "properties_as_table",
+          "front_matter_as_code",
+          "footnote_as_text",
+          "html_as_text",
+          "callout_as_toggle",
+          "picture_moved",
+          "picture_as_link",
+          "name_guessed",
+          "comment_unclear",
           "people_in_values_left_out",
           "relations_left_out",
           "property_taken",
@@ -16389,6 +16473,10 @@
         "additionalProperties": false,
         "description": "Where an import goes, and what comes along.",
         "properties": {
+          "earlier_folder": {
+            "$ref": "#/components/schemas/EarlierFolderChoice",
+            "description": "Whether to go on with the import that the report names as `earlier`. Left out, the proposal there counts. It is only for a\nfolder of notes."
+          },
           "parent": {
             "$ref": "#/components/schemas/ParentRef"
           },

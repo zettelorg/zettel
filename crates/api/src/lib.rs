@@ -211,10 +211,11 @@ pub use ids::{
     WorkspaceId,
 };
 pub use import::{
-    Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
-    ImportList, ImportOutcome, ImportProblem, ImportReport, ImportRoom, ImportSkip, ImportSource,
-    ImportStatus, ImportedNote, ItemOrdinal, ReportedLabels, SkipCount, StartImport, TagCandidate,
-    TypeCount, UnlinkedChoice, WarningCount, WarningTotal,
+    EarlierFolder, EarlierFolderChoice, Import, ImportFile, ImportItem, ImportItemFilter,
+    ImportItemState, ImportItems, ImportLeft, ImportList, ImportNeeds, ImportOutcome,
+    ImportProblem, ImportReport, ImportRoom, ImportSkip, ImportSource, ImportStatus, ImportedNote,
+    ItemOrdinal, ReportedLabels, SkipCount, StartImport, TagCandidate, TypeCount, UnlinkedChoice,
+    WarningCount, WarningTotal,
 };
 pub use import_warning::ImportWarning;
 pub use inbox::{

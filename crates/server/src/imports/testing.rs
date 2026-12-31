@@ -21,7 +21,7 @@ const MOST_FILE: u64 = 256 << 20;
 
 /// An export, with a page for each note that gets one.
 pub(super) fn session(zip: Vec<u8>) -> Result<InMemory> {
-    let mut export = Source::open(Cursor::new(zip), &limits(MOST_FILE, 128 * MIB))?;
+    let mut export = Source::open(Cursor::new(zip), &limits(MOST_FILE, 128 * MIB), &|| false)?;
     let (mut places, mut ids) = (Vec::new(), Vec::new());
     for item in export.items(0..export.count(), &|| false)? {
         if let NewItemState::Pending { page, .. } = item.state {

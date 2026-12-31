@@ -13,6 +13,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`read_foreign()`] reads what other programs have written, with links between files and what their dialects have beyond this.
+//!
 //! [`rewrite()`] changes a page that is there already: what Markdown cannot say stays on everything that
 //! did not change. [`render_at()`] writes Markdown that leaves Zettel, with links that work in a folder of
 //! files.
@@ -52,6 +54,8 @@ mod escape;
 mod exchange;
 mod fence;
 mod files;
+mod foreign;
+mod icon;
 mod inline;
 mod masked;
 mod merge;
@@ -78,6 +82,10 @@ pub use exchange::{Exchange, Exchanged, Occurs};
 pub use files::{
     Filled, NoSuchFile, WithFiles, file_block, file_line, fill, names_files, uploaded,
 };
+pub use foreign::{
+    Address, Changed, Dialect, Foreign, Glance, Leads, Surroundings, glance, picture_width,
+    read_foreign, read_foreign_line, weigh_foreign,
+};
 pub use masked::Masked;
 pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
@@ -98,6 +106,9 @@ const ICON: &str = "<!-- icon -->";
 
 /// What stands behind the fence of an HTML block. Without the second word it is code.
 const HTML_BLOCK: &str = "html preview";
+
+/// What every address begins with that names something by its id.
+const OURS: &str = "zettel:";
 
 /// The address of a mention. No link can have it.
 const USER: &str = "zettel:user/";

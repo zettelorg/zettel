@@ -104,7 +104,7 @@ export function TrashedBanner({ node, state, asked }: TrashedBannerProps) {
         <p>
           It was moved there <When at={state.at} form="relative" /> by{" "}
           {state.by === null ? "an account that was deleted" : <bdi>{state.by.display_name}</bdi>},
-          with the pages inside it.{" "}
+          with the {node.kind === "database" ? "rows" : "pages"} inside it.{" "}
           {page.restore === "not_allowed"
             ? "Only somebody who can edit it can restore it."
             : "Restore it to change it."}

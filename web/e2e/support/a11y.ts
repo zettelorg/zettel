@@ -27,6 +27,7 @@ import {
 } from "./app.ts";
 import { expectAccessible, expectAccessibleAtEverySize, sizes } from "./axe.ts";
 import { answerIn, resolveThread, startThread, startThreadOn } from "./comments.ts";
+import { dayFromNow, makeDatabase } from "./databases.ts";
 import { join as joinFamily, makePage, ownSpace, pageAddress, teamSpace, within } from "./pages.ts";
 import { ana, type Made, type Screen, screens } from "./screens.ts";
 
@@ -135,6 +136,7 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
   expect(text.status, JSON.stringify(text.body)).toBe(200);
   const thread = await startThreadOn(page, onDates, "Tuesday", "Which one?");
   await importInto(page, path, general, plan);
+  const database = await makeTasks(page, general.space_id);
   // Last, because no program may put a page where a public link shows it.
   const shared = await publish(page, path, { plan, budget, hidden: mine });
   return {
@@ -142,6 +144,7 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
     tag: `/w/family/tags/${tag_id}`,
     invite: pathOf(read(invite.body, "link", "url")),
     page: pageAddress(plan),
+    database: pageAddress(database),
     trashed: pageAddress(old),
     restricted: pageAddress(mine),
     loose: pageAddress(notes),
@@ -150,6 +153,35 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
     notShared: `${shared}/${mine}`,
   };
 }
+
+/** A database that shows something in each of its layouts. */
+const makeTasks = (page: Page, space_id: string): Promise<string> =>
+  makeDatabase(
+    page,
+    {
+      title: "Garden",
+      space_id,
+      columns: [
+        { name: "Status", kind: "select", options: ["To do", "Doing", "Done"] },
+        { name: "Due", kind: "date" },
+        { name: "Who", kind: "person" },
+        { name: "Cost", kind: "number" },
+        { name: "Paid", kind: "checkbox" },
+      ],
+    },
+    [
+      {
+        title: "Order seeds",
+        values: { Status: "To do", Due: dayFromNow(0), Who: ["me"], Cost: 24.5 },
+      },
+      { title: "Dig the beds", values: { Status: "Doing", Due: dayFromNow(1), Paid: true } },
+      { title: "Compost", values: { Status: "Done" } },
+    ],
+    [
+      { name: "Board", layout: "board", group_by: "Status" },
+      { name: "Calendar", layout: "calendar", date_property: "Due" },
+    ],
+  );
 
 /**
  * Gives `plan` a public link and answers with its address. The page below it gets something of
@@ -244,6 +276,11 @@ async function makeWorld({ page, browser }: { page: Page; browser: Browser }): P
     },
   });
   expect(shared.status).toBe(200);
+  const read_only = await call(page, `PUT ${W}/pages/{page_id}/access`, {
+    path: { ...path, page_id: idIn(made.database) },
+    body: { user_id: (await whoAmI(guests)).id, level: "view" },
+  });
+  expect(read_only.status).toBe(200);
   const dans = await joinFamily(page, browser, dan, "member");
   await makePage(dans, "Diary", { in: "space", space_id: await ownSpace(dans) });
   const { id: user_id } = await whoAmI(dans);

@@ -33,7 +33,7 @@ pub(crate) use create::make_page;
 pub use create::{FirstText, MadePage};
 pub(crate) use edit::texts;
 pub use facts::PageFacts;
-pub(crate) use imported::{ImportedPlace, Landed, insert_import_root, insert_imported};
+pub(crate) use imported::{FoundPages, ImportedPlace, Landed, insert_import_root, insert_imported};
 pub use locate::{PageAccess, PagePlace};
 pub use locked::{Container, LivePage, LockedSpace, PageInTrash};
 pub(crate) use moves::reorder;

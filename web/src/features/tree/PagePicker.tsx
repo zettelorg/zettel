@@ -72,7 +72,11 @@ function PickRow({ row, slot, onToggle }: PickRowProps) {
       className={cx(treeRow, place !== null && "cursor-pointer")}
     >
       <Twisty twist={row.twist} onToggle={() => onToggle(row.key)} />
-      {row.kind === "page" ? <PageGlyph icon={row.node.icon} /> : <GroupGlyph row={row} />}
+      {row.kind === "page" ? (
+        <PageGlyph icon={row.node.icon} kind={row.node.kind} />
+      ) : (
+        <GroupGlyph row={row} />
+      )}
       <RowTitle title={row.kind === "page" ? row.node.title : row.name} />
     </div>
   );

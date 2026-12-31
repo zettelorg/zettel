@@ -59,6 +59,7 @@ pub(super) fn note(ordinal: u32, id: &str, parent: Option<u32>) -> NewItem {
     NewItem {
         ordinal: ItemOrdinal(ordinal),
         source_id: id.to_owned(),
+        source_sum: None,
         title: format!("Title of {id}"),
         note_type: "text".to_owned(),
         parent: parent.map(ItemOrdinal),
@@ -135,6 +136,7 @@ pub(super) fn into(parent: ParentRef) -> StartImport {
         parent,
         tags: Vec::new(),
         unlinked_attachments: UnlinkedChoice::Leave,
+        earlier_folder: None,
     }
 }
 
@@ -275,7 +277,12 @@ impl Stage {
         assert_eq!(stored, Progress::Stored);
         let notes = items.iter();
         let notes = notes.filter(|it| !matches!(it.state, NewItemState::CloneOf(_)));
+        let is_folder = items.iter().any(|item| item.source_id.starts_with('/'));
         let report = ImportReport {
+            source: match is_folder {
+                true => ImportSource::Obsidian,
+                false => ImportSource::Trilium,
+            },
             notes_in_export: u32::try_from(notes.count())?,
             ..report(labels)?
         };
@@ -342,8 +349,9 @@ impl Stage {
         for note in pending.iter().take(most) {
             let place_of = |ordinal| places.iter().find(|it| it.ordinal == ordinal);
             let place = place_of(note.ordinal).context("a place")?;
-            let parent = place.parent.and_then(place_of);
-            let above: Vec<_> = parent.map(|it| it.page).into_iter().chain([root]).collect();
+            let first = place.parent.and_then(place_of);
+            let parents = std::iter::successors(first, |it| it.parent.and_then(place_of));
+            let above: Vec<_> = parents.map(|it| it.page).chain([root]).collect();
             let item = items.iter().find(|item| item.ordinal == note.ordinal);
             let links = places
                 .iter()

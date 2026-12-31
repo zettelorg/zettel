@@ -139,6 +139,7 @@ impl Rig {
             parent: self.pages.team.top(),
             tags: Vec::new(),
             unlinked_attachments: UnlinkedChoice::Leave,
+            earlier_folder: None,
         };
         self.db.start_import(&scope, id, &start).await?;
         Ok(())

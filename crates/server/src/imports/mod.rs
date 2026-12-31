@@ -26,6 +26,7 @@ mod files;
 mod labels;
 mod marks;
 mod memory;
+mod notes;
 mod pages;
 mod parts;
 mod reader;

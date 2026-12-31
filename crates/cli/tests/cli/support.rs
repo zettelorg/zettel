@@ -77,7 +77,7 @@ impl Fake {
                 let request = Seen {
                     line: format!("{} {}", parts.method, parts.uri),
                     headers: parts.headers,
-                    body: String::from_utf8(body.to_vec()).unwrap(),
+                    body: String::from_utf8_lossy(&body).into_owned(),
                 };
                 let before = {
                     let mut log = log.lock().unwrap();

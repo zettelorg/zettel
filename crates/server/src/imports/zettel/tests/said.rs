@@ -265,6 +265,7 @@ fn damage_behind_a_text_that_is_too_large_is_told_of() -> Result<()> {
     session.most_of_page = 100_000;
     let choices = zettel_db::imports::ImportChoices {
         tags: Vec::new(),
+        public: Vec::new(),
         unlinked_attachments: UnlinkedChoice::Leave,
     };
     let wishes = Wishes::new(PageId::generate(), &choices);
