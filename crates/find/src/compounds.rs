@@ -2,24 +2,39 @@
 
 use zettel_text::{Pattern, PhraseWord, QueryTerm, Quoting, WordEnd, is_unspaced};
 
-use crate::constants::JOINED;
+use crate::joined::joined_as_one;
 use crate::quality::is_number;
 use crate::terms::Term;
 use crate::understand::offer_phrase;
+use crate::unspaced;
 
-/// The terms that a compound is made of, and equally words with a slash or another sign between them.
-/// `None` if there is only one, or if it is a number such as a date or an address, or text without
-/// spaces, whose parts mean nothing apart.
+/// The terms that a compound is made of, and equally words with a slash or another sign between them, and a text without
+/// spaces that has several words. `None` if there is only one, or if it is a number such as a date or an address.
 pub(crate) fn parts(typed: &QueryTerm) -> Option<Vec<QueryTerm>> {
     if typed.quoting == Quoting::Quoted {
         return None;
     }
-    let parts: Vec<_> = typed.words.chunk_by(belongs_together).collect();
-    if parts.len() < 2 {
-        return None;
+    let runs = typed.words.chunk_by(belongs_together);
+    let parts = runs.flat_map(|part| match unspaced::words(part) {
+        Some(words) => words.into_iter().map(|words| plain(typed, words)).collect(),
+        None => Vec::from_iter(term(typed, part)),
+    });
+    let parts: Vec<QueryTerm> = parts.collect();
+    (parts.len() > 1 || is_shorter(&parts, typed)).then_some(parts)
+}
+
+/// Whether only one part is left of a text, because the rest are particles.
+fn is_shorter(parts: &[QueryTerm], typed: &QueryTerm) -> bool {
+    let words = |term: &QueryTerm| term.words.len();
+    parts.first().is_some_and(|part| words(part) < words(typed))
+}
+
+fn plain(typed: &QueryTerm, words: Vec<PhraseWord>) -> QueryTerm {
+    QueryTerm {
+        words,
+        joined: None,
+        ..typed.clone()
     }
-    let parts = parts.into_iter().filter_map(|part| term(typed, part));
-    Some(parts.collect())
 }
 
 fn belongs_together(a: &PhraseWord, b: &PhraseWord) -> bool {
@@ -75,5 +90,5 @@ pub(crate) fn add(term: &mut Term) {
         },
     };
     let words = [word(0, first, WordEnd::Whole), word(1, second, typed.end)];
-    offer_phrase(term, &words, JOINED);
+    offer_phrase(term, &words, joined_as_one());
 }

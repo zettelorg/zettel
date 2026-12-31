@@ -4,7 +4,7 @@
 //! [`Visiting`](visitor::Visiting): somebody who has shown the secret of a link, and nothing else. They ask for no
 //! cookie and no token, and answer everybody alike.
 
-mod address;
+pub(crate) mod address;
 mod answer;
 mod due;
 mod manage;

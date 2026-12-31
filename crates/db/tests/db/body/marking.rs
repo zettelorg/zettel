@@ -42,7 +42,12 @@ fn named(server: &Server, key: u8) -> Receipt {
 }
 
 /// The room of a page marks all of its words for a thread, and nothing is saved.
-async fn marked(server: &Server, page: PageId, thread: ThreadId, key: u8) -> Result<Arc<Batch>> {
+pub(super) async fn marked(
+    server: &Server,
+    page: PageId,
+    thread: ThreadId,
+    key: u8,
+) -> Result<Arc<Batch>> {
     marked_with(server, page, thread, named(server, key)).await
 }
 
@@ -129,7 +134,7 @@ fn count(threads: u32, comments: u32, told: u32) -> Vec<Option<String>> {
     vec![Some(format!("{threads} {comments} {told}"))]
 }
 
-async fn place(server: &Server, page: PageId) -> Result<PlacedThread> {
+pub(super) async fn place(server: &Server, page: PageId) -> Result<PlacedThread> {
     place_by(server, &server.scope, page).await
 }
 
@@ -244,11 +249,21 @@ async fn a_thread_about_words_is_there_once_its_mark_is_stored_and_not_before() 
     let is_page = |signal: &WorkspaceSignal| matches!(signal, WorkspaceSignal::Pages(_));
     assert!(told.iter().any(is_page), "{told:?}");
 
+    // Search has read the page before the comment was there. That it has to do so again is stored with the mark: a server
+    // that ends here leaves it to the next one.
+    let again = "SELECT array_to_string(pages, ' ') FROM search_again";
+    let stored_again = server.test_db.texts(again, &[]).await?;
+    assert_eq!(stored_again, [Some(page.0.to_string())]);
+    assert!(db.read_again_step().await? && !db.read_again_step().await?);
+    let anew = WorkspaceSignal::SearchedAnew(vec![page]);
+    assert_eq!(heard(&mut signals), [anew]);
+
     // The same batch once more, as after a commit whose answer was lost, changes nothing and tells nobody.
     assert_eq!(server.save(&[&mark]).await?, [SaveResult::Saved]);
     assert_eq!(server.test_db.texts(stored, &[]).await?, [Some(at)]);
     assert_eq!(rows(&server).await?, count(1, 1, 1));
     assert_eq!(heard(&mut signals), []);
+    assert_eq!(server.test_db.texts(again, &[]).await?, []);
 
     // And whoever asked has the thread for the answer, because the mark is stored and for no other reason.
     let made = there(&server, placed)?;

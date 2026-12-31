@@ -6,7 +6,7 @@
 //! | Need                                 | Entry point                      |
 //! | ------------------------------------ | -------------------------------- |
 //! | what a page is indexed by            | [`page_tokens`]                  |
-//! | how the index names stems and parts  | [`stem_token`], [`part_token`]   |
+//! | how the index names stems and parts  | [`form_tokens`], [`stem_tokens`] |
 //! | the words of a title                 | [`title_words`]                  |
 //! | what a user typed                    | [`parse_query`]                  |
 //! | its terms, one by one                | [`SearchQuery::terms`]           |
@@ -58,19 +58,23 @@
 //! | Chinese, Japanese, Korean, Thai, Lao, Khmer, Burmese | overlapping two-character tokens |
 //! | everything else                                      | the folded word                  |
 //!
-//! **Word forms in Latin-script languages other than English are matched less well.** A German
-//! `Häuser` does not find `Haus`, and a French `chevaux` does not find `cheval`. Such words are
-//! still found as written, without accents, and by prefix. The same goes for Cyrillic languages
-//! other than Russian, and for Greek, whose available stemmer panics on some words. The gain is that the same word always gets the same treatment, with no
-//! per-page or per-workspace setting that can go stale.
+//! **Word forms in Latin-script languages other than English are matched less surely.** What is left of a word
+//! without the commonest German, French and Spanish endings ([`kin`](kin())) is indexed as well, so `Häuser` finds
+//! `Haus` and `chevaux` finds `cheval`. But nobody knows whether a word is of such a language, so what is found
+//! by that is a guess, and stands below the word as typed. Forms in Cyrillic languages other than Russian, and in
+//! Greek, whose available stemmer panics on some words, are found as written, without accents, and by
+//! prefix. The gain is that the same word always gets the same treatment, with no per-page or per-workspace setting
+//! that can go stale.
 //!
 //! # Exact and stemmed lexemes
 //!
-//! Every word is indexed as written (folded). If its stem differs, the stem is stored at the same
-//! position with a `~` in front, a character no folded word can contain. `running` is therefore
-//! indexed as `running` and `~run`. That keeps three uses apart:
+//! Every word is indexed as written (folded). What its inflections have in common is stored at the same
+//! position with a `=` in front, a character no folded word can contain. `running` is therefore
+//! indexed as `running` and `=run`. A word that is more than an inflection of its stem has the stem as well, with
+//! a `~`: `limitation` is no form of `limiting`, only akin to it. That keeps these uses apart:
 //!
 //! - a plain word matches every inflection, and ranks its own spelling higher;
+//! - words that are only akin are found, and nobody takes them for what was typed;
 //! - a quoted phrase and an exclusion match only what was typed;
 //! - a prefix extends real words: `runni` finds `running`, although no stem starts with it.
 //!
@@ -91,6 +95,8 @@ mod block;
 mod clause;
 mod excerpt;
 mod fold;
+mod initials;
+mod kin;
 mod lexeme;
 mod matcher;
 mod name;
@@ -111,15 +117,19 @@ mod property_tests;
 mod testing;
 
 pub use block::{Block, BlockKind, SEARCHED_TEXT};
+pub use initials::{INITIALS, first_letters, initials};
+pub use kin::kin;
 pub use name::FoldedName;
 pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, is_filler, parse_query};
 pub use runs::is_unspaced;
 pub use snippet::{Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, highlight_title};
-pub use stem::stem;
+pub use stem::{inflected, stem};
 pub use symbol::is_symbol;
 pub use terms::{Need, Pattern, PhraseWord, QueryTerm, Quoting, WordEnd};
-pub use tokens::{is_word_token, part_token, stem_token};
-pub use words::{JoinedWords, PageToken, Place, TitleWord, TitleWords, page_tokens, title_words};
+pub use tokens::{form_tokens, initials_token, is_word_token, kin_tokens, part_token, stem_tokens};
+pub use words::{
+    JoinedWords, PageToken, Place, TitleWord, TitleWords, option_of, page_tokens, title_words,
+};
 
 /// The version of the analyzer's output.
 ///
@@ -128,7 +138,7 @@ pub use words::{JoinedWords, PageToken, Place, TitleWord, TitleWords, page_token
 /// Unicode or stemmer dependency. Store it with each indexed page. A page whose stored version
 /// differs was built by another analyzer and must be re-indexed, or queries may miss it. Changes
 /// to query parsing or snippets alone need no bump.
-pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(5);
+pub const ANALYZER_VERSION: AnalyzerVersion = AnalyzerVersion(6);
 
 /// See [`ANALYZER_VERSION`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

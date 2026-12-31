@@ -11,6 +11,7 @@ use zettel_api::PageId;
 use crate::bounds::Coverage;
 use crate::broken::{Broken, reading, writing};
 use crate::columns::Columns;
+use crate::edition::Edition;
 use crate::files::Files;
 use crate::lists::ReadableLists;
 use crate::page::{Page, Stored};
@@ -153,8 +154,10 @@ impl Index {
             let mut stored = Vec::new();
             for segment in searcher.segment_readers() {
                 let columns = Columns::open(segment)?;
+                // Each of them is there with its comments as well.
+                let again = Edition::WithoutComments.docs(segment, self.fields.edition)?;
                 each_with_list(segment, &self.fields, |doc, list| {
-                    if !segment.is_deleted(doc) {
+                    if !segment.is_deleted(doc) && !again.has(doc) {
                         stored.push(Stored {
                             page: columns.page(doc),
                             version: columns.version(doc),
@@ -171,10 +174,17 @@ impl Index {
         reading(|| {
             let searcher = self.reader.searcher();
             let bytes = searcher.space_usage()?.total().get_bytes();
-            Ok(Size {
-                pages: searcher.num_docs(),
-                bytes,
-            })
+            let mut pages = 0;
+            for segment in searcher.segment_readers() {
+                let mut again = Edition::WithoutComments.docs(segment, self.fields.edition)?;
+                let deleted: Vec<_> = again
+                    .iter()
+                    .filter(|doc| segment.is_deleted(*doc))
+                    .collect();
+                deleted.into_iter().for_each(|doc| again.remove(doc));
+                pages += u64::from(segment.num_docs().saturating_sub(again.count()));
+            }
+            Ok(Size { pages, bytes })
         })
     }
 }
@@ -193,14 +203,16 @@ impl Writer {
 
     fn put_as(&mut self, page: &Page<'_>, most: Coverage) -> Result<Coverage, Broken> {
         self.files.whole()?;
-        let texts = page.body.iter().map(|block| block.text.len());
-        self.waiting += page.title.len() + texts.sum::<usize>();
+        let written = Edition::pages(page).map(|(_, page)| page.size());
+        self.waiting += written.sum::<usize>();
         writing(|| {
-            let (document, coverage) = self.fields.document(page, most);
+            let (documents, coverage) = self.fields.documents(page, most);
             let replaced = id_term(self.fields.page, page.id.0);
             let tantivy = self.tantivy()?;
             tantivy.delete_term(replaced);
-            tantivy.add_document(document)?;
+            for document in documents {
+                tantivy.add_document(document)?;
+            }
             if self.waiting > self.views.limits.waiting {
                 self.store()?;
             }

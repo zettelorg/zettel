@@ -17,9 +17,10 @@ pub(super) const WRITERS: usize = 8;
 /// How much text is read from the database at once.
 pub(super) const TEXT: usize = 4 * MIB;
 
-/// What a writer takes at its peak, with the text that it is given. A smaller one is no help on a server with little
+/// What a writer takes at its peak, with the text that it is given and what is made of that: three times as much for each
+/// time that a page is written, and one with comments is written twice. A smaller one is no help on a server with little
 /// memory: it makes more files, and joining them took twice the memory and three times as long.
-const TAKES: usize = 2 * zettel_index::WRITER_MEMORY + 4 * TEXT;
+const TAKES: usize = 2 * zettel_index::WRITER_MEMORY + (1 + 3 * zettel_index::EDITIONS) * TEXT;
 
 /// The places for writers, and the memory that all jobs of this server share.
 #[derive(Debug, Clone)]

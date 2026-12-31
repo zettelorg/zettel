@@ -100,7 +100,7 @@ struct Rooms {
 pub(crate) fn config() -> Config {
     let key = SecretKey::parse("ZETTEL_SECRET_KEY", &"5e".repeat(32));
     Config {
-        secret_key: key.ok(),
+        secret_key: key.ok().map(Into::into),
         ..Config::for_tests()
     }
 }
@@ -176,6 +176,11 @@ impl App {
             rooms: Some(Arc::new(Rooms { state, _lock })),
             ..app
         })
+    }
+
+    /// What the server asks, which hears what it does itself.
+    pub(crate) fn database(&self) -> &Db {
+        &self.db
     }
 
     /// What the server has, for one with rooms.

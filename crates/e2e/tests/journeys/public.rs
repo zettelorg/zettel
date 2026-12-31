@@ -20,7 +20,7 @@ const SETTINGS: PublicLinkSettings = PublicLinkSettings {
 };
 
 /// What somebody finds out from the address that they were sent.
-fn secret(address: &SecretUrl) -> Result<PublicLinkSecret> {
+pub(super) fn secret(address: &SecretUrl) -> Result<PublicLinkSecret> {
     let (_, secret) = address.expose().split_once("/shared/").context("no link")?;
     Ok(secret.to_owned().try_into()?)
 }
@@ -202,7 +202,11 @@ async fn a_link_goes_at_the_moment_at_which_its_time_is_over() -> Result<()> {
 const SECRET_KEY: &str = "4f8a1c6e0b3d59722ad6f09c3be81574c6a0d2f18e4b7953a1c6e0d4b8f2a735";
 const OTHER_KEY: &str = "b17e3a9c5d0f28461ce4a7b93f05d8621a4c7e0b39d5f1824e6a0c3b7d91f5e2";
 
-async fn make(member: &Member, page: PageId, shows: PublicReach) -> Result<CreatedPublicLink> {
+pub(super) async fn make(
+    member: &Member,
+    page: PageId,
+    shows: PublicReach,
+) -> Result<CreatedPublicLink> {
     let settings = PublicLinkSettings {
         name: None,
         shows,
@@ -213,7 +217,11 @@ async fn make(member: &Member, page: PageId, shows: PublicReach) -> Result<Creat
 }
 
 /// What the server shows of the address of a link to somebody who asks for it again.
-async fn shown(member: &Member, page: PageId, link: &PublicLink) -> Result<ShownAddress> {
+pub(super) async fn shown(
+    member: &Member,
+    page: PageId,
+    link: &PublicLink,
+) -> Result<ShownAddress> {
     let ask = member.call("read_public_link_address", &[&page, &link.id]);
     Ok(ask.get().await?)
 }
@@ -399,6 +407,6 @@ async fn an_address_is_kept_for_its_people_with_a_key_and_without_one() -> Resul
             format!("Public link {link} of page {page}: {wrong} is not the one of the link.\n");
         ensure!(ran.code == 1 && ran.out.contains(&line), "{ran:?}");
     }
-    ensure!(!ran.out.contains("Set the secret key"), "{ran:?}");
+    ensure!(!ran.out.contains("Put the secret key"), "{ran:?}");
     db.close().await
 }

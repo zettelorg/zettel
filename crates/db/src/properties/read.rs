@@ -6,9 +6,9 @@ use sqlx::types::Uuid;
 use sqlx::types::time::Date;
 use sqlx::{FromRow, PgExecutor};
 use zettel_api::{
-    CellNumber, LinkHref, NamedValue, OptionId, PageId, PageProperty, PagePropertyList, Placement,
-    Property, PropertyId, PropertyKind, PropertyList, PropertyOption, PropertyValue, RelatedPage,
-    RelatedState, Tag, TagId,
+    CellNumber, LinkHref, NamedValue, OptionId, PageId, PageProperty, PagePropertyList, Person,
+    Placement, Property, PropertyId, PropertyKind, PropertyList, PropertyOption, PropertyValue,
+    RelatedPage, RelatedState, Tag, TagId,
 };
 
 use super::known::{Here, KnownProperties};
@@ -26,6 +26,7 @@ const VALUES: &str = concat!(
             v.option_id, o.name AS option_name, o.color AS option_color, ",
     account!("v.person_id"),
     " AS person_id, somebody.display_name AS person_name,
+            v.person_id IS NOT NULL AS is_person, (v.person_id = $2) IS TRUE AS is_reader,
             v.target_page_id IS NOT NULL AS is_relation,
             CASE WHEN target.is_readable THEN v.target_page_id END AS target_id,
             CASE WHEN target.is_readable THEN target.title END AS target_title,
@@ -46,6 +47,11 @@ const VALUES: &str = concat!(
     " ORDER BY o.position, o.id, lower(somebody.display_name), v.person_id, lower(target.title), v.target_page_id"
 );
 
+/// What a person is called for whoever is told of nobody, with an id that no account has: whoever asks, and everybody else,
+/// who is called so in a text as well.
+const YOU: &str = "you";
+const SOMEONE: &str = "@Someone";
+
 #[derive(FromRow)]
 struct ValueRow {
     page_id: Uuid,
@@ -59,6 +65,9 @@ struct ValueRow {
     option_color: Option<String>,
     person_id: Option<Uuid>,
     person_name: Option<String>,
+    is_person: bool,
+    /// Whether the person is whoever reads this.
+    is_reader: bool,
     is_relation: bool,
     target_id: Option<Uuid>,
     target_title: Option<String>,
@@ -78,6 +87,16 @@ impl ValueRow {
             name: decode(name.clone())?,
             color: decode(color.as_str())?,
         }))
+    }
+
+    /// Somebody whose account is gone is nobody. The assistant is told of nobody by name, and it has to know that there is
+    /// somebody: or it would say that nobody is in charge of what somebody has in hand.
+    fn somebody(&self, scope: &Scope) -> Result<Option<Person>, DbError> {
+        if self.is_person && !scope.names_people() {
+            let word = if self.is_reader { YOU } else { SOMEONE };
+            return person(Some(Uuid::nil()), Some(word.to_owned()));
+        }
+        person(self.person_id, self.person_name.clone())
     }
 
     fn target(&self) -> Result<Option<RelatedPage>, DbError> {
@@ -105,9 +124,12 @@ fn all<T>(
     rows.iter().filter_map(|row| of(row).transpose()).collect()
 }
 
-/// The one value that these rows are, all of one page and one property. `None` for people of whom the reader is told
-/// nothing.
-fn value(kind: PropertyKind, rows: &[ValueRow]) -> Result<Option<PropertyValue>, DbError> {
+/// The one value that these rows are, all of one page and one property. `None` for people who are all gone.
+fn value(
+    scope: &Scope,
+    kind: PropertyKind,
+    rows: &[ValueRow],
+) -> Result<Option<PropertyValue>, DbError> {
     let Some(first) = rows.first() else {
         return Ok(None);
     };
@@ -148,7 +170,7 @@ fn value(kind: PropertyKind, rows: &[ValueRow]) -> Result<Option<PropertyValue>,
             Some(PropertyValue::Tags { tags })
         }
         PropertyKind::Person => {
-            let people = all(rows, |row| person(row.person_id, row.person_name.clone()))?;
+            let people = all(rows, |row| row.somebody(scope))?;
             (!people.is_empty()).then_some(PropertyValue::Person { people })
         }
         PropertyKind::Relation => Some(PropertyValue::Relation {
@@ -191,7 +213,7 @@ impl Values {
             let Some(kind) = kinds.get(&property) else {
                 continue;
             };
-            if let Some(value) = value(*kind, &rows)? {
+            if let Some(value) = value(scope, *kind, &rows)? {
                 values.insert((page, property), value);
             }
         }

@@ -2,7 +2,9 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{DisplayName, PasswordSignIn};
-use zettel_db::sso::{Admit, ConfirmedBy, Heard, KnownGroups, NewPurpose, Provider, Refused};
+use zettel_db::sso::{
+    Admit, ConfirmedBy, Heard, KnownGroups, NewPurpose, Provider, Refused, TokenWalk,
+};
 use zettel_test_support::fixtures::ISSUER;
 
 use super::{Says, Watched, token};
@@ -170,6 +172,89 @@ async fn connecting_an_account_keeps_the_token() -> Result<()> {
         server.test.close().await?;
     }
     Ok(())
+}
+
+/// The server seals with another key while somebody says yes. What they get is the token as it is sealed now: as it was read
+/// before that, no key would open it once the old one is gone.
+#[tokio::test]
+async fn a_yes_takes_the_token_as_it_is_sealed_by_then() -> Result<()> {
+    let server = Server::new().await?;
+    let ana = server.principal(&server.ana).await?;
+    let connecting = server.connecting(NewPurpose::Link(&ana)).await?;
+    let mut claims = server.claims()?;
+    claims.refresh = Some(token(5));
+    user(server.hold(&connecting, &claims).await?)?;
+    let question = server.question().await?;
+    // The yes has read the question, and waits for the account.
+    let mut held = server.test.pool().begin().await?;
+    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
+        .bind(server.ana.id.0)
+        .execute(&mut *held)
+        .await?;
+    let secret = pending(1);
+    let yes = server
+        .db
+        .confirm_connection(&secret, ISSUER, question, ConfirmedBy::Session(&ana));
+    let sealing = async {
+        server.test.until_waiting(1).await?;
+        let mut walk = TokenWalk::default();
+        while let Some(part) = server.db.stored_refresh_tokens(&mut walk, 9).await? {
+            for was in part {
+                assert!(server.db.store_token_again(&was, &token(6)).await?);
+            }
+        }
+        held.commit().await?;
+        anyhow::Ok(())
+    };
+    let (yes, sealed) = tokio::join!(yes, sealing);
+    sealed?;
+    yes?;
+    let stored = "SELECT encode(sealed, 'hex') FROM sso_refresh_tokens";
+    assert_eq!(
+        server.test.texts(stored, &[]).await?,
+        [Some("06".repeat(40))]
+    );
+    server.test.close().await
+}
+
+/// No key opens it for now. It stays, nobody is asked about with it, and they are listed as somebody about whom nobody can ask,
+/// until the next start, or until the token is sealed again or is another one.
+#[tokio::test]
+async fn a_token_that_no_key_opens_is_set_aside_and_never_deleted() -> Result<()> {
+    let people = Watched::new(&["Ben"]).await?;
+    let root = people.server.principal(&people.server.root).await?;
+    let root = root.instance_admin().context("an admin")?;
+    let others = async || {
+        let it = people.db().asked_about(&root, ISSUER).await?;
+        anyhow::Ok((it.people, it.others.len()))
+    };
+    for again in 0..3 {
+        people.passes("6 minutes").await?;
+        let asking = people.next().await?.context("nobody")?;
+        people.db().set_token_aside(&asking).await?;
+        assert_eq!(people.with_token().await?, ["Ben"]);
+        assert_eq!(others().await?, (0, 1));
+        people.passes("2 hours").await?;
+        assert!(people.next().await?.is_none(), "he is asked about");
+        match again {
+            0 => people.db().try_closed_tokens_again().await?,
+            1 => {
+                let mut walk = TokenWalk::default();
+                while let Some(part) = people.db().stored_refresh_tokens(&mut walk, 9).await? {
+                    for was in part {
+                        people.db().store_token_again(&was, &token(6)).await?;
+                    }
+                }
+            }
+            _ => {
+                let mut claims = Claims::of("Ben")?;
+                claims.refresh = Some(token(7));
+                user(people.server.sign_in(&claims, Admit::Known, 1).await?)?;
+            }
+        }
+        assert_eq!(others().await?, (1, 0));
+    }
+    people.close().await
 }
 
 /// A provider that is not asked any more, and another one, have no use for what is there.

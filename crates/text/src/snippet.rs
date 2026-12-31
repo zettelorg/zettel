@@ -37,6 +37,8 @@ pub struct Snippet {
     pub segments: Vec<Segment>,
     pub start: Edge,
     pub end: Edge,
+    /// The heading that what was found stands under, if there is one.
+    pub heading: Option<String>,
 }
 
 /// Whether a snippet reaches the edge of the page's text.
@@ -74,7 +76,7 @@ pub enum Emphasis {
 #[must_use]
 pub fn highlight_title(title: &str, query: &SearchQuery) -> Vec<Segment> {
     let mut found = Vec::new();
-    Matcher::new(&query.required).scan([(0, title)], |_, matches| {
+    Matcher::new(&query.required).scan([(0, false, title)], |_, matches| {
         found.extend_from_slice(matches);
         ControlFlow::Continue(())
     });
@@ -111,6 +113,7 @@ pub fn build_snippet(body: &[Block<'_>], query: &SearchQuery, width: SnippetWidt
     });
     let window = widen(text, densest.core(), width);
     Snippet {
+        heading: excerpt.heading_at(densest.core().start).map(str::to_owned),
         start: Edge::of(&text[..window.start]),
         end: excerpt.end.max(Edge::of(&text[window.end..])),
         segments: segments(text, window, found),

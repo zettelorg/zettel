@@ -2,6 +2,7 @@ use zettel_text::{Need, TitleWord, title_words};
 
 use super::*;
 use crate::constants::{JOINED, SPLIT};
+use crate::evidence::Evidence;
 use crate::terms::{Rarity, Reading};
 
 fn with_title<T>(title: &str, look: impl FnOnce(Title<'_>) -> T) -> T {
@@ -15,6 +16,7 @@ fn with_title<T>(title: &str, look: impl FnOnce(Title<'_>) -> T) -> T {
     look(Title {
         words: &texts,
         joined: &joined,
+        accented: &[],
     })
 }
 
@@ -32,7 +34,7 @@ fn term(typed: Option<(&str, WordEnd)>, alternatives: Vec<Alternative>) -> Term 
 }
 
 fn whole(text: &str) -> Term {
-    let typed = Alternative::word(text, WordEnd::Whole, Share::ALL);
+    let typed = Alternative::word(text, WordEnd::Whole, Proof::FULL);
     term(Some((text, WordEnd::Whole)), vec![typed])
 }
 
@@ -49,8 +51,9 @@ fn terms(terms: Vec<Term>) -> Terms {
 fn matched(title: &str, wanted: Vec<Term>) -> (Vec<f64>, f64, f64) {
     let found = with_title(title, |title| match_title(&terms(wanted), title));
     let percent = |share: Share| (share.get() * 100.0).round();
+    let worth = |proof: Option<Proof>| percent(proof.map_or(Share::NONE, Proof::share));
     (
-        found.per_term.into_iter().map(percent).collect(),
+        found.per_term.into_iter().map(worth).collect(),
         percent(found.coverage),
         percent(found.order),
     )
@@ -105,7 +108,11 @@ fn coverage_and_order_say_how_the_title_is_used() {
 fn a_compound_is_found_as_one_word() {
     let (per_term, coverage, _) = matched("Wi-Fi setup", vec![whole("wifi")]);
     assert_eq!((per_term, coverage), (vec![100.0], 67.0));
-    let start = Alternative::word("192.168.1.2", WordEnd::Open, JOINED);
+    let start = Alternative::word(
+        "192.168.1.2",
+        WordEnd::Open,
+        Proof::new(Evidence::Whole, JOINED),
+    );
     assert_eq!(
         matched("Host 192.168.1.20", vec![term(None, vec![start])]).0,
         [95.0]
@@ -116,8 +123,12 @@ fn a_compound_is_found_as_one_word() {
 fn the_best_alternative_counts() {
     let espresso = || {
         vec![
-            Alternative::word("expresso", WordEnd::Whole, Share::ALL),
-            Alternative::word("espresso", WordEnd::Whole, Share::new(0.85)),
+            Alternative::word("expresso", WordEnd::Whole, Proof::FULL),
+            Alternative::word(
+                "espresso",
+                WordEnd::Whole,
+                Proof::new(Evidence::Form, Share::ALL),
+            ),
         ]
     };
     let typed = Some(("expresso", WordEnd::Whole));
@@ -133,7 +144,7 @@ fn a_phrase_needs_its_words_side_by_side() {
     let phrase = || {
         vec![term(
             None,
-            vec![Alternative::phrase(&["save", "ack"], Share::ALL)],
+            vec![Alternative::phrase(&["save", "ack"], Proof::FULL)],
         )]
     };
     assert_eq!(
@@ -151,16 +162,16 @@ fn the_parts_of_a_split_word_can_be_anywhere() {
     });
     let split = Alternative {
         form: Form::All(parts.to_vec()),
-        credit: SPLIT,
+        proof: Proof::new(Evidence::Respelled, SPLIT),
     };
     let wanted = || vec![term(None, vec![split.clone()])];
-    assert_eq!(matched("Haus aus Holz", wanted()), (vec![60.0], 67.0, 50.0));
+    assert_eq!(matched("Haus aus Holz", wanted()), (vec![30.0], 67.0, 50.0));
     assert_eq!(matched("Haus", wanted()).0, [0.0]);
 }
 
 #[test]
 fn a_phrase_is_looked_for_as_a_sequence() {
-    let form = Alternative::phrase(&["espresso", "machine"], Share::ALL).form;
+    let form = Alternative::phrase(&["espresso", "machine"], Proof::FULL).form;
     assert!(with_title("The espresso machine", |title| has_form(
         &form, title
     )));

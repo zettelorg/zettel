@@ -197,3 +197,19 @@ fn a_question_does_not_begin_anew_for_ever() {
     assert_eq!(talk.calls(), Calls::NotNow);
     assert!(talk.system(&[], 0).ends_with(LEFT_OUT));
 }
+
+/// Whatever the tools and the first words grow to: the smallest model has room to search, to read a database and to ask it.
+#[test]
+fn the_smallest_model_can_look_up_three_things() {
+    let mut talk = talk(Some(1));
+    assert_eq!(talk.reads, LEAST_READ);
+    // What a search with few pages, a database with ten columns and an answer with two rows have.
+    for bytes in [500, 600] {
+        talk.close_if_enough();
+        assert_eq!(talk.calls(), Calls::Allowed, "{} are left", talk.left());
+        assert!(talk.room_of_each(1) >= bytes, "{}", talk.room_of_each(1));
+        talk.steps.push(Step::of(vec![result(bytes)]));
+    }
+    talk.close_if_enough();
+    assert_eq!(talk.calls(), Calls::Allowed, "{} are left", talk.left());
+}

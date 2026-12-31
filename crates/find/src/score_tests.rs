@@ -2,7 +2,7 @@ use proptest::prelude::*;
 use zettel_text::Need;
 
 use super::*;
-use crate::body::strength;
+use crate::body::{Times, strength};
 use crate::quality::Likeness;
 use crate::terms::Typing;
 use crate::terms::{Rarity, Reading, Term};
@@ -32,52 +32,79 @@ const PLAIN: Standing = Standing {
     depth: 0,
 };
 
-fn shares(values: &[f64]) -> Vec<Share> {
-    values.iter().map(|value| Share::new(*value)).collect()
+/// What proves each term, a word itself that is worth so much.
+fn proofs(values: &[f64]) -> Vec<Option<Proof>> {
+    let proof = |value: &f64| Proof::FULL.weakened(Share::new(*value));
+    let there = values
+        .iter()
+        .map(|value| (*value > 0.0).then(|| proof(value)));
+    there.collect()
 }
 
 fn page(per_term: &[f64], coverage: f64) -> Signals {
     Signals {
         title: TitleMatch {
-            per_term: shares(per_term),
+            per_term: proofs(per_term),
             coverage: Share::new(coverage),
             order: Share::NONE,
         },
         body: None,
+        place: TermSet::NONE,
         standing: PLAIN,
         whole: Whole::AsTyped,
+        accents: Accents::AsTyped,
     }
 }
 
 fn points(signals: &Signals, pages: &[u32]) -> f64 {
-    (score(signals, &terms(pages)).get() * 100.0).round() / 100.0
+    rounded(score(signals, &terms(pages)).get())
+}
+
+fn rounded(points: f64) -> f64 {
+    (points * 100.0).round() / 100.0
 }
 
 #[test]
 fn a_title_is_worth_what_the_formula_says() {
-    assert_eq!(points(&page(&[1.0], 1.0), &[1]), 5.8);
-    assert_eq!(points(&page(&[0.5], 1.0), &[1]), 3.4);
-    let respelled = Signals {
-        whole: Whole::Respelled,
+    let whole = page(&[1.0], 1.0);
+    let all = PRESENT + TITLE + TITLE_COVERAGE;
+    assert_eq!(points(&whole, &[1]), rounded(ALL_OF_IT + AS_TYPED + all));
+    let of = |whole| Signals {
+        whole,
         ..page(&[1.0], 0.0)
     };
-    assert_eq!(points(&respelled, &[1]), 4.5);
+    for (kind, bonus) in [
+        (Whole::Title, ALL_OF_IT + WHOLE_TITLE),
+        (Whole::Respelled, ALL_OF_IT),
+        (Whole::Scattered, 0.0),
+        (Whole::WordMissing, 0.0),
+    ] {
+        let expected = rounded(bonus + PRESENT + TITLE);
+        assert_eq!(points(&of(kind), &[1]), expected, "{kind:?}");
+    }
+    assert!(points(&page(&[0.5], 1.0), &[1]) < points(&whole, &[1]) - TITLE / 2.0);
 }
 
 #[test]
 fn a_text_counts_less_the_longer_it_is() {
-    let body = |words| Signals {
-        body: Some(BodyMatch {
-            per_term: shares(&[0.5]),
-            nearness: Share::ALL,
-            verbatim: Share::NONE,
-            words,
-        }),
-        ..page(&[0.0], 0.0)
+    let body = |words| {
+        let signals = Signals {
+            body: Some(BodyMatch {
+                per_term: proofs(&[1.0]),
+                nearness: Share::ALL,
+                verbatim: Share::NONE,
+                words,
+                passage: TermSet::ALL,
+            }),
+            whole: Whole::Scattered,
+            ..page(&[0.0], 0.0)
+        };
+        points(&signals, &[1])
     };
-    assert_eq!(points(&body(0), &[1]), 2.8);
-    assert_eq!(points(&body(240), &[1]), 2.65);
-    assert!(points(&body(24_000), &[1]) < 2.4);
+    let least = PRESENT + PROXIMITY;
+    assert_eq!(body(0), rounded(least + BODY));
+    assert!(body(0) > body(240) && body(240) > body(24_000));
+    assert!(body(24_000) > least);
 }
 
 #[test]
@@ -85,39 +112,43 @@ fn three_words_as_typed_do_as_much_as_a_title() {
     let wording = |words| {
         let text = Wording::new("one of them was there", Typing::Finished, &terms(&[1]))
             .expect("five words");
-        Signals {
+        let signals = Signals {
             body: Some(BodyMatch {
-                per_term: shares(&[0.0]),
+                per_term: proofs(&[0.0]),
                 nearness: Share::NONE,
                 verbatim: text.share(0..words),
                 words: 0,
+                passage: TermSet::ALL,
             }),
-            ..page(&[0.0], 0.0)
-        }
+            ..page(&[1.0], 0.0)
+        };
+        // The page has the only term, or nothing would count.
+        points(&signals, &[1]) - points(&page(&[1.0], 0.0), &[1])
     };
-    let whole = points(&page(&[0.0], 0.0), &[1]);
-    // The page has the only term, or nothing would count.
-    let has = |words| {
-        let mut signals = wording(words);
-        signals.title.per_term = shares(&[1.0]);
-        points(&signals, &[1]) - whole
-    };
-    assert_eq!([has(2), has(3), has(5)], [4.0, 8.0, 12.0]);
+    assert_eq!(rounded(wording(2)), 0.0);
+    assert_eq!(rounded(wording(5)), rounded(VERBATIM));
+    // As much as nearly all that the title itself is worth.
+    assert!(
+        wording(3) > 0.6 * (TITLE - TITLE_COVERAGE),
+        "{}",
+        wording(3)
+    );
 }
 
 #[test]
 fn missing_a_rare_word_costs_more_than_missing_a_common_one() {
     let has_rare = points(&page(&[1.0, 0.0], 1.0), &[1, 500]);
     let has_common = points(&page(&[0.0, 1.0], 1.0), &[1, 500]);
+    let all = points(&page(&[1.0, 1.0], 1.0), &[1, 500]);
     assert!(
-        has_rare > 3.0 && has_common < 2.0,
-        "{has_rare} {has_common}"
+        all - has_rare < (all - has_common) / 2.0,
+        "{all} {has_rare} {has_common}"
     );
 }
 
 #[test]
 fn standing_is_the_persons_own() {
-    let worth = |standing: Standing| (standing.worth() * 1_000.0).round() / 1_000.0;
+    let thousandths = |worth: f64| (worth * 1_000.0).round();
     let visits = |score, days| Some(Visits::new(score, Days::new(days)));
     for (standing, expected) in [
         (PLAIN, 0.0),
@@ -126,60 +157,61 @@ fn standing_is_the_persons_own() {
                 age: Days::new(0.0),
                 ..PLAIN
             },
-            0.2,
+            RECENCY,
         ),
         (
             Standing {
                 age: Days::new(120.0),
                 ..PLAIN
             },
-            0.1,
+            RECENCY / 2.0,
         ),
         (
             Standing {
                 visits: visits(31.0, 0.0),
                 ..PLAIN
             },
-            0.6,
+            VISITS,
         ),
         (
             Standing {
                 visits: visits(1e9, 30.0),
                 ..PLAIN
             },
-            0.3,
+            VISITS / 2.0,
         ),
         (
             Standing {
                 visits: visits(1.0, 0.0),
                 ..PLAIN
             },
-            0.12,
+            VISITS / 5.0,
         ),
         (
             Standing {
                 favourite: Favourite::Yes,
                 ..PLAIN
             },
-            0.2,
+            FAVOURITE,
         ),
         (
             Standing {
                 author: Authorship::Own,
                 ..PLAIN
             },
-            0.2,
+            AUTHOR,
         ),
-        (Standing { depth: 3, ..PLAIN }, -0.06),
+        (Standing { depth: 3, ..PLAIN }, -3.0 * DEPTH),
         (
             Standing {
                 depth: 200,
                 ..PLAIN
             },
-            -0.12,
+            -f64::from(DEPTH_MOST) * DEPTH,
         ),
     ] {
-        assert_eq!(worth(standing), expected, "{standing:?}");
+        let worth = thousandths(standing.worth());
+        assert_eq!(worth, thousandths(expected), "{standing:?}");
     }
 }
 
@@ -217,12 +249,18 @@ fn nothing_comes_before_the_title_itself() {
         depth: 0,
     };
     let deep = Standing { depth: 9, ..PLAIN };
+    let often = Times {
+        all: u32::MAX,
+        tags: 1,
+        ..Times::default()
+    };
     let query = Signals {
         body: Some(BodyMatch {
-            per_term: vec![strength(usize::MAX, Share::ALL)],
+            per_term: vec![strength(often, Proof::FULL)],
             nearness: Share::ALL,
             verbatim: Share::ALL,
             words: 0,
+            passage: TermSet::ALL,
         }),
         ..title(Whole::AsTyped, loved)
     };

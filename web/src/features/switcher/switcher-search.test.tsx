@@ -24,7 +24,7 @@ const SEARCH = `POST ${W}/search`;
 const leave = aNode(21, { title: "Annual leave" });
 const minutes = aNode(22, { title: "Minutes of May" });
 const recipes = { id: testId("TagId", 1), name: "recipes", color: "green" as const };
-const inText = () => screen.findByRole("group", { name: "In page text" });
+const inText = () => screen.findByRole("group", { name: "Pages" });
 
 /** The switcher on a server that finds `hits` in the text of pages, and says what it was asked. */
 async function searching(
@@ -44,13 +44,14 @@ async function searching(
 }
 
 describe("what the server finds in the text of pages", () => {
-  it("is listed under its own heading, below the pages found by title", async () => {
+  it("is listed below the pages found by title, in one list with them", async () => {
     const { user, asked } = await searching(() => found([aHit(minutes), aHit(packing)]));
     // At once: typed slowly enough, it is searched before the last letter too.
     await user.paste("pack");
-    const group = await inText();
     // The page that was found by its title is not listed again.
-    expect(within(group).getAllByRole("option")).toHaveLength(1);
+    await waitFor(async () =>
+      expect(within(await inText()).getAllByRole("option")).toHaveLength(2),
+    );
     expect(options().map((text) => text.slice(0, 12))).toEqual(["Packing list", "Minutes of M"]);
     expect(highlighted()).toContain("Packing list");
     expect(asked.at(-1)).toMatchObject({ text: "pack", typing: "in_progress", tag_ids: [] });
@@ -65,12 +66,17 @@ describe("what the server finds in the text of pages", () => {
         { step: "hidden" },
         { step: "page", title: "Rules" },
       ],
-      snippet: { parts: parts("book your [vacation] two weeks ahead"), start: "cut", end: "cut" },
+      snippet: {
+        parts: parts("book your [vacation] two weeks ahead"),
+        start: "cut",
+        end: "cut",
+        heading: null,
+      },
       reason: { why: "without", words: ["policy"] },
     });
     const { user } = await searching(() => found([hit]));
     await user.keyboard("vacation policy");
-    const row = within(await inText()).getByRole("option");
+    const row = await screen.findByRole("option", { name: /Without “policy”/ });
     expect(row).toHaveTextContent("Annual leave also Vacation");
     // A page above it that she may not open is three dots: something is there, and not what.
     expect(row).toHaveTextContent("People / … / Rules");
@@ -321,6 +327,17 @@ describe("the filters under the box", () => {
     await user.click(screen.getByRole("button", { name: "Search without filters" }));
     await waitFor(() => expect(asked.at(-1)).toMatchObject({ title_only: false }));
     expect(within(await inText()).getByRole("option")).toHaveTextContent("Annual leave");
+  });
+
+  it("are named one by one where nothing is found with several", async () => {
+    const { user } = await searching(({ title_only, edited_from }) =>
+      found(title_only && edited_from !== undefined ? [] : [aHit(leave)]),
+    );
+    await user.keyboard("title: edited:week leave");
+    expect(await screen.findByText("Nothing found with these filters.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Without “Titles only”" }));
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    expect(await screen.findByRole("option", { name: /^Annual leave/ })).toBeVisible();
   });
 
   it("offer the open page first when it has pages below it, and are not there for actions", async () => {

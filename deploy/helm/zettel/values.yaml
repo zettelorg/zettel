@@ -88,6 +88,11 @@ controllers:
           # ZETTEL_SECRET_KEY:
           #   valueFrom: { secretKeyRef: { name: zettel, key: secret-key } }
           # ZETTEL_SECRET_KEY_FILE: /run/secrets/zettel-key
+          # For another secret key: the one that was there before, until the log says that it can go. All that it has
+          # sealed is sealed again with the new one.
+          # ZETTEL_SECRET_KEY_BEFORE:
+          #   valueFrom: { secretKeyRef: { name: zettel, key: secret-key-before } }
+          # ZETTEL_SECRET_KEY_BEFORE_FILE: /run/secrets/zettel-key-before
           #
           # Not needed: the server finds the memory limit below by itself, and stays under it.
           # ZETTEL_MEMORY: 1GiB

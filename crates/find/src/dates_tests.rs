@@ -34,12 +34,15 @@ fn answered(typed: &str, title: &str) -> f64 {
     let title = Title {
         words: &texts,
         joined: &joined,
+        accented: &[],
     };
     let shares = match_title(&terms, title).per_term.into_iter();
     let required = shares
         .zip(&terms.terms)
         .filter(|(_, term)| term.is_required());
-    let least = required.map(|(share, _)| share.get()).fold(1.0, f64::min);
+    let least = required
+        .map(|(proof, _)| proof.map_or(0.0, |proof| proof.share().get()))
+        .fold(1.0, f64::min);
     (least * 100.0).round()
 }
 
@@ -68,16 +71,16 @@ fn a_date_without_its_year_counts_a_little_less() {
     for (typed, title, expected) in [
         ("14 march ", "Notes 14 March", 100.0),
         ("14 march ", "14. März 2026", 100.0),
-        ("14 march ", "Notes 2026-03-14", 85.0),
-        ("14 march 2026 ", "Party March 14", 85.0),
-        ("2026-03-14 ", "14 March", 85.0),
-        ("14 march ", "Party 14.03.2026", 85.0),
-        ("14 march ", "Party 14.3.", 85.0),
+        ("14 march ", "Notes 2026-03-14", 90.0),
+        ("14 march 2026 ", "Party March 14", 90.0),
+        ("2026-03-14 ", "14 March", 90.0),
+        ("14 march ", "Party 14.03.2026", 90.0),
+        ("14 march ", "Party 14.3.", 90.0),
         ("14.3.", "Party 14.3.", 100.0),
         ("14.3.", "14. März 2026", 100.0),
         ("14.03. ", "14 March", 100.0),
-        ("14.3.", "Notes 14.03.2026", 85.0),
-        ("14.3.", "Notes 2026-03-14", 85.0),
+        ("14.3.", "Notes 14.03.2026", 90.0),
+        ("14.3.", "Notes 2026-03-14", 90.0),
     ] {
         assert_eq!(answered(typed, title), expected, "{typed:?} in {title:?}");
     }
@@ -93,7 +96,7 @@ fn a_date_without_its_year_is_no_other_day() {
             "Notes 5.11.",
             "Notes 2023-11-05",
         ] {
-            assert!(answered(typed, title) >= 85.0, "{typed:?} in {title:?}");
+            assert!(answered(typed, title) >= 90.0, "{typed:?} in {title:?}");
         }
         for title in [
             "Notes 2022-05-11",
@@ -105,7 +108,7 @@ fn a_date_without_its_year_is_no_other_day() {
         }
     }
     for typed in ["11 may ", "11.5.", "11.05."] {
-        assert!(answered(typed, "Notes 2022-05-11") >= 85.0, "{typed:?}");
+        assert!(answered(typed, "Notes 2022-05-11") >= 90.0, "{typed:?}");
         for title in ["Notes 05.11.2023", "Notes 5.11.2023", "Notes 2023-11-05"] {
             assert_eq!(answered(typed, title), 0.0, "{typed:?} in {title:?}");
         }

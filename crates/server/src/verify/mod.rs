@@ -10,6 +10,7 @@
 //! block. Whatever other tables still know of what was in those blocks is named.
 
 mod addresses;
+mod before;
 mod comments;
 mod databases;
 mod files;
@@ -27,7 +28,9 @@ use zettel_db::files::{BlobDamage, FilePlace};
 use zettel_db::public::ClosedAddress;
 use zettel_db::{Db, DbError, Totals, Walk, is_unreadable};
 
-use crate::vault::SecretKey;
+use crate::vault::SecretKeys;
+
+pub use before::UnderAnOldKey;
 
 /// How many rows are asked for at once.
 const PART: u32 = 500;
@@ -154,6 +157,11 @@ pub struct Verified {
     pub plain_addresses: u64,
     /// Those of them that are not the address by which their link is found.
     pub damaged_plain_addresses: u64,
+    /// What the sign-in provider is asked with about people. One that does not open is no damage: the next sign-in of that
+    /// person brings another one.
+    pub tokens: Sealed,
+    /// What a running server still has to seal again. It is no damage: it opens.
+    pub under_an_old_key: UnderAnOldKey,
 }
 
 impl Verified {
@@ -190,7 +198,7 @@ pub enum VerifyError {
 pub async fn verify(
     db: &Db,
     workspace: Option<WorkspaceId>,
-    secret_key: Option<&SecretKey>,
+    secret_key: Option<&SecretKeys>,
     tell: impl FnMut(News),
 ) -> Result<Verified, VerifyError> {
     let has_accounts = db.has_accounts().await;
@@ -216,6 +224,10 @@ pub async fn verify(
     look.at_databases().await?;
     look.at_keys(secret_key).await?;
     look.at_addresses(secret_key).await?;
+    // What the sign-in provider is asked with belongs to no workspace.
+    if workspace.is_none() {
+        look.at_tokens_and_old_keys(secret_key).await?;
+    }
     Ok(look.found)
 }
 

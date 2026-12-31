@@ -111,6 +111,18 @@ impl Rig {
         })
     }
 
+    /// The next server on the same database, with other settings.
+    pub(super) fn started_again(self, change: impl FnOnce(&mut Config)) -> Self {
+        let mut config = self.state.config().clone();
+        change(&mut config);
+        let state = AppState::new(Db::from_pool(self.db.pool().clone()), config);
+        Self {
+            app: App::with_state(state.clone()),
+            state,
+            ..self
+        }
+    }
+
     pub(super) async fn connect(&self, actor: &Actor, who: &Persona) -> Result<()> {
         let sql = "INSERT INTO identities (issuer, subject, user_id) VALUES ($1, $2, $3::uuid)";
         let user = actor.id.0.to_string();

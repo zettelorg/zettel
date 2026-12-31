@@ -7,10 +7,10 @@ use zettel_db::DbError;
 
 use super::{Look, News, Sealed, readable};
 use crate::assistant::opens;
-use crate::vault::SecretKey;
+use crate::vault::SecretKeys;
 
 impl<F: FnMut(News)> Look<'_, F> {
-    pub(super) async fn at_keys(&mut self, secret_key: Option<&SecretKey>) -> Result<(), DbError> {
+    pub(super) async fn at_keys(&mut self, secret_key: Option<&SecretKeys>) -> Result<(), DbError> {
         // A table that cannot be read is named already.
         let stored = readable(self.db.sealed_ai_keys().await)?.unwrap_or_default();
         let count = stored.len() as u64;

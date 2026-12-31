@@ -1,0 +1,1787 @@
+# A workspace as they are after some years and an import: many empty pages, many with one title, commands, copies, and one
+# enormous page with everything in it, which `birdhouse.rs` makes. All of it is invented. The queries were judged before
+# anybody asked them, and are asked in the other pages and these together.
+
+[[page]]
+id = "clients"
+above = []
+title = "Clients"
+by = "Priya Nandan"
+day = "2025-02-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "client-albatros"
+above = ["clients"]
+title = "Albatros"
+by = "Priya Nandan"
+day = "2025-02-02"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "albatros-overview"
+above = ["clients", "client-albatros"]
+title = "Overview"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "Forty ships, two yards. They want a price per ship and month."
+
+[[page]]
+id = "albatros-contacts"
+above = ["clients", "client-albatros"]
+title = "Contacts"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "The purchaser is on holiday until the ninth. Write to the shared mailbox."
+
+[[page]]
+id = "albatros-setup"
+above = ["clients", "client-albatros"]
+title = "Setup"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "Three antennas, the middle one points aft. Address range ends in 64."
+
+[[page]]
+id = "albatros-open-questions"
+above = ["clients", "client-albatros"]
+title = "Open questions"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "Who pays for the crane? When is the next dry dock?"
+
+[[page]]
+id = "client-bernstein"
+above = ["clients"]
+title = "Bernstein"
+by = "Priya Nandan"
+day = "2025-02-02"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "bernstein-overview"
+above = ["clients", "client-bernstein"]
+title = "Overview"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "A museum with nine halls. Humidity matters more than anything."
+
+[[page]]
+id = "bernstein-contacts"
+above = ["clients", "client-bernstein"]
+title = "Contacts"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "The caretaker opens at seven. The director answers letters only."
+
+[[page]]
+id = "bernstein-setup"
+above = ["clients", "client-bernstein"]
+title = "Setup"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "One box per hall, power from the ceiling. Address range ends in 128."
+
+[[page]]
+id = "bernstein-open-questions"
+above = ["clients", "client-bernstein"]
+title = "Open questions"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "May we drill into the listed walls?"
+
+[[page]]
+id = "client-cormorant"
+above = ["clients"]
+title = "Cormorant"
+by = "Priya Nandan"
+day = "2025-02-02"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "cormorant-overview"
+above = ["clients", "client-cormorant"]
+title = "Overview"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "Fish farm, salt everywhere. Two years, then they decide again."
+
+[[page]]
+id = "cormorant-contacts"
+above = ["clients", "client-cormorant"]
+title = "Contacts"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "Ring twice, the office is on a barge."
+
+[[page]]
+id = "cormorant-setup"
+above = ["clients", "client-cormorant"]
+title = "Setup"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "Solar, battery for five days. Address range ends in 192."
+
+[[page]]
+id = "cormorant-open-questions"
+above = ["clients", "client-cormorant"]
+title = "Open questions"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "What happens when the net is lifted?"
+
+[[page]]
+id = "client-dorado"
+above = ["clients"]
+title = "Dorado"
+by = "Priya Nandan"
+day = "2025-02-02"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "dorado-overview"
+above = ["clients", "client-dorado"]
+title = "Overview"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "Coffee roaster with three machines and one very hot room."
+
+[[page]]
+id = "dorado-contacts"
+above = ["clients", "client-dorado"]
+title = "Contacts"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "The owner prefers short messages before noon."
+
+[[page]]
+id = "dorado-setup"
+above = ["clients", "client-dorado"]
+title = "Setup"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "Probe above the drum, box behind the door. Address range ends in 224."
+
+[[page]]
+id = "dorado-open-questions"
+above = ["clients", "client-dorado"]
+title = "Open questions"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = "Do they need the numbers on paper?"
+
+[[page]]
+id = "empty-0"
+above = ["f-homelab-network"]
+title = "Overview"
+by = "Tobias Kern"
+day = "2025-02-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-1"
+above = ["f-homelab-network"]
+title = "Setup"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-2"
+above = ["f-homelab-network"]
+title = "To do"
+by = "Yuki Arai"
+day = "2025-05-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-3"
+above = ["f-homelab-network"]
+title = "Meeting"
+by = "Mara Lindqvist"
+day = "2025-06-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-4"
+above = ["f-homelab-network"]
+title = "Battery"
+by = "Priya Nandan"
+day = "2025-08-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-5"
+above = ["f-homelab-network"]
+title = "Sensor"
+by = "Owen Hartley"
+day = "2025-09-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-6"
+above = ["f-homelab-network"]
+title = "Budget"
+by = "Mara Lindqvist"
+day = "2025-11-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-7"
+above = ["f-homelab-network"]
+title = "Checklist"
+by = "Tobias Kern"
+day = "2025-12-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-8"
+above = ["f-homelab-network"]
+title = "Draft"
+by = "Owen Hartley"
+day = "2025-02-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-9"
+above = ["f-homelab-network"]
+title = "Links"
+by = "Yuki Arai"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-10"
+above = ["f-homelab-servers"]
+title = "Notes"
+by = "Tobias Kern"
+day = "2025-02-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-11"
+above = ["f-homelab-servers"]
+title = "Setup"
+by = "Owen Hartley"
+day = "2025-04-03"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-12"
+above = ["f-homelab-servers"]
+title = "Contacts"
+by = "Yuki Arai"
+day = "2025-05-04"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-13"
+above = ["f-homelab-servers"]
+title = "Meeting"
+by = "Tobias Kern"
+day = "2025-07-06"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-14"
+above = ["f-homelab-servers"]
+title = "Ideas"
+by = "Priya Nandan"
+day = "2025-08-07"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-15"
+above = ["f-homelab-servers"]
+title = "Sensor"
+by = "Yuki Arai"
+day = "2025-10-09"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-16"
+above = ["f-homelab-servers"]
+title = "Plan"
+by = "Mara Lindqvist"
+day = "2025-11-10"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-17"
+above = ["f-homelab-servers"]
+title = "Checklist"
+by = "Priya Nandan"
+day = "2025-01-12"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-18"
+above = ["f-homelab-servers"]
+title = "Photos"
+by = "Owen Hartley"
+day = "2025-02-13"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-19"
+above = ["f-homelab-servers"]
+title = "Links"
+by = "Mara Lindqvist"
+day = "2025-04-15"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-20"
+above = ["f-home-house"]
+title = "Notes"
+by = "Priya Nandan"
+day = "2025-03-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-21"
+above = ["f-home-house"]
+title = "Overview"
+by = "Owen Hartley"
+day = "2025-04-03"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-22"
+above = ["f-home-house"]
+title = "Contacts"
+by = "Mara Lindqvist"
+day = "2025-06-07"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-23"
+above = ["f-home-house"]
+title = "To do"
+by = "Tobias Kern"
+day = "2025-07-09"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-24"
+above = ["f-home-house"]
+title = "Ideas"
+by = "Owen Hartley"
+day = "2025-09-13"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-25"
+above = ["f-home-house"]
+title = "Battery"
+by = "Yuki Arai"
+day = "2025-10-15"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-26"
+above = ["f-home-house"]
+title = "Plan"
+by = "Tobias Kern"
+day = "2025-12-19"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-27"
+above = ["f-home-house"]
+title = "Budget"
+by = "Priya Nandan"
+day = "2025-01-21"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-28"
+above = ["f-home-house"]
+title = "Photos"
+by = "Yuki Arai"
+day = "2025-03-25"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-29"
+above = ["f-home-house"]
+title = "Draft"
+by = "Mara Lindqvist"
+day = "2025-04-27"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-30"
+above = ["f-home-family"]
+title = "Overview"
+by = "Yuki Arai"
+day = "2025-05-04"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-31"
+above = ["f-home-family"]
+title = "Setup"
+by = "Mara Lindqvist"
+day = "2025-06-07"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-32"
+above = ["f-home-family"]
+title = "To do"
+by = "Priya Nandan"
+day = "2025-08-13"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-33"
+above = ["f-home-family"]
+title = "Meeting"
+by = "Owen Hartley"
+day = "2025-09-16"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-34"
+above = ["f-home-family"]
+title = "Battery"
+by = "Mara Lindqvist"
+day = "2025-11-22"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-35"
+above = ["f-home-family"]
+title = "Sensor"
+by = "Tobias Kern"
+day = "2025-12-25"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-36"
+above = ["f-home-family"]
+title = "Budget"
+by = "Owen Hartley"
+day = "2025-02-04"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-37"
+above = ["f-home-family"]
+title = "Checklist"
+by = "Yuki Arai"
+day = "2025-03-07"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-38"
+above = ["f-home-family"]
+title = "Draft"
+by = "Tobias Kern"
+day = "2025-05-13"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-39"
+above = ["f-home-family"]
+title = "Links"
+by = "Priya Nandan"
+day = "2025-06-16"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-40"
+above = ["f-kestrel-engineering"]
+title = "Notes"
+by = "Yuki Arai"
+day = "2025-05-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-41"
+above = ["f-kestrel-engineering"]
+title = "Setup"
+by = "Tobias Kern"
+day = "2025-07-09"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-42"
+above = ["f-kestrel-engineering"]
+title = "Contacts"
+by = "Priya Nandan"
+day = "2025-08-13"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-43"
+above = ["f-kestrel-engineering"]
+title = "Meeting"
+by = "Yuki Arai"
+day = "2025-10-21"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-44"
+above = ["f-kestrel-engineering"]
+title = "Ideas"
+by = "Mara Lindqvist"
+day = "2025-11-25"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-45"
+above = ["f-kestrel-engineering"]
+title = "Sensor"
+by = "Priya Nandan"
+day = "2025-01-06"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-46"
+above = ["f-kestrel-engineering"]
+title = "Plan"
+by = "Owen Hartley"
+day = "2025-02-10"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-47"
+above = ["f-kestrel-engineering"]
+title = "Checklist"
+by = "Mara Lindqvist"
+day = "2025-04-18"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-48"
+above = ["f-kestrel-engineering"]
+title = "Photos"
+by = "Tobias Kern"
+day = "2025-05-22"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-49"
+above = ["f-kestrel-engineering"]
+title = "Links"
+by = "Owen Hartley"
+day = "2025-07-03"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-50"
+above = ["f-kestrel-planning"]
+title = "Notes"
+by = "Mara Lindqvist"
+day = "2025-06-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-51"
+above = ["f-kestrel-planning"]
+title = "Overview"
+by = "Tobias Kern"
+day = "2025-07-06"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-52"
+above = ["f-kestrel-planning"]
+title = "Contacts"
+by = "Owen Hartley"
+day = "2025-09-16"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-53"
+above = ["f-kestrel-planning"]
+title = "To do"
+by = "Yuki Arai"
+day = "2025-10-21"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-54"
+above = ["f-kestrel-planning"]
+title = "Ideas"
+by = "Tobias Kern"
+day = "2025-12-04"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-55"
+above = ["f-kestrel-planning"]
+title = "Battery"
+by = "Priya Nandan"
+day = "2025-01-09"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-56"
+above = ["f-kestrel-planning"]
+title = "Plan"
+by = "Yuki Arai"
+day = "2025-03-19"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-57"
+above = ["f-kestrel-planning"]
+title = "Budget"
+by = "Mara Lindqvist"
+day = "2025-04-24"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-58"
+above = ["f-kestrel-planning"]
+title = "Photos"
+by = "Priya Nandan"
+day = "2025-06-07"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-59"
+above = ["f-kestrel-planning"]
+title = "Draft"
+by = "Owen Hartley"
+day = "2025-07-12"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-60"
+above = ["f-kestrel-sales"]
+title = "Overview"
+by = "Priya Nandan"
+day = "2025-08-07"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-61"
+above = ["f-kestrel-sales"]
+title = "Setup"
+by = "Owen Hartley"
+day = "2025-09-13"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-62"
+above = ["f-kestrel-sales"]
+title = "To do"
+by = "Mara Lindqvist"
+day = "2025-11-25"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-63"
+above = ["f-kestrel-sales"]
+title = "Meeting"
+by = "Tobias Kern"
+day = "2025-12-04"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-64"
+above = ["f-kestrel-sales"]
+title = "Battery"
+by = "Owen Hartley"
+day = "2025-02-16"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-65"
+above = ["f-kestrel-sales"]
+title = "Sensor"
+by = "Yuki Arai"
+day = "2025-03-22"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-66"
+above = ["f-kestrel-sales"]
+title = "Budget"
+by = "Tobias Kern"
+day = "2025-05-07"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-67"
+above = ["f-kestrel-sales"]
+title = "Checklist"
+by = "Priya Nandan"
+day = "2025-06-13"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-68"
+above = ["f-kestrel-sales"]
+title = "Draft"
+by = "Yuki Arai"
+day = "2025-08-25"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-69"
+above = ["f-kestrel-sales"]
+title = "Links"
+by = "Mara Lindqvist"
+day = "2025-09-04"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-70"
+above = ["f-library-clips"]
+title = "Notes"
+by = "Priya Nandan"
+day = "2025-08-01"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-71"
+above = ["f-library-clips"]
+title = "Setup"
+by = "Yuki Arai"
+day = "2025-10-15"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-72"
+above = ["f-library-clips"]
+title = "Contacts"
+by = "Mara Lindqvist"
+day = "2025-11-22"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-73"
+above = ["f-library-clips"]
+title = "Meeting"
+by = "Priya Nandan"
+day = "2025-01-09"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-74"
+above = ["f-library-clips"]
+title = "Ideas"
+by = "Owen Hartley"
+day = "2025-02-16"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-75"
+above = ["f-library-clips"]
+title = "Sensor"
+by = "Mara Lindqvist"
+day = "2025-04-03"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-76"
+above = ["f-library-clips"]
+title = "Plan"
+by = "Tobias Kern"
+day = "2025-05-10"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-77"
+above = ["f-library-clips"]
+title = "Checklist"
+by = "Owen Hartley"
+day = "2025-07-24"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-78"
+above = ["f-library-clips"]
+title = "Photos"
+by = "Yuki Arai"
+day = "2025-08-04"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "empty-79"
+above = ["f-library-clips"]
+title = "Links"
+by = "Tobias Kern"
+day = "2025-10-18"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "directions"
+above = []
+title = "How to find the hut"
+by = "Owen Hartley"
+day = "2026-01-20"
+tags = []
+other_names = []
+body = "Take the second exit after the bridge\nand park behind the church.\n\nThe path begins at the yellow sign\n\nand climbs for an hour through the wood."
+
+[[page]]
+id = "boiler-log"
+above = ["f-home-house"]
+title = "Readings of the boiler"
+by = "Tobias Kern"
+day = "2026-02-11"
+tags = []
+other_names = []
+body = "```\npressure 1.2 bar\nvalve replaced by hand\npump runs at step two\n```"
+
+[[page]]
+id = "packing-poem"
+above = ["f-library-books"]
+title = "A poem for the fridge"
+by = "Yuki Arai"
+day = "2025-10-02"
+tags = []
+other_names = []
+body = "The kettle sings before the light\nand nobody is awake to hear"
+
+[[page]]
+id = "stand-list"
+above = ["f-kestrel-office"]
+title = "What the stand needs"
+by = "Priya Nandan"
+day = "2026-04-14"
+tags = []
+other_names = []
+body = "- banner and two lamps\n- extension cord of ten metres\n- coffee for the first morning"
+
+[[page]]
+id = "cmd-rsync"
+above = ["f-homelab-snippets"]
+title = "Copying only what is newer"
+by = "Tobias Kern"
+day = "2025-05-06"
+tags = []
+other_names = []
+body = "`rsync -u src/ dst/` leaves files alone that are newer at the other end."
+
+[[page]]
+id = "cmd-tar"
+above = ["f-homelab-snippets"]
+title = "Unpacking an archive"
+by = "Tobias Kern"
+day = "2025-05-07"
+tags = []
+other_names = []
+body = "`tar -xf backup.tar` unpacks it here, with `-C` somewhere else."
+
+[[page]]
+id = "cmd-kill"
+above = ["f-homelab-snippets"]
+title = "When a process does not end"
+by = "Tobias Kern"
+day = "2025-05-08"
+tags = []
+other_names = []
+body = "`kill -9 1234` ends it at once. Try it without the 9 first."
+
+[[page]]
+id = "cmd-docker"
+above = ["f-homelab-snippets"]
+title = "A shell in a container"
+by = "Tobias Kern"
+day = "2025-05-09"
+tags = []
+other_names = []
+body = "`docker run -it --rm debian bash` gives one and removes the container afterwards."
+
+[[page]]
+id = "cmd-push"
+above = ["f-homelab-snippets"]
+title = "Pushing after a rebase"
+by = "Tobias Kern"
+day = "2025-05-10"
+tags = []
+other_names = []
+body = "`git push -force` overwrites what others pushed. Better: `git push --force-with-lease`."
+
+[[page]]
+id = "limitation"
+above = ["f-kestrel-engineering"]
+title = "What we tell customers about the range"
+by = "Priya Nandan"
+day = "2026-07-01"
+tags = []
+other_names = []
+body = "The limitation is the hull: behind steel the radio reaches three metres."
+
+[[page]]
+id = "limit-0"
+above = ["f-kestrel-engineering"]
+title = "Limiting the downloads"
+by = "Owen Hartley"
+day = "2026-06-01"
+tags = []
+other_names = []
+body = "At night no more than a tenth of the line."
+
+[[page]]
+id = "limit-1"
+above = ["f-kestrel-engineering"]
+title = "Limited edition"
+by = "Owen Hartley"
+day = "2026-06-02"
+tags = []
+other_names = []
+body = "Two hundred pieces, numbered."
+
+[[page]]
+id = "limit-2"
+above = ["f-kestrel-engineering"]
+title = "Limits"
+by = "Owen Hartley"
+day = "2026-06-03"
+tags = []
+other_names = []
+body = "See the contract."
+
+[[page]]
+id = "limit-3"
+above = ["f-kestrel-engineering"]
+title = "Rate limits"
+by = "Owen Hartley"
+day = "2026-06-04"
+tags = []
+other_names = []
+body = "Sixty calls a minute."
+
+[[page]]
+id = "limit-4"
+above = ["f-kestrel-engineering"]
+title = "Radio"
+by = "Owen Hartley"
+day = "2026-06-05"
+tags = []
+other_names = []
+body = ""
+
+[[page]]
+id = "relative"
+above = ["f-home-family"]
+title = "Who comes to the wedding"
+by = "Mara Lindqvist"
+day = "2026-05-05"
+tags = []
+other_names = []
+body = "Every relative of Hedwig, and the neighbours. Relative means up to second cousins."
+
+[[page]]
+id = "relat-0"
+above = ["f-library-clips"]
+title = "Relativity for beginners"
+by = "Yuki Arai"
+day = "2026-03-01"
+tags = []
+other_names = []
+body = "A train and a lamp."
+
+[[page]]
+id = "relat-1"
+above = ["f-library-clips"]
+title = "Relations between tables"
+by = "Yuki Arai"
+day = "2026-03-02"
+tags = []
+other_names = []
+body = "One to many."
+
+[[page]]
+id = "relat-2"
+above = ["f-library-clips"]
+title = "Related work"
+by = "Yuki Arai"
+day = "2026-03-03"
+tags = []
+other_names = []
+body = "Papers on hull sensors."
+
+[[page]]
+id = "universe"
+above = ["f-library-clips"]
+title = "How stars end"
+by = "Yuki Arai"
+day = "2026-03-09"
+tags = []
+other_names = []
+body = "The universe has more time than we have."
+
+[[page]]
+id = "university"
+above = ["f-library-clips"]
+title = "University evening courses"
+by = "Yuki Arai"
+day = "2026-03-10"
+tags = []
+other_names = []
+body = "Drawing, Danish, and welding."
+
+[[page]]
+id = "organ"
+above = ["f-library-hobbies"]
+title = "The concert in the old church"
+by = "Yuki Arai"
+day = "2026-04-02"
+tags = []
+other_names = []
+body = "The organ was built in 1784 and has two thousand pipes."
+
+[[page]]
+id = "organi-0"
+above = ["f-home-house"]
+title = "Organisation of the shared folder"
+by = "Mara Lindqvist"
+day = "2026-04-10"
+tags = []
+other_names = []
+body = "One folder for each year."
+
+[[page]]
+id = "organi-1"
+above = ["f-home-house"]
+title = "Organic vegetables"
+by = "Mara Lindqvist"
+day = "2026-04-11"
+tags = []
+other_names = []
+body = "The box comes on Thursdays."
+
+[[page]]
+id = "mtbf"
+above = ["f-kestrel-engineering"]
+title = "Mean time between failures"
+by = "Tobias Kern"
+day = "2026-02-20"
+tags = []
+other_names = []
+body = "Nine years by the sheet, four in salt water."
+
+[[page]]
+id = "sla"
+above = ["f-kestrel-legal"]
+title = "Service level agreement with Nordhavn"
+by = "Priya Nandan"
+day = "2026-03-20"
+tags = []
+other_names = []
+body = "Answer within four hours on weekdays."
+
+[[page]]
+id = "kpi"
+above = ["f-kestrel-planning"]
+title = "Key performance indicators"
+by = "Mara Lindqvist"
+day = "2026-01-15"
+tags = []
+other_names = []
+body = "Churn, hours per ticket, share of returns."
+
+[[page]]
+id = "sop"
+above = ["f-kestrel-how-to"]
+title = "SOP for returns"
+by = "Priya Nandan"
+day = "2026-01-16"
+tags = []
+other_names = []
+body = "Photograph the seal before opening anything."
+
+[[page]]
+id = "byod"
+above = ["f-kestrel-people"]
+title = "BYOD"
+by = "Mara Lindqvist"
+day = "2026-01-17"
+tags = []
+other_names = []
+body = "Phones yes, laptops no."
+
+[[page]]
+id = "opening-0"
+above = ["f-kestrel-office"]
+title = "Opening checklist"
+by = "Owen Hartley"
+day = "2025-01-10"
+tags = []
+other_names = []
+body = "Lights, heating, coffee. Then the letter box, then the answering machine."
+
+[[page]]
+id = "opening-1"
+above = ["f-kestrel-planning"]
+title = "Opening checklist"
+by = "Owen Hartley"
+day = "2025-02-10"
+tags = []
+other_names = []
+body = "Lights, heating, coffee. Then the letter box, then the answering machine."
+
+[[page]]
+id = "opening-2"
+above = ["f-kestrel-how-to"]
+title = "Opening checklist"
+by = "Owen Hartley"
+day = "2025-03-10"
+tags = []
+other_names = []
+body = "Lights, heating, coffee. Then the letter box, then the answering machine."
+
+[[page]]
+id = "opening-3"
+above = ["f-home-house"]
+title = "Opening checklist"
+by = "Owen Hartley"
+day = "2025-04-10"
+tags = []
+other_names = []
+body = "Lights, heating, coffee. Then the letter box, then the answering machine."
+
+[[page]]
+id = "opening-4"
+above = ["f-homelab-hardware"]
+title = "Opening checklist"
+by = "Owen Hartley"
+day = "2025-05-10"
+tags = []
+other_names = []
+body = "Lights, heating, coffee. Then the letter box, then the answering machine."
+
+[[page]]
+id = "opening-5"
+above = ["f-kestrel-sales"]
+title = "Opening checklist"
+by = "Owen Hartley"
+day = "2025-06-10"
+tags = []
+other_names = []
+body = "Lights, heating, coffee. Then the letter box, then the answering machine."
+
+[[page]]
+id = "opening-other"
+above = ["f-kestrel-office"]
+title = "Before a guest arrives"
+by = "Owen Hartley"
+day = "2025-02-03"
+tags = []
+other_names = []
+body = "An opening checklist for the meeting room: water, screen, chairs."
+
+[[page]]
+id = "restart-0"
+above = ["f-homelab-servers"]
+title = "Restart order"
+by = "Tobias Kern"
+day = "2025-01-11"
+tags = []
+other_names = []
+body = "Switch, storage, then the hosts one by one. Wait for the storage to say ready."
+
+[[page]]
+id = "restart-1"
+above = ["f-homelab-storage"]
+title = "Restart order"
+by = "Tobias Kern"
+day = "2025-02-11"
+tags = []
+other_names = []
+body = "Switch, storage, then the hosts one by one. Wait for the storage to say ready."
+
+[[page]]
+id = "restart-2"
+above = ["f-kestrel-engineering"]
+title = "Restart order"
+by = "Tobias Kern"
+day = "2025-03-11"
+tags = []
+other_names = []
+body = "Switch, storage, then the hosts one by one. Wait for the storage to say ready."
+
+[[page]]
+id = "restart-3"
+above = ["f-homelab-network"]
+title = "Restart order"
+by = "Tobias Kern"
+day = "2025-04-11"
+tags = []
+other_names = []
+body = "Switch, storage, then the hosts one by one. Wait for the storage to say ready."
+
+[[page]]
+id = "restart-other"
+above = ["f-homelab-servers"]
+title = "After a power cut"
+by = "Tobias Kern"
+day = "2025-06-11"
+tags = []
+other_names = []
+body = "The restart order is on paper next to the fuse box, because then nothing here can be read."
+
+[[query]]
+kind = "wrongword"
+text = "sourdough saturday loaf guide"
+want = ["rec-sourdough", "dup-sourdough"]
+also = []
+
+[[query]]
+kind = "wrongword"
+text = "watering plan plants status"
+want = ["house-plants"]
+also = []
+
+[[query]]
+kind = "wrongword"
+text = "contents insurance list summary"
+want = ["house-insurance2"]
+also = []
+
+[[query]]
+kind = "wrongword"
+text = "interview questions firmware checklist"
+want = ["k-hiring"]
+also = []
+
+[[query]]
+kind = "wrongword"
+text = "meeting room screen black review"
+want = ["k-meetingroom"]
+also = []
+
+[[query]]
+kind = "wrongword"
+text = "replacing router spring update"
+want = ["router-replace"]
+also = []
+
+[[query]]
+kind = "wrongword"
+text = "exercises back overview"
+want = ["health-back"]
+also = []
+
+[[query]]
+kind = "wrongword"
+text = "wifi guests report"
+want = ["wifi-guest"]
+also = []
+
+[[query]]
+kind = "wrongword"
+text = "cat litter comparison"
+want = ["short-cat-litter"]
+also = []
+
+[[query]]
+kind = "wrongword"
+text = "norway train manual"
+want = ["t-norway"]
+also = []
+
+[[query]]
+kind = "sametitle"
+text = "overview bernstein"
+want = ["bernstein-overview"]
+also = ["client-bernstein"]
+
+[[query]]
+kind = "sametitle"
+text = "dorado setup"
+want = ["dorado-setup"]
+also = ["client-dorado"]
+
+[[query]]
+kind = "sametitle"
+text = "albatros contacts"
+want = ["albatros-contacts"]
+also = ["client-albatros"]
+
+[[query]]
+kind = "sametitle"
+text = "open questions cormorant"
+want = ["cormorant-open-questions"]
+also = ["client-cormorant"]
+
+[[query]]
+kind = "sametitle"
+text = "setup bernstein"
+want = ["bernstein-setup"]
+also = ["client-bernstein"]
+
+[[query]]
+kind = "sametitle"
+text = "overview dorado"
+want = ["dorado-overview"]
+also = ["client-dorado"]
+
+[[query]]
+kind = "sametitle"
+text = "clients cormorant contacts"
+want = ["cormorant-contacts"]
+also = ["client-cormorant"]
+
+[[query]]
+kind = "sametitle"
+text = "cormorant setup"
+want = ["cormorant-setup"]
+also = ["client-cormorant"]
+
+[[query]]
+kind = "brokenphrase"
+text = "\"after the bridge and park\""
+want = ["directions"]
+also = []
+
+[[query]]
+kind = "brokenphrase"
+text = "\"yellow sign and climbs\""
+want = ["directions"]
+also = []
+
+[[query]]
+kind = "brokenphrase"
+text = "\"1.2 bar valve replaced\""
+want = ["boiler-log"]
+also = []
+
+[[query]]
+kind = "brokenphrase"
+text = "\"before the light and nobody\""
+want = ["packing-poem"]
+also = []
+
+[[query]]
+kind = "brokenphrase"
+text = "\"two lamps extension cord\""
+want = ["stand-list"]
+also = []
+
+[[query]]
+kind = "brokenphrase"
+text = "\"replaced by hand pump\""
+want = ["boiler-log"]
+also = []
+
+[[query]]
+kind = "dash"
+text = "rsync -u"
+want = ["cmd-rsync"]
+also = []
+
+[[query]]
+kind = "dash"
+text = "tar -xf backup"
+want = ["cmd-tar"]
+also = []
+
+[[query]]
+kind = "dash"
+text = "kill -9"
+want = ["cmd-kill"]
+also = []
+
+[[query]]
+kind = "dash"
+text = "docker run -it shell"
+want = ["cmd-docker"]
+also = []
+
+[[query]]
+kind = "dash"
+text = "git push -force"
+want = ["cmd-push"]
+also = []
+
+[[query]]
+kind = "without"
+text = "soup -lentil -lentils"
+want = ["short-leek-and-potato-soup", "rec-pumpkin", "rec-miso"]
+also = []
+
+[[query]]
+kind = "without"
+text = "router -fritz"
+want = ["router-replace", "router-placement"]
+also = []
+
+[[query]]
+kind = "exactword"
+text = "limitation radio"
+want = ["limitation"]
+also = []
+
+[[query]]
+kind = "exactword"
+text = "limitation"
+want = ["limitation"]
+also = []
+
+[[query]]
+kind = "exactword"
+text = "relative hedwig"
+want = ["relative"]
+also = []
+
+[[query]]
+kind = "exactword"
+text = "universe"
+want = ["universe"]
+also = []
+
+[[query]]
+kind = "exactword"
+text = "organ church"
+want = ["organ"]
+also = []
+
+[[query]]
+kind = "exactword"
+text = "organ"
+want = ["organ"]
+also = []
+
+[[query]]
+kind = "shorttypo"
+text = "oak tabel"
+want = ["short-stain-on-the-oak-table"]
+also = []
+
+[[query]]
+kind = "shorttypo"
+text = "birthday caek"
+want = ["short-birthday-cake-for-lio"]
+also = []
+
+[[query]]
+kind = "shorttypo"
+text = "ice machnie"
+want = ["ice-machine"]
+also = []
+
+[[query]]
+kind = "shorttypo"
+text = "fridge pome"
+want = ["packing-poem", "short-fridge"]
+also = []
+
+[[query]]
+kind = "shorttypo"
+text = "offcie move"
+want = ["p-move"]
+also = []
+
+[[query]]
+kind = "shorttypo"
+text = "brigde"
+want = ["directions"]
+also = []
+
+[[query]]
+kind = "shorttypo"
+text = "stoev"
+want = ["denmark-packing"]
+also = []
+
+[[query]]
+kind = "slashdate"
+text = "03/14/2026"
+want = ["j-*-2026-03-14"]
+also = []
+
+[[query]]
+kind = "slashdate"
+text = "3/14/2026 journal"
+want = ["j-*-2026-03-14"]
+also = []
+
+[[query]]
+kind = "slashdate"
+text = "14/03/2026"
+want = ["j-*-2026-03-14"]
+also = []
+
+[[query]]
+kind = "slashdate"
+text = "05/02/2026 journal"
+want = ["j-*-2026-05-02"]
+also = []
+
+[[query]]
+kind = "slashdate"
+text = "09/07/2026 team meeting"
+want = ["tm-2026-09-07"]
+also = []
+
+[[query]]
+kind = "slashdate"
+text = "7/9/2026 team meeting"
+want = ["tm-2026-09-07"]
+also = []
+
+[[query]]
+kind = "slashdate"
+text = "06/08/2026 meeting"
+want = ["tm-2026-06-08"]
+also = []
+
+[[query]]
+kind = "initials"
+text = "mtbf"
+want = ["mtbf"]
+also = []
+
+[[query]]
+kind = "initials"
+text = "sla nordhavn"
+want = ["sla"]
+also = []
+
+[[query]]
+kind = "initials"
+text = "kpi"
+want = ["kpi"]
+also = []
+
+[[query]]
+kind = "initials"
+text = "standard operating procedure returns"
+want = ["sop"]
+also = []
+
+[[query]]
+kind = "initials"
+text = "bring your own device"
+want = ["byod"]
+also = []
+
+[[query]]
+kind = "copies"
+text = "opening checklist"
+want = ["opening-other"]
+also = ["one of opening-*"]
+# All of them are called just that, and stay above whatever only says it: see README.md.
+also_now = ["opening-*"]
+
+[[query]]
+kind = "copies"
+text = "restart order"
+want = ["restart-other"]
+also = ["one of restart-*"]
+# All of them are called just that, and stay above whatever only says it: see README.md.
+also_now = ["restart-*"]
+
+[[query]]
+kind = "copies"
+text = "opening checklist lights"
+want = ["opening-other"]
+also = ["one of opening-*"]
+
+[[query]]
+kind = "copies"
+text = "restart order storage"
+want = ["restart-other"]
+also = ["one of restart-*"]

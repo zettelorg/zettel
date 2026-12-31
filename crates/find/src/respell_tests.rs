@@ -48,38 +48,42 @@ fn a_word_that_occurs_stays() {
     // On few pages, but nothing better is near.
     assert_eq!(respelled("espresso machine"), [""; 0]);
     assert_eq!(respelled("report "), [""; 0]);
-    // A much more common neighbour casts doubt on it.
-    assert_eq!(respelled("recieve "), ["receive 85", "~receiv 77"]);
+    // However common a neighbour is.
+    assert_eq!(respelled("recieve "), [""; 0]);
 }
 
 #[test]
 fn an_unknown_word_with_a_known_stem_gets_the_spelling_of_that_stem() {
-    assert_eq!(respelled("insurence "), ["insurance 85", "~insur 77"]);
+    assert_eq!(respelled("insurence "), ["insurance 30", "~insuranc 25"]);
 }
 
 #[test]
 fn two_errors_are_tried_when_one_finds_nothing() {
-    assert_eq!(respelled("lasanga "), ["lasagne 70", "~lasagn 63"]);
-    assert_eq!(respelled("lsnga "), [""; 0]);
+    assert_eq!(respelled("lasanga "), ["lasagne 24", "~lasagn 21"]);
+    // Nothing is near. They can still be the first letters of other words.
+    assert_eq!(respelled("lsnga "), ["@lsnga 14"]);
 }
 
 #[test]
 fn an_unfinished_word_is_no_error() {
-    assert_eq!(respelled("passw res"), ["passw* 75"]);
-    assert_eq!(respelled("budge plan"), ["budge* 75"]);
+    assert_eq!(respelled("passw res"), ["passw* 47"]);
+    assert_eq!(respelled("budge plan"), ["budge* 47"]);
 }
 
 #[test]
 fn a_known_beginning_is_respelled_only_if_it_is_rare() {
     // As it is typed, "passw" begins a word, so there is nothing to doubt.
     assert_eq!(respelled("passw"), [""; 0]);
-    assert_eq!(respelled("pasw"), ["passwords 75", "~password 68"]);
+    assert_eq!(
+        respelled("pasw"),
+        ["@pasw 14", "passwords 26", "~password 22"]
+    );
 }
 
 #[test]
 fn one_word_can_be_two() {
-    assert_eq!(respelled("holzhaus "), ["holz*&haus* 60"]);
-    assert_eq!(respelled("holzhäuser ")[0], "holz*&hauser* 60");
+    assert_eq!(respelled("holzhaus "), ["holz*&haus* 30"]);
+    assert_eq!(respelled("holzhäuser ")[0], "holz*&hauser* 30");
     assert_eq!(respelled("holzofen "), [""; 0]);
 }
 
@@ -105,7 +109,7 @@ fn whole_words_come_before_beginnings() {
     };
     let spellings = show(&terms).remove(0);
     let place = |spelling| spellings.iter().position(|found| found == spelling);
-    assert!(place("contact 85").is_some_and(|whole| Some(whole) < place("contracts 75")));
+    assert!(place("contact 30").is_some_and(|whole| Some(whole) < place("contracts 26")));
 }
 
 #[test]
@@ -119,7 +123,7 @@ fn at_most_six_spellings_are_tried() {
     };
     let spellings = show(&terms)[0]
         .iter()
-        .filter(|s| s.ends_with("ord 75"))
+        .filter(|s| s.ends_with("ord 26"))
         .count();
     assert_eq!(spellings, SPELLINGS);
 }
@@ -158,7 +162,7 @@ proptest! {
     fn one_more_error_never_raises_the_credit(is_beginning: bool, has_other_first_letter: bool) {
         let guess = |errors| Guess { found: similar(errors), is_beginning, has_other_first_letter };
         let [one, two] = [Errors::One, Errors::Two].map(guess);
-        prop_assert!(two.credit() < one.credit() && one.credit() < Share::ALL);
+        prop_assert!(two.proof().share() < one.proof().share() && one.proof().share() < Evidence::Respelled.most());
         prop_assert!(two.cost() > one.cost());
     }
 }

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import {
   call,
@@ -11,23 +11,24 @@ import {
   workspaceId,
 } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
-import { heading, join, makePage, menuOf, pageAddress, teamSpace, tree } from "./support/pages.ts";
+import { heading, join, makePage, menuOf, teamSpace, tree } from "./support/pages.ts";
 import { comeToRest } from "./support/rest.ts";
 import {
   answer,
   box,
+  foundLate,
   group,
   hit,
   holdAnswer,
-  inText,
   line,
   marked,
   nodes,
   openSwitcher,
+  pagesFound,
   SEARCH,
-  searchFor,
   selected,
 } from "./support/search.ts";
+import { searchable, write } from "./support/typed.ts";
 
 /**
  * Search in the text of pages, from the quick switcher.
@@ -41,7 +42,9 @@ const bob = { name: "Bob", email: "bob@example.org", password: "tidy otter marma
 const W = "/api/workspaces/{workspace_id}";
 
 test.describe("with answers that the test gives", () => {
-  test("what the server finds comes last, and a late answer moves nothing", async ({ page }) => {
+  test("what the server finds comes below the titles, in one list, and moves nothing", async ({
+    page,
+  }) => {
     await claim(page, ana, "Family");
     const space_id = await teamSpace(page, "General");
     for (const title of ["Apple pie", "Minutes of May", "Annual leave", "שלום עולם"]) {
@@ -62,7 +65,7 @@ test.describe("with answers that the test gives", () => {
     const before = await selected(page).boundingBox();
     // The answer arrives: one row below, the page found by its title not again, nothing moved.
     release();
-    await expect(inText(page)).toHaveText([/^Minutes of May/]);
+    await expect(pagesFound(page)).toHaveText([/^Apple pie/, /^Minutes of May/]);
     await expect(selected(page)).toHaveText(/^Apple pie/);
     expect(await selected(page).boundingBox()).toEqual(before);
 
@@ -96,7 +99,12 @@ test.describe("with answers that the test gives", () => {
       hit(all.get("Annual leave"), {
         found_as: marked("", "Vacation", ""),
         path: [{ step: "space", name: "General" }, { step: "hidden" }],
-        snippet: { parts: marked(long, "three weeks", " asks first"), start: "cut", end: "cut" },
+        snippet: {
+          parts: marked(long, "three weeks", " asks first"),
+          start: "cut",
+          end: "cut",
+          heading: null,
+        },
         reason: { why: "without", words: ["policy"] },
       }),
       hit(all.get("שלום עולם"), {
@@ -104,12 +112,13 @@ test.describe("with answers that the test gives", () => {
           parts: marked("", "שלום", " לכולם, זה דף בעברית"),
           start: "whole",
           end: "whole",
+          heading: null,
         },
       }),
     ]);
     await openSwitcher(page);
     await page.keyboard.type("vacation policy");
-    const rows = inText(page);
+    const rows = pagesFound(page);
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toContainText("Annual leave also Vacation");
     await expect(rows.first()).toContainText("General / …");
@@ -209,7 +218,7 @@ test.describe("with answers that the test gives", () => {
 
     // The server has a page with all that was typed: it comes below, and is the one Enter opens.
     release();
-    await expect(inText(page)).toHaveText([/^Minutes of May/]);
+    await expect(foundLate(page)).toHaveText([/^Minutes of May/]);
     await expect(similar).toHaveText([/^Apple pie/]);
     expect(await similar.first().boundingBox()).toEqual(before);
     await expect(selected(page)).toHaveText(/^Minutes of May/);
@@ -235,31 +244,6 @@ test.describe("with answers that the test gives", () => {
 
 test.describe("against the server's own search", () => {
   /** Writes `text` into the page with this id, as Ana. */
-  async function write(page: Page, id: string, text: string): Promise<void> {
-    await page.goto(pageAddress(id));
-    const body = page.getByRole("textbox", { name: "Page text" });
-    await body.click();
-    await page.keyboard.type(text);
-  }
-
-  /**
-   * Waits until a search finds something. The server reads a page a moment after it was changed, and
-   * an open list keeps what it was told for a while.
-   */
-  async function searchable(page: Page, text: string, tag_ids: string[] = []) {
-    const workspace_id = await workspaceId(page, "family");
-    const found = async () => {
-      const { status, body } = await call(page, `POST ${W}/search`, {
-        path: { workspace_id },
-        body: searchFor(text, tag_ids),
-      });
-      // A refusal is no search that has not found it yet.
-      expect(status, JSON.stringify(body)).toBe(200);
-      return itemsIn(body).length > 0;
-    };
-    await expect.poll(found, { timeout: 15_000 }).toBe(true);
-  }
-
   test("what is typed into a page is found in another browser", async ({ page, browser }) => {
     await signIn(page, ana);
     const bobs = await join(page, browser, bob, "member");
@@ -271,8 +255,8 @@ test.describe("against the server's own search", () => {
     await searchable(bobs, "quince");
     await openSwitcher(bobs);
     await bobs.keyboard.type("quince");
-    await expect(inText(bobs).first()).toContainText("Garden");
-    await expect(inText(bobs).first().locator("mark")).toHaveText(["quince"]);
+    await expect(pagesFound(bobs).first()).toContainText("Garden");
+    await expect(pagesFound(bobs).first().locator("mark")).toHaveText(["quince"]);
     await bobs.context().close();
   });
 
@@ -283,9 +267,9 @@ test.describe("against the server's own search", () => {
     await expect(tree(bobs)).toBeVisible();
     await openSwitcher(bobs);
     await bobs.keyboard.type("quince");
-    await expect(inText(bobs)).toHaveText([/^Garden/]);
+    await expect(pagesFound(bobs)).toHaveText([/^Garden/]);
     await menuOf(page, "Garden", "Move to trash");
-    await expect(inText(bobs)).toHaveCount(0);
+    await expect(pagesFound(bobs)).toHaveCount(0);
     await bobs.context().close();
   });
 
@@ -318,16 +302,16 @@ test.describe("against the server's own search", () => {
     }
   });
 
-  test("a misspelt title finds its page as a similar one, unless a page has the word as it was typed", async ({
+  test("a misspelt title finds its page, below a page that has the word as it was typed", async ({
     page,
   }) => {
     await signIn(page, ana);
     await expect(tree(page)).toBeVisible();
     await openSwitcher(page);
-    // Nothing in the workspace has "aple": the server has no page with all of it, and says so.
+    // Nothing in the workspace has "aple".
     await page.keyboard.type("aple pie");
-    const similar = group(page, "Similar titles").getByRole("option");
-    await expect(similar.first()).toHaveText(/^Apple pie/);
+    await expect(pagesFound(page).first()).toHaveText(/^Apple pie/);
+    await expect(line(page, "Read “aple” as “apple”.")).toBeVisible();
     await expect(selected(page)).toHaveText(/^Apple pie/);
     await expect(line(page, "Nothing found")).toHaveCount(0);
     await page.keyboard.press("Enter");
@@ -341,7 +325,7 @@ test.describe("against the server's own search", () => {
     await searchable(page, "recieve");
     await openSwitcher(page);
     await page.keyboard.type("aple");
-    await expect(inText(page).first()).toHaveText(/^Spelling/);
+    await expect(pagesFound(page).first()).toHaveText(/^Spelling/);
     await expect(selected(page)).toHaveText(/^Spelling/);
   });
 

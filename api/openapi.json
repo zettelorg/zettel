@@ -5877,6 +5877,20 @@
         ],
         "type": "string"
       },
+      "FoundIn": {
+        "description": "Where a page has something of what was looked for.",
+        "enum": [
+          "title",
+          "other_name",
+          "heading",
+          "text",
+          "tag",
+          "comment",
+          "page_above",
+          "author"
+        ],
+        "type": "string"
+      },
       "FoundSpace": {
         "description": "A space whose name was found. Its pages are not in the results for that.",
         "properties": {
@@ -9685,6 +9699,10 @@
           },
           "question": {
             "$ref": "#/components/schemas/AiQuestion"
+          },
+          "today": {
+            "$ref": "#/components/schemas/Day",
+            "description": "Which day it is for whoever asks: what \"today\" and \"this month\" mean. Left out, it is the day in UTC. No other than the\nday before that one or after it."
           }
         },
         "required": [
@@ -13608,6 +13626,38 @@
         ],
         "type": "object"
       },
+      "QueryRead": {
+        "description": "How the text of a search was understood, where that may not be what was meant.",
+        "properties": {
+          "excluded": {
+            "description": "What stood behind a dash: a page that has it is not in the answer.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ignored": {
+            "description": "Common words that no page has to have.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "not_found": {
+            "description": "Words, and words in quotes, that no page has as they were typed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ignored",
+          "excluded",
+          "not_found"
+        ],
+        "type": "object"
+      },
       "QuotedWords": {
         "description": "Words of a page, as they are read or as Markdown: of one paragraph, list item, heading or cell.",
         "format": "several-lines",
@@ -14805,12 +14855,58 @@
         "type": "string"
       },
       "SearchCertainty": {
-        "description": "Whether a page has all that was typed. All `complete` ones come before the first `guessed` one.",
+        "description": "Whether a page is sure to have all that was typed. What lacks a word comes after every page that has all of them.",
         "enum": [
           "complete",
           "guessed"
         ],
         "type": "string"
+      },
+      "SearchCount": {
+        "description": "How many pages have all that was typed.",
+        "oneOf": [
+          {
+            "properties": {
+              "counted": {
+                "enum": [
+                  "all"
+                ],
+                "type": "string"
+              },
+              "pages": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "pages",
+              "counted"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "So many, and maybe more: they were not all looked at.",
+            "properties": {
+              "counted": {
+                "enum": [
+                  "at_least"
+                ],
+                "type": "string"
+              },
+              "pages": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "pages",
+              "counted"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "SearchCoverage": {
         "description": "How much of a page can be searched. `in_part`: it is very long, and only what comes first is found.",
@@ -14860,6 +14956,13 @@
               "array",
               "null"
             ]
+          },
+          "found_in": {
+            "description": "Where it was found, the places that say most first.",
+            "items": {
+              "$ref": "#/components/schemas/FoundIn"
+            },
+            "type": "array"
           },
           "icon": {
             "oneOf": [
@@ -14974,6 +15077,12 @@
           "url": {
             "description": "Where a browser opens the page.",
             "type": "string"
+          },
+          "words": {
+            "description": "How many words the text of the page has, about.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -14990,6 +15099,8 @@
           "reason",
           "certainty",
           "coverage",
+          "found_in",
+          "words",
           "url"
         ],
         "type": "object"
@@ -15182,8 +15293,12 @@
         "type": "object"
       },
       "SearchResponse": {
-        "description": "The pages that were found. There is no total: it would count pages that the reader cannot see.",
+        "description": "The pages that were found.",
         "properties": {
+          "complete": {
+            "$ref": "#/components/schemas/SearchCount",
+            "description": "Only pages that the reader can see are counted."
+          },
           "index": {
             "$ref": "#/components/schemas/IndexState"
           },
@@ -15204,6 +15319,9 @@
               }
             ]
           },
+          "query": {
+            "$ref": "#/components/schemas/QueryRead"
+          },
           "read_as": {
             "items": {
               "$ref": "#/components/schemas/ReadAs"
@@ -15220,6 +15338,8 @@
         },
         "required": [
           "read_as",
+          "query",
+          "complete",
           "index",
           "items"
         ],
@@ -15317,6 +15437,13 @@
         "properties": {
           "end": {
             "$ref": "#/components/schemas/Edge"
+          },
+          "heading": {
+            "description": "The heading that it stands under, which `read_page` takes as its `heading`; `null` if there is none above it.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "parts": {
             "items": {

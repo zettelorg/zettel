@@ -8,7 +8,7 @@ use zettel_ai::ProviderKey;
 use zettel_api::{AiConnectionId, AiKey, AiProvider};
 use zettel_db::assistant::{KeyOfConnection, SealedKey, StoredConnection};
 
-use crate::vault::{Sealing, Vault};
+use crate::vault::{Resealed, Sealing, Tried, Vault};
 
 /// What a sealed key is for. It opens for nothing else.
 #[derive(Debug, Clone, Copy)]
@@ -63,6 +63,22 @@ pub(super) fn open(vault: &Vault, sealed: &SealedKey, purpose: Purpose<'_>) -> O
     Some(ProviderKey::new(String::from_utf8(opened).ok()?))
 }
 
+/// With which key it opens.
+pub(crate) fn tried(vault: &Vault, stored: &KeyOfConnection) -> Tried {
+    let bound_to = Purpose::from(stored).bytes();
+    vault.try_open(Sealing::ProviderKeys, stored.key.as_bytes(), &bound_to)
+}
+
+/// The same key sealed with the present secret key, if it is sealed with one from before.
+pub(crate) fn seal_again(
+    vault: &Vault,
+    stored: &KeyOfConnection,
+) -> anyhow::Result<Option<SealedKey>> {
+    let bound_to = Purpose::from(stored).bytes();
+    let again = vault.seal_again(Sealing::ProviderKeys, stored.key.as_bytes(), &bound_to)?;
+    Ok(again.map(Resealed::into_bytes).map(SealedKey::new))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,7 +86,8 @@ mod tests {
     const ORIGIN: &str = "https://api.example.org";
 
     fn vault(digits: &str) -> Vault {
-        Vault::new(&crate::SecretKey::parse("ZETTEL_SECRET_KEY", &digits.repeat(32)).unwrap())
+        let key = crate::SecretKey::parse("ZETTEL_SECRET_KEY", &digits.repeat(32)).unwrap();
+        Vault::new(&key.into())
     }
 
     #[test]

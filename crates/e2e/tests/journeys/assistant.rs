@@ -25,12 +25,12 @@ async fn overview(root: &Person) -> Result<AiOverview, CallError> {
 }
 
 /// The one connection that there is.
-async fn connection(root: &Person) -> Result<AiConnection> {
+pub(super) async fn connection(root: &Person) -> Result<AiConnection> {
     let mut all = overview(root).await?.connections;
     all.pop().context("no connection")
 }
 
-fn paid(provider: &MockModels, key: Value) -> Value {
+pub(super) fn paid(provider: &MockModels, key: Value) -> Value {
     json!({
         "name": "Paid",
         "provider": "claude",
