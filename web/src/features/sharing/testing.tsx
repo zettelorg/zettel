@@ -12,6 +12,7 @@ import { Suspense, type ReactNode } from "react";
 import type { AccessEntry, AccessLevel, Invite, PageSharing } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aWorkspace, signedIn } from "@/test/people";
 import { freshQueryClient } from "@/test/render-app";
 import { ana, aPage, ben, design, family, general, groups, gus, page_id } from "@/test/sharing";
@@ -112,9 +113,9 @@ export function serveSharing(sharing: SharedWith, more: MockHandlers = {}, page 
     "GET /api/session": () => signedIn({ workspaces: [aWorkspace({ role: "owner" })] }),
     [`GET ${P}`]: () => page,
     [`GET ${P}/access`]: () => answered(now),
-    [`GET ${P}/guest-invites`]: () => [],
-    [`GET ${W}/members`]: () => family,
-    [`GET ${W}/groups`]: () => groups,
+    [`GET ${P}/guest-invites`]: () => listOf([]),
+    [`GET ${W}/members`]: () => listOf(family),
+    [`GET ${W}/groups`]: () => listOf(groups),
     ...more,
   });
   return {

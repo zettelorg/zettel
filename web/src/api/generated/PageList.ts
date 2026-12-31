@@ -3,10 +3,10 @@ import type { PageId } from "./PageId";
 import type { PageNode } from "./PageNode";
 
 /**
- * One part of a list of pages, by id.
+ * Pages that have something in common, by id.
  */
-export type PageList = { pages: Array<PageNode>, 
+export type PageList = { items: Array<PageNode>, 
 /**
- * The last id of this part, to ask for the next one with; `null` on the last part.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: PageId | null, };

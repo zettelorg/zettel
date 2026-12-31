@@ -171,6 +171,12 @@ export function at(value: unknown, key: string): unknown {
   return entriesOf(value).find(([name]) => name === key)?.[1];
 }
 
+/** What is in a list that the server has answered with, and nothing for any other answer. */
+export function itemsIn(body: unknown): unknown[] {
+  const items = at(body, "items");
+  return Array.isArray(items) ? items : [];
+}
+
 /** The text at `keys` in an answer: `read(body, "link", "url")`. Fails when there is none. */
 export function read(body: unknown, ...keys: string[]): string {
   const value = keys.reduce(at, body);

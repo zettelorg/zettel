@@ -389,7 +389,7 @@ impl<'a> Visitor<'a> {
             let below =
                 below.filter(|it| it.parent == Some(page.id) && self.shown.contains(&it.id));
             let expected: BTreeSet<_> = below.map(|it| it.id).collect();
-            let found: BTreeSet<_> = list.pages.iter().map(|it| it.page_id.0).collect();
+            let found: BTreeSet<_> = list.items.iter().map(|it| it.page_id.0).collect();
             ensure!(found == expected, "below {}: {found:?}", page.title);
         }
         Ok(())

@@ -2,7 +2,7 @@
 
 use axum::Json;
 use axum::extract::State;
-use zettel_api::UnreadWorkspace;
+use zettel_api::UnreadWorkspaceList;
 
 use crate::AppState;
 use crate::app_error::AppError;
@@ -19,13 +19,13 @@ use crate::error::Refusals;
     tag = "me",
     extensions(("x-audience" = json!("session")), ("x-token" = json!("none"))),
     responses(
-        (status = 200, description = "The workspaces with something unread", body = [UnreadWorkspace]),
+        (status = 200, description = "The workspaces with something unread", body = UnreadWorkspaceList),
         Refusals,
     )
 )]
 pub(crate) async fn list_unread_workspaces(
     State(state): State<AppState>,
     CurrentSession(session): CurrentSession,
-) -> Result<Json<Vec<UnreadWorkspace>>, AppError> {
-    Ok(Json(state.db().unread_everywhere(&session).await?))
+) -> Result<Json<UnreadWorkspaceList>, AppError> {
+    Ok(Json(state.db().unread_everywhere(&session).await?.into()))
 }

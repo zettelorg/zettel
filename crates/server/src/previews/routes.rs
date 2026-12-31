@@ -5,10 +5,9 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use serde::Deserialize;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, FetchLinkPreview, LinkPreview, LinkPreviewId, LinkPreviewList,
-    LinkPreviewUse, PageId, WorkspaceId,
+    AccessLevel, ApiErrorCode, FetchLinkPreview, LinkPreview, LinkPreviewList, LinkPreviewUse,
+    PageId, PartOf, WorkspaceId,
 };
 use zettel_db::previews::AskedPreview;
 
@@ -19,16 +18,10 @@ use crate::http::{Body, PathParams, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
-/// `?after=`
-#[derive(Debug, Deserialize)]
-pub(crate) struct AfterPreview {
-    after: Option<LinkPreviewId>,
-}
-
 /// When to come back if too many wait. Each takes some seconds.
 const COME_BACK: Duration = Duration::from_secs(10);
 
-/// Lists what the server has found behind links on a page, oldest first and 100 at a time.
+/// Lists what the server has found behind links on a page, oldest first.
 ///
 /// The title and the description of each are words of other sites. `host` is whose server answered, as this server
 /// found it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and
@@ -47,7 +40,7 @@ const COME_BACK: Duration = Duration::from_secs(10);
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
-        ("after" = Option<LinkPreviewId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<LinkPreviewList>,
     ),
     responses(
         (status = 200, description = "One part of the previews", body = LinkPreviewList),
@@ -58,11 +51,11 @@ pub(crate) async fn list_previews(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Query(AfterPreview { after }): Query<AfterPreview>,
+    Query(part): Query<PartOf<LinkPreviewList>>,
 ) -> Result<Json<LinkPreviewList>, AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::View);
     let page = page.await?;
-    Ok(Json(state.db().page_previews(&page, after).await?))
+    Ok(Json(state.db().page_previews(&page, part).await?))
 }
 
 /// Has the server fetch what a link leads to, for the first time or once more.

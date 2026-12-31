@@ -75,7 +75,7 @@ pub(super) async fn search(
         Some(cause) => Err(AppError::SearchUnavailable(cause.into())),
         // Whoever goes on finds whatever is left.
         None => Ok(SearchResponse {
-            hits: Vec::new(),
+            items: Vec::new(),
             read_as: Vec::new(),
             index: own.on(IndexState::Ready),
             next: None,
@@ -153,7 +153,7 @@ async fn once(
         return Ok(Err(Again::NothingLeft));
     };
     Ok(Ok(SearchResponse {
-        hits,
+        items: hits,
         read_as,
         index: own.on(index_state),
         next,

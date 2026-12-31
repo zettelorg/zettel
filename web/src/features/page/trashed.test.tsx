@@ -18,7 +18,7 @@ const withLevel = (level: Page["level"]): Page => ({
 });
 
 async function openTrashed(page: Page = inTrash, served = serve({ pages: [roadmap, page] })) {
-  served.api.mock({ [`GET ${W}/trash`]: () => ({ pages: [], next: null }) });
+  served.api.mock({ [`GET ${W}/trash`]: () => ({ items: [], next: null }) });
   const app = await open(addressOf(page, "plan"), served);
   await screen.findByText("This page is in the trash");
   return { ...app, served };
@@ -81,7 +81,12 @@ describe("a page in the trash", () => {
         served.change(plan);
         return plan;
       },
-      [`GET ${P}/public-links`]: () => ({ allowed: "yes", links: [aPublicLink()], above: [] }),
+      [`GET ${P}/public-links`]: () => ({
+        allowed: "yes",
+        items: [aPublicLink()],
+        next: null,
+        above: [],
+      }),
     });
     await user.click(screen.getByRole("button", { name: "Restore" }));
     const question = await screen.findByRole("alertdialog", { name: "Make “Plan” public?" });

@@ -182,7 +182,9 @@ pub(super) fn cases() -> Vec<Case> {
             op: "GET /api/workspaces/{workspace_id}/trash",
             path: in_workspace,
             // After a moment in the year 2100.
-            query: |_| "?after=4102444800000000_00000000-0000-7000-8000-000000000000".to_owned(),
+            query: |_| {
+                "?after=4102444800000000_00000000-0000-7000-8000-000000000000&limit=20".to_owned()
+            },
             body: no_body,
             caller: Caller::Member,
             success: StatusCode::OK,

@@ -4,6 +4,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import type { AdminUser } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 
 /** What the tests of the accounts page share: five accounts, the server, and a row's menu. */
@@ -49,7 +50,7 @@ export function serve(more: MockHandlers = {}) {
   let users = [ana, ben, cy, dee];
   const api = mockApi({
     "GET /api/session": () => signedIn({ instance_role: "admin" }),
-    "GET /api/admin/users": () => users,
+    "GET /api/admin/users": () => listOf(users),
     ...more,
   });
   return {

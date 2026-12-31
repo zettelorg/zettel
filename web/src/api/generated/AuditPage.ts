@@ -3,10 +3,10 @@ import type { AuditEntry } from "./AuditEntry";
 import type { AuditEntryId } from "./AuditEntryId";
 
 /**
- * Up to 100 entries, newest first.
+ * What was done, newest first.
  */
-export type AuditPage = { entries: Array<AuditEntry>, 
+export type AuditPage = { items: Array<AuditEntry>, 
 /**
- * Where the next page starts; `null` on the last one.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: AuditEntryId | null, };

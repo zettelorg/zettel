@@ -20,7 +20,7 @@ async fn a_comment_is_deleted_by_its_author_or_with_full_access() -> Result<()> 
     let answer = format!("{open}/comments/{}", comments.answer.0);
     let log = async || {
         let log = send(&app, owner, Method::GET, &uri(a, "/audit"), Value::Null).await?;
-        let entries = log.json::<AuditPage>()?.entries.into_iter();
+        let entries = log.json::<AuditPage>()?.items.into_iter();
         anyhow::Ok(
             entries
                 .map(|it| (it.action, it.subject))
@@ -52,7 +52,7 @@ async fn a_comment_is_deleted_by_its_author_or_with_full_access() -> Result<()> 
     let left = send(&app, guest, Method::GET, &open, Value::Null).await?;
     let left: ThreadWithComments = left.json()?;
     assert_eq!(
-        left.comments.iter().map(|it| it.id).collect::<Vec<_>>(),
+        left.items.iter().map(|it| it.id).collect::<Vec<_>>(),
         [comments.question]
     );
 
@@ -97,13 +97,13 @@ async fn a_thread_is_deleted_with_full_access_alone() -> Result<()> {
 
     let log = send(&app, owner, Method::GET, &uri(a, "/audit"), Value::Null).await?;
     let log: AuditPage = log.json()?;
-    let actions: Vec<_> = log.entries.iter().map(|it| it.action).collect();
+    let actions: Vec<_> = log.items.iter().map(|it| it.action).collect();
     assert_eq!(actions, [AuditAction::ThreadRemoved]);
     let said = "SELECT id::text FROM comments WHERE thread_id = $1::uuid";
     assert_eq!(db.texts(said, &[&comments.open.0.to_string()]).await?, []);
     // The other thread of the page is as it was.
     let other = thread(a, pages.extended, comments.resolved);
     let other = send(&app, member, Method::GET, &other, Value::Null).await?;
-    assert_eq!(other.json::<ThreadWithComments>()?.comments.len(), 1);
+    assert_eq!(other.json::<ThreadWithComments>()?.items.len(), 1);
     db.close().await
 }

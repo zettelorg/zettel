@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, PageId, PageNode, PageSpot, PageTitle, PageTree, Placement, Space, TreeDepth,
-    TreeItem, TreeItemId, TreeItemKind, TreeLimit, TreeThing,
+    ApiErrorCode, Limit, ListLimit, PageId, PageNode, PageSpot, PageTitle, PageTree, PartOf,
+    Placement, Space, TreeDepth, TreeItem, TreeItemId, TreeItemKind, TreeThing,
 };
 use zettel_db::{Db, PageIds, Scope, TreeFrom, WantedTree};
 
@@ -25,11 +25,11 @@ type Places = BTreeMap<(TreeItemId, u8), usize>;
 impl Outline {
     /// Everything there is, from the list of all pages.
     pub(super) async fn read(db: &Db, reader: &Scope) -> Result<Self> {
-        let all = db.every_page(reader, None).await?;
+        let all = db.every_page(reader, PartOf::default()).await?;
         ensure!(all.next.is_none(), "there are more pages than one part has");
         Ok(Self {
             spaces: db.spaces(reader).await?,
-            pages: all.pages,
+            pages: all.items,
         })
     }
 
@@ -158,7 +158,7 @@ impl Outline {
             return Ok(());
         };
         let whole = Whole::new(whole);
-        for limit in [TreeLimit::MAX, TreeLimit::try_from(limit)?] {
+        for limit in [Limit::MOST, Limit::read(Some(ListLimit::try_from(limit)?))?] {
             let mut wanted = WantedTree {
                 from: from.clone(),
                 depth,
@@ -192,7 +192,7 @@ pub(super) fn usual(from: TreeFrom) -> WantedTree {
     WantedTree {
         from,
         depth: TreeDepth::default(),
-        limit: TreeLimit::default(),
+        limit: Limit::USUAL,
     }
 }
 

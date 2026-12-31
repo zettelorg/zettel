@@ -2,7 +2,8 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, NotificationId, NotificationState, RestrictKeep, TokenScope, Unread, UserId,
+    ApiErrorCode, NotificationId, NotificationState, PartOf, RestrictKeep, TokenScope, Unread,
+    UserId,
 };
 use zettel_db::{Refusal, Scope};
 
@@ -200,8 +201,10 @@ async fn a_long_inbox_comes_in_parts_and_counts_to_more_than_99() -> Result<()> 
         db.unread(&stage.member).await?,
         Unread::counted(Unread::LOOKED_FOR)
     );
-    let first = db.notifications(&stage.member, None, None).await?;
-    assert_eq!((first.notifications.len(), first.next), (50, Some(all[49])));
+    let first = db
+        .notifications(&stage.member, None, PartOf::default())
+        .await?;
+    assert_eq!((first.items.len(), first.next), (50, Some(all[49])));
     let left = db.set_notifications_read(&stage.member, all[5]).await?;
     assert_eq!(left, exactly(5));
     let left = db.set_notification_state(&stage.member, all[104], UNREAD);

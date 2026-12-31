@@ -3,8 +3,8 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessChangeConsent, ApiErrorCode, ChangePage, ChangedPage, IconOrNone, MovePage, NewPlace,
-    OtherName, PageEdit, PageId, PageMove, PageRestore, PageTitle, PageWas, PlaceWas, RestrictKeep,
-    TokenActivityId, TokenScope,
+    OtherName, PageEdit, PageId, PageMove, PageRestore, PageTitle, PageWas, PartOf, PlaceWas,
+    RestrictKeep, TokenActivityId, TokenScope,
 };
 
 use super::support::{Stage, below};
@@ -212,7 +212,10 @@ async fn a_line_about_a_rename_says_what_the_page_was_called() -> Result<()> {
     // Nothing became another one.
     rename(page, "Money").await?;
     let lines = async || {
-        let lines = db.token_activity(&stage.member, None).await?.entries;
+        let lines = db
+            .token_activity(&stage.member, PartOf::default())
+            .await?
+            .items;
         let lines = lines.into_iter().filter(|it| it.operation == "change_page");
         anyhow::Ok(lines.map(|it| it.was).collect::<Vec<_>>())
     };

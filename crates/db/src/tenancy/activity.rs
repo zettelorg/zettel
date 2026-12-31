@@ -9,14 +9,13 @@ use sqlx::types::time::{Date, OffsetDateTime};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 use zettel_api::{
-    ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, PageSwap, PageWas, ParentRef, SeveralPages,
-    SpaceId, Swap, TokenActivity, TokenActivityId, TokenActivityPage, TokenReads, UserId,
-    WorkspaceId,
+    ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, PageSwap, PageWas, ParentRef, PartOf,
+    SeveralPages, SpaceId, Swap, TokenActivity, TokenActivityId, TokenActivityPage, TokenReads,
+    UserId, WorkspaceId,
 };
 
 use super::read_all;
 use crate::access::{as_reader, readable_cte};
-use crate::audit::{PAGE_ROWS, without_the_extra_row};
 use crate::codec::decode;
 use crate::tree::{part, texts};
 use crate::write::{Subject, WorkspaceTx, waits_for_nothing};
@@ -368,8 +367,7 @@ impl Db {
         });
     }
 
-    /// One page of what programs changed with the caller's own tokens in this workspace, newest first: the
-    /// entries before `before`, or the latest.
+    /// A part of what programs changed with the caller's own tokens in this workspace, newest first.
     ///
     /// # Errors
     ///
@@ -377,7 +375,7 @@ impl Db {
     pub async fn token_activity(
         &self,
         scope: &Scope,
-        before: Option<TokenActivityId>,
+        wanted: PartOf<TokenActivityPage>,
     ) -> Result<TokenActivityPage, DbError> {
         // The page may have been below one that its owner could not see even then. And what a page was called is for
         // whoever can open it, also after the token had it.
@@ -409,16 +407,13 @@ impl Db {
             ),
             scope,
         )
-        .bind(part::before(before.map(|entry| entry.0)))
-        .bind(i64::from(PAGE_ROWS))
+        .bind(part::before(wanted.after.map(|entry| entry.0)))
+        .bind(part::limit(wanted.limit))
         .fetch_all(&self.pool)
         .await?;
-        let (rows, has_more) = without_the_extra_row(rows);
-        let last = rows.last().map(|row| TokenActivityId(row.id));
-        Ok(TokenActivityPage {
-            entries: read_all(rows)?,
-            next: last.filter(|_| has_more),
-        })
+        let (rows, next) = part::cut(rows, wanted.limit, |row| TokenActivityId(row.id));
+        let items = read_all(rows)?;
+        Ok(TokenActivityPage { items, next })
     }
 
     /// Adds to what each token has read today. All of it is stored, or nothing. A token that has ended

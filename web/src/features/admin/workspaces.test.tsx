@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import type { AdminWorkspace } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { daysFromNow, testId, testSlug } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
@@ -25,7 +26,7 @@ async function open() {
   let all = [garden, old];
   const api = mockApi({
     "GET /api/session": () => signedIn({ instance_role: "admin" }),
-    "GET /api/admin/workspaces": () => all,
+    "GET /api/admin/workspaces": () => listOf(all),
   });
   renderApp("/admin/workspaces");
   const table = await screen.findByRole("table", { name: "Workspaces on this server" });

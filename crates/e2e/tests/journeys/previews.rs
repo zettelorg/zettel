@@ -31,7 +31,7 @@ async fn ask(who: &Member, page: PageId, href: &str) -> Result<LinkPreview> {
 
 async fn seen(who: &Member, page: PageId) -> Result<Vec<LinkPreview>> {
     let list = who.call("list_previews", &[&page]);
-    Ok(list.get::<LinkPreviewList>().await?.previews)
+    Ok(list.get::<LinkPreviewList>().await?.items)
 }
 
 async fn until_done(who: &Member, page: PageId) -> Result<Vec<LinkPreview>> {
@@ -178,7 +178,7 @@ async fn a_page_that_was_made_with_its_files_has_them_after_a_crash() -> Result<
     let text = member.call("read_page", &[&page]);
     let text = text.get::<MarkdownBody>().await?.markdown;
     let list = member.call("list_files", &[&page]);
-    let list = list.get::<FileList>().await?.files;
+    let list = list.get::<FileList>().await?.items;
     assert_eq!(list.len(), 4);
     for file in list {
         let address = format!("(zettel:file/{})", file.id.0);

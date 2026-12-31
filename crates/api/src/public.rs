@@ -9,6 +9,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::body::decided;
+use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
     BlockColor, CellKind, CellSpan, CodeLanguage, DisplayName, FileId, HeadingLevel, HtmlHeight,
@@ -130,14 +131,13 @@ pub enum PublicAbove {
     HiddenPage,
 }
 
-/// How a page can be read without an account.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct PagePublicLinks {
-    pub allowed: PublicLinksAllowed,
-    /// The page's own links, the newest first. There are 20 at most.
-    pub links: Vec<PublicLink>,
-    /// The pages above whose links show this page too, the nearest first, each once.
-    pub above: Vec<PublicAbove>,
+wire_list! {
+    /// How a page can be read without an account: its own links, the newest first. There are 20 at most.
+    PagePublicLinks of PublicLink, whole, {
+        allowed: PublicLinksAllowed,
+        /// The pages above whose links show this page too, the nearest first, each once.
+        above: Vec<PublicAbove>,
+    }
 }
 
 /// A public link and its address.
@@ -188,13 +188,11 @@ pub struct WorkspacePublicLink {
     pub link: PublicLink,
 }
 
-/// Up to 100 public links of a workspace, the newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct WorkspacePublicLinks {
-    pub allowed: PublicLinksAllowed,
-    pub links: Vec<WorkspacePublicLink>,
-    /// The last id of this part, to ask for the next one with; `null` on the last part.
-    pub next: Option<PublicLinkId>,
+wire_list! {
+    /// The public links of a workspace, the newest first.
+    WorkspacePublicLinks of WorkspacePublicLink, after PublicLinkId, at most 100, {
+        allowed: PublicLinksAllowed,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
@@ -238,12 +236,9 @@ pub struct PublicPage {
     pub files: Vec<StoredFile>,
 }
 
-/// Up to 200 pages directly below another one, in their order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct PublicPageList {
-    pub pages: Vec<PublicPageRef>,
-    /// The last id of this part, to ask for the next one with; `null` on the last part.
-    pub next: Option<PageId>,
+wire_list! {
+    /// The pages directly below another one, in their order.
+    PublicPageList of PublicPageRef, after PageId, at most 200
 }
 
 /// One block of a page, for a visitor.

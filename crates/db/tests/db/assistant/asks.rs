@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, ApiErrorCode, FileId, PageOrder, SpaceAssistant, UserId, WorkspaceId,
+    AccessLevel, ApiErrorCode, FileId, PageOrder, PartOf, SpaceAssistant, UserId, WorkspaceId,
     WorkspaceRole,
 };
 use zettel_db::{Authority, Db, Principal, Reach, Refusal, Scope};
@@ -336,7 +336,7 @@ async fn the_assistant_is_told_the_titles_of_open_pages_and_the_name_of_nobody()
         let page = db.page(&page).await?;
         told(page.created_by.map(|person| person.user_id));
         told(page.edited_by.map(|editor| editor.person.user_id));
-        let trash = db.trash(scope, None).await?.pages;
+        let trash = db.trash(scope, PartOf::default()).await?.items;
         assert!(!trash.is_empty(), "nothing is in the trash");
         for line in trash {
             told(line.by.map(|person| person.user_id));

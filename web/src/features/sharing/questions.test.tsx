@@ -7,6 +7,7 @@ import type { PageSharing } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 
 import { ShareButton } from "./ShareButton";
 import { levelSet } from "@/test/sharing";
@@ -282,7 +283,7 @@ describe("what the dialog says about the reader", () => {
   it("calls a page without a title that, in the dialog and in its questions", async () => {
     serveSharing(restricted, {
       [`GET ${P}`]: () => aPage({ title: "", ...atTop() }),
-      [`GET ${W}/spaces`]: () => [aSpace()],
+      [`GET ${W}/spaces`]: () => listOf([aSpace()]),
     });
     const user = userEvent.setup();
     renderInWorkspace(<ShareButton page={page_id} isPublic={false} />);

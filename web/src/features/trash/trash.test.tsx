@@ -58,7 +58,7 @@ describe("the trash", () => {
     const user = userEvent.setup();
     let fail = true;
     serve([plan], {
-      [`GET ${W}/trash`]: () => (fail ? apiFailure("unavailable") : { pages: [plan], next: null }),
+      [`GET ${W}/trash`]: () => (fail ? apiFailure("unavailable") : { items: [plan], next: null }),
     });
     renderApp(path);
     expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load the trash\./);

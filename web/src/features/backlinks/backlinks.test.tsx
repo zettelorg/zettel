@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PageList } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
+import { listOf } from "@/test/lists";
 import { aNode } from "@/test/pages";
 import { addressOf, openApp, W } from "@/test/workspace";
 
@@ -25,25 +26,25 @@ const section = () => screen.findByRole("region", { name: "Linked from" });
 
 describe("the pages that link to a page", () => {
   it("are listed at its foot, with the titles the tree has now, each as a link", async () => {
-    await open(() => ({ pages: [budget, diary], next: null }));
+    await open(() => ({ items: [budget, diary], next: null }));
     const links = within(await section()).getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual(["💰Budget", "Diary 2026"]);
     expect(links[1]).toHaveAttribute("href", expect.stringContaining("/w/family/p/diary-2026-"));
   });
 
   it("are nothing at all while no page links here", async () => {
-    const { api } = await open(() => ({ pages: [], next: null }));
+    const { api } = await open(() => ({ items: [], next: null }));
     await waitFor(() => expect(api.calls(BACKLINKS)).not.toHaveLength(0));
     await screen.findByRole("heading", { name: "Plan" });
     expect(screen.queryByRole("region", { name: "Linked from" })).not.toBeInTheDocument();
   });
 
   it("come in parts, and the next part is asked for by its last id", async () => {
-    const { user, api } = await open(() => ({ pages: [], next: null }), {
+    const { user, api } = await open(() => ({ items: [], next: null }), {
       [BACKLINKS]: ({ query }): PageList =>
         query["after"] === undefined
-          ? { pages: [budget], next: budget.id }
-          : { pages: [diary], next: null },
+          ? { items: [budget], next: budget.id }
+          : { items: [diary], next: null },
     });
     const links = await section();
     await user.click(within(links).getByRole("button", { name: "Show more" }));
@@ -57,7 +58,7 @@ describe("the pages that link to a page", () => {
   it("say in one quiet line that they could not be loaded, which is not the same as none", async () => {
     let fail = true;
     const { user } = await open(() =>
-      fail ? apiFailure("unavailable") : { pages: [budget], next: null },
+      fail ? apiFailure("unavailable") : { items: [budget], next: null },
     );
     const line = await screen.findByText(/The pages that link here could not be loaded\./);
     // A line, and nothing around it: no heading, no part of the page of its own.
@@ -73,7 +74,7 @@ describe("the pages that link to a page", () => {
 
   it("are asked for again when the reader may open more or less than before", async () => {
     let pages = [budget, diary];
-    const { say } = await open(() => ({ pages, next: null }));
+    const { say } = await open(() => ({ items: pages, next: null }));
     const links = await section();
     expect(within(links).getAllByRole("link")).toHaveLength(2);
     // The diary is taken away from the reader: its title must not stay on the screen.
@@ -86,8 +87,8 @@ describe("the pages that link to a page", () => {
   it("say that the list could not be brought up to date, and ask for all of it again", async () => {
     let fail = false;
     const { say, user, api } = await open(
-      () => (fail ? apiFailure("unavailable") : { pages: [budget], next: null }),
-      { [`GET ${W}/pages`]: () => [budget] },
+      () => (fail ? apiFailure("unavailable") : { items: [budget], next: null }),
+      { [`GET ${W}/pages`]: () => listOf([budget]) },
     );
     const links = await section();
     fail = true;
@@ -105,8 +106,8 @@ describe("the pages that link to a page", () => {
 
   it("are asked for again when a page changes: a link is told by nothing else", async () => {
     let pages = [budget];
-    const { say } = await open(() => ({ pages, next: null }), {
-      [`GET ${W}/pages`]: () => [diary],
+    const { say } = await open(() => ({ items: pages, next: null }), {
+      [`GET ${W}/pages`]: () => listOf([diary]),
     });
     const links = await section();
     expect(within(links).getAllByRole("link")).toHaveLength(1);
@@ -119,7 +120,7 @@ describe("the pages that link to a page", () => {
   });
 
   it("are not asked for by a rename of something else that changes no page", async () => {
-    const { say, api } = await open(() => ({ pages: [budget], next: null }));
+    const { say, api } = await open(() => ({ items: [budget], next: null }));
     await section();
     const before = api.calls(BACKLINKS).length;
     say({ type: "favorites_changed" });

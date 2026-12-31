@@ -1,6 +1,6 @@
 //! The part of the tree that is there so far, while it grows level by level.
 
-use zettel_api::{TreeCursor, TreeDepth, TreeItem, TreeItemKind, TreeLimit};
+use zettel_api::{Limit, PageTree, TreeCursor, TreeDepth, TreeItem, TreeItemKind};
 
 use super::lists::Listed;
 use super::rows::{In, LineIn, Parents};
@@ -37,7 +37,7 @@ pub(super) struct Grown {
 }
 
 impl Grown {
-    pub(super) fn new(limit: TreeLimit) -> Self {
+    pub(super) fn new(limit: Limit<PageTree>) -> Self {
         Self {
             items: Vec::new(),
             above: Vec::new(),
@@ -176,8 +176,8 @@ impl Grown {
 #[cfg(test)]
 mod tests {
     use zettel_api::{
-        PageId, PageKind, PageSpot, PageTitle, Position, SpaceId, SubpageCount, TreePlace,
-        TreeThing,
+        ListLimit, PageId, PageKind, PageSpot, PageTitle, Position, SpaceId, SubpageCount,
+        TreePlace, TreeThing,
     };
 
     use super::super::rows::PageLine;
@@ -232,7 +232,7 @@ mod tests {
     }
 
     fn grown(limit: u16) -> Grown {
-        Grown::new(TreeLimit::try_from(limit).unwrap())
+        Grown::new(Limit::read(ListLimit::try_from(limit).ok()).unwrap())
     }
 
     fn depth(depth: u8) -> TreeDepth {

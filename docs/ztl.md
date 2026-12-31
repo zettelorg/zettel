@@ -176,14 +176,16 @@ end `ztl` with Ctrl-C, and a file that got the name meanwhile is not replaced. [
 ```sh
 export ZTL_SERVER=https://notes.example.org ZTL_WORKSPACE=family ZTL_TOKEN=…
 
-ztl members list -o json | jq -r '.[].display_name'
+ztl members list -o json | jq -r '.items[].display_name'
 ```
 
 - **`-o json`** (or `ZTL_OUTPUT=json`) prints what the server sent, one document on one line. Use it: the text for people may change with any
   release. Control characters in names are written as `\uXXXX`, which every JSON reader turns back.
 - **Results go to standard output,** everything else to standard error.
 - **Nobody is there to answer questions,** so a command that would ask needs `--yes`. Without it nothing is changed.
-- **Long lists come in parts.** `--all` follows them to the end, with one JSON document per part.
+- **Every list is `{"items": […], "next": …}`.** One that can be long comes in parts: `next` says where it goes on, and goes back as
+  `--after`. `--all` follows it to the end, with one JSON document per part, and `--limit` says how many items a part has. Where `next` is
+  always `null` the list is whole.
 - **`--body <FILE>`** takes the whole body as JSON instead of its flags, and `-` takes it from standard input.
 - **Make a token for each script,** with the least scope that is enough. Then you can revoke one without stopping the others.
 - **A flag comes before a variable, and a variable before the profile.** The variables are `ZTL_SERVER`, `ZTL_WORKSPACE`, `ZTL_TOKEN`,

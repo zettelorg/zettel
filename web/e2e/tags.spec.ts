@@ -4,6 +4,7 @@ import {
   call,
   claim,
   expectFits,
+  itemsIn,
   newPerson,
   read,
   signIn,
@@ -38,7 +39,7 @@ const chips = (page: Page): Locator => tags(page).getByRole("listitem");
 /** The names of every tag that the person of `page` is told of. */
 async function tagNames(page: Page): Promise<string[]> {
   const { body } = await call(page, `GET ${W}/tags`, { path: { workspace_id: known.workspace } });
-  return (Array.isArray(body) ? body : []).map((tag: unknown) => read(tag, "name"));
+  return itemsIn(body).map((tag) => read(tag, "name"));
 }
 
 /** Lets somebody change a page, by name. */

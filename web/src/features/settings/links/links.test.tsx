@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkspacePublicLink, WorkspacePublicLinks, WorkspaceRole } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { renderApp } from "@/test/render-app";
 import { aPublicLink } from "@/test/sharing";
 
@@ -50,7 +51,7 @@ const diary: WorkspacePublicLink = {
 const listed = (
   links: WorkspacePublicLink[],
   changes: Partial<WorkspacePublicLinks> = {},
-): WorkspacePublicLinks => ({ allowed: "yes", links, next: null, ...changes });
+): WorkspacePublicLinks => ({ allowed: "yes", items: links, next: null, ...changes });
 
 function serve(
   first: WorkspacePublicLinks,
@@ -61,8 +62,8 @@ function serve(
   const api = mockApi({
     "GET /api/session": () => anaAs(role),
     [LIST]: () => now,
-    [TREE]: () => ({ pages: [], next: null }),
-    [`GET ${W}/spaces`]: () => [],
+    [TREE]: () => ({ items: [], next: null }),
+    [`GET ${W}/spaces`]: () => listOf([]),
     // When a row goes, the focus that was in its question falls to the link of a row beside it,
     // and a link that has the focus asks for its page ahead. Nothing here looks at that answer.
     [`GET ${W}/pages/{page_id}`]: () => apiFailure("not_found"),
@@ -171,15 +172,13 @@ describe("the public links of a workspace", () => {
   it("asks for the next part with the id that the server gave", async () => {
     const { api, user } = serve(listed([plan]), {
       [LIST]: ({ query }) =>
-        query["before"] === plan.link.id
-          ? listed([budget])
-          : listed([plan], { next: plan.link.id }),
+        query["after"] === plan.link.id ? listed([budget]) : listed([plan], { next: plan.link.id }),
     });
     renderApp(path);
     await row(/^Plan/);
     await user.click(await screen.findByRole("button", { name: /more/i }));
     expect(await row(/^Untitled/)).toBeInTheDocument();
-    expect(api.calls(LIST).map(({ query }) => query["before"] ?? null)).toEqual([
+    expect(api.calls(LIST).map(({ query }) => query["after"] ?? null)).toEqual([
       null,
       plan.link.id,
     ]);

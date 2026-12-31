@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { AiStanding, Space, WorkspaceRole } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aSpace } from "@/test/pages";
 import { aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
@@ -46,7 +47,7 @@ const leftBehind = aSpace(4, {
 function open(role: WorkspaceRole, handlers: MockHandlers = {}, spaces: readonly Space[] = [team]) {
   const api = mockApi({
     "GET /api/session": () => signedIn({ workspaces: [aWorkspace({ role })] }),
-    [SPACES]: () => [...spaces],
+    [SPACES]: () => listOf([...spaces]),
     [STANDING]: () => OFF,
     [SETTINGS]: () => theSettings(),
     ...handlers,
@@ -166,7 +167,7 @@ describe("the spaces it may read", () => {
     const sent: unknown[] = [];
     let now = mine;
     const { user } = open("member", {
-      [SPACES]: () => [now],
+      [SPACES]: () => listOf([now]),
       [OPEN]: ({ body }) => {
         sent.push(body);
         now = { ...mine, assistant: "open" };
@@ -188,7 +189,7 @@ describe("the spaces it may read", () => {
 
   it("says before a team space is opened that a page is read for whoever can open that page", async () => {
     const closed: Space = { ...team, assistant: "closed" };
-    const { user } = open("owner", { [SPACES]: () => [closed] });
+    const { user } = open("owner", { [SPACES]: () => listOf([closed]) });
     await user.click(await screen.findByRole("button", { name: "Open Engineering" }));
     const question = await screen.findByRole("alertdialog");
     expect(question).toHaveTextContent("every page of this space that they can open");

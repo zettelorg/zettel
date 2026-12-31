@@ -59,7 +59,19 @@ async fn a_newer_server_is_understood_as_far_as_possible() {
         said.starts_with("ztl: page_locked: somebody edits it. "),
         "{said}"
     );
-    let server = Fake::always(200, r#"[{"id":1,"colour":{"new":[1]}}]"#).await;
+    let server = Fake::always(
+        200,
+        r#"{"items":[{"id":1,"colour":{"new":[1]}}],"next":null}"#,
+    )
+    .await;
     let ran = Home::with_token(&server).run("groups list").await;
     assert_eq!(ran.printed(), "ID  COLOUR.NEW\n1   1\n");
+}
+
+/// Before a list had one shape for all, some were bare. What is there is shown.
+#[tokio::test]
+async fn a_list_of_an_older_server_is_shown() {
+    let server = Fake::always(200, r#"[{"id":1}]"#).await;
+    let ran = Home::with_token(&server).run("groups list").await;
+    assert_eq!(ran.printed(), "ID\n1\n");
 }

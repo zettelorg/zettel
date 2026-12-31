@@ -3,7 +3,6 @@
 export type WireLimits = {
   assistant_answer_chars: 200000;
   assistant_part_chars: 200000;
-  assistant_part_turns: 20;
   body_request_bytes: 8388608;
   cell_chars: 2000;
   cell_things: 100;

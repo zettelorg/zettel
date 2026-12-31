@@ -5,6 +5,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::newtypes::is_forbidden;
+use crate::parts::wire_list;
 use crate::text::wire_text;
 use crate::{
     DisplayName, GroupEffect, GroupFill, GroupName, GroupRule, InviteRole, SsoRuleId, Timestamp,
@@ -150,6 +151,11 @@ pub struct StoredSsoRule {
     pub made_at: Timestamp,
 }
 
+wire_list! {
+    /// The rules, by where they lead.
+    SsoRuleList of StoredSsoRule, whole
+}
+
 /// Where a rule leads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
@@ -208,7 +214,7 @@ pub struct SsoRulePreview {
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     ChangeSsoRules::export_all(config)?;
     SsoRuleEdit::export_all(config)?;
-    StoredSsoRule::export_all(config)?;
+    SsoRuleList::export_all(config)?;
     SsoRulePreview::export_all(config)
 }
 

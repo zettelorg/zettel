@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { hasTabs } from "@/lib/desktop";
+import { listOf } from "@/test/lists";
 import { aNode } from "@/test/pages";
 import { aWorkspace } from "@/test/people";
 import { addressOf, openApp, P, W } from "@/test/workspace";
@@ -37,11 +38,12 @@ describe("the quick switcher, opened", () => {
     const app = await openApp({
       pages,
       more: {
-        [`GET ${W}/recent`]: () => [visit(backup, 0), visit(acks, 3)],
-        [`GET ${W}/favorites`]: () => [
-          { page_id: acks.id, position: aNode(1).sort_key ?? never() },
-          { page_id: packing.id, position: aNode(2).sort_key ?? never() },
-        ],
+        [`GET ${W}/recent`]: () => listOf([visit(backup, 0), visit(acks, 3)]),
+        [`GET ${W}/favorites`]: () =>
+          listOf([
+            { page_id: acks.id, position: aNode(1).sort_key ?? never() },
+            { page_id: packing.id, position: aNode(2).sort_key ?? never() },
+          ]),
       },
     });
     await screen.findByRole("button", { name: /^Search ?Ctrl K$/ });
@@ -220,7 +222,7 @@ describe("actions in the switcher", () => {
 
   it("shows only actions after a >, and runs the chosen one", async () => {
     const { user, router } = await openSwitcher({
-      more: { [`GET ${W}/trash`]: () => ({ pages: [], next: null }) },
+      more: { [`GET ${W}/trash`]: () => ({ items: [], next: null }) },
     });
     await user.keyboard(">");
     await screen.findByRole("group", { name: "Actions" });
@@ -347,7 +349,7 @@ describe("in a browser that cannot run the index of titles", () => {
   it("lists recent pages and favourites, and says that titles cannot be searched", async () => {
     vi.mocked(openTitles).mockImplementation(noTitleIndex);
     const { user } = await openSwitcher({
-      more: { [`GET ${W}/recent`]: () => [visit(backup, 1)] },
+      more: { [`GET ${W}/recent`]: () => listOf([visit(backup, 1)]) },
     });
     expect(options()).toEqual(["🌱Backup and restoreEngineeringyesterday"]);
     await user.keyboard("pack");

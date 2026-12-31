@@ -6,6 +6,7 @@ import type { PageSharing } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { accessChanged, aPublicLink } from "@/test/sharing";
 
 import { ShareButton } from "./ShareButton";
@@ -161,7 +162,7 @@ describe("ending a restriction", () => {
   it("names the space for a page at the top of one", async () => {
     const { confirm } = await stop(restricted, {
       [`GET ${P}`]: () => aPage(atTop()),
-      [`GET ${W}/spaces`]: () => [aSpace()],
+      [`GET ${W}/spaces`]: () => listOf([aSpace()]),
     });
     await waitFor(() =>
       expect(confirm).toHaveTextContent("Everyone with access to the space “General”"),
@@ -218,7 +219,8 @@ describe("ending a restriction", () => {
       ...underRoadmap,
       [`GET ${P}/public-links`]: ({ path }) => ({
         allowed: "yes",
-        links: path.page_id === roadmap ? [aPublicLink()] : [],
+        items: path.page_id === roadmap ? [aPublicLink()] : [],
+        next: null,
         above: [],
       }),
       ...more,

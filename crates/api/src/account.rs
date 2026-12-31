@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::parts::wire_list;
 use crate::words::words;
 use crate::{
     DisplayName, EmailAddress, NewPassword, PasswordInput, ResetToken, SessionId, SetupToken,
@@ -141,6 +142,11 @@ pub struct SessionInfo {
     pub user_agent: Option<String>,
 }
 
+wire_list! {
+    /// The sessions of an account.
+    SessionList of SessionInfo, whole
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     SessionState::export_all(config)?;
     ClaimInstance::export_all(config)?;
@@ -149,7 +155,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     PasswordResetDone::export_all(config)?;
     UpdateProfile::export_all(config)?;
     ChangePassword::export_all(config)?;
-    SessionInfo::export_all(config)
+    SessionList::export_all(config)
 }
 
 #[cfg(test)]

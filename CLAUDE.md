@@ -331,6 +331,12 @@ the field and lists what the caller may see. What a tag's name means is said in 
 whoever puts it on a page and for a search. What a comment says comes as `markdown` or `text`, and `CommentWords` (`crates/api/src/saying.rs`) is the one reading of
 the two. A comment is read as `Reading::Remark`, with what it names already: other words on a link to that are refused (`OtherWords`), because they can be an older name. A model
 gets the Markdown alone, by the type of the answer (`crates/tools/src/comments.rs`).
+**Every answer that is a list is `{ items, next }`**, with whatever else it says beside those, and only `wire_list!` (`crates/api/src/parts.rs`) declares one.
+One that comes `in parts` says there how many items a part has at most: its route has `PartOf<TheList>` among its `params` and reads
+`Query<PartOf<TheList>>`, which is `after` (whatever `next` said, also where the newest comes first) and `limit`, with its bounds in the document. The database takes that
+`PartOf`, asks for `part::limit(…)` rows and makes the part with `part::cut`. A list that is `whole` has a `next` that is always `null`
+(`NoNext`), so it can come in parts later. `zettel-ops` finds the lists (`crates/ops/src/read/lists.rs`), and `gen` names a route that answers with a bare
+list or asks for the next part in another way, and one that is called `list_…` and answers with none. A thing that has a list in it, such as a group with its members, is no list.
 **Names that the document does not have are refused** in every body and every query, by one walk over the document
 (`crates/ops/src/known.rs`, asked by `http/known.rs` and by the tools). Only the routes that monitors and proxies ask take any query
 (`meta::takes_any_query`). No type says `deny_unknown_fields`, and no handler reads JSON but
@@ -487,6 +493,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   such a request, the same one goes out under the same key (`named-once.ts`). Whoever sends the same change again has to do
   so inside `client.ts`. What
   makes a thing with a secret uses `useRemake`.
+- **Lists** are read through `web/src/api/list.ts`: `itemsOf` for one that is always whole, which `tsc` refuses for any other,
+  `nextPart` and `joined` for `useInfiniteQuery`, `findInParts` and `allParts` for whoever goes through the parts. A mock answers with `listOf([…])`
+  (`web/src/test/lists.ts`).
 - **Errors:** `errorBehaviour` in `api/errors.ts` says who shows each code: `sign_in`, `toast`, `page`,
   or `inline`, which the form shows itself with `errorCode`, `errorMessage` and `error.body.field`. Put
   `meta: { handles: ["conflict"] }` on a mutation that explains a `toast` code itself.

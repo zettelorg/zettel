@@ -1,6 +1,7 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { Member, WorkspaceId, WorkspaceRole } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
@@ -17,10 +18,12 @@ export function membersQuery(workspace: WorkspaceId) {
   return queryOptions({
     queryKey: keys.members(workspace),
     queryFn: ({ signal }) =>
-      request(
-        "GET /api/workspaces/{workspace_id}/members",
-        { path: { workspace_id: workspace } },
-        signal,
+      itemsOf(
+        request(
+          "GET /api/workspaces/{workspace_id}/members",
+          { path: { workspace_id: workspace } },
+          signal,
+        ),
       ),
   });
 }

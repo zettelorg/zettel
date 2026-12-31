@@ -258,7 +258,7 @@ async fn answers_and_errors_become_something_a_model_can_read() {
         answer.map_err(Failure::into_body)
     };
     assert_eq!(
-        ask(200, json!([{ "a": 1 }])).await,
+        ask(200, json!({ "items": [{ "a": 1 }] })).await,
         Ok(json!({ "items": [{ "a": 1 }] }))
     );
     assert_eq!(ask(200, json!({ "a": 1 })).await, Ok(json!({ "a": 1 })));

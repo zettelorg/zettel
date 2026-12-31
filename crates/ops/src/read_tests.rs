@@ -90,13 +90,9 @@ fn operations_are_sorted_and_found_by_id_and_by_path() {
 }
 
 #[test]
-fn an_answer_is_one_thing_or_a_list_or_nothing() {
+fn an_answer_is_one_thing_or_bytes_or_nothing() {
     let answer =
         |responses: Value| only(ROUTE, with(good(), &json!({ "responses": responses }))).answer;
-    let list = json!({ "type": "array", "items": reference("Page") });
-    let found = answer(answers(&list));
-    assert!(matches!(&found, Answer::Json(Shape::List(schema)) if schema.name() == "Page"));
-
     let nothing = json!({
         "204": { "description": "" },
         "404": { "$ref": "#/components/responses/ApiError" },
@@ -179,100 +175,6 @@ fn parameters_follow_the_path_and_then_the_query() {
         ]
     );
     assert!(matches!(&found.parameters[2].value, Named::List(schema) if schema.name() == "PageId"));
-}
-
-fn part_of(fields: &Value, name: &str) -> Result<Shape, String> {
-    let types = json!({ "Part": { "type": "object", "properties": fields } });
-    let operation = with(
-        good(),
-        &json!({
-            "operationId": "list_pages", "x-effect": null, "requestBody": null,
-            "parameters": [parameter("query", name, false, &reference("PageId"))],
-            "responses": answers(&reference("Part")),
-        }),
-    );
-    let catalog = read("get /api/pages", operation, &types).map_err(|it| it.to_string())?;
-    let Answer::Json(shape) = &catalog.operations()[0].answer else {
-        panic!("{catalog:?}");
-    };
-    Ok(shape.clone())
-}
-
-#[test]
-fn a_list_with_a_next_and_a_way_to_send_it_is_a_part() {
-    let list = json!({ "type": "array", "items": reference("Page") });
-    let next = json!({ "oneOf": [{ "type": "null" }, reference("PageId")] });
-    for name in ["before", "after"] {
-        let found = part_of(&json!({ "pages": list, "next": next }), name).unwrap();
-        let Shape::Part {
-            whole,
-            items,
-            next,
-            parameter,
-        } = found
-        else {
-            panic!("{found:?}");
-        };
-        assert_eq!(whole.name(), "Part");
-        assert_eq!(
-            (items.as_str(), next.as_str(), parameter.as_str()),
-            ("pages", "next", name)
-        );
-    }
-    let whole = part_of(&json!({ "pages": list }), "after").unwrap();
-    assert!(matches!(whole, Shape::One(_)), "{whole:?}");
-}
-
-/// Otherwise a program would take the first part for everything.
-#[test]
-fn a_next_that_nobody_can_follow_is_refused() {
-    let list = json!({ "type": "array", "items": reference("Page") });
-    let next = json!({ "oneOf": [{ "type": "null" }, reference("PageId")] });
-    let number = json!({ "type": ["integer", "null"] });
-    for (fields, name) in [
-        (json!({ "pages": list, "next": next }), "cursor"),
-        (json!({ "pages": list, "next": number }), "after"),
-        (json!({ "next": next }), "after"),
-        (
-            json!({ "pages": list, "more": list, "next": next }),
-            "after",
-        ),
-    ] {
-        let refused = part_of(&fields, name).unwrap_err();
-        assert!(refused.contains("its answer has a `next`"), "{refused}");
-    }
-}
-
-/// A search has more lists than one, and its body says where to go on.
-#[test]
-fn a_next_that_goes_back_in_the_body_is_no_part() {
-    let list = json!({ "type": "array", "items": reference("Page") });
-    let place = |of: &str| json!({ "oneOf": [{ "type": "null" }, reference(of)] });
-    let search = |after: &Value| {
-        let types = json!({
-            "Found": { "type": "object", "properties": {
-                "pages": list, "words": list, "next": place("Place"),
-            } },
-            "Search": { "type": "object", "properties": { "after": after } },
-            "Place": { "type": "string" },
-            "Title": { "type": "string" },
-        });
-        let operation = with(
-            good(),
-            &json!({
-                "operationId": "search_pages", "x-effect": "read", "x-token": "read", "parameters": null,
-                "requestBody": { "content": content(&reference("Search")), "required": true },
-                "responses": answers(&reference("Found")),
-            }),
-        );
-        read("post /api/search", operation, &types).map_err(|it| it.to_string())
-    };
-    let found = search(&place("Place")).unwrap();
-    let answer = &found.operations()[0].answer;
-    let is_whole = matches!(answer, Answer::Json(Shape::One(whole)) if whole.name() == "Found");
-    assert!(is_whole, "{answer:?}");
-    let refused = search(&place("Title")).unwrap_err();
-    assert!(refused.contains("its answer has a `next`"), "{refused}");
 }
 
 /// What several methods of a path have in common may be written on the path.

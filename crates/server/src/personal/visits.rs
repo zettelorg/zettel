@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{PageId, RecentPage, WorkspaceId};
+use zettel_api::{PageId, RecentPageList, WorkspaceId};
 
 use crate::AppState;
 use crate::app_error::AppError;
@@ -30,15 +30,15 @@ use crate::pages::PagePath;
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "The pages", body = [RecentPage]),
+        (status = 200, description = "The pages", body = RecentPageList),
         Refusals,
     )
 )]
 pub(crate) async fn list_recent_pages(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
-) -> Result<Json<Vec<RecentPage>>, AppError> {
-    Ok(Json(state.db().recent(&scope).await?))
+) -> Result<Json<RecentPageList>, AppError> {
+    Ok(Json(state.db().recent(&scope).await?.into()))
 }
 
 /// Remembers that the caller opened a page just now.

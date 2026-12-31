@@ -13,7 +13,7 @@ use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use url::form_urlencoded;
-use zettel_api::{AuditEntryId, IdText, PageId, PublicConsent, SessionKind};
+use zettel_api::{IdText, PublicConsent, SessionKind};
 use zettel_db::{NewSession, SecretHash, SessionSecret};
 
 use super::client_info;
@@ -115,18 +115,6 @@ where
         let query = serde_urlencoded::Deserializer::new(pairs);
         Ok(Self(serde_path_to_error::deserialize(query)?))
     }
-}
-
-/// `?before=`, for the next page of a log.
-#[derive(Debug, Deserialize)]
-pub(crate) struct Before<Id = AuditEntryId> {
-    pub(crate) before: Option<Id>,
-}
-
-/// `?after=`, for the next part of a list of pages.
-#[derive(Debug, Deserialize)]
-pub(crate) struct After {
-    pub(crate) after: Option<PageId>,
 }
 
 /// `?public=accept`, of whatever may put a page where a public link shows it.

@@ -291,10 +291,9 @@ fn whatever_is_in_a_list_has_an_id() {
         };
         let item = match answer {
             Shape::One(_) => continue,
-            Shape::List(item) => catalog.schemas().written_out(item).schema,
-            Shape::Part { whole, items, .. } => {
+            Shape::List { whole, .. } => {
                 let whole = catalog.schemas().written_out(whole);
-                let item = whole.schema["properties"][items]["items"].clone();
+                let item = whole.schema["properties"]["items"]["items"].clone();
                 // A type that the answer has in other places too is written beside it.
                 let shared = item["$ref"].as_str().and_then(|it| it.rsplit('/').next());
                 shared.map_or(item.clone(), |name| whole.defs[name].clone())
@@ -368,19 +367,45 @@ async fn a_long_list_comes_in_parts() {
     let members: Vec<_> = (0..500)
         .map(|n| json!({ "user_id": id(n), "name": "x".repeat(200) }))
         .collect();
-    let fake = FakeApi::default().answers(route, 200, json!(members));
+    let list = json!({ "items": members, "next": null });
+    let fake = FakeApi::default().answers(route.clone(), 200, list);
     let first = run(&tools, ("list_members", json!({})), &caller, &fake)
         .await
         .unwrap();
     // Many programs send what they leave out as `null`.
-    let nothing = json!({ "continue": null });
+    let nothing = json!({ "after": null });
     let again = run(&tools, ("list_members", nothing), &caller, &fake).await;
     assert_eq!(again.unwrap(), first);
-    let more = json!({ "continue": first["more"] });
+    let more = json!({ "after": first["next"] });
     let second = run(&tools, ("list_members", more), &caller, &fake)
         .await
         .unwrap();
     let next = first["items"].as_array().unwrap().len();
     assert_eq!(second["items"][0]["user_id"], id(next));
-    assert!(first["note"].as_str().unwrap().contains("`continue`"));
+    // What is for the tool is not for the route, which has no such parameter.
+    assert!(fake.got().iter().all(|got| got.route == route));
+}
+
+/// One that the route gives in parts is asked for again, with fewer items: the route alone knows where it goes on then.
+#[tokio::test]
+async fn a_part_that_is_too_long_is_asked_for_with_fewer_items() {
+    let (tools, caller) = (tools(), caller(TokenScope::Read));
+    let route = format!("GET /api/workspaces/{}/trash", caller.workspace_id.0);
+    let part = |count: usize| {
+        let pages =
+            (0..count).map(|n| json!({ "id": format!("{n:036}"), "title": "x".repeat(150) }));
+        json!({ "items": pages.collect::<Vec<_>>(), "next": format!("after-{count}") })
+    };
+    let whole = part(500);
+    let one = whole["items"][0].to_string().len();
+    let fits = excerpt::MOST / one;
+    let fake = FakeApi::default()
+        .answers(route.clone(), 200, whole)
+        .answers(format!("{route}?limit={fits}"), 200, part(fits));
+    let answer = run(&tools, ("list_trashed_pages", json!({})), &caller, &fake);
+    let answer = answer.await.unwrap();
+    assert_eq!(answer["items"].as_array().unwrap().len(), fits);
+    assert_eq!(answer["next"], format!("after-{fits}"));
+    let asked: Vec<_> = fake.got().into_iter().map(|got| got.route).collect();
+    assert_eq!(asked, [route.clone(), format!("{route}?limit={fits}")]);
 }

@@ -465,6 +465,25 @@
         ],
         "type": "object"
       },
+      "AdminUserList": {
+        "description": "All accounts of the server, by name.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUser"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "AdminWorkspace": {
         "description": "A workspace as an instance admin sees it, who need not be in it.",
         "properties": {
@@ -511,6 +530,25 @@
           "created_at",
           "members",
           "files_mib"
+        ],
+        "type": "object"
+      },
+      "AdminWorkspaceList": {
+        "description": "All workspaces of the server, by name.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminWorkspace"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
         ],
         "type": "object"
       },
@@ -1077,6 +1115,25 @@
         "format": "id",
         "type": "string"
       },
+      "AiConversationList": {
+        "description": "The conversations of the caller, the one that was used last first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AiConversation"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "AiConversationTitle": {
         "description": "What a conversation with the assistant is called in the list of them: a single line.",
         "maxLength": 200,
@@ -1085,32 +1142,32 @@
         "type": "string"
       },
       "AiConversationTurns": {
-        "description": "A conversation with a part of its questions and their answers, the oldest of them first: up to 20\n(`WIRE_LIMITS.assistant_part_turns`), and fewer when they are long (`WIRE_LIMITS.assistant_part_chars`).",
+        "description": "A conversation with its questions and their answers, the newest first, so whoever reads on comes to older ones. A part has\nfewer than were asked for when they are long (`WIRE_LIMITS.assistant_part_chars`).",
         "properties": {
           "conversation": {
             "$ref": "#/components/schemas/AiConversation"
           },
-          "earlier": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AiTurn"
+            },
+            "type": "array"
+          },
+          "next": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AiTurnId",
-                "description": "The first id of this part, to ask for the ones before it with; `null` when there are none."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "turns": {
-            "items": {
-              "$ref": "#/components/schemas/AiTurn"
-            },
-            "type": "array"
           }
         },
         "required": [
           "conversation",
-          "turns"
+          "items"
         ],
         "type": "object"
       },
@@ -2397,6 +2454,25 @@
         "format": "id",
         "type": "string"
       },
+      "ApiTokenList": {
+        "description": "The API tokens of the caller in a workspace, newest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ApiToken"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "ApiTokenSecret": {
         "description": "What a program sends as `Authorization: Bearer …`: `ztl_pat_`, 64 hexadecimal digits, and the\nfirst 8 digits of their SHA-256, by which a mistyped token is refused without a query.",
         "format": "secret",
@@ -2761,9 +2837,9 @@
         "type": "string"
       },
       "AuditPage": {
-        "description": "Up to 100 entries, newest first.",
+        "description": "What was done, newest first.",
         "properties": {
-          "entries": {
+          "items": {
             "items": {
               "$ref": "#/components/schemas/AuditEntry"
             },
@@ -2773,7 +2849,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AuditEntryId",
-                "description": "Where the next page starts; `null` on the last one."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
@@ -2782,7 +2858,7 @@
           }
         },
         "required": [
-          "entries"
+          "items"
         ],
         "type": "object"
       },
@@ -4259,6 +4335,25 @@
         ],
         "type": "object"
       },
+      "CopiedFileList": {
+        "description": "The copies, in the order of the request.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CopiedFile"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "CopyFiles": {
         "additionalProperties": false,
         "description": "Files of another page to put on this one as well.",
@@ -5328,6 +5423,25 @@
         ],
         "type": "object"
       },
+      "FavoriteList": {
+        "description": "The favourites of the caller, in their order.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Favorite"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "FetchFile": {
         "additionalProperties": false,
         "description": "Has the server fetch a file from the web and put it on a page.",
@@ -5393,9 +5507,9 @@
         "type": "string"
       },
       "FileList": {
-        "description": "Up to 500 files of a page, oldest first.",
+        "description": "The files of a page, oldest first.",
         "properties": {
-          "files": {
+          "items": {
             "items": {
               "$ref": "#/components/schemas/StoredFile"
             },
@@ -5405,7 +5519,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/FileId",
-                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
@@ -5414,7 +5528,7 @@
           }
         },
         "required": [
-          "files"
+          "items"
         ],
         "type": "object"
       },
@@ -5774,6 +5888,25 @@
           }
         ]
       },
+      "GroupList": {
+        "description": "The groups of a workspace, by name.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "GroupName": {
         "description": "What a group is called: a single line. White space around it is removed.",
         "maxLength": 100,
@@ -6119,7 +6252,7 @@
         ]
       },
       "ImportItems": {
-        "description": "Up to 500 items of an import, in their order.",
+        "description": "The items of an import, in their order.",
         "properties": {
           "items": {
             "items": {
@@ -6131,7 +6264,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ItemOrdinal",
-                "description": "The last ordinal of this part, to ask for the next one with; `null` on the last part."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
@@ -6190,6 +6323,25 @@
             "type": "object"
           }
         ]
+      },
+      "ImportList": {
+        "description": "The newest imports, newest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Import"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
       },
       "ImportOutcome": {
         "description": "What became of the notes of an import, each counted once.",
@@ -6988,6 +7140,25 @@
         ],
         "type": "string"
       },
+      "InviteList": {
+        "description": "Invites, newest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Invite"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "InvitePreview": {
         "description": "What an invite link shows before it is accepted.",
         "properties": {
@@ -7557,28 +7728,28 @@
         "type": "object"
       },
       "LinkPreviewList": {
-        "description": "Up to 100 previews of a page, oldest first.",
+        "description": "The previews of a page, oldest first.",
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LinkPreview"
+            },
+            "type": "array"
+          },
           "next": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/LinkPreviewId",
-                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "previews": {
-            "items": {
-              "$ref": "#/components/schemas/LinkPreview"
-            },
-            "type": "array"
           }
         },
         "required": [
-          "previews"
+          "items"
         ],
         "type": "object"
       },
@@ -7704,6 +7875,13 @@
           "last"
         ],
         "type": "string"
+      },
+      "ListLimit": {
+        "description": "How many items one part of a list has at most. How many a list gives at once is said where it is asked for.",
+        "format": "int32",
+        "maximum": 5000,
+        "minimum": 1,
+        "type": "integer"
       },
       "LiveOrTrashed": {
         "description": "Whether a page is in the trash, for whoever reads its text. [`PageState`] says since when, and by whom.",
@@ -8558,6 +8736,25 @@
           "disabled"
         ],
         "type": "string"
+      },
+      "MemberList": {
+        "description": "The members of a workspace, by name.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
       },
       "MovePage": {
         "additionalProperties": false,
@@ -9557,6 +9754,10 @@
           }
         ]
       },
+      "NoNext": {
+        "description": "Always `null`: the list is whole.",
+        "type": "null"
+      },
       "Notification": {
         "description": "One thing that the reader was told. The comment is as it is now: one that was changed shows its new\nwords, and one that was deleted has no notification any more.",
         "properties": {
@@ -9696,8 +9897,14 @@
         "type": "string"
       },
       "NotificationList": {
-        "description": "Up to 50 notifications of the reader in a workspace, newest first.",
+        "description": "The notifications of the reader in a workspace, newest first.",
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            },
+            "type": "array"
+          },
           "named": {
             "$ref": "#/components/schemas/NamedInComments",
             "description": "Whoever the comments here mention, and the pages that they link to, as for a thread."
@@ -9706,23 +9913,17 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NotificationId",
-                "description": "The last of `notifications` if older ones follow; `null` on the last part."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "notifications": {
-            "items": {
-              "$ref": "#/components/schemas/Notification"
-            },
-            "type": "array"
           }
         },
         "required": [
-          "notifications",
-          "named"
+          "named",
+          "items"
         ],
         "type": "object"
       },
@@ -10246,6 +10447,25 @@
         ],
         "type": "object"
       },
+      "OrphanedAccessList": {
+        "description": "What an admin can take over.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrphanedAccess"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "OtherName": {
         "description": "Something else that people call a page, such as \"Vacation\" for \"Annual leave\". Search treats it like the\ntitle.",
         "maxLength": 200,
@@ -10519,28 +10739,28 @@
         "type": "string"
       },
       "PageList": {
-        "description": "One part of a list of pages, by id.",
+        "description": "Pages that have something in common, by id.",
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PageNode"
+            },
+            "type": "array"
+          },
           "next": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PageId",
-                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "pages": {
-            "items": {
-              "$ref": "#/components/schemas/PageNode"
-            },
-            "type": "array"
           }
         },
         "required": [
-          "pages"
+          "items"
         ],
         "type": "object"
       },
@@ -10758,8 +10978,27 @@
         ],
         "type": "object"
       },
+      "PagePropertyList": {
+        "description": "The properties of a page, with their values.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PageProperty"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "PagePublicLinks": {
-        "description": "How a page can be read without an account.",
+        "description": "How a page can be read without an account: its own links, the newest first. There are 20 at most.",
         "properties": {
           "above": {
             "description": "The pages above whose links show this page too, the nearest first, each once.",
@@ -10771,18 +11010,21 @@
           "allowed": {
             "$ref": "#/components/schemas/PublicLinksAllowed"
           },
-          "links": {
-            "description": "The page's own links, the newest first. There are 20 at most.",
+          "items": {
             "items": {
               "$ref": "#/components/schemas/PublicLink"
             },
             "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
           }
         },
         "required": [
           "allowed",
-          "links",
-          "above"
+          "above",
+          "items",
+          "next"
         ],
         "type": "object"
       },
@@ -10953,7 +11195,7 @@
         "type": "string"
       },
       "PageTree": {
-        "description": "Some levels of the tree, as a list in the order that people see: each item right before what is below it, and\npages in something that the reader cannot open at the end.\n\nWhat is directly below an item is there as a whole or not at all, so an item with `subpages` and none of them behind it\nis one to ask for. The one list that can be cut is the one that `next` goes on with.",
+        "description": "Some levels of the tree, as a list in the order that people see: each item right before what is below it, and\npages in something that the reader cannot open at the end.\n\nWhat is directly below an item is there as a whole or not at all, so an item with `subpages` and none of them behind it\nis one to ask for. The one list that can be cut is the one that `next` goes on with: it says by itself which list that\nis, and is `null` if none was cut.",
         "properties": {
           "items": {
             "items": {
@@ -10965,7 +11207,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TreeCursor",
-                "description": "Where a list goes on that is too long for one answer. Send it as `after`; it says by itself which list that is.\n`null` if none was cut."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
@@ -11017,6 +11259,25 @@
             "$ref": "#/components/schemas/PageTitle"
           }
         },
+        "type": "object"
+      },
+      "PagesById": {
+        "description": "The pages that were asked for by id, without those that the reader cannot open.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PageNode"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
         "type": "object"
       },
       "PagesNow": {
@@ -11922,6 +12183,25 @@
             "type": "object"
           }
         ]
+      },
+      "PropertyList": {
+        "description": "The properties of a workspace.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Property"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
       },
       "PropertyName": {
         "description": "What a property is called: a single line. White space around it is removed. Two properties of one home\nmay not have the same name but for case, accents and the width of letters.",
@@ -13401,28 +13681,28 @@
         "type": "object"
       },
       "PublicPageList": {
-        "description": "Up to 200 pages directly below another one, in their order.",
+        "description": "The pages directly below another one, in their order.",
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicPageRef"
+            },
+            "type": "array"
+          },
           "next": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PageId",
-                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "pages": {
-            "items": {
-              "$ref": "#/components/schemas/PublicPageRef"
-            },
-            "type": "array"
           }
         },
         "required": [
-          "pages"
+          "items"
         ],
         "type": "object"
       },
@@ -13609,6 +13889,25 @@
           "page_id",
           "visited_at",
           "score_milli"
+        ],
+        "type": "object"
+      },
+      "RecentPageList": {
+        "description": "The pages that the caller had open last, the latest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecentPage"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
         ],
         "type": "object"
       },
@@ -15070,13 +15369,6 @@
         ],
         "type": "object"
       },
-      "SearchLimit": {
-        "description": "How many pages a search gives at most.",
-        "format": "int32",
-        "maximum": 20,
-        "minimum": 1,
-        "type": "integer"
-      },
       "SearchReason": {
         "description": "Why a page is in the results.",
         "oneOf": [
@@ -15174,8 +15466,8 @@
             "description": "Edited last on this day or before."
           },
           "limit": {
-            "$ref": "#/components/schemas/SearchLimit",
-            "description": "Left out, it is 20."
+            "$ref": "#/components/schemas/ListLimit",
+            "description": "How many pages at most, 1 to 20. Left out, it is 20."
           },
           "sort": {
             "$ref": "#/components/schemas/SearchSort",
@@ -15221,22 +15513,22 @@
         "type": "object"
       },
       "SearchResponse": {
-        "description": "Up to 20 pages, or as many as were asked for. There is no total: it would count pages that the reader cannot see.",
+        "description": "The pages that were found. There is no total: it would count pages that the reader cannot see.",
         "properties": {
-          "hits": {
+          "index": {
+            "$ref": "#/components/schemas/IndexState"
+          },
+          "items": {
             "items": {
               "$ref": "#/components/schemas/SearchHit"
             },
             "type": "array"
           },
-          "index": {
-            "$ref": "#/components/schemas/IndexState"
-          },
           "next": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SearchCursor",
-                "description": "Where this part ends, to ask for the next one with; `null` on the last part."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
@@ -15251,9 +15543,9 @@
           }
         },
         "required": [
-          "hits",
           "read_as",
-          "index"
+          "index",
+          "items"
         ],
         "type": "object"
       },
@@ -15456,6 +15748,25 @@
           "command_line"
         ],
         "type": "string"
+      },
+      "SessionList": {
+        "description": "The sessions of an account.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SessionInfo"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
       },
       "SessionState": {
         "description": "Who is using this browser. The UI asks for it first.",
@@ -15916,6 +16227,25 @@
           }
         ]
       },
+      "SpaceList": {
+        "description": "The spaces that the reader can open.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Space"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "SpaceName": {
         "description": "What a space is called: a single line. White space around it is removed.",
         "maxLength": 100,
@@ -16162,6 +16492,25 @@
         "description": "A rule about a group of the sign-in provider that was set in the browser.",
         "format": "id",
         "type": "string"
+      },
+      "SsoRuleList": {
+        "description": "The rules, by where they lead.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StoredSsoRule"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
       },
       "SsoRuleOutcome": {
         "description": "What a rule does for somebody.",
@@ -16874,6 +17223,25 @@
         "format": "id",
         "type": "string"
       },
+      "TagList": {
+        "description": "Tags, by name.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Tag"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "TagName": {
         "description": "What a tag is called: a single line. White space around it is removed. Two tags of a workspace may\nnot differ in case only.",
         "maxLength": 100,
@@ -17266,8 +17634,14 @@
         "type": "string"
       },
       "ThreadList": {
-        "description": "Up to 25 threads of a page, oldest first.",
+        "description": "The threads of a page, oldest first. With the first and the last comment of each, a part has twice as many comments.",
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Thread"
+            },
+            "type": "array"
+          },
           "named": {
             "$ref": "#/components/schemas/NamedInComments"
           },
@@ -17275,23 +17649,17 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ThreadId",
-                "description": "Where the next part starts; `null` on the last one."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "threads": {
-            "items": {
-              "$ref": "#/components/schemas/Thread"
-            },
-            "type": "array"
           }
         },
         "required": [
-          "threads",
-          "named"
+          "named",
+          "items"
         ],
         "type": "object"
       },
@@ -17352,9 +17720,9 @@
         ]
       },
       "ThreadWithComments": {
-        "description": "A thread with up to 50 of the comments in it, oldest first.",
+        "description": "A thread with the comments in it, oldest first. Its first and its last one are in `thread` as well, in every part.",
         "properties": {
-          "comments": {
+          "items": {
             "items": {
               "$ref": "#/components/schemas/Comment"
             },
@@ -17367,7 +17735,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/CommentId",
-                "description": "The last of `comments` if more follow it; `null` on the last part."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
@@ -17380,8 +17748,8 @@
         },
         "required": [
           "thread",
-          "comments",
-          "named"
+          "named",
+          "items"
         ],
         "type": "object"
       },
@@ -17534,9 +17902,9 @@
         "type": "string"
       },
       "TokenActivityPage": {
-        "description": "Up to 100 entries, newest first. They are kept for 90 days.",
+        "description": "What programs did, newest first. It is kept for 90 days.",
         "properties": {
-          "entries": {
+          "items": {
             "items": {
               "$ref": "#/components/schemas/TokenActivity"
             },
@@ -17546,7 +17914,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TokenActivityId",
-                "description": "Where the next page starts; `null` on the last one."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
@@ -17555,7 +17923,7 @@
           }
         },
         "required": [
-          "entries"
+          "items"
         ],
         "type": "object"
       },
@@ -17655,6 +18023,25 @@
         ],
         "type": "object"
       },
+      "TokenReadsList": {
+        "description": "How much the tokens of the caller read, one line for each token and day.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TokenReads"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "TokenScope": {
         "description": "What a token may do, from least to most, within what its owner may do.",
         "enum": [
@@ -17696,28 +18083,28 @@
         "type": "object"
       },
       "TrashPart": {
-        "description": "Up to 500 lines of the trash, newest first.",
+        "description": "The trash, newest first.",
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrashedPage"
+            },
+            "type": "array"
+          },
           "next": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TrashCursor",
-                "description": "Where this part ends, to ask for the next one with; `null` on the last part."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "pages": {
-            "items": {
-              "$ref": "#/components/schemas/TrashedPage"
-            },
-            "type": "array"
           }
         },
         "required": [
-          "pages"
+          "items"
         ],
         "type": "object"
       },
@@ -17900,36 +18287,29 @@
         ],
         "type": "string"
       },
-      "TreeLimit": {
-        "description": "How many items one answer has at most, beside the pages or the space that somebody names.",
-        "format": "int32",
-        "maximum": 500,
-        "minimum": 1,
-        "type": "integer"
-      },
       "TreePage": {
-        "description": "Up to 5,000 pages of the tree, by id, without those in the trash and without the rows of the databases that\nthe reader can open: a row is asked for by its id, or with the rows of its database. A page below a row is here,\nand names that row as what it is in.",
+        "description": "The pages of the tree, by id, without those in the trash and without the rows of the databases that\nthe reader can open: a row is asked for by its id, or with the rows of its database. A page below a row is here,\nand names that row as what it is in.",
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PageNode"
+            },
+            "type": "array"
+          },
           "next": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PageId",
-                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "pages": {
-            "items": {
-              "$ref": "#/components/schemas/PageNode"
-            },
-            "type": "array"
           }
         },
         "required": [
-          "pages"
+          "items"
         ],
         "type": "object"
       },
@@ -18025,6 +18405,25 @@
         "required": [
           "workspace_id",
           "unread"
+        ],
+        "type": "object"
+      },
+      "UnreadWorkspaceList": {
+        "description": "The workspaces of the caller in which something is unread.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UnreadWorkspace"
+            },
+            "type": "array"
+          },
+          "next": {
+            "$ref": "#/components/schemas/NoNext"
+          }
+        },
+        "required": [
+          "items",
+          "next"
         ],
         "type": "object"
       },
@@ -18475,28 +18874,28 @@
         "type": "string"
       },
       "VersionList": {
-        "description": "Up to 50 versions of a page, newest first.",
+        "description": "The versions of a page, newest first.",
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KeptVersion"
+            },
+            "type": "array"
+          },
           "next": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PageVersion",
-                "description": "Where the next part starts; `null` on the last one."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "versions": {
-            "items": {
-              "$ref": "#/components/schemas/KeptVersion"
-            },
-            "type": "array"
           }
         },
         "required": [
-          "versions"
+          "items"
         ],
         "type": "object"
       },
@@ -19120,12 +19519,12 @@
         "type": "object"
       },
       "WorkspacePublicLinks": {
-        "description": "Up to 100 public links of a workspace, the newest first.",
+        "description": "The public links of a workspace, the newest first.",
         "properties": {
           "allowed": {
             "$ref": "#/components/schemas/PublicLinksAllowed"
           },
-          "links": {
+          "items": {
             "items": {
               "$ref": "#/components/schemas/WorkspacePublicLink"
             },
@@ -19135,7 +19534,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PublicLinkId",
-                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+                "description": "Where the list goes on: send it as `after`. `null` on the last part."
               },
               {
                 "type": "null"
@@ -19145,7 +19544,7 @@
         },
         "required": [
           "allowed",
-          "links"
+          "items"
         ],
         "type": "object"
       },
@@ -19698,12 +20097,21 @@
         "operationId": "list_instance_audit",
         "parameters": [
           {
-            "description": "The `next` of the page before this one; left out for the first page",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
-            "name": "before",
+            "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/AuditEntryId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -19743,7 +20151,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "What happened to accounts and workspaces on this server, newest first, 100\nat a time.",
+        "summary": "What happened to accounts and workspaces on this server, newest first.",
         "tags": [
           "admin"
         ],
@@ -19856,10 +20264,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/StoredSsoRule"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/SsoRuleList"
                 }
               }
             },
@@ -20295,10 +20700,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AdminUser"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/AdminUserList"
                 }
               }
             },
@@ -20501,10 +20903,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AdminWorkspace"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/AdminWorkspaceList"
                 }
               }
             },
@@ -21221,7 +21620,7 @@
     "/api/auth/methods": {
       "get": {
         "description": "Answers at once, also while the provider does not.",
-        "operationId": "list_sign_in_methods",
+        "operationId": "get_sign_in_methods",
         "responses": {
           "200": {
             "content": {
@@ -21815,10 +22214,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/SessionInfo"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/SessionList"
                 }
               }
             },
@@ -22040,10 +22436,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/UnreadWorkspace"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/UnreadWorkspaceList"
                 }
               }
             },
@@ -22350,12 +22743,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 200; 200 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -22392,7 +22794,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the pages directly below one that a public link shows, in their order, 200 at a time.",
+        "summary": "Lists the pages directly below one that a public link shows, in their order.",
         "tags": [
           "public"
         ],
@@ -23036,10 +23438,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AiConversation"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/AiConversationList"
                 }
               }
             },
@@ -23232,7 +23631,7 @@
         "x-token": "none"
       },
       "get": {
-        "description": "An answer names the pages that it rests on by numbers. Each of them is as the caller may know it now: one that\nthey cannot open any more has neither an id nor a title.",
+        "description": "A part has fewer than were asked for when they are long.\n\nAn answer names the pages that it rests on by numbers. Each of them is as the caller may know it now: one that\nthey cannot open any more has neither an id nor a title.",
         "operationId": "get_assistant_conversation",
         "parameters": [
           {
@@ -23252,12 +23651,21 @@
             }
           },
           {
-            "description": "The `earlier` of the part after this one, which is its first id; left out for the last questions",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
-            "name": "before",
+            "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/AiTurnId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 20; 20 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -23297,7 +23705,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Gets one of the caller's conversations with the last of its questions and their answers: up to 20, and fewer\nwhen they are long.",
+        "summary": "Gets one of the caller's conversations with its questions and their answers, the newest first.",
         "tags": [
           "assistant"
         ],
@@ -23539,12 +23947,21 @@
             }
           },
           {
-            "description": "The `next` of the page before this one; left out for the first page",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
-            "name": "before",
+            "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/AuditEntryId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -23584,7 +24001,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "What was changed in the workspace, and by whom, newest first, 100 at a time.",
+        "summary": "What was changed in the workspace, and by whom, newest first.",
         "tags": [
           "audit"
         ],
@@ -24995,10 +25412,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Favorite"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/FavoriteList"
                 }
               }
             },
@@ -25057,10 +25471,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Group"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/GroupList"
                 }
               }
             },
@@ -25534,10 +25945,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Import"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ImportList"
                 }
               }
             },
@@ -25845,12 +26253,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ItemOrdinal"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 500; 500 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -25890,7 +26307,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the notes of an import and what becomes of each, 500 at a time.",
+        "summary": "Lists the notes of an import and what becomes of each.",
         "tags": [
           "imports"
         ],
@@ -26091,10 +26508,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Invite"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/InviteList"
                 }
               }
             },
@@ -26383,10 +26797,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Member"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/MemberList"
                 }
               }
             },
@@ -26601,12 +27012,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the newest",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
-            "name": "before",
+            "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/NotificationId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 50; 50 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           },
           {
@@ -26655,7 +27075,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists what the caller was told in the workspace, newest first and 50 at a time.",
+        "summary": "Lists what the caller was told in the workspace, newest first.",
         "tags": [
           "notifications"
         ],
@@ -26924,10 +27344,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/OrphanedAccess"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/OrphanedAccessList"
                 }
               }
             },
@@ -27053,7 +27470,7 @@
     },
     "/api/workspaces/{workspace_id}/page-tree": {
       "get": {
-        "description": "Without `page_ids` and `space_id` it has every space that the caller can open, with the pages in it. `subpages` says how\nmany pages are directly below an item, and they are in the answer all together or not at all. So to read on, ask for\nevery item that has `subpages` and none of them behind it: up to 100 pages in one request, as `page_ids`, and a space as\n`space_id`. Every page of `page_ids` is in the answer, in that order, with what is below it as far as there is room, the\nshortest lists first. One that is missing is in the trash, or the caller cannot open it.\nOnly a list that is too long for any answer is cut: `next` says where it goes on, and is sent as `after`.\nThe rows of a database are counted as its `subpages`, and shown only if the database itself is in `page_ids`. Pages in\nsomething that the caller cannot open come last, as `detached`, but not with `page_ids`. What is in the trash is left out.\n`bad_request`: `after` is in a list that is not here any more, so ask from the beginning.",
+        "description": "Without `page_ids` and `space_id` it has every space that the caller can open, with the pages in it. `subpages` says how\nmany pages are directly below an item, and they are in the answer all together or not at all. So to read on, ask for\nevery item that has `subpages` and none of them behind it: up to 100 pages in one request, as `page_ids`, and a space as\n`space_id`. Every page of `page_ids` is in the answer, in that order, with what is below it as far as there is room, the\nshortest lists first. One that is missing is in the trash, or the caller cannot open it.\n`limit` does not count what you name yourself. Only a list that is too long for any answer is cut: `next` says where it\ngoes on, and is sent as `after`, without `page_ids` and `space_id` if you like: it says by itself which list that is.\nThe rows of a database are counted as its `subpages`, and shown only if the database itself is in `page_ids`. Pages in\nsomething that the caller cannot open come last, as `detached`, but not with `page_ids`. What is in the trash is left out.\n`bad_request`: `after` is in a list that is not here any more, so ask from the beginning.",
         "operationId": "get_page_tree",
         "parameters": [
           {
@@ -27097,21 +27514,21 @@
             }
           },
           {
-            "description": "The most items in one answer, beside those that you name; 300 if it is left out",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/TreeLimit"
-            }
-          },
-          {
-            "description": "The `next` of the part before. It says which list goes on, so `page_ids` and `space_id` can be left out with it",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/TreeCursor"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 500; 300 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -27195,10 +27612,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PageNode"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/PagesById"
                 }
               }
             },
@@ -28263,12 +28677,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -28308,7 +28731,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the pages that link to a page, by id and 100 at a time.",
+        "summary": "Lists the pages that link to a page, by id.",
         "tags": [
           "pages"
         ],
@@ -29097,12 +29520,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one, which is the last id of the part before; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/FileId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 500; 500 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -29142,7 +29574,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists up to 500 files of a page, oldest first.",
+        "summary": "Lists the files of a page, oldest first.",
         "tags": [
           "files"
         ],
@@ -29310,10 +29742,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/CopiedFile"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/CopiedFileList"
                 }
               }
             },
@@ -29576,10 +30005,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Invite"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/InviteList"
                 }
               }
             },
@@ -29901,12 +30327,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/LinkPreviewId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -29946,7 +30381,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists what the server has found behind links on a page, oldest first and 100 at a time.",
+        "summary": "Lists what the server has found behind links on a page, oldest first.",
         "tags": [
           "previews"
         ],
@@ -30361,10 +30796,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PageProperty"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/PagePropertyList"
                 }
               }
             },
@@ -31447,10 +31879,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Tag"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/TagList"
                 }
               }
             },
@@ -31700,12 +32129,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ThreadId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 25; 25 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -31745,7 +32183,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the comment threads of a page, oldest first and 25 at a time.",
+        "summary": "Lists the comment threads of a page, oldest first.",
         "tags": [
           "comments"
         ],
@@ -31957,12 +32395,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/CommentId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 50; 50 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -32002,7 +32449,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Gets a comment thread with what was said in it, oldest first and 50 comments at a time.",
+        "summary": "Gets a comment thread with what was said in it, oldest first.",
         "tags": [
           "comments"
         ],
@@ -32518,12 +32965,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
-            "name": "before",
+            "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PageVersion"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 50; 50 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -32563,7 +33019,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists up to 50 older versions of a page, newest first.",
+        "summary": "Lists the older versions of a page, newest first.",
         "tags": [
           "versions"
         ],
@@ -33104,10 +33560,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Property"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/PropertyList"
                 }
               }
             },
@@ -33771,12 +34224,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
-            "name": "before",
+            "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PublicLinkId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -33816,7 +34278,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the public links of the workspace, newest first, 100 at a time.",
+        "summary": "Lists the public links of the workspace, newest first.",
         "tags": [
           "workspaces"
         ],
@@ -33918,10 +34380,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RecentPage"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/RecentPageList"
                 }
               }
             },
@@ -34199,10 +34658,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Space"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/SpaceList"
                 }
               }
             },
@@ -34912,10 +35368,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Tag"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/TagList"
                 }
               }
             },
@@ -35220,12 +35673,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -35265,7 +35727,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the pages that have a tag, by id and 100 at a time.",
+        "summary": "Lists the pages that have a tag, by id.",
         "tags": [
           "tags"
         ],
@@ -35289,12 +35751,21 @@
             }
           },
           {
-            "description": "The `next` of the page before this one; left out for the first page",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
-            "name": "before",
+            "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/TokenActivityId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 100; 100 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -35334,7 +35805,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "What the caller's own API tokens changed in this workspace, newest first, 100 at a time.",
+        "summary": "What the caller's own API tokens changed in this workspace, newest first.",
         "tags": [
           "tokens"
         ],
@@ -35361,10 +35832,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TokenReads"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/TokenReadsList"
                 }
               }
             },
@@ -35421,10 +35889,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ApiToken"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ApiTokenList"
                 }
               }
             },
@@ -35629,12 +36094,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/TrashCursor"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 500; 500 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -35674,7 +36148,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists what the caller can see of the trash, newest first and 500 pages at a time.",
+        "summary": "Lists what the caller can see of the trash, newest first.",
         "tags": [
           "pages"
         ],
@@ -35783,12 +36257,21 @@
             }
           },
           {
-            "description": "The `next` of the part before this one, which is the last id of the part before; left out for the first part",
+            "description": "The `next` of the part before; left out for the first part",
             "in": "query",
             "name": "after",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "How many items at most, 1 to 5000; 5000 if it is left out",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListLimit"
             }
           }
         ],
@@ -35828,7 +36311,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases they can open.",
+        "summary": "Lists the pages the caller can see, by id, without those in the trash and the rows of databases they can open.",
         "tags": [
           "pages"
         ],

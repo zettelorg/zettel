@@ -285,7 +285,7 @@ function PublicLinksSection({ page, named, onShow }: PublicLinksSectionProps) {
           page={page}
           heading={heading}
           named={named}
-          links={data.links}
+          links={data.items}
           state={state}
           current={!isOutOfDate(state.links)}
           asking={asking}

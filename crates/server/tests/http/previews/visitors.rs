@@ -130,7 +130,7 @@ async fn a_visitor_reads_what_was_fetched_and_has_nothing_fetched() -> Result<()
     assert!(stored.iter().any(|it| it.href.as_str() == LINK));
     let list = off.call(Method::GET, &stage.address(page, "link-previews"));
     let list: LinkPreviewList = list.cookie(member).send().await?.json()?;
-    assert_eq!((list.previews, list.next), (Vec::new(), None));
+    assert_eq!((list.items, list.next), (Vec::new(), None));
     let theirs = stage.address(page, &format!("files/{}?disposition=inline", picture.0));
     let refused = off.call(Method::GET, &theirs).cookie(member).send().await?;
     assert_eq!(refused.refused_as()?, (404, ApiErrorCode::NotFound));

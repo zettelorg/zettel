@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, ApiErrorCode, AuditAction, Grantee, PageId, TokenScope, VersionCause, VersionId,
-    VersionList, VersionName,
+    AccessLevel, ApiErrorCode, AuditAction, Grantee, PageId, PartOf, TokenScope, VersionCause,
+    VersionId, VersionList, VersionName,
 };
 use zettel_collab::{Plan, SaveResult};
 use zettel_db::body::PageHistory;
@@ -40,7 +40,7 @@ async fn history(server: &Server, page: PageId) -> Result<PageHistory> {
 
 /// The numbers in the titles.
 fn numbers(list: &VersionList) -> Result<Vec<i32>> {
-    let titles = list.versions.iter().map(|version| version.title.as_str());
+    let titles = list.items.iter().map(|version| version.title.as_str());
     let numbers = titles.map(|title| title.trim_start_matches("Then ").parse());
     Ok(numbers.collect::<Result<_, _>>()?)
 }
@@ -60,9 +60,9 @@ async fn versions_come_newest_first_and_in_parts_that_fit_together() -> Result<(
         .await?;
     let mine = history(&server, page).await?;
     let db = server.db();
-    let first = db.versions(&mine, None).await?;
+    let first = db.versions(&mine, PartOf::default()).await?;
     assert_eq!(numbers(&first)?, (71..=120).rev().collect::<Vec<_>>());
-    let newest = &first.versions[0];
+    let newest = &first.items[0];
     assert_eq!(newest.letters_more, Some(10));
     assert_eq!((newest.cause, &newest.name), (VersionCause::Auto, &None));
     let by: Vec<_> = newest
@@ -81,33 +81,30 @@ async fn versions_come_newest_first_and_in_parts_that_fit_together() -> Result<(
     ] {
         server.run(sql, page).await?;
     }
-    let second = db.versions(&mine, first.next).await?;
+    let second = db.versions(&mine, PartOf::behind(first.next)).await?;
     assert_eq!(numbers(&second)?, (21..=70).rev().collect::<Vec<_>>());
-    let last = db.versions(&mine, second.next).await?;
+    let last = db.versions(&mine, PartOf::behind(second.next)).await?;
     assert_eq!(numbers(&last)?, (1..=20).rev().collect::<Vec<_>>());
     assert_eq!(last.next, None);
     // Before the first version the page was empty.
-    assert_eq!(last.versions[19].letters_more, Some(10));
+    assert_eq!(last.items[19].letters_more, Some(10));
 
     // Nobody has counted the letters of the new one, and the one after the gap is compared with what is there.
-    let first = db.versions(&mine, None).await?;
+    let first = db.versions(&mine, PartOf::default()).await?;
     assert_eq!(numbers(&first)?[..2], [121, 120]);
-    assert_eq!(first.versions[0].letters_more, None);
-    let after_the_gap = first
-        .versions
-        .iter()
-        .find(|it| it.title.as_str() == "Then 72");
+    assert_eq!(first.items[0].letters_more, None);
+    let after_the_gap = first.items.iter().find(|it| it.title.as_str() == "Then 72");
     assert_eq!(after_the_gap.context("no 72")?.letters_more, Some(20));
 
     // One by itself says the same.
-    for wanted in first.versions.iter().chain(&last.versions) {
+    for wanted in first.items.iter().chain(&last.items) {
         let found = db.version(&mine, wanted.id).await?;
         assert_eq!(&found.version, wanted);
     }
-    let oldest = db.version(&mine, last.versions[19].id).await?;
+    let oldest = db.version(&mine, last.items[19].id).await?;
     assert_eq!(oldest.before, None);
-    let next = db.version(&mine, last.versions[18].id).await?;
-    assert_eq!(next.before, Some(last.versions[19].id));
+    let next = db.version(&mine, last.items[18].id).await?;
+    assert_eq!(next.before, Some(last.items[19].id));
     server.close().await
 }
 
@@ -116,8 +113,10 @@ async fn only_whoever_may_edit_a_page_learns_of_its_versions() -> Result<()> {
     let server = Server::start().await?;
     let (db, a) = (server.db(), &server.world.a);
     let page = server.pages.extended;
-    let version = db.versions(&history(&server, page).await?, None).await?;
-    let version = version.versions[0].id;
+    let version = db
+        .versions(&history(&server, page).await?, PartOf::default())
+        .await?;
+    let version = version.items[0].id;
     let ask = async |who: &Scope| {
         let history = refused_as(db.page_history(who, page).await);
         let known = refusal(db.rename_version(who, page, version, None).await)?;
@@ -164,7 +163,7 @@ async fn a_name_can_be_given_changed_and_taken_away() -> Result<()> {
         )
         .await?;
     let mine = history(&server, page).await?;
-    let version = db.versions(&mine, None).await?.versions[1].id;
+    let version = db.versions(&mine, PartOf::default()).await?.items[1].id;
     let thinned = async || {
         let thinned =
             "SELECT thinned::text FROM page_revision WHERE page_id = $1::uuid ORDER BY seq";
@@ -206,7 +205,7 @@ async fn a_restore_is_in_the_log_exactly_if_it_is_stored() -> Result<()> {
         batch(&open)
     };
     let log = async |who: &Scope| {
-        let log = db.audit(who, None).await?.entries.into_iter();
+        let log = db.audit(who, PartOf::default()).await?.items.into_iter();
         let restores = log.filter(|it| it.action == AuditAction::PageVersionRestored);
         anyhow::Ok(restores.collect::<Vec<_>>())
     };

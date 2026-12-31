@@ -6,6 +6,7 @@
 //! trash is, it makes no difference.)
 
 use uuid::Uuid;
+use zettel_api::{InParts, Limit};
 
 /// Where the rows by id go on that follow `last`, for `id > $n`.
 pub(crate) fn after(last: Option<Uuid>) -> Uuid {
@@ -18,19 +19,20 @@ pub(crate) fn before(first: Option<Uuid>) -> Uuid {
 }
 
 /// How many rows to ask for: one more than a part has tells whether there is another part.
-pub(crate) fn limit(size: u16) -> i32 {
-    i32::from(size) + 1
+pub(crate) fn limit<List: InParts>(limit: Limit<List>) -> i32 {
+    i32::from(limit.get()) + 1
 }
 
 /// Makes a part of the rows that came for [`limit`]. `place` says where the next one goes on; there is
 /// none after the last part.
-pub(crate) fn cut<T, Place>(
+pub(crate) fn cut<T, List: InParts>(
     mut rows: Vec<T>,
-    size: u16,
-    place: fn(&T) -> Place,
-) -> (Vec<T>, Option<Place>) {
-    let is_last = rows.len() <= usize::from(size);
-    rows.truncate(usize::from(size));
+    limit: Limit<List>,
+    place: fn(&T) -> List::Cursor,
+) -> (Vec<T>, Option<List::Cursor>) {
+    let size = usize::from(limit.get());
+    let is_last = rows.len() <= size;
+    rows.truncate(size);
     let next = rows.last().filter(|_| !is_last).map(place);
     (rows, next)
 }

@@ -174,7 +174,7 @@ impl Member {
                 call = call.query("after", after.0.to_string());
             }
             let part: TreePage = call.get().await?;
-            pages.extend(part.pages);
+            pages.extend(part.items);
             after = part.next;
             if after.is_none() {
                 return Ok(pages);

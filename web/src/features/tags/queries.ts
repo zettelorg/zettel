@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { PageId, WorkspaceId } from "@/api/types";
 
@@ -24,7 +25,7 @@ export const tagsQuery = (workspace_id: WorkspaceId) =>
   queryOptions({
     queryKey: keys.tags(workspace_id),
     queryFn: ({ signal }) =>
-      request(`GET ${W}/tags`, { path: { workspace_id }, query: { name: null } }, signal),
+      itemsOf(request(`GET ${W}/tags`, { path: { workspace_id }, query: { name: null } }, signal)),
     staleTime: 60_000,
   });
 
@@ -33,6 +34,8 @@ export const pageTagsQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
   queryOptions({
     queryKey: keys.pageTags(workspace_id, page_id),
     queryFn: ({ signal }) =>
-      request(`GET ${W}/pages/{page_id}/tags`, { path: { workspace_id, page_id } }, signal),
+      itemsOf(
+        request(`GET ${W}/pages/{page_id}/tags`, { path: { workspace_id, page_id } }, signal),
+      ),
     staleTime,
   });

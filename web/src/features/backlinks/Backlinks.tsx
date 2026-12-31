@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useId, useRef } from "react";
 
 import { keys } from "@/api/keys";
+import { joined, nextPart } from "@/api/list";
 import { request } from "@/api/request";
 import type { PageId, PageNode, WorkspaceEvent } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -59,7 +60,7 @@ function useBacklinks(page: PageId) {
         signal,
       ),
     initialPageParam: fromTheTop,
-    getNextPageParam: ({ next }) => next,
+    getNextPageParam: nextPart,
     // The list says in its own place that it could not be loaded.
     meta: { handles: "all" },
   });
@@ -109,7 +110,7 @@ export function Backlinks({ page }: { page: PageId }) {
   const titleId = useId();
   const list = useRef<HTMLUListElement>(null);
   const links = useBacklinks(page);
-  const pages = links.data?.pages.flatMap((part) => part.pages) ?? [];
+  const pages = links.data === undefined ? [] : joined(links.data);
   const failed = links.error !== null;
   if (pages.length === 0) {
     if (!failed) return null;

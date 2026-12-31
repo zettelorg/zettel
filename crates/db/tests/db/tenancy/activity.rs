@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, NewTag, PageId, SeveralPages, TagName, TokenActivityId, TokenScope,
+    ApiErrorCode, NewTag, PageId, PartOf, SeveralPages, TagName, TokenActivityId, TokenScope,
 };
 use zettel_db::NewReads;
 use zettel_test_support::{Seen, until_seen};
@@ -88,7 +88,13 @@ async fn a_line_that_says_what_became_of_a_change_is_not_written_again() -> Resu
     assert_eq!(lines, [done.clone(), done, conflict]);
     // Whoever made the token sees all of them.
     let member = scope(&db, &a.member, a.id).await?;
-    assert_eq!(db.token_activity(&member, None).await?.entries.len(), 3);
+    assert_eq!(
+        db.token_activity(&member, PartOf::default())
+            .await?
+            .items
+            .len(),
+        3
+    );
     test_db.close().await
 }
 
@@ -269,7 +275,7 @@ async fn refusals_that_are_alike_are_one_line_that_counts_them() -> Result<()> {
     counted(5, 10).await?;
 
     // The owner reads the number with the line.
-    let listed = db.token_activity(&person, None).await?.entries;
+    let listed = db.token_activity(&person, PartOf::default()).await?.items;
     let attempts: Vec<u32> = listed.iter().map(|line| line.attempts).collect();
     assert_eq!(attempts.iter().sum::<u32>(), 10);
     assert_eq!(

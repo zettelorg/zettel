@@ -176,8 +176,8 @@ async fn a_file_from_the_web_takes_one_call() -> Result<()> {
         .assistant
         .call("list_files", json!({ "page_id": page }));
     let files = files.await?.done()?;
-    let files = files["items"].as_array().or(files["files"].as_array());
-    let shown = files
+    let shown = files["items"]
+        .as_array()
         .context("no list")?
         .iter()
         .filter(|it| it["id"] == file["id"]);

@@ -126,8 +126,8 @@ describe("uploadFile", () => {
     const api = mockApi({
       [route]: ({ query }) =>
         query["after"] === other.id
-          ? { files: [stored], next: null }
-          : { files: [other], next: other.id },
+          ? { items: [stored], next: null }
+          : { items: [other], next: other.id },
     });
     const lost = (file_id: FileId): ApiErrorBody => ({
       code: "already_done",

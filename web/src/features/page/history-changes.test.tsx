@@ -14,7 +14,7 @@ describe("naming a version", () => {
     let name: string | null = null;
     const served = serve({
       more: history([], {
-        [`GET ${V}`]: () => ({ versions: [today(1, { name })], next: null }),
+        [`GET ${V}`]: () => ({ items: [today(1, { name })], next: null }),
         [`PUT ${V}/{version_id}/name`]: ({ body }) => {
           name = body.name === "" ? null : body.name;
           return today(1, { name });
@@ -205,7 +205,7 @@ describe("while versions come and go", () => {
     let versions = [today(2, { contributors: [byBen] }), today(1)];
     const served = serve({
       more: history([], {
-        [`GET ${V}`]: () => ({ versions, next: null }),
+        [`GET ${V}`]: () => ({ items: versions, next: null }),
         [`GET ${V}/{version_id}/changes`]: ({ path }) =>
           path.version_id === testId("VersionId", 2)
             ? apiFailure("not_found")
@@ -231,7 +231,7 @@ describe("while versions come and go", () => {
   it("reads the list again each time the history is opened", async () => {
     let versions = [today(1)];
     const served = serve({
-      more: history([], { [`GET ${V}`]: () => ({ versions, next: null }) }),
+      more: history([], { [`GET ${V}`]: () => ({ items: versions, next: null }) }),
     });
     const { user, dialog } = await openHistory(served);
     await choice(dialog, /Ana/);
@@ -248,8 +248,7 @@ describe("while versions come and go", () => {
     let down = true;
     const served = serve({
       more: history([], {
-        [`GET ${V}`]: () =>
-          down ? apiFailure("unavailable") : { versions: [today(1)], next: null },
+        [`GET ${V}`]: () => (down ? apiFailure("unavailable") : { items: [today(1)], next: null }),
       }),
     });
     const { user, dialog } = await openHistory(served);

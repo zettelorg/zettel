@@ -6,6 +6,7 @@ import type { ApiErrorCode, StoredFile } from "@/api/types";
 import { uploadFile } from "@/api/upload";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { Toaster } from "@/ui";
 
 import { pageFiles } from "./pageFiles";
@@ -36,9 +37,9 @@ describe("the files of a page on the server", () => {
     const api = mockApi({
       [`GET ${FILES}`]: ({ query }) =>
         query["after"] === undefined
-          ? { files: [stored], next: file }
-          : { files: [{ ...stored, id: another }], next: null },
-      [`POST ${FILES}/copy`]: () => [{ from: file, file: stored }],
+          ? { items: [stored], next: file }
+          : { items: [{ ...stored, id: another }], next: null },
+      [`POST ${FILES}/copy`]: () => listOf([{ from: file, file: stored }]),
     });
     const files = pageFiles(workspace, page);
     await expect(files.list()).resolves.toEqual([stored, { ...stored, id: another }]);

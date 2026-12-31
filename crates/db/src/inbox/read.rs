@@ -8,8 +8,8 @@ use sqlx::{FromRow, Postgres};
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, CommentNames, Notification, NotificationAbout, NotificationId, NotificationKind,
-    NotificationList, NotificationState, NotifiedPage, PageId, ThreadId, Unread, UnreadWorkspace,
-    WorkspaceId,
+    NotificationList, NotificationState, NotifiedPage, PageId, PartOf, ThreadId, Unread,
+    UnreadWorkspace, WorkspaceId,
 };
 
 use crate::access::{as_person, as_reader};
@@ -148,7 +148,7 @@ pub(super) fn count_for(scope: &Scope) -> QueryAs<'static, Postgres, (i64,), PgA
 }
 
 impl Db {
-    /// What the caller was told in the workspace, newest first: the first 50, or those before `before`, in
+    /// What the caller was told in the workspace, newest first: a part of it, in
     /// one state or in any. Only of pages that they can open now and that are not in the trash, and for a
     /// program for one space only of pages there. Each comment is as it is now, and its people and pages are
     /// named as for a thread.
@@ -160,30 +160,23 @@ impl Db {
         &self,
         scope: &Scope,
         state: Option<NotificationState>,
-        before: Option<NotificationId>,
+        wanted: PartOf<NotificationList>,
     ) -> Result<NotificationList, DbError> {
-        let most = NotificationList::PART;
-        let more: i64 = decode(most + 1)?;
         let rows = as_reader::<Row>(LIST, scope)
             .bind(TO_READ_COMMENTS.as_i16())
-            .bind(part::before(before.map(|before| before.0)))
+            .bind(part::before(wanted.after.map(|last| last.0)))
             .bind(is_unread(state))
-            .bind(more);
+            .bind(part::limit(wanted.limit));
         let rows = rows.fetch_all(&self.pool).await?;
-        let mut told = rows
+        let told = rows
             .into_iter()
             .map(Row::read)
             .collect::<Result<Vec<_>, _>>()?;
-        let next = if told.len() > most {
-            told.truncate(most);
-            told.last().map(|last| last.id)
-        } else {
-            None
-        };
+        let (told, next) = part::cut(told, wanted.limit, |told| told.id);
         let mut named = CommentNames::default();
         told.iter().for_each(|told| told.said.name_into(&mut named));
         let names = self.names(scope, &named.pages, &named.people).await?;
-        let notifications = told.into_iter().map(|told| {
+        let items = told.into_iter().map(|told| {
             let comment = told.said.comment(&names, told.reader);
             let thread_id = told.thread;
             let about = match told.kind {
@@ -205,9 +198,9 @@ impl Db {
             })
         });
         Ok(NotificationList {
-            notifications: notifications.collect::<Result<_, _>>()?,
-            next,
             named: shown(&names),
+            items: items.collect::<Result<_, _>>()?,
+            next,
         })
     }
 

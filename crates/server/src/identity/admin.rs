@@ -5,14 +5,15 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    AdminUser, AuditEntryId, AuditPage, CopyableLink, ResetToken, SecretUrl, UpdateUser, UserId,
+    AdminUser, AdminUserList, AuditPage, CopyableLink, PartOf, ResetToken, SecretUrl, UpdateUser,
+    UserId,
 };
 use zettel_db::{ResetIssuer, SecretHash};
 
 use crate::app_error::AppError;
 use crate::auth::{AsInstanceAdmin, random_bytes};
 use crate::error::Refusals;
-use crate::http::{Before, Body, PathParams, Query};
+use crate::http::{Body, PathParams, Query};
 use crate::{ApiError, AppState};
 
 #[derive(Debug, Deserialize)]
@@ -27,15 +28,15 @@ pub(crate) struct UserPath {
     tag = "admin",
     extensions(("x-audience" = json!("instance_admin")), ("x-token" = json!("none"))),
     responses(
-        (status = 200, description = "The accounts", body = [AdminUser]),
+        (status = 200, description = "The accounts", body = AdminUserList),
         Refusals,
     )
 )]
 pub(crate) async fn list_accounts(
     State(state): State<AppState>,
     AsInstanceAdmin(admin): AsInstanceAdmin,
-) -> Result<Json<Vec<AdminUser>>, AppError> {
-    Ok(Json(state.db().users(&admin).await?))
+) -> Result<Json<AdminUserList>, AppError> {
+    Ok(Json(state.db().users(&admin).await?.into()))
 }
 
 /// Disables or enables an account, or changes whether it is an admin.
@@ -115,15 +116,14 @@ pub(crate) async fn create_reset_link(
     Ok((StatusCode::CREATED, Json(link)))
 }
 
-/// What happened to accounts and workspaces on this server, newest first, 100
-/// at a time.
+/// What happened to accounts and workspaces on this server, newest first.
 #[utoipa::path(
     get,
     path = "/api/admin/audit",
     tag = "admin",
     extensions(("x-audience" = json!("instance_admin")), ("x-token" = json!("none"))),
     params(
-        ("before" = Option<AuditEntryId>, Query, description = "The `next` of the page before this one; left out for the first page"),
+        PartOf<AuditPage>,
     ),
     responses(
         (status = 200, description = "One page of the log", body = AuditPage),
@@ -133,7 +133,7 @@ pub(crate) async fn create_reset_link(
 pub(crate) async fn list_instance_audit(
     State(state): State<AppState>,
     AsInstanceAdmin(admin): AsInstanceAdmin,
-    Query(Before { before }): Query<Before>,
+    Query(part): Query<PartOf<AuditPage>>,
 ) -> Result<Json<AuditPage>, AppError> {
-    Ok(Json(state.db().instance_audit(&admin, before).await?))
+    Ok(Json(state.db().instance_audit(&admin, part).await?))
 }

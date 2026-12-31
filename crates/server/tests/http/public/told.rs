@@ -81,11 +81,11 @@ async fn a_visitor_gets_the_same_with_and_without_notifications() -> Result<()> 
     )
     .await?;
     let told: NotificationList = told.json()?;
-    assert_eq!(told.notifications.len(), 2);
+    assert_eq!(told.items.len(), 2);
     let unread = seen(&stage).await?;
     assert_eq!(unread, before, "with notifications that nobody has read");
 
-    let through = json!({ "through": told.notifications[0].id.0 });
+    let through = json!({ "through": told.items[0].id.0 });
     let marked = send(
         &stage.app,
         &a.owner,

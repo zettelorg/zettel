@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 
 use crate::line::Line;
 use crate::newtypes::is_invisible;
+use crate::parts::wire_list;
 use crate::text::wire_text;
 use crate::words::{UnknownWord, words};
 use crate::{
@@ -445,33 +446,19 @@ pub struct NamedInComments {
     pub pages: Vec<LinkedPage>,
 }
 
-/// Up to 25 threads of a page, oldest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct ThreadList {
-    pub threads: Vec<Thread>,
-    /// Where the next part starts; `null` on the last one.
-    pub next: Option<ThreadId>,
-    pub named: NamedInComments,
+wire_list! {
+    /// The threads of a page, oldest first. With the first and the last comment of each, a part has twice as many comments.
+    ThreadList of Thread, after ThreadId, at most 25, {
+        named: NamedInComments,
+    }
 }
 
-impl ThreadList {
-    /// The most threads in one part. With the first and the last comment of each, that is twice as many comments.
-    pub const PART: usize = 25;
-}
-
-/// A thread with up to 50 of the comments in it, oldest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct ThreadWithComments {
-    pub thread: Thread,
-    pub comments: Vec<Comment>,
-    /// The last of `comments` if more follow it; `null` on the last part.
-    pub next: Option<CommentId>,
-    pub named: NamedInComments,
-}
-
-impl ThreadWithComments {
-    /// The most comments in one part, beside the two that the thread itself shows.
-    pub const PART: usize = 50;
+wire_list! {
+    /// A thread with the comments in it, oldest first. Its first and its last one are in `thread` as well, in every part.
+    ThreadWithComments of Comment, after CommentId, at most 50, {
+        thread: Thread,
+        named: NamedInComments,
+    }
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {

@@ -2,6 +2,7 @@ import { databases } from "./done-before-databases";
 import { asked, link, never, nothing, secret, type Again, type Change } from "./done-before-kinds";
 import { ApiError, DoneBefore } from "./errors";
 import { comment, linkPreview, linksOf, linkWithAddress, thread, type Ask } from "./found-again";
+import { itemsOf } from "./list";
 import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
@@ -55,9 +56,11 @@ async function conversation(
   workspace_id: WorkspaceId,
   conversation_id: AiConversationId | undefined,
 ) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/assistant/conversations", {
-    path: { workspace_id },
-  });
+  const all = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/assistant/conversations", {
+      path: { workspace_id },
+    }),
+  );
   return all.find(({ id }) => id === conversation_id);
 }
 
@@ -68,20 +71,26 @@ async function page(ask: Ask, workspace_id: WorkspaceId, page_id: PageId | undef
 }
 
 async function space(ask: Ask, workspace_id: WorkspaceId, space_id: SpaceId | undefined) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/spaces", { path: { workspace_id } });
+  const all = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/spaces", { path: { workspace_id } }),
+  );
   return all.find(({ id }) => id === space_id);
 }
 
 async function group(ask: Ask, workspace_id: WorkspaceId, group_id: GroupId | undefined) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/groups", { path: { workspace_id } });
+  const all = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/groups", { path: { workspace_id } }),
+  );
   return all.find(({ id }) => id === group_id);
 }
 
 async function tag(ask: Ask, workspace_id: WorkspaceId, tag_id: TagId | undefined) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/tags", {
-    path: { workspace_id },
-    query: { name: null },
-  });
+  const all = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/tags", {
+      path: { workspace_id },
+      query: { name: null },
+    }),
+  );
   return all.find(({ id }) => id === tag_id);
 }
 
@@ -104,7 +113,9 @@ const tagsNow = async ({
 }) => {
   const { workspace_id, page_id } = input.path;
   const path = { workspace_id, page_id };
-  const tags = await ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/tags", { path });
+  const tags = await itemsOf(
+    ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/tags", { path }),
+  );
   return { id: page_id, tags: tags.map(({ name }) => name) };
 };
 
@@ -186,7 +197,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/tags/{tag_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/tokens/{token_id}": nothing,
   "PATCH /api/admin/users/{user_id}": async ({ ask, input }) => {
-    const all = await ask("GET /api/admin/users", {});
+    const all = await itemsOf(ask("GET /api/admin/users", {}));
     return all.find(({ id }) => id === input.path.user_id);
   },
   "PATCH /api/me": async ({ ask }) => {
@@ -203,7 +214,9 @@ const answers: { [Route in Change]: Again<Route> } = {
     group(ask, path.workspace_id, path.group_id),
   "PATCH /api/workspaces/{workspace_id}/members/{user_id}": async ({ ask, input }) => {
     const { workspace_id, user_id } = input.path;
-    const all = await ask("GET /api/workspaces/{workspace_id}/members", { path: { workspace_id } });
+    const all = await itemsOf(
+      ask("GET /api/workspaces/{workspace_id}/members", { path: { workspace_id } }),
+    );
     return all.find((member) => member.user_id === user_id);
   },
   "PATCH /api/workspaces/{workspace_id}/pages/{page_id}": editedPage,
@@ -307,7 +320,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/trash": async ({ ask, input: { path, body } }) => {
     // What went there last comes first.
     const query = { after: null };
-    const { pages } = await ask("GET /api/workspaces/{workspace_id}/trash", { path, query });
+    const { items: pages } = await ask("GET /api/workspaces/{workspace_id}/trash", { path, query });
     const [there, along] = [pages.map(({ id }) => id), body.page_ids];
     return {
       pages: pages.filter(({ id }) => along.includes(id)),

@@ -3,6 +3,7 @@
 use anyhow::{Result, bail};
 use zettel_api::{
     ImportId, ImportItemState, ImportOutcome, ImportProblem, ImportStatus, ImportWarning, PageId,
+    PartOf,
 };
 use zettel_db::imports::{NewItem, Progress};
 use zettel_test_support::fixtures::Actor;
@@ -112,7 +113,9 @@ async fn nobody_else_gets_the_ids_of_an_unfinished_import() -> Result<()> {
     let first = part(&stage, member, 0, End::Cancelled).await?;
     let pages = async |who, import| {
         let scope = stage.scope(who).await?;
-        let items = stage.db.import_items(&scope, import, (None, None), None);
+        let items = stage
+            .db
+            .import_items(&scope, import, (None, None), PartOf::default());
         let made = items
             .await?
             .items

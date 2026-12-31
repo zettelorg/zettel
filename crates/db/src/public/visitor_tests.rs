@@ -1,7 +1,7 @@
 use crate::public::{KeptAddress, LinkPlace, LinksOfPage, NewAddress};
 use anyhow::{Context as _, Result};
 use serde_json::Value;
-use zettel_api::{ParentRef, PublicLinkId, PublicLinkSettings};
+use zettel_api::{Limit, ParentRef, PublicLinkId, PublicLinkSettings};
 use zettel_test_support::fixtures::{PageWorld, Tree};
 use zettel_test_support::looked_at;
 
@@ -52,14 +52,14 @@ async fn hidden_pages_below_a_page_are_not_even_looked_at() -> Result<()> {
         db.create_public_link(&owner, root, &settings, &address)
             .await?;
         let visitor = db.visitor(&secret).await?;
-        let list = db.visited_below(&visitor, root, None).await?;
-        let titles: Vec<_> = list.pages.iter().map(|page| page.title.as_str()).collect();
+        let list = db.visited_below(&visitor, root, PartOf::default()).await?;
+        let titles: Vec<_> = list.items.iter().map(|page| page.title.as_str()).collect();
         assert_eq!(titles, ["One", "Two"]);
         let sql = concat!("EXPLAIN (ANALYZE, FORMAT JSON) ", below!());
         let plan = as_visitor::<(Value,)>(sql, &visitor)
             .bind(root.0)
             .bind(None::<String>)
-            .bind(part::limit(PART));
+            .bind(part::limit(Limit::<PublicPageList>::MOST));
         let (plan,) = plan.fetch_one(&db.pool).await?;
         work.push(looked_at(plan.pointer("/0/Plan").context("no plan")?));
         // The next one is not to find another number of links.

@@ -6,8 +6,8 @@ use anyhow::{Context as _, Result, bail};
 use zettel_api::{
     AccessChangeConsent, AccessLevel, AiQuestion, ChangeKey, CommentBody, GrantChange, GrantWish,
     Grantee, ImportId, InviteToken, NewAiConversation, NewPlace, NewSpace, NotificationState,
-    PageDraft, PageEdit, PageMove, PageOrder, PageTitle, PublicLinkSecret, RestrictKeep, SetGrant,
-    Sharee, SpaceName, StartImport, SubpageCopy, TagName, ThreadState, UnlinkedChoice,
+    PageDraft, PageEdit, PageMove, PageOrder, PageTitle, PartOf, PublicLinkSecret, RestrictKeep,
+    SetGrant, Sharee, SpaceName, StartImport, SubpageCopy, TagName, ThreadState, UnlinkedChoice,
 };
 use zettel_db::assistant::{AskedTurn, GoOn};
 use zettel_db::search::PageFilters;
@@ -58,17 +58,28 @@ pub(super) async fn reads(
         // come in the middle of what is asked next.
         if known.iter().any(|it| it.id == tag) {
             round
-                .ask((who, "pages with a tag"), db.tagged_pages(scope, tag, None))
+                .ask(
+                    (who, "pages with a tag"),
+                    db.tagged_pages(scope, tag, PartOf::default()),
+                )
                 .await?;
         }
     }
     round.ask((who, "what is unread"), db.unread(scope)).await?;
-    round.ask((who, "the log"), db.audit(scope, None)).await?;
     round
-        .ask((who, "what programs did"), db.token_activity(scope, None))
+        .ask((who, "the log"), db.audit(scope, PartOf::default()))
         .await?;
     round
-        .ask((who, "public links"), db.public_links(scope, None))
+        .ask(
+            (who, "what programs did"),
+            db.token_activity(scope, PartOf::default()),
+        )
+        .await?;
+    round
+        .ask(
+            (who, "public links"),
+            db.public_links(scope, PartOf::default()),
+        )
         .await?;
     round.ask((who, "who searches"), db.searcher(scope)).await?;
     round
@@ -150,7 +161,7 @@ async fn page_of(
     round
         .ask(
             (who, "threads"),
-            db.threads(scope, page, ThreadState::Open, None),
+            db.threads(scope, page, ThreadState::Open, PartOf::default()),
         )
         .await?;
     round
@@ -168,7 +179,10 @@ async fn page_of(
         .ask((who, "its tags"), db.tags_on_page(&access))
         .await?;
     round
-        .ask((who, "what links to it"), db.backlinks(&access, None))
+        .ask(
+            (who, "what links to it"),
+            db.backlinks(&access, PartOf::default()),
+        )
         .await?;
     round
         .ask((who, "its access"), db.page_sharing(&access))
@@ -200,11 +214,17 @@ pub(super) async fn visits(round: &mut Round, filled: &Filled) -> Result<()> {
         .ask((who, "people"), db.visited_people(&visitor, &people))
         .await?;
     round
-        .ask((who, "below"), db.visited_below(&visitor, open, None))
+        .ask(
+            (who, "below"),
+            db.visited_below(&visitor, open, PartOf::default()),
+        )
         .await?;
     let after = Some(filled.public.inside);
     round
-        .ask((who, "more below"), db.visited_below(&visitor, open, after))
+        .ask(
+            (who, "more below"),
+            db.visited_below(&visitor, open, PartOf::behind(after)),
+        )
         .await?;
     let files = BTreeSet::from([filled.public.picture]);
     round
@@ -300,12 +320,15 @@ pub(super) async fn changes(
         )
         .await?;
     round
-        .ask((who, "a whole thread"), db.thread(scope, thread, None))
+        .ask(
+            (who, "a whole thread"),
+            db.thread(scope, thread, PartOf::default()),
+        )
         .await?;
     round
         .ask(
             (who, "the rest of a thread"),
-            db.thread(scope, thread, Some(said)),
+            db.thread(scope, thread, PartOf::behind(Some(said))),
         )
         .await?;
     round
@@ -314,8 +337,8 @@ pub(super) async fn changes(
             db.place_thread(scope, popular, &text),
         )
         .await?;
-    let list = db.notifications(scope, None, None).await?;
-    if let Some(newest) = list.notifications.first() {
+    let list = db.notifications(scope, None, PartOf::default()).await?;
+    if let Some(newest) = list.items.first() {
         let unread = db.set_notification_state(scope, newest.id, NotificationState::Unread);
         round.ask((who, "unread again"), unread).await?;
         round

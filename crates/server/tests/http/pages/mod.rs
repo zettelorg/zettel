@@ -1,14 +1,15 @@
 //! The tree, single pages and the trash, as a client sees them. What each may do is tested with the
 //! database, in `crates/db/tests/db/tree`.
 
+mod parts;
 mod several;
 
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, ChangedPage, DuplicatedPage, MovedPage, Page, PageId, PageNode, PageState,
-    PageTree, Placement, RestorePlace, TokenScope, TrashPart, TreeItem, TreePage,
+    ApiErrorCode, ChangedPage, DuplicatedPage, MovedPage, Page, PageId, PageState, PageTree,
+    PagesById, Placement, RestorePlace, TokenScope, TrashPart, TreeItem, TreePage,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
@@ -105,7 +106,7 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
         (StatusCode::NO_CONTENT, 0)
     );
     let trash: TrashPart = stage.get(owner, "/trash").await?.json()?;
-    let first = trash.pages.first().context("the trash is empty")?;
+    let first = trash.items.first().context("the trash is empty")?;
     assert_eq!((first.id, first.restore), (page, RestorePlace::Original));
 
     let back = path(page, "/restore");
@@ -122,7 +123,7 @@ async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> R
     assert_eq!(gone.refused_as()?, (404, ApiErrorCode::NotFound));
 
     let tree: TreePage = stage.get(owner, "/tree").await?.json()?;
-    let ids: Vec<PageId> = tree.pages.iter().map(|page| page.id).collect();
+    let ids: Vec<PageId> = tree.items.iter().map(|page| page.id).collect();
     assert!(ids.contains(&copied.id) && !ids.contains(&page), "{ids:?}");
     stage.db.close().await
 }
@@ -325,7 +326,11 @@ async fn pages_are_asked_for_by_up_to_a_hundred_ids() -> Result<()> {
         let ids: Vec<String> = unknown.chain([pages.root.0.to_string()]).collect();
         format!("/pages?ids={}", ids.join(","))
     };
-    let found: Vec<PageNode> = stage.get(member, &ids(100)).await?.json()?;
+    let found = stage
+        .get(member, &ids(100))
+        .await?
+        .json::<PagesById>()?
+        .items;
     let found: Vec<PageId> = found.iter().map(|page| page.id).collect();
     assert_eq!(found, [pages.root]);
     for bad in [&ids(101), "/pages?ids=", "/pages"] {
@@ -352,10 +357,10 @@ async fn a_program_for_one_space_finds_only_that_in_the_trash() -> Result<()> {
     let call = stage.app.call(Method::GET, &uri);
     let call = call.header(header::AUTHORIZATION, format!("Bearer {}", secret.await?));
     let listed: TrashPart = call.send().await?.json()?;
-    let listed: Vec<PageId> = listed.pages.iter().map(|page| page.id).collect();
+    let listed: Vec<PageId> = listed.items.iter().map(|page| page.id).collect();
     assert_eq!(listed, [pages.trashed]);
     let all: TrashPart = stage.get(&a.member, "/trash").await?.json()?;
-    assert_eq!(all.pages.len(), 4, "the member sees all of them");
+    assert_eq!(all.items.len(), 4, "the member sees all of them");
     stage.db.close().await
 }
 

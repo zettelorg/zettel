@@ -109,7 +109,7 @@ async fn a_thread_is_begun_answered_changed_and_resolved() -> Result<()> {
 
     let whole = send(&app, guest, Method::GET, &one, Value::Null).await?;
     let whole: ThreadWithComments = whole.json()?;
-    assert_eq!(whole.comments, [begun.first.clone(), changed.clone()]);
+    assert_eq!(whole.items, [begun.first.clone(), changed.clone()]);
     assert_eq!(
         (whole.thread.replies, whole.thread.last),
         (1, Some(changed))
@@ -149,7 +149,7 @@ async fn a_thread_is_begun_answered_changed_and_resolved() -> Result<()> {
         )
         .await?;
         let part: ThreadList = part.json()?;
-        let is_listed = part.threads.iter().any(|it| it.id == begun.id);
+        let is_listed = part.items.iter().any(|it| it.id == begun.id);
         assert_eq!(is_listed, listed, "{wanted}");
     }
     let open = send(
@@ -185,15 +185,15 @@ async fn the_threads_of_a_page_are_listed_in_parts() -> Result<()> {
         .json()?;
     let first = send(&app, &a.guest, Method::GET, &all, Value::Null).await?;
     let first: ThreadList = first.json()?;
-    let ids: Vec<_> = first.threads.iter().map(|it| it.id).collect();
+    let ids: Vec<_> = first.items.iter().map(|it| it.id).collect();
     assert_eq!(ids, [comments.open, second.id]);
     assert_eq!(first.next, None);
-    assert_eq!(first.threads[0].replies, 1);
+    assert_eq!(first.items[0].replies, 1);
     let rest = format!("{all}?after={}", comments.open.0);
     let rest: ThreadList = send(&app, &a.guest, Method::GET, &rest, Value::Null)
         .await?
         .json()?;
-    assert_eq!(rest.threads, [second]);
+    assert_eq!(rest.items, [second]);
     db.close().await
 }
 
@@ -353,7 +353,7 @@ async fn whoever_cannot_open_a_page_learns_nothing_of_its_comments() -> Result<(
     .await?;
     let read: ThreadWithComments = read.json()?;
     assert_eq!(
-        serde_json::to_value(&read.comments[0].said)?["text"],
+        serde_json::to_value(&read.items[0].said)?["text"],
         line(CommentWorld::SECRET)
     );
     db.close().await
@@ -369,7 +369,7 @@ async fn a_page_in_the_trash_shows_its_comments_and_takes_none() -> Result<()> {
         .await?
         .json()?;
     assert_eq!(
-        listed.threads.iter().map(|it| it.id).collect::<Vec<_>>(),
+        listed.items.iter().map(|it| it.id).collect::<Vec<_>>(),
         [comments.old]
     );
     let old = thread(a, pages.trashed, comments.old);
@@ -422,7 +422,7 @@ async fn a_comment_by_a_program_says_so() -> Result<()> {
     // The guest may only comment there, and is not told what the token is called.
     let whole = send(&app, &a.guest, Method::GET, &open, Value::Null).await?;
     let whole: ThreadWithComments = whole.json()?;
-    let last = whole.comments.last().map(|it| &it.by);
+    let last = whole.items.last().map(|it| &it.by);
     let Some(CommentAuthor::Person { through, .. }) = last else {
         anyhow::bail!("{last:?}");
     };

@@ -3,6 +3,7 @@ import { screen } from "@testing-library/react";
 import type { Group, WorkspaceRole } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 
 import { aGroup, anaAs, family } from "../test-data";
 
@@ -21,8 +22,8 @@ export function serve(role: WorkspaceRole, more: MockHandlers = {}) {
   ];
   const api = mockApi({
     "GET /api/session": () => anaAs(role),
-    [`GET ${W}/groups`]: () => groups,
-    [`GET ${W}/members`]: () => [...family],
+    [`GET ${W}/groups`]: () => listOf(groups),
+    [`GET ${W}/members`]: () => listOf([...family]),
     ...more,
   });
   return {

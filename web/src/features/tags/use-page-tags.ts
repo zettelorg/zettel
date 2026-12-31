@@ -4,6 +4,7 @@ import { useReducer, useRef, useState } from "react";
 import { parseId } from "@/api/boundary";
 import { ApiError } from "@/api/errors";
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { PageId, Tag, TagId, TagsOfPage, WorkspaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -45,7 +46,7 @@ async function make(
   } catch (error) {
     const isTaken = error instanceof ApiError && error.code === "conflict";
     if (!isTaken || error.body?.field !== "name") throw error;
-    const found = await request(`GET ${W}/tags`, { path, query: { name } });
+    const found = await itemsOf(request(`GET ${W}/tags`, { path, query: { name } }));
     // The server has said that there is one. Its rules for letters decide which, not ours.
     const theirs =
       found.find((tag) => sameName(tag.name, name)) ?? found.find((tag) => alike(tag.name, name));

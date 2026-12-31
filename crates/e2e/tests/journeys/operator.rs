@@ -92,7 +92,7 @@ async fn whoever_is_locked_out_gets_a_link_from_the_command_line() -> Result<()>
     let again = refused(again.get::<PasswordResetDone>().await)?;
     assert_eq!(again, ApiErrorCode::LinkInvalid);
     let sessions = old.call("list_sessions", &[]);
-    let sessions = refused(sessions.get::<Vec<zettel_api::SessionInfo>>().await)?;
+    let sessions = refused(sessions.get::<zettel_api::SessionList>().await)?;
     assert_eq!(sessions, ApiErrorCode::Unauthenticated);
     let login = |password: &str| {
         anyhow::Ok(LoginRequest {

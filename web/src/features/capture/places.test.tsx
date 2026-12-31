@@ -5,6 +5,7 @@ import { readStored } from "@/lib/storage";
 import { apiFailure } from "@/test/api-mock";
 import { aPageVersion } from "@/test/history";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aSpace } from "@/test/pages";
 
 import {
@@ -190,7 +191,7 @@ describe("somebody without a private space", () => {
     ["has none", [aSpace(1)]],
     ["may only read their own", [{ ...inFamily, level: "view" as const }]],
   ])("is told so as a member who %s", async (_, spaces) => {
-    const api = serve([family], { [SPACES]: () => spaces });
+    const api = serve([family], { [SPACES]: () => listOf(spaces) });
     const { user, note } = await open();
     expect(
       await screen.findByText("You have no private space in Family, so a note has no place there."),
@@ -203,7 +204,7 @@ describe("somebody without a private space", () => {
 
   it("is not sent to another space when they lose theirs while they write", async () => {
     let spaces = [aSpace(1), inFamily];
-    const api = serve([family], { [SPACES]: () => spaces });
+    const api = serve([family], { [SPACES]: () => listOf(spaces) });
     const { user, note } = await open();
     await waitFor(() => expect(api.calls(SPACES)).toHaveLength(1));
     await user.type(note, "For myself");
@@ -231,7 +232,7 @@ describe("a server that does not say which spaces there are", () => {
     expect(api.calls(PAGES)).toEqual([]);
     expect(note).toHaveValue("Call the plumber");
 
-    api.mock({ [SPACES]: () => [inFamily] });
+    api.mock({ [SPACES]: () => listOf([inFamily]) });
     later();
     await user.click(saveButton());
     expect(await screen.findByRole("status")).toHaveTextContent("Saved “Call the plumber”.");

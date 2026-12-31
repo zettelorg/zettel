@@ -3,9 +3,9 @@
 use anyhow::{Context as _, Result};
 use serde::de::DeserializeOwned;
 use zettel_api::{
-    AccountStatus, AdminUser, ApiToken, AuditAction, AuditPage, CreatedApiToken, CreatedInvite,
-    Group, Member, Page, PageSharing, SessionInfo, SharingMode, Space, SpaceId, TokenScope,
-    TreePage, WorkspaceSummary,
+    AccountStatus, AdminUser, ApiTokenList, AuditAction, AuditPage, CreatedApiToken, CreatedInvite,
+    Group, MemberList, Page, PageSharing, SessionList, SharingMode, Space, SpaceId, SpaceList,
+    TokenScope, TreePage, WorkspaceSummary,
 };
 use zettel_e2e::{Server, Settings, Stage, shell};
 use zettel_test_support::TestDb;
@@ -93,7 +93,7 @@ async fn a_new_server_is_set_up_and_filled_from_a_shell() -> Result<()> {
     let ana = sign_in(&server, "ana@example.org", "family").await?;
     let ben = invite(&server, &ana, "ben", "member").await?;
     let cleo = invite(&server, &ana, "cleo", "guest").await?;
-    let members: Vec<Member> = json(&ana, "members list").await?;
+    let members = json::<MemberList>(&ana, "members list").await?.items;
     let [_, _, guest] = &members[..] else {
         panic!("{members:?}");
     };
@@ -105,10 +105,10 @@ async fn a_new_server_is_set_up_and_filled_from_a_shell() -> Result<()> {
     let (group, id, user) = (group.id.0, space.id.0, guest.user_id.0);
     let share = format!("spaces set-access {id} --group-id {group} --level edit --yes");
     ana.run(&share).await?.printed();
-    assert_eq!(json::<Vec<Space>>(&cleo, "spaces list").await?, []);
+    assert_eq!(json::<SpaceList>(&cleo, "spaces list").await?.items, []);
     let join = format!("groups add-member {group} {user} --yes");
     ana.run(&join).await?.printed();
-    let hers: Vec<Space> = json(&cleo, "spaces list").await?;
+    let hers = json::<SpaceList>(&cleo, "spaces list").await?.items;
     assert_eq!(hers[0].id, space.id);
     ben.run(&format!("spaces access {id}")).await?.failed(5);
 
@@ -160,10 +160,10 @@ async fn a_workspace_is_managed_with_a_token_and_a_session() -> Result<()> {
     assert!(groups.printed().contains("Parents"));
     let again = admin.run("groups create --name Parents").await?;
     assert!(again.failed(6).ends_with("(--name)\n"), "{again:?}");
-    let members: Vec<Member> = json(&admin, "members list").await?;
+    let members = json::<MemberList>(&admin, "members list").await?.items;
     assert_eq!(members.len(), 5);
     let log: AuditPage = json(&admin, "audit list --all").await?;
-    let made = |action| log.entries.iter().any(|entry| entry.action == action);
+    let made = |action| log.items.iter().any(|entry| entry.action == action);
     assert!(made(AuditAction::GroupCreated), "{log:?}");
     let delete = format!("groups delete {group} --yes");
     admin.run(&delete).await?.printed();
@@ -183,7 +183,7 @@ async fn a_workspace_is_managed_with_a_token_and_a_session() -> Result<()> {
     person.run("groups list --workspace b").await?.failed(2);
 
     // A token that is revoked signs its shell out.
-    let tokens: Vec<ApiToken> = json(&person, "tokens list").await?;
+    let tokens = json::<ApiTokenList>(&person, "tokens list").await?.items;
     let revoked = tokens.iter().find(|it| it.scope == TokenScope::Read);
     let revoke = format!("tokens revoke {} --yes", revoked.context("a token")?.id.0);
     person.run(&revoke).await?.printed();
@@ -226,7 +226,9 @@ async fn no_session_is_left_over_or_lost() -> Result<()> {
     // The session goes on after a new password.
     let change = format!("me change-password --current-file - --new-file {new}");
     person.run_with(&change, PASSWORD).await?.printed();
-    let sessions: Vec<SessionInfo> = json(&person, "me list-sessions").await?;
+    let sessions = json::<SessionList>(&person, "me list-sessions")
+        .await?
+        .items;
     assert_eq!(sessions.len(), 1);
     stage.end().await
 }
@@ -268,8 +270,8 @@ async fn a_page_is_made_moved_shared_trashed_restored_and_deleted() -> Result<()
     guest.run(&get).await?.failed(5);
     admin.run(&format!("{share} --yes")).await?.printed();
     let seen: TreePage = json(&guest, "pages list-tree").await?;
-    assert!(seen.pages.iter().any(|page| page.id.0 == soup), "{seen:?}");
-    assert!(seen.pages.iter().all(|page| page.id.0 != recipes));
+    assert!(seen.items.iter().any(|page| page.id.0 == soup), "{seen:?}");
+    assert!(seen.items.iter().all(|page| page.id.0 != recipes));
     let title = format!("pages change {soup} --title Mine");
     guest.run(&title).await?.failed(4);
 
@@ -335,7 +337,7 @@ async fn two_shells_at_once_do_not_get_into_each_others_way() -> Result<()> {
     tokio::try_join!(window("one"), window("two"))?;
     let tree: TreePage = json(&home, "pages list-tree --profile a").await?;
     let written = |page: &&zettel_api::PageNode| page.title.as_str().starts_with("Z-");
-    let written: Vec<_> = tree.pages.iter().filter(written).collect();
+    let written: Vec<_> = tree.items.iter().filter(written).collect();
     let mut places: Vec<_> = written.iter().map(|page| &page.sort_key).collect();
     places.sort();
     places.dedup();

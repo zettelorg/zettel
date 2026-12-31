@@ -163,7 +163,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
         .expect("in the trash", heard, [rest, rest, &[]])
         .await?;
     let trashed: TrashPart = member.call("list_trashed_pages", &[]).get().await?;
-    assert!(trashed.pages.iter().any(|page| page.id == soup));
+    assert!(trashed.items.iter().any(|page| page.id == soup));
     let back = member.call("restore_page", &[&soup]);
     let back = back.body(&MovePage::default());
     back.get::<Page>().await?;
@@ -189,7 +189,7 @@ async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     delete().done().await?;
     family.expect("deleted", heard, [rest, rest, &[]]).await?;
     let left: TrashPart = owner.call("list_trashed_pages", &[]).get().await?;
-    assert!(left.pages.iter().all(|page| page.id != soup));
+    assert!(left.items.iter().all(|page| page.id != soup));
     for page in [soup, broth] {
         let gone = owner.call("get_page", &[&page]).get::<Page>().await;
         assert_eq!(refused(gone)?, ApiErrorCode::NotFound);

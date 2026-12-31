@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Page, PagePublicLinks } from "@/api/types";
+import { listOf } from "@/test/lists";
 import { aWorkspace } from "@/test/people";
 import { aPublicLink } from "@/test/sharing";
 
@@ -23,7 +24,7 @@ const ADDRESS = `https://notes.example.org/shared/${"cd".repeat(32)}`;
  * the page, the maker too.
  */
 function linking() {
-  let now: PagePublicLinks = { allowed: "yes", links: [], above: [] };
+  let now: PagePublicLinks = { allowed: "yes", items: [], next: null, above: [] };
   const served = serve({
     more: {
       [`GET ${P}/access`]: () => ({
@@ -31,9 +32,9 @@ function linking() {
         mine: { level: "full", source: { from: "here" } },
         entries: [],
       }),
-      [`GET ${P}/guest-invites`]: () => [],
-      [`GET ${W}/members`]: () => [],
-      [`GET ${W}/groups`]: () => [],
+      [`GET ${P}/guest-invites`]: () => listOf([]),
+      [`GET ${W}/members`]: () => listOf([]),
+      [`GET ${W}/groups`]: () => listOf([]),
       [`GET ${P}/public-links`]: () => now,
     },
   });
@@ -41,13 +42,13 @@ function linking() {
     setTimeout(() => served.say({ type: "pages_changed", page_ids: [plan.id] }), 0);
   served.api.mock({
     [`POST ${P}/public-links`]: () => {
-      now = { ...now, links: [link] };
+      now = { ...now, items: [link] };
       served.change(shown(served.now(plan), true));
       told();
       return { link, address: ADDRESS };
     },
     [`DELETE ${P}/public-links/{link_id}`]: () => {
-      now = { ...now, links: [] };
+      now = { ...now, items: [] };
       served.change(shown(served.now(plan), false));
       told();
       return null;
@@ -182,7 +183,7 @@ describe("the dialog with the address of a new public link", () => {
 
   it("asks when the person is on their way to another screen, and keeps them here", async () => {
     const served = linking();
-    served.api.mock({ [`GET ${W}/trash`]: () => ({ pages: [], next: null }) });
+    served.api.mock({ [`GET ${W}/trash`]: () => ({ items: [], next: null }) });
     const { router, address } = await makeLink(served);
     const here = router.state.location.pathname;
     // It never arrives, so there is nothing to wait for.

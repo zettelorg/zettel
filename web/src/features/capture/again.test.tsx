@@ -5,6 +5,7 @@ import { SURE_MS } from "@/api/named-once";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { aPageVersion } from "@/test/history";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aNode, aSpace } from "@/test/pages";
 import { aPage } from "@/test/workspace";
 
@@ -172,7 +173,7 @@ describe("a note whose page was made by an earlier try", () => {
 
   it("is not held by a page where the person has no private space any more", async () => {
     const api = await begun({ [READ]: () => apiFailure("forbidden") });
-    api.mock({ [SPACES]: () => [aSpace(1)] });
+    api.mock({ [SPACES]: () => listOf([aSpace(1)]) });
     const { user, title } = await open();
     await screen.findByText("You have no private space in Family, so a note has no place there.");
     // The page needs no place: the server says what became of it.

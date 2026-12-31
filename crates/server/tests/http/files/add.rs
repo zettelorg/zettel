@@ -4,7 +4,7 @@
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
-use zettel_api::{ApiErrorCode, CopiedFile, TokenScope};
+use zettel_api::{ApiErrorCode, CopiedFileList, TokenScope};
 use zettel_test_support::fixtures::Actor;
 
 use super::support::{PNG, Stage};
@@ -116,7 +116,7 @@ async fn a_copy_belongs_to_the_other_page() -> Result<()> {
     };
     let report = stage.bodies.file;
     let copied = copy(&a.member, pages.extended, report, pages.diary).await?;
-    let copied: Vec<CopiedFile> = copied.json()?;
+    let copied = copied.json::<CopiedFileList>()?.items;
     let [copied] = copied.try_into().ok().context("one copy")?;
     assert_eq!(copied.from, report);
     let got = stage

@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    CommentId, NewThread, PageId, SetThreadState, Thread, ThreadId, ThreadList, ThreadStart,
+    NewThread, PageId, PartOf, SetThreadState, Thread, ThreadId, ThreadList, ThreadStart,
     ThreadState, ThreadWithComments, WorkspaceId,
 };
 
@@ -19,20 +19,13 @@ use crate::http::{Body, PathParams, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
-/// `?state=&after=`: which threads of a page, and where the list goes on.
+/// `?state=`: which threads of a page.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Listed {
     state: Option<ThreadState>,
-    after: Option<ThreadId>,
 }
 
-/// `?after=`: where the comments of a thread go on.
-#[derive(Debug, Deserialize)]
-pub(crate) struct Behind {
-    after: Option<CommentId>,
-}
-
-/// Lists the comment threads of a page, oldest first and 25 at a time.
+/// Lists the comment threads of a page, oldest first.
 ///
 /// Each has its first comment and its newest. Everybody who can open the page reads them, also while it is in
 /// the trash. `named` has whoever wrote, resolved or is mentioned here and is in the workspace, and the pages
@@ -52,7 +45,7 @@ pub(crate) struct Behind {
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
         ("state" = Option<ThreadState>, Query, description = "The threads in this state; `open` if left out"),
-        ("after" = Option<ThreadId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<ThreadList>,
     ),
     responses(
         (status = 200, description = "One part of the threads", body = ThreadList),
@@ -63,13 +56,11 @@ pub(crate) async fn list_threads(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Query(Listed {
-        state: which,
-        after,
-    }): Query<Listed>,
+    Query(part): Query<PartOf<ThreadList>>,
+    Query(Listed { state: which }): Query<Listed>,
 ) -> Result<Json<ThreadList>, AppError> {
     let which = which.unwrap_or(ThreadState::Open);
-    let threads = state.db().threads(&scope, page_id, which, after);
+    let threads = state.db().threads(&scope, page_id, which, part);
     Ok(Json(threads.await?))
 }
 
@@ -125,7 +116,7 @@ pub(crate) async fn create_thread(
     Ok((StatusCode::CREATED, Json(thread)))
 }
 
-/// Gets a comment thread with what was said in it, oldest first and 50 comments at a time.
+/// Gets a comment thread with what was said in it, oldest first.
 ///
 /// Each part has the thread itself, with its first comment and its newest. A thread of another page is
 /// `not_found`, like one that is not there.
@@ -143,7 +134,7 @@ pub(crate) async fn create_thread(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
         ("thread_id" = ThreadId, Path),
-        ("after" = Option<CommentId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<ThreadWithComments>,
     ),
     responses(
         (status = 200, description = "The thread and one part of its comments", body = ThreadWithComments),
@@ -154,9 +145,9 @@ pub(crate) async fn get_thread(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(ThreadPath { page_id, thread_id }): PathParams<ThreadPath>,
-    Query(Behind { after }): Query<Behind>,
+    Query(part): Query<PartOf<ThreadWithComments>>,
 ) -> Result<Json<ThreadWithComments>, AppError> {
-    let thread = state.db().thread(&scope, (page_id, thread_id), after);
+    let thread = state.db().thread(&scope, (page_id, thread_id), part);
     Ok(Json(thread.await?))
 }
 

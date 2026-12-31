@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{ChangeSpace, NewSpace, Space, SpaceEdit, SpaceId, WorkspaceId};
+use zettel_api::{ChangeSpace, NewSpace, Space, SpaceEdit, SpaceId, SpaceList, WorkspaceId};
 
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, FullMemberWithFull, PageScoped, Scoped, WorkspaceAdmin};
@@ -33,15 +33,15 @@ pub(crate) struct SpacePath {
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "The spaces", body = [Space]),
+        (status = 200, description = "The spaces", body = SpaceList),
         Refusals,
     )
 )]
 pub(crate) async fn list_spaces(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
-) -> Result<Json<Vec<Space>>, AppError> {
-    Ok(Json(state.db().spaces(&scope).await?))
+) -> Result<Json<SpaceList>, AppError> {
+    Ok(Json(state.db().spaces(&scope).await?.into()))
 }
 
 /// Makes a team space, to which the caller has full access.

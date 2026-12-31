@@ -95,7 +95,7 @@ async fn a_neighbour_reads_what_the_family_writes() -> Result<()> {
         .call("list_public_pages", &[&address, &page])
         .get()
         .await?;
-    ensure!(list.pages.len() == 1 && list.pages[0].page_id == cakes);
+    ensure!(list.items.len() == 1 && list.items[0].page_id == cakes);
 
     // A secret page is gone for them with the answer to whoever restricts it.
     let keep = zettel_api::RestrictKeep::OnlyMe;
@@ -157,7 +157,7 @@ async fn a_link_outlives_the_server_and_rests_while_links_are_turned_off() -> Re
     let owner = Person::signed_in(server.url(), &world.a.owner)?.member_of(world.a.id);
     let found = owner.call("list_page_public_links", &[&pages.root]);
     let found: PagePublicLinks = found.get().await?;
-    let link = found.links.first().context("there is no link")?;
+    let link = found.items.first().context("there is no link")?;
     ensure!(link.opened >= 1, "nobody counted: {link:?}");
     server.stop().await?;
     db.close().await
@@ -311,7 +311,7 @@ async fn an_address_is_kept_for_its_people_by_a_server_with_a_key_and_by_no_othe
         .get()
         .await?;
     let kept = |link: &PublicLink| link.address == PublicLinkAddress::Kept;
-    ensure!(!listed.links.iter().any(kept), "{listed:?}");
+    ensure!(!listed.items.iter().any(kept), "{listed:?}");
     let once = make(&owner, pages.child, PublicReach::Page).await?;
     ensure!(once.link.address == PublicLinkAddress::ShownOnce);
     ensure!(opens(&server, &secret(&once.address)?).await?);

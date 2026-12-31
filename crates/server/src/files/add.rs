@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use tracing::Instrument as _;
 use zettel_api::{
-    AccessLevel, CopiedFile, CopyFiles, FileName, PageId, ShowFile, UploadedFile, WorkspaceId,
+    AccessLevel, CopiedFileList, CopyFiles, FileName, PageId, ShowFile, UploadedFile, WorkspaceId,
 };
 
 use super::put::{Showing, put};
@@ -118,7 +118,7 @@ pub(crate) async fn upload_file(
     ),
     request_body = CopyFiles,
     responses(
-        (status = 200, description = "The copies, in the order of the request", body = [CopiedFile]),
+        (status = 200, description = "The copies, in the order of the request", body = CopiedFileList),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -128,11 +128,11 @@ pub(crate) async fn copy_files(
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Body(copy): Body<CopyFiles>,
-) -> Result<Json<Vec<CopiedFile>>, AppError> {
+) -> Result<Json<CopiedFileList>, AppError> {
     let db = state.db();
     // The one that is written to comes first, as for every other change of a page.
     db.page_access(&scope, page_id, AccessLevel::Edit).await?;
     let from = db.page_access(&scope, copy.from_page_id, AccessLevel::View);
     let copied = db.copy_files(&from.await?, &copy.file_ids, page_id).await?;
-    Ok(Json(copied))
+    Ok(Json(copied.into()))
 }

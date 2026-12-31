@@ -42,12 +42,12 @@ async fn a_comment_in_markdown_is_told_and_read_as_markdown() -> Result<()> {
     assert!(read.ends_with("\\\nThanks"), "{read}");
     let inbox = uri(a, "/notifications");
     let inbox = send(&app, &a.guest, Method::GET, &inbox, Value::Null).await?;
-    assert_eq!(inbox.json::<NotificationList>()?.notifications.len(), 1);
+    assert_eq!(inbox.json::<NotificationList>()?.items.len(), 1);
 
     let all = threads(a, page);
     let shown = send(&app, &a.guest, Method::GET, &all, Value::Null).await?;
     let shown: ThreadList = shown.json()?;
-    let mine = shown.threads.iter().find(|it| it.id == made.thread_id);
+    let mine = shown.items.iter().find(|it| it.id == made.thread_id);
     let mine = markdown(&mine.context("it is not there")?.first.said)?;
     assert!(mine.contains("**this**"), "{mine}");
     assert!(!mine.contains("Budget"), "{mine}");
@@ -155,7 +155,7 @@ async fn one_call_answers_in_a_thread() -> Result<()> {
     let one = thread(a, pages.extended, comments.open);
     let whole = send(&app, &a.guest, Method::GET, &one, Value::Null).await?;
     let whole: ThreadWithComments = whole.json()?;
-    assert_eq!(whole.comments.last(), Some(&made.comment));
+    assert_eq!(whole.items.last(), Some(&made.comment));
     // A thread of another page is none of this one.
     let elsewhere = json!({ "thread_id": comments.secret, "markdown": "Hm." });
     let refused = send(&app, &a.member, Method::POST, &at, elsewhere).await?;

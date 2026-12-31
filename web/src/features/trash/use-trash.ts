@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
+import { joined, nextPart } from "@/api/list";
 import { sayRestore, type RestoreTo } from "@/api/place";
 import { request } from "@/api/request";
 import type {
@@ -40,7 +41,7 @@ type Parts = InfiniteData<TrashPart, TrashCursor | null>;
  */
 function changesTrash(event: WorkspaceEvent, loaded: Parts | undefined): boolean {
   if (event.type !== "pages_changed") return WHATEVER_IS_LOADED[event.type];
-  const inTrash = new Set(loaded?.pages.flatMap((part) => part.pages.map(({ id }) => id)));
+  const inTrash = new Set(loaded?.pages.flatMap((part) => part.items.map(({ id }) => id)));
   return event.page_ids.some((id) => inTrash.has(id));
 }
 
@@ -88,8 +89,8 @@ export function useTrash() {
       ),
     initialPageParam: fromTheTop,
     // The place where a part ends is sent back as it came.
-    getNextPageParam: ({ next }) => next,
-    select: ({ pages }) => pages.flatMap((part) => part.pages),
+    getNextPageParam: nextPart,
+    select: joined,
     // The screen says each failure itself: a first one, a reload and a next part differ.
     meta: { handles: "all" },
   });

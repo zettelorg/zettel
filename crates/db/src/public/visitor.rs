@@ -7,7 +7,7 @@ use sqlx::query::QueryAs;
 use sqlx::{FromRow, Postgres};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, Block, DisplayName, FileId, PageId, PublicLinkId, PublicLinkSecret,
+    AccessLevel, Block, DisplayName, FileId, PageId, PartOf, PublicLinkId, PublicLinkSecret,
     PublicLinksSwitch, PublicPageList, PublicPageRef, PublicReach, StoredFile, UserId, WorkspaceId,
 };
 
@@ -20,9 +20,6 @@ use crate::codec::decode;
 use crate::files::{FileOnPage, FileRow, ServedRow};
 use crate::tree::part;
 use crate::{Db, DbError, Refusal, SecretHash};
-
-/// How many pages one part of a list has. The API says so too, at [`PublicPageList`].
-const PART: u16 = 200;
 
 /// The pages directly below `$7` after the position `$8`, `$9` at most.
 macro_rules! below {
@@ -295,8 +292,8 @@ impl Db {
             .collect()
     }
 
-    /// The pages directly below one that the link shows, in their order: the first 200, or those that follow
-    /// `after`. None at all if the link is for one page alone.
+    /// The pages directly below one that the link shows, in their order: a part of them.
+    /// None at all if the link is for one page alone.
     ///
     /// How many there are that it does not show makes no difference, not even to the time that this takes: only
     /// those with the lists that it shows are read from the index.
@@ -309,20 +306,20 @@ impl Db {
         &self,
         visitor: &Visitor,
         page: PageId,
-        after: Option<PageId>,
+        wanted: PartOf<PublicPageList>,
     ) -> Result<PublicPageList, DbError> {
         self.visited_page(visitor, page).await?;
-        let after = match after {
+        let after = match wanted.after {
             None => None,
             Some(after) => Some(self.position_below(visitor, page, after).await?),
         };
         let rows = as_visitor::<RefRow>(below!(), visitor)
             .bind(page.0)
             .bind(after)
-            .bind(part::limit(PART));
+            .bind(part::limit(wanted.limit));
         let pages = refs(rows.fetch_all(&self.pool).await?)?;
-        let (pages, next) = part::cut(pages, PART, |page| page.page_id);
-        Ok(PublicPageList { pages, next })
+        let (items, next) = part::cut(pages, wanted.limit, |page| page.page_id);
+        Ok(PublicPageList { items, next })
     }
 
     /// Where a page of the list is, to go on after it. One that the link does not show is not there.

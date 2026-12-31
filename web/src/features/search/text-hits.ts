@@ -207,7 +207,7 @@ export class TextHits {
         );
         return {
           question: questionKey(question),
-          hits: found.hits,
+          hits: found.items,
           readAs: found.read_as,
           index: found.index,
           next: found.next,

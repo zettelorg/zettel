@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, NewPlace, PageDraft,
-    PageMove, ParentRef, PublicAbove, PublicLinkEnding, PublicLinkPage, PublicLinkSettings,
+    PageMove, ParentRef, PartOf, PublicAbove, PublicLinkEnding, PublicLinkPage, PublicLinkSettings,
     PublicLinksSwitch, PublicReach, SetGrant,
 };
 use zettel_db::{Db, Scope};
@@ -182,8 +182,10 @@ fn into(space: ParentRef) -> PageMove {
 
 async fn titles_below(db: &Db, address: &super::Hash) -> Result<Vec<String>> {
     let visitor = visitor(db, address).await?.context("it does not work")?;
-    let below = db.visited_below(&visitor, visitor.page_id(), None).await?;
-    let titles = below.pages.into_iter();
+    let below = db
+        .visited_below(&visitor, visitor.page_id(), PartOf::default())
+        .await?;
+    let titles = below.items.into_iter();
     Ok(titles.map(|page| page.title.into()).collect())
 }
 
@@ -244,7 +246,7 @@ async fn a_page_says_which_links_show_it() -> Result<()> {
     assert!(!is_public(&member, pages.restricted).await?);
     // The tree marks the same pages, for whoever reads it.
     for reader in [&owner, &member] {
-        let nodes = db.tree_page(reader, None).await?.pages;
+        let nodes = db.tree_page(reader, PartOf::default()).await?.items;
         assert!(nodes.iter().any(|node| node.is_public));
         for node in nodes {
             assert_eq!(node.is_public, is_public(reader, node.id).await?);
@@ -253,7 +255,7 @@ async fn a_page_says_which_links_show_it() -> Result<()> {
     // While the server has them turned off, no page is public.
     let without = db.clone().with_public_links(PublicLinksSwitch::Off);
     let resting = scope(&without, &world.a.owner, world.a.id).await?;
-    let nodes = without.tree_page(&resting, None).await?.pages;
+    let nodes = without.tree_page(&resting, PartOf::default()).await?.items;
     assert!(nodes.iter().all(|node| !node.is_public));
     let tree = Tree::new(&test_db, &world.a);
     let page_id = pages.child;
@@ -261,7 +263,7 @@ async fn a_page_says_which_links_show_it() -> Result<()> {
     // The link of the page right above it is for that page alone.
     let page = db.page_access(&owner, deep, AccessLevel::Full).await?;
     let found = db.page_public_links(&page).await?;
-    assert_eq!(found.links, []);
+    assert_eq!(found.items, []);
     let named = PublicAbove::Page {
         page_id: pages.root,
         title: "Plan".to_owned().try_into()?,
@@ -295,11 +297,11 @@ async fn an_admin_sees_every_link_and_names_no_page_that_they_cannot_open() -> R
         ends_at: Some(serde_json::from_value("2126-12-25T00:00:00Z".into())?),
     };
     publish_as(&db, &admin, pages.shared, &settings).await?;
-    let refused = db.public_links(&member, None).await;
+    let refused = db.public_links(&member, PartOf::default()).await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
 
-    let all = db.public_links(&admin, None).await?;
-    let shown: Vec<_> = all.links.iter().map(|it| &it.page).collect();
+    let all = db.public_links(&admin, PartOf::default()).await?;
+    let shown: Vec<_> = all.items.iter().map(|it| &it.page).collect();
     let minutes = PublicLinkPage::Page {
         page_id: pages.shared,
         title: "Minutes".to_owned().try_into()?,
@@ -307,18 +309,20 @@ async fn an_admin_sees_every_link_and_names_no_page_that_they_cannot_open() -> R
         ending: PublicLinkEnding::Allowed,
     };
     assert_eq!(shown, [&minutes, &PublicLinkPage::HiddenPage]);
-    assert_eq!(all.links[0].link.settings, settings);
+    assert_eq!(all.items[0].link.settings, settings);
     // What somebody called a link says what its page is about, so it is hidden with the page.
-    assert_eq!(all.links[1].link.settings, FOR_EVER);
-    let maker = all.links[1].link.made_by.as_ref().context("nobody")?;
+    assert_eq!(all.items[1].link.settings, FOR_EVER);
+    let maker = all.items[1].link.made_by.as_ref().context("nobody")?;
     assert_eq!(maker.user_id, member.user_id());
-    let rest = db.public_links(&admin, Some(all.links[0].link.id)).await?;
-    assert_eq!((rest.links.len(), rest.next), (1, None));
+    let rest = db
+        .public_links(&admin, PartOf::behind(Some(all.items[0].link.id)))
+        .await?;
+    assert_eq!((rest.items.len(), rest.next), (1, None));
 
     // The log names the page to whoever can open it, and to whoever meant it: not to somebody who has ended a link by
     // something else.
     let subjects = async |who: &Scope| {
-        let lines = db.audit(who, None).await?.entries.into_iter();
+        let lines = db.audit(who, PartOf::default()).await?.items.into_iter();
         let about = lines.filter(|line| line.action.as_str().starts_with("public_link_"));
         let about = about.map(|line| {
             let name = line.subject_name;
@@ -360,7 +364,7 @@ async fn it_is_counted_how_often_a_link_is_opened() -> Result<()> {
         .page_access(&member, pages.restricted, AccessLevel::Full)
         .await?;
     eventually(async || {
-        let links = db.page_public_links(&page).await?.links;
+        let links = db.page_public_links(&page).await?.items;
         let link = links.first().context("it ended")?;
         Ok(link.opened == 100 && link.last_opened_at.is_some())
     })

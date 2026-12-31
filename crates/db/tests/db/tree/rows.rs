@@ -3,16 +3,16 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
-use zettel_api::{AccessLevel, Grantee, PageId, PageKind, PageNode, Placement};
+use zettel_api::{AccessLevel, Grantee, PageId, PageKind, PageNode, PartOf, Placement};
 use zettel_db::{Db, PageIds, Scope};
 use zettel_test_support::fixtures::{DatabaseWorld, PageWorld, Tree};
 
 use crate::support::{scope, world};
 
 async fn nodes(db: &Db, reader: &Scope) -> Result<Vec<PageNode>> {
-    let part = db.tree_page(reader, None).await?;
+    let part = db.tree_page(reader, PartOf::default()).await?;
     assert_eq!(part.next, None);
-    Ok(part.pages)
+    Ok(part.items)
 }
 
 async fn ids(db: &Db, reader: &Scope) -> Result<BTreeSet<PageId>> {
@@ -93,9 +93,9 @@ async fn the_walk_over_every_page_has_the_rows_that_the_tree_leaves_out() -> Res
         (&a.guest, vec![made.novel]),
     ] {
         let reader = scope(&db, person, a.id).await?;
-        let part = db.every_page(&reader, None).await?;
+        let part = db.every_page(&reader, PartOf::default()).await?;
         assert_eq!(part.next, None);
-        let every: BTreeSet<_> = part.pages.iter().map(|node| node.id).collect();
+        let every: BTreeSet<_> = part.items.iter().map(|node| node.id).collect();
         let mut expected = ids(&db, &reader).await?;
         expected.extend(rows);
         assert_eq!(every, expected);

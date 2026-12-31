@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testSlug, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aNode, pagesInTrash } from "@/test/pages";
 import { aPerson, signedIn } from "@/test/people";
 import { aPublicLink } from "@/test/sharing";
@@ -75,7 +76,7 @@ describe("a change that the server has made before", () => {
     const { pages } = pagesInTrash({ page_ids: [testId("PageId", 9), alone] });
     mockApi({
       [`POST ${W}/trash`]: () => apiFailure("already_done"),
-      [`GET ${W}/trash`]: () => ({ pages, next: null }),
+      [`GET ${W}/trash`]: () => ({ items: pages, next: null }),
     });
     const sent = { path: { workspace_id }, body: { page_ids: [along, alone] } };
     const told = await request(`POST ${W}/trash`, sent);
@@ -95,8 +96,8 @@ describe("a change that the server has made before", () => {
       [`POST ${W}/pages/{page_id}/link-previews`]: () => apiFailure("already_done"),
       [`GET ${W}/pages/{page_id}/link-previews`]: ({ query }) =>
         query["after"] === undefined
-          ? { previews: [first], next: first.id }
-          : { previews: [second], next: null },
+          ? { items: [first], next: first.id }
+          : { items: [second], next: null },
     });
     const path = { workspace_id, page_id };
     const ask = (href: string) =>
@@ -128,7 +129,7 @@ describe("a change that the server has made before", () => {
       [`POST ${W}/invites/{invite_id}/link`]: () => apiFailure("already_done"),
       [`POST ${W}/invites`]: () => apiFailure("already_done"),
       [`PATCH ${W}/groups/{group_id}`]: () => apiFailure("already_done"),
-      [`GET ${W}/groups`]: () => [],
+      [`GET ${W}/groups`]: () => listOf([]),
       "POST /api/workspaces": () => apiFailure("already_done"),
     });
     const words = async (sent: Promise<unknown>) => errorMessage(await failureOf(sent));
@@ -226,7 +227,7 @@ describe("a change that the server has made before", () => {
       // The thread comes in two parts, and the comment that was made is in the second.
       [`GET ${T}/{thread_id}`]: ({ query }) => ({
         thread,
-        comments: query["after"] === first.id ? [answer] : [first],
+        items: query["after"] === first.id ? [answer] : [first],
         next: query["after"] === first.id ? null : first.id,
         named: { people: [], pages: [] },
       }),

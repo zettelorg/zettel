@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{ChangeTag, NewTag, SearchText, Tag, TagEdit, TagId, WorkspaceId};
+use zettel_api::{ChangeTag, NewTag, SearchText, Tag, TagEdit, TagId, TagList, WorkspaceId};
 
 use super::TagPath;
 use crate::app_error::AppError;
@@ -36,7 +36,7 @@ pub(crate) struct Named {
         ("name" = Option<SearchText>, Query, description = "Only the tags that have this in their name, whatever its case and accents"),
     ),
     responses(
-        (status = 200, description = "The tags", body = [Tag]),
+        (status = 200, description = "The tags", body = TagList),
         Refusals,
     )
 )]
@@ -44,12 +44,13 @@ pub(crate) async fn list_tags(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     Query(Named { name }): Query<Named>,
-) -> Result<Json<Vec<Tag>>, AppError> {
+) -> Result<Json<TagList>, AppError> {
     let db = state.db();
-    Ok(Json(match name {
+    let tags = match name {
         None => db.tags(&scope).await?,
         Some(part) => db.tags_named(&scope, &part).await?,
-    }))
+    };
+    Ok(Json(tags.into()))
 }
 
 /// Makes a tag that is on no page yet.

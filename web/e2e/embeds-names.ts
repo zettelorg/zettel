@@ -46,7 +46,7 @@ async function found(page: Page, cards: readonly Card[]): Promise<void> {
     route.request().method() === "GET"
       ? route.fulfill({
           contentType: "application/json",
-          body: JSON.stringify({ previews, next: null }),
+          body: JSON.stringify({ items: previews, next: null }),
         })
       : route.fallback(),
   );

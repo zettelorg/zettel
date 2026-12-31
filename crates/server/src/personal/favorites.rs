@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{Favorite, PageId, SetFavorite, WorkspaceId};
+use zettel_api::{FavoriteList, PageId, SetFavorite, WorkspaceId};
 
 use crate::AppState;
 use crate::app_error::AppError;
@@ -29,15 +29,15 @@ use crate::pages::PagePath;
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
-        (status = 200, description = "The favourites", body = [Favorite]),
+        (status = 200, description = "The favourites", body = FavoriteList),
         Refusals,
     )
 )]
 pub(crate) async fn list_favorites(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
-) -> Result<Json<Vec<Favorite>>, AppError> {
-    Ok(Json(state.db().favorites(&scope).await?))
+) -> Result<Json<FavoriteList>, AppError> {
+    Ok(Json(state.db().favorites(&scope).await?.into()))
 }
 
 /// Makes a page a favourite, or moves it among the caller's favourites.

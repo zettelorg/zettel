@@ -6,6 +6,7 @@ import type { SsoRulePreview, StoredSsoRule } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { daysFromNow, testId, testSlug } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
@@ -54,7 +55,7 @@ function open(rules: StoredSsoRule[] = [], preview = shows()) {
     "GET /api/session": () => signedIn({ instance_role: "admin" }),
     "GET /api/admin/sso": () => overview(),
     ...nothingElse,
-    [RULES]: () => now,
+    [RULES]: () => listOf(now),
     [PREVIEW]: () => preview,
     [SAVE]: () => null,
   });
@@ -117,7 +118,7 @@ describe("the rules that are set in the browser", () => {
     const { api, user } = open();
     api.mock({ [RULES]: () => apiFailure("internal") });
     expect(await screen.findByText(/Could not load the rules\./)).toBeVisible();
-    api.mock({ [RULES]: () => [] });
+    api.mock({ [RULES]: () => listOf([]) });
     await press(user, "Try again");
     expect(await within(await section()).findByText("No rule was set here.")).toBeVisible();
   });

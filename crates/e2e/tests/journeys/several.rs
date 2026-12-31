@@ -3,7 +3,7 @@
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use zettel_api::{CreatedPage, MovedPages, PageId, Tag, TaggedPages, TokenScope, TrashedPages};
+use zettel_api::{CreatedPage, MovedPages, PageId, TagList, TaggedPages, TokenScope, TrashedPages};
 use zettel_e2e::{Assistant, Member, Speaks, Stage, Told};
 use zettel_test_support::shell::Shell;
 
@@ -87,7 +87,11 @@ async fn tidies_up(stage: &Stage, hand: &Hand, tag: &str) -> Result<()> {
     let tagged = hand.does(&line, ("tag_pages", change)).await?;
     let tagged: TaggedPages = serde_json::from_value(tagged)?;
     assert!(tagged.pages.iter().all(|page| page.tags.len() == 1));
-    let on_page: Vec<Tag> = owner.call("list_tags_on_page", &[&one]).get().await?;
+    let on_page = owner
+        .call("list_tags_on_page", &[&one])
+        .get::<TagList>()
+        .await?
+        .items;
     assert_eq!(on_page.len(), 1);
 
     // The folder takes the others along, and one of them is named all the same.

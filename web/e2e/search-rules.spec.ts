@@ -62,7 +62,7 @@ async function inTwoParts(route: Route, node: unknown, second: Promise<void>): P
   if (!first) await second;
   const next = first ? "more" : null;
   await route.fulfill({
-    json: { hits: hits(node, first ? 10 : 30), read_as: [], index: { index: "ready" }, next },
+    json: { items: hits(node, first ? 10 : 30), read_as: [], index: { index: "ready" }, next },
   });
 }
 

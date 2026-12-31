@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import type { BlockColor, PageNode, Tag, TagId } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aNode } from "@/test/pages";
 import { HELD_KEY_MS } from "@/lib/one-press";
 import { addressOf, openApp, W } from "@/test/workspace";
@@ -41,7 +42,7 @@ export function tagServer(tags: readonly Tag[] = [home, ideas, work], on: readon
   const handlers: MockHandlers = {
     [`GET ${W}/tags`]: ({ query }) => {
       const part = query["name"]?.toLowerCase() ?? "";
-      return sorted(all.values()).filter(({ name }) => name.toLowerCase().includes(part));
+      return listOf(sorted(all.values()).filter(({ name }) => name.toLowerCase().includes(part)));
     },
     [`POST ${W}/tags`]: ({ body }) => {
       const name = body.name.trim();
@@ -52,7 +53,7 @@ export function tagServer(tags: readonly Tag[] = [home, ideas, work], on: readon
       all.set(tag.id, tag);
       return tag;
     },
-    [`GET ${P}/tags`]: () => sorted([...onPage].flatMap((id) => all.get(id) ?? [])),
+    [`GET ${P}/tags`]: () => listOf(sorted([...onPage].flatMap((id) => all.get(id) ?? []))),
     [`PUT ${P}/tags/{tag_id}`]: ({ path }) => {
       if (!all.has(path.tag_id)) return apiFailure("not_found");
       onPage.add(path.tag_id);

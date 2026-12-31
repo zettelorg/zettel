@@ -3,7 +3,7 @@
 use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, Page, Tag, TagId, TagsOfPage};
+use zettel_api::{ApiErrorCode, Page, Tag, TagId, TagList, TagsOfPage};
 use zettel_test_support::fixtures::{PageWorld, TagWorld};
 
 use crate::tenancy::{send, uri, world};
@@ -57,7 +57,7 @@ async fn a_tag_needs_only_a_name_and_is_found_by_a_part_of_it() -> Result<()> {
         for (part, count) in [("?name=OM", 0), ("?name=cre", 1), ("?name=", 1), ("", 1)] {
             let at = format!("{at}{part}");
             let found = send(&app, who, Method::GET, &at, Value::Null).await?;
-            let found: Vec<Tag> = found.json()?;
+            let found = found.json::<TagList>()?.items;
             assert_eq!(found.len(), count, "{part}");
         }
     }

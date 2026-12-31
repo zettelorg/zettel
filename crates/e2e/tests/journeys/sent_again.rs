@@ -5,8 +5,10 @@
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
-use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, ChangeKey, CreatedApiToken, Made, Page, PageId, TokenScope};
+use serde_json::json;
+use zettel_api::{
+    ApiErrorCode, ApiTokenList, ChangeKey, CreatedApiToken, Made, Page, PageId, TokenScope,
+};
 use zettel_e2e::{
     Asked, CallError, Came, Commit, Member, Moment, Settings, Speaks, Stage, Tap, Told as Heard,
     Wire, refused, rounds, shell, until,
@@ -130,11 +132,9 @@ async fn a_token_that_nobody_has_seen_can_be_taken_back() -> Result<()> {
         bail!("it does not say which: {body:?}");
     };
     member.call("revoke_token", &[&token_id]).done().await?;
-    let left: Vec<Value> = member.call("list_tokens", &[]).get().await?;
-    assert!(
-        !left.iter().any(|token| token["name"] == "Backup"),
-        "{left:?}"
-    );
+    let left: ApiTokenList = member.call("list_tokens", &[]).get().await?;
+    let mut names = left.items.iter().map(|token| token.name.as_str());
+    assert!(!names.any(|name| name == "Backup"), "{left:?}");
     stage.end().await
 }
 

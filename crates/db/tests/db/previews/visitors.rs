@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use zettel_api::{Block, BlockContent, Inline, Mark};
+use zettel_api::{Block, BlockContent, Inline, Mark, PartOf};
 use zettel_db::previews::StoredPreviews;
 use zettel_test_support::fixtures::Bodies;
 
@@ -98,12 +98,15 @@ async fn a_visitor_gets_what_the_text_shows_as_a_preview_and_no_other() -> Resul
         .db
         .page_access(&stage.guest, page, AccessLevel::View)
         .await?;
-    let stored = stage.db.page_previews(&reader, None).await?;
-    assert_eq!(stored.previews.len(), 4);
-    let nothing = hidden.page_previews(&reader, None).await?;
-    assert_eq!((nothing.previews, nothing.next), (Vec::new(), None));
+    let stored = stage.db.page_previews(&reader, PartOf::default()).await?;
+    assert_eq!(stored.items.len(), 4);
+    let nothing = hidden.page_previews(&reader, PartOf::default()).await?;
+    assert_eq!((nothing.items, nothing.next), (Vec::new(), None));
     assert!(is_no_page(hidden.file_on_page(&reader, picture).await));
-    assert_eq!(stage.db.page_previews(&reader, None).await?, stored);
+    assert_eq!(
+        stage.db.page_previews(&reader, PartOf::default()).await?,
+        stored
+    );
     assert_eq!(
         stage.db.file_on_page(&reader, picture).await?.size,
         file.size

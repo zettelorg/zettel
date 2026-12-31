@@ -59,14 +59,14 @@ async fn a_page_says_who_edited_it_last_and_through_what() -> Result<()> {
     let tree = uri(a, "/tree");
     let tree = send(&stage.app, &a.guest, Method::GET, &tree, Value::Null);
     let tree: TreePage = tree.await?.json()?;
-    let node = tree.pages.iter().find(|node| node.id == page);
+    let node = tree.items.iter().find(|node| node.id == page);
     let shown = node.context("not in the tree")?.edited_by.as_ref();
     assert_eq!(shown, Some(&theirs));
 
     // The versions say the same of each who has written. One is kept once nobody has the page open.
     until(async || {
         let list = stage.ask(&a.member, Method::GET, (page, "/versions"), Value::Null);
-        let versions = list.await?.json::<VersionList>()?.versions;
+        let versions = list.await?.json::<VersionList>()?.items;
         ensure!(versions.iter().all(|it| it.change == VersionChange::Edited));
         let mut editors = versions.iter().flat_map(|version| &version.contributors);
         Ok(editors.any(|it| it.person.user_id == a.admin.id && it.through == through))

@@ -29,7 +29,7 @@ async fn stage() -> Result<(TestDb, World, PageWorld, App)> {
 /// The live pages that an answer of `/tree` has.
 fn pages_in(answer: &Answer) -> Result<BTreeSet<PageId>> {
     let tree: Value = answer.json()?;
-    let pages = tree["pages"].as_array().context("no pages")?;
+    let pages = tree["items"].as_array().context("no pages")?;
     let ids = pages.iter().map(|page| page["id"].clone());
     Ok(ids.map(serde_json::from_value).collect::<Result<_, _>>()?)
 }

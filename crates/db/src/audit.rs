@@ -20,7 +20,7 @@ use zettel_collab::Through;
 
 pub(crate) use apart::{record_apart, record_edit};
 pub use instance::InstanceAudit;
-pub(crate) use read::{PAGE_ROWS, older_than, page, without_the_extra_row};
+pub(crate) use read::page;
 
 /// Something that happened in a workspace. What happens to the text of a page is written down by `record_edit`.
 #[derive(Debug, Clone, Copy)]

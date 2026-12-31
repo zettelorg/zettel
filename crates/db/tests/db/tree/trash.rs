@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::{
     AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, NewPlace, PageId, PageMove,
-    PageRestore, PageState, ParentRef, Placement, RestorePlace, SeveralPages, TrashedPage,
+    PageRestore, PageState, ParentRef, PartOf, Placement, RestorePlace, SeveralPages, TrashedPage,
 };
 use zettel_db::{PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
@@ -30,7 +30,7 @@ fn back(after: AccessListId, page_ids: &[PageId]) -> WorkspaceSignal {
 
 /// The line of the trash for `page`, as `reader` sees it.
 async fn line(stage: &Stage, reader: &Scope, page: PageId) -> Result<Option<TrashedPage>> {
-    let trash = stage.db.trash(reader, None).await?.pages;
+    let trash = stage.db.trash(reader, PartOf::default()).await?.items;
     Ok(trash.into_iter().find(|line| line.id == page))
 }
 
@@ -443,7 +443,7 @@ async fn a_program_for_one_space_restores_nothing_out_of_it() -> Result<()> {
     db.trash_page(&stage.member, pages.diary).await?;
     let elsewhere = db.restore_page(&program, pages.diary, &ORIGINAL).await;
     assert_eq!(refused_as(elsewhere), Some(ApiErrorCode::NotFound));
-    let trash = db.trash(&program, None).await?.pages;
+    let trash = db.trash(&program, PartOf::default()).await?.items;
     assert_eq!(
         trash.iter().map(|page| page.id).collect::<Vec<_>>(),
         [pages.trashed]
@@ -466,18 +466,18 @@ async fn a_long_trash_comes_in_parts_without_gaps() -> Result<()> {
     let many = sqlx::query(many).bind(pages.empty.list.0);
     many.execute(stage.test_db.pool()).await?;
 
-    let first = db.trash(owner, None).await?;
+    let first = db.trash(owner, PartOf::default()).await?;
     let place = first.next.context("there is more")?;
-    let last = first.pages.last().context("it has pages")?;
+    let last = first.items.last().context("it has pages")?;
     assert_eq!((place.at(), place.page_id()), (last.at, last.id));
     // It goes on there, also when that page is gone by then.
     db.delete_page(owner, last.id).await?;
-    let second = db.trash(owner, first.next).await?;
-    let third = db.trash(owner, second.next).await?;
-    assert_eq!((first.pages.len(), second.pages.len()), (500, 500));
+    let second = db.trash(owner, PartOf::behind(first.next)).await?;
+    let third = db.trash(owner, PartOf::behind(second.next)).await?;
+    assert_eq!((first.items.len(), second.items.len()), (500, 500));
     // `Old plan` is there as well.
-    assert_eq!((third.pages.len(), third.next), (2, None));
-    let all = [first.pages, second.pages, third.pages].concat();
+    assert_eq!((third.items.len(), third.next), (2, None));
+    let all = [first.items, second.items, third.items].concat();
     let order = |page: &TrashedPage| (std::cmp::Reverse(page.at), page.id);
     assert!(all.is_sorted_by(|a, b| order(a) < order(b)));
 
@@ -491,7 +491,7 @@ async fn a_long_trash_comes_in_parts_without_gaps() -> Result<()> {
         .bind(pages.empty.list.0)
         .bind(PageId::generate().0);
     only.execute(stage.test_db.pool()).await?;
-    let only = db.trash(owner, None).await?;
-    assert_eq!((only.pages.len(), only.next), (500, None));
+    let only = db.trash(owner, PartOf::default()).await?;
+    assert_eq!((only.items.len(), only.next), (500, None));
     stage.close().await
 }

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessLevel, ApiErrorCode, Block, BlockContent, FileId, Inline, PageId, PageTitle, ParentRef,
-    SubpageCopy,
+    PartOf, SubpageCopy,
 };
 use zettel_collab::fresh_document;
 use zettel_db::body::{BodyRef, FirstBody, PageContent};
@@ -81,8 +81,11 @@ async fn blocks(server: &Server, page: PageId) -> Result<Vec<Block>> {
 
 /// The copy of the page with this title below `parent`.
 async fn child(server: &Server, parent: PageId, title: &str) -> Result<PageId> {
-    let tree = server.db().tree_page(&server.scope, None).await?;
-    let mut pages = tree.pages.into_iter();
+    let tree = server
+        .db()
+        .tree_page(&server.scope, PartOf::default())
+        .await?;
+    let mut pages = tree.items.into_iter();
     let is_it = |page: &zettel_api::PageNode| {
         let placement = zettel_api::Placement::Child { parent_id: parent };
         page.placement() == placement && page.title.as_str() == title
@@ -142,7 +145,7 @@ async fn links_between_copied_pages_and_files_lead_to_the_copies() -> Result<()>
     assert_eq!(named.pages, [copied].into());
     let access = db.page_access(&server.scope, hotel_copy, AccessLevel::View);
     let access = access.await?;
-    let files = db.page_files(&access, None).await?.files;
+    let files = db.page_files(&access, PartOf::default()).await?.items;
     let [file] = &files[..] else {
         anyhow::bail!("one file goes along: {files:?}");
     };
@@ -158,9 +161,9 @@ async fn links_between_copied_pages_and_files_lead_to_the_copies() -> Result<()>
 
     // Search and backlinks know the copies at once.
     let access = db.page_access(&server.scope, hotel_copy, AccessLevel::View);
-    let linking = db.backlinks(&access.await?, None).await?;
+    let linking = db.backlinks(&access.await?, PartOf::default()).await?;
     assert_eq!(
-        linking.pages.iter().map(|it| it.id).collect::<Vec<_>>(),
+        linking.items.iter().map(|it| it.id).collect::<Vec<_>>(),
         [copied]
     );
     assert!(

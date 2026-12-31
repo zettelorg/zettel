@@ -4,8 +4,8 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, MovedPage, Page, PageId, PageRestore, RestorePlace, SeveralPages,
-    TrashCursor, TrashPart, TrashedPage, TrashedPages,
+    AccessLevel, ApiErrorCode, MovedPage, Page, PageId, PageRestore, PartOf, RestorePlace,
+    SeveralPages, TrashCursor, TrashPart, TrashedPage, TrashedPages,
 };
 
 use super::announce::{announce_gone, announce_new, with_lists};
@@ -69,9 +69,6 @@ const TRASH: &str = trash_lines!(
 
 /// Those of the pages `$5` that are in the trash, in the order of that list.
 const JUST_TRASHED: &str = trash_lines!("p.id = ANY($5) ORDER BY array_position($5::uuid[], p.id)");
-
-/// How many pages one part of the trash has.
-const PART: u16 = 500;
 
 #[derive(FromRow)]
 struct TrashRow {
@@ -239,8 +236,7 @@ async fn put_in(tx: &mut WorkspaceTx, pages: &SeveralPages) -> Result<InTrash, D
 }
 
 impl Db {
-    /// What the caller can see of the trash, newest first: the first 500 pages, or those that follow
-    /// `after`. That is what somebody put there, and what went along with a page that the caller cannot
+    /// What the caller can see of the trash, newest first: a part of it. That is what somebody put there, and what went along with a page that the caller cannot
     /// see.
     ///
     /// # Errors
@@ -249,15 +245,16 @@ impl Db {
     pub async fn trash(
         &self,
         scope: &Scope,
-        after: Option<TrashCursor>,
+        wanted: PartOf<TrashPart>,
     ) -> Result<TrashPart, DbError> {
+        let PartOf { after, limit } = wanted;
         let rows = as_reader::<TrashRow>(TRASH, scope)
             .bind(after.map(|place| OffsetDateTime::from(place.at())))
             .bind(after.map(|place| place.page_id().0))
-            .bind(part::limit(PART));
+            .bind(part::limit(limit));
         let pages: Vec<TrashedPage> = read_all(rows.fetch_all(&self.pool).await?)?;
-        let (pages, next) = part::cut(pages, PART, |page| TrashCursor::after(page.at, page.id));
-        Ok(TrashPart { pages, next })
+        let (items, next) = part::cut(pages, limit, |page| TrashCursor::after(page.at, page.id));
+        Ok(TrashPart { items, next })
     }
 
     /// Puts a page and everything below it in the trash. The answer is the page as it is then.

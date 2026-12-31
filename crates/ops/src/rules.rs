@@ -117,6 +117,7 @@ pub(crate) fn alone(operation: &Operation, wish: Option<Wish>, schemas: &Schemas
     broken.extend(answers_after_share(operation));
     broken.extend(answers_a_change(operation));
     broken.extend(deletes(operation));
+    broken.extend(lists(operation));
     broken.extend(token_of_a_change(operation));
     broken.extend(in_space(operation));
     broken.extend(secret(operation, schemas));
@@ -179,6 +180,13 @@ fn shares(operation: &Operation, schemas: &Schemas) -> Option<Broken> {
 fn deletes(operation: &Operation) -> Option<Broken> {
     let deletes = operation.id.as_str().starts_with("delete_");
     (deletes && operation.effect != Effect::Destroy).then_some(Broken::Deletes)
+}
+
+/// Whoever reads the name knows how to read the answer.
+fn lists(operation: &Operation) -> Option<Broken> {
+    let is_list = matches!(operation.answer, Answer::Json(Shape::List { .. }));
+    let says_so = operation.id.as_str().starts_with("list_");
+    (says_so && !is_list).then_some(Broken::NoList)
 }
 
 /// The answers to a change of who can open something: of a whole list, and of one line in it. What they say is read

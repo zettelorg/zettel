@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessLevel, ApiErrorCode, AuditAction, AuditEntry, AuditEntryId, GroupName, GuestLevel,
-    InviteLabel, InviteLifetime, NewGuestInvite, PasswordSignIn, SpaceEdit, SpaceName,
+    InviteLabel, InviteLifetime, NewGuestInvite, PartOf, PasswordSignIn, SpaceEdit, SpaceName,
     TakeoverReason, TokenScope, UserChange,
 };
 use zettel_db::Db;
@@ -36,9 +36,9 @@ async fn write(db: &TestDb, actor: &Actor, lines: i32) -> Result<()> {
 async fn read_all(db: &Db, scope: &Scope) -> Result<(Vec<usize>, Vec<AuditEntryId>)> {
     let (mut sizes, mut ids, mut before) = (Vec::new(), Vec::new(), None);
     loop {
-        let page = db.audit(scope, before).await?;
-        sizes.push(page.entries.len());
-        ids.extend(page.entries.into_iter().map(|entry| entry.id));
+        let page = db.audit(scope, PartOf::behind(before)).await?;
+        sizes.push(page.items.len());
+        ids.extend(page.items.into_iter().map(|entry| entry.id));
         before = page.next;
         if before.is_none() || sizes.len() > 9 {
             return Ok((sizes, ids));
@@ -78,10 +78,10 @@ async fn new_lines_do_not_shift_the_next_page() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let admin = scope(&db, &world.a.admin, world.a.id).await?;
     write(&test_db, &world.a.admin, 101).await?;
-    let first = db.audit(&admin, None).await?;
+    let first = db.audit(&admin, PartOf::default()).await?;
     write(&test_db, &world.a.admin, 5).await?;
-    let second = db.audit(&admin, first.next).await?;
-    assert_eq!((second.entries.len(), second.next), (1, None));
+    let second = db.audit(&admin, PartOf::behind(first.next)).await?;
+    assert_eq!((second.items.len(), second.next), (1, None));
     test_db.close().await
 }
 
@@ -92,8 +92,8 @@ async fn a_line_says_who_did_what_to_whom_and_only_admins_of_the_workspace_read_
     let admin = scope(&db, &world.a.admin, world.a.id).await?;
     let guest = world.a.guest.id;
     db.remove_member(&admin, guest).await?;
-    let page = db.audit(&admin, None).await?;
-    let [entry] = page.entries.as_slice() else {
+    let page = db.audit(&admin, PartOf::default()).await?;
+    let [entry] = page.items.as_slice() else {
         anyhow::bail!("not one line: {page:?}");
     };
     let actor = entry.actor.as_ref().context("nobody did it")?;
@@ -113,13 +113,13 @@ async fn a_line_says_who_did_what_to_whom_and_only_admins_of_the_workspace_read_
     sqlx::query("UPDATE audit_log SET actor_id = NULL")
         .execute(test_db.pool())
         .await?;
-    let page = db.audit(&admin, None).await?;
-    assert_eq!(page.entries[0].actor, None, "a deleted account");
+    let page = db.audit(&admin, PartOf::default()).await?;
+    assert_eq!(page.items[0].actor, None, "a deleted account");
 
     let member = scope(&db, &world.a.member, world.a.id).await?;
     let program = token_scope(&test_db, &db, &world.a, &world.a.admin, TokenScope::Write).await?;
     for who in [member, program] {
-        let refused = db.audit(&who, None).await;
+        let refused = db.audit(&who, PartOf::default()).await;
         assert_eq!(code(refused), Some(ApiErrorCode::Forbidden));
     }
     test_db.close().await
@@ -147,8 +147,8 @@ async fn a_line_names_the_account_or_the_group_it_is_about() -> Result<()> {
     .execute(test_db.pool())
     .await?;
     let names = async || {
-        let page = db.audit(&admin, None).await?;
-        let names = page.entries.into_iter().map(|entry| entry.subject_name);
+        let page = db.audit(&admin, PartOf::default()).await?;
+        let names = page.items.into_iter().map(|entry| entry.subject_name);
         anyhow::Ok(
             names
                 .map(|name| name.unwrap_or_default())
@@ -181,8 +181,8 @@ async fn the_log_of_the_server_names_accounts_too() -> Result<()> {
     let (disable, policy) = (UserChange::Disable, PasswordSignIn::Everyone);
     db.change_user(&admin, world.outsider.id, disable, policy)
         .await?;
-    let page = db.instance_audit(&admin, None).await?;
-    let entry = page.entries.first().context("nothing was logged")?;
+    let page = db.instance_audit(&admin, PartOf::default()).await?;
+    let entry = page.items.first().context("nothing was logged")?;
     assert_eq!(entry.action, AuditAction::UserDisabled);
     assert_eq!(entry.subject_name.as_deref(), Some("Outsider"));
     test_db.close().await
@@ -216,7 +216,7 @@ async fn a_space_is_named_only_to_whoever_can_open_it() -> Result<()> {
     db.delete_space(&admin, gone.id).await?;
 
     let lines = async |reader: &Scope| -> Result<Vec<String>> {
-        let page = db.audit(reader, None).await?;
+        let page = db.audit(reader, PartOf::default()).await?;
         let or_none = |text: Option<String>| text.unwrap_or_else(|| "-".to_owned());
         let line = |entry: AuditEntry| {
             let space = if entry.subject == Some(made.id.0.to_string()) {
@@ -239,7 +239,7 @@ async fn a_space_is_named_only_to_whoever_can_open_it() -> Result<()> {
                 words[1]
             )
         };
-        Ok(page.entries.into_iter().map(line).collect())
+        Ok(page.items.into_iter().map(line).collect())
     };
     let hidden = [
         "space_deleted - - -",
@@ -268,13 +268,9 @@ async fn a_space_is_named_only_to_whoever_can_open_it() -> Result<()> {
     assert_eq!(seen[5], "space_created made Spring plans Layoffs");
     let admin_out = remove(person(&world.a.admin));
     db.set_space_grant(&owner, made.id, admin_out).await?;
-    let page = db.audit(&admin, None).await?;
-    assert_eq!(page.entries[0].subject, None, "the owner did this one");
-    assert!(
-        page.entries
-            .iter()
-            .all(|entry| entry.subject_name.is_none())
-    );
+    let page = db.audit(&admin, PartOf::default()).await?;
+    assert_eq!(page.items[0].subject, None, "the owner did this one");
+    assert!(page.items.iter().all(|entry| entry.subject_name.is_none()));
     test_db.close().await
 }
 
@@ -302,7 +298,7 @@ async fn a_takeover_and_an_invite_to_a_page_do_not_say_of_what() -> Result<()> {
         (&owner, None),
         (&admin, Some(pages.orphaned_list.0.to_string())),
     ] {
-        let mut entries = db.audit(reader, None).await?.entries.into_iter();
+        let mut entries = db.audit(reader, PartOf::default()).await?.items.into_iter();
         let taken = entries.next().context("no line")?;
         assert_eq!(
             (taken.subject, taken.detail.as_deref()),

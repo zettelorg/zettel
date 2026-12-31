@@ -3,10 +3,8 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use serde::Deserialize;
 use zettel_api::{
-    MovePage, MovedPage, Page, PageId, PageRestore, PublicConsent, TrashCursor, TrashPart,
-    WorkspaceId,
+    MovePage, MovedPage, Page, PageId, PageRestore, PartOf, PublicConsent, TrashPart, WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -16,13 +14,7 @@ use crate::http::{Body, PathParams, Publishing, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
-/// `?after=`, for the next part of the trash.
-#[derive(Debug, Deserialize)]
-pub(crate) struct After {
-    after: Option<TrashCursor>,
-}
-
-/// Lists what the caller can see of the trash, newest first and 500 pages at a time.
+/// Lists what the caller can see of the trash, newest first.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/trash",
@@ -35,7 +27,7 @@ pub(crate) struct After {
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
-        ("after" = Option<TrashCursor>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<TrashPart>,
     ),
     responses(
         (status = 200, description = "One part of the trash", body = TrashPart),
@@ -45,9 +37,9 @@ pub(crate) struct After {
 pub(crate) async fn list_trashed_pages(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
-    Query(After { after }): Query<After>,
+    Query(part): Query<PartOf<TrashPart>>,
 ) -> Result<Json<TrashPart>, AppError> {
-    Ok(Json(state.db().trash(&scope, after).await?))
+    Ok(Json(state.db().trash(&scope, part).await?))
 }
 
 /// Puts a page and everything below it in the trash.

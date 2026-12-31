@@ -405,19 +405,19 @@ impl Writer {
     /// The one that is always the same, however many follow. The server makes it some time after the answer to the first
     /// text.
     async fn oldest_version(&self, page: PageId) -> Result<VersionId, CallError> {
-        let mut before = None;
+        let mut after = None;
         let mut oldest = None;
         loop {
             let list = self.member.call("list_versions", &[&page]);
-            let list = match before {
-                Some(before) => list.query("before", String::from(before)),
+            let list = match after {
+                Some(after) => list.query("after", String::from(after)),
                 None => list,
             };
             let list: VersionList = list.get().await?;
-            oldest = list.versions.last().map(|version| version.id).or(oldest);
-            before = list.next;
+            oldest = list.items.last().map(|version| version.id).or(oldest);
+            after = list.next;
             match oldest {
-                Some(oldest) if before.is_none() => return Ok(oldest),
+                Some(oldest) if after.is_none() => return Ok(oldest),
                 Some(_) => {}
                 None => tokio::time::sleep(Duration::from_millis(50)).await,
             }

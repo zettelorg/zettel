@@ -108,7 +108,7 @@ impl Library {
 
 fn titles(answer: &SearchResponse) -> Vec<String> {
     let title = |hit: &SearchHit| hit.title.as_str().to_owned();
-    answer.hits.iter().map(title).collect()
+    answer.items.iter().map(title).collect()
 }
 
 fn query(text: &str) -> Value {

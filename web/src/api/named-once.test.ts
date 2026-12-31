@@ -144,7 +144,7 @@ describe("something that the server has made before", () => {
       path,
       body: { text: [{ type: "text", text: "Done.", marks: [] }] },
     }).catch((error: unknown) => error);
-  const thread = () => Response.json({ comments: [{ id: comment_id }], next: null });
+  const thread = () => Response.json({ items: [{ id: comment_id }], next: null });
 
   it("is answered as if nothing had happened a moment later", async () => {
     const names = serve(lost(), done(), thread(), thread());

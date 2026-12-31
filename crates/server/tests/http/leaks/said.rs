@@ -193,7 +193,7 @@ pub(super) fn all_there(
         let wanted = uri.ends_with(ThreadState::Resolved.as_str());
         let expected = on_page().filter(|thread| thread.is_resolved == wanted);
         let expected: BTreeSet<_> = expected.map(|thread| thread.id).collect();
-        let found: BTreeSet<_> = list.threads.iter().map(|thread| thread.id.0).collect();
+        let found: BTreeSet<_> = list.items.iter().map(|thread| thread.id.0).collect();
         ensure!(
             found == expected && list.next.is_none(),
             "{uri} lists {found:?}"
@@ -210,10 +210,7 @@ pub(super) fn all_there(
         };
         let whole: ThreadWithComments =
             answer.json().context("a thread of a page that is theirs")?;
-        ensure!(
-            whole.comments.len() == thread.comments,
-            "{uri} has {whole:?}"
-        );
+        ensure!(whole.items.len() == thread.comments, "{uri} has {whole:?}");
     }
     Ok(())
 }

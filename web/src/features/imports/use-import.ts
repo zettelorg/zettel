@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { keys } from "@/api/keys";
+import { nextPart } from "@/api/list";
 import { request } from "@/api/request";
 import type {
   Import,
@@ -290,7 +291,7 @@ export function useItems(id: ImportId, state: ImportItemFilter, enabled: boolean
         signal,
       ),
     initialPageParam: fromTheTop,
-    getNextPageParam: ({ next }) => next,
+    getNextPageParam: nextPart,
     enabled,
     // The list says in its own place that it could not be loaded.
     meta: { handles: "all" },

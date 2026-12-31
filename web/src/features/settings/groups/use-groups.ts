@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { Group, Member, RemovedFromGroup, UserId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -16,7 +17,13 @@ export function useGroups() {
   return useQuery({
     queryKey: keys.groups(id),
     queryFn: ({ signal }) =>
-      request("GET /api/workspaces/{workspace_id}/groups", { path: { workspace_id: id } }, signal),
+      itemsOf(
+        request(
+          "GET /api/workspaces/{workspace_id}/groups",
+          { path: { workspace_id: id } },
+          signal,
+        ),
+      ),
   });
 }
 

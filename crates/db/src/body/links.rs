@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::PgExecutor;
 use uuid::Uuid;
-use zettel_api::{DisplayName, PageId, PageList, PageTitle, UserId};
+use zettel_api::{DisplayName, PageId, PageList, PageTitle, PartOf, UserId};
 use zettel_doc::markdown::Names;
 
 use crate::access::{as_reader, readable_cte};
@@ -13,8 +13,8 @@ use crate::tree::linking_part;
 use crate::{Db, DbError, PageAccess, Scope};
 
 impl Db {
-    /// The live pages that link to a page and that its reader can see, by id: the first 100, or those that
-    /// follow `after`. Nothing says whether there are others.
+    /// The live pages that link to a page and that its reader can see, by id: a part of
+    /// them. Nothing says whether there are others.
     ///
     /// # Errors
     ///
@@ -22,9 +22,9 @@ impl Db {
     pub async fn backlinks(
         &self,
         page: &PageAccess,
-        after: Option<PageId>,
+        wanted: PartOf<PageList>,
     ) -> Result<PageList, DbError> {
-        linking_part(&self.pool, page, after).await
+        linking_part(&self.pool, page, wanted).await
     }
 
     /// The titles of those of `pages` that the caller can see, in the trash or not, and the names of those of

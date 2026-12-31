@@ -5,6 +5,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::body::left_out;
+use crate::parts::wire_list;
 use crate::words::UnknownWord;
 use crate::{
     AccessListId, GroupId, GroupName, GuestLevel, InviteLabel, InviteLifetime, PageId, PageTitle,
@@ -204,6 +205,11 @@ pub struct OrphanedAccess {
     pub page_count: u32,
 }
 
+wire_list! {
+    /// What an admin can take over.
+    OrphanedAccessList of OrphanedAccess, whole
+}
+
 /// Taking over orphaned content. The reason is written to the audit log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Takeover {
@@ -215,7 +221,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     SpaceSharing::export_all(config)?;
     RestrictPage::export_all(config)?;
     NewGuestInvite::export_all(config)?;
-    OrphanedAccess::export_all(config)?;
+    OrphanedAccessList::export_all(config)?;
     Takeover::export_all(config)
 }
 

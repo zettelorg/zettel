@@ -4,10 +4,10 @@ import type { Thread } from "./Thread";
 import type { ThreadId } from "./ThreadId";
 
 /**
- * Up to 25 threads of a page, oldest first.
+ * The threads of a page, oldest first. With the first and the last comment of each, a part has twice as many comments.
  */
-export type ThreadList = { threads: Array<Thread>, 
+export type ThreadList = { named: NamedInComments, items: Array<Thread>, 
 /**
- * Where the next part starts; `null` on the last one.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
-next: ThreadId | null, named: NamedInComments, };
+next: ThreadId | null, };

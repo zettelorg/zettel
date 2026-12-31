@@ -7,8 +7,8 @@ use axum::Json;
 use axum::extract::State;
 use serde::Deserialize;
 use zettel_api::{
-    Block, CompareWith, KeptVersion, PageId, PageVersion, RenameVersion, VersionBody,
-    VersionChanges, VersionId, VersionList, VersionMarkdown, WorkspaceId,
+    Block, CompareWith, KeptVersion, PageId, PartOf, RenameVersion, VersionBody, VersionChanges,
+    VersionId, VersionList, VersionMarkdown, WorkspaceId,
 };
 use zettel_db::Scope;
 use zettel_db::body::{PageHistory, VersionText};
@@ -21,7 +21,7 @@ use super::stored::{self, Content};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{Before, Body, PathParams, Query};
+use crate::http::{Body, PathParams, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState, Lane};
 
@@ -52,7 +52,7 @@ async fn blocks_of(
     Ok((text.blocks().await?, claim))
 }
 
-/// Lists up to 50 older versions of a page, newest first.
+/// Lists the older versions of a page, newest first.
 ///
 /// The first one is kept some seconds after the first words. Then one is kept about every ten minutes while people write,
 /// when all have left, and before something replaces the text. As they get older fewer and fewer are left, but for the
@@ -70,7 +70,7 @@ async fn blocks_of(
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
-        ("before" = Option<PageVersion>, Query, description = "The `next` of the part before this one; left out for the first part"),
+        PartOf<VersionList>,
     ),
     responses(
         (status = 200, description = "One part of the versions", body = VersionList),
@@ -81,10 +81,10 @@ pub(crate) async fn list_versions(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Query(Before { before }): Query<Before<PageVersion>>,
+    Query(part): Query<PartOf<VersionList>>,
 ) -> Result<Json<VersionList>, AppError> {
     let page = state.db().page_history(&scope, page_id).await?;
-    Ok(Json(state.db().versions(&page, before).await?))
+    Ok(Json(state.db().versions(&page, part).await?))
 }
 
 /// Gets an older version of a page as blocks.

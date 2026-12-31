@@ -1,11 +1,11 @@
 //! Access that is taken away while a file is on its way.
 
 use anyhow::{Context as _, Result};
-use zettel_api::SessionInfo;
 use zettel_e2e::Stage;
 
 use super::slow::Slow;
 use super::{CHUNK, content, upload};
+use zettel_api::SessionList;
 
 /// 80 MiB. Somebody who reads four a second has half of it when it is looked at again, and the network holds
 /// some more.
@@ -28,7 +28,12 @@ async fn a_download_ends_soon_after_its_reader_may_not_read_it_any_more() -> Res
         downloads.push(download);
     }
     let admin = stage.member(&a.admin)?;
-    let sessions: Vec<SessionInfo> = admin.person().call("list_sessions", &[]).get().await?;
+    let sessions = admin
+        .person()
+        .call("list_sessions", &[])
+        .get::<SessionList>()
+        .await?
+        .items;
     let other = sessions
         .iter()
         .find(|session| session.device == zettel_api::SessionDevice::Other);

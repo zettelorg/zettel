@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { quickOpen } from "@/lib/quick-open";
 import { mockApi } from "@/test/api-mock";
+import { listOf } from "@/test/lists";
 import { aNode, aPart } from "@/test/pages";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
@@ -23,11 +24,10 @@ describe("on the account's page, which is in no workspace", () => {
     const api = mockApi({
       "GET /api/session": () => signedIn(),
       [`GET ${W}/tree`]: () => aPart([diary]),
-      [`GET ${W}/spaces`]: () => [engineering, mine],
-      [`GET ${W}/favorites`]: () => [],
-      [`GET ${W}/recent`]: () => [
-        { page_id: diary.id, visited_at: diary.updated_at, score_milli: 1000 },
-      ],
+      [`GET ${W}/spaces`]: () => listOf([engineering, mine]),
+      [`GET ${W}/favorites`]: () => listOf([]),
+      [`GET ${W}/recent`]: () =>
+        listOf([{ page_id: diary.id, visited_at: diary.updated_at, score_milli: 1000 }]),
       [`GET ${P}/{page_id}`]: () => aPage(diary),
       [`PUT ${P}/{page_id}/visit`]: () => null,
     });

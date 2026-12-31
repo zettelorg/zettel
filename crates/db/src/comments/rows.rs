@@ -5,9 +5,9 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, Comment, CommentAuthor, CommentBody, CommentId, CommentNames, CommentSaid,
+    AccessLevel, Comment, CommentAuthor, CommentBody, CommentId, CommentNames, CommentSaid, Limit,
     LinkedPage, NamedInComments, PageId, Person, Thread, ThreadAnchor, ThreadId, ThreadState,
-    ThreadStatus, Timestamp, UserId,
+    ThreadStatus, ThreadWithComments, Timestamp, UserId,
 };
 use zettel_doc::markdown::{Names, render_remark};
 
@@ -262,10 +262,10 @@ impl Kept {
         })
     }
 
-    /// Keeps `most` of the comments that were asked for, and the two that the thread begins and ends with.
+    /// Keeps as many of the comments that were asked for as a part has, and the two that the thread begins and ends with.
     /// If more were asked for, it says with which comment the part ends that is left.
-    pub(super) fn cut(&mut self, most: usize) -> Option<CommentId> {
-        let most = u32::try_from(most).unwrap_or(u32::MAX);
+    pub(super) fn cut(&mut self, limit: Limit<ThreadWithComments>) -> Option<CommentId> {
+        let most = u32::from(limit.get());
         let (mut end, mut is_longer) = (None, false);
         for said in &mut self.comments {
             if said.listed > most {

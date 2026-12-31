@@ -91,7 +91,7 @@ impl Stage {
         let list = self.ask(self.member(), Method::GET, (page, "/threads"), Value::Null);
         let list: ThreadList = list.await?.json()?;
         Ok(list
-            .threads
+            .items
             .into_iter()
             .map(|it| (it.id, it.anchor))
             .collect())
@@ -124,7 +124,7 @@ impl Stage {
     async fn replaced(&self, page: PageId) -> Result<VersionId> {
         let list = self.ask(self.member(), Method::GET, (page, "/versions"), Value::Null);
         let list: VersionList = list.await?.json()?;
-        let mut newest_first = list.versions.iter();
+        let mut newest_first = list.items.iter();
         let replaced = newest_first.find(|it| it.cause == VersionCause::BeforeReplace);
         Ok(replaced
             .context("the version before the replacement is kept")?

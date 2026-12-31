@@ -5,6 +5,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::newtypes::wire_name;
+use crate::parts::wire_list;
 use crate::{BlockColor, OptionId, PageId, PropertyId, Timestamp};
 
 wire_name! {
@@ -26,6 +27,11 @@ pub struct Property {
     pub name: PropertyName,
     pub kind: PropertyKind,
     pub home: PropertyHome,
+}
+
+wire_list! {
+    /// The properties of a workspace.
+    PropertyList of Property, whole
 }
 
 /// What kind of value a property holds. It never changes.
@@ -173,7 +179,7 @@ pub struct DeletedColumn {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    Property::export_all(config)?;
+    PropertyList::export_all(config)?;
     NewProperty::export_all(config)?;
     PropertyEdit::export_all(config)?;
     NewOption::export_all(config)?;

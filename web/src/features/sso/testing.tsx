@@ -23,6 +23,7 @@ import type {
   SsoSettings,
   UnlinkedAccount,
 } from "@/api/types";
+import { listOf } from "@/test/lists";
 import { testId } from "@/test/ids";
 import { freshQueryClient } from "@/test/render-app";
 import { UiProvider } from "@/ui";
@@ -161,7 +162,7 @@ export function unlinked(n: number, name: string): UnlinkedAccount {
 
 /** What the page asks for besides the overview, on a server where nobody has set any of it. */
 export const nothingElse = {
-  "GET /api/admin/sso/rules": () => [],
+  "GET /api/admin/sso/rules": () => listOf([]),
   "GET /api/admin/sso/scim": () => scim(null),
 };
 

@@ -3,10 +3,10 @@ import type { TrashCursor } from "./TrashCursor";
 import type { TrashedPage } from "./TrashedPage";
 
 /**
- * Up to 500 lines of the trash, newest first.
+ * The trash, newest first.
  */
-export type TrashPart = { pages: Array<TrashedPage>, 
+export type TrashPart = { items: Array<TrashedPage>, 
 /**
- * Where this part ends, to ask for the next one with; `null` on the last part.
+ * Where the list goes on: send it as `after`. `null` on the last part.
  */
 next: TrashCursor | null, };

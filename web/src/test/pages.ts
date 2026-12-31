@@ -119,7 +119,7 @@ export function aSpace(n: number, changes: Partial<Space> = {}): Space {
 
 /** One part of the tree as the server sends it. */
 export function aPart(pages: readonly PageNode[], next: PageNode | null = null): TreePage {
-  return { pages: [...pages], next: next?.id ?? null };
+  return { items: [...pages], next: next?.id ?? null };
 }
 
 /**

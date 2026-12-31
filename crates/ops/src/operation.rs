@@ -178,26 +178,43 @@ pub enum Extent {
     WholeOrRange,
 }
 
+/// The names that every list has: what is in it, and where it goes on.
+pub const ITEMS: &str = "items";
+pub const NEXT: &str = "next";
+
+/// And those with which the next part of a list is asked for, and how much of it.
+pub const AFTER: &str = "after";
+pub const LIMIT: &str = "limit";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shape {
     One(SchemaRef),
-    List(SchemaRef),
-    /// One part of a long list. `items` and `next` are fields of `whole`; to go on, send the value of
-    /// `next` in `parameter`, until it is null.
-    Part {
+    /// `whole` has a list as [`ITEMS`] and says as [`NEXT`] where it goes on, with what else there may be beside them.
+    List {
         whole: SchemaRef,
-        items: String,
-        next: String,
-        parameter: String,
+        parts: Parts,
     },
 }
 
+/// Whether a list comes in parts, and how the next one is asked for: by sending the value of [`NEXT`] as [`AFTER`], until
+/// it is null. [`LIMIT`] says how many items a part has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Parts {
+    /// It is always there as a whole, and [`NEXT`] is always null.
+    Whole,
+    /// With both in the query.
+    ByQuery,
+    /// With both in the body, beside whatever else asks for the list, as in a search. No program reads such a list to its
+    /// end by itself.
+    ByBody,
+}
+
 impl Shape {
-    /// The type that was given a name: the items of a list, everything else as a whole.
+    /// The type of the whole answer.
     #[must_use]
     pub fn schema(&self) -> &SchemaRef {
         match self {
-            Self::One(schema) | Self::List(schema) | Self::Part { whole: schema, .. } => schema,
+            Self::One(schema) | Self::List { whole: schema, .. } => schema,
         }
     }
 }

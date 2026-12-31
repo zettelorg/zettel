@@ -15,6 +15,7 @@ import type {
 } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aNode } from "@/test/pages";
 import { addressOf, openApp, W } from "@/test/workspace";
 
@@ -180,14 +181,14 @@ const reads = (store: Store): MockHandlers => ({
     const state = query["state"] ?? "open";
     const inState = [...store.all.values()].filter(({ status }) => status.state === state);
     const { part, next } = partOf(inState, query["after"], store.part);
-    return { threads: part.map(shown), next, named: store.named };
+    return { items: part.map(shown), next, named: store.named };
   },
   [`GET ${T}`]: ({ path, query }) => {
     if (store.isDown) return apiFailure("internal");
     const thread = store.all.get(path.thread_id);
     if (thread === undefined) return apiFailure("not_found");
     const { part, next } = partOf(thread.comments, query["after"], store.part);
-    return { thread: shown(thread), comments: part, next, named: store.named };
+    return { thread: shown(thread), items: part, next, named: store.named };
   },
 });
 
@@ -268,7 +269,8 @@ export async function openPlan(
     ...options,
     more: {
       // Told of a change to a page, the tree asks for the page again.
-      [`GET ${W}/pages`]: ({ query }) => pages.filter(({ id }) => query["ids"]?.includes(id)),
+      [`GET ${W}/pages`]: ({ query }) =>
+        listOf(pages.filter(({ id }) => query["ids"]?.includes(id))),
       ...server.handlers,
       ...options.more,
     },

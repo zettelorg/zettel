@@ -1,6 +1,6 @@
 //! Asking for a preview.
 
-use zettel_api::{ApiErrorCode, LinkPreviewState};
+use zettel_api::{ApiErrorCode, LinkPreviewState, PartOf};
 use zettel_db::{Committed, PageSet, WorkspaceSignal};
 
 use super::*;
@@ -133,11 +133,14 @@ async fn a_long_list_comes_in_parts() -> Result<()> {
         .db
         .page_access(&stage.member, page, AccessLevel::View)
         .await?;
-    let first = stage.db.page_previews(&access, None).await?;
-    assert_eq!(first.previews.len(), 100);
+    let first = stage.db.page_previews(&access, PartOf::default()).await?;
+    assert_eq!(first.items.len(), 100);
     let next = first.next.context("no next part")?;
-    let second = stage.db.page_previews(&access, Some(next)).await?;
-    assert_eq!((second.previews.len(), second.next), (1, None));
-    assert_ne!(second.previews[0].id, next);
+    let second = stage
+        .db
+        .page_previews(&access, PartOf::behind(Some(next)))
+        .await?;
+    assert_eq!((second.items.len(), second.next), (1, None));
+    assert_ne!(second.items[0].id, next);
     stage.close().await
 }

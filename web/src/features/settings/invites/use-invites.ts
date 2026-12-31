@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { request } from "@/api/request";
 import type { Invite, NewInvite } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -20,7 +21,13 @@ export function useInvites() {
   return useQuery({
     queryKey: keys.invites(id),
     queryFn: ({ signal }) =>
-      request("GET /api/workspaces/{workspace_id}/invites", { path: { workspace_id: id } }, signal),
+      itemsOf(
+        request(
+          "GET /api/workspaces/{workspace_id}/invites",
+          { path: { workspace_id: id } },
+          signal,
+        ),
+      ),
   });
 }
 

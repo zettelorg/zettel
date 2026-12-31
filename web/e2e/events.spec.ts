@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { call, claim, newPerson, read, signIn, workspaceId } from "./support/app.ts";
+import { call, claim, itemsIn, newPerson, read, signIn, workspaceId } from "./support/app.ts";
 import { row, tree, within, type Parent } from "./support/pages.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
@@ -25,7 +25,7 @@ test("a second browser shows a new page without a reload", async ({ page, browse
   const spaces = await call(page, "GET /api/workspaces/{workspace_id}/spaces", {
     path: { workspace_id: known.family },
   });
-  const all: unknown[] = Array.isArray(spaces.body) ? spaces.body : [];
+  const all = itemsIn(spaces.body);
   known.general = read(
     all.find((space) => read(space, "name") === "General"),
     "id",

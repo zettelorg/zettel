@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { renderApp } from "@/test/render-app";
 import { aSpace, positions, workspace_id } from "@/test/sharing";
 
@@ -89,7 +90,7 @@ describe("the list of spaces", () => {
     const user = userEvent.setup();
     let fail = true;
     serveSpaces("owner", [general], {
-      [`GET ${W}/spaces`]: () => (fail ? apiFailure("unavailable") : [general]),
+      [`GET ${W}/spaces`]: () => (fail ? apiFailure("unavailable") : listOf([general])),
     });
     renderApp(path);
     expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load the spaces\./);
@@ -341,7 +342,8 @@ describe("changing a space", () => {
         down = true;
         return null;
       },
-      [`GET ${W}/spaces`]: () => (down ? apiFailure("unavailable") : [general, designSpace]),
+      [`GET ${W}/spaces`]: () =>
+        down ? apiFailure("unavailable") : listOf([general, designSpace]),
     });
     renderApp(path);
     await choose(user, "Design", "Delete…");

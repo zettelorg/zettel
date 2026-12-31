@@ -6,6 +6,7 @@ import type { WorkspaceRole } from "@/api/types";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { renderApp } from "@/test/render-app";
 import { signedIn } from "@/test/people";
 import { passwordOnly } from "@/test/sign-in";
@@ -136,7 +137,7 @@ describe("changing a role", () => {
     mockApi({
       "GET /api/session": () => anaAs(role),
       "GET /api/auth/methods": passwordOnly,
-      [`GET ${W}/members`]: () => [aMember({ role }), ...family.slice(1)],
+      [`GET ${W}/members`]: () => listOf([aMember({ role }), ...family.slice(1)]),
       [`PATCH ${W}/members/{user_id}`]: () => {
         role = "member";
         return apiFailure("forbidden");
@@ -162,7 +163,7 @@ describe("changing a role", () => {
     mockApi({
       "GET /api/session": () => (removed ? signedIn({ workspaces: [] }) : anaAs("owner")),
       "GET /api/auth/methods": passwordOnly,
-      [`GET ${W}/members`]: () => (removed ? apiFailure("not_found") : [...family]),
+      [`GET ${W}/members`]: () => (removed ? apiFailure("not_found") : listOf([...family])),
       [`PATCH ${W}/members/{user_id}`]: () => {
         removed = true;
         return apiFailure("not_found");
@@ -204,7 +205,7 @@ describe("changing a role", () => {
     mockApi({
       "GET /api/session": () => anaAs(role),
       "GET /api/auth/methods": passwordOnly,
-      [`GET ${W}/members`]: () => [aMember({ role }), ...family.slice(1)],
+      [`GET ${W}/members`]: () => listOf([aMember({ role }), ...family.slice(1)]),
       [`PATCH ${W}/members/{user_id}`]: () => {
         role = "member";
         return apiFailure("forbidden");
@@ -341,7 +342,9 @@ describe("changing a role", () => {
       "GET /api/auth/methods": passwordOnly,
       // The server refuses a guest. A toast would say so if the page asked.
       [`GET ${W}/members`]: () =>
-        role === "guest" ? apiFailure("forbidden") : [aMember({ role }), ...family.slice(1)],
+        role === "guest"
+          ? apiFailure("forbidden")
+          : listOf([aMember({ role }), ...family.slice(1)]),
       [`PATCH ${W}/members/{user_id}`]: () => {
         role = "guest";
         return aMember({ role });

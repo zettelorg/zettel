@@ -125,7 +125,7 @@ impl Web {
         let list = self.app.call(Method::GET, &self.address(page, "files"));
         let list: FileList = list.cookie(&self.world.a.owner).send().await?.json()?;
         Ok(list
-            .files
+            .items
             .into_iter()
             .map(|file| file.name.into())
             .collect())

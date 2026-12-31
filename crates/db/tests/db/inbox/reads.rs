@@ -1,7 +1,7 @@
 //! What an inbox shows, and that each workspace has its own.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{NotificationAbout, NotificationState, Unread, UnreadWorkspace};
+use zettel_api::{NotificationAbout, NotificationState, PartOf, Unread, UnreadWorkspace};
 use zettel_test_support::fixtures::PageWorld;
 
 use super::{inbox, mentioning, thread_for};
@@ -25,9 +25,9 @@ async fn a_notification_shows_its_comment_as_the_thread_does_now() -> Result<()>
     stage.test_db.run(renamed, &[&page.0.to_string()]).await?;
 
     for reader in [&stage.owner, &stage.member, &stage.guest] {
-        let list = db.notifications(reader, None, None).await?;
-        let whole = db.thread(reader, at, None).await?;
-        let [told] = &list.notifications[..] else {
+        let list = db.notifications(reader, None, PartOf::default()).await?;
+        let whole = db.thread(reader, at, PartOf::default()).await?;
+        let [told] = &list.items[..] else {
             anyhow::bail!("{list:?}");
         };
         assert_eq!(told.page.title.as_str(), "Winter");
@@ -35,7 +35,7 @@ async fn a_notification_shows_its_comment_as_the_thread_does_now() -> Result<()>
         let NotificationAbout::CommentMention { thread_id, comment } = &told.about else {
             anyhow::bail!("{told:?}");
         };
-        assert_eq!((*thread_id, comment), (thread.id, &whole.comments[0]));
+        assert_eq!((*thread_id, comment), (thread.id, &whole.items[0]));
         assert!(comment.edited_at.is_some());
         assert_eq!(list.named, whole.named, "who is named, and how");
         assert_eq!(list.next, None);

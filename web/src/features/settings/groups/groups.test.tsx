@@ -6,6 +6,7 @@ import { draftsOf } from "@/lib/drafts";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
@@ -148,8 +149,8 @@ describe("making and changing a group", () => {
     let removed = false;
     mockApi({
       "GET /api/session": () => (removed ? signedIn({ workspaces: [] }) : anaAs("admin")),
-      [`GET ${W}/groups`]: () => (removed ? apiFailure("not_found") : []),
-      [`GET ${W}/members`]: () => (removed ? apiFailure("not_found") : []),
+      [`GET ${W}/groups`]: () => (removed ? apiFailure("not_found") : listOf([])),
+      [`GET ${W}/members`]: () => (removed ? apiFailure("not_found") : listOf([])),
       [`POST ${W}/groups`]: () => {
         removed = true;
         return apiFailure("not_found");

@@ -109,6 +109,8 @@ pub enum Broken {
     Provider,
     #[error("`{0}` means nothing here; is it misspelt?")]
     Extension(String),
+    #[error("is called `list_…`, so it answers with a list: `wire_list!` in crates/api")]
+    NoList,
     #[error("needs an `x-effect`")]
     NoEffect,
     #[error("only a POST may have the `x-effect` `read`: every other method changes something")]
@@ -150,9 +152,23 @@ pub enum Broken {
     #[error("`x-in-space` is for a route that takes API tokens and neither shares nor destroys")]
     InSpace,
     #[error(
-        "its answer has a `next`: it needs one list beside it, and `before` or `after` in the query, of the same type. For a search, that is in the body"
+        "answers with a bare list, which can never say that it goes on: declare the answer with `wire_list!` in crates/api"
+    )]
+    BareList,
+    #[error(
+        "answers with a list, so its answer has the list as `items` and a `next`: declare it with `wire_list!` in crates/api"
+    )]
+    List,
+    #[error(
+        "its list comes in parts, so it takes `after`, of the type of `next`, and `limit`: `PartOf<…>` among its `params`. For a search, both are in the body"
     )]
     Next,
+    #[error("its list is always whole, so it takes no `after` and no `limit`")]
+    WholeList,
+    #[error(
+        "the next part of a list is asked for with `after`, also where the newest comes first, and never with `before`"
+    )]
+    Before,
     #[error("API tokens may call it, and its answer has the secret {0}")]
     Secret(String),
     #[error(

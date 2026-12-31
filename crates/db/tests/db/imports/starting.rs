@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{
-    ApiErrorCode, ImportId, ImportItemFilter, ImportRoom, ImportStatus, PageId, ParentRef,
+    ApiErrorCode, ImportId, ImportItemFilter, ImportRoom, ImportStatus, PageId, ParentRef, PartOf,
     PublicConsent, PublicReach, SpaceId, StartImport, UnlinkedChoice,
 };
 use zettel_db::imports::NewItem;
@@ -22,7 +22,10 @@ fn three() -> [NewItem; 3] {
 async fn existing(stage: &Stage, who: &Actor, import: ImportId) -> Result<Vec<u32>> {
     let scope = stage.scope(who).await?;
     let only = (Some(ImportItemFilter::Existing), None);
-    let items = stage.db.import_items(&scope, import, only, None).await?;
+    let items = stage
+        .db
+        .import_items(&scope, import, only, PartOf::default())
+        .await?;
     Ok(items.items.iter().map(|item| item.ordinal.0).collect())
 }
 
@@ -307,7 +310,7 @@ async fn somebody_else_gets_pages_of_their_own_and_no_hint() -> Result<()> {
     let scope = stage.scope(&people.member).await?;
     let items = stage
         .db
-        .import_items(&scope, theirs, (None, None), None)
+        .import_items(&scope, theirs, (None, None), PartOf::default())
         .await?;
     let hidden = stage
         .texts("SELECT p.id::text FROM pages p WHERE title LIKE 'Title of %'")

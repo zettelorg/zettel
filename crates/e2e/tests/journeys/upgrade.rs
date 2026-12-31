@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ActivityOutcome, ApiErrorCode, ApiToken, CreatedPublicLink, InstanceRole, PagePublicLinks,
+    ActivityOutcome, ApiErrorCode, ApiTokenList, CreatedPublicLink, InstanceRole, PagePublicLinks,
     PublicLinkAddress, PublicLinkSecret, PublicLinkSettings, PublicPage, PublicReach, ShownAddress,
     TokenActivityPage, TokenReach, TokenScope,
 };
@@ -245,14 +245,18 @@ async fn what_ai_clients_asked_an_older_server_is_forgotten_and_what_they_did_is
     };
     let member = member.member_of(workspace.id);
     let list = member.call("list_token_activity", &[]);
-    let lines = list.get::<TokenActivityPage>().await?.entries;
+    let lines = list.get::<TokenActivityPage>().await?.items;
     let lines: Vec<_> = lines
         .iter()
         .map(|it| (it.operation.as_str(), it.outcome))
         .collect();
     let done = ActivityOutcome::Done;
     assert_eq!(lines, [("write_page", done), ("create_page", done)]);
-    let tokens: Vec<ApiToken> = member.call("list_tokens", &[]).get().await?;
+    let tokens = member
+        .call("list_tokens", &[])
+        .get::<ApiTokenList>()
+        .await?
+        .items;
     let writes = tokens.iter().filter(|it| it.scope == TokenScope::Write);
     let reach: Vec<_> = writes.map(|it| it.reach).collect();
     assert_eq!(reach, [TokenReach::EVERYWHERE]);
@@ -418,7 +422,7 @@ async fn a_link_of_an_older_server_gets_an_address_that_is_kept() -> Result<()> 
     let owner = owner.member_of(workspace.id);
     let page = seen.page.page_id;
     let listed: PagePublicLinks = owner.call("list_page_public_links", &[&page]).get().await?;
-    let [link] = &listed.links[..] else {
+    let [link] = &listed.items[..] else {
         anyhow::bail!("{listed:?}");
     };
     ensure!(

@@ -3,8 +3,8 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, ApiErrorCode, GrantChange, Grantee, PageId, PublicLinkAddress, PublicLinkId,
-    PublicLinkSettings, PublicLinksSwitch, SetGrant, TokenScope,
+    AccessLevel, ApiErrorCode, GrantChange, Grantee, PageId, PartOf, PublicLinkAddress,
+    PublicLinkId, PublicLinkSettings, PublicLinksSwitch, SetGrant, TokenScope,
 };
 use zettel_db::public::{AddressKeeping, KeptAddress, LinksOfPage, SealedAddress};
 use zettel_db::{Db, DbError, Refusal, Scope};
@@ -22,7 +22,7 @@ use crate::tree::support::Stage;
 
 async fn links_of(db: &Db, who: &Scope, page: PageId) -> Result<Vec<PublicLinkId>> {
     let page = db.page_access(who, page, AccessLevel::Full).await?;
-    let links = db.page_public_links(&page).await?.links;
+    let links = db.page_public_links(&page).await?.items;
     Ok(links.into_iter().map(|link| link.id).collect())
 }
 
@@ -48,8 +48,10 @@ async fn each_link_of_a_page_shows_what_it_says_and_ends_alone() -> Result<()> {
     assert!(is_shown(db, &of_page, pages.root).await?);
     assert!(!is_shown(db, &of_page, pages.child).await?);
     let first = visitor(db, &of_page).await?.context("it does not work")?;
-    let under = db.visited_below(&first, pages.root, None).await?;
-    assert_eq!(under.pages.len(), 0);
+    let under = db
+        .visited_below(&first, pages.root, PartOf::default())
+        .await?;
+    assert_eq!(under.items.len(), 0);
     assert!(is_shown(db, &of_all, pages.child).await?);
     assert!(is_public(db, owner, pages.child).await?);
 
@@ -336,7 +338,7 @@ async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() 
     let listed = without
         .page_access(&stage.member, page, AccessLevel::Full)
         .await?;
-    let listed = without.page_public_links(&listed).await?.links;
+    let listed = without.page_public_links(&listed).await?.items;
     assert!(
         listed
             .iter()
@@ -394,7 +396,7 @@ async fn a_page_above_with_several_links_is_named_once() -> Result<()> {
     publish(db, owner, pages.root).await?;
     publish(db, owner, pages.root).await?;
     assert_eq!(above().await?, 1);
-    let tree = db.tree_page(owner, None).await?.pages;
+    let tree = db.tree_page(owner, PartOf::default()).await?.items;
     let marked = tree.iter().filter(|page| page.id == pages.child);
     assert_eq!(marked.filter(|page| page.is_public).count(), 1);
     stage.close().await

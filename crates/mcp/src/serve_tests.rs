@@ -109,7 +109,7 @@ fn api<F: Future<Output = Value> + Send + 'static>(
 }
 
 fn plain() -> Router {
-    api(|| async { json!([{ "name": "Parents\u{e0041}" }]) })
+    api(|| async { json!({ "items": [{ "name": "Parents\u{e0041}" }], "next": null }) })
 }
 
 #[tokio::test]
@@ -137,7 +137,7 @@ async fn both_eras_get_the_same_tools_and_answers() {
 
         let answer = result(&app, call(era, "list_groups")).await;
         assert_eq!(answer["isError"], false);
-        let expected = json!({ "items": [{ "name": "Parents‹U+E0041›" }] });
+        let expected = json!({ "items": [{ "name": "Parents‹U+E0041›" }], "next": null });
         assert_eq!(answer["structuredContent"], expected, "{era:?}");
         assert_eq!(answer["content"][0]["type"], "text");
         let text = answer["content"][0]["text"].as_str().unwrap();
@@ -154,11 +154,12 @@ async fn an_answer_is_written_as_it_always_was() {
         r#"[{"icon":"‹U+E0041›","id":1,"name":"a \"b\" \\ ä","tags":[{"a":{},"b":null},[]]}]"#;
     let app = endpoint(
         api(|| async {
-            json!([{ "name": "a \"b\" \\ ä", "id": 1, "tags": [{ "b": null, "a": {} }, []], "icon": "\u{e0041}" }])
+            let item = json!({ "name": "a \"b\" \\ ä", "id": 1, "tags": [{ "b": null, "a": {} }, []], "icon": "\u{e0041}" });
+            json!({ "items": [item], "next": null })
         }),
         caller(TokenScope::Read),
     );
-    let sorted = format!(r#"{{"items":{list}}}"#);
+    let sorted = format!(r#"{{"next":null,"items":{list}}}"#);
     let refusal = r#"{"code":"bad_request","field":"x","message":"`x` is not known here"}"#;
     for (arguments, answer, is_error) in [
         (json!({}), sorted.as_str(), false),
@@ -381,7 +382,7 @@ async fn a_client_that_leaves_stops_its_call() {
                     let _over = Over(over);
                     door.acquire().await.unwrap().forget();
                     wrote.fetch_add(1, SeqCst);
-                    json!([])
+                    json!({ "items": [], "next": null })
                 }
             }
         };

@@ -68,7 +68,7 @@ pub(super) async fn complete(
         .collect();
     let tree = list("/tree").await?;
     ensure!(tree["next"].is_null(), "the tree has more parts");
-    let tree = levels(&tree["pages"])?;
+    let tree = levels(&tree["items"])?;
     // All of them but the rows of a database that lists them itself.
     let listed = live
         .iter()
@@ -102,7 +102,7 @@ pub(super) async fn complete(
         .filter(|page| page.trash_root == Some(page.id) || hidden_above(page))
         .map(|page| (page.id, word(level(page))))
         .collect();
-    let trash = levels(&list("/trash").await?["pages"])?;
+    let trash = levels(&list("/trash").await?["items"])?;
     ensure!(
         trash == trashed,
         "the trash is {trash:?} and not {trashed:?}"
@@ -112,7 +112,7 @@ pub(super) async fn complete(
         .filter(|space| space.workspace == workspace && truth.on_space(caller, space) >= VIEW)
         .map(|space| (space.id, word(truth.on_space(caller, space))))
         .collect();
-    let spaces = levels(&list("/spaces").await?)?;
+    let spaces = levels(&list("/spaces").await?["items"])?;
     ensure!(spaces == mine, "the spaces are {spaces:?} and not {mine:?}");
 
     // Whoever knows of a tag finds all pages with it that they can read.
@@ -126,7 +126,7 @@ pub(super) async fn complete(
         "the tags are {tags:?} and not {expected:?}"
     );
     for tag in known {
-        let found = levels(&list(&format!("/tags/{}/pages", tag.id)).await?["pages"])?;
+        let found = levels(&list(&format!("/tags/{}/pages", tag.id)).await?["items"])?;
         let has_it = |(page, _): &(&Uuid, &String)| tag.pages.contains(page);
         let expected = live.iter().filter(has_it);
         let expected: BTreeMap<_, _> = expected.map(|(id, level)| (*id, level.clone())).collect();

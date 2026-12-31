@@ -118,7 +118,7 @@ async fn an_address_is_shown_again_to_a_person_with_full_access_and_to_nobody_el
     assert_eq!(shown_times(&stage).await?, 1);
     let log = send(app, &a.admin, Method::GET, &uri(a, "/audit"), Value::Null).await?;
     let log: AuditPage = log.json()?;
-    let mut lines = log.entries.iter();
+    let mut lines = log.items.iter();
     let line = lines.find(|line| line.action == AuditAction::PublicLinkAddressShown);
     let line = line.context("no line")?;
     let actor = line.actor.as_ref().map(|person| person.user_id);
@@ -184,7 +184,7 @@ async fn a_server_without_a_secret_key_keeps_no_address() -> Result<()> {
     let listed = links(a, link.0, None);
     let listed = send(&without, &a.member, Method::GET, &listed, Value::Null).await?;
     let listed: PagePublicLinks = listed.json()?;
-    assert_eq!(listed.links[0].address, PublicLinkAddress::ShownOnce);
+    assert_eq!(listed.items[0].address, PublicLinkAddress::ShownOnce);
     assert_eq!(shown_times(&stage).await?, 0);
     assert!(visit(&without, &secret, "").await?.status.is_success());
     // Neither can one with another key, though it keeps addresses.
@@ -209,7 +209,7 @@ async fn a_link_from_before_addresses_were_kept_is_shown_once_until_it_has_a_new
     let all = links(a, stage.public.open, None);
     let listed = send(app, &a.owner, Method::GET, &all, Value::Null).await?;
     let listed: PagePublicLinks = listed.json()?;
-    let link = listed.links.iter().find(|it| it.id == stage.public.link);
+    let link = listed.items.iter().find(|it| it.id == stage.public.link);
     let link = link.context("it is not listed")?;
     assert_eq!(link.address, PublicLinkAddress::ShownOnce);
     let address = links(a, stage.public.open, Some((link.id, READ)));
@@ -225,7 +225,7 @@ async fn a_link_from_before_addresses_were_kept_is_shown_once_until_it_has_a_new
     let listed = send(app, &a.owner, Method::GET, &all, Value::Null).await?;
     let listed: PagePublicLinks = listed.json()?;
     let kept = listed
-        .links
+        .items
         .iter()
         .filter(|it| it.address == PublicLinkAddress::Kept);
     assert_eq!(kept.map(|it| it.id).collect::<Vec<_>>(), [link.id]);

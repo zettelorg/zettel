@@ -3,7 +3,9 @@
 use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
-use zettel_api::{ApiErrorCode, Me, SessionDevice, SessionId, SessionInfo, TokenScope};
+use zettel_api::{
+    ApiErrorCode, Me, SessionDevice, SessionId, SessionInfo, SessionList, TokenScope,
+};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
 
@@ -35,7 +37,7 @@ async fn sessions_can_be_seen_and_ended() -> Result<()> {
     let second = cookie_from(&sign_in(&app, &ana.email, PASSWORD).await?)?;
     let list = async || -> Result<Vec<SessionInfo>> {
         let call = app.call(Method::GET, "/api/me/sessions").cookie(ana);
-        call.send().await?.json()
+        Ok(call.send().await?.json::<SessionList>()?.items)
     };
     let sessions = list().await?;
     let devices: Vec<_> = sessions.iter().map(|one| one.device).collect();

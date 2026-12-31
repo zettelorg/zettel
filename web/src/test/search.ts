@@ -32,5 +32,5 @@ export function aHit(page: PageNode, changes: Partial<SearchHit> = {}): SearchHi
 
 /** An answer of the server with these pages, from an index that is ready. */
 export function found(hits: SearchHit[], changes: Partial<SearchResponse> = {}): SearchResponse {
-  return { hits, read_as: [], index: { index: "ready" }, next: null, ...changes };
+  return { items: hits, read_as: [], index: { index: "ready" }, next: null, ...changes };
 }

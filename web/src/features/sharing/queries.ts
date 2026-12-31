@@ -1,6 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
+import { itemsOf } from "@/api/list";
 import { ASKED_AHEAD_MS, pageQuery, publicLinksQuery } from "@/api/page";
 import { request } from "@/api/request";
 import type { PageId, SpaceId, WorkspaceId } from "@/api/types";
@@ -36,10 +37,12 @@ export const guestInvitesQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
   queryOptions({
     queryKey: keys.pageInvites(workspace_id, page_id),
     queryFn: ({ signal }) =>
-      request(
-        `GET ${W}/pages/{page_id}/guest-invites`,
-        { path: { workspace_id, page_id } },
-        signal,
+      itemsOf(
+        request(
+          `GET ${W}/pages/{page_id}/guest-invites`,
+          { path: { workspace_id, page_id } },
+          signal,
+        ),
       ),
     staleTime,
   });
@@ -51,14 +54,16 @@ export const openLinksQuery = (workspace_id: WorkspaceId, page_id: PageId) =>
 export const membersQuery = (workspace_id: WorkspaceId) =>
   queryOptions({
     queryKey: keys.members(workspace_id),
-    queryFn: ({ signal }) => request(`GET ${W}/members`, { path: { workspace_id } }, signal),
+    queryFn: ({ signal }) =>
+      itemsOf(request(`GET ${W}/members`, { path: { workspace_id } }, signal)),
     staleTime,
   });
 
 export const groupsQuery = (workspace_id: WorkspaceId) =>
   queryOptions({
     queryKey: keys.groups(workspace_id),
-    queryFn: ({ signal }) => request(`GET ${W}/groups`, { path: { workspace_id } }, signal),
+    queryFn: ({ signal }) =>
+      itemsOf(request(`GET ${W}/groups`, { path: { workspace_id } }, signal)),
     staleTime,
   });
 

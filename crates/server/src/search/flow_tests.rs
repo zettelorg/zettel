@@ -37,7 +37,7 @@ async fn whoever_goes_on_gets_to_every_page() -> Result<()> {
     loop {
         let answer = stage.ask(&member, search.clone()).await;
         let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
-        found.extend(answer.hits.iter().map(|hit| hit.id));
+        found.extend(answer.items.iter().map(|hit| hit.id));
         parts += 1;
         let Some(next) = answer.next else { break };
         search["after"] = serde_json::to_value(next)?;
@@ -122,7 +122,7 @@ async fn whoever_searches_too_much_at_once_waits_and_nobody_else_does() -> Resul
         "{refused:?}"
     );
     let answer = stage.ask(&guest, json!(query("notes"))).await;
-    assert_eq!(answer.map_err(|it| anyhow!("{it:?}"))?.hits.len(), 1);
+    assert_eq!(answer.map_err(|it| anyhow!("{it:?}"))?.items.len(), 1);
     drop((running, waiting));
     assert_eq!(stage.titles(&member, "plan").await?, ["Plan"]);
     stage.close().await
@@ -183,7 +183,7 @@ async fn nothing_is_guessed_in_a_list_by_date() -> Result<()> {
         search["sort"] = json!(sort);
         let answer = stage.ask(&member, search).await;
         let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
-        assert_eq!(answer.hits.len(), count, "{sort}");
+        assert_eq!(answer.items.len(), count, "{sort}");
     }
     stage.close().await
 }
@@ -202,6 +202,6 @@ async fn the_best_of_many_with_one_title_is_the_first() -> Result<()> {
     let member = stage.scope(&stage.world.a.member).await?;
     let answer = stage.ask(&member, query("guide")).await;
     let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
-    assert_eq!(answer.hits.first().map(|hit| hit.id), Some(best));
+    assert_eq!(answer.items.first().map(|hit| hit.id), Some(best));
     stage.close().await
 }

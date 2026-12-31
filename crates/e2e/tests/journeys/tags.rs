@@ -4,8 +4,8 @@
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use zettel_api::{
-    BlockColor, ChangeTag, NewTag, PageId, PageList, Tag, TagEdit, TagId, TagName, TagsOfPage,
-    TokenScope,
+    BlockColor, ChangeTag, NewTag, PageId, PageList, Tag, TagEdit, TagId, TagList, TagName,
+    TagsOfPage, TokenScope,
 };
 use zettel_e2e::{Assistant, Member, Speaks, Stage, Told, typed};
 use zettel_test_support::shell::Shell;
@@ -143,7 +143,12 @@ impl Hand {
 /// The names of the tags that each of the three gets to see.
 async fn known(family: &Family, expected: [&[&str]; 3]) -> Result<()> {
     for (reader, expected) in family.readers.iter().zip(expected) {
-        let tags: Vec<Tag> = reader.member.call("list_tags", &[]).get().await?;
+        let tags = reader
+            .member
+            .call("list_tags", &[])
+            .get::<TagList>()
+            .await?
+            .items;
         let names: Vec<_> = tags.iter().map(|tag| tag.name.as_str()).collect();
         ensure!(names == expected, "{names:?} instead of {expected:?}");
     }
@@ -174,9 +179,9 @@ async fn from_beginning_to_end(stage: &Stage, hand: &Hand) -> Result<()> {
     for (reader, count) in family.readers.iter().zip([2, 2, 1]) {
         let pages = reader.member.call("list_tagged_pages", &[&tag]);
         let pages: PageList = pages.get().await?;
-        assert_eq!(pages.pages.len(), count);
+        assert_eq!(pages.items.len(), count);
         let on_page = reader.member.call("list_tags_on_page", &[&notes]);
-        let on_page: Vec<Tag> = on_page.get().await?;
+        let on_page = on_page.get::<TagList>().await?.items;
         assert_eq!(on_page.len(), 1);
         assert_eq!((on_page[0].id, on_page[0].name.as_str()), (tag, "Soup"));
     }

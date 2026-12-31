@@ -2,7 +2,9 @@
 
 use sqlx::FromRow;
 use uuid::Uuid;
-use zettel_api::{AccessLevel, ApiErrorCode, FileId, FileList, FileName, StoredFile, WorkspaceId};
+use zettel_api::{
+    AccessLevel, ApiErrorCode, FileId, FileList, FileName, PartOf, StoredFile, WorkspaceId,
+};
 use zettel_doc::media::MediaType;
 
 use super::store::{BlobRef, BlobStore};
@@ -17,7 +19,6 @@ impl Refusal {
 }
 
 /// How many files one part of the list has. The API says so too, at [`FileList`].
-const PART: u16 = 500;
 
 /// A file as it is served.
 #[derive(Debug, Clone)]
@@ -90,7 +91,7 @@ impl ServedRow {
 }
 
 impl Db {
-    /// A part of the files of a page, oldest first, from the one after `after` on.
+    /// A part of the files of a page, oldest first.
     ///
     /// # Errors
     ///
@@ -98,7 +99,7 @@ impl Db {
     pub async fn page_files(
         &self,
         page: &PageAccess,
-        after: Option<FileId>,
+        wanted: PartOf<FileList>,
     ) -> Result<FileList, DbError> {
         let rows: Vec<FileRow> = sqlx::query_as(
             "SELECT f.id, f.name, b.media_type, b.size_bytes
@@ -109,14 +110,14 @@ impl Db {
         )
         .bind(page.scope().workspace_id().0)
         .bind(page.page_id().0)
-        .bind(part::after(after.map(|file| file.0)))
-        .bind(part::limit(PART))
+        .bind(part::after(wanted.after.map(|file| file.0)))
+        .bind(part::limit(wanted.limit))
         .fetch_all(&self.pool)
         .await?;
-        let (rows, next) = part::cut(rows, PART, |row| FileId(row.id));
-        let files = rows.into_iter().map(FileRow::read);
+        let (rows, next) = part::cut(rows, wanted.limit, |row| FileId(row.id));
+        let items = rows.into_iter().map(FileRow::read);
         Ok(FileList {
-            files: files.collect::<Result<_, _>>()?,
+            items: items.collect::<Result<_, _>>()?,
             next,
         })
     }

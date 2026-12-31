@@ -303,9 +303,9 @@ describe("a long list", () => {
     const { api, user } = await open({
       more: {
         [`GET ${W}/token-activity`]: ({ query }) =>
-          query["before"] === undefined
-            ? { entries: [newer], next: newer.id }
-            : { entries: [did(1, { operation: "trash_page" })], next: null },
+          query["after"] === undefined
+            ? { items: [newer], next: newer.id }
+            : { items: [did(1, { operation: "trash_page" })], next: null },
       },
     });
     await table();
@@ -313,6 +313,6 @@ describe("a long list", () => {
     expect(await line(/put the page “Soups” in the trash/)).toBeVisible();
     const asked = api.calls(`GET ${W}/token-activity`).map((call) => call.query);
     expect(asked[0]).toEqual({});
-    expect(asked.at(-1)).toEqual({ before: newer.id });
+    expect(asked.at(-1)).toEqual({ after: newer.id });
   });
 });

@@ -84,7 +84,7 @@ async fn a_program_and_an_ai_client_are_told_that_a_page_is_public_like_their_pe
     };
     let at = uri(a, "/tree");
     let person = send(&stage.app, &a.member, Method::GET, &at, Value::Null).await?;
-    let all = person.json::<TreePage>()?.pages;
+    let all = person.json::<TreePage>()?.items;
     let ids: Vec<PageId> = all.iter().map(|page| page.id).collect();
     let person = marked(all);
     assert!(person.contains(&public.open) && person.contains(&pages.restricted));
@@ -93,7 +93,7 @@ async fn a_program_and_an_ai_client_are_told_that_a_page_is_public_like_their_pe
         .header(header::AUTHORIZATION, format!("Bearer {member}"))
         .send()
         .await?;
-    assert_eq!(marked(program.json::<TreePage>()?.pages), person);
+    assert_eq!(marked(program.json::<TreePage>()?.items), person);
     let tool = Assistant::new(&stage.app, member.as_str());
     let mut told = tool
         .call("list_pages", json!({ "ids": ids }))
@@ -115,7 +115,7 @@ async fn the_list_of_links_says_what_the_admin_may_do_with_each_page() -> Result
         let listed = send(&stage.app, actor, Method::GET, &at, Value::Null).await?;
         let listed: WorkspacePublicLinks = listed.json()?;
         let pages: Vec<Value> = listed
-            .links
+            .items
             .iter()
             .map(|listed| serde_json::to_value(&listed.page))
             .collect::<Result<_, _>>()?;

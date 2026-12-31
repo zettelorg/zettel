@@ -49,7 +49,7 @@ async fn only_whoever_made_a_page_waits_and_is_told_that_it_is_missing() -> Resu
     let ask = async |who| {
         let answer = stage.ask(who, query("harbour")).await;
         let answer = answer.map_err(|error| anyhow!("{error:?}"))?;
-        anyhow::Ok((answer.hits.len(), answer.index))
+        anyhow::Ok((answer.items.len(), answer.index))
     };
     assert_eq!(ask(&member).await?, (0, IndexState::Building));
     // The others are told nothing of it, as of any page of the last moment.

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::parts::wire_list;
 use crate::words::words;
 use crate::{ApiTokenId, ApiTokenSecret, Person, SpaceId, Timestamp, TokenName, WorkspaceSummary};
 
@@ -110,6 +111,11 @@ pub struct ApiToken {
     pub expires_at: Timestamp,
 }
 
+wire_list! {
+    /// The API tokens of the caller in a workspace, newest first.
+    ApiTokenList of ApiToken, whole
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NewApiToken {
     pub name: TokenName,
@@ -135,6 +141,7 @@ pub struct CurrentToken {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    ApiTokenList::export_all(config)?;
     NewApiToken::export_all(config)?;
     CreatedApiToken::export_all(config)?;
     CurrentToken::export_all(config)

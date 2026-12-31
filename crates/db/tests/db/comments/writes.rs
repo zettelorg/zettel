@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use zettel_api::{
-    ApiErrorCode, ChangedComment, CommentId, PageId, ThreadAnchor, ThreadId, ThreadState,
+    ApiErrorCode, ChangedComment, CommentId, PageId, PartOf, ThreadAnchor, ThreadId, ThreadState,
     ThreadStatus, TokenScope,
 };
 use zettel_db::{Scope, WorkspaceSignal};
@@ -48,10 +48,12 @@ async fn a_thread_begins_with_a_comment_and_is_answered() -> Result<()> {
     let answer = answer.await?;
     assert_eq!(announced(&mut signals)?, [inbox(&a.guest), told[0].clone()]);
     assert_eq!(author(&answer), Some(a.member.id));
-    let whole = db.thread(&stage.owner, (page, thread.id), None).await?;
+    let whole = db
+        .thread(&stage.owner, (page, thread.id), PartOf::default())
+        .await?;
     assert_eq!(whole.thread.replies, 1);
     assert_eq!(whole.thread.last.as_ref(), Some(&answer));
-    assert_eq!(whole.comments, [thread.first, answer]);
+    assert_eq!(whole.items, [thread.first, answer]);
     assert_eq!(date().await?, edited, "a comment is no edit of the page");
     stage.close().await
 }
@@ -183,8 +185,10 @@ async fn a_resolved_thread_is_answered_only_after_it_is_open_again() -> Result<(
         anyhow::bail!("{again:?}");
     };
     assert_eq!((still.user_id, then), (a.guest.id, when));
-    let list = db.threads(&stage.owner, page, RESOLVED, None).await?;
-    assert_eq!(list.threads, [again]);
+    let list = db
+        .threads(&stage.owner, page, RESOLVED, PartOf::default())
+        .await?;
+    assert_eq!(list.items, [again]);
     stage.close().await
 }
 
@@ -218,8 +222,10 @@ async fn only_its_author_has_a_comment_say_something_else() -> Result<()> {
     assert!(announced(&mut signals).is_ok());
     assert_eq!(text_of(&changed), "Is the cabin paid?");
     assert!(changed.edited_at.is_some_and(|at| at >= changed.created_at));
-    let whole = db.thread(&stage.guest, (page, comments.open), None).await?;
-    assert_eq!(whole.comments[0], changed);
+    let whole = db
+        .thread(&stage.guest, (page, comments.open), PartOf::default())
+        .await?;
+    assert_eq!(whole.items[0], changed);
     assert_eq!(whole.thread.first, changed);
     // A program of the author's is the author.
     let script = program(&stage, TokenScope::Write).await?;

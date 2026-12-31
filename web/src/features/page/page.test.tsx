@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { listOf } from "@/test/lists";
 import { holdClock, passes, pause } from "@/test/rest";
 
 import {
@@ -125,7 +126,7 @@ describe("typing a title", () => {
       },
       [`GET ${W}/pages`]: async () => {
         await asked.promise;
-        return [served.now(plan)];
+        return listOf([served.now(plan)]);
       },
     });
     const { user } = await open(addressOf(plan), served);

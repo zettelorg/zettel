@@ -5,7 +5,7 @@ use serde_json::json;
 use zettel_test_support::fixtures::PASSWORD;
 
 use super::world::Caller;
-use super::{Case, before_the_end, id_of, no_body, no_params, no_query};
+use super::{Case, after_the_newest, id_of, no_body, no_params, no_query};
 
 pub(super) fn cases() -> Vec<Case> {
     vec![
@@ -165,7 +165,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/admin/audit",
             path: no_params,
-            query: before_the_end,
+            query: after_the_newest,
             body: no_body,
             caller: Caller::InstanceAdmin,
             success: StatusCode::OK,

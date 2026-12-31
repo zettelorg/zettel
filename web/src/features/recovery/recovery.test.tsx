@@ -8,6 +8,7 @@ import { reload } from "@/lib/leave";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testTime } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { W } from "@/test/workspace";
 import { settle } from "@/test/rest";
 
@@ -171,7 +172,7 @@ describe("recovering a page", () => {
       {},
       {
         [RECOVERY]: () => (recovered ? apiFailure("conflict") : lastGood),
-        [`GET ${W}/pages`]: () => [plan],
+        [`GET ${W}/pages`]: () => listOf([plan]),
         [RECOVER]: async () => {
           await answer.promise;
           return { version: point("b") };
@@ -303,7 +304,7 @@ describe("when there is nothing to recover", () => {
       {},
       {
         [RECOVERY]: () => (recovered ? apiFailure("conflict") : lastGood),
-        [`GET ${W}/pages`]: () => [plan],
+        [`GET ${W}/pages`]: () => listOf([plan]),
       },
     );
     expect(within(view).getByRole("button", { name: "Recover this version…" })).toBeInTheDocument();

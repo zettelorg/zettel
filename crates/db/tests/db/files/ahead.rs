@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, NewPlace, Page, PageDraft, PageId, PageTitle, ParentRef,
+    AccessLevel, ApiErrorCode, NewPlace, Page, PageDraft, PageId, PageTitle, ParentRef, PartOf,
 };
 use zettel_db::body::{FirstBody, PageContent, Started, start};
 use zettel_db::files::{Announced, WaitsForPage};
@@ -73,8 +73,11 @@ async fn a_page_has_the_files_that_came_before_it() -> Result<()> {
     let access = started
         .db
         .page_access(&stage.member, page.id, AccessLevel::View);
-    let list = started.db.page_files(&access.await?, None).await?;
-    let list: Vec<_> = list.files.iter().map(|file| file.id).collect();
+    let list = started
+        .db
+        .page_files(&access.await?, PartOf::default())
+        .await?;
+    let list: Vec<_> = list.items.iter().map(|file| file.id).collect();
     let mut sent: Vec<_> = files.iter().map(|it| it.file().id).collect();
     sent.sort_unstable();
     assert_eq!(list, sent);

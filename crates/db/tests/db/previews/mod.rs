@@ -12,7 +12,7 @@ use bytes::Bytes;
 use futures_util::stream;
 use sha2::{Digest as _, Sha256};
 use zettel_api::{
-    AccessLevel, FileId, LinkHref, LinkPreview, PageId, PreviewHost, PreviewTitle, WebLink,
+    AccessLevel, FileId, LinkHref, LinkPreview, PageId, PartOf, PreviewHost, PreviewTitle, WebLink,
 };
 use zettel_db::files::{Incoming, Sha256Hash, Stored};
 use zettel_db::previews::{
@@ -136,7 +136,7 @@ impl Stage {
 
     async fn seen(&self, who: &Scope, page: PageId) -> Result<Vec<LinkPreview>, DbError> {
         let page = self.db.page_access(who, page, AccessLevel::View).await?;
-        Ok(self.db.page_previews(&page, None).await?.previews)
+        Ok(self.db.page_previews(&page, PartOf::default()).await?.items)
     }
 
     async fn number(&self, sql: &'static str) -> Result<i64> {

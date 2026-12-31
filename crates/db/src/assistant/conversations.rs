@@ -10,11 +10,11 @@ use std::fmt;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AiConversation, AiConversationId, AiConversationTitle, AiTurnId, ApiErrorCode, Made,
-    NewAiConversation, PageNode, WorkspaceRole,
+    AiConversation, AiConversationId, AiConversationTitle, AiConversationTurns, AiTurnId,
+    ApiErrorCode, Made, NewAiConversation, PageNode, PartOf, WorkspaceRole,
 };
 
-use super::stored::{StoredTurn, turns_before};
+use super::stored::{StoredTurn, turns_of};
 use crate::codec::decode;
 use crate::tenancy::read_all;
 use crate::write::{WorkspaceTx, retry};
@@ -65,10 +65,10 @@ impl TryFrom<ConversationRow> for AiConversation {
 /// nor the title of a page.
 pub struct StoredConversation {
     pub conversation: AiConversation,
-    /// The oldest first.
+    /// The newest first.
     pub turns: Vec<StoredTurn>,
-    /// See `AiConversationTurns`.
-    pub earlier: Option<AiTurnId>,
+    /// Where the list of them goes on.
+    pub next: Option<AiTurnId>,
     /// Those of the pages that `turns` name which the caller can read now, as they see them. A page that is
     /// not here is not there for them: they have lost it, or it is in the trash or gone.
     pub pages: Vec<PageNode>,
@@ -79,7 +79,7 @@ impl fmt::Debug for StoredConversation {
         let mut shown = f.debug_struct("StoredConversation");
         shown.field("id", &self.conversation.id);
         shown.field("turns", &self.turns.len());
-        shown.field("earlier", &self.earlier);
+        shown.field("next", &self.next);
         shown.field("pages", &self.pages.len()).finish()
     }
 }
@@ -131,7 +131,7 @@ impl Db {
         read_all(rows)
     }
 
-    /// One of them, with the questions before `before`, or the last ones.
+    /// One of them, with a part of its questions, the last ones first.
     ///
     /// # Errors
     ///
@@ -140,11 +140,11 @@ impl Db {
         &self,
         scope: &Scope,
         id: AiConversationId,
-        before: Option<AiTurnId>,
+        wanted: PartOf<AiConversationTurns>,
     ) -> Result<StoredConversation, DbError> {
         own(scope)?;
         let conversation = of_caller(&self.pool, scope, id).await?;
-        let (turns, earlier) = turns_before(&self.pool, scope.workspace_id(), id, before).await?;
+        let (turns, next) = turns_of(&self.pool, scope.workspace_id(), id, wanted).await?;
         let named = turns.iter().flat_map(StoredTurn::pages);
         let named: BTreeSet<Uuid> = named.map(|page| page.0).collect();
         // As the person themselves, who reads more than their assistant does.
@@ -152,7 +152,7 @@ impl Db {
         Ok(StoredConversation {
             conversation,
             turns,
-            earlier,
+            next,
             pages,
         })
     }

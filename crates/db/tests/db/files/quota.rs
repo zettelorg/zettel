@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use futures_util::future::join_all;
-use zettel_api::{ApiErrorCode, FileId};
+use zettel_api::{ApiErrorCode, FileId, PartOf};
 use zettel_db::{DbError, Refusal};
 
 use super::support::{MIB, Stage, content, name, put, stored, with_connections};
@@ -219,9 +219,9 @@ async fn the_files_of_a_page_come_in_parts() -> Result<()> {
         .await?;
     let (mut sizes, mut ids, mut after) = (Vec::new(), Vec::<FileId>::new(), None);
     loop {
-        let part = stage.db.page_files(&page, after).await?;
-        sizes.push(part.files.len());
-        ids.extend(part.files.iter().map(|file| file.id));
+        let part = stage.db.page_files(&page, PartOf::behind(after)).await?;
+        sizes.push(part.items.len());
+        ids.extend(part.items.iter().map(|file| file.id));
         after = part.next;
         if after.is_none() {
             break;

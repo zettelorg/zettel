@@ -1,7 +1,7 @@
 //! How many threads a page has, and how many comments a thread.
 
 use anyhow::Result;
-use zettel_api::{ApiErrorCode, WIRE_LIMITS};
+use zettel_api::{ApiErrorCode, PartOf, WIRE_LIMITS};
 
 use super::{body, commented, count};
 use crate::support::refused_as;
@@ -60,10 +60,10 @@ async fn a_thread_has_room_for_100_comments() -> Result<()> {
     let (mut read, mut after) = (0, None);
     loop {
         let part = db
-            .thread(&stage.member, (page, comments.open), after)
+            .thread(&stage.member, (page, comments.open), PartOf::behind(after))
             .await?;
         assert_eq!(part.thread.replies, 99);
-        read += part.comments.len();
+        read += part.items.len();
         after = part.next;
         if after.is_none() {
             break;

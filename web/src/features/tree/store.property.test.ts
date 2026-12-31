@@ -94,7 +94,7 @@ class World {
   #part(after: PageId | null): TreePage {
     const ids = [...this.server.keys()].sort().filter((id) => after === null || id > after);
     const pages = ids.slice(0, PART).flatMap((id) => this.server.get(id) ?? []);
-    return { pages, next: ids.length > PART ? (pages.at(-1)?.id ?? null) : null };
+    return { items: pages, next: ids.length > PART ? (pages.at(-1)?.id ?? null) : null };
   }
 
   /** Page `n` as somebody just changed it: a new title, and maybe a new place. */

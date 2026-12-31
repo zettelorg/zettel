@@ -9,6 +9,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::newtypes::{composed, is_forbidden, is_invisible, redacted_debug, wire_name};
+use crate::parts::wire_list;
 use crate::signs::{Left, left};
 use crate::text::wire_text;
 use crate::words::words;
@@ -78,6 +79,11 @@ pub struct AiConversation {
     pub used_at: Timestamp,
 }
 
+wire_list! {
+    /// The conversations of the caller, the one that was used last first.
+    AiConversationList of AiConversation, whole
+}
+
 /// A new conversation, with nothing asked in it yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct NewAiConversation {
@@ -90,14 +96,12 @@ pub struct AiConversationEdit {
     pub title: AiConversationTitle,
 }
 
-/// A conversation with a part of its questions and their answers, the oldest of them first: up to 20
-/// (`WIRE_LIMITS.assistant_part_turns`), and fewer when they are long (`WIRE_LIMITS.assistant_part_chars`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct AiConversationTurns {
-    pub conversation: AiConversation,
-    pub turns: Vec<AiTurn>,
-    /// The first id of this part, to ask for the ones before it with; `null` when there are none.
-    pub earlier: Option<AiTurnId>,
+wire_list! {
+    /// A conversation with its questions and their answers, the newest first, so whoever reads on comes to older ones. A part has
+    /// fewer than were asked for when they are long (`WIRE_LIMITS.assistant_part_chars`).
+    AiConversationTurns of AiTurn, after AiTurnId, at most 20, {
+        conversation: AiConversation,
+    }
 }
 
 /// One question and its answer. `Debug` shows how much there is of it, and none of its text: an answer says what
@@ -381,7 +385,7 @@ pub enum AiMark {
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    AiConversation::export_all(config)?;
+    AiConversationList::export_all(config)?;
     NewAiConversation::export_all(config)?;
     AiConversationEdit::export_all(config)?;
     AiConversationTurns::export_all(config)

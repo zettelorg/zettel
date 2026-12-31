@@ -6,8 +6,8 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use zettel_ai_mock::{KEY, MODEL, MockModels};
 use zettel_api::{
-    AiAgreement, AiCheck, AiConnection, AiConversation, AiConversationTurns, AiKeyState,
-    AiModelResult, AiOverview, AiStanding, AiTools, AiTurnState, ApiErrorCode, Space,
+    AiAgreement, AiCheck, AiConnection, AiConversation, AiConversationList, AiConversationTurns,
+    AiKeyState, AiModelResult, AiOverview, AiStanding, AiTools, AiTurnState, ApiErrorCode, Space,
     SpaceAssistant,
 };
 use zettel_e2e::{CallError, Person, Settings, Stage, refused, until};
@@ -193,13 +193,15 @@ async fn what_somebody_asked_is_theirs_and_a_killed_server_leaves_a_question_tha
     let renamed = format!("assistant rename-conversation {} --title Rent", begun.id.0);
     let renamed: AiConversation = json(&shell, &renamed).await?;
     assert_eq!(renamed.title.as_str(), "Rent");
-    let listed: Vec<AiConversation> = json(&shell, "assistant list-conversations").await?;
+    let listed = json::<AiConversationList>(&shell, "assistant list-conversations")
+        .await?
+        .items;
     assert_eq!(listed, [renamed]);
 
     // Nobody else has it, whatever they are in the workspace, and no program of its person.
     let owner = stage.member(&a.owner)?;
     let theirs = owner.call("list_assistant_conversations", &[]);
-    assert_eq!(theirs.get::<Vec<AiConversation>>().await?, []);
+    assert_eq!(theirs.get::<AiConversationList>().await?.items, []);
     let opened = owner.call("get_assistant_conversation", &[&begun.id]);
     let opened = opened.get::<AiConversationTurns>().await;
     assert_eq!(refused(opened)?, ApiErrorCode::NotFound);
@@ -208,7 +210,7 @@ async fn what_somebody_asked_is_theirs_and_a_killed_server_leaves_a_question_tha
     let token: zettel_api::CreatedApiToken = json(&shell, token).await?;
     let program = Person::program(stage.server.url(), token.secret.expose())?.member_of(a.id);
     let listed = program.call("list_assistant_conversations", &[]);
-    let listed = listed.get::<Vec<AiConversation>>().await;
+    let listed = listed.get::<AiConversationList>().await;
     assert_eq!(refused(listed)?, ApiErrorCode::Forbidden);
 
     // A question that was being answered when the server was killed: its row says that it is running.
@@ -221,9 +223,9 @@ async fn what_somebody_asked_is_theirs_and_a_killed_server_leaves_a_question_tha
     let member = stage.member(&a.member)?;
     let read = member.call("get_assistant_conversation", &[&asked]);
     let read: AiConversationTurns = read.get().await?;
-    assert_eq!(read.turns.len(), 1);
-    assert_eq!(read.turns[0].state, AiTurnState::Interrupted);
-    assert!(read.turns[0].answer.is_empty(), "{read:?}");
+    assert_eq!(read.items.len(), 1);
+    assert_eq!(read.items[0].state, AiTurnState::Interrupted);
+    assert!(read.items[0].answer.is_empty(), "{read:?}");
     // The log says how many there were, and nothing of what was asked.
     let log = stage.server.log();
     assert!(log.contains("questions to the assistant that the last server stopped in"));
@@ -232,11 +234,15 @@ async fn what_somebody_asked_is_theirs_and_a_killed_server_leaves_a_question_tha
         "{log}"
     );
     // What was made before is still there, and is deleted by its person.
-    let kept: Vec<AiConversation> = json(&shell, "assistant list-conversations").await?;
+    let kept = json::<AiConversationList>(&shell, "assistant list-conversations")
+        .await?
+        .items;
     assert_eq!(kept.len(), 2);
     let deleted = format!("assistant delete-conversation {} --yes", begun.id.0);
     shell.run(&deleted).await?.printed();
-    let kept: Vec<AiConversation> = json(&shell, "assistant list-conversations").await?;
+    let kept = json::<AiConversationList>(&shell, "assistant list-conversations")
+        .await?
+        .items;
     let kept: Vec<_> = kept.iter().map(|it| it.id).collect();
     assert_eq!(kept, [asked]);
 

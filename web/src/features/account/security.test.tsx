@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SessionInfo } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aPerson, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
@@ -34,7 +35,7 @@ function serve(more: MockHandlers = {}) {
   let devices = [here, laptop, unknown];
   const api = mockApi({
     "GET /api/session": () => signedIn(),
-    "GET /api/me/sessions": () => devices,
+    "GET /api/me/sessions": () => listOf(devices),
     "GET /api/me/sign-in": () => ({ password: "set", providers: [] }),
     ...more,
   });

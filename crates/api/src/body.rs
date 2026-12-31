@@ -6,6 +6,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::blocks::small_number;
+use crate::parts::wire_list;
 use crate::{
     Block, BodyPoint, Icon, LiveOrTrashed, MarkdownLoss, PageId, PageNode, PageTitle, PathStep,
     SpaceId, SubpageCount, TagName, Timestamp,
@@ -235,12 +236,9 @@ pub struct RecoveredBody {
     pub version: PageVersion,
 }
 
-/// One part of a list of pages, by id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct PageList {
-    pub pages: Vec<PageNode>,
-    /// The last id of this part, to ask for the next one with; `null` on the last part.
-    pub next: Option<PageId>,
+wire_list! {
+    /// Pages that have something in common, by id.
+    PageList of PageNode, after PageId, at most 100
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
