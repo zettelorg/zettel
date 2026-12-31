@@ -10,7 +10,8 @@
 //! answer that is complete.
 //!
 //! A change in the tree comes from where a commit is announced, with whoever has asked for it ([`AskedBy`]). A text
-//! comes from where it is saved. The server stores it for search some time later, and only then can the index read it.
+//! comes from where it is saved. The server stores it for search some time later, and only then can the index read it. So
+//! it is with another name for a tag, which may be on very many pages: that they are read again is stored, and done later.
 //!
 //! How long somebody waits is counted from the change, and not from the search. So a change that no index gets to read
 //! costs its author one wait, however often they search.
@@ -131,15 +132,20 @@ impl Own {
         at: Mark,
     ) {
         if let AskedBy::Somebody(author) = asked_by {
-            let change = Change::now(Lacks::Reading(at));
-            for page in signals.iter().flat_map(WorkspaceSignal::in_search) {
-                self.add((workspace, author), *page, change);
+            let later = signals.iter().flat_map(WorkspaceSignal::in_search_later);
+            let later = later.map(|page| (page, Lacks::told_later()));
+            let read = signals.iter().flat_map(WorkspaceSignal::in_search);
+            for (page, lacks) in read.map(|page| (page, Lacks::reading(at))).chain(later) {
+                self.add((workspace, author), *page, Change::now(lacks));
             }
             self.keep_within_bounds();
         }
         for signal in signals {
             if let WorkspaceSignal::BodyProjected(page) = signal {
                 self.update(workspace, &[*page], |lacks| Some(lacks.has_new_text(at)));
+            }
+            if let WorkspaceSignal::SearchedAnew(pages) = signal {
+                self.update(workspace, pages, |lacks| Some(lacks.is_told(at)));
             }
         }
     }
@@ -150,7 +156,7 @@ impl Own {
             // What the server has written by itself is nobody's.
             if let Some(account) = row.author {
                 let author = Author::of_edit(account, row.through);
-                let text = Lacks::Text(Written::new(body.generation, row.seq));
+                let text = Lacks::text(Written::new(body.generation, row.seq));
                 self.add((body.workspace, author), body.page, Change::now(text));
             }
         }

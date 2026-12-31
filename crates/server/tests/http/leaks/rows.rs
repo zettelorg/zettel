@@ -35,9 +35,6 @@ pub(super) async fn are_whole(
     truth: &Truth,
     caller: &Caller,
 ) -> Result<()> {
-    if caller.is_assistant {
-        return Ok(());
-    }
     for database in truth.databases.open_to(truth, workspace, caller) {
         let expected: BTreeSet<Uuid> = truth
             .pages

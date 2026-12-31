@@ -148,7 +148,9 @@ fn every_title_finds_itself_on_the_server() {
     let (index, known) = in_memory(pages.0.iter().cloned()).unwrap();
     let (filters, ana) = (Filters::default(), known.ana());
     let first = |text: &str| {
-        let view = index.view(&lists_of_ana(), known.people()).unwrap();
+        let view = index
+            .view(&lists_of_ana(zettel_index::Comments::Told), known.people())
+            .unwrap();
         let rows = known.search(&view, (&filters, &ana), text, 1).unwrap();
         rows.first().map(|row| row.number)
     };

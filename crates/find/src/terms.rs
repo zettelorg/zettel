@@ -3,8 +3,8 @@
 use zettel_text::{Need, Pattern, PhraseWord, WordEnd};
 
 use crate::constants::{RARE_ONE_IN, RARE_PAGES};
+use crate::evidence::Proof;
 use crate::quality::Likeness;
-use crate::share::Share;
 
 /// A query, understood.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,19 +39,23 @@ pub struct Term {
     pub rarity: Rarity,
 }
 
-/// Something that may stand for what was typed, and how much of a full answer it is.
+/// Something that may stand for what was typed, and what it proves about a page that has it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Alternative {
     pub form: Form,
-    pub credit: Share,
+    pub proof: Proof,
 }
 
 /// Something that a page can have.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Form {
     Word(Pattern),
-    /// Any word with this stem.
+    /// Any inflection, by what [`inflected`](zettel_text::inflected) says that they have in common.
     Stem(String),
+    /// Any word that only ends otherwise: one with this stem, or of which [`kin`](zettel_text::kin) leaves this.
+    Akin(String),
+    /// Words of a title whose first letters are these: `sla` is a "Service level agreement".
+    Initials(String),
     /// Words at fixed distances.
     Phrase(Vec<PhraseWord>),
     /// All of these words, in any place. A page with only some of them has nothing of it: no strength, and
@@ -79,16 +83,16 @@ impl Terms {
 }
 
 impl Alternative {
-    pub(crate) fn word(text: impl Into<String>, end: WordEnd, credit: Share) -> Self {
+    pub(crate) fn word(text: impl Into<String>, end: WordEnd, proof: Proof) -> Self {
         let text = text.into();
         Self {
             form: Form::Word(Pattern { text, end }),
-            credit,
+            proof,
         }
     }
 
     /// Whole words, side by side.
-    pub(crate) fn phrase(words: &[&str], credit: Share) -> Self {
+    pub(crate) fn phrase(words: &[&str], proof: Proof) -> Self {
         let words = words.iter().enumerate().map(|(offset, text)| PhraseWord {
             offset,
             pattern: Pattern {
@@ -98,7 +102,7 @@ impl Alternative {
         });
         Self {
             form: Form::Phrase(words.collect()),
-            credit,
+            proof,
         }
     }
 }

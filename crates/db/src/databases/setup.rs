@@ -30,6 +30,10 @@ impl Refusal {
     const NOT_GROUPED_BY: Self = wrong(
         "rows are in groups by a `select`, a `person` or a `checkbox`, and this is another kind",
     );
+    const NOT_BY_PEOPLE: Self = wrong(
+        "you are not told who people are, so there are no groups by them: filter by `me`, `empty` or `filled`",
+    )
+    .in_field("group_by");
     const NO_DATE: Self = wrong("a calendar shows rows by a `date`, and this is another kind");
     const BOARD_NEEDS_GROUPS: Self =
         wrong("a board needs `group_by`: a select, a person or a checkbox").in_field("group_by");
@@ -255,6 +259,9 @@ impl<'a> Resolver<'a> {
         if let Some(property) = &said.group_by {
             now.group_by = match self.one(property, "group_by")? {
                 None => None,
+                Some(found) if !self.may_group_by(found) => {
+                    return Err(Refusal::NOT_BY_PEOPLE.into());
+                }
                 Some(found) if groups_rows(found.kind) => Some((found.id, found.kind)),
                 Some(found) => {
                     let named = about(found.name.as_str(), "group_by", Vec::new());
@@ -296,6 +303,7 @@ impl<'a> Resolver<'a> {
         let groups = self.groups(&setup.filter_groups, how);
         let (groups, hides_too) = groups.unwrap_or_default();
         let group_by = setup.group_by.and_then(|id| self.columns.get(id));
+        let group_by = group_by.filter(|property| self.may_group_by(property));
         let date = setup.date_property.and_then(|id| self.columns.get(id));
         let is_there = |key: &GroupKey| match key.group() {
             RowGroup::None | RowGroup::Ticked | RowGroup::Unticked => true,
@@ -320,6 +328,11 @@ impl<'a> Resolver<'a> {
             folded: setup.folded.iter().copied().filter(is_there).collect(),
             in_part: hides || hides_too,
         }
+    }
+
+    /// A group of the rows of one person is called by who that is, which not everybody is told.
+    fn may_group_by(&self, property: &Property) -> bool {
+        property.kind != PropertyKind::Person || self.scope.names_people()
     }
 
     /// The property that is meant, or none if none is wanted.

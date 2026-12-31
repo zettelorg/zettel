@@ -3,7 +3,7 @@
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use zettel_api::{AccessListId, PageId, SpaceId, UserId};
-use zettel_index::{Asker, Index, Moment, Page, ReadableLists, Tag, Version, Writer};
+use zettel_index::{Asker, Comments, Index, Moment, Page, ReadableLists, Tag, Version, Writer};
 use zettel_text::{Block, BlockKind};
 
 pub(crate) fn id(number: u32) -> Uuid {
@@ -22,6 +22,9 @@ pub(crate) struct Sheet {
     pub(crate) list: u32,
     pub(crate) space: u32,
     pub(crate) author: u32,
+    /// The number of the page that it is in.
+    pub(crate) parent: Option<u32>,
+    /// Each is called what [`tag_name`] says.
     pub(crate) tags: Vec<u32>,
     pub(crate) edited: i64,
     pub(crate) created: i64,
@@ -29,6 +32,13 @@ pub(crate) struct Sheet {
     pub(crate) names: Vec<String>,
     /// Headings and texts by turns.
     pub(crate) blocks: Vec<String>,
+    pub(crate) comments: Vec<String>,
+}
+
+pub(crate) fn tag_name(tag: u32) -> &'static str {
+    ["mara", "Wi-Fi", "restoring"]
+        .get(usize::try_from(tag).unwrap())
+        .unwrap_or(&"other")
 }
 
 impl Sheet {
@@ -47,12 +57,15 @@ impl Sheet {
     }
 
     pub(crate) fn put(&self, writer: &mut Writer) {
-        let tags: Vec<Tag> = self.tags.iter().map(|tag| Tag(id(*tag))).collect();
+        let tags = self.tags.iter().map(|tag| (Tag(id(*tag)), tag_name(*tag)));
+        let tags: Vec<(Tag, &str)> = tags.collect();
+        let comments: Vec<&str> = self.comments.iter().map(String::as_str).collect();
         let page = Page {
             id: PageId(id(self.number)),
             version: Version(id(self.version)),
             list: AccessListId(id(self.list)),
             space: SpaceId(id(self.space)),
+            parent: self.parent.map(|page| PageId(id(page))),
             author: Some(UserId(id(self.author))),
             tags: &tags,
             edited: day(self.edited),
@@ -60,6 +73,7 @@ impl Sheet {
             title: &self.title,
             names: &self.names,
             body: &self.body(),
+            comments: &comments,
         };
         writer.put(&page).unwrap();
     }
@@ -77,8 +91,17 @@ pub(crate) fn index(sheets: &[Sheet], parts: usize) -> Index {
     index
 }
 
+/// The same for somebody who is not told what people say.
+pub(crate) fn lists_without_comments(numbers: impl IntoIterator<Item = u32>) -> ReadableLists {
+    let lists = numbers.into_iter().map(|number| AccessListId(id(number)));
+    ReadableLists::new(lists, Comments::Withheld)
+}
+
 pub(crate) fn lists(numbers: impl IntoIterator<Item = u32>) -> ReadableLists {
-    ReadableLists::new(numbers.into_iter().map(|number| AccessListId(id(number))))
+    ReadableLists::new(
+        numbers.into_iter().map(|number| AccessListId(id(number))),
+        Comments::Told,
+    )
 }
 
 /// Somebody who has nothing to do with any page, on a day.

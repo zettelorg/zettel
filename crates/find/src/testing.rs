@@ -1,7 +1,8 @@
 //! What several unit tests need.
 
-use zettel_text::{WordEnd, stem};
+use zettel_text::{WordEnd, inflected};
 
+use crate::quality::is_akin;
 use crate::spelling::Speller;
 use crate::terms::{Alternative, Form, Terms, Typing};
 use crate::understand::understand;
@@ -40,7 +41,11 @@ impl Vocabulary for Words {
     }
 
     fn count_forms(&self, wanted: &str) -> u32 {
-        self.sum(|word| stem(word).as_deref() == Some(wanted))
+        self.sum(|word| inflected(word).as_deref() == Some(wanted))
+    }
+
+    fn count_akin(&self, wanted: &str) -> u32 {
+        self.sum(|word| is_akin(word, wanted))
     }
 
     fn similar(&self, word: &str, most: Errors, end: WordEnd, first: FirstLetter) -> Vec<Similar> {
@@ -96,6 +101,8 @@ pub(crate) fn show_alternative(alternative: &Alternative) -> String {
     let form = match &alternative.form {
         Form::Word(pattern) => word(&pattern.text, pattern.end),
         Form::Stem(stem) => format!("~{stem}"),
+        Form::Akin(word) => format!("^{word}"),
+        Form::Initials(text) => format!("@{text}"),
         Form::Phrase(words) => {
             let words = words.iter().map(|w| word(&w.pattern.text, w.pattern.end));
             words.collect::<Vec<_>>().join("+")
@@ -105,7 +112,7 @@ pub(crate) fn show_alternative(alternative: &Alternative) -> String {
             parts.collect::<Vec<_>>().join("&")
         }
     };
-    let percent = (alternative.credit.get() * 100.0).round();
+    let percent = (alternative.proof.share().get() * 100.0).round();
     if percent < 100.0 {
         format!("{form} {percent}")
     } else {

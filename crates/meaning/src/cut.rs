@@ -64,7 +64,8 @@ impl<'a, B: Iterator<Item = Block<'a>>> Pieces<'a, B> {
             let text = block.text.trim();
             match block.kind {
                 BlockKind::Heading if !text.is_empty() => return Some(Step::Heading(text)),
-                BlockKind::Heading => {}
+                // What somebody has said is in pieces of its own, and a tag is no text.
+                BlockKind::Heading | BlockKind::Tag | BlockKind::Comment => {}
                 BlockKind::Text => self.rest = text,
             }
         }

@@ -19,8 +19,9 @@ use serde_json::Value;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 use zettel_api::{
-    ApiErrorBody, ApiErrorCode, MarkdownBody, PageId, SearchHit, SearchResponse, Subpage,
-    WorkspaceId,
+    ApiErrorBody, ApiErrorCode, Database, MarkdownBody, PageId, PagePropertyList, PageTitle,
+    PathStep, Property, PropertyKind, PropertyValue, RelatedPage, Row, RowList, SearchHit,
+    SearchResponse, Subpage, WorkspaceId,
 };
 use zettel_db::Channel;
 
@@ -111,6 +112,92 @@ impl Read<SearchResponse> {
     }
 }
 
+/// What a page that was read has of one property. The pages in it are named by that page.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ReadValue<'a>(&'a PropertyValue);
+
+impl<'a> ReadValue<'a> {
+    pub(super) fn value(self) -> &'a PropertyValue {
+        self.0
+    }
+
+    pub(super) fn pages(self) -> impl Iterator<Item = (ReadPage, &'a RelatedPage)> {
+        let pages = match self.0 {
+            PropertyValue::Relation { pages, .. } => pages.as_slice(),
+            PropertyValue::Text { .. }
+            | PropertyValue::Url { .. }
+            | PropertyValue::Number { .. }
+            | PropertyValue::Checkbox { .. }
+            | PropertyValue::Date { .. }
+            | PropertyValue::Select { .. }
+            | PropertyValue::MultiSelect { .. }
+            | PropertyValue::Tags { .. }
+            | PropertyValue::Person { .. } => &[],
+        };
+        pages.iter().map(|page| (ReadPage(page.id), page))
+    }
+}
+
+/// One property beside what a page has of it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Cell<'a> {
+    pub(super) name: &'a str,
+    pub(super) kind: PropertyKind,
+    pub(super) value: Option<ReadValue<'a>>,
+}
+
+impl Read<Database> {
+    pub(super) fn page(&self) -> ReadPage {
+        ReadPage(self.0.id)
+    }
+}
+
+impl Read<PagePropertyList> {
+    /// The properties of a page in their order, each with what the page has of it.
+    pub(super) fn cells(&self) -> impl Iterator<Item = Cell<'_>> {
+        self.0.items.iter().map(|it| Cell {
+            name: it.name.as_str(),
+            kind: it.kind,
+            value: it.value.as_ref().map(ReadValue),
+        })
+    }
+}
+
+/// A row that was read.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ReadRow<'a>(&'a Row);
+
+impl<'a> ReadRow<'a> {
+    pub(super) fn page(self) -> ReadPage {
+        ReadPage(self.0.id)
+    }
+
+    pub(super) fn title(self) -> &'a str {
+        self.0.title.as_str()
+    }
+
+    pub(super) fn cell(self, of: &'a Property) -> Cell<'a> {
+        Cell {
+            name: of.name.as_str(),
+            kind: of.kind,
+            value: self.value(of),
+        }
+    }
+
+    /// What it has of one column, if that was asked for.
+    pub(super) fn value(self, of: &Property) -> Option<ReadValue<'a>> {
+        let mut values = self.0.values.iter();
+        let value = values.find(|value| value.property_id == of.id)?;
+        value.value.as_ref().map(ReadValue)
+    }
+}
+
+impl Read<RowList> {
+    pub(super) fn rows(&self) -> impl Iterator<Item = ReadRow<'_>> {
+        self.0.items.iter().map(ReadRow)
+    }
+}
+
 /// How the address of a page is written in the Markdown of another one.
 const TO_A_PAGE: &str = "(zettel:page/";
 
@@ -127,6 +214,15 @@ pub(super) struct Piece<'a> {
 impl Read<MarkdownBody> {
     pub(super) fn page(&self) -> ReadPage {
         ReadPage(self.0.id)
+    }
+
+    /// The page that it is in, with its title. `None` at the top of a space, and in a page that is not there for the reader.
+    pub(super) fn above(&self) -> Option<(ReadPage, &PageTitle)> {
+        let above = self.0.parent_page_id?;
+        match self.0.path.last()? {
+            PathStep::Page { title } => Some((ReadPage(above), title)),
+            PathStep::Space { .. } | PathStep::Hidden => None,
+        }
     }
 
     /// The pages below it that it names.

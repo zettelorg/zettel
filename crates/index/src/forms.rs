@@ -3,8 +3,8 @@
 use std::cmp::Ordering;
 
 use tantivy::DocId;
-use zettel_find::{Form, Likeness, Pattern, PhraseWord, Share, WordEnd, quality};
-use zettel_text::{is_word_token, part_token, stem_token};
+use zettel_find::{Form, Likeness, Pattern, PhraseWord, Proof, WordEnd, quality};
+use zettel_text::{form_tokens, initials_token, is_word_token, kin_tokens, part_token};
 
 use crate::docs::Docs;
 use crate::segment::{Part, Segment};
@@ -12,8 +12,8 @@ use crate::segment::{Part, Segment};
 /// The pages that have something, in order, each with the number of times.
 pub(crate) type Times = Vec<(DocId, u32)>;
 
-/// The pages that have an answer in a title, in order, each with how good it is.
-pub(crate) type Shares = Vec<(DocId, Share)>;
+/// The pages that have an answer in a title, in order, each with the best one.
+pub(crate) type Proofs = Vec<(DocId, Proof)>;
 
 /// Whether the words inside `camelCase` names count. They do for plain words of a query. Quotes and
 /// exclusions mean what was typed.
@@ -44,14 +44,17 @@ pub(crate) fn stored(form: &Form, inside: Inside) -> Stored<'_> {
             }
             Stored::Any(tokens)
         }
-        Form::Stem(stem) => Stored::Any(
-            [stem.clone(), stem_token(stem)]
-                .map(|token| (token, WordEnd::Whole))
-                .into(),
-        ),
+        Form::Stem(form) => Stored::Any(whole(form_tokens(form))),
+        Form::Akin(word) => Stored::Any(whole(kin_tokens(word))),
+        Form::Initials(text) => Stored::Any(whole([initials_token(text)])),
         Form::Phrase(words) => Stored::Phrase(words),
         Form::All(words) => Stored::All(words),
     }
+}
+
+fn whole(tokens: impl IntoIterator<Item = String>) -> Vec<(String, WordEnd)> {
+    let tokens = tokens.into_iter();
+    tokens.map(|token| (token, WordEnd::Whole)).collect()
 }
 
 impl Segment {
@@ -73,18 +76,34 @@ impl Segment {
         }
     }
 
-    /// The pages with a word in a title that answers a typed one, with the best answer of each.
-    pub(crate) fn in_titles(&self, typed: &Pattern, likeness: Likeness) -> tantivy::Result<Shares> {
+    /// The pages that have any of these words.
+    pub(crate) fn times_of_any(&self, part: Part, words: &[String]) -> tantivy::Result<Times> {
         let mut tally = Tally::new(self);
+        for word in words {
+            self.each(part, word, WordEnd::Whole, |doc, count| {
+                tally.change(doc, |sum: &mut u32| *sum = sum.saturating_add(count));
+            })?;
+        }
+        Ok(tally.all())
+    }
+
+    /// The pages with a word in a title that answers a typed one, with the best answer of each.
+    pub(crate) fn in_titles(&self, typed: &Pattern, likeness: Likeness) -> tantivy::Result<Proofs> {
+        let mut tally: Tally<Option<Proof>> = Tally::new(self);
         let answer = |token: &str| {
             is_word_token(token)
                 .then(|| quality(&typed.text, token, typed.end, likeness))
                 .flatten()
         };
-        self.each_title_word(&typed.text, answer, |doc, share| {
-            tally.change(doc, |best: &mut Share| *best = best.max(share));
+        self.each_title_word(&typed.text, answer, |doc, proof: Proof| {
+            tally.change(doc, |best| {
+                if best.is_none_or(|best| proof.share() > best.share()) {
+                    *best = Some(proof);
+                }
+            });
         })?;
-        Ok(tally.all())
+        let all = tally.all().into_iter();
+        Ok(all.filter_map(|(doc, best)| Some((doc, best?))).collect())
     }
 
     /// The pages that have all of these words, in any place.

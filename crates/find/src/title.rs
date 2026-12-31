@@ -2,9 +2,10 @@
 
 use std::ops::Range;
 
-use zettel_text::{Pattern, WordEnd, is_filler, is_symbol};
+use zettel_text::{Pattern, WordEnd, initials, is_filler, is_symbol};
 
 use crate::constants::ORDER_WITH_GAPS;
+use crate::evidence::Proof;
 use crate::quality::{Likeness, quality};
 use crate::share::Share;
 use crate::terms::{Alternative, Form, Term, Terms};
@@ -15,13 +16,15 @@ pub struct Title<'t> {
     pub words: &'t [&'t str],
     /// Compounds in one word, each with the words it is made of.
     pub joined: &'t [(&'t str, Range<usize>)],
+    /// Which of the words are written with an accent, as [`zettel_text::TitleWords::accented`] gives it.
+    pub accented: &'t [bool],
 }
 
 /// How well a title answers a query.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TitleMatch {
     /// How well it answers each term, in the order of [`Terms::terms`].
-    pub per_term: Vec<Share>,
+    pub per_term: Vec<Option<Proof>>,
     /// How many of its words are part of an answer. With fewer words than there are terms, optional
     /// ones included, a title lacks something that was typed, and is not covered fully.
     pub coverage: Share,
@@ -32,7 +35,7 @@ pub struct TitleMatch {
 /// The best answer that a title has for a term.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Answer<'a> {
-    pub(crate) share: Share,
+    pub(crate) proof: Proof,
     /// The words it is made of. Never empty.
     pub(crate) places: Vec<Place<'a>>,
 }
@@ -47,7 +50,7 @@ pub(crate) struct Place<'a> {
 
 impl TitleMatch {
     fn new(answers: &[Option<Answer<'_>>], title: Title<'_>) -> Self {
-        let share = |answer: &Option<Answer<'_>>| answer.as_ref().map_or(Share::NONE, |a| a.share);
+        let proof = |answer: &Option<Answer<'_>>| answer.as_ref().map(|answer| answer.proof);
         let places = || answers.iter().flatten().flat_map(|answer| &answer.places);
         let is_used = |word: usize| places().any(|place| place.at == word);
         let used = (0..title.words.len()).filter(|word| is_used(*word)).count();
@@ -60,7 +63,7 @@ impl TitleMatch {
             .take_while(|word| is_symbol(word))
             .count();
         Self {
-            per_term: answers.iter().map(share).collect(),
+            per_term: answers.iter().map(proof).collect(),
             coverage: Share::of(used, counted.count().max(answers.len())),
             order: order(answers, decorated, title.words),
         }
@@ -90,13 +93,15 @@ fn answer<'a>(term: &'a Term, title: Title<'a>, likeness: Likeness) -> Option<An
         .typed
         .as_ref()
         .and_then(|typed| typed_word(typed, title, likeness));
-    for Alternative { form, credit } in &term.alternatives {
+    for Alternative { form, proof } in &term.alternatives {
         // The first of equal answers stays.
-        if best.as_ref().is_none_or(|best| *credit > best.share)
+        if best
+            .as_ref()
+            .is_none_or(|best| proof.share() > best.proof.share())
             && let Some(places) = find(form, title)
         {
             best = Some(Answer {
-                share: *credit,
+                proof: *proof,
                 places,
             });
         }
@@ -106,17 +111,18 @@ fn answer<'a>(term: &'a Term, title: Title<'a>, likeness: Likeness) -> Option<An
 
 /// The word of the title that answers a typed word best.
 fn typed_word<'a>(typed: &'a Pattern, title: Title<'a>, likeness: Likeness) -> Option<Answer<'a>> {
-    let mut best: Option<(Share, usize)> = None;
+    let mut best: Option<(Proof, usize)> = None;
     for (at, word) in title.words.iter().enumerate() {
-        let share = quality(&typed.text, word, typed.end, likeness);
-        if let Some(share) = share.filter(|share| best.is_none_or(|(best, _)| *share > best)) {
-            best = Some((share, at));
+        let proof = quality(&typed.text, word, typed.end, likeness);
+        let is_better = |proof: &Proof| best.is_none_or(|(best, _)| proof.share() > best.share());
+        if let Some(proof) = proof.filter(is_better) {
+            best = Some((proof, at));
         }
     }
-    let (share, at) = best?;
+    let (proof, at) = best?;
     let wanted = typed.text.as_str();
     Some(Answer {
-        share,
+        proof,
         places: vec![Place { at, wanted }],
     })
 }
@@ -126,7 +132,13 @@ fn typed_word<'a>(typed: &'a Pattern, title: Title<'a>, likeness: Likeness) -> O
 fn find<'a>(form: &'a Form, title: Title<'a>) -> Option<Vec<Place<'a>>> {
     match form {
         Form::Word(pattern) => find_word(pattern, title).or_else(|| find_joined(pattern, title)),
-        Form::Stem(_) => None,
+        Form::Stem(_) | Form::Akin(_) => None,
+        Form::Initials(text) => {
+            let mut runs = initials(title.words).into_iter();
+            let (_, words) = runs.find(|(found, _)| found == text)?;
+            let place = |at: usize| title.words.get(at).map(|wanted| Place { at, wanted });
+            words.map(place).collect()
+        }
         Form::Phrase(words) => (0..title.words.len()).find_map(|start| {
             let places = words
                 .iter()

@@ -25,12 +25,24 @@ export function aHit(page: PageNode, changes: Partial<SearchHit> = {}): SearchHi
     reason: { why: "as_typed" },
     certainty: "complete",
     coverage: "whole",
+    found_in: ["title"],
+    words: 40,
     url: `https://notes.example.org/w/family/p/${page.id.replaceAll("-", "")}`,
     ...changes,
   };
 }
 
-/** An answer of the server with these pages, from an index that is ready. */
+/** An answer of the server with no page, from an index that is ready. */
+export const nothingFound: SearchResponse = {
+  items: [],
+  read_as: [],
+  query: { ignored: [], excluded: [], not_found: [] },
+  complete: { counted: "all", pages: 0 },
+  index: { index: "ready" },
+  next: null,
+};
+
+/** The same with these pages. */
 export function found(hits: SearchHit[], changes: Partial<SearchResponse> = {}): SearchResponse {
-  return { items: hits, read_as: [], index: { index: "ready" }, next: null, ...changes };
+  return { ...nothingFound, items: hits, ...changes };
 }

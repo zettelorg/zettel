@@ -45,9 +45,7 @@ impl Marks {
             | Stage::InParts
             | Stage::Inside
             | Stage::Respelled
-            | Stage::OneDropped
-            | Stage::TwoDropped
-            | Stage::Rarest => Self {
+            | Stage::SomeMissing => Self {
                 in_titles: meant.clone(),
                 in_texts: meant,
             },
@@ -117,7 +115,7 @@ fn clause(form: &Form) -> Vec<String> {
     let words = words_of(form);
     match form {
         // The typed word finds its other forms by itself.
-        Form::Stem(_) => Vec::new(),
+        Form::Stem(_) | Form::Akin(_) | Form::Initials(_) => Vec::new(),
         Form::Word(_) | Form::All(_) => words.into_iter().map(str::to_owned).collect(),
         Form::Phrase(_) => vec![format!("\"{}\"", words.join(" "))],
     }

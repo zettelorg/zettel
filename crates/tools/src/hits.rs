@@ -3,7 +3,9 @@
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use zettel_api::{Edge, PageId, SearchCertainty, SearchHit, SearchSnippet, TextPart, Timestamp};
+use zettel_api::{
+    Edge, PageId, SearchCertainty, SearchHit, SearchReason, SearchSnippet, TextPart, Timestamp,
+};
 use zettel_ops::ITEMS;
 
 use crate::page::{MORE, path_in_words};
@@ -13,8 +15,8 @@ use crate::reply::Reply;
 pub(crate) const SEARCH: &str = "search_pages";
 
 /// Said beside what the route says about itself.
-pub(crate) const ABOUT: &str = "Use it whenever you have no id: `{\"text\": \"invoice\", \"edited_from\": \"2026-12-01\"}`. A page has to \
-     fit all of it. Without `text` the last edited come first. `spaces` in the answer have that name: `get_page_tree` shows what \
+pub(crate) const ABOUT: &str = "Use it whenever you have no id: `{\"text\": \"invoice\", \"edited_from\": \"2026-12-01\"}`. Pages `without` a \
+     word come last. Without `text` the last edited come first. `spaces` in the answer have that name: `get_page_tree` shows what \
      is in one.";
 
 #[derive(Debug, Serialize)]
@@ -28,10 +30,18 @@ struct ShortHit {
     path: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     snippet: Option<String>,
+    /// The heading that the snippet stands under: `read_page` takes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    heading: Option<String>,
     edited_at: Timestamp,
+    /// The length of its text.
+    words: u32,
     /// Only for a page that does not have all that was typed.
     #[serde(skip_serializing_if = "Option::is_none")]
     certainty: Option<SearchCertainty>,
+    /// Words that were typed and that the page does not have.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    without: Vec<String>,
     url: String,
 }
 
@@ -43,10 +53,16 @@ impl From<SearchHit> for ShortHit {
             found_as: hit.found_as.as_deref().map(plain),
             path: path_in_words(hit.path),
             snippet: hit.snippet.as_ref().map(piece),
+            heading: hit.snippet.and_then(|snippet| snippet.heading),
             edited_at: hit.updated_at,
+            words: hit.words,
             certainty: match hit.certainty {
                 SearchCertainty::Complete => None,
                 SearchCertainty::Guessed => Some(SearchCertainty::Guessed),
+            },
+            without: match hit.reason {
+                SearchReason::Without { words } => words,
+                SearchReason::AsTyped | SearchReason::Respelled => Vec::new(),
             },
             url: hit.url,
         }
@@ -103,6 +119,8 @@ mod tests {
             "reason": { "why": "as_typed" },
             "certainty": certainty,
             "coverage": "whole",
+            "found_in": ["title", "text"],
+            "words": 120,
             "url": "https://notes.example.org/p/1",
         })
     }
@@ -111,23 +129,30 @@ mod tests {
     fn a_hit_has_what_it_takes_to_choose_a_page() {
         let snippet = json!({
             "parts": [{ "text": "a hot ", "emphasis": "plain" }, { "text": "soup", "emphasis": "matched" }],
-            "start": "cut", "end": "whole",
+            "start": "cut", "end": "whole", "heading": "Winter",
         });
-        let whole = json!({ "items": [hit("complete", &snippet), hit("guessed", &Value::Null)], "next": null });
+        let mut guessed = hit("guessed", &Value::Null);
+        guessed["reason"] = json!({ "why": "without", "words": ["cold"] });
+        let whole = json!({ "items": [hit("complete", &snippet), guessed], "next": null });
         let answer = Reply::read(&whole.to_string().into()).unwrap();
         let mut expected = json!({
             "id": "00000000-0000-7000-8000-000000000001",
             "title": "Pea soup",
             "path": ["Family", "…", "Recipes"],
             "snippet": "…a hot soup",
+            "heading": "Winter",
+            "words": 120,
             "edited_at": "2026-12-25T15:04:05.000000Z",
             "url": "https://notes.example.org/p/1",
         });
         let short = shorten(answer).into_value();
         assert_eq!(short["items"][0], expected);
         assert!(short["next"].is_null());
-        expected.as_object_mut().unwrap().remove("snippet");
+        for key in ["snippet", "heading"] {
+            expected.as_object_mut().unwrap().remove(key);
+        }
         expected["certainty"] = json!("guessed");
+        expected["without"] = json!(["cold"]);
         assert_eq!(short["items"][1], expected);
         assert!(short.to_string().len() * 2 < whole.to_string().len());
     }

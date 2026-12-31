@@ -13,15 +13,28 @@ pub struct Page<'a> {
     /// Who may read it.
     pub list: AccessListId,
     pub space: SpaceId,
+    /// The page that it is in.
+    pub parent: Option<PageId>,
     /// Who made it, if that is known.
     pub author: Option<UserId>,
-    pub tags: &'a [Tag],
+    pub tags: &'a [(Tag, &'a str)],
     pub edited: Moment,
     pub created: Moment,
     pub title: &'a str,
     /// What else it is called.
     pub names: &'a [String],
     pub body: &'a [Block<'a>],
+    /// What people say about it, thread by thread.
+    pub comments: &'a [&'a str],
+}
+
+impl Page<'_> {
+    /// How much text there is to write down, in bytes.
+    pub(crate) fn size(&self) -> usize {
+        let texts = self.body.iter().map(|block| block.text.len());
+        let said = self.comments.iter().map(|text| text.len());
+        self.title.len() + texts.chain(said).sum::<usize>()
+    }
 }
 
 /// Which state of a page the index has. It is only ever compared: no version is newer than another.
@@ -36,7 +49,7 @@ pub struct Stored {
     pub list: AccessListId,
 }
 
-/// The id of a tag.
+/// The id of a tag. A page has it with its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Tag(pub Uuid);
 

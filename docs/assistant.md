@@ -139,7 +139,8 @@ counts also when its answer breaks off. With fewer than about 30,000 tokens for 
 A question asks for an answer of up to 16,000 tokens, thinking included. A model that takes less says so, and is asked for that.
 
 **Check a model once** before you let a workspace use it: then the server knows how much it reads at once, if the provider says so. Otherwise it takes 32,000
-tokens for a model in your own network, and 128,000 for one outside.
+tokens for a model in your own network, and 128,000 for one outside. With 4,000 there is room for a search, a short page and a few rows; take one with at least
+8,000.
 
 ## Switch it on in a workspace
 
@@ -154,8 +155,16 @@ can open that page. So if you open your private space and have shared a page of 
 After the switch each member is asked once, and sees where the text goes. Whoever has not agreed sends nothing. If the server admin moves the connection to
 another address, everybody is asked again. Guests have no assistant, and whoever becomes a member again after having been a guest is asked again.
 
-The assistant only reads. It searches, reads pages and gets the names of tags, through the same doors as every other program, with the rights of whoever asked at
-that moment: what somebody can no longer open, or a space that is closed meanwhile, goes to no model again, also not from an earlier answer. It is told the title and the text of pages, not yet the values of their properties, and the name or the account of nobody: where a page mentions a person, it reads `@Someone`.
+The assistant only reads. It searches, reads pages with their properties, asks databases and gets the names of tags, through the same doors as every other program, with the rights of whoever asked at
+that moment: what somebody can no longer open, or a space that is closed meanwhile, goes to no model again, also not from an earlier answer. It is told the title, the text and the properties of pages, and the name or the account of nobody: where a page mentions a person, or a
+property names one, it reads `@Someone`. In a property it reads `you` for whoever asks.
+
+**It can ask a [database](databases.md)**, so that "Which invoices are unpaid?", "How much is that in all?" or "Which of these tasks are mine?" are answered
+from the rows and not from a guess. It filters and sorts by the columns, counts the rows, also for each option of a column, and adds up a column of numbers. It
+gets at most 25 rows at once, and is told how many there are. The rows that it was shown are among the pages below the answer, and so are those that a count or
+a sum is of, if they are 25 or fewer. **Of more than 25 rows** the answer rests on the database alone: if you can no longer open one of them, their count and
+their sum can still go to the model again with the rest of the conversation. A sum is of 5,000 rows at most, and the assistant is told when there are more.
+"Today" is the day where you are. It can ask what is yours, and not what is Anna's: it does not know who Anna is.
 
 If the server admin takes the model or the connection away, or does not let the workspace use it any more, the workspace has no assistant until its admins choose
 again. The log of the workspace has a line for each of these, and for a move to another address.
@@ -164,7 +173,7 @@ again. The log of the workspace has a line for each of these, and for a move to 
 
 - The key of the connection, which it was made for.
 - When somebody asks: the question, up to 50 earlier questions of the same conversation with their answers, the day, and what the assistant finds and reads for
-  it. That is the title, the space, the tags and the text of pages.
+  it. That is the title, the space, the tags, the properties and the text of pages, and what a database answers.
 - When somebody asks for help with a text: the text that they marked, at most 20,000 characters, as Markdown, and what is to be done with it. Of a link, a mention,
   a link to a page, a picture and a file there is a number in place of what it leads to, and colours and comments are left out. An address that is written in the text is
   such a number too, if one can see that it is one: it begins with `https://` or the name of another protocol, or with `www.`, or it is one of mail. These go as they

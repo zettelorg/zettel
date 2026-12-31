@@ -3,9 +3,9 @@
 
 use zettel_text::{Pattern, QueryTerm, Quoting, WordEnd};
 
-use crate::constants::{JOINED, PREFIX};
+use crate::constants::START;
+use crate::joined::joined_as_one;
 use crate::quality::is_number;
-use crate::share::Share;
 use crate::terms::{Alternative, Term};
 use crate::understand::{offer_phrase, offer_word};
 
@@ -36,16 +36,20 @@ pub(crate) fn add(term: &mut Term, typed: &QueryTerm) {
             text: format!("v{}", joined.text),
             end: joined.end,
         };
-        offer_word(term, &version, JOINED, PREFIX);
+        offer_word(term, &version, joined_as_one(), START);
     }
     match digits.as_slice() {
-        [number] if number.len() > GROUP => term.offer(in_groups(number, JOINED)),
+        [number] if number.len() > GROUP => term.offer(in_groups(number)),
         [first, rest @ ..]
             if !rest.is_empty()
                 && first.len() <= GROUP
                 && rest.iter().all(|group| group.len() == GROUP) =>
         {
-            term.offer(Alternative::word(digits.concat(), WordEnd::Whole, JOINED));
+            term.offer(Alternative::word(
+                digits.concat(),
+                WordEnd::Whole,
+                joined_as_one(),
+            ));
         }
         _ => {}
     }
@@ -60,13 +64,13 @@ fn without_v(term: &mut Term, typed: &QueryTerm, first: &str) {
     if let Some(word) = words.first_mut() {
         first.clone_into(&mut word.pattern.text);
     }
-    offer_phrase(term, &words, JOINED);
+    offer_phrase(term, &words, joined_as_one());
 }
 
-fn in_groups(number: &str, credit: Share) -> Alternative {
+fn in_groups(number: &str) -> Alternative {
     let (first, rest) = number.split_at((number.len() - 1) % GROUP + 1);
     let rest = (0..rest.len()).step_by(GROUP);
     let groups = rest.filter_map(|at| number.get(first.len() + at..first.len() + at + GROUP));
     let groups: Vec<&str> = std::iter::once(first).chain(groups).collect();
-    Alternative::phrase(&groups, credit)
+    Alternative::phrase(&groups, joined_as_one())
 }

@@ -22,12 +22,13 @@ use std::time::{Duration, Instant};
 
 use time::OffsetDateTime;
 use zettel_api::{
-    ApiErrorCode, IndexState, SearchCursor, SearchPlace, SearchRequest, SearchResponse,
+    ApiErrorCode, IndexState, PageId, QueryRead, SearchCount, SearchCursor, SearchPlace,
+    SearchRequest, SearchResponse,
 };
-use zettel_db::Scope;
 use zettel_db::search::{FoundPage, Searcher};
+use zettel_db::{DbError, Scope};
 use zettel_find::{Favourite, Visits};
-use zettel_index::{Asker, Broken, Cause, Index, OwnPage, People, ReadableLists};
+use zettel_index::{Asker, Broken, Cause, Comments, Index, OwnPage, People, ReadableLists};
 
 use super::desk::{Desk, Open};
 use super::hits::{self, Page};
@@ -96,6 +97,8 @@ async fn pages(
             spaces: Vec::new(),
             items: Vec::new(),
             read_as: Vec::new(),
+            query: QueryRead::default(),
+            complete: SearchCount::All { pages: 0 },
             index: own.on(IndexState::Ready),
             next: None,
         }),
@@ -131,7 +134,7 @@ async fn once(
     };
     let asked = Look {
         wanted: Arc::clone(wanted),
-        lists: ReadableLists::new(searcher.lists.iter()),
+        lists: ReadableLists::new(searcher.lists.iter(), comments_for(scope)),
         moved,
         people: People::new(
             searcher
@@ -168,16 +171,27 @@ async fn once(
         tracing::info!(?took, lists, files, words, effort, "a slow search");
     }
     let answer = show(state, scope, wanted, results).await?;
-    let Some((hits, read_as, next)) = answer else {
+    let Some(shown) = answer else {
         return Ok(Err(Again::NothingLeft));
     };
     Ok(Ok(SearchResponse {
         spaces: Vec::new(),
-        items: hits,
-        read_as,
+        items: shown.items,
+        read_as: shown.read_as,
+        query: shown.query,
+        complete: shown.complete,
         index: own.on(index_state),
-        next,
+        next: shown.next,
     }))
+}
+
+/// What people say about a page is nothing that somebody hears of who is not told of people: see `Scope::names_people`.
+fn comments_for(scope: &Scope) -> Comments {
+    if scope.names_people() {
+        Comments::Told
+    } else {
+        Comments::Withheld
+    }
 }
 
 fn asker(scope: &Scope, searcher: &Searcher, now: OffsetDateTime) -> Asker {
@@ -232,11 +246,41 @@ fn gone() -> AppError {
     AppError::SearchUnavailable(anyhow::anyhow!("nobody waits for this search any more"))
 }
 
-type Shown = (
-    Vec<zettel_api::SearchHit>,
-    Vec<zettel_api::ReadAs>,
-    Option<SearchCursor>,
-);
+/// What is shown of the results.
+struct Shown {
+    items: Vec<zettel_api::SearchHit>,
+    read_as: Vec<zettel_api::ReadAs>,
+    query: QueryRead,
+    complete: SearchCount,
+    next: Option<SearchCursor>,
+}
+
+impl Shown {
+    fn nothing() -> Self {
+        Self {
+            items: Vec::new(),
+            read_as: Vec::new(),
+            query: QueryRead::default(),
+            complete: SearchCount::All { pages: 0 },
+            next: None,
+        }
+    }
+}
+
+/// What people say about those of the pages that were found by a comment.
+async fn said_about(
+    state: &AppState,
+    scope: &Scope,
+    pages: &[PageId],
+) -> Result<HashMap<PageId, Vec<String>>, DbError> {
+    let mut said: HashMap<PageId, Vec<String>> = HashMap::new();
+    if !pages.is_empty() {
+        for (page, words) in state.db().said_about(scope, pages).await? {
+            said.entry(page).or_default().push(words);
+        }
+    }
+    Ok(said)
+}
 
 /// Reads what is shown of the results, and cuts it. `None` if there were results and all are gone.
 async fn show(
@@ -245,22 +289,38 @@ async fn show(
     wanted: &Arc<Wanted>,
     results: Results,
 ) -> Result<Option<Shown>, AppError> {
-    let Results { rows, has_more, .. } = results;
+    let Results {
+        rows,
+        has_more,
+        query,
+        complete,
+        ..
+    } = results;
     if rows.is_empty() {
-        return Ok(Some((Vec::new(), Vec::new(), None)));
+        return Ok(Some(Shown {
+            query,
+            complete,
+            ..Shown::nothing()
+        }));
     }
     let db = state.db();
     let ids: Vec<_> = rows.iter().map(|row| row.page).collect();
-    let found = db.found_pages(scope, &ids).await?;
+    let commented = rows.iter().filter(|row| row.detail.elsewhere.in_comment);
+    let commented: Vec<_> = commented.map(|row| row.page).collect();
+    let (found, mut said) = tokio::try_join!(
+        db.found_pages(scope, &ids),
+        said_about(state, scope, &commented)
+    )?;
     let mut found: HashMap<_, FoundPage> = found.into_iter().map(|it| (it.node.id, it)).collect();
     let pages = rows.into_iter().filter_map(|row| {
         let found = found.remove(&row.page)?;
-        Some(Page { row, found })
+        let said = said.remove(&row.page).unwrap_or_default();
+        Some(Page { row, found, said })
     });
     let mut pages: Vec<Page> = pages.collect();
     // Made of a page that is sent, and so of one that its reader knows.
     let Some(last) = pages.last() else {
-        return Ok((!has_more).then(Default::default));
+        return Ok((!has_more).then(Shown::nothing));
     };
     let next = SearchPlace {
         as_of: wanted.now.unix_timestamp(),
@@ -272,17 +332,25 @@ async fn show(
     let cpu = &state.search().shared.cpu;
     let mut cut = cpu
         .run(Lane::Search, move || {
-            let snippets = pages.iter().map(Page::snippet).collect::<Vec<_>>();
-            (pages, snippets)
+            let cut = pages.iter().map(Page::cut).collect::<Vec<_>>();
+            (pages, cut)
         })
         .await?;
     hits::look_further(state, scope, &mut cut).await?;
-    let (cut_pages, snippets) = cut;
+    let (cut_pages, cuts) = cut;
     pages = cut_pages;
     let read_as = hits::read_as(&pages, &wanted.text);
-    let hits = pages.into_iter().zip(snippets);
-    let hits = hits.map(|(page, snippet)| page.into_hit(snippet, &wanted.text));
-    Ok(Some((hits.collect(), read_as, next)))
+    let hits = hits::without_repetition(pages.into_iter().zip(cuts).collect());
+    let hits = hits
+        .into_iter()
+        .map(|(page, cut)| page.into_hit(cut, &wanted.text));
+    Ok(Some(Shown {
+        items: hits.collect(),
+        read_as,
+        query,
+        complete,
+        next,
+    }))
 }
 
 #[cfg(test)]

@@ -1,27 +1,27 @@
 Running the quarterly REVIEWS, flies and happily organized meetings
   running the quarterly reviews flies and happily organized meetings
-  1:running,~run 2:the 3:quarterly,~quarter 4:reviews,~review 5:flies,~fli 6:and 7:happily,~happili 8:organized,~organ 9:meetings,~meet
+  1:running,=run 2:the 3:quarterly,=quarterli,~quarter 4:reviews,=review 5:flies,=fli,^flie 6:and 7:happily,=happili 8:organized,=organiz,~organ 9:meetings,=meet,^meeting
 Don’t say Jon's O'Brien we'll l'avion
   dont say jon o brien we l avion
   1:dont 2:say 3:jon 4:o 5:brien 6:we 7:l 8:avion
 wi-fi user_name getUserName HTTPServer to-do wiki.example.com
   wi fi user name getusername httpserver to do wiki example com [wifi] [username] [todo] [wikiexamplecom]
-  1:wi,wifi 2:fi 3:user,username,~usernam 4:name 5:getusername,~getusernam,+get,~get,+user,~user,+name,~name 6:httpserver,+http,~http,+server,~server 7:to,todo 8:do 9:wiki,wikiexamplecom 10:example,~exampl 11:com
+  1:wi,wifi 2:fi 3:user,username,=usernam 4:name 5:getusername,=getusernam,+get,=get,+user,=user,+name,=name 6:httpserver,^httpserv,+http,=http,+server,=server 7:to,todo 8:do 9:wiki,wikiexamplecom 10:example,=exampl 11:com
 192.168.1.20:8080 2026-12-25 2026/12/25 12:30 v2.14 1,000 3.14
   192 168 1 20 8080 2026 12 25 2026 12 25 12 30 v2 14 1 000 3 14 [192.168.1.20] [2026.12.25] [2026.12.25] [12.30] [v2.14] [3.14]
   1:192,192.168.1.20 2:168 3:1 4:20 5:8080 6:2026,2026.12.25 7:12 8:25 9:2026,2026.12.25 10:12 11:25 12:12,12.30 13:30 14:v2,v2.14 15:14 16:1 17:000 18:3,3.14 19:14
 Crème brûlée Straße Ærøskøbing İstanbul Łódź Việt ﬁle Ｆｕｌｌ x² ½ co­op
   creme brulee strasse aeroskobing istanbul lodz viet file full x2 12 coop
-  1:creme 2:brulee,~brule 3:strasse,~strass 4:aeroskobing,~aeroskob 5:istanbul 6:lodz 7:viet 8:file 9:full 10:x2 11:12 12:coop
+  1:creme,^crem 2:brulee,=brule 3:strasse,=strass 4:aeroskobing,=aeroskob 5:istanbul 6:lodz 7:viet 8:file 9:full 10:x2 11:12 12:coop
 Книги о путешествиях, ёлка и йод; їжак
   книги о путешествиях елка и йод їжак
-  1:книги,~книг 2:о 3:путешествиях,~путешеств 4:елка,~елк 5:и 6:йод 7:їжак
+  1:книги,=книг 2:о 3:путешествиях,=путешеств 4:елка,=елк 5:и 6:йод 7:їжак
 Οι φίλοι της οδού ΌΔΟΣ
   οι φιλοι τησ οδου οδοσ
   1:οι 2:φιλοι 3:τησ 4:οδου 5:οδοσ
 الكتاب مُحَمَّد أحمد يكتبون
   الكتاب محمد احمد يكتبون
-  1:الكتاب,~كتاب 2:محمد 3:احمد 4:يكتبون,~يكتب
+  1:الكتاب,=كتاب 2:محمد 3:احمد 4:يكتبون,=يكتب
 שָׁלוֹם हिन्दी में कहानी
   שלום हिन्दी में कहानी
   1:שלום 2:हिन्दी 3:में 4:कहानी
@@ -38,10 +38,10 @@ C++ & C# 🎉 — 100%
   c c 🎉 100
   1:c 2:c 3:🎉 4:100
 stems [english]
-  8499 words, e4ba1dbc3f520fcd
+  8499 words, f42264c062b699cb
 stems [russian]
-  5071 words, c1a8511c7aa495cc
+  5071 words, 0ad1983c2dbf6060
 stems [arabic]
-  17185 words, fb17b0ab6c20da6a
+  17185 words, 3b7cdab31d9b6a95
 every character
   f182d87d88a7662d

@@ -83,10 +83,14 @@ fn a_kept_address_is_read_and_opened_in_the_places_of_the_list() {
             vec!["show_public_link_address"],
         ),
         // What an old key of the server has sealed is sealed again with the present one. No address is told, and none is in the
-        // log: it goes from the vault back into its row.
+        // log: it goes from the vault back into its row. The kind is named only for its place in the order.
         (
             "server/src/sealing.rs",
-            vec!["StoredAddress", "inspect_link_addresses"],
+            vec![
+                "Sealing::LinkAddresses",
+                "StoredAddress",
+                "inspect_link_addresses",
+            ],
         ),
         // `zettel verify` asks whether each one opens, and tells no address.
         (

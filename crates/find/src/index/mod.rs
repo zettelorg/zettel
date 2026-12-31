@@ -35,7 +35,7 @@ pub struct TitleRow {
     /// Since the last edit.
     pub age: Days,
     /// The number of the row of the page it is in, if the reader can open that one too. Its title,
-    /// and those further up, decide between pages that are otherwise equal, and never more.
+    /// and those further up, answer weakly what the page does not have itself.
     pub above: Option<u32>,
 }
 
@@ -182,6 +182,10 @@ impl Vocabulary for TitleIndex {
 
     fn count_forms(&self, stem: &str) -> u32 {
         self.lexicon.count_forms(stem).min(self.pages())
+    }
+
+    fn count_akin(&self, word: &str) -> u32 {
+        self.lexicon.count_akin(word).min(self.pages())
     }
 
     fn similar(&self, word: &str, most: Errors, end: WordEnd, first: FirstLetter) -> Vec<Similar> {

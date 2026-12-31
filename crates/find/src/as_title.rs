@@ -4,8 +4,8 @@
 use zettel_text::{Need, Pattern, PhraseWord, TitleWord, WordEnd, title_words};
 
 use crate::constants::LEAST_RARITY;
+use crate::evidence::Proof;
 use crate::quality::Likeness;
-use crate::share::Share;
 use crate::terms::{Alternative, Form, Rarity, Reading, Term, Terms};
 
 /// Which titles a text can be.
@@ -67,7 +67,7 @@ fn in_sequence(words: &[TitleWord], end: WordEnd) -> Option<Terms> {
         typed: None,
         alternatives: vec![Alternative {
             form,
-            credit: Share::ALL,
+            proof: Proof::FULL,
         }],
         need: Need::Required,
         pages: 0,

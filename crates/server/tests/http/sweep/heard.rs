@@ -37,6 +37,9 @@ fn named(commit: &Committed) -> Option<BTreeSet<String>> {
             WorkspaceSignal::BodyProjected(page) => {
                 pages.insert(page.0.to_string());
             }
+            WorkspaceSignal::SearchedAnew(page_ids) => {
+                pages.extend(page_ids.iter().map(|page| page.0.to_string()));
+            }
             WorkspaceSignal::Pages(
                 PageSet::Appeared { page_ids, .. }
                 | PageSet::Disappeared { page_ids, .. }
@@ -52,6 +55,7 @@ fn named(commit: &Committed) -> Option<BTreeSet<String>> {
             | WorkspaceSignal::FavoritesChanged(_)
             | WorkspaceSignal::InboxChanged(_)
             | WorkspaceSignal::TagsChanged(_)
+            | WorkspaceSignal::SearchedLater(_)
             | WorkspaceSignal::PropertiesChanged { .. }
             | WorkspaceSignal::TokenEnded(_) => {}
         }

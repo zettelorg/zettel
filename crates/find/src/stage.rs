@@ -1,8 +1,7 @@
 //! The steps of a search. Each allows more than the one before, and runs only if it is needed.
 
-use crate::constants::ENOUGH;
-use crate::score::Whole;
-use crate::terms::{Reading, Terms};
+use crate::constants::{ENOUGH, FULL, LEAST_ROUNDS};
+use crate::terms::Terms;
 
 /// A step of a search. The pages of an earlier one stay, however well a later one finds them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -20,21 +19,18 @@ pub enum Stage {
     Inside,
     /// Also in other spellings.
     Respelled,
-    /// One word may be missing.
-    OneDropped,
-    /// Two may.
-    TwoDropped,
-    /// Any one of the words that some page has is enough, if no page has every word. All of them are still asked for, so the rarest
-    /// decides which page comes first, and it can be said which ones a page lacks.
-    Rarest,
+    /// Words may be missing: any one of those that some page has is enough. All of them are still asked for, so the
+    /// rarest decides which page comes first, and it can be said which ones a page lacks.
+    SomeMissing,
 }
 
-/// Whether a page has all that was typed. The surer comes first.
+/// Whether a page is sure to be what was asked for. The surer comes first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Certainty {
-    /// It has every word as typed, or in a form that is certainly the same word.
+    /// It has every word as typed, or in a form that is certainly the same word, or a page above it has it. In a long text
+    /// they are in one passage.
     Complete,
-    /// Something is taken for what was typed, or missing.
+    /// Something is taken for what was typed, or missing, or the words are far apart.
     Guessed,
 }
 
@@ -48,79 +44,33 @@ impl Stage {
             Self::Typed => Some(Self::InParts),
             Self::InParts => Some(Self::Inside),
             Self::Inside => Some(Self::Respelled),
-            Self::Respelled => Some(Self::OneDropped),
-            Self::OneDropped => Some(Self::TwoDropped),
-            Self::TwoDropped => Some(Self::Rarest),
-            Self::Rarest => None,
+            Self::Respelled => Some(Self::SomeMissing),
+            Self::SomeMissing => None,
         }
     }
 
-    /// The number of required terms that a page may lack.
+    /// So many times a search goes on with the next candidates before it stops with a full list. Of pages that lack a
+    /// word the index knows best which come first: by what they lack.
     #[must_use]
-    pub const fn missing(self) -> usize {
+    pub const fn least_rounds(self) -> usize {
         match self {
             Self::Title
             | Self::InTitle
             | Self::Typed
             | Self::InParts
             | Self::Inside
-            | Self::Respelled => 0,
-            Self::OneDropped => 1,
-            Self::TwoDropped => 2,
-            // All but one, however many there are. One is always asked for, see `Step::least`.
-            Self::Rarest => usize::MAX,
+            | Self::Respelled => LEAST_ROUNDS,
+            Self::SomeMissing => 1,
         }
     }
 
-    /// Whether a page that an earlier step found may get a better score here. Reading the text as a
-    /// title and reading it as a query are equals, so the better of the two counts.
-    pub(crate) const fn looks_again(self) -> bool {
-        match self {
-            Self::Title | Self::InTitle | Self::Typed => true,
-            Self::InParts
-            | Self::Inside
-            | Self::Respelled
-            | Self::OneDropped
-            | Self::TwoDropped
-            | Self::Rarest => false,
-        }
-    }
-
-    /// Whether this step runs after `found` pages were found by those before, as far as a number can
-    /// say.
-    pub(crate) fn is_needed(self, terms: &Terms, found: usize) -> bool {
-        let required = terms.required().count();
+    /// Whether this step runs after `sure` pages were found that are sure, as far as a number can say.
+    pub(crate) fn is_needed(self, terms: &Terms, sure: usize) -> bool {
         match self {
             Self::Title | Self::InTitle | Self::Typed | Self::Respelled => true,
-            Self::InParts | Self::Inside => found < ENOUGH,
-            Self::OneDropped => found < ENOUGH && required >= 2,
-            Self::TwoDropped => found < ENOUGH && required >= 4,
-            Self::Rarest => found < ENOUGH && required >= 2,
-        }
-    }
-
-    /// How much of the query the pages of this step were found by.
-    pub(crate) fn whole(self, terms: &Terms) -> Whole {
-        let is_known = terms.required().all(|term| term.pages > 0);
-        match (self, &terms.reading) {
-            (Self::Title, _) => Whole::Title,
-            (Self::InTitle, _) => Whole::AsTyped,
-            (Self::Typed, Reading::AsTyped) if is_known => Whole::AsTyped,
-            (Self::Typed, Reading::AsTyped | Reading::OtherLayout(_))
-            | (Self::InParts | Self::Inside | Self::Respelled, _) => Whole::Respelled,
-            (Self::OneDropped | Self::TwoDropped | Self::Rarest, _) => Whole::WordMissing,
-        }
-    }
-
-    /// How sure it is that the pages of this step are what was asked for.
-    pub(crate) const fn certainty(self, reading: &Reading) -> Certainty {
-        match (self, reading) {
-            (Self::Title | Self::InTitle, _)
-            | (Self::Typed | Self::InParts | Self::Inside, Reading::AsTyped) => Certainty::Complete,
-            (Self::Typed | Self::InParts | Self::Inside, Reading::OtherLayout(_))
-            | (Self::Respelled | Self::OneDropped | Self::TwoDropped | Self::Rarest, _) => {
-                Certainty::Guessed
-            }
+            Self::InParts | Self::Inside => sure < ENOUGH,
+            // A page without a common word can be a better answer than one that has all of them somewhere.
+            Self::SomeMissing => sure <= FULL && terms.required().count() >= 2,
         }
     }
 }
