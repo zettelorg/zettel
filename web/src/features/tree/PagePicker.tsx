@@ -26,7 +26,8 @@ function AnotherSpace() {
   const { name, role } = useWorkspace();
   const [making, setMaking] = useState(false);
   if (role === "guest") return null;
-  if (!makesSpaces[role]) return <p className="text-sm text-ink-muted">{whoMakesSpaces(name)}</p>;
+  if (!makesSpaces[role])
+    return <p className="text-sm wrap-anywhere text-ink-muted">{whoMakesSpaces(name)}</p>;
   return (
     <div>
       <Button

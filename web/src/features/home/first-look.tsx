@@ -36,7 +36,7 @@ export function FirstLook({ spaces, opened, onRead }: FirstLookProps) {
   return (
     <section
       aria-labelledby={heading}
-      className="mt-6 grid gap-2 rounded-md bg-sunken px-4 py-3.5 text-base text-pretty"
+      className="mt-6 grid gap-2 rounded-md bg-sunken px-4 py-3.5 text-base text-pretty wrap-anywhere"
     >
       <h2 id={heading} className="text-sm font-semibold">
         Where pages go

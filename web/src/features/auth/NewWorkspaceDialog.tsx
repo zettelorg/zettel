@@ -24,6 +24,7 @@ function OrSpace({
 }) {
   return (
     <Callout
+      className="wrap-anywhere"
       action={
         makesSpaces[role] && (
           <Button

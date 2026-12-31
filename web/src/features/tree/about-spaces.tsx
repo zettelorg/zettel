@@ -15,7 +15,7 @@ export function SpacesMenu() {
     <Popover
       align="end"
       aria-label="About spaces"
-      className="grid max-w-64 gap-2 text-sm text-pretty"
+      className="grid max-w-64 gap-2 text-sm text-pretty wrap-anywhere"
       trigger={
         <IconButton icon={Ellipsis} label="About spaces" size="sm" className="text-ink-faint" />
       }

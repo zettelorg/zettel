@@ -164,6 +164,16 @@ test("names that are one long word fit a narrow screen", async ({ page, browser 
 
   await page.goto("/w/wide");
   await expect(page.getByRole("main").getByRole("heading", { level: 1, name: long })).toBeVisible();
+  // What somebody new is told names the workspace too, here and in the sidebar.
+  await expect(page.getByRole("region", { name: "Where pages go" })).toBeVisible();
+  await expectFits(page);
+  await page.getByRole("button", { name: "Open sidebar" }).click();
+  await page.getByRole("button", { name: "About spaces" }).click();
+  const about = page.getByRole("dialog", { name: "About spaces" });
+  await expect(about).toContainText(long);
+  await expectFits(page);
+  await about.getByRole("button", { name: "New space…" }).click();
+  await expect(page.getByRole("dialog", { name: "New space" })).toContainText(long);
   await expectFits(page);
 
   // To a member: the page that names the workspace twice, once on its button.
