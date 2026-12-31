@@ -43,7 +43,8 @@ use crate::{ApiError, AppState, Lane};
 /// text. `bad_request` also for a piece that is not there exactly once, and for a `heading` that the page has not, or
 /// more than once: the message quotes what the page has. `page_trashed`: the page is in the trash. `page_damaged`: its
 /// content has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would get too large.
-/// `page_busy` (429): nothing was changed, and the same can be sent again.
+/// `page_busy` (429): the text was not changed, and the same can be sent again under the same `Change-Key`. The files can be on
+/// the page already: the answer has their lines then, and a request of another name shows them by those and sends no file.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/markdown",

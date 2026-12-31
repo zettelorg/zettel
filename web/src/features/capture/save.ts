@@ -144,5 +144,5 @@ export function whyNot(error: unknown, begun: boolean): string {
   }
   if (behaviourOf(error) === "sign_in") return "Not saved. Sign in again, and then save.";
   if (wasRefused(error)) return `Not saved. ${problemOf(error, { inputs: {} })?.message ?? ""}`;
-  return `${UNKNOWN} Save again: the note is not there twice then.`;
+  return `${UNKNOWN} Save again without changing it: the note is not there twice then.`;
 }

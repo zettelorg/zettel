@@ -248,7 +248,9 @@ describe("a note that the server did not take", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("We don't know if this went through.");
-    expect(alert).toHaveTextContent("Save again: the note is not there twice then.");
+    expect(alert).toHaveTextContent(
+      "Save again without changing it: the note is not there twice then.",
+    );
     expect(alert).not.toHaveTextContent("Not saved");
     expect(note).toHaveValue("Call the plumber");
   });
