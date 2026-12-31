@@ -51,6 +51,7 @@ pub struct Tool {
     /// How it gives the list that its answer is, if that can be too long.
     list: Option<Long>,
     shows_comments: bool,
+    asks_the_web: bool,
 }
 
 impl Tools {
@@ -116,6 +117,10 @@ impl Tool {
             needs,
             list: excerpt::list_in(route),
             shows_comments: comments::are_in(route, catalog.schemas()),
+            asks_the_web: [Some(route), by_address]
+                .into_iter()
+                .flatten()
+                .any(|route| file::asks_the_web(route, catalog.schemas())),
             input,
         };
         (tool.use_of, tool.text) = tool.described();
@@ -172,6 +177,12 @@ impl Tool {
     #[cfg(test)]
     pub(crate) fn shows_comments(&self) -> bool {
         self.shows_comments
+    }
+
+    /// Whether a call can make this server ask an address on the web that the model chooses.
+    #[must_use]
+    pub fn asks_the_web(&self) -> bool {
+        self.asks_the_web
     }
 
     /// Whether a token for one space may call it.

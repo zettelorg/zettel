@@ -89,7 +89,7 @@ Makes a page, with its text, tags and files.
 `{"title": "Packing list", "parent_page_id": "…", "markdown": "- [ ] Tent", "tags": ["Travel"]}`: say where in one
 way. The answer has its `id` and `url`. `still_fetching`: send the same again.
 
-{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":true}
 {"anthropic/alwaysLoad":true}
 {
   "properties": {
@@ -598,7 +598,7 @@ Puts a file on a page.
 
 The page shows it at its end. To have it elsewhere, use `files` of `write_page`. `still_fetching`: send the same again.
 
-{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":true}
 {
   "properties": {
     "content": {
@@ -635,7 +635,7 @@ A small change: `{"page_id": "…", "mode": "exchange", "pieces": [{"old": "at 9
 reading before. To undo it, send `undo_version_id` to `restore_version`, or exchange what you added for `""`.
 `still_fetching`: send the same again.
 
-{"readOnlyHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"openWorldHint":true}
 {"anthropic/alwaysLoad":true}
 {
   "properties": {

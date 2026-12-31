@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use zettel_ops::{Effect, unknown_name};
 use zettel_tools::{Api, Caller, Failure, JsonObject, Reply, Tool, ToolProblem, Tools, capped};
 
-use crate::definition::{Words, hints, is_listed, words_of_any};
+use crate::definition::{World, hints, is_listed, world_of_any};
 use crate::options::Shown;
 
 /// How many tools an answer has at most.
@@ -53,9 +53,8 @@ pub(crate) fn definitions(
             theirs().any(|tool| !is_listed(tool, shown) && runner_of(tool) == *runs)
         }
     };
-    let words = words_of_any(tools);
     let finders: Vec<_> = ALL.into_iter().filter(is_of_use).collect();
-    let defined = finders.into_iter().map(|finder| finder.definition(words));
+    let defined = finders.into_iter().map(|finder| finder.definition(tools));
     defined.collect::<Vec<_>>().into_iter()
 }
 
@@ -95,8 +94,8 @@ impl Finder {
         }
     }
 
-    /// `runs`: whose words the tools answer with that can be run.
-    fn definition(self, runs: Words) -> Definition {
+    /// `tools`: all that there are, for how far one of these goes that runs them.
+    fn definition(self, tools: &Tools) -> Definition {
         let (text, effect) = match self {
             Self::Find => (
                 "Finds all other tools of Zettel by what they do: for versions, files, access, people, groups, \
@@ -118,13 +117,15 @@ impl Finder {
         schema.sort_all_objects();
         // It is an object, as is to be seen above.
         let schema = schema.as_object().cloned().unwrap_or_default();
-        let words = match self {
+        let world = match self {
             // It answers with what this server says about its tools.
-            Self::Find => Words::OfTheWorkspace,
-            // Every tool that only reads runs under both.
-            Self::Run(_) => runs,
+            Self::Find => World::Closed,
+            Self::Run(runs) => {
+                let all = tools.all().iter();
+                world_of_any(all.filter(|tool| may_run(runs, tool).is_ok()))
+            }
         };
-        let hints = hints(effect, false, words);
+        let hints = hints(effect, false, world);
         Definition::new(self.name(), text, Arc::new(schema)).with_annotations(hints)
     }
 
