@@ -186,7 +186,7 @@ async fn a_resolved_thread_is_answered_only_after_it_is_open_again() -> Result<(
     };
     assert_eq!((still.user_id, then), (a.guest.id, when));
     let list = db
-        .threads(&stage.owner, page, RESOLVED, PartOf::default())
+        .threads(&stage.member, page, RESOLVED, PartOf::default())
         .await?;
     assert_eq!(list.items, [again]);
     stage.close().await

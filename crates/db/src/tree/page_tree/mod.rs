@@ -70,7 +70,9 @@ impl Db {
         let mut tx = self.one_moment().await?;
         let mut look = Look::new(scope, &mut tx);
         let mut grown = Grown::new(wanted.limit);
-        let next = look.begin(&mut grown, &wanted.from, wanted.limit).await?;
+        let next = look
+            .first_level(&mut grown, &wanted.from, wanted.limit)
+            .await?;
         while let Some(level) = grown.next_level(wanted.depth) {
             let NextLevel {
                 in_spaces,
@@ -90,7 +92,7 @@ impl Db {
 impl Look<'_> {
     /// Puts what is asked for into `grown`, and the list that has to be there before anything below it. Answers with where
     /// that goes on if it is too long.
-    async fn begin(
+    async fn first_level(
         &mut self,
         grown: &mut Grown,
         from: &TreeFrom,
@@ -125,6 +127,6 @@ impl Look<'_> {
                 found.extend(self.listed(list, most).await?);
             }
         }
-        Ok(grown.begin(found, above))
+        Ok(grown.start_with(found, above))
     }
 }

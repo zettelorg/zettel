@@ -41,10 +41,14 @@ const TRIGGERS: [&str; 7] = [
 ];
 
 /// Every table, for a test whose moment is a number of statements, whatever they are.
+///
+/// Each in a transaction of its own: `CREATE TRIGGER` locks its table until the end of that, and the server is at work
+/// meanwhile. Whoever kept the locks of some tables and waited for the next would have a deadlock with it.
 const EVERYWHERE: &str = "DO $$ DECLARE name text; BEGIN
     FOR name IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'gate' LOOP
       EXECUTE format('CREATE TRIGGER gate AFTER INSERT OR UPDATE OR DELETE ON %I FOR EACH STATEMENT
                         EXECUTE FUNCTION wait_at_gate()', name);
+      COMMIT;
     END LOOP; END $$";
 
 /// The gate at the tables of an import. At `imports` only a statement that changes a row comes to it.
