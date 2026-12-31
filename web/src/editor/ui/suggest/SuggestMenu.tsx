@@ -1,69 +1,13 @@
 import type { Editor } from "@tiptap/core";
-import { useLayoutEffect, useRef } from "react";
+import { useEffect } from "react";
 
-import { cx, Icon, Kbd } from "@/ui";
+import { cx } from "@/ui";
 
 import { floating, useFloating, type Where } from "../floating";
+import type { LazyFormat } from "../format/lazy";
+import { useStore } from "../store";
 import { useEditorValue } from "../useEditorValue";
-import { type Entry, MENU_ID, openMenu, optionId, pick, pointAt, type Source } from "./suggest";
-
-function Glyph({ icon }: { icon: Entry["icon"] }) {
-  return (
-    <span className="grid size-[30px] shrink-0 place-items-center rounded-sm border border-line bg-canvas text-ink-muted">
-      {typeof icon === "string" ? <span aria-hidden="true">{icon}</span> : <Icon icon={icon} />}
-    </span>
-  );
-}
-
-interface OptionProps {
-  entry: Entry;
-  index: number;
-  isActive: boolean;
-  onPoint: (index: number) => void;
-  onPick: (index: number) => void;
-}
-
-function Option({ entry, index, isActive, onPoint, onPick }: OptionProps) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (isActive) ref.current?.scrollIntoView({ block: "nearest" });
-  }, [isActive]);
-  return (
-    <div
-      ref={ref}
-      id={optionId(index)}
-      role="option"
-      aria-selected={isActive}
-      tabIndex={-1}
-      onPointerMove={() => onPoint(index)}
-      onClick={() => onPick(index)}
-      // The text keeps the focus and its keys work the menu. This is for whatever focuses a line itself.
-      onKeyDown={(event) => {
-        if (event.key === "Enter") onPick(index);
-      }}
-      className={cx(
-        "flex cursor-pointer items-center gap-2.5 rounded-sm px-2 py-[5px] select-none",
-        isActive && "bg-hover",
-      )}
-    >
-      <Glyph icon={entry.icon} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{entry.label}</span>
-        <span className="block truncate text-xs text-ink-muted">{entry.hint}</span>
-      </span>
-      {entry.shortcut !== null && <Kbd>{entry.shortcut}</Kbd>}
-    </div>
-  );
-}
-
-/** The entries under the headings of their groups, each with its place in the whole list. */
-function grouped(entries: readonly Entry[]) {
-  const groups = new Map<string, { entry: Entry; index: number }[]>();
-  entries.forEach((entry, index) => {
-    groups.set(entry.group, [...(groups.get(entry.group) ?? []), { entry, index }]);
-  });
-  return [...groups];
-}
+import { MENU_ID, openMenu, optionId, pick, type Source } from "./suggest";
 
 /** The sign that was typed to ask: the menu hangs below it. */
 const signOf: Where = (state) => {
@@ -71,10 +15,26 @@ const signOf: Where = (state) => {
   return open && { from: open.from, to: open.from };
 };
 
-/** The list of a menu that opens while typing. It never takes the focus from the text. */
-export function SuggestMenu({ editor, sources }: { editor: Editor; sources: readonly Source[] }) {
+interface MenuProps {
+  editor: Editor;
+  sources: readonly Source[];
+  /** What draws the lines of the list comes with. */
+  lazy: LazyFormat;
+}
+
+/**
+ * The list of a menu that opens while typing. It never takes the focus from the text. The names are
+ * there with the first key, and every key works on them, also while what draws its lines is fetched, or where that
+ * cannot be: they stand below each other then, without their signs.
+ */
+export function SuggestMenu({ editor, sources, lazy }: MenuProps) {
+  const fetched = useStore(lazy.state);
   const open = useEditorValue(editor, openMenu);
   const menu = useFloating(editor, signOf);
+  const isOpen = open !== null;
+  useEffect(() => {
+    if (isOpen) lazy.demand();
+  }, [isOpen, lazy]);
   const count = open?.entries.length ?? 0;
   if (!open) return null;
   const label = sources.find(({ name }) => name === open.source)?.label ?? "";
@@ -88,21 +48,27 @@ export function SuggestMenu({ editor, sources }: { editor: Editor; sources: read
       onMouseDown={(event) => event.preventDefault()}
       className={`${floating} max-h-[min(336px,calc(100dvh-24px))] w-[min(308px,calc(100vw-24px))] overflow-y-auto rounded-md border border-line bg-surface p-1 text-sm text-ink shadow-md`}
     >
-      {grouped(open.entries).map(([group, lines]) => (
-        <div key={group} role="group" aria-label={group}>
-          <div className="px-2 pt-2 pb-1 text-xs font-semibold text-ink-faint">{group}</div>
-          {lines.map(({ entry, index }) => (
-            <Option
-              key={entry.id}
-              entry={entry}
-              index={index}
-              isActive={index === open.index}
-              onPoint={(at) => pointAt(editor, at)}
-              onPick={(at) => pick(editor, at)}
-            />
-          ))}
-        </div>
-      ))}
+      {fetched.is === "here" ? (
+        <fetched.parts.MenuLines editor={editor} open={open} />
+      ) : (
+        open.entries.map(({ id, label: name }, index) => (
+          <div
+            key={id}
+            id={optionId(index)}
+            role="option"
+            aria-selected={index === open.index}
+            tabIndex={-1}
+            onClick={() => pick(editor, index)}
+            onKeyDown={({ key }) => key === "Enter" && pick(editor, index)}
+            className={cx(
+              "cursor-pointer truncate rounded-sm px-2 py-1",
+              index === open.index && "bg-hover",
+            )}
+          >
+            {name}
+          </div>
+        ))
+      )}
       {count === 0 && <div className="px-2 py-1.5 text-ink-muted">Nothing found</div>}
     </div>
   );

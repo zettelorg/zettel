@@ -47,14 +47,13 @@ function offered(
 }
 
 const toEntry = (
-  { id, label, hint, group, icon, shortcut, make }: BlockChoice,
+  { id, label, group, look, shortcut, make }: BlockChoice,
   makers: BlockMakers,
 ): Entry => ({
   id,
   label,
-  hint,
   group,
-  icon,
+  look: { is: "block", block: look },
   shortcut,
   pick: (asked, editor) => makeBlock(editor, make, asked, makers),
 });

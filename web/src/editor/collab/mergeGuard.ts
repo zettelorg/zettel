@@ -18,8 +18,7 @@ import { fromHeldText, type HeldText, placeRuns, type PutBack, toHeldText } from
 import { judge, type Outcome, type Reverted, type Step, uselessBlocks } from "./undone";
 import { type Heard, readHeard, Received } from "./received";
 import { restoreBlocks } from "./restoreBlock";
-import { Rewritten } from "./rewritten";
-import type { Link, Span, SpanSet } from "./spans";
+import type { Link } from "./spans";
 import { LeftBehind, ownSpans } from "./leftBehind";
 
 /** What was put right after an undo, and the text that came back only then. */
@@ -27,6 +26,11 @@ export type Undone = Outcome & { born: PutBack[] };
 
 /** Marks the guard's own changes. They are ordinary edits, and have to be sent like any other. */
 export const mergeGuardOrigin = { name: "mergeGuard" };
+
+/** Sees every change, and has the guard `learn` from it in the middle of that. */
+export interface Tracker {
+  observe: (transaction: Y.Transaction, heard: readonly Heard[], learn: () => void) => void;
+}
 
 export interface MergeGuardOptions {
   createId?: CreateId;
@@ -62,7 +66,7 @@ export class MergeGuard {
   private readonly copies: Copies;
   private readonly lineage: Lineage;
   private readonly received: Received;
-  private readonly rewritten: Rewritten;
+  private tracker: Tracker | null = null;
   private readonly halves: Halves;
   private write: Write | null = null;
   /** The updates that are being applied. */
@@ -88,7 +92,6 @@ export class MergeGuard {
     this.lineage = new Lineage(fragment);
     this.copies = new Copies(fragment, this.lineage, changes);
     this.received = new Received(fragment, this.lineage);
-    this.rewritten = new Rewritten(fragment, this.lineage);
     this.halves = new Halves(fragment, this.lineage, changes);
     this.leftBehind = new LeftBehind(fragment, this.lineage, now);
     // An undo of Yjs 13.6 fails when it comes to a block it has restored before and that Yjs has cleared
@@ -111,9 +114,9 @@ export class MergeGuard {
         this.halves.note(transaction, this.edit.removed.text);
       }
       this.write = null;
-      this.rewritten.observe(transaction, this.heard, () => {
-        this.received.observe(transaction, this.heard);
-      });
+      const learn = () => this.received.observe(transaction, this.heard);
+      if (this.tracker) this.tracker.observe(transaction, this.heard, learn);
+      else learn();
     });
     this.doc.on("update", (_update, _origin, _doc, { local }: Y.Transaction) => {
       if (!local) return;
@@ -225,8 +228,12 @@ export class MergeGuard {
   readonly find = (beside: Beside, name: string | null): Found | null =>
     this.leftBehind.find(beside, name);
 
-  /** Where these letters are on the page now, wherever somebody has written them again. */
-  readonly liveOf = (letters: readonly Span[]): SpanSet => this.rewritten.lineage.liveOf(letters);
+  /** From now on somebody else learns with the guard where text goes. There is one of these. */
+  track<Kind extends Tracker>(make: (body: Y.XmlFragment, lineage: Lineage) => Kind): Kind {
+    const tracker = make(this.fragment, this.lineage);
+    this.tracker = tracker;
+    return tracker;
+  }
 
   /** What somebody has just done in the editor. To be asked in `afterTransaction`. */
   get lastEdit(): Meaning | null {

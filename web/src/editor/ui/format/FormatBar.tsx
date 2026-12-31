@@ -22,6 +22,7 @@ import type { TextComments } from "../comments/talk";
 import { writeOnWords } from "../comments/words";
 import { floating, isTouch, useFloating } from "../floating";
 import { TEXT_CHOICES } from "../slash/catalogue";
+import { BLOCK_LOOKS } from "../slash/looks";
 import { runAsStep } from "../steps";
 import { useStore } from "../store";
 import { useEditorValue } from "../useEditorValue";
@@ -71,10 +72,10 @@ function TurnInto({ editor }: { editor: Editor }) {
         </Button>
       }
     >
-      {TEXT_CHOICES.map(({ id, label, icon, make }) => (
+      {TEXT_CHOICES.map(({ id, label, look, make }) => (
         <MenuItem
           key={id}
-          icon={icon}
+          icon={BLOCK_LOOKS[look].icon}
           onClick={() => {
             if (make.is === "text") runAsStep(editor, "turnInto", turnInto(make.target));
             editor.view.focus();

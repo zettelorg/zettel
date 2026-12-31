@@ -6,19 +6,23 @@ import {
   TextSelection,
   type Transaction,
 } from "@tiptap/pm/state";
-import type { LucideIcon } from "lucide-react";
 
 import { causedByYjs } from "../../schema/origin";
+import type { BlockLook } from "../slash/catalogue";
+
+/** What an entry is drawn with beside its name. The signs are fetched later (`slash/looks.ts`). */
+export type Look =
+  | { is: "block"; block: BlockLook }
+  /** `icon`: the emoji of the page, if it has one. */
+  | { is: "page"; icon: string | null; place: string }
+  | { is: "person"; hint: string };
 
 /** One line of a menu that opens while typing. */
 export interface Entry {
   id: string;
   label: string;
-  /** A few words under the label. */
-  hint: string;
   group: string;
-  /** An emoji, for a page, or a sign. */
-  icon: LucideIcon | string;
+  look: Look;
   /** What can be typed instead of asking. */
   shortcut: string | null;
   /** Does what the entry stands for. The typed words are still in the text. */
