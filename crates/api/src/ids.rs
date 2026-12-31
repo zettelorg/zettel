@@ -44,7 +44,7 @@ wire_id! {
     SpaceId
 }
 wire_id! {
-    /// A page, from `search_pages` or `get_page_tree`.
+    /// From `search_pages` or `get_page_tree`.
     PageId
 }
 wire_id! {

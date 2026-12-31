@@ -1,6 +1,7 @@
 //! A job with a gate that does not run for every commit. A pull request that changes nothing of what a job
-//! tests can leave the job out, and the `ci` job then has to take "skipped" for passed: for that reason, and
-//! for no other. So the workflow says it in one form, and any other condition on such a job is refused:
+//! tests can leave the job out, and so can the tag of a release, whose commit is tested by the run for main.
+//! The `ci` job then has to take "skipped" for passed: for that reason, and for no other. So the workflow
+//! says it in one form, and any other condition on such a job is refused:
 //!
 //! - one job, [`DECIDER`], says of each such job whether it has something to test, in an output that is
 //!   named as the job is: `yes` or `no`. It has no condition itself, and all of it is held to the letter
@@ -8,10 +9,10 @@
 //!   still runs would say so;
 //! - the job needs [`DECIDER`], and its condition is [`condition`];
 //! - the `ci` job needs [`DECIDER`], and reads the result of the job as [`excuse`] writes it: "success" if
-//!   the run is for a pull request, [`DECIDER`] has succeeded, has said `no`, and the job was skipped, and
-//!   whatever the job ended with otherwise. A job that should have run and did not is "skipped" there, and
+//!   the run is for a pull request or for a tag, [`DECIDER`] has succeeded, has said `no`, and the job was
+//!   skipped, and whatever the job ended with otherwise. A job that should have run and did not is "skipped" there, and
 //!   so is one that nothing was said about, which fails the loop like any other result. And so is a job
-//!   that was left out of any other run than one for a pull request: whatever is merged is tested whole.
+//!   that was left out of any other run: whatever is merged is tested whole, by the run for main.
 //!
 //! Whether the task says the right thing is not for this file: the script that it runs has the list of
 //! what the jobs test, and tests of its own (desktop/scripts/tested.ts). Those tests are in the jobs that
@@ -31,13 +32,14 @@ pub(crate) fn condition(job: &str) -> String {
     format!("    if: needs.{DECIDER}.outputs.{job} == 'yes'")
 }
 
-/// The one event for which a job may be left out.
-const LEFT_OUT_FOR: &str = "pull_request";
+/// The two kinds of run for which a job may be left out.
+const LEFT_OUT_FOR: &str = "(github.event_name == 'pull_request' || github.event_name == 'push' && \
+     github.ref_type == 'tag')";
 
 /// What the `ci` job takes for the result of such a job, as it is written between `${{` and `}}`.
 pub(crate) fn excuse(job: &str) -> String {
     format!(
-        "github.event_name == '{LEFT_OUT_FOR}' && needs.{DECIDER}.result == 'success' && \
+        "{LEFT_OUT_FOR} && needs.{DECIDER}.result == 'success' && \
          needs.{DECIDER}.outputs.{job} == 'no' && needs.{job}.result == 'skipped' && 'success' || \
          needs.{job}.result"
     )
@@ -166,7 +168,11 @@ mod tests {
             text.replace("== 'no'", "!= 'yes'"),
             text.replace("== 'skipped'", "!= 'failure'"),
             text.replace("needs.changes.result == 'success' && ", ""),
-            text.replace("github.event_name == 'pull_request' && ", ""),
+            text.replace(&format!("{LEFT_OUT_FOR} && "), ""),
+            text.replace(LEFT_OUT_FOR, "github.event_name == 'pull_request'"),
+            text.replace(" && github.ref_type == 'tag'", ""),
+            text.replace("== 'tag'", "!= 'tag'"),
+            text.replace("== 'push'", "== 'workflow_dispatch'"),
             text.replace("== 'pull_request'", "!= 'schedule'"),
             text.replace("github.event_name", "github.base_ref"),
             text.replace(

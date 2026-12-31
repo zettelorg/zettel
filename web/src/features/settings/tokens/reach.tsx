@@ -1,5 +1,12 @@
 import { errorMessage } from "@/api/errors";
-import type { AccessLevel, ApiToken, SpaceId, TokenReach, TokenScope } from "@/api/types";
+import type {
+  AccessLevel,
+  ApiToken,
+  McpWrites,
+  SpaceId,
+  TokenReach,
+  TokenScope,
+} from "@/api/types";
 import { Button, FormError, Select, type SelectOption } from "@/ui";
 
 import { fitsInSpace } from "./scopes";
@@ -180,6 +187,25 @@ export interface ReachCellProps {
 function spaceName(space_id: SpaceId, spaces: readonly SpaceChoice[] | undefined): string {
   if (spaces === undefined) return "One space";
   return spaces.find(({ space }) => space.id === space_id)?.name ?? "A space you cannot open";
+}
+
+/**
+ * What is said about a token when AI clients may less with it than its scope says. `refused` is one that was made when its
+ * owner was asked about that and did not agree. An answer always says which it is.
+ */
+const aiNotes: Record<McpWrites, string | null> = {
+  refused: "AI clients only read",
+  allowed: null,
+};
+
+/** That note for a token, or `null` if its scope alone counts. */
+export function aiNote(reach: ApiToken["reach"]): string | null {
+  switch (reach.kind) {
+    case "workspace":
+      return aiNotes[reach.mcp ?? "allowed"];
+    case "space":
+      return null;
+  }
 }
 
 /** Where a token may go, in the list. */

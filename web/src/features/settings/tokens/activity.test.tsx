@@ -6,7 +6,7 @@ import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { P, W } from "@/test/workspace";
 
-import { day, did, gone, line, open, table, trashed } from "./activity-setup";
+import { day, did, gone, line, open, soups, table, trashed } from "./activity-setup";
 import { backup, unused } from "./tokens-setup";
 
 describe("what a token did", () => {
@@ -109,6 +109,26 @@ describe("what a token did", () => {
     expect(rows[2]).not.toHaveTextContent("To undo it");
     expect(rows[3]).not.toHaveTextContent("To undo it");
   });
+
+  const TRASH_IT = "To undo it, put the page in the trash.";
+  const SHARE_IT = "To undo it, change it back by hand in the share dialog.";
+  const ASK = "You can no longer undo it yourself: ask somebody with full access to the page.";
+  it.each([
+    ["view", ASK, ASK],
+    // Whoever may edit a page puts it in the trash, and does not decide who opens it.
+    ["edit", TRASH_IT, ASK],
+    ["full", TRASH_IT, SHARE_IT],
+  ] as const)(
+    "gives only advice that the person may follow, who has %s on the page",
+    async (level, made, restricted) => {
+      await open({
+        pages: [{ ...soups, level }],
+        entries: [did(2), did(1, { operation: "restrict_page" })],
+      });
+      expect(await line(/ made the page/)).toHaveTextContent(made);
+      expect(await line(/ restricted the page/)).toHaveTextContent(restricted);
+    },
+  );
 
   it("says how often a program tried what its token does not allow", async () => {
     const forbidden = { kind: "refused", code: "forbidden" } as const;

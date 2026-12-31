@@ -8,8 +8,7 @@ use anyhow::{Context as _, Result, ensure};
 use uuid::Uuid;
 use zettel_api::{
     ImportId, ItemOrdinal, Limit, NotificationId, PageId, PartOf, Position, RecentCursor,
-    SpaceGroup, SpaceId, SpacePlace, ThreadId, ThreadState, TrashCursor, TreeCursor, TreeDepth,
-    TreePlace,
+    SpaceGroup, SpaceId, SpacePlace, ThreadId, ThreadState, TrashCursor, TreeCursor, TreePlace,
 };
 use zettel_db::{PageIds, Scope, TreeFrom, WantedTree};
 
@@ -212,8 +211,8 @@ async fn of_the_outline(
         ),
     ] {
         let wanted = WantedTree {
+            depth: from.usual_depth(),
             from,
-            depth: TreeDepth::default(),
             limit: Limit::USUAL,
         };
         round.ask((who, what), db.page_tree(scope, &wanted)).await?;

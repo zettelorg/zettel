@@ -12,7 +12,7 @@ there, with neither it is about the whole page.
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "quote": {
@@ -69,7 +69,7 @@ What is left out stays. To undo it, send the `was` of the answer back with the `
       "type": "array"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "title": {
@@ -89,16 +89,16 @@ Makes a page, with its text, tags and files.
 `{"title": "Packing list", "parent_page_id": "…", "markdown": "- [ ] Tent", "tags": ["Travel"]}`: say where in one
 way. The answer has its `id` and `url`. `still_fetching`: send the same again.
 
-{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":true}
 {"anthropic/alwaysLoad":true}
 {
   "properties": {
     "after_page_id": {
-      "description": "Goes directly after this page.",
+      "description": "Directly after this page.",
       "type": "string"
     },
     "before_page_id": {
-      "description": "Goes directly before this page.",
+      "description": "Directly before this page.",
       "type": "string"
     },
     "files": {
@@ -131,7 +131,7 @@ way. The answer has its `id` and `url`. `still_fetching`: send the same again.
       "type": "string"
     },
     "parent_page_id": {
-      "description": "Goes into this page: its id or address.",
+      "description": "Into this page: its id or address.",
       "type": "string"
     },
     "position": {
@@ -143,7 +143,7 @@ way. The answer has its `id` and `url`. `still_fetching`: send the same again.
       "type": "string"
     },
     "space_id": {
-      "description": "Goes to the top of this space.",
+      "description": "At the top of this space.",
       "type": "string"
     },
     "tags": {
@@ -167,7 +167,7 @@ way. The answer has its `id` and `url`. `still_fetching`: send the same again.
 === get_page_tree
 Shows the tree of pages: of all spaces, of one, or below some pages.
 
-Each line of `tree` has a title and its id in the last brackets, indented below what it is in. `+5`: 5 pages are directly below, and none is shown. To read on, send all ids with a `+` together as `page_ids`; one with `space` in its brackets goes alone, as `space_id`. `+5 rows` is a database: send its id only for its rows. If `next` is not null, send it as `after` and say no place. For everything, send `depth` 5 and `limit` 500 each time.
+Without arguments: every space with the pages at its top. Each line of `tree` has a title and its id in the last brackets, indented below what it is in. `+5`: 5 pages are directly below, and not shown. To read on, send all ids with a `+` together as `page_ids`; one with `space` in its brackets goes alone, as `space_id`. `+5 rows` is a database: send its id only for its rows. If `next` is not null, send it as `after`, alone.
 
 {"readOnlyHint":true,"openWorldHint":false}
 {"anthropic/alwaysLoad":true}
@@ -178,7 +178,7 @@ Each line of `tree` has a title and its id in the last brackets, indented below 
       "type": "string"
     },
     "depth": {
-      "description": "1 to 5 levels below the first; 2 by default",
+      "description": "1 to 5 levels below the first; 2 by default, 1 for all spaces",
       "type": "integer"
     },
     "limit": {
@@ -218,7 +218,7 @@ Each has its first and its newest comment: `get_thread` has all of them. To answ
       "type": "integer"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "state": {
@@ -255,22 +255,22 @@ says who: tell the person. That takes the scope `full`. To undo it, send each en
       "type": "string"
     },
     "after_page_id": {
-      "description": "They go directly after this page.",
+      "description": "Directly after this page.",
       "type": "string"
     },
     "before_page_id": {
-      "description": "They go directly before this page.",
+      "description": "Directly before this page.",
       "type": "string"
     },
     "page_ids": {
-      "description": "1 to 100 ids or addresses of pages.",
+      "description": "1 to 100 ids or addresses.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "parent_page_id": {
-      "description": "They go into this page: its id or address.",
+      "description": "Into this page: its id or address.",
       "type": "string"
     },
     "position": {
@@ -282,7 +282,7 @@ says who: tell the person. That takes the scope `full`. To undo it, send each en
       "type": "string"
     },
     "space_id": {
-      "description": "They go to the top of this space.",
+      "description": "At the top of this space.",
       "type": "string"
     }
   },
@@ -295,22 +295,26 @@ says who: tell the person. That takes the scope `full`. To undo it, send each en
 === read_page
 Reads a page as Markdown, with its title, place, tags and the first 50 pages below it.
 
-Read a page before you change its text. If `parts` is more than 1, ask for the others with `part`.
+Read it before you `exchange` or `replace` its text. Of several `parts` the first has `headings`: ask for one as `heading`, with each `part` of it, or the next `part`.
 
 {"readOnlyHint":true,"openWorldHint":false}
 {"anthropic/alwaysLoad":true}
 {
   "properties": {
     "expected": {
-      "description": "The `version` of the part before: refused if the page has changed",
+      "description": "`version` of the part before: refused if the page changed",
+      "type": "string"
+    },
+    "heading": {
+      "description": "Only what is under it. Send it with each `part`",
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "part": {
-      "description": "Of a long text; 1 is the first",
+      "description": "Of a long text, from 1",
       "type": "integer"
     }
   },
@@ -337,22 +341,22 @@ They go back to where they were, or to the one place that you say. `list_trashed
       "type": "string"
     },
     "after_page_id": {
-      "description": "They go directly after this page.",
+      "description": "Directly after this page.",
       "type": "string"
     },
     "before_page_id": {
-      "description": "They go directly before this page.",
+      "description": "Directly before this page.",
       "type": "string"
     },
     "page_ids": {
-      "description": "1 to 100 ids or addresses of pages.",
+      "description": "1 to 100 ids or addresses.",
       "items": {
         "type": "string"
       },
       "type": "array"
     },
     "parent_page_id": {
-      "description": "They go into this page: its id or address.",
+      "description": "Into this page: its id or address.",
       "type": "string"
     },
     "position": {
@@ -364,7 +368,7 @@ They go back to where they were, or to the one place that you say. `list_trashed
       "type": "string"
     },
     "space_id": {
-      "description": "They go to the top of this space.",
+      "description": "At the top of this space.",
       "type": "string"
     }
   },
@@ -383,7 +387,7 @@ Undoes a `write_page` with the `undo_version_id` of its answer. The `kept` of th
 {
   "properties": {
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "version_id": {
@@ -401,7 +405,7 @@ Undoes a `write_page` with the `undo_version_id` of its answer. The `kept` of th
 === search_pages
 Finds pages by words, place, tag, person or date, up to 20 at a time.
 
-Use it whenever you have no id: `{"text": "invoice", "edited_from": "2026-12-01"}`. A page has to fit all of it. Without `text` the last edited come first. `read_page` has the text of one.
+Use it whenever you have no id: `{"text": "invoice", "edited_from": "2026-12-01"}`. A page has to fit all of it. Without `text` the last edited come first. `spaces` in the answer have that name: `get_page_tree` shows what is in one.
 
 {"readOnlyHint":true,"openWorldHint":false}
 {"anthropic/alwaysLoad":true}
@@ -418,8 +422,8 @@ Use it whenever you have no id: `{"text": "invoice", "edited_from": "2026-12-01"
       },
       "type": "array"
     },
-    "created_by_ids": {
-      "description": "Made by one of these people, from `list_members`.",
+    "created_by": {
+      "description": "Made by one of these: `me`, email addresses or whole names.",
       "items": {
         "type": "string"
       },
@@ -515,7 +519,7 @@ Shares a page with someone, changes their level, or stops sharing it with them.
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "person": {
@@ -550,7 +554,7 @@ Puts tags on up to 100 pages and takes others off, by name: on all, or on none.
       "type": "array"
     },
     "page_ids": {
-      "description": "1 to 100 ids or addresses of pages.",
+      "description": "1 to 100 ids or addresses.",
       "items": {
         "type": "string"
       },
@@ -580,7 +584,7 @@ Puts up to 100 pages, with everything below them, in the trash: all, or none.
 {
   "properties": {
     "page_ids": {
-      "description": "1 to 100 ids or addresses of pages.",
+      "description": "1 to 100 ids or addresses.",
       "items": {
         "type": "string"
       },
@@ -598,7 +602,7 @@ Puts a file on a page.
 
 The page shows it at its end. To have it elsewhere, use `files` of `write_page`. `still_fetching`: send the same again.
 
-{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":true}
 {
   "properties": {
     "content": {
@@ -610,7 +614,7 @@ The page shows it at its end. To have it elsewhere, use `files` of `write_page`.
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "show": {
@@ -635,12 +639,12 @@ A small change: `{"page_id": "…", "mode": "exchange", "pieces": [{"old": "at 9
 reading before. To undo it, send `undo_version_id` to `restore_version`, or exchange what you added for `""`.
 `still_fetching`: send the same again.
 
-{"readOnlyHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"openWorldHint":true}
 {"anthropic/alwaysLoad":true}
 {
   "properties": {
     "expected": {
-      "description": "The `version` that you have read: refused if it is another one by now.",
+      "description": "The `version` that you have read: refused if the page has changed.",
       "type": "string"
     },
     "files": {
@@ -665,7 +669,7 @@ reading before. To undo it, send `undo_version_id` to `restore_version`, or exch
       "type": "array"
     },
     "heading": {
-      "description": "For `append`: the words of a heading, to add it under that.",
+      "description": "For `append`: add it under this heading.",
       "type": "string"
     },
     "markdown": {
@@ -682,7 +686,7 @@ reading before. To undo it, send `undo_version_id` to `restore_version`, or exch
       "type": "string"
     },
     "page_id": {
-      "description": "A page, from `search_pages` or `get_page_tree`, or its address.",
+      "description": "From `search_pages` or `get_page_tree`, or its address.",
       "type": "string"
     },
     "pieces": {

@@ -213,7 +213,8 @@ fn held_back(reach: Reach) -> Option<Refusal> {
     }
 }
 
-/// Counts a change of who may do what, which has a limit for everybody.
+/// Counts a change of who may do what, which has a limit for everybody. No other change is counted, also not one by an AI
+/// client: for those there is the limit on all requests with one token.
 fn count_sharing(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(), AppError> {
     let route = parts.extensions.get::<MatchedPath>();
     let route = route.map_or("", MatchedPath::as_str);

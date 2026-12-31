@@ -1,13 +1,22 @@
 import { CancelledError, useQueryClient, useQueryErrorResetBoundary } from "@tanstack/react-query";
-import { Link, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
-import { use, useEffect, type ReactNode } from "react";
+import {
+  lazyRouteComponent,
+  Link,
+  useParams,
+  useRouter,
+  type ErrorComponentProps,
+} from "@tanstack/react-router";
+import { Suspense, use, useEffect, type ReactNode } from "react";
 
 import { keys } from "@/api/keys";
 import { behaviourOf, errorMessage } from "@/api/errors";
+import { pageIdOf } from "@/api/page-ref";
+import { hasDraft } from "@/lib/drafts";
 import { AppIcon } from "@/lib/app-icon/AppIcon";
 import { PageHeading } from "@/lib/page-heading";
 import { Button, Spinner } from "@/ui";
 
+import { page as pageCode } from "./code";
 import { Main, ShellFrame } from "./landmark";
 
 /**
@@ -63,14 +72,30 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
 
 const text = "mt-2 max-w-[42ch] text-sm text-pretty text-ink-muted";
 
+const KeptTitle = lazyRouteComponent(pageCode, "KeptTitle");
+
+/** The title that the reader typed for the page of this address and that was not saved, if any. */
+function Typed() {
+  const { pageRef = "" } = useParams({ strict: false });
+  const page = pageIdOf(pageRef);
+  if (page === null || !hasDraft(`title-draft:${page}`)) return null;
+  return (
+    <Suspense>
+      <KeptTitle page={page} />
+    </Suspense>
+  );
+}
+
 /**
  * The same for an address that means nothing, a page that is gone and one the person may not see,
- * so that it tells nobody which of them it is.
+ * so that it tells nobody which of them it is. A title that the reader typed there themselves and that
+ * was not saved is shown with it: there is no other place that it could be in.
  */
 export function NotFoundScreen() {
   return (
     <Notice title="Not found">
       <p className={text}>This page does not exist, or you may not see it.</p>
+      <Typed />
     </Notice>
   );
 }

@@ -72,7 +72,7 @@ pub(crate) fn define(tool: &Tool) -> Definition {
     } else {
         in_short(tool)
     };
-    let hints = hints(tool.effect(), is_repeatable(tool.route()), words_of(tool));
+    let hints = hints(tool.effect(), is_repeatable(tool.route()), world_of(tool));
     let name = tool.name().to_owned();
     let mut definition = Definition::new(name, text, schema).with_annotations(hints);
     if ALWAYS_THERE.contains(&tool.name()) {
@@ -90,8 +90,7 @@ fn is_repeatable(route: &Operation) -> bool {
         && !ADDS_EACH_TIME.contains(&route.id.as_str())
 }
 
-/// Whose words an answer can have in it. A client goes by the hint that is made of this when it decides how far
-/// to trust what a tool gave back.
+/// Whose words an answer can have in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Words {
     /// What people of the workspace wrote, and what the server says itself.
@@ -100,7 +99,7 @@ pub(crate) enum Words {
     AlsoOfStrangers,
 }
 
-/// The tools that answer with text of other sites. This list decides their hint, and that their definition in
+/// The tools that answer with text of other sites. This list decides that their definition in
 /// short keeps [`OF_STRANGERS`], which each of them says in its text.
 const STRANGERS_SPEAK: [&str; 1] = ["list_previews"];
 
@@ -116,22 +115,39 @@ pub(crate) fn words_of(tool: &Tool) -> Words {
     }
 }
 
-/// What a tool can answer with that runs any of these.
-pub(crate) fn words_of_any(tools: &Tools) -> Words {
-    let mut each = tools.all().iter().map(words_of);
-    if each.any(|words| words == Words::AlsoOfStrangers) {
-        Words::AlsoOfStrangers
+/// How far a tool goes, for the hint by which a client decides what runs without a question and how far to trust what came
+/// back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum World {
+    /// It stays in this server.
+    Closed,
+    /// It answers with words of other sites, or has this server ask an address that the model chooses.
+    Open,
+}
+
+pub(crate) fn world_of(tool: &Tool) -> World {
+    match (words_of(tool), tool.asks_the_web()) {
+        (Words::OfTheWorkspace, false) => World::Closed,
+        (Words::AlsoOfStrangers, _) | (Words::OfTheWorkspace, true) => World::Open,
+    }
+}
+
+/// How far a tool goes that runs any of these.
+pub(crate) fn world_of_any<'a>(tools: impl IntoIterator<Item = &'a Tool>) -> World {
+    let mut each = tools.into_iter().map(world_of);
+    if each.any(|world| world == World::Open) {
+        World::Open
     } else {
-        Words::OfTheWorkspace
+        World::Closed
     }
 }
 
 /// What the protocol takes for true if nothing is said is not said: every definition is shorter by that. A tool that changes
 /// something can destroy, one that only reads cannot, and whether a second call changes nothing more is said if it is so.
-pub(crate) fn hints(effect: Effect, is_repeatable: bool, words: Words) -> ToolAnnotations {
+pub(crate) fn hints(effect: Effect, is_repeatable: bool, world: World) -> ToolAnnotations {
     let hints = ToolAnnotations::new()
         .read_only(effect == Effect::Read)
-        .open_world(words == Words::AlsoOfStrangers);
+        .open_world(world == World::Open);
     let hints = match effect {
         Effect::Add => hints.destructive(false),
         Effect::Read | Effect::Change | Effect::Share | Effect::Destroy => hints,

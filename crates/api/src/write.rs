@@ -4,11 +4,11 @@
 //! and only the `TryFrom` here makes one of the other: so fields that do not go together are refused in one place. The files
 //! that come with a text are in `sent_file.rs`.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-use crate::body::left_out;
+use crate::lists::up_to;
 use crate::sent_file::sent_files;
 use crate::text::wire_text;
 use crate::{
@@ -55,7 +55,7 @@ pub struct WriteMarkdown {
     #[schema(nullable = false, max_length = 8_388_608)]
     #[ts(optional)]
     pub markdown: Option<String>,
-    /// For `append`: the words of a heading, to add it under that.
+    /// For `append`: add it under this heading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
@@ -63,7 +63,7 @@ pub struct WriteMarkdown {
     /// For `exchange`: 1 to 50.
     #[serde(
         default,
-        deserialize_with = "left_out",
+        deserialize_with = "some_pieces",
         skip_serializing_if = "Vec::is_empty"
     )]
     pub pieces: Vec<TextExchange>,
@@ -74,11 +74,15 @@ pub struct WriteMarkdown {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub files: Vec<SentFile>,
-    /// The `version` that you have read: refused if it is another one by now.
+    /// The `version` that you have read: refused if the page has changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub expected: Option<MarkdownVersion>,
+}
+
+fn some_pieces<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<TextExchange>, D::Error> {
+    up_to(json, TextExchange::MAX_PIECES, "pieces at once")
 }
 
 /// A change of the Markdown of a page. See [`WriteMarkdown`], which is how a request says it. `expected` is the version

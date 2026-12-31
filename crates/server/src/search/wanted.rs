@@ -5,7 +5,7 @@ use std::ops::Range;
 use time::{Date, Month, OffsetDateTime, Time};
 use zettel_api::{
     DaySpan, PageId, SearchCursor, SearchLimit, SearchPlace, SearchRank, SearchRequest, SearchSort,
-    TagId, Typing as Sent,
+    TagId, Typing as Sent, UserId,
 };
 use zettel_db::search::PageFilters;
 use zettel_find::Typing;
@@ -29,6 +29,13 @@ pub(super) struct Wanted {
     look_in: LookIn,
 }
 
+/// What a request names by what it is called, once that is found.
+#[derive(Debug, Default)]
+pub(super) struct Called {
+    pub(super) tags: Vec<TagId>,
+    pub(super) people: Vec<UserId>,
+}
+
 /// What comes first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum By {
@@ -37,11 +44,10 @@ pub(super) enum By {
 }
 
 impl Wanted {
-    /// Refuses a cursor that belongs to a search in another order, and days that end before they begin. `called` are the
-    /// tags that the request names by what they are called.
+    /// Refuses a cursor that belongs to a search in another order, and days that end before they begin.
     pub(super) fn read(
         request: SearchRequest,
-        called: Vec<TagId>,
+        called: Called,
         now: OffsetDateTime,
     ) -> Result<Self, AppError> {
         let (edited, created) = (request.edited()?, request.created()?);
@@ -66,7 +72,9 @@ impl Wanted {
             }
         };
         let mut tags = request.tag_ids;
-        tags.extend(called);
+        tags.extend(called.tags);
+        let mut authors = request.created_by_ids;
+        authors.extend(called.people);
         Ok(Self {
             text,
             typing: match request.typing {
@@ -80,7 +88,7 @@ impl Wanted {
                 below: request.below_page_ids,
                 spaces: request.space_ids,
                 tags,
-                authors: request.created_by_ids,
+                authors,
                 edited: edited.into_iter().map(moments).collect(),
                 created: created.into_iter().map(moments).collect(),
             },
@@ -95,6 +103,20 @@ impl Wanted {
 
     pub(super) fn has_text(&self) -> bool {
         !self.text.trim().is_empty()
+    }
+
+    /// Whether spaces that are called so are named beside the pages: for the first part of what is found by words, wherever
+    /// its reader can look. Not while somebody types: they see their spaces beside the search, and each letter would read
+    /// all of them.
+    pub(super) fn asks_for_spaces(&self) -> bool {
+        let is_typed = match self.typing {
+            Typing::InProgress => false,
+            Typing::Finished => true,
+        };
+        is_typed
+            && self.has_text()
+            && self.after.is_none()
+            && self.filters == PageFilters::default()
     }
 
     /// The same filters for the index. `below` are the pages below those that a filter names.

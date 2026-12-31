@@ -110,22 +110,22 @@ impl From<Page> for PageNode {
 pub struct NewPage {
     /// On one line.
     pub title: PageTitle,
-    /// Goes into this page: its id or address.
+    /// Into this page: its id or address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub parent_page_id: Option<PageId>,
-    /// Goes to the top of this space.
+    /// At the top of this space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub space_id: Option<SpaceId>,
-    /// Goes directly before this page.
+    /// Directly before this page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
     pub before_page_id: Option<PageId>,
-    /// Goes directly after this page.
+    /// Directly after this page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]

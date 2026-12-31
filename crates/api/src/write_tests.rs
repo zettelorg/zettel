@@ -168,6 +168,9 @@ fn files_go_with_a_text_or_alone_to_the_end() {
     let many = vec![json!({ "url": "https://example.org/a.png" }); SentFile::MAX_FILES + 1];
     let many = serde_json::from_value::<WriteMarkdown>(json!({ "files": many }));
     assert!(many.unwrap_err().to_string().contains("at most 10 files"));
+    let many = vec![json!({ "old": "a", "new": "b" }); TextExchange::MAX_PIECES + 1];
+    let many = serde_json::from_value::<WriteMarkdown>(json!({ "pieces": many }));
+    assert!(many.unwrap_err().to_string().contains("at most 50 pieces"));
 }
 
 #[test]

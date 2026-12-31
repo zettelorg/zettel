@@ -254,7 +254,7 @@ async fn ztl_does_not_call_a_token_made_that_nobody_has_seen() -> Result<()> {
     let home = sign_in_at(&tap.url(), email, "a").await?;
     tap.cut(Moment::BeforeTheAnswer, is_change);
     let make = "tokens create --name Backup --scope read --lifetime week --reach.kind workspace \
-                --reach.mcp refused --yes";
+                --yes";
     let ran = home.run(make).await?;
     let said = ran.failed(10);
     let (_, command) = said.split_once("`ztl ").context("no way to take it back")?;

@@ -137,7 +137,7 @@ fn flags_that_do_not_go_together_are_refused() {
     for (line, want) in [
         (
             "tokens create --name S --scope read --lifetime month --reach.kind workspace \
-             --reach.mcp allowed --reach.space-id ID",
+             --reach.space-id ID",
             "--reach.space-id does not go with --reach.kind workspace",
         ),
         (

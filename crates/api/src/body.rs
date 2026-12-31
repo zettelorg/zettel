@@ -74,7 +74,7 @@ pub struct PageBody {
 
 crate::newtypes::wire_bytes! {
     /// Which Markdown of a page somebody has read: the version of the page, which titles of pages
-    /// and names of people stood in it, and whether that was all of it. The names belong to the text too: written
+    /// and names of people stood in it, and how much of it that was. The names belong to the text too: written
     /// back after such a title has changed, the old one would be taken for words of the author.
     MarkdownVersion {
         bytes: 32,
@@ -84,15 +84,39 @@ crate::newtypes::wire_bytes! {
     }
 }
 
+/// What somebody was given when they got a [`MarkdownVersion`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MarkdownExtent {
+    /// The whole text of the page.
+    Page,
+    /// Less than that: a part of the text of the page, or nothing.
+    PartOfPage,
+    /// What stands under one heading, or a part of it. Its parts are counted by themselves, so the next part of it is
+    /// not the next part of the page.
+    Section,
+}
+
 impl MarkdownVersion {
     /// In the last byte: whoever has this version was given the whole text.
     const WHOLE: u8 = 1;
+    /// In the last byte, and only without the other: they asked for what stands under a heading.
+    const SECTION: u8 = 2;
 
     /// For somebody who was given the whole text. `names` is the fingerprint of the names in it.
     #[must_use]
     pub fn new(body: PageVersion, names: [u8; 8]) -> Self {
+        Self::given(MarkdownExtent::Page, body, names)
+    }
+
+    /// For somebody who was given this much of the text.
+    #[must_use]
+    pub fn given(extent: MarkdownExtent, body: PageVersion, names: [u8; 8]) -> Self {
         let Self(mut bytes) = Self::part(body, names);
-        bytes[Self::BYTES - 1] |= Self::WHOLE;
+        bytes[Self::BYTES - 1] |= match extent {
+            MarkdownExtent::Page => Self::WHOLE,
+            MarkdownExtent::PartOfPage => 0,
+            MarkdownExtent::Section => Self::SECTION,
+        };
         Self(bytes)
     }
 
@@ -104,7 +128,7 @@ impl MarkdownVersion {
         let mut bytes = [0; Self::BYTES];
         bytes[..PageVersion::BYTES].copy_from_slice(body.as_bytes());
         bytes[PageVersion::BYTES..].copy_from_slice(&names);
-        bytes[Self::BYTES - 1] &= !Self::WHOLE;
+        bytes[Self::BYTES - 1] &= !(Self::WHOLE | Self::SECTION);
         Self(bytes)
     }
 
@@ -118,11 +142,8 @@ impl MarkdownVersion {
     /// Whether both are of the same text, with the same names in it, however much of it was read.
     #[must_use]
     pub fn is_of_the_text_of(self, other: Self) -> bool {
-        let without_the_bit = |Self(mut bytes): Self| {
-            bytes[Self::BYTES - 1] &= !Self::WHOLE;
-            bytes
-        };
-        without_the_bit(self) == without_the_bit(other)
+        let text = |of: Self| Self::part(of.body(), of.names());
+        text(self) == text(other)
     }
 
     /// The version of the page.
@@ -132,16 +153,36 @@ impl MarkdownVersion {
         body.into()
     }
 
+    /// The fingerprint of the names, with the bits that say how much was read in it.
+    fn names(self) -> [u8; 8] {
+        let mut names = [0; 8];
+        names.copy_from_slice(&self.0[PageVersion::BYTES..]);
+        names
+    }
+
+    /// What whoever has it was given.
+    #[must_use]
+    pub fn extent(self) -> MarkdownExtent {
+        let last = self.0[Self::BYTES - 1];
+        if last & Self::WHOLE == Self::WHOLE {
+            MarkdownExtent::Page
+        } else if last & Self::SECTION == Self::SECTION {
+            MarkdownExtent::Section
+        } else {
+            MarkdownExtent::PartOfPage
+        }
+    }
+
     /// Whether it is of the whole text.
     #[must_use]
     pub fn is_whole(self) -> bool {
-        self.0[Self::BYTES - 1] & Self::WHOLE == Self::WHOLE
+        self.extent() == MarkdownExtent::Page
     }
 
     /// Whether whoever has it was given the whole text with just these names in it.
     #[must_use]
     pub fn knows(self, names: [u8; 8]) -> bool {
-        self == Self::new(self.body(), names)
+        self.is_whole() && self.is_of_the_text_of(Self::new(self.body(), names))
     }
 }
 
@@ -195,15 +236,21 @@ pub struct MarkdownBody {
     pub tags: Vec<TagName>,
     pub edited_at: Timestamp,
     pub subpages: Subpages,
-    /// Parts belong together if they have the same version: send it as `expected` with the next one. That of one part among
-    /// several does for `exchange` and not for `replace`.
+    /// Parts belong together if they have the same version: send it as `expected` with the next one. What stands under a
+    /// `heading` has a version of its own, which goes only with a `heading`. That version, and the one of a part among
+    /// several, does for `exchange` and not for `replace`.
     pub version: MarkdownVersion,
+    /// The text of the page, or the `heading` that was asked for with all that stands under it.
     pub markdown: String,
-    /// Which part of the text `markdown` is.
+    /// Which part of that text `markdown` is.
     pub part: PartNumber,
-    /// How many parts the text has. 1 if `markdown` is all of it, as for whoever asked for no part.
+    /// How many parts that text has. 1 if `markdown` is all of it, as for whoever asked for no part.
     pub parts: PartNumber,
-    /// What this page has and Markdown cannot say, in all of its parts. It stays on every block that is not changed.
+    /// The headings in that text, with the first of several parts and with no other: at most 100, those of the highest
+    /// levels. Each can be asked for as `heading`. Left out if there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headings: Vec<String>,
+    /// What this page has and Markdown cannot say, in all of its text. It stays on every block that is not changed.
     pub loses: Vec<MarkdownLoss>,
 }
 
@@ -302,21 +349,31 @@ mod tests {
         let body = version().body();
         for last in 0..=u8::MAX {
             let names = [1, 2, 3, 4, 5, 6, 7, last];
-            let (whole, part) = (
-                MarkdownVersion::new(body, names),
-                MarkdownVersion::part(body, names),
-            );
-            assert!(whole.is_whole() && whole.knows(names), "{last}");
-            assert!(!part.is_whole() && !part.knows(names), "{last}");
-            assert_eq!((whole.body(), part.body()), (body, body));
-            assert!(whole.is_of_the_text_of(part) && part.is_of_the_text_of(whole));
+            let versions = [
+                MarkdownExtent::Page,
+                MarkdownExtent::PartOfPage,
+                MarkdownExtent::Section,
+            ];
+            let versions =
+                versions.map(|extent| (extent, MarkdownVersion::given(extent, body, names)));
+            assert_eq!(versions[0].1, MarkdownVersion::new(body, names));
+            assert_eq!(versions[1].1, MarkdownVersion::part(body, names));
             // Another name is another version for whoever reads the parts as well.
             let other = MarkdownVersion::part(body, [9, 2, 3, 4, 5, 6, 7, last]);
-            assert_ne!(part, other);
-            assert!(!whole.is_of_the_text_of(other) && !other.is_of_the_text_of(part));
+            for (extent, version) in versions {
+                assert_eq!((version.extent(), version.body()), (extent, body), "{last}");
+                let is_whole = extent == MarkdownExtent::Page;
+                assert_eq!(version.is_whole(), is_whole, "{last}");
+                assert_eq!(version.knows(names), is_whole, "{last}");
+                assert!(versions.iter().all(|(_, it)| it.is_of_the_text_of(version)));
+                let alike = versions.iter().filter(|(_, it)| *it == version);
+                assert_eq!(alike.count(), 1, "{last}");
+                assert!(!version.is_of_the_text_of(other) && !other.is_of_the_text_of(version));
+            }
         }
         let unread = MarkdownVersion::unread(body);
-        assert!(!unread.is_whole() && !unread.knows([0; 8]));
+        assert_eq!(unread.extent(), MarkdownExtent::PartOfPage);
+        assert!(!unread.knows([0; 8]));
     }
 
     /// Whoever leaves it out may not know that they give up what is on the page.

@@ -2,8 +2,8 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, ApiTokenId, ApiTokenSecret, NewApiToken, SpaceId, TokenLifetime, TokenName,
-    TokenReach, TokenScope, WorkspaceRole,
+    ApiErrorCode, ApiTokenId, ApiTokenSecret, McpWrites, NewApiToken, SpaceId, TokenLifetime,
+    TokenName, TokenReach, TokenScope, WorkspaceRole,
 };
 use zettel_db::{Channel, Committed, Credential, SecretHash, WorkspaceSignal};
 use zettel_test_support::fixtures::PageWorld;
@@ -61,14 +61,14 @@ async fn a_token_works_until_its_owner_revokes_it() -> Result<()> {
     let Credential::Token {
         id,
         workspace_id,
-        scope,
+        power,
         ..
     } = program.credential()
     else {
         anyhow::bail!("not a token");
     };
     assert_eq!(
-        (*id, *workspace_id, *scope),
+        (*id, *workspace_id, power.scope()),
         (made.id, world.a.id, TokenScope::Write)
     );
 
@@ -192,6 +192,18 @@ async fn a_token_goes_as_far_as_was_asked_for_and_no_other_pair_exists() -> Resu
         }
     }
     assert_eq!(made.len(), 6);
+    let mcp = Some(McpWrites::Refused);
+    for scope in TokenScope::ALL {
+        let new = with_reach("Script", *scope, TokenReach::Workspace { mcp })?;
+        let token = db.create_api_token(&owner, &new, &secret(9)).await;
+        if *scope == TokenScope::Read {
+            made.insert(0, token?);
+        } else {
+            let said = token.as_ref().err().map(ToString::to_string);
+            assert!(said.is_some_and(|it| it.contains("only read has the scope `read`")));
+            assert_eq!(code(token), Some(ApiErrorCode::BadRequest), "{scope:?}");
+        }
+    }
     assert_eq!(db.api_tokens(&owner).await?, made, "newest first");
     test_db.close().await
 }

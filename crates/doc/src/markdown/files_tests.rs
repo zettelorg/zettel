@@ -85,6 +85,23 @@ fn a_file_goes_where_the_text_names_it() {
         ("\\![plan](file:1)", format!("\\![plan]({two})"), 1),
         ("\\!![plan](file:1)", format!("\\!<!-- -->[plan]({two})"), 1),
         ("![a][p]\n\n[p]: file:1", format!("[a][p]\n\n[p]: {two}"), 1),
+        // Behind a `]` it would be a link to what its name is defined as.
+        (
+            "[b]![p](file:1)\n\n[p]: https://example.org",
+            format!("[b]<!-- -->[p]({two})\n\n[p]: https://example.org"),
+            1,
+        ),
+        // Its name alone would be the box of a to-do, or a name for another address.
+        (
+            "- ![x] a\n\n[x]: file:1",
+            format!("- [x][] a\n\n[x]: {two}"),
+            1,
+        ),
+        (
+            "![x]: a\n\n[x]: file:1",
+            format!("[x][]: a\n\n[x]: {two}"),
+            1,
+        ),
         // Without its `!` the picture would be a link, and end the one that it is in.
         ("[![a](file:1)](file:0)", format!("[![a]({two})]({one})"), 1),
         // Written in a way that is not found here: the address stays, which no link of a page can have.
@@ -200,8 +217,43 @@ fn kind() -> impl Strategy<Value = FileKind> {
 }
 
 /// Links and pictures, also with another `!` before them, inside of each other, and with their address elsewhere, among signs
-/// that change what they are.
-const TEXT_WITH_FILES: &str = "(!{0,2}\\[[a-c]{0,2}\\]\\(file:[01]\\)|!?\\[!{0,2}\\[a\\]\\(file:[01]\\)\\]\\(file:[01]\\)|!{0,2}\\[a\\]\\[[pq]\\]|\n\n\\[[pq]\\]: file:[01]\n\n|[a-c`*!\\\\\n ]|\\]|\\[|\\(){0,12}";
+/// that change what they are. What is in the brackets of one is also what another address is called, so whatever loses a sign
+/// can be taken for something else.
+const TEXT_WITH_FILES: &str = "(!{0,2}\\[[abpq]{0,2}\\]\\(file:[01]\\)|!?\\[!{0,2}\\[a\\]\\(file:[01]\\)\\]\\(file:[01]\\)|!{0,2}\\[[ap]\\]\\[[pq]\\]|!{0,2}\\[[pqx]\\](\\[\\])?|\n\n\\[[pqx]\\]: (file:[01]|z:z)\n\n|\n- |: |[a-c`*!\\\\\n ]|\\]|\\[|\\(){0,12}";
+
+/// What Markdown makes of a text whose files are the ones of [`files`], or are not there yet: the same in both, but that a
+/// picture of the document is a link to it. `None` if there is a link in a picture, which cannot be in a link.
+fn read_as(markdown: &str) -> Option<String> {
+    let mut events: Vec<_> = parser(markdown).collect();
+    events.retain(|event| *event != Event::InlineHtml(SEPARATOR.into()));
+    let mut pictures = 0;
+    let has_link_in_picture = events.iter().any(|event| {
+        pictures += i32::from(matches!(event, Event::Start(Tag::Image { .. })));
+        pictures -= i32::from(*event == Event::End(TagEnd::Image));
+        pictures > 0 && matches!(event, Event::Start(Tag::Link { .. }))
+    });
+    let said: String = events.iter().map(said_by).collect();
+    let said = said.replace(&address(1), "file:0");
+    (!has_link_in_picture).then(|| said.replace(&address(2), "file:1"))
+}
+
+fn said_by(event: &Event<'_>) -> String {
+    if let Event::Text(text) = event {
+        return text.to_string();
+    }
+    if let Event::Start(Tag::Image { dest_url, .. }) = event
+        && ![address(2).as_str(), "file:1"].contains(&&**dest_url)
+    {
+        return format!("![{dest_url}|");
+    }
+    if let Event::Start(Tag::Image { dest_url, .. } | Tag::Link { dest_url, .. }) = event {
+        return format!("[{dest_url}|");
+    }
+    if matches!(event, Event::End(TagEnd::Image | TagEnd::Link)) {
+        return "]".to_owned();
+    }
+    format!("<{event:?}>")
+}
 
 proptest! {
     /// Whoever writes the line that they were told shows the file, whatever it is called. And the block that the server
@@ -243,7 +295,17 @@ proptest! {
             prop_assert!(shown.is_disjoint(&at_the_end), "{}", texts[0]);
         }
         let back = texts[0].replace(&address(1), "file:0").replace(&address(2), "file:1");
-        let back = back.replace(SEPARATOR, "").replace('!', "");
-        prop_assert_eq!(back, text.replace('!', ""));
+        let without = |text: String| [SEPARATOR, "[]", "!"].iter().fold(text, |text, sign| text.replace(sign, ""));
+        prop_assert_eq!(without(back), without(text));
+    }
+
+    /// Whatever stands around a file, naming it changes nothing else: no word becomes a link, and no link a word.
+    #[test]
+    fn the_rest_of_the_text_says_what_it_said(text in TEXT_WITH_FILES) {
+        let read = WithFiles::read(text.clone(), 2).unwrap();
+        let Filled { texts, .. } = fill(&[read], &files()).unwrap();
+        if let Some(before) = read_as(&text) {
+            prop_assert_eq!(read_as(&texts[0]), Some(before), "{}\n---\n{}", text, texts[0]);
+        }
     }
 }

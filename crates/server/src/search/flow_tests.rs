@@ -59,7 +59,7 @@ async fn a_page_that_goes_before_it_is_shown_is_in_no_part_of_the_answer() -> Re
         stage.page("Three", &["Harbour"]).await?,
     ];
     let request = serde_json::from_value(query("harbour"))?;
-    let wanted = Wanted::read(request, Vec::new(), OffsetDateTime::now_utc())
+    let wanted = Wanted::read(request, Called::default(), OffsetDateTime::now_utc())
         .map_err(|it| anyhow!("{it:?}"))?;
     let wanted = Arc::new(wanted);
     let shown = async |has_more| {

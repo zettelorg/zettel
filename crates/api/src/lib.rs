@@ -101,6 +101,7 @@ mod previews;
 mod property;
 mod public;
 mod rows;
+mod said_person;
 mod saying;
 mod scim;
 mod search;
@@ -163,8 +164,8 @@ pub use blocks::{
     NumberError, TableCell, TableRow, TextExchange, TextKind, TodoState,
 };
 pub use body::{
-    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, PartNumber,
-    RecoverBody, RecoveredBody, Subpage, Subpages,
+    LastGoodBody, MarkdownBody, MarkdownExtent, MarkdownVersion, PageBody, PageList, PageVersion,
+    PartNumber, RecoverBody, RecoveredBody, Subpage, Subpages,
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use comments::{
@@ -269,6 +270,7 @@ pub use rows::{
     RowPlace, RowSort, RowTest, Rows, RowsBy, RowsChange, RowsPart, RowsRequest, RowsWanted,
     SortBy, TagAmong, TextTest, Today,
 };
+pub use said_person::{PersonByWord, SaidPerson};
 pub use saying::{
     AddComment, AddedComment, ChangedComment, CommentInput, CommentMarkdown, CommentPlace,
     CommentWords, NewThread, QuotedWords, Remark, ThreadStart, ThreadTarget,
@@ -278,8 +280,8 @@ pub use scim::{
     ScimHeld, ScimHeldAccount, ScimSettings, ScimSilent, ScimWaiting, ScimWaitingFor,
 };
 pub use search::{
-    DateRange, DaySpan, Edge, Emphasis, FoundBy, IndexProgress, IndexState, PathStep, ReadAs,
-    SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchLimit,
+    DateRange, DaySpan, Edge, Emphasis, FoundBy, FoundSpace, IndexProgress, IndexState, PathStep,
+    ReadAs, SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchLimit,
     SearchPlace, SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet,
     SearchSort, SearchText, TextPart, Typing,
 };
@@ -320,7 +322,7 @@ pub use text::{
 pub use time::{Day, Timestamp};
 pub use token::{
     ApiToken, ApiTokenList, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime,
-    TokenReach, TokenScope,
+    TokenPower, TokenReach, TokenScope,
 };
 pub use trash::{RestorePlace, TrashCursor, TrashCursorError, TrashPart, TrashedPage};
 pub use tree::{PageNode, PageNodeList, PageOrder, ParentRef, PlaceNow, Placement, TreePage};

@@ -33,7 +33,7 @@ unless the field has to be there. **Answers may gain fields and words**: pass ov
 
 ### Long lists
 
-An answer with a `next` is one part of a list. Send that value back as the route says, in `after` or `before`, until `next` is `null`.
+An answer with a `next` is one part of a list. Send that value back as `after`, until `next` is `null`.
 
 ### When something is refused
 

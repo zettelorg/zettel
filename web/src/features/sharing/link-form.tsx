@@ -71,7 +71,8 @@ export function LinkForm({
     day: kept.text("day", settings.ends_at === null ? "" : dayOf(settings.ends_at)),
   }));
   const { name, shows, day } = form.fields;
-  const [left, setLeft] = useState(false);
+  // A day that the form begins with was not typed just now: one that is over by now is said at once.
+  const [left, setLeft] = useState(true);
   const first = today();
   // A day that was not changed stays the very moment that it was: whoever picked it may have been in
   // another time zone, and a new name must not make the link last longer.

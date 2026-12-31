@@ -28,10 +28,10 @@ type PostPath = {
 type Tail<Route extends string> = Route extends `POST ${infer Path}` ? Path : never;
 
 /**
- * A body as it is typed here. Browser tests hold plain text where the app holds a branded id or
- * token, and the server checks it.
+ * What crosses the wire as it is typed here, a body or an answer that a test makes up. Browser tests hold
+ * plain text where the app holds a branded id or token.
  */
-type Plain<Body> = Body extends string
+export type Plain<Body> = Body extends string
   ? Body extends object
     ? string
     : Body

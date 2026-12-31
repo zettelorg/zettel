@@ -45,6 +45,7 @@ fn a_list_of_a_search_names_a_bounded_number_of_things() {
         ("tag_ids", json!(id)),
         ("tags", json!("Soup")),
         ("created_by_ids", json!(id)),
+        ("created_by", json!("me")),
     ] {
         for (count, is_fine) in [(0, true), (20, true), (21, false)] {
             let search = json!({ field: vec![one.clone(); count] });
@@ -60,7 +61,7 @@ fn nothing_of_a_search_is_needed() {
     assert_eq!(read, SearchRequest::default());
     let null = json!({
         "text": null, "typing": null, "below_page_ids": null, "space_ids": null, "tag_ids": null, "tags": null,
-        "created_by_ids": null, "edited_from": null, "edited_to": null, "created_from": null, "created_to": null,
+        "created_by_ids": null, "created_by": null, "edited_from": null, "edited_to": null, "created_from": null, "created_to": null,
         "title_only": null, "sort": null, "after": null, "limit": null,
     });
     assert_eq!(serde_json::from_value::<SearchRequest>(null).unwrap(), read);

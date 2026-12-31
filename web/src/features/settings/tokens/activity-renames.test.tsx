@@ -119,6 +119,34 @@ describe("a page that a program gave another title, icon or names", () => {
     expect(within(await table()).queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("offers nothing to somebody who may only read the page by now, and says who can do it", async () => {
+    await open({
+      pages: [{ ...soups, level: "comment" }],
+      entries: [
+        change(
+          { title: "Broths", expected_titles: ["Soups"] },
+          { id: testId("TokenActivityId", 3) },
+        ),
+        change(
+          { title: "Stews", expected_titles: ["Broths"], icon: "🍲", expected_icon: "" },
+          { id: testId("TokenActivityId", 2) },
+        ),
+        // Nothing is left to put back, so nobody is told whom to ask for it.
+        change({ title: "Soups", expected_titles: ["Broths"] }),
+      ],
+    });
+    const rows = within(await table())
+      .getAllByRole("row")
+      .slice(1);
+    const ask = "You can no longer undo it yourself: ask somebody with full access to the page.";
+    expect(rows[0]).toHaveTextContent(`Before, it had the title “Broths”. ${ask}`);
+    expect(rows[1]).toHaveTextContent(`and has the title “Soups” now. ${ask}`);
+    expect(rows[2]).toHaveTextContent("and it has that again.");
+    expect(rows[2]).not.toHaveTextContent(ask);
+    expect(await table()).not.toHaveTextContent("Put back");
+    expect(within(await table()).queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("says why when somebody has renamed the page and the tree does not show it yet", async () => {
     const { user } = await open({
       entries: [change({ title: "Broths", expected_titles: ["Soups"] })],

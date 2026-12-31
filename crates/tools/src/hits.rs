@@ -14,7 +14,8 @@ pub(crate) const SEARCH: &str = "search_pages";
 
 /// Said beside what the route says about itself.
 pub(crate) const ABOUT: &str = "Use it whenever you have no id: `{\"text\": \"invoice\", \"edited_from\": \"2026-12-01\"}`. A page has to \
-     fit all of it. Without `text` the last edited come first. `read_page` has the text of one.";
+     fit all of it. Without `text` the last edited come first. `spaces` in the answer have that name: `get_page_tree` shows what \
+     is in one.";
 
 #[derive(Debug, Serialize)]
 struct ShortHit {

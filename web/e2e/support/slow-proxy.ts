@@ -18,7 +18,9 @@ import { ORIGIN } from "./app.ts";
  * given the request up by then.
  *
  * It can also break: the connection of a request that `cut` names ends once the server has done what it
- * asks for, and nothing of the answer arrives.
+ * asks for, and nothing of the answer arrives. Or the server is gone for some requests: one that `lose`
+ * names never gets there. A route of Playwright's cannot say that: what a page sends in the moment it goes
+ * is sent by the browser itself, past every route, and arrives.
  *
  * And it can be the server with a page that has lost the headers which say what that page may do
  * (`unlock`): what a test says those headers hold is seen to happen without them, in the same browser.
@@ -35,6 +37,10 @@ export interface SlowProxy {
   letGo: () => void;
   /** Breaks the connection of the next request that changes something, to an address that ends with `path`. */
   cut: (path: string) => void;
+  /** No request that changes something, to an address that ends with `path`, arrives until `find`. */
+  lose: (path: string) => void;
+  /** Whatever is sent arrives again. */
+  find: () => void;
   /** From now on a page whose address begins with `path` comes without the headers that lock it. */
   unlock: (path: string) => void;
   /** How often such a request has come so far. */
@@ -119,24 +125,37 @@ class Rules {
   }
 }
 
+/** What becomes of a request: it is answered, its answer is lost, or it never arrives. */
+type Fate = "answered" | "cut" | "lost";
+
 /** Which connection breaks, and every address that a change was sent to. */
 class Breaks {
   readonly #came: string[] = [];
+  readonly #lost = new Set<string>();
   #next: string | null = null;
 
   cut = (path: string): void => {
     this.#next = path;
   };
 
+  lose = (path: string): void => {
+    this.#lost.add(path);
+  };
+
+  find = (): void => {
+    this.#lost.clear();
+  };
+
   times = (path: string): number => this.#came.filter((url) => url.endsWith(path)).length;
 
-  /** Notes a request, and says whether its connection is the one to break. */
-  note({ method, url = "" }: IncomingMessage): boolean {
-    if (method === "GET") return false;
+  /** Notes a request, and says what becomes of it. */
+  note({ method, url = "" }: IncomingMessage): Fate {
+    if (method === "GET") return "answered";
     this.#came.push(url);
-    if (this.#next === null || !url.endsWith(this.#next)) return false;
+    if ([...this.#lost].some((path) => url.endsWith(path))) return "lost";
+    if (this.#next === null || !url.endsWith(this.#next)) return "answered";
     this.#next = null;
-    return true;
+    return "cut";
   }
 }
 
@@ -239,8 +258,12 @@ export async function slowProxy(): Promise<SlowProxy> {
   };
 
   const proxy = createServer((request, response) => {
+    const fate = breaks.note(request);
+    if (fate === "lost") {
+      request.socket.destroy();
+      return;
+    }
     const waits = rules.holds(request);
-    const isCut = breaks.note(request);
     const sent = ask(
       {
         hostname: server.hostname,
@@ -250,7 +273,7 @@ export async function slowProxy(): Promise<SlowProxy> {
         headers: forwarded(request.headers, origin),
       },
       (answer) => {
-        if (isCut) request.socket.destroy();
+        if (fate === "cut") request.socket.destroy();
         else
           passOn(
             answer,
@@ -281,6 +304,8 @@ export async function slowProxy(): Promise<SlowProxy> {
       held.letGo();
     },
     cut: breaks.cut,
+    lose: breaks.lose,
+    find: breaks.find,
     unlock: unlocked.unlock,
     times: breaks.times,
     holding: held.count,

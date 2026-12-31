@@ -33,7 +33,8 @@ use super::desk::{Desk, Open};
 use super::hits::{self, Page};
 use super::look::{Look, Results, Stop, days_since, look};
 use super::own::OwnChanges;
-use super::wanted::Wanted;
+use super::spaces;
+use super::wanted::{Called, Wanted};
 use crate::app_error::AppError;
 use crate::{AppState, Lane};
 
@@ -58,14 +59,31 @@ pub(super) async fn search(
     request: SearchRequest,
     own: OwnChanges,
 ) -> Result<SearchResponse, AppError> {
-    let called = state.db().tags_called(scope, &request.tags).await?;
+    let db = state.db();
+    let (tags, people) = tokio::try_join!(
+        db.tags_called(scope, &request.tags),
+        db.people_called(scope, &request.created_by)
+    )?;
+    let called = Called { tags, people };
     let wanted = Wanted::read(request, called, OffsetDateTime::now_utc())?;
     let wanted = Arc::new(wanted);
     let line = &state.search().shared.line;
     let _turn = line.turn(scope.user_id(), PATIENCE).await?;
+    let pages = pages(state, scope, &wanted, own);
+    let (answer, spaces) = tokio::try_join!(pages, spaces::named(state, scope, &wanted))?;
+    Ok(SearchResponse { spaces, ..answer })
+}
+
+/// The pages, and all that is said about them.
+async fn pages(
+    state: &AppState,
+    scope: &Scope,
+    wanted: &Arc<Wanted>,
+    own: OwnChanges,
+) -> Result<SearchResponse, AppError> {
     let mut broken = None;
     for _ in 0..TRIES {
-        match once(state, scope, &wanted, own).await? {
+        match once(state, scope, wanted, own).await? {
             Ok(answer) => return Ok(answer),
             Err(Again::Index(cause)) => broken = Some(cause),
             Err(Again::NothingLeft) => {}
@@ -75,6 +93,7 @@ pub(super) async fn search(
         Some(cause) => Err(AppError::SearchUnavailable(cause.into())),
         // Whoever goes on finds whatever is left.
         None => Ok(SearchResponse {
+            spaces: Vec::new(),
             items: Vec::new(),
             read_as: Vec::new(),
             index: own.on(IndexState::Ready),
@@ -153,6 +172,7 @@ async fn once(
         return Ok(Err(Again::NothingLeft));
     };
     Ok(Ok(SearchResponse {
+        spaces: Vec::new(),
         items: hits,
         read_as,
         index: own.on(index_state),

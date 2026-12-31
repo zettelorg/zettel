@@ -467,6 +467,11 @@ pub struct TextExchange {
     pub all: bool,
 }
 
+impl TextExchange {
+    /// How many one request has. Each is looked for in the whole page.
+    pub const MAX_PIECES: usize = 50;
+}
+
 impl Block {
     /// A block at the top level that has no id yet.
     #[must_use]

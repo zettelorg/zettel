@@ -19,7 +19,7 @@ mode?: WriteMode,
  */
 markdown?: string, 
 /**
- * For `append`: the words of a heading, to add it under that.
+ * For `append`: add it under this heading.
  */
 heading?: HeadingWords, 
 /**
@@ -31,6 +31,6 @@ pieces?: Array<TextExchange>,
  */
 files?: Array<SentFile>, 
 /**
- * The `version` that you have read: refused if it is another one by now.
+ * The `version` that you have read: refused if the page has changed.
  */
 expected?: MarkdownVersion, };

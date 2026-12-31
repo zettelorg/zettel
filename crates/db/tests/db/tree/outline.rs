@@ -190,8 +190,8 @@ impl Outline {
 /// The tree with the depth and the limit of somebody who says nothing about them.
 pub(super) fn usual(from: TreeFrom) -> WantedTree {
     WantedTree {
+        depth: from.usual_depth(),
         from,
-        depth: TreeDepth::default(),
         limit: Limit::USUAL,
     }
 }

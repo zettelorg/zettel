@@ -2,11 +2,12 @@
 
 use std::sync::LazyLock;
 
-use zettel_api::ApiErrorCode;
+use zettel_api::{ApiErrorCode, HeadingWords, MarkdownExtent};
 use zettel_collab::{CloseReason, EditRefused, QuoteRefused};
 use zettel_db::{DbError, Refusal};
 use zettel_doc::blocks::{COMMENT_RANGE, WriteError};
 use zettel_doc::engine::EditRefusal;
+use zettel_doc::words::HeadingError;
 
 use super::stored::PAGE_DAMAGED;
 use crate::app_error::AppError;
@@ -30,6 +31,29 @@ pub(super) const CHANGED_BETWEEN_PARTS: Refusal = Refusal::new(
     "the page is not the version of the part that was read before any more, so this part does not go on from there: begin \
      again with part 1, or leave `expected` out if it matters little what is missing or twice between the two",
 );
+
+/// Whether somebody goes on from `before` with what stands under this heading, or with the page for `None`. Each has parts
+/// of its own, by the same numbers, so whoever forgets the heading would get another text and take it for the rest.
+pub(super) fn goes_on(
+    before: MarkdownExtent,
+    heading: Option<&HeadingWords>,
+) -> Result<(), AppError> {
+    let (field, message) = match (before, heading) {
+        (MarkdownExtent::Section, Some(_))
+        | (MarkdownExtent::Page | MarkdownExtent::PartOfPage, None) => return Ok(()),
+        (MarkdownExtent::Section, None) => (
+            "heading",
+            "this version is of what stands under a heading, whose parts are not those of the page: send the same \
+             `heading` with each `part`, or leave `expected` out to read the page",
+        ),
+        (MarkdownExtent::Page | MarkdownExtent::PartOfPage, Some(_)) => (
+            "expected",
+            "this version is of the page, and what stands under a heading has parts and a version of its own: leave \
+             `expected` out for its first part, and send the version that comes with that for the next",
+        ),
+    };
+    Err(AppError::bad_request(field, message))
+}
 
 pub(super) const TOO_LARGE: Refusal = Refusal::new(
     ApiErrorCode::PayloadTooLarge,
@@ -142,6 +166,27 @@ pub(super) fn not_marked(why: EditRefused, words: WordsBy) -> AppError {
         | EditRefused::Ended(_) => None,
     };
     about_words.unwrap_or_else(|| refused(why, Reached::Nothing))
+}
+
+/// What a heading was named for: to read what stands under it, or to put a text there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HeadingFor {
+    Reading,
+    Writing,
+}
+
+/// For a heading that the page has not, or more than once.
+pub(super) fn no_heading(why: &HeadingError, named_for: HeadingFor) -> AppError {
+    let otherwise = match (why, named_for) {
+        (HeadingError::Missing { .. }, _) => "",
+        (HeadingError::Ambiguous { .. }, HeadingFor::Reading) => {
+            "\nWhere it is the same, leave out `heading` and read the page, or the heading above the one that is meant."
+        }
+        (HeadingError::Ambiguous { .. }, HeadingFor::Writing) => {
+            "\nWhere it is the same, exchange a piece of the section that is meant, for that piece with the new text behind it."
+        }
+    };
+    AppError::bad_request("heading", format!("{why}{otherwise}"))
 }
 
 /// How far a change has come when the room said no.

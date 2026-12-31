@@ -27,6 +27,14 @@ impl Refusal {
     pub const CONFINED: Self =
         Self::new(ApiErrorCode::Forbidden, "this API token is for one space");
 
+    /// For an AI client that would change something with a token that lets those only read. It says no scope, because that of the
+    /// token is not what holds it back.
+    pub const HELD_TO_READING: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "this API token was made so that AI clients only read with it: make a new one in the settings of the workspace, \
+         under \"API tokens\". That one does what its scope says, as far as you may yourself",
+    );
+
     /// For the assistant of the server, whatever it asks for that is not reading pages.
     pub const ASSISTANT_ONLY_READS: Self = Self::new(
         ApiErrorCode::Forbidden,

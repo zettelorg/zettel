@@ -57,6 +57,28 @@ describe("a link that somebody else has changed in the meantime", () => {
     expect(api.calls(`PUT ${L}`)[0]?.body).toEqual({ ...press.settings, name: "Press office" });
   });
 
+  it("says from the start that a day which was picked for a link is over by now", async () => {
+    const { user, part } = await open(() => asked([]));
+    const form = async () => {
+      await user.click(within(part).getByRole("button", { name: "New link…" }));
+      return within(await screen.findByRole("dialog", { name: "New public link" }));
+    };
+    const WHY = "A link cannot end on a day that is over.";
+    const first = await form();
+    // Nothing is wrong with a form that nobody has filled in.
+    expect(first.queryByText(WHY)).not.toBeInTheDocument();
+    // The days go by for a day that waits in the browser as they do for this one.
+    await user.type(first.getByLabelText("Ends on"), "2001-01-01");
+    await user.keyboard("{Escape}");
+    const again = await form();
+    expect(again.getByLabelText("Ends on")).toHaveValue("2001-01-01");
+    expect(again.getByRole("button", { name: "Make link" })).toBeDisabled();
+    expect(again.getByText(WHY)).toBeVisible();
+    await user.click(again.getByRole("button", { name: "No end day" }));
+    expect(again.queryByText(WHY)).not.toBeInTheDocument();
+    expect(again.getByRole("button", { name: "Make link" })).toBeEnabled();
+  });
+
   it("does not say that the old address works when the link has ended", async () => {
     const { user, act, row } = await open(() => asked([plain]), {
       [`POST ${L}/address`]: () => apiFailure("not_found"),

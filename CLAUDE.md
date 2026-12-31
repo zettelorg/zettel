@@ -167,6 +167,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `test:desktop:app`                                                      | the desktop app, started and driven             |
 | `test:desktop:server`                                                   | the desktop app on a server in the image        |
 | `test:desktop:release`                                                  | the script that lets a release be signed        |
+| `test:retry`                                                            | the script that starts a run of CI again        |
 | `build:cli`                                                             | the packages of `ztl`, one started              |
 | `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift  |
 | `check:docs`                                                            | rustdoc without warnings, doc examples          |
@@ -256,7 +257,7 @@ mise, run `mise x -- lefthook install` once.
   names the tools of mise that it needs.
 - A job with a gate has no `if:` but the one form of `crates/xtask/src/ci_left_out.rs`: the job `changes` (`ci:desktop:changed`)
   says whether a pull request into `main` changes something that the jobs of the desktop app read, and `ci` takes a job for
-  passed that it left out for a pull request, and no other that was skipped: on `main` every one that did not run fails.
+  passed that it left out for a pull request or for the tag of a release (whose commit changes the version alone, and is tested by the run for `main`), and no other that was skipped: on `main` every one that did not run fails.
   `ci:parity` holds the job `changes` and its task line for line (`crates/xtask/src/ci_decider.rs`, where a job that may be
   left out gets its entry in `ASKED`): after a "no" its second step asks git whether the pull request changes what makes
   the answer, and fails if it does. What the jobs read is the one list `TESTED` in `desktop/scripts/tested.ts`, with every
@@ -271,6 +272,7 @@ mise, run `mise x -- lefthook install` once.
   brings may run before that.
 - The packages of `ztl` for a release are built by `cli-release.yaml`, which starts in the same way, asks the same `verify` and has no secret.
   `ztl` is for Linux (built with musl, so that one file runs everywhere) and macOS; CI builds it on Linux alone.
+- `retry.yaml` starts a run for `main` again if GitHub had no machine for a job and nothing else failed (`scripts/ci/retry-lost.sh`).
 - `publish:*` tasks run in the job after `ci`, for `main` and for releases alone. What is published is built without the cache, and is
   the image that was tested. `mise run test:publish` tries it with a registry on this machine.
 - No job of `ci.yaml` has a secret, and none but the one that publishes may write anything.
@@ -346,7 +348,8 @@ list or asks for the next part in another way, and one that is called `list_…`
 (`crates/ops/src/known.rs`, asked by `http/known.rs` and by the tools). Only the routes that monitors and proxies ask take any query
 (`meta::takes_any_query`). No type says `deny_unknown_fields`, and no handler reads JSON but
 through `Body` or `PageText`. A field that is only still taken from an older program has `#[schema(deprecated)]`: no tool, no command and
-no refusal tells anybody of it.
+no refusal tells anybody of it. The document loses that mark on a field whose type has a name of its own:
+`no_longer_said` in `crates/api/src/token.rs` is how such a field keeps it.
 
 **An answer about a page has all of it at the top**, `id` first, and so has every line that is a page. The fields are listed once, in `page_line!`
 (`crates/api/src/tree.rs`), and `page_answer!` (`page.rs`) adds what an answer about one page has, such as `path` and `url`: declare a new answer with one

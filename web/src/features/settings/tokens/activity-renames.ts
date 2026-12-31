@@ -2,8 +2,10 @@ import type { PageNode, PageWas, TokenActivity } from "@/api/types";
 import { quoted } from "@/features/tree";
 
 import type { Around } from "./activity-around";
+import { MAY_NOT, mayUndo } from "./activity-may";
 import { undoWords } from "./activity-words";
 import { deedOf } from "./operations";
+import type { Named } from "./page-names";
 
 /**
  * What became of something that a program changed: it is as the program made it, it is again what it
@@ -23,6 +25,15 @@ interface Changed {
   undo: PageWas;
 }
 
+/** Whether the person can put something back now, and what that is. */
+type Way =
+  | { is: "open"; page: PageNode; undo: PageWas }
+  /** All of it is as it was before, or was changed again since. */
+  | { is: "nothing_left" }
+  | { is: "in_trash" }
+  /** They may read the page and no longer change it. */
+  | { is: "not_allowed" };
+
 /** What is known about what a page was called before a program changed that, for putting it back. */
 export type Renamed =
   /** The line is about something else, or the change was not made. */
@@ -32,11 +43,7 @@ export type Renamed =
    * the line is from before it was written down.
    */
   | { was: "not_known" }
-  /**
-   * `page` is the page to put back what `undo` says, or `null` when there is nothing to put back, or
-   * it cannot be changed: it is in the trash.
-   */
-  | { was: "known"; changed: readonly Changed[]; undo: PageWas; page: PageNode | null };
+  | { was: "known"; changed: readonly Changed[]; way: Way };
 
 const isSame = (one: readonly string[], other: readonly string[]) =>
   one.length === other.length && one.every((name, at) => name === other[at]);
@@ -76,6 +83,18 @@ function namesOf({ other_names, expected_other_names }: PageWas, node: PageNode)
   return [{ standing, had: namesWords(other_names), has: namesWords(node.other_names), undo }];
 }
 
+function wayOf(
+  changed: readonly Changed[],
+  { node, trashed }: Extract<Named, { known: "yes" }>,
+): Way {
+  const left = changed.filter(({ standing }) => standing === "as_made");
+  if (left.length === 0) return { is: "nothing_left" };
+  if (trashed) return { is: "in_trash" };
+  if (!mayUndo("put_back", node)) return { is: "not_allowed" };
+  const undo = left.reduce<PageWas>((all, one) => ({ ...all, ...one.undo }), {});
+  return { is: "open", page: node, undo };
+}
+
 export function renamedOf(entry: TokenActivity, around: Around): Renamed {
   if (deedOf(entry).undo !== "put_back" || entry.outcome.kind !== "done") {
     return { was: "no_rename" };
@@ -84,13 +103,21 @@ export function renamedOf(entry: TokenActivity, around: Around): Renamed {
   if (entry.was === null || named.known !== "yes") return { was: "not_known" };
   const { was } = entry;
   const changed = [titleOf, iconOf, namesOf].flatMap((of) => of(was, named.node));
-  const left = changed.filter(({ standing }) => standing === "as_made");
-  const undo = left.reduce<PageWas>((all, one) => ({ ...all, ...one.undo }), {});
-  const page = left.length === 0 || named.trashed ? null : named.node;
-  return { was: "known", changed, undo, page };
+  return { was: "known", changed, way: wayOf(changed, named) };
 }
 
 const all = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** What follows when all that the program changed is as it made it, and when only some of it is. */
+const wayWords: Record<Way["is"], { ofAll: string; ofTheRest: string }> = {
+  open: {
+    ofAll: ` ${undoWords.put_back}`,
+    ofTheRest: " Put back leaves that, and undoes the rest.",
+  },
+  nothing_left: { ofAll: "", ofTheRest: "" },
+  in_trash: { ofAll: "", ofTheRest: "" },
+  not_allowed: { ofAll: ` ${MAY_NOT}`, ofTheRest: ` ${MAY_NOT}` },
+};
 
 /** What a line says about the way back, or `null` when there is nothing to say. */
 export function aboutRename(renamed: Renamed): string | null {
@@ -99,17 +126,15 @@ export function aboutRename(renamed: Renamed): string | null {
     case "not_known":
       return null;
     case "known": {
-      const { changed, page } = renamed;
+      const { changed, way } = renamed;
       const before = `Before, it had ${all.format(changed.map(({ had }) => had))}`;
       if (changed.every(({ standing }) => standing === "back"))
         return `${before}, and it has that again.`;
       const since = changed.filter(({ standing }) => standing === "changed_since");
-      if (since.length === 0)
-        return page === null ? `${before}.` : `${before}. ${undoWords.put_back}`;
+      const { ofAll, ofTheRest } = wayWords[way.is];
+      if (since.length === 0) return `${before}.${ofAll}`;
       const now = `It was changed again since, and has ${all.format(since.map(({ has }) => has))} now.`;
-      return page === null
-        ? `${before}. ${now}`
-        : `${before}. ${now} Put back leaves that, and undoes the rest.`;
+      return `${before}. ${now}${ofTheRest}`;
     }
   }
 }

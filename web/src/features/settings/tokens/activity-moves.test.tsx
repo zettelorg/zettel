@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { TokenActivity } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { listOf } from "@/test/lists";
 import { aPage, engineering, P, W } from "@/test/workspace";
 
 import { findToast } from "../test-data";
@@ -152,6 +153,39 @@ describe("a page that a program moved", () => {
     expect(within(row).queryByRole("button")).not.toBeInTheDocument();
     expect(row).not.toHaveTextContent("Move back puts it last");
   });
+
+  it("offers nothing when the person may only read the page by now, and says who can do it", async () => {
+    await open({
+      pages: [{ ...soups, level: "view" }],
+      entries: [move({ subject: soups.id, moved_from: { in: "page", page_id: archive.id } })],
+    });
+    const row = await line(/moved the page “Soups”/);
+    expect(row).toHaveTextContent(
+      "It was in “Archive” before. You can no longer undo it yourself: ask somebody with full access to the page.",
+    );
+    expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["page", "“Soups”", { subject: archive.id, moved_from: { in: "page", page_id: soups.id } }],
+    ["space", "the space Engineering", {}],
+  ] as const)(
+    "offers nothing when the person may only read the %s that it was in, and says that",
+    async (_what, name, moved) => {
+      await open({
+        pages: [{ ...soups, level: "comment" }],
+        entries: [move(moved)],
+        more: { [`GET ${W}/spaces`]: () => listOf([{ ...engineering, level: "view" }]) },
+      });
+      const row = await line(/moved the page/);
+      await waitFor(() =>
+        expect(row).toHaveTextContent(
+          `It was in ${name} before, where you can no longer put a page.`,
+        ),
+      );
+      expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+    },
+  );
 
   // Not known is not "cannot open": these may be the person's own spaces.
   it("does not say of a space that the person cannot open it while the spaces are not known", async () => {

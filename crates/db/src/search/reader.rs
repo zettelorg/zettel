@@ -2,7 +2,7 @@
 
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{PageId, UserId, WorkspaceRole};
+use zettel_api::{PageId, UserId};
 
 use super::uuids;
 use crate::access::{as_reader, readable_cte};
@@ -122,7 +122,7 @@ impl Db {
     }
 
     async fn people(&self, scope: &Scope) -> Result<Vec<(UserId, String)>, DbError> {
-        if scope.is_confined() || scope.require(WorkspaceRole::Member).is_err() {
+        if !scope.knows_members() {
             return Ok(Vec::new());
         }
         let rows: Vec<(Uuid, String)> = sqlx::query_as(

@@ -5,7 +5,7 @@ use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, Grantee, Limit, ListLimit, NewPlace, PageId,
     PageMove, PageTree, ParentRef, Position, SpaceGroup, SpacePlace, SubpageCount, TreeCursor,
-    TreeItem, TreeItemKind, TreePlace,
+    TreeDepth, TreeItem, TreeItemKind, TreePlace,
 };
 use zettel_db::{Db, PageIds, Scope, TreeFrom, WantedTree};
 use zettel_test_support::fixtures::{DatabaseWorld, PageWorld, Tree};
@@ -19,6 +19,15 @@ pub(super) fn pages<const N: usize>(ids: [PageId; N]) -> Result<TreeFrom> {
 
 async fn tree(db: &Db, reader: &Scope, from: TreeFrom) -> Result<PageTree> {
     Ok(db.page_tree(reader, &usual(from)).await?)
+}
+
+/// Everything, as deep as somebody can ask for it.
+async fn deep(db: &Db, reader: &Scope) -> Result<PageTree> {
+    let wanted = WantedTree {
+        depth: TreeDepth::MAX,
+        ..usual(TreeFrom::Everything)
+    };
+    Ok(db.page_tree(reader, &wanted).await?)
 }
 
 /// Each line as its depth, its title and how much is below it.
@@ -36,7 +45,17 @@ async fn everybody_sees_the_spaces_and_pages_that_they_can_open() -> Result<()> 
     let (test_db, world, db) = world().await?;
     let made = PageWorld::create(&test_db, &world.a).await?;
     let member = scope(&db, &world.a.member, world.a.id).await?;
-    let all = tree(&db, &member, TreeFrom::Everything).await?;
+    // Whoever says nothing gets the first look at it: each space, and what is at its top.
+    let first = tree(&db, &member, TreeFrom::Everything).await?;
+    let expected = [
+        "General 1",
+        "  Plan 2",
+        "Private 1",
+        "  Diary 0",
+        "Minutes 0 detached",
+    ];
+    assert_eq!(lines(&first), expected);
+    let all = deep(&db, &member).await?;
     // `Minutes` is in a space that the member cannot open.
     let expected = [
         "General 1",
@@ -315,7 +334,7 @@ async fn all_levels_are_of_one_moment() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let there = PageWorld::create(&test_db, &world.a).await?;
     let member = scope(&db, &world.a.member, world.a.id).await?;
-    let before = tree(&db, &member, TreeFrom::Everything).await?;
+    let before = deep(&db, &member).await?;
     // Whatever gives pages asks about this table, and what gives spaces does not.
     let mut tx = test_db.pool().begin().await?;
     sqlx::query("LOCK TABLE databases IN ACCESS EXCLUSIVE MODE")
@@ -329,9 +348,9 @@ async fn all_levels_are_of_one_moment() -> Result<()> {
             .await?;
         Ok(tx.commit().await?)
     };
-    let (read, ()) = tokio::try_join!(tree(&db, &member, TreeFrom::Everything), change)?;
+    let (read, ()) = tokio::try_join!(deep(&db, &member), change)?;
     assert_eq!(read, before);
-    let after = tree(&db, &member, TreeFrom::Everything).await?;
+    let after = deep(&db, &member).await?;
     assert!(lines(&after).contains(&"    Changed 1".to_owned()));
     test_db.close().await
 }

@@ -71,8 +71,12 @@ export async function copyTitle(text: string): Promise<void> {
   }
 }
 
-/** Where such a title is, for the end of what is said of it. */
-export const KEPT_HERE = "It is kept in this browser, and is there again when you open the page.";
+/**
+ * Where such a title is, for the end of what is said of it. The page may be gone or closed to the
+ * person, now or by the time that they look: its address then shows the title in place of the page.
+ */
+export const KEPT_HERE =
+  "It is kept in this browser, and is there again at the address of the page.";
 
 /**
  * Says that a title which has no field any more was not saved, or may not be: with what was typed,

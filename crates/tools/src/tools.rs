@@ -51,6 +51,7 @@ pub struct Tool {
     /// How it gives the list that its answer is, if that can be too long.
     list: Option<Long>,
     shows_comments: bool,
+    asks_the_web: bool,
 }
 
 impl Tools {
@@ -116,6 +117,10 @@ impl Tool {
             needs,
             list: excerpt::list_in(route),
             shows_comments: comments::are_in(route, catalog.schemas()),
+            asks_the_web: [Some(route), by_address]
+                .into_iter()
+                .flatten()
+                .any(|route| file::asks_the_web(route, catalog.schemas())),
             input,
         };
         (tool.use_of, tool.text) = tool.described();
@@ -174,6 +179,12 @@ impl Tool {
         self.shows_comments
     }
 
+    /// Whether a call can make this server ask an address on the web that the model chooses.
+    #[must_use]
+    pub fn asks_the_web(&self) -> bool {
+        self.asks_the_web
+    }
+
     /// Whether a token for one space may call it.
     #[must_use]
     pub fn in_space(&self) -> bool {
@@ -183,7 +194,7 @@ impl Tool {
     /// Whether a call can succeed with this token. The route decides whether it does.
     #[must_use]
     pub fn is_for(&self, caller: &Caller) -> bool {
-        self.needs <= caller.scope && (caller.reach.is_none() || self.in_space())
+        self.needs <= caller.scope() && (caller.reach.is_none() || self.in_space())
     }
 
     /// See [`Tool::use_of`] and [`Tool::text`]. What is said here about a tool that answers in another way than its route

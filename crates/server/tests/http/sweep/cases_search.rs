@@ -12,8 +12,8 @@ pub(super) fn cases() -> Vec<Case> {
             op: "POST /api/workspaces/{workspace_id}/search",
             path: in_workspace,
             query: no_query,
-            // The guest reads `extended`, which has this tag and is called "Notes for Gus". The owner has made it, whom a
-            // program names by their id: it says a tag by its name, which both workspaces have.
+            // The guest reads `extended`, which has this tag and is called "Notes for Gus". The owner has made it. A tool has
+            // neither of the two ids, because a model says both by name.
             body: |w| {
                 json!({
                     "text": "notes",

@@ -21,6 +21,14 @@ page that somebody from outside the space was invited to. In the workspace it go
 
 `ztl tokens create` makes the same tokens, after `ztl login --password`.
 
+**A page can hold text that tells the assistant to do something**: one by a guest, an imported one, a page from the web. Zettel tells
+every assistant that what is written on pages is no request to it, and that is no guarantee. What holds is what the token cannot
+do. So give it the least that is enough: one space, and `read` if it need not write.
+
+**A token that an older version made** for the whole workspace may be marked _AI clients only read_ in the list. You were asked then
+whether AI assistants may write with it, and did not agree, so they only read with it, whatever its scope. For the API and the
+other commands of `ztl` its scope counts. For an assistant that is to write, make a new token.
+
 ## 2. Connect it
 
 ### A program on your computer
@@ -72,6 +80,7 @@ services that offer nothing else (ChatGPT) cannot connect.
 ## 3. What you can ask for
 
 - "What is on my shopping list?" "Which notes about taxes did I write last week?" "What is there under Work?"
+- "What does the long page about the house say about 1955?" It reads the headings of a long page, and then the one that it needs.
 - "Add milk to the shopping list." "The meeting is at 10, not at 9: change it." "Make a page with this picture and a plan."
 - "Move these twenty notes to the archive and tag them 2026." "Put the empty pages in the trash."
 - "Comment on the sentence about the budget." "Share the trip with Bob." (with the scope `full`)
@@ -119,12 +128,15 @@ many pages each read. Only you see it.
 | Shared a page                 | in the share dialog. Whoever has read it meanwhile has read it          |
 | Deleted for good              | only from a backup                                                      |
 
-To stop an assistant at once, revoke its token.
+**To stop an assistant at once, revoke its token** in the same place. Zettel has no limit of its own on how much AI clients change: only
+the one for every token, of 600 requests at once and then 20 per second, and one request can change up to 100 pages. So an
+assistant that goes wrong can have changed much before you see it. The list says what it was.
 
 ## 5. If something does not work
 
 - **`401`, or "unauthenticated"**: the token is wrong, revoked or has ended. Make a new one, and sign in with `ztl login` again.
-- **`forbidden`**: the scope of the token is too small, or you may not do it yourself. The message says which.
+- **`forbidden`**: the scope of the token is too small, AI clients only read with it, or you may not do it yourself. The message
+  says which.
 - **A page is `not_found`** although it is there: the token is for another space, or the page is restricted.
 - **It does not know a tool** that this page names: tell it to use `find_tools`. After an update of Zettel, start the program
   again.
