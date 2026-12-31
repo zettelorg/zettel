@@ -166,7 +166,7 @@ pub(super) async fn upload(stage: &Stage, who: &Actor, zip: Vec<u8>) -> Result<I
     settled(stage, who, sent.json::<Import>()?.id).await
 }
 
-async fn settled(stage: &Stage, who: &Actor, import: ImportId) -> Result<Import> {
+pub(super) async fn settled(stage: &Stage, who: &Actor, import: ImportId) -> Result<Import> {
     let uri = format!(
         "/api/workspaces/{}/imports/{}",
         stage.world.b.id.0, import.0

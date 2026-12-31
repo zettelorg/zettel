@@ -17,15 +17,15 @@ use crate::tree::position::between;
 pub(super) enum Placed {
     There(OptionId),
     Added(OptionId),
-    /// The property has as many as it can have.
-    NoRoom,
+    /// The property has as many as it can have, or whoever imports it may not change it.
+    Refused,
 }
 
 impl Placed {
     pub(super) fn id(self) -> Option<OptionId> {
         match self {
             Self::There(id) | Self::Added(id) => Some(id),
-            Self::NoRoom => None,
+            Self::Refused => None,
         }
     }
 }
@@ -33,6 +33,7 @@ impl Placed {
 #[derive(Debug, Default)]
 struct Select {
     by_name: HashMap<String, OptionId>,
+    is_closed: bool,
     last: Option<Position>,
 }
 
@@ -95,6 +96,11 @@ impl Selects {
         Ok(selects)
     }
 
+    /// From now on the property gets no option more.
+    pub(super) fn close(&mut self, property: PropertyId) {
+        self.selects.entry(property).or_default().is_closed = true;
+    }
+
     pub(super) fn find_or_add(
         &mut self,
         property: PropertyId,
@@ -108,8 +114,8 @@ impl Selects {
         if let Some(id) = select.by_name.get(name) {
             return Ok(Placed::There(*id));
         }
-        if select.by_name.len() >= MOST_OPTIONS {
-            return Ok(Placed::NoRoom);
+        if select.is_closed || select.by_name.len() >= MOST_OPTIONS {
+            return Ok(Placed::Refused);
         }
         let id = OptionId::generate();
         let position = between(select.last.as_ref(), None)?;

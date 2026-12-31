@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use zettel_api::{
-    BlockColor, ImportWarning, MOST_TAGS_ON_A_PAGE, StartImport, TagCandidate, TagId, TagName,
+    BlockColor, ImportWarning, MOST_TAGS_ON_A_PAGE, StartImport, Tag, TagCandidate, TagId, TagName,
 };
 use zettel_db::imports::ChosenTag;
 
@@ -77,6 +77,16 @@ impl Labels {
             };
             known.or_insert_with(new).pages += 1;
         }
+    }
+
+    /// Offers a tag, also if no page has it.
+    pub(super) fn offer(&mut self, tag: &Tag) {
+        let known = self.known.entry(key(&tag.name));
+        known.or_insert_with(|| TagCandidate {
+            name: tag.name.clone(),
+            pages: 0,
+            color: Some(tag.color),
+        });
     }
 
     /// Those that most notes have, at most so many, and how many are left out.

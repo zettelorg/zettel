@@ -3,10 +3,10 @@
 use std::io::{self, Read};
 
 use serde_json::{Value, json};
-use zettel_api::{Block, ExportFormat};
+use zettel_api::{Block, ExportFormat, PropertyHome};
 use zettel_export::{
     DatabasePieces, DatabaseRecord, Manifest, Metered, PageContent, PageHead, PageNotRead,
-    PagePieces, PageRecord, PageRoom,
+    PagePieces, PageRecord, PageRoom, PropertyHead,
 };
 
 use crate::databases::{database, uuid, values};
@@ -86,8 +86,21 @@ fn a_page_is_the_same_in_pieces() {
         created_at,
         updated_at,
         files,
-        // Its only column belongs to it.
-        database: Some(vec![serde_json::from_value(json!(uuid(25))).unwrap()]),
+        // Those that it has a value of.
+        properties: values()
+            .iter()
+            .filter(|it| it.value.is_some())
+            .map(|it| PropertyHead {
+                id: it.id,
+                name: it.name.as_str().to_owned(),
+                home: Some(it.home),
+            })
+            .collect(),
+        database: Some(vec![PropertyHead {
+            id: serde_json::from_value(json!(uuid(25))).unwrap(),
+            name: "Status".to_owned(),
+            home: Some(PropertyHome::Database),
+        }]),
     };
     assert_eq!(head(&json).unwrap(), expected);
     let PageContent::Whole { blocks } = content else {

@@ -29,7 +29,7 @@ const Label = memo(function Label({ name, pages, ticked, onTick }: LabelProps) {
         className="min-w-0"
       />
       <span className="shrink-0 text-sm text-ink-muted tabular-nums">
-        {many(pages, "page", "pages")}
+        {pages === 0 ? "only in a filter" : many(pages, "page", "pages")}
       </span>
     </li>
   );

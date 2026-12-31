@@ -4,13 +4,17 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use sqlx::PgConnection;
 use sqlx::types::Uuid;
-use zettel_api::{ImportWarning, ItemOrdinal, PageId, PropertyId, PropertyKind, WorkspaceId};
+use zettel_api::{
+    AccessLevel, ImportWarning, ItemOrdinal, PageId, PropertyId, PropertyKind, WorkspaceId,
+};
 
 use super::options::{Placed, Selects};
 use super::waiting::Waiting;
 use super::{ImportedCell, Told};
 use crate::DbError;
+use crate::imports::ImportJob;
 use crate::properties::{Cell, FirstValue, insert_first, kind_of};
+use crate::write::WorkspaceTx;
 
 /// A value that is to be stored.
 #[derive(Debug, Clone)]
@@ -84,7 +88,7 @@ struct Written {
     cell: Cell,
     later: Vec<PageId>,
     added: usize,
-    /// Options that there was no room for.
+    /// Options that could not be added.
     lost: usize,
 }
 
@@ -99,7 +103,7 @@ fn written(value: &Pending, there: &There, options: &mut Selects) -> Result<Writ
     for option in value.cell.options() {
         let placed = options.find_or_add(value.property, option)?;
         written.added += usize::from(matches!(placed, Placed::Added(_)));
-        written.lost += usize::from(placed == Placed::NoRoom);
+        written.lost += usize::from(placed == Placed::Refused);
         ids.extend(placed.id().map(|id| id.0));
     }
     written.cell = match &value.cell {
@@ -124,14 +128,72 @@ fn written(value: &Pending, there: &There, options: &mut Selects) -> Result<Writ
     Ok(written)
 }
 
-/// Stores values, and returns those that wait for something.
+/// The databases whose properties somebody may give an option more.
+type Open = HashSet<PageId>;
+
+fn homes_with_options(values: &[Pending]) -> Vec<Uuid> {
+    let values = values.iter();
+    let homes = values.filter(|value| !value.cell.options().is_empty());
+    let homes: BTreeSet<Uuid> = homes.filter_map(|value| Some(value.home?.0)).collect();
+    homes.into_iter().collect()
+}
+
+/// Those that this import makes.
+pub(super) async fn made_by(
+    conn: &mut PgConnection,
+    job: &ImportJob,
+    values: &[Pending],
+) -> Result<Open, DbError> {
+    let made: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT page_id FROM import_items
+          WHERE workspace_id = $1 AND import_id = $2 AND page_id = ANY($3) AND state <> 'existing'",
+    )
+    .bind(job.workspace.0)
+    .bind(job.import.0)
+    .bind(homes_with_options(values))
+    .fetch_all(conn)
+    .await?;
+    Ok(made.into_iter().map(PageId).collect())
+}
+
+/// And those that were there and that whoever imports this can edit, as for everybody who adds an option.
+pub(super) async fn may_edit(
+    tx: &mut WorkspaceTx,
+    values: &[Pending],
+    open: &mut Open,
+) -> Result<(), DbError> {
+    for home in homes_with_options(values).into_iter().map(PageId) {
+        if open.contains(&home) {
+            continue;
+        }
+        match tx.live_page(home, AccessLevel::Edit).await {
+            Ok(_) => {
+                open.insert(home);
+            }
+            Err(DbError::Refused(_)) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// What came of storing values.
+#[derive(Debug, Default)]
+pub(super) struct Stored {
+    pub(super) waiting: Vec<(ItemOrdinal, Waiting)>,
+    /// The pages that have a value more.
+    pub(super) pages: BTreeSet<Uuid>,
+}
+
+/// Stores values, and says which wait for something. Only a property of a database that is `open` gets an option that it does
+/// not have, and one of the workspace: whoever may not make those has none of these.
 pub(super) async fn put_values(
     (conn, workspace): (&mut PgConnection, WorkspaceId),
-    values: Vec<Pending>,
+    (values, open): (Vec<Pending>, &Open),
     told: &mut Told,
-) -> Result<Vec<(ItemOrdinal, Waiting)>, DbError> {
+) -> Result<Stored, DbError> {
     if values.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Stored::default());
     }
     let there = There::read(&mut *conn, workspace, &values).await?;
     let selects = there
@@ -142,6 +204,11 @@ pub(super) async fn put_values(
     let named = values.iter().flat_map(|value| value.cell.options());
     let named: Vec<_> = named.collect();
     let mut options = Selects::read((&mut *conn, workspace), &selects, &named).await?;
+    for value in &values {
+        if value.home.is_some_and(|home| !open.contains(&home)) {
+            options.close(value.property);
+        }
+    }
     let (mut new, mut waiting) = (Vec::new(), Vec::new());
     let mut seen = HashSet::new();
     for value in values {
@@ -185,6 +252,8 @@ pub(super) async fn put_values(
         }
     }
     options.store(&mut *conn, workspace).await?;
+    let pages = new.iter().filter(|value| value.cell != Cell::Empty);
+    let pages = pages.map(|value| value.page.0).collect();
     insert_first(conn, workspace, new).await?;
-    Ok(waiting)
+    Ok(Stored { waiting, pages })
 }

@@ -99,6 +99,8 @@ pub(in crate::imports) fn report<R>(export: &ZettelExport<R>, is_over: IsOver<'_
         types.add(type_of(sheet), None);
         labels.add(&labelled(export, sheet));
     }
+    // Of one that only a filter names, whoever imports it says as well whether it comes along.
+    export.tags().for_each(|tag| labels.offer(tag));
     for missing in export.missing() {
         types.add(PAGE, Some(skip(missing.lack)));
     }
