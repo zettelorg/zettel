@@ -116,6 +116,9 @@ pub enum WorkspaceSignal {
     /// Search has to read these pages again, and nobody else hears of it: something that is found by them has another
     /// name, such as a tag, and is told of by itself. There may be a hundred thousand.
     SearchedAnew(Vec<PageId>),
+    /// Search will have to read these pages again, and that is stored: [`Self::SearchedAnew`] follows. It is for whoever has
+    /// asked for the change alone, whose next search lacks it until then.
+    SearchedLater(Vec<PageId>),
     /// What these pages have of their properties changed, and nothing else about them. They are on this list,
     /// which a value never changes. Browsers hear of it apart from `Pages`, so that a ticked box makes nobody
     /// fetch the node of its page.
@@ -155,6 +158,7 @@ impl WorkspaceSignal {
             | Self::FavoritesChanged(_)
             | Self::InboxChanged(_)
             | Self::TagsChanged(_)
+            | Self::SearchedLater(_)
             // A value that is searched for says so by itself, as a tag does.
             | Self::Values { .. }
             | Self::PropertiesChanged { .. }

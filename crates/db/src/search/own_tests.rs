@@ -47,7 +47,7 @@ impl Stage {
 
     fn writes(&self, author: Author, page: PageId, to: Written) {
         let mut noted = self.db.hub.moves.noted();
-        let change = Change::now(Lacks::Text(to));
+        let change = Change::now(Lacks::text(to));
         noted.own.add((self.workspace(), author), page, change);
         noted.own.keep_within_bounds();
     }
@@ -235,6 +235,36 @@ async fn a_change_that_nobody_reads_is_waited_for_once() {
     stage.is_stored(page, written(1, 4));
     stage.reads(&[page]);
     assert_eq!(stage.search(&stage.ana).await, (Ok(()), 0));
+}
+
+/// A tag has another name: its pages are read again some time after that, and what an index reads before says nothing.
+#[tokio::test(start_paused = true)]
+async fn what_is_read_again_later_is_waited_for_until_it_was() {
+    let stage = Stage::new();
+    let of_tag = pages(2);
+    let tells = |signal, asked_by| {
+        let committed = Committed::Workspace {
+            id: stage.workspace(),
+            signals: vec![signal],
+        };
+        stage.db.hub.announce(committed, asked_by);
+    };
+    let renamed = AskedBy::Somebody(stage.ana.author());
+    tells(WorkspaceSignal::SearchedLater(of_tag.clone()), renamed);
+    stage.reads(&of_tag);
+    stage
+        .db
+        .have_compared(stage.workspace(), [], stage.db.mark());
+    assert_eq!(stage.of(&stage.ana), 2);
+    assert_eq!(stage.search(&stage.ana).await, (Err(StillUnread), 15));
+    assert_eq!(stage.search(&stage.ben).await, (Ok(()), 0));
+    tells(
+        WorkspaceSignal::SearchedAnew(of_tag.clone()),
+        AskedBy::Nobody,
+    );
+    assert_eq!(stage.of(&stage.ana), 2);
+    stage.reads(&of_tag);
+    assert!(stage.unread(&stage.ana).is_empty());
 }
 
 /// Several searches at the same time wait for the same moment, so one change never holds more of the places that a

@@ -42,7 +42,12 @@ fn named(server: &Server, key: u8) -> Receipt {
 }
 
 /// The room of a page marks all of its words for a thread, and nothing is saved.
-async fn marked(server: &Server, page: PageId, thread: ThreadId, key: u8) -> Result<Arc<Batch>> {
+pub(super) async fn marked(
+    server: &Server,
+    page: PageId,
+    thread: ThreadId,
+    key: u8,
+) -> Result<Arc<Batch>> {
     marked_with(server, page, thread, named(server, key)).await
 }
 
@@ -129,7 +134,7 @@ fn count(threads: u32, comments: u32, told: u32) -> Vec<Option<String>> {
     vec![Some(format!("{threads} {comments} {told}"))]
 }
 
-async fn place(server: &Server, page: PageId) -> Result<PlacedThread> {
+pub(super) async fn place(server: &Server, page: PageId) -> Result<PlacedThread> {
     place_by(server, &server.scope, page).await
 }
 

@@ -4,8 +4,8 @@ use anyhow::{Context as _, Result};
 use axum::http::Method;
 use serde_json::json;
 use zettel_api::{
-    Block, BlockContent, FoundIn, HeadingLevel, PageId, SearchCertainty, SearchCount, SearchHit,
-    SearchReason, SearchResponse,
+    Block, BlockContent, FoundIn, HeadingLevel, IndexState, PageId, SearchCertainty, SearchCount,
+    SearchHit, SearchReason, SearchResponse,
 };
 use zettel_test_support::fixtures::{AssistantWorld, Bodies, paragraph, words};
 
@@ -89,10 +89,19 @@ async fn a_page_is_found_by_a_tag_a_comment_and_a_heading_and_says_so() -> Resul
     library
         .act(member, Method::PATCH, &at, json!({ "name": "Guarantee" }))
         .await?;
+    // Its pages are read again later. Until then whoever has renamed it is told that something may be missing, and nobody else.
+    for text in ["guarantee", "warranty"] {
+        let answer = library.search(member, &finished(text)).await?;
+        assert_eq!(answer.index, IndexState::Building, "{text}");
+        let other = library
+            .search(&library.world.a.owner, &finished(text))
+            .await?;
+        assert_eq!(other.index, IndexState::Ready, "{text}");
+    }
     library.read_again().await?;
     library
         .until(member, &finished("guarantee"), |answer| {
-            titles(answer) == ["Coffee"]
+            titles(answer) == ["Coffee"] && answer.index == IndexState::Ready
         })
         .await?;
     library

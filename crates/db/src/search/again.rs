@@ -10,33 +10,37 @@ use uuid::Uuid;
 use zettel_api::{PageId, TagId, WorkspaceId};
 
 use crate::once::Unnamed;
+use crate::write::WorkspaceTx;
 use crate::{Db, DbError, WorkspaceSignal};
 
 /// How many pages are read again by one step, which is as long as others wait for it.
 const PAGES: i64 = if cfg!(test) { 2 } else { 1_000 };
 
-/// Every page that a tag is on, also those in the trash.
-pub(crate) async fn read_again_of_tag(
-    conn: &mut PgConnection,
-    workspace: WorkspaceId,
-    tag: TagId,
-) -> Result<(), DbError> {
-    sqlx::query(
+/// Every page that a tag is on, also those in the trash. Until that is done, whoever asked for it is told that search is
+/// behind: see [`own`](super::own).
+pub(crate) async fn read_again_of_tag(tx: &mut WorkspaceTx, tag: TagId) -> Result<(), DbError> {
+    let pages: Vec<Vec<Uuid>> = sqlx::query_scalar(
         "INSERT INTO search_again (workspace_id, pages)
          SELECT $1, array_agg(page_id) FROM (
            SELECT page_id, (row_number() OVER (ORDER BY page_id) - 1) / $3 AS part
              FROM property_values WHERE workspace_id = $1 AND option_id = $2) of_tag
-          GROUP BY part",
+          GROUP BY part
+         RETURNING pages",
     )
-    .bind(workspace.0)
+    .bind(tx.scope().workspace_id().0)
     .bind(tag.0)
     .bind(PAGES)
-    .execute(conn)
+    .fetch_all(tx.conn())
     .await?;
+    let pages: Vec<PageId> = pages.into_iter().flatten().map(PageId).collect();
+    if !pages.is_empty() {
+        tx.signal(WorkspaceSignal::SearchedLater(pages));
+    }
     Ok(())
 }
 
-/// One page, for a transaction that must not wait for whoever has its row.
+/// One page, for a transaction that must not wait for whoever has its row. Whoever knows who asked for it says so with
+/// [`WorkspaceSignal::SearchedLater`].
 pub(crate) async fn read_again(
     conn: &mut PgConnection,
     workspace: WorkspaceId,

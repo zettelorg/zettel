@@ -29,58 +29,91 @@ impl Written {
 
 /// What an index lacks of a page. If that is nothing, there is no such value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Lacks {
-    /// It has to read the page after this.
-    Reading(Mark),
+pub(super) struct Lacks {
     /// The text up to this entry has to be stored for search first.
-    Text(Written),
-    Both(Written, Mark),
+    text: Option<Written>,
+    /// That it has to be read again is stored, and the server has not told the index yet: see `search/again.rs`.
+    is_told_later: bool,
+    /// It has to read the page after this.
+    reading: Option<Mark>,
 }
 
 impl Lacks {
-    fn of(text: Option<Written>, reading: Option<Mark>) -> Option<Self> {
-        match (text, reading) {
-            (Some(text), Some(reading)) => Some(Self::Both(text, reading)),
-            (Some(text), None) => Some(Self::Text(text)),
-            (None, Some(reading)) => Some(Self::Reading(reading)),
-            (None, None) => None,
+    const NOTHING: Self = Self {
+        text: None,
+        is_told_later: false,
+        reading: None,
+    };
+
+    pub(super) const fn reading(after: Mark) -> Self {
+        Self {
+            reading: Some(after),
+            ..Self::NOTHING
         }
     }
 
-    fn text(self) -> Option<Written> {
-        match self {
-            Self::Text(text) | Self::Both(text, _) => Some(text),
-            Self::Reading(_) => None,
+    pub(super) const fn text(up_to: Written) -> Self {
+        Self {
+            text: Some(up_to),
+            ..Self::NOTHING
         }
     }
 
-    fn reading(self) -> Option<Mark> {
-        match self {
-            Self::Reading(reading) | Self::Both(_, reading) => Some(reading),
-            Self::Text(_) => None,
+    pub(super) const fn told_later() -> Self {
+        Self {
+            is_told_later: true,
+            ..Self::NOTHING
         }
     }
 
-    /// Both of them, the later one of each kind.
+    fn if_any(self) -> Option<Self> {
+        (self != Self::NOTHING).then_some(self)
+    }
+
+    /// All of them, the later one of each kind.
     pub(super) fn and(self, more: Self) -> Self {
-        let text = self.text().max(more.text());
-        Self::of(text, self.reading().max(more.reading())).unwrap_or(self)
+        Self {
+            text: self.text.max(more.text),
+            is_told_later: self.is_told_later || more.is_told_later,
+            reading: self.reading.max(more.reading),
+        }
     }
 
     /// The text of the page was stored for search, up to whatever entry, and announced at this mark.
     pub(super) fn has_new_text(self, at: Mark) -> Self {
-        match self {
-            Self::Reading(_) => self,
-            Self::Text(_) | Self::Both(..) => self.and(Self::Reading(at)),
+        match self.text {
+            Some(_) => self.and(Self::reading(at)),
+            None => self,
+        }
+    }
+
+    /// The index was told at this mark to read the page again. It reads what is there then, so also what several changes
+    /// have made of it.
+    pub(super) fn is_told(self, at: Mark) -> Self {
+        if self.is_told_later {
+            Self {
+                is_told_later: false,
+                ..self.and(Self::reading(at))
+            }
+        } else {
+            self
         }
     }
 
     pub(super) fn is_stored(self, up_to: Written) -> Option<Self> {
-        Self::of(self.text().filter(|text| *text > up_to), self.reading())
+        let text = self.text.filter(|text| *text > up_to);
+        Self { text, ..self }.if_any()
     }
 
     pub(super) fn is_read(self, after: Mark) -> Option<Self> {
-        Self::of(self.text(), self.reading().filter(|since| *since > after))
+        let reading = self.reading.filter(|since| *since > after);
+        Self { reading, ..self }.if_any()
+    }
+
+    /// The mark, if it is only that the index has to read the page.
+    fn only_reading(self) -> Option<Mark> {
+        let after = self.reading?;
+        (self == Self::reading(after)).then_some(after)
     }
 }
 
@@ -181,39 +214,39 @@ pub(super) enum Besides {
     Nothing,
     /// An index that is compared after this has them, or its keeper says that it lacks them.
     Pages { since: Mark, times: Times },
-    /// There are texts among them that were not stored for search. No comparison finds these, and nobody knows when one
-    /// would. They are forgotten after a while, as everything is.
-    Texts { times: Times },
+    /// There are some among them that the server has more to do with first: texts that were not stored for search, and
+    /// pages of a tag with another name. No comparison finds these, and nobody knows when one would. They are forgotten
+    /// after a while, as everything is.
+    Later { times: Times },
 }
 
 impl Besides {
     pub(super) fn times(self) -> Option<Times> {
         match self {
             Self::Nothing => None,
-            Self::Pages { times, .. } | Self::Texts { times } => Some(times),
+            Self::Pages { times, .. } | Self::Later { times } => Some(times),
         }
     }
 
     pub(super) fn and(self, Change { lacks, times }: Change) -> Self {
         let times = self.times().map_or(times, |it| it.and(times));
-        match (self, lacks) {
-            (Self::Nothing, Lacks::Reading(since)) => Self::Pages { since, times },
-            (Self::Pages { since, .. }, Lacks::Reading(more)) => Self::Pages {
+        match (self, lacks.only_reading()) {
+            (Self::Nothing, Some(since)) => Self::Pages { since, times },
+            (Self::Pages { since, .. }, Some(more)) => Self::Pages {
                 since: since.max(more),
                 times,
             },
-            (Self::Texts { .. }, Lacks::Reading(_))
-            | (
-                Self::Nothing | Self::Pages { .. } | Self::Texts { .. },
-                Lacks::Text(_) | Lacks::Both(..),
-            ) => Self::Texts { times },
+            (Self::Later { .. }, Some(_))
+            | (Self::Nothing | Self::Pages { .. } | Self::Later { .. }, None) => {
+                Self::Later { times }
+            }
         }
     }
 
     pub(super) fn is_compared(self, after: Mark) -> Self {
         match self {
             Self::Pages { since, .. } if since <= after => Self::Nothing,
-            Self::Nothing | Self::Pages { .. } | Self::Texts { .. } => self,
+            Self::Nothing | Self::Pages { .. } | Self::Later { .. } => self,
         }
     }
 

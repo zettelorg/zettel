@@ -11,14 +11,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use zettel_api::{PageId, ThreadId, WorkspaceId};
 
-use crate::WorkspaceSignal;
+use crate::Committed;
+use crate::signal::AskedBy;
 
-/// What is announced once the thread is there.
-#[derive(Debug)]
-struct Waiting {
-    workspace: WorkspaceId,
-    signals: Vec<WorkspaceSignal>,
-}
+/// What is announced once the thread is there, and who has asked for it.
+type Waiting = (Committed, AskedBy);
 
 #[derive(Debug)]
 enum State {
@@ -144,10 +141,7 @@ impl Placings {
 
     /// The mark of this thread is stored: what it waited to announce, for whoever heard so to announce. The
     /// second time there is nothing, and for a thread that is not from here never.
-    pub(super) fn stored(
-        &self,
-        confirmed: Confirmed,
-    ) -> Option<(WorkspaceId, Vec<WorkspaceSignal>)> {
+    pub(super) fn stored(&self, confirmed: Confirmed) -> Option<Waiting> {
         let mut all = self.lock();
         let placing = all.get_mut(&confirmed.thread)?;
         let page = placing.page;
@@ -164,7 +158,7 @@ impl Placings {
                 return None;
             }
         };
-        Some((waiting.workspace, waiting.signals))
+        Some(waiting)
     }
 
     fn end(&self, thread: ThreadId, is_given_up: bool) {
@@ -204,10 +198,10 @@ impl UnderWay {
     }
 
     /// Its rows are written, with this to announce once it is there.
-    pub(super) fn written(&self, workspace: WorkspaceId, signals: Vec<WorkspaceSignal>) {
+    pub(super) fn written(&self, told: Committed, asked_by: AskedBy) {
         let mut all = self.placings.lock();
         if let Some(placing) = all.get_mut(&self.thread) {
-            placing.state = State::Written(Waiting { workspace, signals });
+            placing.state = State::Written((told, asked_by));
         }
     }
 
@@ -236,7 +230,7 @@ mod tests {
 
     fn written(placings: &Placings, page: PageId) -> UnderWay {
         let made = placings.start(page);
-        made.written(WorkspaceId::generate(), Vec::new());
+        made.written(Committed::Resync, AskedBy::Nobody);
         made
     }
 

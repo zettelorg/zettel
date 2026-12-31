@@ -38,7 +38,7 @@ use crate::search::read_again;
 use crate::signal::AskedBy;
 use crate::tree::announce_changed;
 use crate::write::retry;
-use crate::{Committed, Db, DbError, Scope};
+use crate::{Committed, Db, DbError, Scope, WorkspaceSignal};
 
 /// A thread about words of a page whose rows are written and whose words are not marked yet: it is not there.
 ///
@@ -121,9 +121,14 @@ impl Db {
         let made = found.thread(&names)?;
         live.belongs_to(&tx)?;
         announce_changed(&mut tx, [(page, live.list().effective())]);
+        tx.signal(WorkspaceSignal::SearchedLater(vec![page]));
         let signals = tx.commit_unannounced().await?;
         let workspace = scope.workspace_id();
-        under.written(workspace, signals);
+        let told = Committed::Workspace {
+            id: workspace,
+            signals,
+        };
+        under.written(told, AskedBy::Somebody(scope.author()));
         Ok(PlacedThread {
             workspace,
             made: Box::new(made),
@@ -208,9 +213,8 @@ impl Db {
                     tracing::warn!(?error, "an inbox is thinned with the next comment");
                 }
             });
-            if let Some((id, signals)) = self.placings.stored(confirmed) {
-                let committed = Committed::Workspace { id, signals };
-                self.hub.announce(committed, AskedBy::Nobody);
+            if let Some((committed, asked_by)) = self.placings.stored(confirmed) {
+                self.hub.announce(committed, asked_by);
                 self.read_again_due.notify_one();
             }
         }

@@ -295,7 +295,7 @@ impl Db {
         .await?;
         announce(&mut tx, tag).await?;
         if after.name != before.name {
-            read_again_of_tag(tx.conn(), scope.workspace_id(), tag).await?;
+            read_again_of_tag(&mut tx, tag).await?;
         }
         tx.commit().await?;
         self.read_again_due.notify_one();
@@ -318,7 +318,7 @@ impl Db {
             return Ok(());
         };
         announce(&mut tx, tag).await?;
-        read_again_of_tag(tx.conn(), scope.workspace_id(), tag).await?;
+        read_again_of_tag(&mut tx, tag).await?;
         // The tag goes off the pages with it.
         sqlx::query("DELETE FROM property_options WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)

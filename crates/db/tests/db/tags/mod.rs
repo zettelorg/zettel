@@ -47,9 +47,10 @@ fn rename(text: &str) -> Result<TagEdit> {
     Ok(TagEdit::Rename { name: name(text)? })
 }
 
-/// The lists that go with the last change of a tag, about which nothing else was said.
+/// The lists that go with the last change of a tag, about which nothing else was said but to whoever has changed it.
 fn told_of_a_tag(signals: &mut Receiver<Arc<Committed>>) -> Result<Vec<AccessListId>> {
     let mut told = announced(signals)?;
+    told.retain(|signal| !matches!(signal, WorkspaceSignal::SearchedLater(_)));
     let Some(WorkspaceSignal::TagsChanged(mut lists)) = told.pop() else {
         bail!("nothing about tags");
     };
