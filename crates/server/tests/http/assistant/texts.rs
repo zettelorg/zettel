@@ -350,8 +350,15 @@ async fn whoever_has_waited_for_a_place_is_asked_about_after_that() -> Result<()
     let begun = send(&app, member, Method::POST, &help, body).await?;
     assert_eq!(begun.status, StatusCode::ACCEPTED);
     let mut now: TextHelpNow = begun.json()?;
-    // It waits, and what it will take of the day is not taken yet.
-    assert_eq!(counted().await?, before);
+    // It waits, and what it will take of the day is not taken yet. Each of these asks the database more than once, so
+    // whoever does not wait would have its go-ahead long before the last of them.
+    for _ in 0..40 {
+        let read = format!("{help}/{}", now.id.0);
+        let read = send(&app, member, Method::GET, &read, Value::Null).await?;
+        now = read.json()?;
+        assert_eq!(now.state, TextHelpState::Running);
+        assert_eq!(counted().await?, before);
+    }
     let sql = "UPDATE spaces SET assistant = 'closed'";
     stage.db.run(sql, &[]).await?;
     stage.provider.misbehave(None);
