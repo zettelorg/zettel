@@ -80,9 +80,19 @@ pub struct AiConversation {
     pub used_at: Timestamp,
 }
 
+/// The question of the caller that is being answered in a workspace. There is one at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AiRunningTurn {
+    pub conversation_id: AiConversationId,
+    pub turn_id: AiTurnId,
+}
+
 wire_list! {
     /// The conversations of the caller, the one that was used last first.
-    AiConversationList of AiConversation, whole
+    AiConversationList of AiConversation, whole, {
+        /// `null` if nothing is being answered. Whoever finds one here can read along, also after a page was loaded anew.
+        running: Option<AiRunningTurn>,
+    }
 }
 
 /// A new conversation, with nothing asked in it yet.
@@ -265,6 +275,8 @@ pub enum AiTurnFailure {
     SwitchedOff,
     /// Whoever asked has taken back that their text goes to the provider.
     NotAgreed,
+    /// The question needs more than the limit of the connection for a whole day. Another day has no more room for it.
+    LimitTooSmall,
     Other,
 }
 
@@ -280,6 +292,7 @@ words! {
         SignedOut = "signed_out",
         SwitchedOff = "switched_off",
         NotAgreed = "not_agreed",
+        LimitTooSmall = "limit_too_small",
         Other = "other",
     }
 }

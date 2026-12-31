@@ -2,8 +2,8 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AiTurnFailure, AiTurnId, AiTurnStanding, AiTurnState, ApiErrorCode, Offered, PageId, PartOf,
-    WIRE_LIMITS, WorkspaceRole,
+    AiRunningTurn, AiTurnFailure, AiTurnId, AiTurnStanding, AiTurnState, ApiErrorCode, Offered,
+    PageId, PartOf, WIRE_LIMITS, WorkspaceRole,
 };
 use zettel_db::Refusal;
 use zettel_db::assistant::{
@@ -136,7 +136,15 @@ async fn each_way_a_turn_ends_is_read_as_it_was_stored() -> Result<()> {
 async fn one_question_of_a_person_is_answered_at_a_time_in_a_workspace() -> Result<()> {
     let t = Asking::begin().await?;
     let elsewhere = talk(&t.db, &t.member, "Something else").await?;
+    assert_eq!(t.db.running_ai_turn(&t.member).await?, None);
     let running = t.ask("When is the rent due?").await?;
+    // Whoever loads the page anew finds it, and nobody else does.
+    let theirs = AiRunningTurn {
+        conversation_id: t.conversation,
+        turn_id: running.id(),
+    };
+    assert_eq!(t.db.running_ai_turn(&t.member).await?, Some(theirs));
+    assert_eq!(t.db.running_ai_turn(&t.owner).await?, None);
     let again = t.try_ask("And the deposit?").await;
     assert_eq!(refused_as(again), Some(ApiErrorCode::Conflict));
     let text = question("In another conversation of mine")?;
@@ -159,6 +167,7 @@ async fn one_question_of_a_person_is_answered_at_a_time_in_a_workspace() -> Resu
     assert!(theirs.is_ok(), "{theirs:?}");
 
     t.end(running, TurnEnd::Done, "On the third.").await?;
+    assert_eq!(t.db.running_ai_turn(&t.member).await?, None);
     let asked = AskedTurn {
         conversation: elsewhere,
         ..asked
@@ -277,10 +286,17 @@ async fn a_turn_that_the_server_stopped_in_is_said_to_be_interrupted_at_the_next
 async fn a_turn_rests_on_no_more_pages_than_a_row_takes() -> Result<()> {
     let t = Asking::begin().await?;
     let mut turn = t.ask("Everything, please").await?;
+    // Pages that others only name leave room for what is found.
+    let named: Vec<_> = (0..200)
+        .map(|_| turn.give_aside(PageId::generate()))
+        .collect();
+    assert_eq!(named.iter().flatten().count(), 150);
+    let again = *turn.given().last().context("nothing was given")?;
+    assert_eq!(turn.give_aside(again), Some(150));
     let given: Vec<_> = (0..310).map(|_| turn.give(PageId::generate())).collect();
-    assert_eq!(given.iter().flatten().count(), 300);
-    assert_eq!(given[299], Some(300));
-    assert_eq!(given[300], None);
+    assert_eq!(given.iter().flatten().count(), 150);
+    assert_eq!(given[149], Some(300));
+    assert_eq!(given[150], None);
     for _ in 0..210 {
         turn.look_up(Lookup::Tags);
     }
@@ -387,6 +403,7 @@ async fn a_question_that_runs_for_longer_than_one_may_ends_when_its_person_asks_
     // A minute more: nobody is.
     let over = (longest + 60).to_string();
     assert_eq!(t.test_db.run(began, &[&over]).await?, 2);
+    assert_eq!(t.db.running_ai_turn(&t.member).await?, None);
     t.ask("And the deposit?").await?;
     let stored = t.turns().await?;
     let states: Vec<_> = stored.iter().map(|turn| turn.state).collect();

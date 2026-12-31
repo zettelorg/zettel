@@ -60,7 +60,7 @@ impl From<NoRoom> for TurnEnd {
             NoRoom::Today { limit, resets_at } => Self::OverLimit { resets_at, limit },
             // What the call would send is more than a day allows. Tomorrow it is no less.
             NoRoom::Never { .. } => Self::Failed {
-                why: AiTurnFailure::TooLong,
+                why: AiTurnFailure::LimitTooSmall,
             },
         }
     }

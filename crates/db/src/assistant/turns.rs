@@ -59,6 +59,9 @@ macro_rules! numbers {
 /// How many pages the model may be given something of in one turn, and how many things it may look up. Whatever
 /// runs a turn stops far below both: this is what a row can have at most.
 const MOST_GIVEN: usize = 300;
+/// How many of them only because another page names them. So however many links a page has, there is room for what a
+/// search finds.
+const MOST_ASIDE: usize = 150;
 const MOST_LOOKED_UP: usize = 200;
 
 /// How long a question may be `running`. Whatever answers one ends it well before that, waiting for its turn
@@ -116,6 +119,8 @@ pub struct RunningTurn {
     context_tokens: Option<u32>,
     /// The pages of which the model was given something in this turn, in that order.
     given: Vec<PageId>,
+    /// How many of them were given aside first.
+    aside: usize,
     looked_up: Vec<Lookup>,
 }
 
@@ -173,6 +178,19 @@ impl RunningTurn {
         let number = self.next_number;
         self.next_number = number.saturating_add(1);
         self.numbers.insert(page, number);
+        Some(number)
+    }
+
+    /// The same for a page that another one names: the model is given its title and nothing else. There is less room for
+    /// these.
+    #[must_use = "`None` says that nothing of the page may be given to the model"]
+    pub fn give_aside(&mut self, page: PageId) -> Option<u32> {
+        let is_new = !self.given.contains(&page);
+        if is_new && self.aside >= MOST_ASIDE {
+            return None;
+        }
+        let number = self.give(page)?;
+        self.aside += usize::from(is_new);
         Some(number)
     }
 
@@ -353,6 +371,7 @@ impl Db {
             first_here: last.saturating_add(1),
             context_tokens: context_tokens.map(decode).transpose()?,
             given: Vec::new(),
+            aside: 0,
             looked_up: Vec::new(),
         };
         tx.commit().await?;

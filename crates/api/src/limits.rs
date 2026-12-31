@@ -3,9 +3,10 @@
 use serde::Serialize;
 
 use crate::{
-    AiQuestion, BlockId, CellText, CommentBody, CommentQuote, Database, FileName, ID_ALPHABET,
-    Indent, LinkHref, OtherName, PageEdit, PropertyName, PublicLinkName, PublicLinkSettings,
-    RowFilter, RowsChange, SearchRequest, SearchText, SeveralPages, TagName, ValueEdit, ViewSetup,
+    AiConversationTitle, AiQuestion, BlockId, CellText, CommentBody, CommentQuote, Database,
+    FileName, ID_ALPHABET, Indent, LinkHref, OtherName, PageEdit, PropertyName, PublicLinkName,
+    PublicLinkSettings, RowFilter, RowsChange, SearchRequest, SearchText, SeveralPages, TagName,
+    ValueEdit, ViewSetup,
 };
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
@@ -84,6 +85,8 @@ pub struct WireLimits {
     pub public_link_name_chars: usize,
     /// Pages that one request moves, puts in the trash or changes otherwise together.
     pub several_pages: usize,
+    /// Characters of the name of a conversation with the assistant.
+    pub assistant_title_chars: usize,
     /// Characters of one question to the assistant.
     pub assistant_question_chars: usize,
     /// Characters of one answer of the assistant, as its model wrote it.
@@ -137,6 +140,7 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     public_links_per_page: PublicLinkSettings::MAX_PER_PAGE,
     public_link_name_chars: PublicLinkName::MAX_CHARS,
     several_pages: SeveralPages::MAX,
+    assistant_title_chars: AiConversationTitle::MAX_CHARS,
     assistant_question_chars: AiQuestion::MAX_CHARS,
     assistant_answer_chars: 200_000,
     assistant_part_chars: 200_000,
@@ -205,10 +209,17 @@ mod tests {
             "public_links_per_page": 20,
             "public_link_name_chars": 100,
             "several_pages": 100,
+        });
+        // By itself, because the macro takes no more at once.
+        let assistant = serde_json::json!({
+            "assistant_title_chars": 200,
             "assistant_question_chars": 8_000,
             "assistant_answer_chars": 200_000,
             "assistant_part_chars": 200_000,
         });
-        assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
+        let published = serde_json::to_value(WIRE_LIMITS).unwrap();
+        let mut both = json.as_object().unwrap().clone();
+        both.extend(assistant.as_object().unwrap().clone());
+        assert_eq!(published, serde_json::Value::Object(both));
     }
 }

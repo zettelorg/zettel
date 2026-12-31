@@ -176,7 +176,7 @@ pub use comments::{
 pub use conversation::{
     AiBlock, AiContent, AiConversation, AiConversationEdit, AiConversationList,
     AiConversationTitle, AiConversationTurns, AiInline, AiLookup, AiMark, AiPage, AiQuestion,
-    AiRevision, AiSource, AiTableCell, AiTableRow, AiTurn, AiTurnFailure, AiTurnNow,
+    AiRevision, AiRunningTurn, AiSource, AiTableCell, AiTableRow, AiTurn, AiTurnFailure, AiTurnNow,
     AiTurnStanding, AiTurnState, NewAiConversation, NewAiTurn, kept_of_answer,
 };
 pub use database::{ColumnMove, ColumnPlace, Database, NewColumn, PageKind};
