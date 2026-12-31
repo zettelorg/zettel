@@ -2,7 +2,7 @@ import { CancelledError, queryOptions, useSuspenseQuery } from "@tanstack/react-
 import { notFound, useParams } from "@tanstack/react-router";
 import { createContext, use } from "react";
 
-import { resumeWorkspaceEvents } from "@/api/events";
+import { resumeWorkspaceEvents } from "@/api/events-resume";
 import { onUnsavedWork, resumeBodies, unsavedWork } from "@/editor";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";

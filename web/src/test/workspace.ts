@@ -80,5 +80,5 @@ export async function openApp({ pages, spaces = [engineering, mine], at, me, mor
     socket.deliver(event);
   };
   say({ type: "ready" });
-  return { ...app, api, socket, say, user: userEvent.setup() };
+  return { ...app, api, socket, sockets, say, user: userEvent.setup() };
 }
