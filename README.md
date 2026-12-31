@@ -34,7 +34,8 @@ workspaces on one server know nothing of each other.
 
 And also: sign-in with Authentik or another OIDC provider, groups and guests, a REST API with a
 [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that AI assistants can work with your
-notes, with your rights. On a phone or a computer the browser can [install it](docs/install.md#as-an-app-on-a-phone-or-a-computer),
+notes, with your rights. An [assistant of its own](docs/assistant.md) answers questions from your pages, with a language model that you choose, and
+can be turned off for good. On a phone or a computer the browser can [install it](docs/install.md#as-an-app-on-a-phone-or-a-computer),
 with an icon and a window of its own. For Linux, macOS and Windows there is an [app](docs/desktop.md) as well, with a key that
 opens quick capture from anywhere.
 
@@ -43,7 +44,7 @@ opens quick capture from anywhere.
 **It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium, with
 their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
 And everything that you can open comes out again, as Markdown or HTML in one ZIP, with its pictures and files.
-What is not there: bringing notes from other programs, databases, comments, and an assistant of its own. All of that is planned. Until
+What is not there: bringing notes from other programs, databases and comments. All of that is planned. Until
 there is a first release, make a backup before each update, and keep a copy of what matters.
 
 ## Run it

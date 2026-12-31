@@ -48,6 +48,14 @@ Each person has an inbox in each workspace, with what they were told of comments
 - "All as read" marks a notification and every older one. A notification of a page that was closed to somebody while they looked,
   and is open to them again when the mark arrives, is marked with the rest.
 
+## The assistant
+
+How much of a language model one person and one workspace may use in a day is set at its connection ([assistant.md](assistant.md)). Beside that:
+
+- One question at a time for each person in a workspace, of up to 8,000 characters. The server answers 32 at a time, and the others wait for their turn.
+- For one question the model looks things up at most ten times, gets something of at most 300 pages, and has twelve minutes in all.
+- Each person can keep 500 conversations in a workspace. Nobody deletes them but they themselves, and they go when that person leaves.
+
 ## Bringing notes in
 
 `max_import_bytes` in the same row is the largest export that can be uploaded for an import: 8 GiB at first, changed in the same way.

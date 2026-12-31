@@ -1,9 +1,34 @@
 # The assistant
 
-Zettel can use a language model: one that you pay for, such as Claude, or one that runs on your own machine. So far you can connect one, check it and say
-who may use it. **It answers no questions yet.**
+Zettel can use a language model: one that you pay for, such as Claude, or one that runs on your own machine. You ask it something, and it answers from the pages
+that you can read, with links to the pages that the answer is from.
 
 Nothing is connected at first, and without a connection nothing leaves your server.
+
+## Ask it
+
+Press _Ask the assistant_ in the sidebar. The panel opens beside the page, and on a phone under it.
+
+- **Ask** with Enter, and begin a new line with Shift and Enter. The answer comes while the model writes it. Below it are the pages that it named or read.
+- **Go on** in the same conversation: "shorter", "and last year?". The model gets the earlier questions and answers again for that, as far as they still may go.
+- **Stop** ends it. What was written until then stays.
+- _Earlier conversations_ has all that you have asked. You can rename and delete each. Nobody else sees any of it, no admin either.
+
+You can close the panel or open another page meanwhile. If you close the browser, the question is stopped after a minute and a half: nothing is read and sent for
+somebody who has gone.
+
+**It can be wrong.** A model can misread a page or make something up, also with the mark of a page behind it. Look at the page.
+
+When there is no answer, the panel says why, and _Try again_ asks the same once more:
+
+| It says                                   | What happened                                                                                               |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| did not answer, or not in time            | The provider is not there, or was silent for two minutes. A model at home may have to be loaded first       |
+| refused the key, has nothing left         | A server admin has to look at the connection: _Check_ there says it in the words of the provider            |
+| too much to do                            | The provider lets nobody ask more at the moment                                                             |
+| more than the language model can read     | A long conversation, or a question, for a small model. Begin a new one                                      |
+| used what there is for a day              | The limits of the connection, for you or the whole workspace. It says when there is more, at midnight (UTC) |
+| the server stopped while it was answering | It was started again. The question is there, and nothing of the answer                                      |
 
 ## Who decides what
 
@@ -86,6 +111,13 @@ Set `OLLAMA_CONTEXT_LENGTH=32768` for it, if the memory of the machine is enough
 
 **When it says that the model cannot use tools:** then it cannot look things up in your notes. Choose another one.
 
+**The limits for a day** are for one member of a workspace, and for the whole workspace. A question takes some thousand to some ten thousand tokens: the model
+reads what a search has found and then the pages. Before each call the most that it could take is set aside, so several questions at once do not pass a limit
+together. With fewer than about 30,000 tokens for one person hardly a question fits into a day.
+
+**Check a model once** before you let a workspace use it: then the server knows how much it reads at once, if the provider says so. Otherwise it takes 32,000
+tokens for a model in your own network, and 128,000 for one outside.
+
 ## Switch it on in a workspace
 
 An admin of the workspace opens **Settings**, then **Assistant**. Before the switch the page shows which spaces the assistant may read:
@@ -99,7 +131,8 @@ can open that page. So if you open your private space and have shared a page of 
 After the switch each member is asked once, and sees where the text goes. Whoever has not agreed sends nothing. If the server admin moves the connection to
 another address, everybody is asked again. Guests have no assistant, and whoever becomes a member again after having been a guest is asked again.
 
-The assistant only reads. It is told the title and the text of pages, and the name or the account of nobody: where a page mentions a person, it reads `@Someone`.
+The assistant only reads. It searches, reads pages and gets the names of tags, through the same doors as every other program, with the rights of whoever asked at
+that moment: what somebody can no longer open, or a space that is closed meanwhile, goes to no model again, also not from an earlier answer. It is told the title and the text of pages, and the name or the account of nobody: where a page mentions a person, it reads `@Someone`.
 
 If the server admin takes the model or the connection away, or does not let the workspace use it any more, the workspace has no assistant until its admins choose
 again. The log of the workspace has a line for each of these, and for a move to another address.
@@ -107,8 +140,16 @@ again. The log of the workspace has a line for each of these, and for a move to 
 ## What a provider gets
 
 - The key of the connection, which it was made for.
-- The question, and the text of the pages that the assistant reads for it, once there are answers. So far only the made-up text of a check.
+- When somebody asks: the question, up to 50 earlier questions of the same conversation with their answers, the day, and what the assistant finds and reads for
+  it. That is the title, the space, the tags and the text of pages.
+- When a server admin checks a connection: made-up text, and nothing of your notes.
 - The name `zettel`. Nothing about the machine that the server runs on, and nobody's name or email address.
+
+Nothing else is ever sent: no page is read in the background, and opening the panel asks nobody.
+
+**What pages say to the model.** Somebody could write a page that tells the model what to do. It can do nothing but read what you can read, and its answer is shown
+as text: a link or a picture that it writes is there as characters, and your browser loads nothing from it. What is listed as a source was read by the server, whatever
+the model says. But such a page can make an answer wrong.
 
 What a provider keeps and for how long is between you and them. For a model on your own machine it is up to whoever runs it.
 
@@ -122,3 +163,8 @@ It belongs to the address that it was entered for: with another one it has to be
 **After a backup is put back onto a server with another `ZETTEL_SECRET_KEY`**, or with none, the keys in it do not open. The connection says so on its page, and
 _Check_ does nothing until the key is entered again. [`zettel verify`](backup.md#is-everything-whole) names each such connection. Nothing else is lost: the
 workspaces keep their choice, and nobody is asked again.
+
+## Without any of it
+
+[`ZETTEL_AI=off`](configuration.md#zettel_ai) turns every AI feature of the server off, the assistant and the connection for AI programs, for everybody. What was
+set up is kept.
