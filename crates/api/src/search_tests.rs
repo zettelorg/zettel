@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::Limit;
 
 #[test]
 fn a_place_in_the_results_is_a_rank_a_moment_and_a_page() {
@@ -108,7 +109,9 @@ fn a_search_answers_with_1_to_20_pages() {
     for (limit, is_fine) in [(0, false), (1, true), (20, true), (21, false)] {
         let search = json!({ "text": "soup", "limit": limit });
         let read = serde_json::from_value::<SearchRequest>(search);
-        assert_eq!(read.is_ok(), is_fine, "{limit}");
+        let limit_of = |read: SearchRequest| Limit::<SearchResponse>::read(read.limit).ok();
+        let limited = read.ok().and_then(limit_of).map(Limit::get);
+        assert_eq!(limited, is_fine.then_some(limit), "{limit}");
     }
 }
 

@@ -73,6 +73,7 @@ async fn a_rule_from_the_browser_counts_at_the_next_sign_in() -> Result<()> {
     assert_eq!(arrives().await?, family(WorkspaceRole::Member));
 
     let rules: Value = root.get(&rig.app, RULES).await?.json()?;
+    let rules = &rules["items"];
     assert_eq!(rules[0]["standing"], "counts");
     assert_eq!(rules[0]["made_by"], "Root");
     let change =

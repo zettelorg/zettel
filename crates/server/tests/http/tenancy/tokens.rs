@@ -192,6 +192,11 @@ async fn a_space_beside_the_whole_workspace_is_refused() -> Result<()> {
     let a = &world.a;
     let tokens = uri(a, "/tokens");
     let space = SpaceId::generate();
+    let listed = async || -> Result<ApiTokenList> {
+        let all = send(&app, &a.member, Method::GET, &tokens, Value::Null).await?;
+        all.json()
+    };
+    let before = listed().await?;
     for (reach, field) in [
         (
             json!({ "kind": "workspace", "space_id": space }),
@@ -212,8 +217,7 @@ async fn a_space_beside_the_whole_workspace_is_refused() -> Result<()> {
         let refused: zettel_api::ApiErrorBody = serde_json::from_slice(&answer.body)?;
         assert_eq!(refused.field.as_deref(), Some(field), "{reach}");
     }
-    let made = send(&app, &a.member, Method::GET, &tokens, Value::Null).await?;
-    assert_eq!(made.json::<ApiTokenList>()?.items, []);
+    assert_eq!(listed().await?, before, "a token was made");
     db.close().await
 }
 

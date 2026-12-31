@@ -343,7 +343,7 @@ Tasks [detached database 00000000-0000-7000-8000-000000000008] +7 rows";
         let there: Vec<_> = (0..100).map(|n| page(n, "a", 0, 0)).collect();
         let tree = json!({ "items": there, "next": null });
         let fake =
-            FakeApi::default().answers(format!("{route}?page_ids={}", ids.join(",")), 200, tree);
+            FakeApi::default().answers(format!("{route}?page_ids={}", ids.join("%2C")), 200, tree);
         let tools = Tools::read(&catalog_of_the_api()).unwrap();
         let answer = run(&tools, (TREE, json!({ "page_ids": ids })), &caller, &fake);
         let expected: Vec<_> = (0..100).map(|n| format!("a [{}]", number(n))).collect();

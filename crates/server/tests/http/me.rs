@@ -15,6 +15,8 @@ async fn a_body_that_is_not_acceptable_is_400_and_says_why() -> Result<()> {
     let app = App::new(&db);
     let too_long = format!(r#"{{"display_name":"{}"}}"#, "x".repeat(101));
     let name = Some("display_name");
+    // Where no part of it can be named.
+    let all = Some("body");
     for (body, why, field) in [
         (r#"{"display_name":"   "}"#, "must not be empty", name),
         (r#"{"display_name":"a\u0000b"}"#, "control characters", name),
@@ -30,9 +32,9 @@ async fn a_body_that_is_not_acceptable_is_400_and_says_why() -> Result<()> {
             "`title` is not known here",
             Some("title"),
         ),
-        (r#"{"display_name":"x"} y"#, "trailing characters", None),
-        ("not json", "expected", None),
-        ("", "EOF", None),
+        (r#"{"display_name":"x"} y"#, "trailing characters", all),
+        ("not json", "expected", all),
+        ("", "EOF", all),
     ] {
         let call = app.call(Method::PATCH, "/api/me").cookie(&ana).json(body);
         let answer = call.send().await?;

@@ -213,7 +213,8 @@ async fn a_file_with_an_address_goes_to_the_route_that_fetches_it() {
         ),
         (
             json!({ "page_id": id, "url": url, "content": null, "name": null, "show": null }),
-            json!({ "url": url, "show": true }),
+            // For the route it says the same as nothing.
+            json!({ "url": url, "name": null, "show": true }),
         ),
         (
             json!({ "page_id": id, "url": url, "name": "a b.png", "show": false }),
