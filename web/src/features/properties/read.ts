@@ -70,8 +70,10 @@ function readTicked(text: string): Read {
 
 function readUrl(text: string): Read {
   const typed = text.trim();
-  // An address is mostly typed without its beginning.
-  const url = /^[a-z][a-z0-9+.-]*:/i.test(typed) ? typed : `https://${typed}`;
+  // An address is mostly typed without its beginning. Digits behind a colon are the port of a server.
+  const url = /^(?:mailto|tel):|^[a-z][a-z0-9+.-]*:(?!\d)/i.test(typed)
+    ? typed
+    : `https://${typed}`;
   const isAddress = URL.canParse(url) && /^(?:https?|mailto|tel):/i.test(url) && !/\s/.test(typed);
   if (!isAddress) return wrong(`“${text}” is no address.`);
   return url.length > limits.link_chars
