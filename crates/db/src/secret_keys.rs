@@ -38,8 +38,19 @@ pub enum KeyUse {
     Present,
     /// Another one has taken its place, and there may be something that is still sealed with it.
     Before,
+    /// The same, and a server has started without it since, with no key from before in its settings: it is lost, or whoever
+    /// runs the server has forgotten it and was told.
+    Missing,
     /// The same, and a server has seen that nothing is.
     Over,
+}
+
+/// Which keys from before are in the settings of a server.
+#[derive(Debug, Clone, Copy)]
+pub enum Others<'a> {
+    /// None, and nothing is said about any.
+    Unnamed,
+    Named(&'a [KeyId]),
 }
 
 /// Of which keys from before nothing is left.
@@ -58,38 +69,53 @@ impl Db {
     ///
     /// Fails if the query fails.
     pub async fn secret_keys(&self) -> Result<Vec<(KeyId, KeyUse)>, DbError> {
-        let rows: Vec<(Vec<u8>, bool, bool)> = sqlx::query_as(
-            "SELECT id, is_present, nothing_left_at IS NOT NULL FROM secret_keys ORDER BY first_used_at, id",
+        let rows: Vec<(Vec<u8>, bool, bool, bool)> = sqlx::query_as(
+            "SELECT id, is_present, nothing_left_at IS NOT NULL, missing_since IS NOT NULL FROM secret_keys ORDER BY first_used_at, id",
         )
         .fetch_all(&self.pool)
         .await?;
-        let keys = rows.into_iter().map(|(id, is_present, is_over)| {
-            let id = <[u8; KeyId::BYTES]>::try_from(id);
-            let id = id.map_err(|other| {
-                DbError::Internal(anyhow::anyhow!("a key id of {} bytes", other.len()))
-            })?;
-            let is = match (is_present, is_over) {
-                (true, _) => KeyUse::Present,
-                (false, false) => KeyUse::Before,
-                (false, true) => KeyUse::Over,
-            };
-            Ok((KeyId(id), is))
-        });
+        let keys = rows
+            .into_iter()
+            .map(|(id, is_present, is_over, is_missing)| {
+                let id = <[u8; KeyId::BYTES]>::try_from(id);
+                let id = id.map_err(|other| {
+                    DbError::Internal(anyhow::anyhow!("a key id of {} bytes", other.len()))
+                })?;
+                let is = match (is_present, is_over, is_missing) {
+                    (true, ..) => KeyUse::Present,
+                    (false, true, _) => KeyUse::Over,
+                    (false, false, true) => KeyUse::Missing,
+                    (false, false, false) => KeyUse::Before,
+                };
+                Ok((KeyId(id), is))
+            });
         keys.collect()
     }
 
-    /// From now on everything new is sealed with `present`. The key that was the present one, and those of `before` that
-    /// nobody has heard of, are keys from before. Changes nothing if all of that is so already.
+    /// From now on everything new is sealed with `present`. The key that was the present one, and those that are named and
+    /// that nobody has heard of, are keys from before. If none is named, those that are not over are missing. Changes nothing
+    /// if all of that is so already.
     ///
     /// # Errors
     ///
     /// Fails if a query fails.
-    pub async fn use_secret_key(&self, present: KeyId, before: &[KeyId]) -> Result<(), DbError> {
+    pub async fn use_secret_key(&self, present: KeyId, others: Others<'_>) -> Result<(), DbError> {
         let known = self.secret_keys().await?;
-        let is_new = |key: &KeyId| known.iter().all(|(known, _)| known != key);
-        if known.contains(&(present, KeyUse::Present)) && !before.iter().any(is_new) {
+        let is_settled = |key: &KeyId| {
+            let is = known.iter().find(|(known, _)| known == key);
+            is.is_some_and(|(_, is)| *is != KeyUse::Missing)
+        };
+        let is_so = match others {
+            Others::Unnamed => known.iter().all(|(_, is)| *is != KeyUse::Before),
+            Others::Named(before) => before.iter().all(is_settled),
+        };
+        if is_so && known.contains(&(present, KeyUse::Present)) {
             return Ok(());
         }
+        let before = match others {
+            Others::Unnamed => &[],
+            Others::Named(before) => before,
+        };
         let before: Vec<Vec<u8>> = before.iter().map(|key| key.0.to_vec()).collect();
         let mut tx = self.write(Unnamed::Machine).await?;
         // One server starts at a time. Should there be two after all, the second one finds what the first has written.
@@ -104,18 +130,26 @@ impl Db {
         .await?;
         sqlx::query(
             "INSERT INTO secret_keys (id, is_present) VALUES ($1, TRUE)
-             ON CONFLICT (id) DO UPDATE SET is_present = TRUE, nothing_left_at = NULL",
+             ON CONFLICT (id) DO UPDATE SET is_present = TRUE, nothing_left_at = NULL, missing_since = NULL",
         )
         .bind(present.0.to_vec())
         .execute(tx.conn())
         .await?;
         sqlx::query(
             "INSERT INTO secret_keys (id, is_present) SELECT DISTINCT id, FALSE FROM unnest($1::bytea[]) AS id
-             ON CONFLICT (id) DO NOTHING",
+             ON CONFLICT (id) DO UPDATE SET missing_since = NULL",
         )
         .bind(before)
         .execute(tx.conn())
         .await?;
+        if matches!(others, Others::Unnamed) {
+            sqlx::query(
+                "UPDATE secret_keys SET missing_since = now()
+                  WHERE NOT is_present AND nothing_left_at IS NULL AND missing_since IS NULL",
+            )
+            .execute(tx.conn())
+            .await?;
+        }
         tx.commit().await
     }
 
@@ -136,7 +170,7 @@ impl Db {
         };
         let mut tx = self.write(Unnamed::Machine).await?;
         sqlx::query(
-            "UPDATE secret_keys SET nothing_left_at = now()
+            "UPDATE secret_keys SET nothing_left_at = now(), missing_since = NULL
               WHERE NOT is_present AND nothing_left_at IS NULL AND ($2::bytea[] IS NULL OR id = ANY($2))
                 AND EXISTS (SELECT 1 FROM secret_keys p WHERE p.is_present AND p.id = $1)",
         )

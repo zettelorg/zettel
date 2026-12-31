@@ -310,6 +310,9 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // names the token that it asked with: the second one finds another token or none, or nobody who is being asked
         // about, or writes the same again.
         "sso/asking/answer.rs: give_token_up",
+        "sso/asking/answer.rs: set_token_aside",
+        // At its start a server forgets which tokens the one before it could not open.
+        "sso/asking/answer.rs: try_closed_tokens_again",
         "sso/asking/due.rs: ask_about",
         // When the secret of the provider was used, to the minute. Its first use ends the one before, and the second finds
         // that done.

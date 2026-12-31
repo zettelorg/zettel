@@ -97,7 +97,6 @@ struct HeldRow {
     sid: Option<String>,
     email: Option<String>,
     auth_time: OffsetDateTime,
-    refresh_sealed: Option<Vec<u8>>,
 }
 
 impl Db {
@@ -214,9 +213,8 @@ impl Db {
         if let ConfirmedBy::Password { session, .. } = by {
             end_replaced(&mut tx, session.replaces).await?;
         }
-        take_held(tx.conn(), secret).await?;
+        let refresh = take_held(tx.conn(), secret).await?;
         let email = row.email.map(decode).transpose()?;
-        let refresh = row.refresh_sealed.map(SealedRefreshToken::new);
         let person = ProviderPerson {
             issuer,
             subject: &row.subject,
@@ -309,7 +307,7 @@ async fn read_held(
     question: ConnectionId,
 ) -> Result<HeldRow, DbError> {
     let row: Option<HeldRow> = sqlx::query_as(
-        "SELECT user_id, session_id, password_sha256, subject, sid, email, auth_time, refresh_sealed
+        "SELECT user_id, session_id, password_sha256, subject, sid, email, auth_time
            FROM sso_pending_links
           WHERE secret_sha256 = $1 AND issuer = $2 AND id = $3 AND expires_at > now()",
     )
@@ -344,19 +342,19 @@ async fn require_asker(
 }
 
 /// Whoever deletes the row connects the account. A second yes, or a reset that came first, finds
-/// nothing.
+/// nothing. The token is the one that is there now: since it was read, the server may have sealed it with another key.
 async fn take_held(
     conn: &mut PgConnection,
     secret: &SecretHash<PendingSecret>,
-) -> Result<(), DbError> {
-    let taken = sqlx::query("DELETE FROM sso_pending_links WHERE secret_sha256 = $1")
-        .bind(secret.as_bytes())
-        .execute(conn)
-        .await?;
-    if taken.rows_affected() == 0 {
-        return Err(Refusal::NOTHING_TO_CONFIRM.into());
-    }
-    Ok(())
+) -> Result<Option<SealedRefreshToken>, DbError> {
+    let taken: Option<(Option<Vec<u8>>,)> = sqlx::query_as(
+        "DELETE FROM sso_pending_links WHERE secret_sha256 = $1 RETURNING refresh_sealed",
+    )
+    .bind(secret.as_bytes())
+    .fetch_optional(conn)
+    .await?;
+    let (sealed,) = taken.ok_or(Refusal::NOTHING_TO_CONFIRM)?;
+    Ok(sealed.map(SealedRefreshToken::new))
 }
 
 async fn start_session_of(

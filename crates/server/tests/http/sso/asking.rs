@@ -440,10 +440,12 @@ async fn a_token_is_stored_sealed_and_for_one_person() -> Result<()> {
     let swap = "UPDATE sso_refresh_tokens t SET sealed = o.sealed
                   FROM sso_refresh_tokens o WHERE o.subject <> t.subject";
     it.0.db.run(swap, &[]).await?;
-    it.asks_until("both are given up", async || {
-        Ok(it.stored().await?.is_empty())
+    let aside = "SELECT subject FROM sso_refresh_tokens WHERE closed_at IS NOT NULL";
+    it.asks_until("both are set aside", async || {
+        Ok(it.0.count(aside).await? == 2)
     })
     .await?;
+    assert_eq!(it.stored().await?.len(), 2, "a key may be missing");
     assert_eq!(it.0.provider.requests().token, asked);
     it.close().await
 }

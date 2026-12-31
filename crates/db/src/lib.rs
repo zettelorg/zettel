@@ -70,7 +70,7 @@ pub use principal::{
 pub use removal::Removed;
 pub use scope::{CameWith, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
-pub use secret_keys::{Emptied, KeyId, KeyUse};
+pub use secret_keys::{Emptied, KeyId, KeyUse, Others};
 pub use signal::{AccountSignal, Committed, KnownTo, PageSet, Readers, WorkspaceSignal};
 pub use steps::in_time;
 pub use stub::NotBuilt;
