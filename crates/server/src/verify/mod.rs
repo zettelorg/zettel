@@ -22,6 +22,7 @@ use zettel_api::{AiConnectionId, PageId, PublicLinkId, WorkspaceId};
 use zettel_db::body::Damage;
 use zettel_db::comments::DamagedComment;
 use zettel_db::files::{BlobDamage, FilePlace};
+use zettel_db::public::ClosedAddress;
 use zettel_db::{Db, DbError, Totals, Walk, is_unreadable};
 
 use crate::vault::SecretKey;
@@ -66,6 +67,7 @@ pub enum News {
     DamagedAddress {
         link: PublicLinkId,
         page: PageId,
+        why: ClosedAddress,
     },
     /// A thread of a page has no comment, or what is stored of it or of a comment cannot be read.
     DamagedComment(DamagedComment),
@@ -97,7 +99,9 @@ impl Sealed {
         }
     }
 
-    fn damaged(self) -> u64 {
+    /// How many of them do not open.
+    #[must_use]
+    pub fn damaged(self) -> u64 {
         match self {
             Self::None | Self::NotLookedAt { .. } => 0,
             Self::Looked { damaged, .. } => damaged,
@@ -136,6 +140,9 @@ pub struct Verified {
     pub keys: Sealed,
     /// The addresses of public links that a server with a secret key has kept to show them again.
     pub sealed_addresses: Sealed,
+    /// How many of the damaged ones open with the secret key and are not the address of their link. The others were
+    /// sealed with another key, or cannot be told from that.
+    pub damaged_sealed_addresses: u64,
     /// Those that one without a secret key has kept, as they are.
     pub plain_addresses: u64,
     /// Those of them that are not the address by which their link is found.

@@ -287,7 +287,7 @@ async fn an_address_is_kept_for_its_people_with_a_key_and_without_one() -> Resul
     server.stop().await?;
     let ran = elsewhere.run(&["verify"]).await?;
     let one = format!(
-        "Public link {} of page {}: its address does not open.\n",
+        "Public link {} of page {}: its address does not open with the ZETTEL_SECRET_KEY that is set here.\n",
         below.link.id.0, pages.root.0
     );
     ensure!(ran.code == 1 && ran.out.contains(&one), "{ran:?}");
@@ -338,10 +338,32 @@ async fn an_address_is_kept_for_its_people_with_a_key_and_without_one() -> Resul
         ran.code == 0 && ran.out.contains(all_open) && ran.out.contains(plain_opens),
         "{ran:?}"
     );
-    let server = with_key.start().await?;
+    let server = with_key.clone().start().await?;
     let owner = Person::signed_in(server.url(), &world.a.owner)?.member_of(world.a.id);
     let asked = shown(&owner, pages.child, &plain.link).await?;
     ensure!(is_same(&asked), "it is lost with a key");
     server.stop().await?;
+
+    // One address of each kind is damaged under the right key. No other key is asked for.
+    let damage =
+        "UPDATE public_links SET secret_sha256 = sha256(secret_sha256) WHERE id = $1::uuid";
+    for link in [&below.link, &plain.link] {
+        db.run(damage, &[&link.id.0.to_string()]).await?;
+    }
+    let ran = with_key.run(&["verify"]).await?;
+    for (link, page, wrong) in [
+        (&below.link, pages.root, "its address opens, and"),
+        (
+            &plain.link,
+            pages.child,
+            "its address is stored as it is, and",
+        ),
+    ] {
+        let (link, page) = (link.id.0, page.0);
+        let line =
+            format!("Public link {link} of page {page}: {wrong} is not the one of the link.\n");
+        ensure!(ran.code == 1 && ran.out.contains(&line), "{ran:?}");
+    }
+    ensure!(!ran.out.contains("Set the secret key"), "{ran:?}");
     db.close().await
 }
