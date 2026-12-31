@@ -2,11 +2,12 @@ import { useState } from "react";
 
 import { messageAt } from "@/api/form-problem";
 import { unknownOutcome } from "@/api/outcome";
+import { spaceMeans } from "@/api/spaces";
 import type { AccessLevel, Space } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { FormDialog, problemIn } from "@/features/settings";
 import { useFormDraft } from "@/lib/form-draft";
-import { Select, TextField } from "@/ui";
+import { Select, showToast, TextField } from "@/ui";
 
 import { editRefusals, useCreateSpace, useSpaceEdit } from "./use-spaces";
 
@@ -60,8 +61,14 @@ function IconField({ value, onValueChange, error }: IconFieldProps) {
 
 const inputs = { name: "name", icon: "icon" } as const;
 
+export interface NewSpaceDialogProps {
+  onClose: () => void;
+  /** Whether a toast says where the space is: for screens that do not show it by themselves. */
+  says?: boolean;
+}
+
 /** A name, an icon and who can open it. Whoever makes a space has full access to it. */
-export function NewSpaceDialog({ onClose }: { onClose: () => void }) {
+export function NewSpaceDialog({ onClose, says = false }: NewSpaceDialogProps) {
   const workspace = useWorkspace();
   const draft = useFormDraft(`new-space:${workspace.id}`, (kept) => ({
     name: kept.text("name", ""),
@@ -81,13 +88,18 @@ export function NewSpaceDialog({ onClose }: { onClose: () => void }) {
           ...(icon.trim() !== "" && { icon: icon.trim() }),
           ...(everyone !== null && { everyone }),
         },
-        { onSuccess: onClose },
+        {
+          onSuccess: ({ name: made }) => {
+            onClose();
+            if (says) showToast({ title: `“${made}” is in the sidebar, under Spaces.` });
+          },
+        },
       ),
     );
   return (
     <FormDialog
       title="New space"
-      description="A space holds pages that are shared the same way. You get full access to it."
+      description={spaceMeans(workspace.name)}
       submitLabel="Create space"
       pending={create.isPending}
       ready={name.trim() !== ""}

@@ -8,6 +8,7 @@ import { fromNow } from "@/lib/from-now";
 import { PageHeading } from "@/lib/page-heading";
 import { Skeleton } from "@/ui";
 
+import { FirstLook } from "./first-look";
 import { PageLink } from "./page-link";
 import { useFavourites, useRecent, type Kept } from "./personal";
 import { pathOf, shortPath, type Sources } from "./place";
@@ -147,6 +148,9 @@ export function HomePanel() {
     <div className="mx-auto max-w-measure px-gutter py-10 shell:py-14">
       <PageHeading title={name} className="wrap-anywhere" />
       <RoleLine />
+      {spaces !== undefined && !recent.failed && (
+        <FirstLook spaces={spaces} opened={recent.list?.length} />
+      )}
       <List
         title="Recently opened"
         empty="The pages you open are listed here, the last one first."

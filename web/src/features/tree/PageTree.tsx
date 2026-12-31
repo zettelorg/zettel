@@ -12,10 +12,12 @@ import {
 
 import { pageIdOf } from "@/api/page-ref";
 import type { PageId, Space } from "@/api/types";
+import { makesSpaces, ownSpace } from "@/api/spaces";
 import { useMe, useWorkspace } from "@/app/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { ContextMenu, showToast } from "@/ui";
 
+import { SpacesMenu } from "./about-spaces";
 import { DropLine } from "./DropLine";
 import { stepMove, stillThere, type RowList, type Step } from "./drop-target";
 import { parentKey, parentOf, type Tree } from "./model";
@@ -233,7 +235,15 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
       case "label":
         return <LabelRowView key={row.key} row={row} top={placed.top} height={placed.height} />;
       case "group":
-        return <GroupRowView key={row.key} row={row} drop={row.key === dropOn} {...placed} />;
+        return (
+          <GroupRowView
+            key={row.key}
+            row={row}
+            drop={row.key === dropOn}
+            menu={row.key === menu.openKey}
+            {...placed}
+          />
+        );
       case "page":
         return (
           <PageRowView
@@ -261,7 +271,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
         isAboutAll ? (
           <SeveralMenu keys={selected.keys} rows={selected.meant(asked)} on={events} />
         ) : (
-          <RowMenu row={asked} on={events} sharing={role !== "guest"} />
+          <RowMenu row={asked} on={events} sharing={role !== "guest"} spaces={makesSpaces[role]} />
         )
       }
       onOpenChange={menu.onOpenChange}
@@ -291,6 +301,14 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
             else commands.intent(intent);
           }}
           reveal={currentKey === null ? null : { key: currentKey, token: currentKey }}
+          above={
+            // The heading is the first row, and stands still among those that are drawn.
+            list.rows[0]?.kind === "label" && (
+              <span className="absolute top-0 right-1 flex h-row items-end pb-0.5">
+                <SpacesMenu />
+              </span>
+            )
+          }
           overlay={<DropLine mark={drag.mark} rowHeight={rowHeight} />}
         >
           {draw}
@@ -302,6 +320,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
 
 /** What the sidebar says below the tree when the tree is not the whole story. */
 function TreeNotice({ view, spaces }: { view: TreeView; spaces: readonly Space[] }) {
+  const me = useMe().user_id;
   if (!view.complete) {
     return (
       <p className="px-2 py-1.5 text-xs text-pretty text-ink-muted">
@@ -312,9 +331,11 @@ function TreeNotice({ view, spaces }: { view: TreeView; spaces: readonly Space[]
   if (view.tree.byId.size > 0) return null;
   return (
     <p className="px-2 py-1.5 text-sm text-pretty text-ink-muted">
-      {spaces.length === 0
-        ? "Nothing has been shared with you yet."
-        : "No pages yet. “New page” starts the first one."}
+      {spaces.length === 0 && "Nothing has been shared with you yet."}
+      {spaces.length > 0 &&
+        (ownSpace(spaces, me) === undefined
+          ? "No pages yet. “New page” starts the first one."
+          : "“New page” starts a page in Private. To start one in a space, point at the space and press its +.")}
     </p>
   );
 }

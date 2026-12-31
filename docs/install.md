@@ -52,7 +52,8 @@ It prints a line that ends with an address such as `http://localhost:8080/setup#
 first account and the first workspace, and is the admin of the server. After that the link is of no use, and there is no new
 one. Until then every start prints a new link, also after you have changed the address, and only the last one works.
 
-You invite everybody else from inside Zettel, under **Settings → Members**.
+You invite everybody else from inside Zettel, under **Settings → Members**. They come into that workspace: a workspace is a group of people and their
+pages. To keep topics apart you need no second one. Make a space, from the menu of **Spaces** in the sidebar.
 
 ## Who can reach it
 

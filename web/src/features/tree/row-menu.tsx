@@ -13,8 +13,10 @@ import {
 } from "lucide-react";
 
 import { hasTabs } from "@/lib/desktop";
+import { newSpace } from "@/lib/new-space";
 import { MenuItem, MenuSeparator } from "@/ui";
 
+import { MenuWords } from "./about-spaces";
 import type { Step } from "./drop-target";
 import { canEdit, countedPages } from "./names";
 import { placeIn, type ItemRow, type PageRow } from "./rows";
@@ -117,6 +119,8 @@ export interface RowMenuProps {
   on: MenuEvents;
   /** Whether the reader may see who a page is shared with: everyone but a guest. */
   sharing: boolean;
+  /** Whether the reader may make spaces. */
+  spaces: boolean;
 }
 
 /**
@@ -124,14 +128,26 @@ export interface RowMenuProps {
  * button on the row. A reader who may not change the page still gets its link, and who it is
  * shared with.
  */
-export function RowMenu({ row, on, sharing }: RowMenuProps) {
+export function RowMenu({ row, on, sharing, spaces }: RowMenuProps) {
   // The menu was open when somebody took the page away: nothing in it would still work.
   if (row === null) return <MenuItem disabled>This page is no longer there</MenuItem>;
   if (row.kind === "group") {
     return (
-      <MenuItem icon={Plus} onClick={() => on.add(row)}>
-        New page
-      </MenuItem>
+      <>
+        {row.isOwn && (
+          <MenuWords>
+            For your own pages. Nobody else can open them, unless you share one.
+          </MenuWords>
+        )}
+        <MenuItem icon={Plus} onClick={() => on.add(row)}>
+          New page
+        </MenuItem>
+        {row.group === "team" && spaces && (
+          <MenuItem icon={Plus} onClick={newSpace.ask}>
+            New space…
+          </MenuItem>
+        )}
+      </>
     );
   }
   return (

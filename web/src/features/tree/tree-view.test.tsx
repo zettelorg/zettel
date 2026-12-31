@@ -146,7 +146,7 @@ describe("a long tree", () => {
     await user.keyboard("{Home}");
     expect(row("Engineering")).toHaveFocus();
     expect(drawn().length).toBeLessThanOrEqual(60);
-    expect(tree.style.height).toBe(`${(10_000 + 3) * 30}px`);
+    expect(tree.style.height).toBe(`${(10_000 + 4) * 30}px`);
   });
 
   it("keeps the row with focus in the document when it is scrolled away", async () => {
@@ -247,7 +247,13 @@ describe("before there is a tree", () => {
 
   it("says how to start when there are no pages yet", async () => {
     await openTree({ pages: [] });
-    expect(screen.getByText(/No pages yet/)).toBeInTheDocument();
+    // Each place says what comes of a page there: nobody new has read anything before.
+    expect(screen.getByText("No pages yet. Only you see them.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "“New page” starts a page in Private. To start one in a space, point at the space and press its +.",
+      ),
+    ).toBeInTheDocument();
     expect(rowNames()).toEqual(["Engineering", "Private"]);
   });
 });
