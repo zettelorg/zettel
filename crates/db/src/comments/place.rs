@@ -34,6 +34,7 @@ use super::write::{add, room_for_thread, to_store, vanished};
 use crate::body::{Writer, generation_column, seq_column};
 use crate::cleanup::{BATCH, BATCHES, LIMIT};
 use crate::inbox::tell_anew;
+use crate::search::read_again;
 use crate::signal::AskedBy;
 use crate::tree::announce_changed;
 use crate::write::retry;
@@ -208,9 +209,9 @@ impl Db {
                 }
             });
             if let Some((id, signals)) = self.placings.stored(confirmed) {
-                // Nobody searches for a comment.
                 let committed = Committed::Workspace { id, signals };
                 self.hub.announce(committed, AskedBy::Nobody);
+                self.read_again_due.notify_one();
             }
         }
     }
@@ -305,6 +306,8 @@ pub(crate) async fn confirm_marks(
         .await?;
         if thread.rows_affected() > 0 {
             tell_anew(conn, (body.workspace, mark.thread())).await?;
+            // From now on the page is found by it, whatever becomes of this server.
+            read_again(conn, body.workspace, body.page).await?;
         }
     }
     Ok(())

@@ -2,7 +2,7 @@
 //!
 //! Search has the ids of the tags of each page, so whoever puts a tag on a page or takes it off calls
 //! [`touch_search`] for the page in the same transaction. The pages are found by what their tags are called as well: so
-//! another name of a tag, and its end, has all of them read again (`search_anew`). Until that is done Postgres has the
+//! another name of a tag, and its end, has all of them read again, a little later (`search/again.rs`). Until that is done Postgres has the
 //! last word on which pages have a tag, and no other one ever gets its id. A new colour changes nothing there.
 
 use sha2::{Digest as _, Sha256};
@@ -17,7 +17,7 @@ use super::by_name::NamedTag;
 use super::read::{TagRow, knows, lists_with_tag};
 use super::several::{TagsByPage, changed, tags_of};
 use crate::codec::decode;
-use crate::search::touch_search;
+use crate::search::{read_again_of_tag, touch_search};
 use crate::tree::{LivePage, announce_changed, position};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Constraint, Db, DbError, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
@@ -295,9 +295,10 @@ impl Db {
         .await?;
         announce(&mut tx, tag).await?;
         if after.name != before.name {
-            search_anew(&mut tx, tag).await?;
+            read_again_of_tag(tx.conn(), scope.workspace_id(), tag).await?;
         }
         tx.commit().await?;
+        self.read_again_due.notify_one();
         Ok(after)
     }
 
@@ -317,7 +318,7 @@ impl Db {
             return Ok(());
         };
         announce(&mut tx, tag).await?;
-        search_anew(&mut tx, tag).await?;
+        read_again_of_tag(tx.conn(), scope.workspace_id(), tag).await?;
         // The tag goes off the pages with it.
         sqlx::query("DELETE FROM property_options WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
@@ -326,7 +327,9 @@ impl Db {
             .await?;
         let name = &gone.name;
         tx.audit(&WorkspaceAudit::TagDeleted { tag, name }).await?;
-        tx.commit().await
+        tx.commit().await?;
+        self.read_again_due.notify_one();
+        Ok(())
     }
 
     /// Puts a tag on a page, unless it is there. The answer has the tags of the page after that.
@@ -434,26 +437,6 @@ async fn announce(tx: &mut WorkspaceTx, tag: TagId) -> Result<(), DbError> {
     let lists = lists_with_tag(tx.conn(), workspace, tag).await?;
     let lists = lists.into_iter().map(AccessListId).collect();
     tx.signal(WorkspaceSignal::TagsChanged(lists));
-    Ok(())
-}
-
-/// Has search read the pages again that a tag is on: they are found by what it is called.
-async fn search_anew(tx: &mut WorkspaceTx, tag: TagId) -> Result<(), DbError> {
-    let workspace = tx.scope().workspace_id();
-    let pages: Vec<Uuid> = sqlx::query_scalar(
-        "UPDATE pages SET search_version = gen_random_uuid()
-          WHERE workspace_id = $1 AND id IN (SELECT page_id FROM property_values
-                                              WHERE workspace_id = $1 AND option_id = $2)
-         RETURNING id",
-    )
-    .bind(workspace.0)
-    .bind(tag.0)
-    .fetch_all(tx.conn())
-    .await?;
-    if !pages.is_empty() {
-        let pages = pages.into_iter().map(PageId).collect();
-        tx.signal(WorkspaceSignal::SearchedAnew(pages));
-    }
     Ok(())
 }
 

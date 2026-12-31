@@ -47,7 +47,7 @@ use zettel_server::collab::WriterDb;
 use zettel_server::sso::{SsoConfig, run_sso_questions};
 use zettel_server::{
     AppState, Collab, Config, Cpu, PublicUrl, Search, VERSION, follow_the_list,
-    log_filter_from_env, run_imports, run_previews,
+    log_filter_from_env, read_pages_again, run_imports, run_previews,
 };
 
 use crate::serve::Patience;
@@ -261,6 +261,7 @@ async fn run_server() -> anyhow::Result<()> {
     let stopping = state.shutdown().clone();
     jobs.spawn(run_imports(state.clone(), writer.clone(), cpu, stopping));
     jobs.spawn(run_previews(state.clone(), state.shutdown().clone()));
+    jobs.spawn(read_pages_again(db.clone(), state.shutdown().clone()));
     jobs.spawn(run_sso_questions(state.clone(), state.shutdown().clone()));
     jobs.spawn(follow_the_list(state.clone(), state.shutdown().clone()));
     // Until the last save.

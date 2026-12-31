@@ -512,7 +512,7 @@ impl Writer {
 }
 
 /// The two places that all the text of a page lies between, whatever page it is: its beginning and its end.
-const WORDS: (&str, &str) = ("010764656661756c7441", "010764656661756c7400");
+pub(crate) const WORDS: (&str, &str) = ("010764656661756c7441", "010764656661756c7400");
 
 /// The same numbers for the same `seed`.
 fn dice(seed: u64) -> TestRng {

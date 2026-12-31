@@ -72,6 +72,9 @@ pub(crate) async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorl
     ImportWorld::create(db, workspace, &pages).await?;
     AssistantWorld::create(db, workspace).await?;
     AssistantWorld::talk(db, workspace, &workspace.member, pages.child).await?;
+    let again = "INSERT INTO search_again (workspace_id, pages) VALUES ($1::uuid, ARRAY[$2::uuid])";
+    let ids = [workspace.id.0.to_string(), pages.root.0.to_string()];
+    db.run(again, &ids.each_ref().map(String::as_str)).await?;
     Ok(pages)
 }
 

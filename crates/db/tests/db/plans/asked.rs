@@ -136,12 +136,6 @@ pub(super) async fn reads(
         )
         .await?;
     round
-        .ask(
-            (who, "what is said about results"),
-            db.said_about(scope, &found[..20]),
-        )
-        .await?;
-    round
         .ask((who, "a long text"), db.text_of_page(scope, popular))
         .await?;
     let (named, nobody) = (found.iter().copied().collect(), BTreeSet::new());

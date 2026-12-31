@@ -5,6 +5,7 @@
 //! page leaves this server on the word of the index: [`Confirmed`] and [`FoundPage`] come from here, for a
 //! reader and at one moment.
 
+mod again;
 mod check;
 mod feed;
 mod moves;
@@ -15,6 +16,7 @@ mod shown;
 
 use zettel_api::PageId;
 
+pub(crate) use again::{read_again, read_again_of_tag};
 pub use check::{Confirmed, PageFilters};
 pub use feed::{PageToIndex, PagesToIndex, SearchVersion};
 pub(crate) use moves::Moves;
@@ -28,7 +30,8 @@ use crate::codec::uuids;
 use crate::write::WorkspaceTx;
 
 /// Has search read these pages again, after a change that is not in their own rows, such as a tag. Whatever
-/// changes in a row of `pages` does so by itself: see the trigger `pages_new_search_version`.
+/// changes in a row of `pages` does so by itself: see the trigger `pages_new_search_version`. Where there can be very many
+/// of them, `again.rs` does it later.
 ///
 /// # Errors
 ///

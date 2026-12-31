@@ -101,6 +101,12 @@ impl Library {
         .await
     }
 
+    /// What the server does by itself a little later, for what very many pages have.
+    async fn read_again(&self) -> Result<()> {
+        while self.app.database().read_again_step().await? {}
+        Ok(())
+    }
+
     async fn close(self) -> Result<()> {
         self.app.stop().await;
         self.db.close().await

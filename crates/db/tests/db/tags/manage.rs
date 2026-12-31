@@ -10,7 +10,7 @@ use zettel_api::{
 use zettel_db::{Constraint, DbError, WorkspaceSignal};
 use zettel_test_support::fixtures::{PageWorld, TagWorld};
 
-use super::{name, new, rename, tagged, told_of_a_tag, touched};
+use super::{name, new, read_all_again, rename, tagged, told_of_a_tag, touched};
 use crate::support::{refused_as, scope, token_scope};
 use crate::tenancy::{code, tenant_rows};
 use crate::tree::support::{Stage, announced};
@@ -181,6 +181,9 @@ async fn search_reads_the_pages_again_for_a_new_name_alone() -> Result<()> {
         (same, vec![pages.child, pages.trashed]),
     ] {
         db.edit_tag(&stage.member, tags.internal, &edit).await?;
+        // Nobody waits for that.
+        assert_eq!(touched(&stage, &mut known).await?, BTreeSet::new());
+        read_all_again(&stage).await?;
         let touched = touched(&stage, &mut known).await?;
         assert_eq!(touched, read_again.into_iter().collect(), "{edit:?}");
     }

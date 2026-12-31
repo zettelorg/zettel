@@ -67,6 +67,6 @@ pub use previews::{LinkPreviews, run_previews};
 pub use redacted::Redacted;
 pub use router::router;
 pub use scim::follow_the_list;
-pub use search::Search;
+pub use search::{Search, read_pages_again};
 pub use state::AppState;
 pub use vault::SecretKey;

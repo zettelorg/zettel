@@ -2,7 +2,7 @@
 
 /// Tables that keep rows of a deleted workspace until those are removed. **Nothing reads one of them for
 /// somebody who is no member, and no job does.** Whoever adds a table decides that, and says it here.
-pub(super) const UNTIL_REMOVED: [&str; 34] = [
+pub(super) const UNTIL_REMOVED: [&str; 35] = [
     "ai_connection_workspaces",
     // Numbers of tokens for each day, today among them. Only the limits of a member who asks read them, and
     // `Db::clean_up` removes old ones.
@@ -44,6 +44,8 @@ pub(super) const UNTIL_REMOVED: [&str; 34] = [
     "properties",
     "property_options",
     "property_values",
+    // `Db::read_again_step` leaves out deleted workspaces.
+    "search_again",
     "spaces",
     "workspace_storage",
 ];

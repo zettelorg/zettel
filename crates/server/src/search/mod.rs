@@ -1,5 +1,6 @@
 //! Finding pages by what is on them, and the index that does it.
 
+mod again;
 mod backlog;
 mod copy;
 mod desk;
@@ -23,6 +24,7 @@ mod stale_tests;
 mod testing;
 mod wanted;
 
+pub use again::read_pages_again;
 pub use service::Search;
 
 use std::sync::Arc;
