@@ -31,6 +31,7 @@ mod cases_spaces;
 mod cases_sso;
 mod cases_tags;
 mod cases_tenancy;
+mod cases_tree;
 mod cases_versions;
 mod confined;
 mod effects;
