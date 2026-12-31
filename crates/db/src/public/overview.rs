@@ -4,12 +4,11 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    NoNext, PageId, PagePublicLinks, PartOf, PublicAbove, PublicLink, PublicLinkEnding,
-    PublicLinkId, PublicLinkPage, PublicLinkSettings, PublicLinkStanding, WorkspacePublicLink,
-    WorkspacePublicLinks, WorkspaceRole,
+    NoNext, PageId, PagePublicLinks, PartOf, PublicAbove, PublicLink, PublicLinkAddress,
+    PublicLinkEnding, PublicLinkId, PublicLinkPage, PublicLinkSettings, PublicLinkStanding,
+    WorkspacePublicLink, WorkspacePublicLinks, WorkspaceRole,
 };
 
-use super::address::AddressKeeping;
 use super::manage::manages;
 use super::{not_over, shows_page_cte};
 use crate::access::{as_reader, readable_cte, readable_level};
@@ -25,7 +24,7 @@ macro_rules! link_columns {
             "l.id, l.name, l.shows, l.ends_at, l.made_at, l.opened, l.last_opened_at,
              l.made_by, maker.display_name AS maker_name, l.kept_by, keeper.display_name AS keeper_name,
              keeper.disabled_by_provider AS rests, ",
-            $crate::public::address::is_sealed!()
+            $crate::public::address::is_kept!()
         )
     };
 }
@@ -50,12 +49,12 @@ pub(super) struct LinkRow {
     kept_by: Uuid,
     keeper_name: String,
     rests: bool,
-    is_sealed: bool,
+    is_kept: bool,
 }
 
 impl LinkRow {
-    /// The link for somebody who may know everything about it, on a server that keeps addresses or does not.
-    pub(super) fn read(self, addresses: AddressKeeping) -> Result<PublicLink, DbError> {
+    /// The link for somebody who may know everything about it.
+    pub(super) fn read(self) -> Result<PublicLink, DbError> {
         let row = self;
         let kept_by = person(Some(row.kept_by), Some(row.keeper_name))?;
         Ok(PublicLink {
@@ -70,7 +69,11 @@ impl LinkRow {
                 shows: decode(row.shows.as_str())?,
                 ends_at: row.ends_at.map(Into::into),
             },
-            address: addresses.of(row.is_sealed),
+            address: if row.is_kept {
+                PublicLinkAddress::Kept
+            } else {
+                PublicLinkAddress::ShownOnce
+            },
             made_by: person(row.made_by, row.maker_name)?,
             made_at: row.made_at.into(),
             kept_by: kept_by.ok_or_else(|| {
@@ -117,9 +120,9 @@ struct ListedRow {
 impl ListedRow {
     /// The link as an admin sees it. Of a page that they cannot open they learn neither what it is called nor
     /// what its link is called: somebody who can open it chose both.
-    fn read(self, addresses: AddressKeeping) -> Result<WorkspacePublicLink, DbError> {
+    fn read(self) -> Result<WorkspacePublicLink, DbError> {
         let row = self;
-        let mut link = row.link.read(addresses)?;
+        let mut link = row.link.read()?;
         let page = match (row.title, row.level) {
             (Some(title), Some(level)) => PublicLinkPage::Page {
                 page_id: PageId(row.page_id),
@@ -178,7 +181,7 @@ impl Db {
             async { Ok(own.fetch_all(&self.pool).await?) },
             async { Ok(above.fetch_all(&self.pool).await?) },
         )?;
-        let links = own.into_iter().map(|row| row.read(self.addresses));
+        let links = own.into_iter().map(LinkRow::read);
         Ok(PagePublicLinks {
             allowed,
             above: read_all(above)?,
@@ -223,7 +226,7 @@ impl Db {
             tokio::try_join!(self.public_links_allowed(scope.workspace_id()), async {
                 Ok(rows.fetch_all(&self.pool).await?)
             },)?;
-        let links = rows.into_iter().map(|row| row.read(self.addresses));
+        let links = rows.into_iter().map(ListedRow::read);
         let links: Vec<WorkspacePublicLink> = links.collect::<Result<_, _>>()?;
         let (items, next) = part::cut(links, wanted.limit, |listed| listed.link.id);
         Ok(WorkspacePublicLinks {

@@ -80,7 +80,7 @@ controllers:
           # What the keys of language model providers, the addresses of public links and what the sign-in provider is
           # asked with are sealed with before they are stored: 64 hexadecimal digits, which `openssl rand -hex 32`
           # makes. From a Secret, or in a file. Without it no provider with a key is connected, the address of a public
-          # link is shown once, and changes at the sign-in provider count only at the next sign-in.
+          # link is stored as it is, and changes at the sign-in provider count only at the next sign-in.
           # ZETTEL_SECRET_KEY:
           #   valueFrom: { secretKeyRef: { name: zettel, key: secret-key } }
           # ZETTEL_SECRET_KEY_FILE: /run/secrets/zettel-key

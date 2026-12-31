@@ -11,7 +11,6 @@ export type SecretKind =
   | "invite_link"
   | "reset_link"
   | "api_token"
-  | "public_link"
   | "provider_secret"
   | "link_address";
 
@@ -19,7 +18,7 @@ export type SecretKind =
  * A link or a token that the server hands out. It lives in the state of the screen that asked for
  * it, until its dialog closes: never in the query cache, which may be saved, and never in storage.
  * A mutation that receives one passes it to the screen and returns the rest. All but one kind are
- * shown once: `link_address` is the address of a public link that the server keeps, and shows
+ * shown once: `link_address` is the address of a public link, which the server keeps and shows
  * again to whoever has full access to the page.
  */
 export interface Secret {
@@ -54,13 +53,6 @@ const texts: Record<SecretKind, SecretTexts> = {
     once: "This link is shown only this once. Copy it now and give it to the person the account belongs to.",
     lost: "If it gets lost, make another one, which replaces this link.",
     closing: "Close without the link? It cannot be shown again.",
-  },
-  public_link: {
-    title: "Copy the public link",
-    label: "Public link",
-    once: "This address is shown only this once. Copy it now and give it to whoever should read the page. Anybody who has it can read the page, without an account.",
-    lost: "If it gets lost, make a new address for the link. The old one then stops working.",
-    closing: "Close without the address? It cannot be shown again.",
   },
   link_address: {
     title: "Copy the address of the public link",

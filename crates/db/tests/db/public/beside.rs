@@ -12,7 +12,7 @@ use tokio::task::JoinSet;
 use zettel_api::{
     ApiErrorCode, GrantChange, Grantee, PasswordSignIn, PublicLinkId, SetGrant, UserChange, UserId,
 };
-use zettel_db::public::{AddressKeeping, KeptAddress, SealedAddress};
+use zettel_db::public::{KeptAddress, SealedAddress};
 use zettel_db::{Db, DbError, InstanceAdmin};
 
 use super::consent::is_public;
@@ -240,7 +240,7 @@ async fn a_link_beside_one_whose_time_is_over_is_told_as_well() -> Result<()> {
 #[tokio::test]
 async fn who_gets_an_address_is_asked_under_the_lock_of_the_workspace() -> Result<()> {
     let stage = Stage::new().await?;
-    let db = stage.db.clone().with_link_addresses(AddressKeeping::Kept);
+    let db = &stage.db;
     let (owner, member) = (&stage.owner, &stage.member);
     let page = stage.pages.restricted;
     db.set_page_grant(member, page, full(owner)).await?;
@@ -273,7 +273,6 @@ async fn who_gets_an_address_is_asked_under_the_lock_of_the_workspace() -> Resul
     // the database, where nobody outside sees them wait.
     let asking = {
         let other = Db::from_pool(stage.test_db.pool().clone());
-        let other = other.with_link_addresses(AddressKeeping::Kept);
         let owner = owner.clone();
         start(async move { other.show_public_link_address(&owner, page, link.id).await })
     };

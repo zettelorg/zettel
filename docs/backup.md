@@ -54,7 +54,7 @@ The search index needs no backup. It is in a volume of its own, `search-index`, 
 
 **Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there. If it has a `ZETTEL_SECRET_KEY`, keep that copy in
 another place than the backup: whoever has both can read the keys of your providers, gets the address of every public link, which opens its page, and can ask your sign-in
-provider about people as this server does.
+provider about people as this server does. Without a `ZETTEL_SECRET_KEY` the addresses of public links are in the backup as they are.
 
 ## Try a backup out
 
@@ -82,7 +82,7 @@ docker compose run --rm --publish 127.0.0.1:8081:8080 -e DATABASE_URL=postgres:/
 ```
 
 Open `http://127.0.0.1:8081` on the same machine, sign in as always, and copy what you need. Nothing that you do there changes the real one. It has no secret key, so it
-cannot use what the real one asks your sign-in provider with: each of those tokens is good for one time. For the same reason it copies no address of a public link. **Do the same with a copy
+cannot use what the real one asks your sign-in provider with: each of those tokens is good for one time. It cannot copy the address of a public link either that was sealed with the key. **Do the same with a copy
 of the disk, or of the whole database, that runs beside the real one.** `Ctrl+C` ends it. Then take the second database away:
 
 ```sh
@@ -162,7 +162,7 @@ docker compose run --rm zettel verify
 
 It reads every table, opens every page as the server does, and compares every file with the checksum from its upload. If the server keeps keys of providers of
 language models, it opens each with `ZETTEL_SECRET_KEY`, which the command above has from `.env` as the server does, and so it does with the address of each
-public link that is kept to be copied again. It changes nothing, and people can go on working. 100,000 pages take about a minute.
+public link that is sealed with it. An address that is stored as it is needs no key. It changes nothing, and people can go on working. 100,000 pages take about a minute.
 
 | It ends with | which means                                                                        |
 | ------------ | ---------------------------------------------------------------------------------- |
@@ -187,8 +187,8 @@ that it has not looked at them, and ends with 0.
 **If it names a public link:** its address was sealed with another `ZETTEL_SECRET_KEY` than the one that is set now, or what is stored of it is damaged. The link
 still opens its page for everybody who has the address. Only copying the address again is over. Set the secret key that the server had when the link was made, or
 open the page that it names, then **Share**, and give the link a new address there, which ends the old one. Only somebody with full access to that page can do
-that, or end the link. The nightly job deletes no old backup until no such link is left. Without any `ZETTEL_SECRET_KEY` the command only counts these
-addresses, as it does with the keys.
+that, or end the link. The nightly job deletes no old backup until no such link is left. Without any `ZETTEL_SECRET_KEY` the command only counts the
+addresses that are sealed, as it does with the keys, and still looks at those that are stored as they are.
 
 It does not look at the older versions of pages, and it cannot know about a page that is missing altogether.
 

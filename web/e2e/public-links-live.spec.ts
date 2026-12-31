@@ -24,7 +24,7 @@ import {
   path,
   publicPart,
   type Reach,
-  shownOnce,
+  shownAddress,
   title,
   visitor,
   write,
@@ -88,7 +88,7 @@ test("1. whoever has a page open sees that it becomes public and stops being pub
   await expect(heading(page, "Plan")).toBeVisible();
   const part = await publicPart(page, "Plan");
   await makeLink(page, part, "Press");
-  await shownOnce(page).getByRole("button", { name: "I have copied it" }).click();
+  await shownAddress(page).getByRole("button", { name: "Done" }).click();
   await expect(linkRow(part, "Press")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(badge(page)).toBeVisible();
@@ -273,8 +273,8 @@ test("6. the address of a new link stays on the screen, unasked, while the addre
   await page.goto(pageAddress(letters));
   await expect(heading(page, "Letters")).toBeVisible();
   await makeLink(page, await publicPart(page, "Letters"), "");
-  const once = shownOnce(page);
-  await expect(once).toBeVisible();
+  const shown = shownAddress(page);
+  await expect(shown).toBeVisible();
   await expect(page).toHaveURL(/\/p\/letters-[0-9a-f]{32}$/);
 
   // And once more when the page gets another title, from whomever.
@@ -285,11 +285,11 @@ test("6. the address of a new link stays on the screen, unasked, while the addre
   expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
   await expect(page).toHaveURL(/\/p\/letters-to-lisbon-[0-9a-f]{32}$/);
 
-  // The app did both by itself. Nobody left, so nobody is asked whether to give the address up.
-  await expect(once.getByRole("alert")).toHaveCount(0);
-  await expect(once.getByRole("textbox", { name: "Public link" })).toHaveValue(/\/shared\/[^/]+$/);
-  await once.getByRole("button", { name: "I have copied it" }).click();
-  await expect(once).toBeHidden();
+  // The app did both by itself. Nobody left, so the address is still there.
+  await expect(shown.getByRole("alert")).toHaveCount(0);
+  await expect(shown.getByRole("textbox", { name: "Address" })).toHaveValue(/\/shared\/[^/]+$/);
+  await shown.getByRole("button", { name: "Done" }).click();
+  await expect(shown).toBeHidden();
   const part = page
     .getByRole("dialog", { name: "Share “Letters to Lisbon”" })
     .getByRole("region", { name: "Public links" });

@@ -68,12 +68,9 @@ export const newLink = (part: Locator) => part.getByRole("button", { name: "New 
 export const linkRow = (part: Locator, name: string) =>
   part.getByRole("listitem").filter({ hasText: name });
 
-/** The dialog with an address that the server keeps: it can be had again, so it holds nobody back. */
+/** The dialog with the address of a link: it can be had again, so it holds nobody back. */
 export const shownAddress = (page: Page) =>
   page.getByRole("dialog", { name: "Copy the address of the public link" });
-
-/** The dialog with an address that a server without a secret key hands out: it is shown once. */
-export const shownOnce = (page: Page) => page.getByRole("dialog", { name: "Copy the public link" });
 
 /** Makes a link with the form above the list. A dialog with its address follows. */
 export async function makeLink(page: Page, part: Locator, name: string): Promise<void> {

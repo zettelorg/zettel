@@ -166,14 +166,14 @@ describe("the public links of a page, for somebody with full access", () => {
     expect(kept).not.toContain(SECRET);
   });
 
-  it("says why a link that was shown once cannot be copied, and gives it a new address", async () => {
+  it("says why a link from before addresses were kept cannot be copied, and gives it a new address", async () => {
     const old = aPublicLink({ address: "shown_once" });
     const { user, api, row } = await open(() => asked([old]), {
-      [`POST ${L}/address`]: () => ({ link: old, address: ADDRESS }),
+      [`POST ${L}/address`]: () => ({ link: aPublicLink(), address: ADDRESS }),
     });
     const item = await row("No name");
     expect(item).toHaveTextContent(
-      "Its address was shown once, when the link was made, and this server has not kept it. So it cannot be copied here.",
+      "This link is from before this server kept the addresses of links, so its address cannot be copied here.",
     );
     expect(within(item).queryByRole("button", { name: /Copy address/ })).not.toBeInTheDocument();
     await user.click(within(item).getByRole("button", { name: RENEW }));
@@ -183,10 +183,11 @@ describe("the public links of a page, for somebody with full access", () => {
     expect(question).toHaveTextContent("The address you gave out before stops working at once");
     expect(api.calls(`POST ${L}/address`)).toHaveLength(0);
     await user.click(within(question).getByRole("button", { name: "Make new address" }));
-    // The server keeps none here either, so this one is shown once as well.
-    const shown = await screen.findByRole("dialog", { name: "Copy the public link" });
-    expect(within(shown).getByLabelText("Public link")).toHaveValue(ADDRESS);
-    expect(shown).toHaveTextContent("This address is shown only this once.");
+    const shown = await screen.findByRole("dialog", {
+      name: "Copy the address of the public link",
+    });
+    expect(within(shown).getByLabelText("Address")).toHaveValue(ADDRESS);
+    expect(shown).toHaveTextContent("You can copy it again from the list of links");
   });
 
   it("says so when the server cannot read an address that it keeps", async () => {

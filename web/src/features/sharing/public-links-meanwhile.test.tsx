@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { keys } from "@/api/keys";
-import { SURE_MS } from "@/api/named-once";
+import type { PublicLink } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { aPublicLink } from "@/test/sharing";
 
@@ -171,17 +171,18 @@ describe("a list of links that could not be reloaded", () => {
 describe("a new link that the server has made before", () => {
   const already = () =>
     apiFailure("already_done", { made: { kind: "public_link", public_link_id: plain.id } });
-  const TAKE_BACK = "Take it back and make another";
 
   /** The form for a new link, whose request comes to `answers` one after the other. */
   async function making(...answers: (() => ReturnType<typeof apiFailure>)[]) {
-    const shownOnce = aPublicLink({ id: plain.id, address: "shown_once" });
-    const opened = await open(() => asked([shownOnce]), {
-      [`POST ${P}/public-links`]: () => answers.shift()?.() ?? { link: plain, address: ADDRESS },
-      [`DELETE ${L}`]: () => null,
+    let listed: PublicLink[] = [];
+    const opened = await open(() => asked(listed), {
+      [`POST ${P}/public-links`]: () => {
+        listed = [plain];
+        return answers.shift()?.() ?? { link: plain, address: ADDRESS };
+      },
+      [`POST ${L}/address/read`]: () => ({ kind: "address", address: ADDRESS }),
     });
-    const { user, part, row } = opened;
-    await row("No name");
+    const { user, part } = opened;
     const form = async () => {
       await user.click(within(part).getByRole("button", { name: "New link…" }));
       return within(await screen.findByRole("dialog", { name: "New public link" }));
@@ -192,40 +193,16 @@ describe("a new link that the server has made before", () => {
     throw new TypeError("Failed to fetch");
   };
 
-  it("is not taken back when it may be in use by now: the next press makes another one beside it", async () => {
-    const { user, api, form } = await making(lost, already);
+  it("is shown with its address, and no second one is made", async () => {
+    const { user, api, form, row } = await making(lost, already);
     const first = await form();
     await user.click(first.getByRole("button", { name: "Make link" }));
     await first.findByText(/We don't know if the link was made/);
-    await user.click(first.getByRole("button", { name: "Cancel" }));
-
-    // She found it in the list and gave its address to Ben. An hour later she wants one for Cy.
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 30 * SURE_MS);
-    const second = await form();
-    await user.click(second.getByRole("button", { name: "Make link" }));
-    await second.findByText(/This was done, but the answer got lost/);
-    expect(second.queryByText(/Take it back/)).not.toBeInTheDocument();
-    expect(second.queryByRole("button", { name: TAKE_BACK })).not.toBeInTheDocument();
-
-    await user.click(second.getByRole("button", { name: "Make link" }));
-    expect(await screen.findByDisplayValue(ADDRESS)).toBeInTheDocument();
-    expect(api.calls(`POST ${P}/public-links`)).toHaveLength(3);
-    expect(api.calls(`DELETE ${L}`)).toEqual([]);
-  });
-
-  it("is taken back in the form that has just said so, and never by one that is opened later", async () => {
-    const { user, api, form } = await making(already, already);
-    const first = await form();
     await user.click(first.getByRole("button", { name: "Make link" }));
-    expect(await first.findByRole("button", { name: TAKE_BACK })).toBeInTheDocument();
-    await user.click(first.getByRole("button", { name: "Cancel" }));
-
-    // She may have given it a new address in the list meanwhile.
-    const later = await form();
-    expect(later.queryByRole("button", { name: TAKE_BACK })).not.toBeInTheDocument();
-    await user.click(later.getByRole("button", { name: "Make link" }));
-    await user.click(await later.findByRole("button", { name: TAKE_BACK }));
     expect(await screen.findByDisplayValue(ADDRESS)).toBeInTheDocument();
-    expect(api.calls(`DELETE ${L}`)).toHaveLength(1);
+    expect(api.calls(`POST ${L}/address/read`)[0]?.path).toMatchObject({ link_id: plain.id });
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(await row("No name")).toBeInTheDocument();
+    expect(api.calls(`DELETE ${L}`)).toEqual([]);
   });
 });

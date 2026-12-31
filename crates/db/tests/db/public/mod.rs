@@ -52,7 +52,7 @@ pub(super) fn address_with(
     (NewAddress::new(place, hash, kept), hash)
 }
 
-/// The same with nothing kept, as a server without a secret key makes it.
+/// The same with nothing kept, as a version made it that kept none.
 pub(super) fn address(scope: &Scope, link: PublicLinkId) -> (NewAddress, Hash) {
     address_with(scope, link, KeptAddress::ShownOnce)
 }

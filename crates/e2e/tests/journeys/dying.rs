@@ -24,7 +24,7 @@ const SECRET_KEY: &str = "9d2c5b7e1f4a60833ce8a1d47b06f5923ad1c4e87f0b6952d3e8a7
 const MARKS_LEFT: &str = "SELECT l.thread_id::text FROM comment_marks_left l
     JOIN pages p ON p.id = l.page_id AND p.trashed_at IS NULL";
 
-/// A public link whose address is not stored with it, on a server that keeps addresses.
+/// A public link whose address is not stored with it, on a server that seals them.
 const WITHOUT_ADDRESS: &str = "SELECT id::text FROM public_links WHERE address_sealed IS NULL";
 
 async fn is_killed(rounds: Rounds) -> Result<()> {

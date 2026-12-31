@@ -208,7 +208,7 @@ each data file, and on a database as each migration leaves it, and its people fi
 and its history, a file, a tag, comments, a public link, an import, the preview of a link, the assistant with a key that
 still opens, somebody who came through a sign-in provider, a page that was recovered, and words that the old server was
 about to put back when it was killed. The public link is one from before addresses were kept: it opens its page, its
-row says that its address was shown once, and a test of its own gives it a new one, which is kept.
+row says that its address cannot be copied, and a test of its own gives it a new one, which is kept.
 
 **What a release owes this test.** Once a release is out, and before the next migration is merged:
 

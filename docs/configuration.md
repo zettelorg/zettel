@@ -856,8 +856,8 @@ Error: ZETTEL_EMBEDS="no" must be on or off, or true or false
 ## The assistant
 
 Server admins connect a provider of language models in the browser, under **Server admin**, then **Assistant**. [assistant.md](assistant.md) says how, and
-what leaves your server then. Here is what the server needs to keep the key of such a provider. The same key keeps the addresses of
-[public links](#pages-for-everybody), so that they can be copied again, and what the server asks the [sign-in provider](#zettel_oidc_scopes) with.
+what leaves your server then. Here is what the server needs to keep the key of such a provider. The same key seals the addresses of
+[public links](#pages-for-everybody), and what the server asks the [sign-in provider](#zettel_oidc_scopes) with.
 
 ### `ZETTEL_SECRET_KEY`
 
@@ -865,21 +865,21 @@ What the server seals three things with before it stores them: the keys of provi
 signs in through a provider that gives one (`offline_access`). It is not in the database, so a copy of the database, such as a backup, gives nobody these keys, opens no page by a link, and
 asks no provider about anybody.
 
-- **Default:** none. The server keeps no keys then, and the address of a public link is shown once, when it is made. A provider that asks for no key, such as a model on your own machine, works without it.
+- **Default:** none. The server keeps no keys then, and stores the address of a public link as it is. The link and copying its address work the same. A provider that asks for no key, such as a model on your own machine, works without it.
 - **Values:** 64 hexadecimal digits, which `openssl rand -hex 32` makes
 - **Example:** `ZETTEL_SECRET_KEY=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7`
 - **Depends on:** nothing. Make one of your own, and keep a copy outside of the backup of the database.
 
 With another one, or without it, the server starts, and everything else works. Each connection with a key then says that its key has to be entered again.
-Every public link goes on opening its page, because a visitor is found by a checksum of the address, which needs no key. Only copying is over. A link
-that was made under no key, or any link on a server without one, says in the share dialog that its address cannot be copied, and offers a new address, which ends the old one. One
-that was made under another key still has **Copy address**, and says the same only once somebody has tried it.
+Every public link goes on opening its page, because a visitor is found by a checksum of the address, which needs no key. Only an address that was sealed with
+the other key cannot be copied any more: the share dialog says so when somebody tries it, and offers a new address, which ends the old one. An address that was stored
+without a key can still be copied after the server gets one. It stays as it is until the link gets a new address, which is sealed.
 What the server asked the sign-in provider with does not open either: it is given up, and each person's next sign-in brings another one.
 [`zettel verify`](#zettel-verify) reads this variable too, and names each connection and each public link whose key or address does not open with it.
 
 **Whoever has both the database and this key reads every page that has a public link**, as long as that link works, because the two together give its
-address. So keep them apart: the key in a secret of its own, never in a dump, and never beside the backups of the database. Without the key a dump has only the
-checksum, from which nobody gets an address. If a key may have got out together with a copy of the database, give each link a new address, or turn public
+address. Without a key the database alone is enough for that. So keep the two apart: the key in a secret of its own, never in a dump, and never beside the backups of the database. Without the key nobody gets an
+address out of what is sealed. If a key may have got out together with a copy of the database, give each link a new address, or turn public
 links off for the workspace and on again, which ends all of its links for good.
 
 ```console
@@ -927,8 +927,9 @@ take, and how fast they have to take it, is in [limits.md](limits.md#pages-for-e
 A page can have several links, [as many as this table says](#what-nobody-can-change), each with a name of its own, with what it shows (the page, or the page and those below it) and with the day on
 which it ends. So each reader, or each place where a link is written, can have one that is ended without the others. The share dialog of the page lists them,
 newest first, with when each was last opened. Only somebody with full access to the page, signed in in the browser, sees an address there: no admin of the
-workspace without that access, no API token, no AI client and not the assistant. With [`ZETTEL_SECRET_KEY`](#zettel_secret_key) an address can be copied
-again at any time, and each time is a line in the audit log of the workspace. Without it an address is shown once, when the link is made. The list of all links in
+workspace without that access, no API token, no AI client and not the assistant. An address can be copied
+again at any time, and each time is a line in the audit log of the workspace. A link that an older version of Zettel made can have none to
+copy, because that version did not keep it: the link goes on working, and the dialog says so and offers a new address. The list of all links in
 the settings of a workspace has their names and pages, and never an address.
 
 A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when an admin disables their account, or when a rule of
@@ -1241,7 +1242,7 @@ If it says `nobody is connected under`, the old address is not written as it was
 ### `zettel verify`
 
 Opens every page and reads every file, and says what is damaged. With the [`ZETTEL_SECRET_KEY`](#zettel_secret_key) of the server it also tries to open the key of
-every connection to a provider of language models and the address of every public link that is kept, and prints nothing of a key or an address. It changes
+every connection to a provider of language models and the address of every public link that is sealed, and prints nothing of a key or an address. It changes
 nothing, and people can go on working.
 [backup.md](backup.md#is-everything-whole) says what to do with what it says.
 

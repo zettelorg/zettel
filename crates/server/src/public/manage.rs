@@ -279,9 +279,8 @@ pub(crate) async fn revoke_public_link(
 /// For a person with full access to the page, at a browser, and for nobody else. Each time is written to the
 /// log of the workspace. It is a POST, though it changes nothing else: an answer with a secret in it, and a line
 /// in the log that says who asked, are only for a page of this server, and no link on another site leads here.
-/// `shown_once`: the address cannot be shown again. Nothing is kept of it, because the link is older than that or
-/// the server had no secret key, or what is kept does not open with the secret key that the server has now. A new
-/// address can be had. `not_found` also for a link that the page does not have.
+/// `shown_once`: the address cannot be shown again. Nothing is kept of it, because the link is older than that, or
+/// it was sealed with another secret key than the server has now. A new address can be had. `not_found` also for a link that the page does not have.
 /// `page_trashed`: the page is in the trash, where it has no link.
 #[utoipa::path(
     post,
@@ -322,8 +321,8 @@ pub(crate) async fn read_public_link_address(
             let (workspace, link) = (stored.place.workspace.0, stored.place.link.0);
             tracing::warn!(
                 %workspace, %link,
-                "the address of a public link does not open with the secret key of this server: `zettel verify` \
-                 names every one"
+                "the address of a public link does not open: ZETTEL_SECRET_KEY is another one than when it was \
+                 sealed, or is not set"
             );
             ShownAddress::ShownOnce
         }

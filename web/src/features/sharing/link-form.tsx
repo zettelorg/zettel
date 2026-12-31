@@ -1,7 +1,6 @@
 import { X } from "lucide-react";
 import { useState } from "react";
 
-import { REMAKE } from "@/api/errors";
 import { messageAt } from "@/api/form-problem";
 import { limits } from "@/api/limits";
 import type { PublicLinkSettings, PublicReach } from "@/api/types";
@@ -39,7 +38,7 @@ export interface LinkFormProps {
   /** What the fields begin with. */
   settings: PublicLinkSettings;
   /** The request, as its change has it. */
-  change: { isPending: boolean; error: Error | null; remakes?: boolean };
+  change: { isPending: boolean; error: Error | null };
   /** The screen's own words for the refusals of this change. */
   known: Refusals;
   /** What to say when no answer came: the whole sentence. */
@@ -89,7 +88,7 @@ export function LinkForm({
     <FormDialog
       title={title}
       description={description}
-      submitLabel={change.remakes === true ? REMAKE : submitLabel}
+      submitLabel={submitLabel}
       pending={change.isPending}
       ready={day === "" || (ends_at !== null && !over)}
       error={messageAt(problem, "form")}
