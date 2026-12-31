@@ -245,7 +245,7 @@ const each = events.flatMap(([often, name, happens]) =>
   Array.from({ length: often }, () => [name, happens] as const),
 );
 /** Many more of them: `VITE_ROUNDS=300`, and then others with `VITE_FROM=300`. */
-const rounds = Number(import.meta.env["VITE_ROUNDS"] ?? 8);
+const rounds = Number(import.meta.env["VITE_ROUNDS"] ?? 20);
 const from = Number(import.meta.env["VITE_FROM"] ?? 0);
 
 it.each(Array.from({ length: rounds }, (_, n) => from + n))(

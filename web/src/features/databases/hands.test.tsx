@@ -7,7 +7,7 @@ import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
 
-import { cellOf, openTasks } from "./testing/open";
+import { cellOf, openTasks, reload } from "./testing/open";
 import type { DatabaseServer } from "./testing/server";
 import { amount, aRow, aView, due, inOption, notes, points, status, tasks } from "./testing/things";
 
@@ -80,6 +80,21 @@ describe("somebody who is writing in a cell", () => {
     await user.clear(await screen.findByRole("textbox", { name: "Points of Row 2" }));
     await user.keyboard("7{Enter}");
     await waitFor(() => expect(stored(server, 2, points)).toEqual(amount(7)));
+  });
+});
+
+describe("a day that was chosen in the calendar", () => {
+  it("is there after a reload, also when nobody has pressed Done", async () => {
+    const { user, unmount } = await openTasks(rows(), few(due));
+    await user.click(await cellOf("Row 1", 1));
+    fireEvent.change(await screen.findByLabelText("Day"), { target: { value: "2026-12-24" } });
+    unmount();
+    await reload();
+    const { user: later, server } = await openTasks(rows(), few(due));
+    await later.click(within(await unsaved()).getByRole("button", { name: "Save it" }));
+    await waitFor(() =>
+      expect(stored(server, 1, due)).toMatchObject({ day: "2026-12-24", last_day: null }),
+    );
   });
 });
 
