@@ -153,6 +153,8 @@ test("a note whose text arrived, though no answer came, is not put there a secon
   await page.keyboard.type("Feed the cat\nAnd the fish");
   // The server takes the text, and its answer is lost on the way back.
   await page.route(TEXT, async (route) => {
+    // The page is read before anything is written there, and that has its answer.
+    if (route.request().method() === "GET") return route.continue();
     await route.fetch();
     await route.abort();
   });
