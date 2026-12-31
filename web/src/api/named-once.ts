@@ -1,4 +1,5 @@
 import { dropDraft, keepDraft, keptDraft, partOf } from "@/lib/drafts";
+import { holdLock, type PageLock } from "@/lib/page-lock";
 import { PATIENCE } from "@/lib/patience";
 
 import { newChangeKey, parseId } from "./boundary";
@@ -41,14 +42,15 @@ interface Unanswered {
   /** When it was first sent, in milliseconds. */
   at: number;
   /**
-   * The last moment at which a page may still wait for the answer, in milliseconds, or `NOBODY`. The
-   * page that sent it writes that down, and no name of the page: a tab that was duplicated has all
-   * that the first one has, so nothing kept in a tab tells the two apart.
+   * The last moment at which a page may still wait for the answer, in milliseconds, or `NOBODY`: also
+   * for a page that says with a lock that it waits. The page that sent it writes that down, and no name
+   * of the page: a tab that was duplicated has all that the first one has, so nothing kept in a tab
+   * tells the two apart.
    */
   waitsUntil: number;
 }
 
-/** No page waits for the answer: that moment is long past, wherever the clock is set to. */
+/** No note says that a page waits for the answer: that moment is long past, wherever the clock is set to. */
 const NOBODY = 0;
 
 /** How sure it is that a request which the server has done before is the same wish. */
@@ -111,31 +113,96 @@ function settles(error: unknown, isSecond: boolean): boolean {
 }
 
 /**
- * Whether nobody waits for the answer to this request any more. A page says so when the answer came
- * to nothing, and when it goes. One that died said nothing: until the time of its request is up, the
- * same request is another thing. It may be made twice then, which people see and can undo; taken
- * for the first one it would not be made at all.
+ * How this page tells every other one that it waits for the answer to a request. Where the browser has
+ * locks, it holds one of the name of the request, and a page that died waits for nothing from that
+ * moment on. Elsewhere it is the note, and a page that died has not taken it back: until the time of
+ * its request is up, the same request is another thing. It may be made twice then, which people see
+ * and can undo; taken for the first one it would not be made at all.
  */
+interface Waiting {
+  /** What the note says while this page waits. */
+  waitsUntil: number;
+  begin: () => void;
+  end: () => void;
+}
+
+function byNote(key: ChangeKey): Waiting {
+  const waitsUntil = Date.now() + PATIENCE;
+  return {
+    waitsUntil,
+    begin: () => waits(key, waitsUntil),
+    end: () => waits(key, NOBODY),
+  };
+}
+
+const LOCK = "zettel-unanswered:";
+
+function byLock(key: ChangeKey, held: PageLock): Waiting {
+  let lock: PageLock | null = held;
+  return {
+    waitsUntil: NOBODY,
+    begin: () => {
+      lock ??= holdLock(LOCK + key, "wait");
+    },
+    end: () => {
+      lock?.release();
+      lock = null;
+    },
+  };
+}
+
+/** Whether no note says that a page waits for the answer to this request, and this page does not. */
 const isOver = ({ key, waitsUntil }: Unanswered): boolean =>
   !flying.has(key) && Date.now() > waitsUntil;
+
+/** The names of the same request from before for which nobody waits, as far as a note can say. */
+const overBefore = (what: string): ChangeKey[] =>
+  unanswered().flatMap((one) => (one.what === what && isOver(one) ? [one.key] : []));
+
+/** The name that a request goes out under, and how this page says that it waits for the answer. */
+interface TakenUp {
+  key: ChangeKey;
+  waiting: Waiting;
+}
+
+/**
+ * Takes up the name of the same request from before if nobody waits under it, or else a new one.
+ * Whoever gets the lock of a name is the only one that waits under it, so of two pages that send the
+ * same request at once only one takes up the name from before.
+ */
+async function takeUp(what: string): Promise<TakenUp> {
+  const before = overBefore(what);
+  for (;;) {
+    const again = before.shift();
+    const key = again ?? newChangeKey();
+    const lock = holdLock(LOCK + key, "leave");
+    const given = await lock.given;
+    // The answer to the one from before may have come meanwhile.
+    if (given !== "taken" && (again === undefined || overBefore(what).includes(key))) {
+      flying.add(key);
+      return { key, waiting: given === "held" ? byLock(key, lock) : byNote(key) };
+    }
+    lock.release();
+  }
+}
 
 /** Sends a request that makes something, under the name that the same request had if it got no answer. */
 export async function namedOnce<Answer>(
   what: string,
   send: (named: Named) => Promise<Answer>,
 ): Promise<Answer> {
+  const { key, waiting } = await takeUp(what);
   const all = unanswered();
-  const before = all.find((one) => one.what === what && isOver(one));
+  const before = all.find((one) => one.key === key);
   const sentAt = Date.now();
-  const { key, at } = before ?? { key: newChangeKey(), at: sentAt };
-  const waitsUntil = sentAt + PATIENCE;
+  const at = before?.at ?? sentAt;
+  const { waitsUntil } = waiting;
   keep([...all.filter((one) => one !== before), { what, key, at, waitsUntil }]);
-  flying.add(key);
   const answered = new AbortController();
   const { signal } = answered;
   // A page that goes takes its requests along. One that the browser brings back has them still.
-  window.addEventListener("pagehide", () => waits(key, NOBODY), { signal });
-  window.addEventListener("pageshow", () => waits(key, waitsUntil), { signal });
+  window.addEventListener("pagehide", waiting.end, { signal });
+  window.addEventListener("pageshow", waiting.begin, { signal });
   // A clock that was set back since says nothing about how long ago it was.
   const ago = sentAt - at;
   const wish = ago >= 0 && ago < SURE_MS ? "the_same" : "maybe_another";
@@ -145,10 +212,10 @@ export async function namedOnce<Answer>(
     return answer;
   } catch (error) {
     if (settles(error, before !== undefined)) forget(key);
-    else waits(key, NOBODY);
     throw error;
   } finally {
     answered.abort();
     flying.delete(key);
+    waiting.end();
   }
 }
