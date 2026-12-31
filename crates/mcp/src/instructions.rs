@@ -25,7 +25,7 @@ Writing
 - Each change takes one call and happens at once.
 - `create_page` takes title, place, text, tags and files together.
 - `write_page`: `append` adds text at the end or under a heading, `exchange` replaces exact pieces of what `read_page` \
-shows, `replace` rewrites the whole page. For a small change use `exchange`.
+shows, `replace` rewrites the whole page. Prefer `exchange`.
 - To move, trash, restore or tag several pages, send all ids in one call.";
 
 /// Only for a token that can do it.
@@ -35,7 +35,7 @@ const READERS: &str = "\
 const UNDO: &str = "\
 Undo
 - Answers say what was there before. Send `was` back to `change_page` or `move_pages`, `undo_version_id` to \
-`restore_version`, and the ids that you put in the trash to `restore_pages`.";
+`restore_version`, and the ids of trashed pages to `restore_pages`.";
 
 const MARKDOWN: &str = "\
 Markdown
