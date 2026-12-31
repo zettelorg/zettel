@@ -295,18 +295,18 @@ says who: tell the person. That takes the scope `full`. To undo it, send each en
 === read_page
 Reads a page as Markdown, with its title, place, tags and the first 50 pages below it.
 
-Read it before you `exchange` or `replace` its text. If `parts` is more than 1, `headings` has what there is: ask for one with `heading`, or for the next `part`.
+Read it before you `exchange` or `replace` its text. Of several `parts` the first has `headings`: ask for one as `heading`, with each `part` of it, or the next `part`.
 
 {"readOnlyHint":true,"openWorldHint":false}
 {"anthropic/alwaysLoad":true}
 {
   "properties": {
     "expected": {
-      "description": "The `version` of the part before: refused if the page has changed",
+      "description": "`version` of the part before: refused if the page changed",
       "type": "string"
     },
     "heading": {
-      "description": "For only what stands under this heading",
+      "description": "Only what is under it. Send it with each `part`",
       "type": "string"
     },
     "page_id": {
@@ -314,7 +314,7 @@ Read it before you `exchange` or `replace` its text. If `parts` is more than 1, 
       "type": "string"
     },
     "part": {
-      "description": "Of a long text; 1 is the first",
+      "description": "Of a long text, from 1",
       "type": "integer"
     }
   },

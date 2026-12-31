@@ -3,21 +3,20 @@
 
 use zettel_api::{FoundSpace, SearchResponse, Space};
 use zettel_db::Scope;
-use zettel_find::{Certainty, Days, TitleHit, TitleIndex, TitleRow};
-use zettel_text::title_words;
+use zettel_find::{Certainty, Days, TitleHit, TitleIndex, TitleRow, Whole};
 
 use super::wanted::Wanted;
 use crate::app_error::AppError;
 use crate::{AppState, Lane};
 
-/// The spaces that the caller can open and that `wanted` names, the best first. None for a search that is limited to
-/// something, and for a later part of one.
+/// The spaces that the caller can open and that `wanted` names, the best first. None for a search that
+/// [asks for none](Wanted::asks_for_spaces).
 pub(super) async fn named(
     state: &AppState,
     scope: &Scope,
     wanted: &Wanted,
 ) -> Result<Vec<FoundSpace>, AppError> {
-    if !wanted.is_first_look_at_everything() {
+    if !wanted.asks_for_spaces() {
         return Ok(Vec::new());
     }
     let spaces = state.db().spaces(scope).await?;
@@ -27,8 +26,9 @@ pub(super) async fn named(
     Ok(found.await?)
 }
 
-/// Those whose names fit, as a title does. If one has every word, a guess is only in its way. And a guess has to be one for
-/// all of the text: a page is worth a look if it lacks a word, and a name of one or two words is then another name.
+/// Those whose names fit, as a title does. If one has every word as it was typed, a guess is only in its way. And a guess has
+/// to be one for all of the text: a page is worth a look if it lacks a word, and a name of one or two words is then another
+/// name.
 fn fitting(spaces: Vec<Space>, text: &str) -> Vec<FoundSpace> {
     let mut index = TitleIndex::default();
     index.replace((0..).zip(&spaces).map(|(number, space)| TitleRow {
@@ -41,13 +41,10 @@ fn fitting(spaces: Vec<Space>, text: &str) -> Vec<FoundSpace> {
     let hits = index.search(text);
     let is_complete = |hit: &&TitleHit| hit.certainty == Certainty::Complete;
     let has_complete = hits.iter().any(|hit| is_complete(&hit));
-    let words = |text: &str| title_words(text).words.len();
-    let typed = words(text);
     let space = |number: u32| spaces.get(usize::try_from(number).ok()?);
     let found = hits.iter().filter_map(|hit| {
-        let space = space(hit.number)?;
-        let fits = is_complete(&hit) || !has_complete && words(space.name.as_str()) == typed;
-        fits.then_some(space)
+        let fits = is_complete(&hit) || !has_complete && hit.whole != Whole::WordMissing;
+        space(hit.number).filter(|_| fits)
     });
     let found = found.map(|space| FoundSpace {
         id: space.id,
@@ -84,8 +81,17 @@ mod tests {
         // Nothing is called so, and this is what was meant.
         assert_eq!(found(&names, "gardn"), ["Garden"]);
         assert_eq!(found(&names, "familly recipes"), ["Family recipes"]);
+        // As many as if it had been typed right.
+        assert_eq!(found(&names, "recipies"), ["Recipes", "Family recipes"]);
         // Half of it is, more or less, and that is a search for something else.
-        for other in ["gardn history", "work on the roof", "recipe for soup"] {
+        for other in [
+            "gardn history",
+            "work on the roof",
+            "recipe for soup",
+            // As many words as the name of a space has.
+            "soup recipes",
+            "soup recipies",
+        ] {
             assert_eq!(found(&names, other), Vec::<String>::new(), "{other}");
         }
         assert_eq!(found(&names, "invoice"), Vec::<String>::new());

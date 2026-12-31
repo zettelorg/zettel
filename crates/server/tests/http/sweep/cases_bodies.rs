@@ -3,7 +3,7 @@
 use axum::http::StatusCode;
 use serde_json::json;
 
-use super::world::{Caller, World};
+use super::world::{Caller, EVERYTHING, World};
 use super::{Case, after_the_start, no_body, no_query};
 
 pub(super) fn on_page(world: &World, page: zettel_api::PageId) -> Vec<(&'static str, String)> {
@@ -63,7 +63,7 @@ pub(super) fn cases() -> Vec<Case> {
             path: read_by_all,
             query: |w| {
                 let version = String::from(w.read);
-                format!("?part=1&heading=A%20page%20of%20everything&expected={version}")
+                format!("?part=1&{EVERYTHING}&expected={version}")
             },
             body: no_body,
             caller: Caller::Guest,

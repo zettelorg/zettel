@@ -49,8 +49,9 @@ url: string,
  */
 tags: Array<TagName>, edited_at: Timestamp, subpages: Subpages, 
 /**
- * Parts belong together if they have the same version: send it as `expected` with the next one. That of one part among
- * several, or of what stands under a `heading`, does for `exchange` and not for `replace`.
+ * Parts belong together if they have the same version: send it as `expected` with the next one. What stands under a
+ * `heading` has a version of its own, which goes only with a `heading`. That version, and the one of a part among
+ * several, does for `exchange` and not for `replace`.
  */
 version: MarkdownVersion, 
 /**
@@ -66,8 +67,8 @@ part: PartNumber,
  */
 parts: PartNumber, 
 /**
- * The headings in that text if it has several parts, at most 100, those of the highest levels: each can be asked for as
- * `heading`. Left out if there are none.
+ * The headings in that text, with the first of several parts and with no other: at most 100, those of the highest
+ * levels. Each can be asked for as `heading`. Left out if there are none.
  */
 headings?: Array<string>, 
 /**

@@ -79,12 +79,12 @@ fn a_person_by_their_name_is_as_good_as_by_their_id() {
     assert_eq!(wanted.filters.authors, [by_id, by_name]);
 }
 
-/// Only such a search can be for a space.
+/// And one of somebody who still types asks for none either.
 #[test]
-fn a_search_that_is_limited_to_something_does_not_look_at_everything() {
-    let is_first = |json: Value| read(json).unwrap().is_first_look_at_everything();
-    assert!(is_first(json!({})));
-    assert!(is_first(
+fn a_search_that_is_limited_to_something_asks_for_no_spaces() {
+    let asks = |json: Value| read(json).unwrap().asks_for_spaces();
+    assert!(asks(json!({})));
+    assert!(asks(
         json!({ "title_only": true, "limit": 1, "sort": "edited_newest" })
     ));
     let after = SearchCursor::from(SearchPlace {
@@ -96,13 +96,14 @@ fn a_search_that_is_limited_to_something_does_not_look_at_everything() {
         page_id: PageId::generate(),
     });
     for limited in [
+        json!({ "typing": "in_progress" }),
         json!({ "text": " " }),
         json!({ "after": after }),
         json!({ "space_ids": [SpaceId::generate()] }),
         json!({ "tag_ids": [TagId::generate()] }),
         json!({ "created_from": "2026-01-01" }),
     ] {
-        assert!(!is_first(limited.clone()), "{limited}");
+        assert!(!asks(limited.clone()), "{limited}");
     }
 }
 

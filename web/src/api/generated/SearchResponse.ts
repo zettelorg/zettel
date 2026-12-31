@@ -10,8 +10,8 @@ import type { SearchHit } from "./SearchHit";
  */
 export type SearchResponse = { 
 /**
- * Spaces whose name fits the words, the best first, at most 5. Only in the first part of a search that is limited to
- * nothing, and left out if there are none.
+ * Spaces whose name fits the words, the best first, at most 5. Only in the first part of a `complete` search that
+ * is limited to nothing, and left out if there are none.
  */
 spaces?: Array<FoundSpace>, read_as: Array<ReadAs>, index: IndexState, items: Array<SearchHit>, 
 /**

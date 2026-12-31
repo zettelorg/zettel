@@ -1688,15 +1688,17 @@ along.
 === read_page
 Reads a page as Markdown, with its title, place, tags and the first 50 pages below it.
 
-Read it before you `exchange` or `replace` its text. If `parts` is more than 1, `headings` has what there is: ask for one with `heading`, or for the next `part`.
+Read it before you `exchange` or `replace` its text. Of several `parts` the first has `headings`: ask for one as `heading`, with each `part` of it, or the next `part`.
 
 Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller can see. `loses`
 names what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut between blocks, of
 about 40,000 characters each. With `heading` the text is that heading and all that stands under it, in parts of its own if
-it is long. A `count` of 1000 `subpages` stands for that many or more: `get_page_tree` has all of
+it is long: send the `heading` again with each `part`. The first of several parts has the `headings` of the text. A `count`
+of 1000 `subpages` stands for that many or more: `get_page_tree` has all of
 them. The `version` of a part, or of a heading, does for `exchange`, not for `replace`. Send it as `expected` with the next
 part: `body_changed` says then that the page has changed since, and that the parts do not fit together. `bad_request`: the
-page has no such `heading`, or several, and the message lists those that it has. `page_damaged`: the
+page has no such `heading`, or several, and the message lists those that it has, or `expected` is of the page and you ask
+for a `heading`, or the other way round. `page_damaged`: the
 content cannot be read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.
 
 {"readOnlyHint":true,"openWorldHint":false}
@@ -1705,13 +1707,13 @@ content cannot be read; the last version that can is at `recovery`. `conflict`: 
   "additionalProperties": false,
   "properties": {
     "expected": {
-      "description": "The `version` of the part before: refused if the page has changed",
+      "description": "`version` of the part before: refused if the page changed",
       "maxLength": 64,
       "minLength": 64,
       "type": "string"
     },
     "heading": {
-      "description": "For only what stands under this heading",
+      "description": "Only what is under it. Send it with each `part`",
       "format": "several-lines",
       "maxLength": 10000,
       "minLength": 1,
@@ -1722,7 +1724,7 @@ content cannot be read; the last version that can is at `recovery`. `conflict`: 
       "type": "string"
     },
     "part": {
-      "description": "Of a long text; 1 is the first",
+      "description": "Of a long text, from 1",
       "format": "int32",
       "maximum": 9999,
       "minimum": 1,

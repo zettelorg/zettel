@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use zettel_text::WordEnd;
 
 use crate::found::FoundBy;
-use crate::score::{Days, Visits};
+use crate::score::{Days, Visits, Whole};
 use crate::spelling::Speller;
 use crate::stage::Certainty;
 use crate::vocabulary::{Errors, FirstLetter, Similar, Vocabulary};
@@ -51,6 +51,9 @@ pub struct TitleHit {
     /// Whether the title has all that was typed. A word that is only in the texts looks misspelled here, so
     /// a guess should give way to pages that have it.
     pub certainty: Certainty,
+    /// How much of what was typed it was found by. A guess can have every word, each taken for the one that was typed, or
+    /// lack some.
+    pub whole: Whole,
 }
 
 /// A row while searching. No two have the same number.
