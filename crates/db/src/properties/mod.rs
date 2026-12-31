@@ -19,8 +19,13 @@ mod options;
 mod read;
 mod store;
 
+pub(crate) use cell::Cell;
 pub(crate) use change::{PageChange, SaidIn, change_values};
-pub(crate) use known::{Here, KnownProperties, fold_names, knows_all};
-pub(crate) use manage::{columns_are_told_apart, deleted_of, insert_property};
+pub(crate) use known::{Here, KnownProperties, fold, fold_names, kind_of, knows_all, stored_kind};
+pub(crate) use manage::{
+    MOST as MOST_PROPERTIES, columns_are_told_apart, deleted_of, insert_property,
+};
 pub(crate) use named::option_called;
+pub(crate) use options::MOST as MOST_OPTIONS;
 pub(crate) use read::Values;
+pub(crate) use store::{FirstValue, insert_first};

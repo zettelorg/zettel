@@ -14,8 +14,8 @@ use zettel_api::{
 use zettel_db::body::{FirstBody, PageContent, ServerLock, Writer, start};
 use zettel_db::files::{CHUNK_BYTES, Incoming, Sha256Hash, Stored};
 use zettel_db::imports::{
-    ImportJob, ImportStage, ImportedFile, ImportedPage, NewItem, NewItemState, PageOutcome,
-    PageText, Progress, ReadNote,
+    ImportJob, ImportStage, ImportedFile, ImportedPage, ImportedProperties, NewItem, NewItemState,
+    PageOutcome, PageText, Progress, ReadNote,
 };
 use zettel_db::{Db, DbError, Scope};
 use zettel_doc::blocks::{links, seed};
@@ -173,6 +173,7 @@ pub(super) fn page_with(
         text: text(*page, &item.title, blocks)?,
         goes_on: Vec::new(),
         tags: Vec::new(),
+        properties: ImportedProperties::default(),
         outcome: PageOutcome::Imported,
         warnings: Vec::new(),
     })

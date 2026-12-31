@@ -3,9 +3,11 @@
 //! What a page has comes back as it was, but for what cannot be carried to another workspace: **who may open it, who made
 //! it, and whoever it names**. Nobody gets access by an import, no link is published by one, and nobody is told anything.
 //! All ids are new. An id in the file only says which page, file or thread of the same file is meant: the reader gives it as a
-//! [`Foreign`](zettel_import::Foreign), and `rewrite.rs` alone puts one of ours in its place.
+//! [`Foreign`](zettel_import::Foreign), and `rewrite.rs` alone puts one of ours in its place, for
+//! what is on a page, with `threads.rs` and `properties.rs` for what is beside that.
 
 mod listing;
+mod properties;
 mod rewrite;
 mod threads;
 
@@ -16,7 +18,7 @@ use time::OffsetDateTime;
 use zettel_api::{
     BlockContent, ImageAlign, ImportWarning, ItemOrdinal, PageEdit, Timestamp, WarningCount,
 };
-use zettel_db::imports::{PageTimes, PastTime};
+use zettel_db::imports::{ImportedProperties, PageTimes, PastTime};
 use zettel_doc::blocks::held;
 use zettel_import::{EntryPath, ImportError, PageRoom, Pieces, Sheet, SheetId, ZettelExport};
 
@@ -70,6 +72,7 @@ fn extras(sheet: &Sheet) -> Extras {
             .times
             .map(|(created, edited)| PageTimes::new(past(created), past(edited))),
         threads: Vec::new(),
+        properties: ImportedProperties::default(),
     }
 }
 
@@ -114,7 +117,7 @@ pub(super) fn content<R: Read + Seek>(
         all: beside.room,
         is_last: beside.is_all,
     };
-    let pieces = match export.page(index(ordinal), room) {
+    let mut pieces = match export.page(index(ordinal), room) {
         Ok(Some(pieces)) => pieces,
         Ok(None) => return damaged(export, ordinal, unlinked, beside),
         Err(ImportError::NoRoom { .. }) => return Err(NoPages::NoRoom),
@@ -123,11 +126,13 @@ pub(super) fn content<R: Read + Seek>(
     let sheet = sheet(export, ordinal)?;
     let mut extras = extras(sheet);
     let mut rewrite = Rewrite::new(export, beside);
+    extras.properties = rewrite.properties(beside.places.page(ordinal), &mut pieces);
     let Pieces {
         blocks,
         threads,
         comments_left_out,
         is_damaged,
+        ..
     } = pieces;
     extras.threads = rewrite.threads(threads);
     rewrite.leave_out(comments_left_out);
@@ -183,7 +188,7 @@ pub(super) fn originals(sheet: &Sheet) -> [Option<&EntryPath>; 2] {
     [sheet.record.as_ref(), sheet.text.as_ref()]
 }
 
-/// What the list says of a page, with these files of it, and with what was `said` about it. None of the words are there
+/// What the list says of a page, with these files of it, its properties, and what was `said` about it. None of the words are there
 /// that a thread was about.
 pub(super) fn without_content<R: Read + Seek>(
     export: &mut ZettelExport<R>,
@@ -196,11 +201,12 @@ pub(super) fn without_content<R: Read + Seek>(
         // They are read all the same, and none is kept.
         Said::Counted => 0,
     };
-    let said = export.comments(index(ordinal), room)?;
+    let said = export.beside_content(index(ordinal), room)?;
     let sheet = sheet(export, ordinal)?;
     let mut extras = extras(sheet);
     let mut rewrite = Rewrite::new(export, beside);
-    if let Some(said) = said {
+    if let Some(mut said) = said {
+        extras.properties = rewrite.properties(beside.places.page(ordinal), &mut said);
         extras.threads = rewrite.threads(said.threads);
         rewrite.leave_out(said.comments_left_out);
         if said.is_damaged {

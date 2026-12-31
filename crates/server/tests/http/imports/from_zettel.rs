@@ -141,13 +141,18 @@ async fn call(
     Ok(answer.body)
 }
 
-async fn export(stage: &Stage, who: &Actor, workspace: WorkspaceId, of: &str) -> Result<Vec<u8>> {
+pub(super) async fn export(
+    stage: &Stage,
+    who: &Actor,
+    workspace: WorkspaceId,
+    of: &str,
+) -> Result<Vec<u8>> {
     let uri = format!("/api/workspaces/{}{of}/export", workspace.0);
     Ok(call(stage, who, (Method::GET, &uri), None).await?.to_vec())
 }
 
 /// Sends an export to the second workspace, and waits for the report.
-async fn upload(stage: &Stage, who: &Actor, zip: Vec<u8>) -> Result<Import> {
+pub(super) async fn upload(stage: &Stage, who: &Actor, zip: Vec<u8>) -> Result<Import> {
     let b = stage.world.b.id;
     let uri = format!("/api/workspaces/{}/imports?name=kitchen.zip", b.0);
     let sent = stage
@@ -179,7 +184,7 @@ async fn settled(stage: &Stage, who: &Actor, import: ImportId) -> Result<Import>
 }
 
 /// Starts it with all of its tags, and waits for its end. Returns the page that everything is under.
-async fn run(
+pub(super) async fn run(
     stage: &Stage,
     who: &Actor,
     import: &Import,
@@ -206,7 +211,7 @@ async fn run(
     Ok((root_page_id, done))
 }
 
-async fn items(stage: &Stage, who: &Actor, import: ImportId) -> Result<Vec<ImportItem>> {
+pub(super) async fn items(stage: &Stage, who: &Actor, import: ImportId) -> Result<Vec<ImportItem>> {
     let uri = format!(
         "/api/workspaces/{}/imports/{}/items",
         stage.world.b.id.0, import.0

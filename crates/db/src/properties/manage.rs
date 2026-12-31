@@ -22,7 +22,7 @@ use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
 
 /// How many properties a workspace has at most, not counting the columns of its databases.
-const MOST: i64 = 500;
+pub(crate) const MOST: i64 = 500;
 
 impl Refusal {
     const TOO_MANY_PROPERTIES: Self = Self::new(
