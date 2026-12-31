@@ -9,8 +9,8 @@ mod read;
 mod several;
 mod write;
 
-pub(crate) use by_name::TagsBefore;
+pub(crate) use by_name::{NamesOfTags, TagsBefore, known_tags, tags_to_find};
 pub(crate) use read::{seen_tags, with_tag};
 pub(crate) use several::put_on_a_new_page;
 pub use write::ensure_tags;
-pub(crate) use write::{ensure_colored_tags, put_tags};
+pub(crate) use write::{color_of, ensure_colored_tags, make_property, put_tags};

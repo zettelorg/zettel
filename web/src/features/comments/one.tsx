@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { errorCode } from "@/api/errors";
 import type { Thread } from "@/api/types";
+import { isFocusFree } from "@/lib/focus-free";
 import { Button, Icon } from "@/ui";
 
 import { useDesk } from "./desk";
@@ -47,10 +48,8 @@ function foundIn({ data, error }: { data: WholeThread | undefined; error: unknow
 }
 
 /** Whether the keyboard is nobody's, or in the panel itself, where a field has just gone. */
-function isFree(place: HTMLElement | null): boolean {
-  const { activeElement: at } = document;
-  return at === null || at === document.body || place?.contains(at) === true;
-}
+const isFree = (place: HTMLElement | null): boolean =>
+  isFocusFree() || place?.contains(document.activeElement) === true;
 
 export interface OneProps {
   view: Extract<PanelView, { is: "one" }>;

@@ -58,22 +58,6 @@ pub enum SearchSort {
     CreatedOldest,
 }
 
-/// Some days, in UTC.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "range", rename_all = "snake_case")]
-pub enum DateRange {
-    Today,
-    /// Today and the days before it, so many in all.
-    LastDays {
-        days: u32,
-    },
-    /// Both days are part of it.
-    Between {
-        from: Day,
-        to: Day,
-    },
-}
-
 /// Some days in UTC: from a first one, to a last one, or between two. The named ones are part of it, and there is always
 /// one, because only `DaySpan::read` makes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

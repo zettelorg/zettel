@@ -7,7 +7,7 @@ import { useMe, useWorkspace } from "@/app/session";
 import { loadCommentField } from "@/editor";
 import { atLeastLevel } from "@/features/sharing";
 import { copyPageLink, threadHash } from "@/features/tree";
-import { VisuallyHidden } from "@/ui";
+import { showToast, VisuallyHidden } from "@/ui";
 
 import { useBegun } from "./begun";
 import { DeskOf, useDeskOf } from "./desk";
@@ -48,10 +48,12 @@ export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: C
         : (thread) => {
             // Its words stand out in the text while it is the one that is read.
             show({ is: "one", thread, focus: "text" });
-            if (talk.text?.show(thread) !== true) announce("These words are not on the page now");
+            if (talk.text?.show(thread) !== true) {
+              showToast({ title: "These words are not on the page now" });
+            }
           },
     }),
-    [trashed, node, me.user_id, me.display_name, pages, slug, show, talk, announce],
+    [trashed, node, me.user_id, me.display_name, pages, slug, show, talk],
   );
   // Whoever may answer has the field before the first key, not after it.
   useEffect(() => {

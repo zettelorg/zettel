@@ -40,7 +40,7 @@ pub(super) struct Steps {
 }
 
 impl Steps {
-    fn name(&mut self, word: &str) -> String {
+    pub(super) fn name(&mut self, word: &str) -> String {
         self.named += 1;
         format!("{word}-{}.", self.named)
     }

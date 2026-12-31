@@ -4,7 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "@/ui";
 
-import { caretAt, closePagesAfterEach, openPage, press, shown, type OpenPage } from "../testing";
+import {
+  caretAt,
+  closePagesAfterEach,
+  openPage,
+  press,
+  shown,
+  typeText,
+  type OpenPage,
+} from "../testing";
 import * as formatParts from "./formatParts";
 import { sharedFormat } from "./lazy";
 import { UNFETCHED } from "./range";
@@ -233,5 +241,54 @@ describe("what draws marked text and links, when it cannot be fetched", () => {
     expect(field()).toHaveFocus();
     expect(said(UNFETCHED)).toBe(0);
     toasts.unmount();
+  });
+});
+
+describe("a menu that opens while typing, before what draws its lines has come", () => {
+  const options = () => screen.queryAllByRole("option").map((one) => one.textContent);
+  const typing = (words: string) => {
+    const opened = openEarly([""]);
+    caretAt(opened.page, [0, 0]);
+    typeText(opened.page, words);
+    return opened;
+  };
+
+  it("has the names at once, and every key and the mouse work on them", () => {
+    const { page } = typing("/head");
+    expect(options()).toEqual(["Heading 1", "Heading 2", "Heading 3"]);
+    expect(screen.getByRole("listbox", { name: "Blocks" })).toBeInTheDocument();
+    press(page, "ArrowDown");
+    const meant = screen.getByRole("option", { selected: true });
+    expect(meant).toHaveTextContent("Heading 2");
+    expect(page.editor.view.dom).toHaveAttribute("aria-activedescendant", meant.id);
+    press(page, "Enter");
+    typeText(page, "Plan");
+    expect(shown(page)).toEqual(["heading:Plan"]);
+    press(page, "Enter");
+    typeText(page, "/quote");
+    act(() => screen.getByRole("option").click());
+    expect(shown(page)).toEqual(["heading:Plan", "quote:"]);
+  });
+
+  it("asks for it at the first sign, and shows the same list with its signs then", async () => {
+    const { page, slow } = typing("/");
+    expect(slow.load).toHaveBeenCalledTimes(1);
+    typeText(page, "head");
+    press(page, "ArrowDown");
+    await slow.arrive();
+    expect(screen.getByRole("group", { name: "Basic blocks" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
+      "Heading 2Section heading",
+    );
+  });
+
+  it("goes on working where it cannot be fetched, and tries again with the next menu", async () => {
+    const { page, slow } = typing("/head");
+    await slow.fail();
+    expect(options()).toEqual(["Heading 1", "Heading 2", "Heading 3"]);
+    press(page, "Enter");
+    expect(shown(page)).toEqual(["heading:"]);
+    typeText(page, "/");
+    expect(slow.load).toHaveBeenCalledTimes(2);
   });
 });

@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { blocksOf } from "./blocks";
 import { everythingIn, inlineNodeIn } from "./inlinePieces";
 import type { DeleteSet } from "./lostContent";
-import { firstNot, type Span } from "./spans";
+import { firstNot, type Span, SpanSet } from "./spans";
 
 /** What this client added in a transaction, and nobody else can have. */
 export function addedItems({ doc, beforeState, afterState }: Y.Transaction): Y.Item[] {
@@ -66,3 +66,9 @@ const changedTypes = (transaction: Y.Transaction): ReadonlyMap<unknown, unknown>
 
 export const hasChanged = (transaction: Y.Transaction, body: Y.XmlFragment): boolean =>
   changedTypes(transaction).has(body);
+
+export function deleteSpans(transaction: Y.Transaction, spans: readonly Span[]): void {
+  Y.iterateDeletedStructs(transaction, new SpanSet(spans).toDeleteSet(), (struct) => {
+    if (struct instanceof Y.Item) struct.delete(transaction);
+  });
+}

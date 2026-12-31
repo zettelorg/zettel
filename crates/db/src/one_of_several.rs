@@ -30,6 +30,13 @@ pub enum Named {
     Tag { name: TagName, field: &'static str },
     /// A name in `tags` that no tag has, and the names of the tags that have it as a part of theirs.
     UnknownTag { name: TagName, alike: Vec<TagName> },
+    /// Something that a request says about the value of a property, in the words of the request, and what it could say
+    /// instead: names that the caller may see.
+    Said {
+        words: String,
+        field: &'static str,
+        choices: Vec<String>,
+    },
     /// The place where the pages go, which `field` says.
     Place { field: &'static str },
     /// A name that is not that of one person, and who can be meant.
@@ -52,13 +59,16 @@ pub enum PersonSaid {
     ShareWith,
     /// `created_by` of a search, which takes a name or an address.
     CreatedBy,
+    /// A value of a property, in this field. It takes a name, an address or an id.
+    Value(&'static str),
 }
 
 impl PersonSaid {
-    fn name_field(self) -> &'static str {
+    pub(crate) fn name_field(self) -> &'static str {
         match self {
             Self::ShareWith => "person",
             Self::CreatedBy => "created_by",
+            Self::Value(field) => field,
         }
     }
 
@@ -66,6 +76,7 @@ impl PersonSaid {
         match self {
             Self::ShareWith => "email",
             Self::CreatedBy => "created_by",
+            Self::Value(field) => field,
         }
     }
 
@@ -74,6 +85,7 @@ impl PersonSaid {
         let (with, has_ids) = match self {
             Self::ShareWith => ("say so with `email` or `user_id`", true),
             Self::CreatedBy => ("send their email address in `created_by`", false),
+            Self::Value(_) => ("say their email address or their id", true),
         };
         let candidates = listed(candidates, |Candidate { person, email }| {
             let (name, id) = (person.display_name.as_str(), person.user_id.0);
@@ -128,6 +140,7 @@ impl Named {
             | Self::Mixed(_)
             | Self::Tag { .. }
             | Self::UnknownTag { .. }
+            | Self::Said { .. }
             | Self::Place { .. }
             | Self::Person { .. }
             | Self::Address { .. }) => return alone,
@@ -144,7 +157,7 @@ impl Named {
     pub fn field(&self) -> &'static str {
         match self {
             Self::Pages(_) | Self::Unfit(_) | Self::Mixed(_) => "page_ids",
-            Self::Tag { field, .. } | Self::Place { field } => field,
+            Self::Tag { field, .. } | Self::Place { field } | Self::Said { field, .. } => field,
             Self::UnknownTag { .. } => "tags",
             Self::Person { said, .. } => said.name_field(),
             Self::Address { said, .. } => said.address_field(),
@@ -160,6 +173,7 @@ impl Named {
             | Self::Unfit(_)
             | Self::Tag { .. }
             | Self::UnknownTag { .. }
+            | Self::Said { .. }
             | Self::Place { .. }
             | Self::Person { .. }
             | Self::Address { .. } => &[],
@@ -185,6 +199,12 @@ impl Named {
                 let alike = listed(alike, |name| format!("\"{}\"", name.as_str()));
                 format!(". These have it in their name: {alike}")
             }
+            Self::Said { choices, .. } if !choices.is_empty() => {
+                format!(
+                    ". There are: {}",
+                    listed(choices, |name| format!("\"{name}\""))
+                )
+            }
             Self::Person {
                 candidates, said, ..
             } if !candidates.is_empty() => said.choice(candidates),
@@ -195,6 +215,7 @@ impl Named {
             })
             | Self::Tag { .. }
             | Self::UnknownTag { .. }
+            | Self::Said { .. }
             | Self::Place { .. }
             | Self::Person { .. }
             | Self::Address { .. } => String::new(),
@@ -228,6 +249,7 @@ impl fmt::Display for Named {
                 write!(f, "tag \"{}\"", name.as_str())
             }
             Self::Place { field } => write!(f, "the place in `{field}`"),
+            Self::Said { words, .. } => f.write_str(words),
             Self::Person { name, .. } => write!(f, "\"{}\"", name.as_str()),
             Self::Address { email, .. } => write!(f, "\"{}\"", email.as_str()),
         }

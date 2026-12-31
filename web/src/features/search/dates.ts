@@ -1,5 +1,6 @@
 import { parseText } from "@/api/boundary";
-import type { DateRange, Day } from "@/api/types";
+import type { DateRange } from "@/api/search";
+import type { Day } from "@/api/types";
 
 /**
  * The days somebody means by a word or a date after `edited:` or `created:`, and how a range is

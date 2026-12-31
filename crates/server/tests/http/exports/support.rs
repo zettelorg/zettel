@@ -125,7 +125,7 @@ impl Unpacked {
     pub(crate) fn manifest(&self) -> Result<Manifest> {
         let last = self.names.last().context("an empty archive")?;
         ensure!(last == "zettel/export.json", "it ends with {last}");
-        Ok(Manifest::read(self.bytes(last)?)?)
+        Ok(serde_json::from_slice::<Manifest>(self.bytes(last)?)?)
     }
 
     pub(crate) fn bytes(&self, name: &str) -> Result<&[u8]> {
@@ -144,14 +144,14 @@ impl Unpacked {
             .iter()
             .filter(|(name, _)| name.starts_with("zettel/pages/"));
         let read = |(_, bytes): (&String, &Vec<u8>)| {
-            let record = PageRecord::read(bytes)?;
+            let record = serde_json::from_slice::<PageRecord>(bytes)?;
             anyhow::Ok((record.id, record))
         };
         records.map(read).collect()
     }
 
     pub(crate) fn record(&self, page: PageId) -> Result<PageRecord> {
-        Ok(PageRecord::read(
+        Ok(serde_json::from_slice::<PageRecord>(
             self.bytes(&format!("zettel/pages/{}.json", page.0))?,
         )?)
     }

@@ -26,6 +26,8 @@ const TOLD_AT: u32 = 3;
 pub(crate) enum Waits {
     /// Whoever started the command.
     Person,
+    /// Whoever sends a file. How long that takes depends on the file, so no try of it has a limit.
+    Upload,
     /// A program behind `ztl mcp`. Many of them give a call up after a minute, and never hear what became of it.
     AiClient,
 }
@@ -33,11 +35,12 @@ pub(crate) enum Waits {
 impl Waits {
     /// How long all tries take together at most, but for the first one, which has the time that it always had. The
     /// server gives up on a request after half a minute, and there is time for another after that.
-    fn total(self) -> Duration {
-        Duration::from_secs(match self {
-            Self::Person => 90,
-            Self::AiClient => 50,
-        })
+    fn total(self) -> Option<Duration> {
+        match self {
+            Self::Person => Some(Duration::from_secs(90)),
+            Self::AiClient => Some(Duration::from_secs(50)),
+            Self::Upload => None,
+        }
     }
 }
 
@@ -178,7 +181,7 @@ enum Told {
 #[derive(Debug)]
 struct Patience {
     repeat: Repeat,
-    total: Duration,
+    total: Option<Duration>,
     began: Instant,
     repeats: u32,
     waited: Duration,
@@ -199,9 +202,10 @@ impl Patience {
         }
     }
 
-    /// How long the next try may take. `None` for the first one.
+    /// How long the next try may take. `None` if that has no limit, as for the first one.
     fn left(&self) -> Option<Duration> {
-        (self.repeats > 0).then(|| self.total.saturating_sub(self.began.elapsed()))
+        let total = self.total.filter(|_| self.repeats > 0);
+        total.map(|total| total.saturating_sub(self.began.elapsed()))
     }
 
     /// The pause before the next try. `None`: this was the last one.
@@ -234,7 +238,10 @@ impl Patience {
         let pause = own.min(LONGEST_PAUSE).max(asked.unwrap_or_default());
         let waited = self.waited.checked_add(pause)?;
         let next = self.began.elapsed().checked_add(pause)?;
-        if waited > ALL_WAITING || next + SHORTEST_TRY > self.total {
+        let is_too_late = self
+            .total
+            .is_some_and(|total| next.saturating_add(SHORTEST_TRY) > total);
+        if waited > ALL_WAITING || is_too_late {
             return None;
         }
         self.repeats += 1;
@@ -245,20 +252,21 @@ impl Patience {
     /// What to say now to somebody who sits there. That a change may be done they hear before the first pause: they
     /// can end this at any moment, and would hear it from nobody then.
     fn remark(&mut self) -> Option<String> {
-        let seconds = self.total.as_secs();
+        let again = self.total.map_or_else(
+            || "Trying again".to_owned(),
+            |total| format!("Trying again for up to {} seconds", total.as_secs()),
+        );
         match (self.earlier, self.told) {
             (Earlier::Perhaps, Told::Nothing | Told::ThatItGoesOn) => {
                 self.told = Told::ThatItMayBeDone;
                 Some(format!(
-                    "ztl: no answer yet, and it may have been done. Trying again for up to {seconds} seconds: if \
+                    "ztl: no answer yet, and it may have been done. {again}: if \
                      you end that with Ctrl-C, look before you repeat it."
                 ))
             }
             (Earlier::Nothing, Told::Nothing) if self.repeats == TOLD_AT => {
                 self.told = Told::ThatItGoesOn;
-                Some(format!(
-                    "ztl: no answer yet. Trying again for up to {seconds} seconds. Ctrl-C ends that."
-                ))
+                Some(format!("ztl: no answer yet. {again}. Ctrl-C ends that."))
             }
             (Earlier::Nothing | Earlier::Perhaps, _) => None,
         }

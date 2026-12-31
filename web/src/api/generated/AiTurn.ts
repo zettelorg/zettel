@@ -15,7 +15,7 @@ import type { Timestamp } from "./Timestamp";
  */
 export type AiTurn = { id: AiTurnId, question: AiQuestion, 
 /**
- * Empty while the question is `running`: it is stored when that ends. Also empty when the model said
+ * Empty in a list while the question is `running`: it is stored when that ends. Also empty when the model said
  * nothing, when the question was `interrupted`, or when its end could not be stored.
  */
 answer: Array<AiBlock>, state: AiTurnState, standing: AiTurnStanding, 

@@ -54,7 +54,8 @@ The search index needs no backup. It is in a volume of its own, `search-index`, 
 
 **Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there. If it has a `ZETTEL_SECRET_KEY`, keep that copy in
 another place than the backup: whoever has both can read the keys of your providers, gets the address of every public link, which opens its page, and can ask your sign-in
-provider about people as this server does. Without a `ZETTEL_SECRET_KEY` the addresses of public links are in the backup as they are.
+provider about people as this server does. Without a `ZETTEL_SECRET_KEY` the addresses of public links are in the backup as they are. Setting a key later does
+not change those that are there already: each stays readable in every new backup until its link gets a [new address](configuration.md#zettel_secret_key) or ends.
 
 ## Try a backup out
 
@@ -160,15 +161,15 @@ docker compose up --detach --wait
 docker compose run --rm zettel verify
 ```
 
-It reads every table, opens every page as the server does, and compares every file with the checksum from its upload. If the server keeps keys of providers of
+It reads every table, opens every page and every view of a database as the server does, and compares every file with the checksum from its upload. If the server keeps keys of providers of
 language models, it opens each with `ZETTEL_SECRET_KEY`, which the command above has from `.env` as the server does, and so it does with the address of each
 public link that is sealed with it. An address that is stored as it is needs no key. It changes nothing, and people can go on working. 100,000 pages take about a minute.
 
-| It ends with | which means                                                                        |
-| ------------ | ---------------------------------------------------------------------------------- |
-| 0            | Everything is whole.                                                               |
-| 1            | Something is damaged. It names each table, page, file, connection and public link. |
-| 2            | It could not look, or nobody has ever used this database. The last line says why.  |
+| It ends with | which means                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| 0            | Everything is whole.                                                                     |
+| 1            | Something is damaged. It names each table, page, file, view, connection and public link. |
+| 2            | It could not look, or nobody has ever used this database. The last line says why.        |
 
 With `--workspace family` at the end it names only the pages, files and public links of the workspace with the address `family`.
 
@@ -178,6 +179,9 @@ back that is whole, best on another disk. `backup.sh` makes no new one from such
 **If it names a page:** open any page of the same workspace. Take the last 32 characters of the address away, and put the id there, without its hyphens. The page
 offers its last readable text, and says when that is from. Whoever may change the page can recover it with that. If that is too old, or there is none, get the
 text [out of a backup](#look-into-it).
+
+**If it names a view of a database:** the rows and their values are whole, and only that view is lost. Delete it, or take it
+[out of a backup](#look-into-it).
 
 **If it names a connection:** its key was sealed with another `ZETTEL_SECRET_KEY` than the one that is set now, which is so after a backup is put back onto
 another server. Set the secret key that the server had then, or enter the key of the provider again under **Server admin**, then **Assistant**. No page and

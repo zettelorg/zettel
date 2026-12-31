@@ -1,8 +1,9 @@
-import { Suspense, useRef } from "react";
+import { Suspense, useRef, useState } from "react";
 
 import type { Inline, ThreadId } from "@/api/types";
-import { CommentField } from "@/editor";
+import { CommentField, type Opening } from "@/editor";
 import { hasCommentDraft } from "@/api/comment-drafts";
+import { isFocusFree } from "@/lib/focus-free";
 import { Avatar } from "@/ui";
 
 import { type Place, placeName, useDesk, type Written } from "./desk";
@@ -18,6 +19,8 @@ interface WritingProps {
   /** The comment that is being changed. */
   initial?: readonly Inline[] | undefined;
   reader: Reader;
+  /** A person opened it, or what they had sent from it has come back. */
+  opening: Opening;
   /** What stands under the field for now, in place of why the last comment was not taken. */
   problem?: string | null;
   onSend: (written: Written) => void;
@@ -28,7 +31,7 @@ const threadOf = (place: Place): ThreadId | null => ("thread" in place ? place.t
 
 /** The field for a comment at a place. Until its code is there, the room of one line is kept. */
 export function Writing(props: WritingProps) {
-  const { place, label, action, initial, reader, problem = null, onSend, onClose } = props;
+  const { place, label, action, initial, reader, opening, problem = null, onSend, onClose } = props;
   const desk = useDesk();
   return (
     <Suspense fallback={<div className="cm-field-wait" aria-hidden="true" />}>
@@ -41,7 +44,7 @@ export function Writing(props: WritingProps) {
         initial={initial}
         pages={reader.pages}
         people={reader.sources.person}
-        focused
+        opening={opening}
         problem={problem ?? desk.problem(place)}
         onSend={(said, words) => onSend({ said, words })}
         onClose={onClose}
@@ -88,6 +91,7 @@ export function Write({ place, line, label, action, reader, open, onOpen }: Writ
   const desk = useDesk();
   // The focus was in the field that has gone: it goes on to the line that stands there again.
   const returning = useRef(false);
+  const [opening, setOpening] = useState<Opening>("asked");
   const close = () => {
     returning.current = true;
     onOpen(false);
@@ -100,7 +104,11 @@ export function Write({ place, line, label, action, reader, open, onOpen }: Writ
         label={label}
         action={action}
         reader={reader}
-        onSend={(written) => desk.send(place, written, close)}
+        opening={opening}
+        onSend={(written) => {
+          setOpening("returned");
+          desk.send(place, written, close);
+        }}
         onClose={close}
       />
     );
@@ -110,12 +118,15 @@ export function Write({ place, line, label, action, reader, open, onOpen }: Writ
     <button
       ref={(button) => {
         // Whoever went on to something else meanwhile keeps the focus there.
-        if (returning.current && document.activeElement === document.body) button?.focus();
+        if (returning.current && isFocusFree()) button?.focus();
         returning.current = false;
       }}
       type="button"
       className="cm-line"
-      onClick={() => onOpen(true)}
+      onClick={() => {
+        setOpening("asked");
+        onOpen(true);
+      }}
     >
       {kept ? "Go on writing…" : line}
     </button>

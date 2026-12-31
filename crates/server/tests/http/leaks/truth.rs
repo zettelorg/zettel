@@ -235,7 +235,7 @@ pub(super) struct Talk {
     pub(super) id: Uuid,
     pub(super) user: Uuid,
     /// The questions in it.
-    turns: Vec<Uuid>,
+    pub(super) turns: Vec<Uuid>,
 }
 
 /// What is stored, at one moment.

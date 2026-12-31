@@ -7,6 +7,7 @@ import { formatMoment } from "@/features/settings";
 import { atLeastLevel } from "@/features/sharing";
 import { useTree } from "@/features/tree";
 import { copyOutcome, copyText } from "@/lib/clipboard";
+import { isFocusFree } from "@/lib/focus-free";
 import { reload } from "@/lib/leave";
 import { Button, FormError, Skeleton } from "@/ui";
 
@@ -64,10 +65,6 @@ function targetOf(offered: Offered): Target | null {
   return { from: version, what: `the text it had on ${formatMoment(at)}` };
 }
 
-/** Whether the focus is nowhere: what had it has gone from the page. */
-const focusIsLost = () =>
-  document.activeElement === null || document.activeElement === document.body;
-
 /**
  * Somebody else has recovered the page while this was on screen. Whatever the person was about to
  * do here is over, so the sentence takes the focus that it left behind, and is said. Text of
@@ -79,7 +76,7 @@ function RecoveredElsewhere({ unsent }: { unsent: UnsentText | null }) {
   const [dealt, setDealt] = useState(false);
   useEffect(() => {
     const take = () => {
-      if (focusIsLost()) sentence.current?.focus();
+      if (isFocusFree()) sentence.current?.focus();
     };
     take();
     // A dialog that closes gives the focus back to what opened it, a moment later. That is gone.

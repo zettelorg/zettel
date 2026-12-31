@@ -6,19 +6,19 @@ import { copyId, createRandomId, type CreateId } from "../schema/ids";
 import type { Beside, Found } from "./beside";
 import { Copies } from "./copies";
 import { type Meaning, readMeaning, type Write } from "./edits";
-import { hasChanged, wasThereBefore } from "./changes";
+import { deleteSpans, hasChanged, wasThereBefore } from "./changes";
 import { Halves } from "./halves";
 import { units } from "./inlineContent";
 import { lastAttribute, nameOf } from "./inlinePieces";
 import { type Joined, joinTexts } from "./joinTexts";
 import { Lineage } from "./lineage";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
-import { blockId, blocksOf, removeBlock } from "./blocks";
+import { blockId, blocksOf, isInside, removeBlock } from "./blocks";
 import { fromHeldText, type HeldText, placeRuns, type PutBack, toHeldText } from "./rescue";
 import { judge, type Outcome, type Reverted, type Step, uselessBlocks } from "./undone";
 import { type Heard, readHeard, Received } from "./received";
 import { restoreBlocks } from "./restoreBlock";
-import { type Link, type Span, SpanSet } from "./spans";
+import type { Link } from "./spans";
 import { LeftBehind, ownSpans } from "./leftBehind";
 
 /** What was put right after an undo, and the text that came back only then. */
@@ -26,6 +26,11 @@ export type Undone = Outcome & { born: PutBack[] };
 
 /** Marks the guard's own changes. They are ordinary edits, and have to be sent like any other. */
 export const mergeGuardOrigin = { name: "mergeGuard" };
+
+/** Sees every change, and has the guard `learn` from it in the middle of that. */
+export interface Tracker {
+  observe: (transaction: Y.Transaction, heard: readonly Heard[], learn: () => void) => void;
+}
 
 export interface MergeGuardOptions {
   createId?: CreateId;
@@ -57,9 +62,11 @@ export class MergeGuard {
   private blocksChanged = false;
   private readonly listeners = new Set<(putBack: readonly PutBack[]) => void>();
   private readonly watchers = new Set<() => () => void>();
+  private readonly settling = new Set<() => void>();
   private readonly copies: Copies;
   private readonly lineage: Lineage;
   private readonly received: Received;
+  private tracker: Tracker | null = null;
   private readonly halves: Halves;
   private write: Write | null = null;
   /** The updates that are being applied. */
@@ -107,7 +114,9 @@ export class MergeGuard {
         this.halves.note(transaction, this.edit.removed.text);
       }
       this.write = null;
-      this.received.observe(transaction, this.heard);
+      const learn = () => this.received.observe(transaction, this.heard);
+      if (this.tracker) this.tracker.observe(transaction, this.heard, learn);
+      else learn();
     });
     this.doc.on("update", (_update, _origin, _doc, { local }: Y.Transaction) => {
       if (!local) return;
@@ -140,22 +149,59 @@ export class MergeGuard {
     return () => this.watchers.delete(watch);
   }
 
+  /**
+   * Calls back when changes from outside are on the page and it is known which text of them is a copy
+   * of which, and what had to be put right is. Returns how to stop that.
+   */
+  onSettled(listener: () => void): () => void {
+    this.settling.add(listener);
+    return () => this.settling.delete(listener);
+  }
+
   /** Several updates in one transaction: a replay is drawn once and costs one repair. */
   applyBatch(updates: readonly Uint8Array[], origin: unknown): void {
     const finish = Array.from(this.watchers, (watch) => watch());
-    this.heard = updates.map((update) => readHeard(update, this.doc.clientID));
-    const named = Y.mergeDeleteSets(this.heard.map((one) => one.named));
-    const inspect = (transaction: Y.Transaction) => this.inspect(transaction, named);
-    this.doc.on("afterTransaction", inspect);
-    try {
-      const apply = () => updates.forEach((update) => Y.applyUpdate(this.doc, update, origin));
-      Y.transact(this.doc, apply, origin, false);
-    } finally {
-      this.doc.off("afterTransaction", inspect);
-      this.heard = [];
-    }
+    this.hear(updates, () => {
+      const named = Y.mergeDeleteSets(this.heard.map((one) => one.named));
+      const inspect = (transaction: Y.Transaction) => this.inspect(transaction, named);
+      this.doc.on("afterTransaction", inspect);
+      try {
+        this.apply(updates, origin);
+      } finally {
+        this.doc.off("afterTransaction", inspect);
+      }
+    });
     this.repair();
     for (const done of finish) done();
+    this.settle();
+  }
+
+  /**
+   * The same for somebody who may not change the page. A repair is an edit, so they make none. They
+   * learn all the same which text is a copy of which, to follow what they have marked.
+   */
+  applyOnly(updates: readonly Uint8Array[], origin: unknown): void {
+    this.hear(updates, () => this.apply(updates, origin));
+    this.settle();
+  }
+
+  private settle(): void {
+    for (const listener of this.settling) listener();
+  }
+
+  /** While `act` applies them it is known what each of the updates says. */
+  private hear(updates: readonly Uint8Array[], act: () => void): void {
+    this.heard = updates.map((update) => readHeard(update, this.doc.clientID));
+    try {
+      act();
+    } finally {
+      this.heard = [];
+    }
+  }
+
+  private apply(updates: readonly Uint8Array[], origin: unknown): void {
+    const all = () => updates.forEach((update) => Y.applyUpdate(this.doc, update, origin));
+    Y.transact(this.doc, all, origin, false);
   }
 
   /** Whether the document holds back a change because another one it needs has not arrived. */
@@ -181,6 +227,13 @@ export class MergeGuard {
   /** Where the letters are now that were around a place, in the block with this name if they are there twice. */
   readonly find = (beside: Beside, name: string | null): Found | null =>
     this.leftBehind.find(beside, name);
+
+  /** From now on somebody else learns with the guard where text goes. There is one of these. */
+  track<Kind extends Tracker>(make: (body: Y.XmlFragment, lineage: Lineage) => Kind): Kind {
+    const tracker = make(this.fragment, this.lineage);
+    this.tracker = tracker;
+    return tracker;
+  }
 
   /** What somebody has just done in the editor. To be asked in `afterTransaction`. */
   get lastEdit(): Meaning | null {
@@ -344,17 +397,4 @@ export class MergeGuard {
     this.lost = [];
     this.blocksChanged = false;
   }
-}
-
-function deleteSpans(transaction: Y.Transaction, spans: readonly Span[]): void {
-  Y.iterateDeletedStructs(transaction, new SpanSet(spans).toDeleteSet(), (struct) => {
-    if (struct instanceof Y.Item) struct.delete(transaction);
-  });
-}
-
-/** Whether the element is somewhere in one of the others, and not one of them itself. */
-function isInside(element: Y.XmlElement | null, others: ReadonlySet<unknown>): boolean {
-  let parent = element?.parent ?? null;
-  while (parent instanceof Y.XmlElement && !others.has(parent)) parent = parent.parent;
-  return others.has(parent);
 }

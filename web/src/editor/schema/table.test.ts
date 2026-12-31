@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CellSelection } from "@tiptap/pm/tables";
 
 import { type Client, type ClientOptions, run, select, type } from "../fuzz/client";
 import { closeClientsAfterEach, openBlocks, outline, Pair } from "../fuzz/pair";
@@ -128,4 +129,56 @@ it("a table without rows is a page like any other", () => {
   expect(pair.merged()).toBe("text");
   expect(pair.a.contentErrors).toEqual([]);
   expect(run(pair.a, () => true)).toBe(true);
+});
+
+describe("the keys that delete, in a table", () => {
+  const chosen = (client: Client, from: number, to: number) => {
+    const { doc, tr } = client.editor.state;
+    const cells: number[] = [];
+    doc.descendants((node, pos) => {
+      if (node.type.name === "tableCell") cells.push(pos);
+    });
+    const selection = CellSelection.create(doc, cells[from] ?? 0, cells[to] ?? 0);
+    client.editor.view.dispatch(tr.setSelection(selection));
+  };
+  const press = ({ editor }: Client, key: string) =>
+    editor.view.someProp("handleKeyDown", (handle) =>
+      handle(editor.view, new KeyboardEvent("keydown", { key })),
+    );
+
+  it.each(["Backspace", "Delete"])("%s takes the table with all of its cells selected", (key) => {
+    const client = openBlocks([block("x", "text"), table]);
+    chosen(client, 0, 3);
+    press(client, key);
+    expect(outline(client)).toBe("text");
+  });
+
+  it("empty the cells that are selected, if those are not all", () => {
+    const client = openBlocks([block("x", "text"), table]);
+    chosen(client, 0, 1);
+    press(client, "Backspace");
+    expect(outline(client)).toBe("text | tableCell: | tableCell: | tableCell:c | tableCell:d");
+  });
+});
+
+it("the caret stays in a table whose last row or column goes", () => {
+  for (const [act, text] of [
+    ["deleteRow", "tableCell:a | tableCell:b"],
+    ["deleteColumn", "tableCell:a | tableCell:c"],
+  ] as const) {
+    const client = openBlocks([table, block("x", "text")]);
+    select(client, 3, 1);
+    expect(client.editor.commands[act]()).toBe(true);
+    expect(outline(client)).toBe(`${text} | text`);
+    expect(client.editor.state.selection.$from.index(0)).toBe(0);
+  }
+});
+
+it("a table is copied as a plain table of HTML, with its headings", () => {
+  const { editor } = openBlocks([table]);
+  editor.commands.setTextSelection(3);
+  editor.commands.toggleHeaderRow();
+  expect(editor.getHTML()).toMatch(
+    /<table[^>]*><tbody><tr><th>a<\/th><th>b<\/th><\/tr><tr><td>c<\/td><td>d<\/td><\/tr><\/tbody><\/table>/,
+  );
 });

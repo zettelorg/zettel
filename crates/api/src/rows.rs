@@ -1,275 +1,177 @@
 //! Asking for the rows of a database: which of them, in what order, and what comes back.
 //!
-//! A list that may be empty may be left out, here and in a view: a filter without tests, a row without values.
+//! What a row has to fit is a list of tests, and beside it a list of groups of tests: two levels and no more. The same
+//! fields say it in a view and in a search (`view.rs`).
 
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
-use crate::body::left_out;
-use crate::lists::{a_few, up_to};
+use crate::blocks::small_number;
+use crate::lists::{a_few, a_few_if_any};
 use crate::newtypes::branded;
+use crate::parts::wire_list;
 use crate::text::wire_text;
+use crate::tree::{as_page_line, page_line};
+use crate::view::setup_body;
 use crate::{
-    CellNumber, CellText, DateRange, Day, NamedEdit, NamedValue, OptionId, PageId, PageNode,
-    PageOrder, PageTitle, PropertyId, TagId, Tick, UserId, ValueNow, ViewId, ViewSetup,
+    ChangeRows, Day, NamedValue, PageId, PageNode, PropertyRef, SaidValue, ViewId, WrongField,
 };
 
-/// Whether all of some tests have to hold, or any one of them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+/// Whether a row has to fit all of some tests, or any one of them.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
-pub enum Hold {
+pub enum Fits {
+    #[default]
     All,
     Any,
 }
 
-/// Which rows a view shows. Without parts: every row.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct RowFilter {
-    pub hold: Hold,
-    /// At most 50 tests in all, those in groups counted.
-    #[serde(default, deserialize_with = "some_parts")]
-    pub parts: Vec<FilterPart>,
-}
-
-impl RowFilter {
-    pub const MAX_TESTS: usize = 50;
-
-    /// Every row.
-    #[must_use]
-    pub fn none() -> Self {
-        let (hold, parts) = (Hold::All, Vec::new());
-        Self { hold, parts }
-    }
-}
-
-/// A test, or some of them in brackets. There is no group in a group: two levels and no more. A group without
-/// tests asks for nothing: it is as if it were not there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "part", rename_all = "snake_case")]
-pub enum FilterPart {
-    Test {
-        test: RowTest,
-    },
-    Group {
-        hold: Hold,
-        #[serde(default, deserialize_with = "some_tests")]
-        tests: Vec<RowTest>,
-    },
-}
-
-fn some_tests<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<RowTest>, D::Error> {
-    up_to(json, RowFilter::MAX_TESTS, "tests")
-}
-
-fn some_parts<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<FilterPart>, D::Error> {
-    use serde::de::Error as _;
-
-    let parts: Vec<FilterPart> = up_to(json, RowFilter::MAX_TESTS, "tests")?;
-    let tests = |part: &FilterPart| match part {
-        FilterPart::Test { .. } => 1,
-        FilterPart::Group { tests, .. } => tests.len(),
-    };
-    if parts.iter().map(tests).sum::<usize>() > RowFilter::MAX_TESTS {
-        return Err(D::Error::custom("at most 50 tests"));
-    }
-    Ok(parts)
-}
-
-/// One sentence about a row. "Is not", "lacks" and "none of" are true for a row without a value. A test has
-/// to fit the kind of its property.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "test", rename_all = "snake_case")]
-pub enum RowTest {
-    Title {
-        title: TextTest,
-    },
-    /// Of a text or an address.
-    Text {
-        property_id: PropertyId,
-        text: TextTest,
-    },
-    Number {
-        property_id: PropertyId,
-        number: NumberTest,
-    },
-    Checkbox {
-        property_id: PropertyId,
-        tick: Tick,
-    },
-    Days {
-        property_id: PropertyId,
-        days: DaysTest,
-    },
-    /// Of a select, of one or of several.
-    Option {
-        property_id: PropertyId,
-        options: OptionAmong,
-    },
-    Tag {
-        tags: TagAmong,
-    },
-    Person {
-        property_id: PropertyId,
-        people: PersonAmong,
-    },
-    /// Of a relation. Pages that the asker cannot open are not there for it.
-    Page {
-        property_id: PropertyId,
-        pages: PageAmong,
-    },
-    Created {
-        within: DateRange,
-    },
-    Edited {
-        within: DateRange,
-    },
-    CreatedBy {
-        people: PersonAmong,
-    },
-}
-
-/// Texts are compared without regard to case. A letter that Unicode composes of a letter and a mark is compared
-/// by the letter: `é` is `e`, and `й` is `и`. `ø`, `ł`, `đ` and `æ` are letters of their own. `empty` and
-/// `filled` ask whether there is a text at all.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "is", rename_all = "snake_case")]
-pub enum TextTest {
-    Contains { text: CellText },
-    Lacks { text: CellText },
-    Exactly { text: CellText },
-    Not { text: CellText },
-    Empty,
-    Filled,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "is", rename_all = "snake_case")]
-pub enum NumberTest {
-    Exactly { number: CellNumber },
-    Not { number: CellNumber },
-    Below { number: CellNumber },
-    AtMost { number: CellNumber },
-    Above { number: CellNumber },
-    AtLeast { number: CellNumber },
-    Empty,
-    Filled,
-}
-
-/// A span of days is on each of its days, before a day if it ends before it, and after one if it begins after
-/// it. `within` means that it touches the days from `from` to `to`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "is", rename_all = "snake_case")]
-pub enum DaysTest {
-    On { day: DayRef },
-    Before { day: DayRef },
-    After { day: DayRef },
-    Within { from: DayRef, to: DayRef },
-    Empty,
-    Filled,
-}
-
-/// A day, or one that moves with the calendar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "day", rename_all = "snake_case")]
-pub enum DayRef {
-    On {
-        on: Day,
-    },
-    /// So many days after today; before it, if negative. `0` is today.
-    FromToday {
-        days: i32,
-    },
-}
-
-/// A person, or whoever asks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "person", rename_all = "snake_case")]
-pub enum PersonRef {
-    Me,
-    User { user_id: UserId },
-}
-
-/// Declares "any of", "none of", "empty" and "filled" over one kind of thing: the same four for each, written
-/// out because the document has no type with a parameter.
-macro_rules! among {
-    ($(#[$meta:meta])* $name:ident of $thing:ty) => {
-        $(#[$meta])*
-        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-        #[serde(tag = "is", rename_all = "snake_case")]
-        pub enum $name {
-            /// At most 100. Of none, no row passes.
-            AnyOf {
-                #[serde(default, deserialize_with = "some_of")]
-                of: Vec<$thing>,
-            },
-            /// At most 100. Of none, every row passes.
-            NoneOf {
-                #[serde(default, deserialize_with = "some_of")]
-                of: Vec<$thing>,
-            },
-            Empty,
-            Filled,
-        }
-    };
-}
-
-among! {
-    /// Which options a row has.
-    OptionAmong of OptionId
-}
-among! {
-    /// Which tags a row has.
-    TagAmong of TagId
-}
-among! {
-    /// Which people a row names.
-    PersonAmong of PersonRef
-}
-among! {
-    /// Which pages a row names.
-    PageAmong of PageId
-}
-
-/// How many things one test names at most.
-pub const MAX_AMONG: usize = 100;
-
-fn some_of<'de, D, T>(json: D) -> Result<Vec<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    up_to(json, MAX_AMONG, "of them")
-}
-
+/// What every row has beside its values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
+pub enum RowField {
+    Title,
+    CreatedAt,
+    UpdatedAt,
+    /// Nothing is sorted by it.
+    CreatedBy,
+}
+
+/// How a value is compared. `not`, `lacks` and `none_of` are true for a row without a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Comparison {
+    /// Of a text: it is this one. Of days: it is on this day. Of what holds several: it has this one.
+    Exactly,
+    Not,
+    /// Of a text. Case and accents make no difference.
+    Contains,
+    Lacks,
+    /// Of a number.
+    Below,
+    AtMost,
+    Above,
+    AtLeast,
+    /// Of days: they end before this day.
+    Before,
+    /// They begin after this day.
+    After,
+    /// They touch the days from one to another: `"2026-05-01/2026-05-31"`.
+    Within,
+    /// Of options, tags, people and pages: one of these at least.
+    AnyOf,
+    NoneOf,
+    /// There is no value, and the test has none either.
+    Empty,
+    Filled,
+}
+
+/// One sentence about a row, such as `{"property": "Status", "is": "any_of", "value": ["Doing"]}`,
+/// `{"property": "Due", "is": "before", "value": "today+7"}` or `{"field": "title", "is": "contains", "value": "seed"}`. It has
+/// to fit the kind of its property. A day can be one that moves with the calendar: `today`, `today+7` and `today-7`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct RowTest {
+    /// A column of the database, by its name or its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub property: Option<PropertyRef>,
+    /// Instead of a property: something that every row has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub field: Option<RowField>,
+    pub is: Comparison,
+    /// What it is compared with, said as a value is. `me` is whoever asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub value: Option<SaidValue>,
+}
+
+/// Some tests in brackets. Without a test it asks for nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct FilterGroup {
+    /// `all` by default.
+    #[serde(default, deserialize_with = "crate::body::left_out")]
+    pub fits: Fits,
+    #[serde(deserialize_with = "some_tests")]
+    #[schema(max_items = 50)]
+    pub filters: Vec<RowTest>,
+}
+
+/// How many tests a view or a search has at most, those in groups counted.
+pub const MAX_FILTERS: usize = 50;
+
+fn some_tests<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<RowTest>, D::Error> {
+    a_few(json, 0..=MAX_FILTERS, "filters")
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Direction {
+    #[default]
     Ascending,
     Descending,
 }
 
-/// What rows are ordered by. Not by a person, a relation, tags or several options: those have no order that
-/// people agree on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "by", rename_all = "snake_case")]
-pub enum SortBy {
-    Title,
-    Created,
-    Edited,
-    Property { property_id: PropertyId },
-}
-
-/// Rows without a value come last, whichever the direction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+/// What rows are ordered by: `{"property": "Due"}` or `{"field": "title", "direction": "descending"}`. Rows without a
+/// value come last, whichever the direction. Options are in the order of their property. Not by people, a relation, tags or
+/// several options: those have no order that people agree on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct RowSort {
-    pub by: SortBy,
+    /// A column of the database, by its name or its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub property: Option<PropertyRef>,
+    /// Instead of a property: something that every row has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub field: Option<RowField>,
+    /// `ascending` by default.
+    #[serde(default, deserialize_with = "crate::body::left_out")]
     pub direction: Direction,
 }
 
+/// What a test or a sort is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowSubject {
+    Property(PropertyRef),
+    Field(RowField),
+}
+
+impl RowSubject {
+    /// `None` if both are said, or neither.
+    #[must_use]
+    pub fn read(property: Option<&PropertyRef>, field: Option<RowField>) -> Option<Self> {
+        match (property, field) {
+            (Some(property), None) => Some(Self::Property(property.clone())),
+            (None, Some(field)) => Some(Self::Field(field)),
+            (Some(_), Some(_)) | (None, None) => None,
+        }
+    }
+
+    /// The two fields that say it.
+    #[must_use]
+    pub fn said(self) -> (Option<PropertyRef>, Option<RowField>) {
+        match self {
+            Self::Property(property) => (Some(property), None),
+            Self::Field(field) => (None, Some(field)),
+        }
+    }
+}
+
 wire_text! {
-    /// A place in a list of rows. Send back what the answer said, with the same filter, sorts and group: one
-    /// from another list is refused. It is still good when its row has gone.
+    /// A place in a list of rows: send back what `next` says, with the same search. One from another
+    /// list is refused. It is still good when its row has gone.
     #[derive(Debug)]
     RowPlace {
         what: "a place among rows",
@@ -290,235 +192,211 @@ fn is_place(text: &str) -> bool {
     text.bytes().all(is_digit)
 }
 
-/// What a row is put under when rows are in groups.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "key", rename_all = "snake_case")]
-pub enum GroupKey {
+/// What a [`GroupKey`] stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RowGroup {
     /// The rows without a value.
-    Nothing,
-    Option {
-        option_id: OptionId,
-    },
-    Person {
-        user_id: UserId,
-    },
-    Tick {
-        tick: Tick,
-    },
+    None,
+    /// The option or the person with this id: the property by which rows are in groups says which of the two.
+    Thing(Uuid),
+    Ticked,
+    Unticked,
 }
 
-/// By what the rows are chosen and ordered.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "by", rename_all = "snake_case")]
-pub enum RowsBy {
-    /// The first view of the database, so that the rows can be asked for together with the database itself.
-    FirstView,
-    View {
-        view_id: ViewId,
-    },
-    /// One that is stored nowhere: what somebody has changed for themselves alone.
-    Setup {
-        setup: ViewSetup,
-    },
-}
-
-/// Which day "today" is for whoever asks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "today", rename_all = "snake_case")]
-pub enum Today {
-    /// The day that it is in UTC.
-    #[default]
-    Utc,
-    On {
-        day: Day,
-    },
-}
-
-/// Where a part begins.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "from", rename_all = "snake_case")]
-pub enum PartStart {
-    First,
-    After { after: RowPlace },
-}
-
-/// Which of the rows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "wanted", rename_all = "snake_case")]
-pub enum RowsWanted {
-    /// The first 100; in groups, 25 of each of the first 50 groups, and of further groups the number alone.
-    First,
-    /// The next 100.
-    After { after: RowPlace },
-    /// 25 more of one group.
-    InGroup { group: GroupKey, start: PartStart },
-    /// Of a calendar: the rows that touch these days, at most 42 days and 1,000 rows.
-    Days { from: Day, to: Day },
-    /// Those of these that are in the list, at most 100: whoever hears that rows changed asks whether they
-    /// still belong.
-    Only {
-        #[serde(default, deserialize_with = "some_of")]
-        page_ids: Vec<PageId>,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct RowsRequest {
-    pub by: RowsBy,
-    pub wanted: RowsWanted,
-    /// Left out, it is `utc`.
-    #[serde(default, deserialize_with = "left_out")]
-    pub today: Today,
-}
-
-/// Which rows a part holds.
+/// What a row is put under when rows are in groups: the id of an option or of a person, `true` or `false` for a checkbox,
+/// and `none` for the rows without a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "group", rename_all = "snake_case")]
-pub enum PartGroup {
-    /// The list is not in groups.
-    All,
-    Of {
-        key: GroupKey,
-    },
+#[serde(try_from = "String", into = "String")]
+#[schema(value_type = String, min_length = 4, max_length = 36, format = "row-group")]
+#[ts(type = "string")]
+pub struct GroupKey(RowGroup);
+
+/// Why a text is no [`GroupKey`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a group is the id of an option or of a person, `true`, `false` or `none`")]
+pub struct NoGroup;
+
+impl GroupKey {
+    #[must_use]
+    pub const fn group(self) -> RowGroup {
+        self.0
+    }
 }
 
-/// How many rows a group has that the asker can open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "count", rename_all = "snake_case")]
-pub enum GroupCount {
-    NotCounted,
-    Rows { rows: u32 },
+impl From<RowGroup> for GroupKey {
+    fn from(group: RowGroup) -> Self {
+        Self(group)
+    }
 }
 
-/// Whether more rows follow those of a part.
+impl TryFrom<String> for GroupKey {
+    type Error = NoGroup;
+
+    fn try_from(text: String) -> Result<Self, NoGroup> {
+        Ok(Self(match text.as_str() {
+            "none" => RowGroup::None,
+            "true" => RowGroup::Ticked,
+            "false" => RowGroup::Unticked,
+            id => RowGroup::Thing(crate::IdText::Id.read(id).ok_or(NoGroup)?),
+        }))
+    }
+}
+
+impl From<GroupKey> for String {
+    fn from(GroupKey(group): GroupKey) -> Self {
+        match group {
+            RowGroup::None => "none".to_owned(),
+            RowGroup::Ticked => "true".to_owned(),
+            RowGroup::Unticked => "false".to_owned(),
+            RowGroup::Thing(id) => id.to_string(),
+        }
+    }
+}
+
+small_number! {
+    /// How many rows somebody gets at once.
+    RowLimit(u16, "u16"), "the limit of a list of rows", 1..=1000
+}
+
+setup_body! {
+    /// Which rows of a database, and in what order. Without any of it: all rows, in the order that people gave them by hand.
+    /// With `view_id` it is what that view shows, and whatever else is said here stands in place of what the view says.
+    pub struct SearchRows {
+        /// One of the views in `get_database`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub view_id: Option<ViewId>,
+        /// Which day `today` is for whoever asks. Left out, it is the day in UTC.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub today: Option<Day>,
+        /// Only the rows of this group, as the `groups` of an answer name it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub group: Option<GroupKey>,
+        /// Only rows whose `date_property` touches this day or a later one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub from: Option<Day>,
+        /// Only rows whose `date_property` touches this day or an earlier one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub to: Option<Day>,
+        /// Only those of these rows that belong to the list: for whoever hears that they have changed.
+        #[serde(
+            default,
+            deserialize_with = "some_rows",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schema(nullable = false, max_items = 100)]
+        #[ts(optional)]
+        pub page_ids: Option<Vec<PageId>>,
+        /// The `next` of the answer before, or of one of its groups together with that `group`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub after: Option<RowPlace>,
+        /// 1 to 1000 rows; 100 by default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub limit: Option<RowLimit>,
+    }
+}
+
+fn some_rows<'de, D: Deserializer<'de>>(json: D) -> Result<Option<Vec<PageId>>, D::Error> {
+    a_few_if_any(json, 0..=ChangeRows::MAX_ROWS, "rows")
+}
+
+/// The days that a calendar shows: from the first to the last, of which one may be missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownDays {
+    pub from: Option<Day>,
+    pub to: Option<Day>,
+}
+
+impl SearchRows {
+    /// The days that it asks for. `None` if it asks for no days.
+    ///
+    /// # Errors
+    ///
+    /// If they end before they begin.
+    pub fn days(&self) -> Result<Option<ShownDays>, WrongField> {
+        let (from, to) = (self.from, self.to);
+        if from.zip(to).is_some_and(|(from, to)| from > to) {
+            return Err(WrongField {
+                field: "from",
+                message: "`from` is after `to`: no day is between them",
+            });
+        }
+        let is_said = from.is_some() || to.is_some();
+        Ok(is_said.then_some(ShownDays { from, to }))
+    }
+}
+
+page_line! {
+    /// A row: its page, and its values in the columns that were asked for.
+    pub struct Row {
+        /// In the order of the columns, without those that have none.
+        pub values: Vec<NamedValue>,
+        /// The group that it is under here. A row with two people is under each of them. Left out if the rows are in no groups.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub group: Option<GroupKey>,
+    }
+}
+
+impl Row {
+    #[must_use]
+    pub fn new(page: PageNode, values: Vec<NamedValue>, group: Option<GroupKey>) -> Self {
+        as_page_line!(PageNode {} = page; Row { values, group })
+    }
+}
+
+/// The rows of one option, of one person, or that are ticked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "end", rename_all = "snake_case")]
-pub enum PartEnd {
-    Last,
-    More { after: RowPlace },
+pub struct RowsGroup {
+    pub group: GroupKey,
+    /// What the option or the person is called. `null` for a checkbox and for the rows without a value.
+    pub name: Option<String>,
+    /// How many rows it has that you can open.
+    pub count: u32,
+    /// Where the group goes on: send it as `after`, together with this `group`. `null` if all of its rows are here, and for a
+    /// group after the first 40 with rows, of which none are: ask for that `group` alone.
+    pub next: Option<RowPlace>,
 }
 
-/// A row: its page, and its values for the columns that the view shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct Row {
-    pub page: PageNode,
-    pub values: Vec<NamedValue>,
-    /// Where it stands in this order.
-    pub place: RowPlace,
+wire_list! {
+    /// Rows of a database that the reader can open, in the order that was asked for. In groups, the first 25 of each of the
+    /// first 40 groups, one group after the other.
+    RowList of Row, after RowPlace, at most 1000, else 100, {
+        /// How many rows there are in all, of those that the reader can open.
+        count: u32,
+        /// Every group, also one without a row. Left out if the rows are in no groups, or if one group was asked for.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        groups: Vec<RowsGroup>,
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct RowsPart {
-    pub group: PartGroup,
-    pub rows: Vec<Row>,
-    pub count: GroupCount,
-    pub next: PartEnd,
+impl RowList {
+    /// How many rows of each group come together with the others.
+    pub const OF_EACH_GROUP: usize = 25;
+    /// Of how many groups they come.
+    pub const GROUPS_WITH_ROWS: usize = 40;
 }
 
-/// Rows of a database that the asker can open, in the order that was asked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct Rows {
-    pub parts: Vec<RowsPart>,
-}
-
-/// Asks how many rows a view has.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct CountRequest {
-    pub by: RowsBy,
-    /// Left out, it is `utc`.
-    #[serde(default, deserialize_with = "left_out")]
-    pub today: Today,
-}
-
-/// How many rows the asker can open. Nobody counts further than 10,000.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "count", rename_all = "snake_case")]
-pub enum RowCount {
-    Exactly { rows: u32 },
-    MoreThan { rows: u32 },
-}
-
-/// A row to make. It is a page below the database.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct NewRow {
-    pub title: PageTitle,
-    pub order: PageOrder,
-    /// What it has from the start, at most 100: for a row that is made in a group or under a filter. Left out,
-    /// it has no value.
-    #[serde(default, deserialize_with = "some_edits")]
-    pub values: Vec<NamedEdit>,
-}
-
-/// Where a row goes among the others.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-#[serde(tag = "order", rename_all = "snake_case")]
-pub enum RowOrder {
-    Keep,
-    To { to: PageOrder },
-}
-
-/// A row that is dragged: out of one group, into another and to its place there, as one change.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct RowMove {
-    /// At most 100.
-    #[serde(default, deserialize_with = "some_edits")]
-    pub values: Vec<NamedEdit>,
-    pub order: RowOrder,
-}
-
-/// A change to one value of one row.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct RowEdit {
-    pub page_id: PageId,
-    pub change: NamedEdit,
-}
-
-/// Changes to rows of one database. All of them happen, or none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct RowsChange {
-    /// 1 to 100.
-    #[serde(deserialize_with = "some_changes")]
-    pub changes: Vec<RowEdit>,
-}
-
-impl RowsChange {
-    pub const MAX_CHANGES: usize = 100;
-}
-
-fn some_edits<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<NamedEdit>, D::Error> {
-    up_to(json, RowsChange::MAX_CHANGES, "values")
-}
-
-fn some_changes<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<RowEdit>, D::Error> {
-    a_few(json, 1..=RowsChange::MAX_CHANGES, "changes")
-}
-
-/// What one cell holds after a change.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct ChangedValue {
-    pub page_id: PageId,
-    pub property_id: PropertyId,
-    pub now: ValueNow,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct ChangedRows {
-    /// One for each change, in their order.
-    pub values: Vec<ChangedValue>,
-}
+const _: () = assert!(RowLimit::MAX.get() == <RowList as crate::InParts>::MOST);
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    RowFilter::export_all(config)?;
-    RowSort::export_all(config)?;
-    RowPlace::export_all(config)?;
-    RowsRequest::export_all(config)?;
-    Rows::export_all(config)?;
-    CountRequest::export_all(config)?;
-    RowCount::export_all(config)?;
-    NewRow::export_all(config)?;
-    RowMove::export_all(config)?;
-    RowsChange::export_all(config)?;
-    ChangedRows::export_all(config)
+    SearchRows::export_all(config)?;
+    RowList::export_all(config)?;
+    RowPlace::export_all(config)
 }
 
 #[cfg(test)]

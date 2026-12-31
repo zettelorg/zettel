@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 
 use zettel_db::body::Damage;
 use zettel_db::comments::{CommentDamage, DamagedComment};
+use zettel_db::databases::DamagedDatabase;
 use zettel_db::files::{BlobDamage, FilePlace};
 use zettel_server::verify::{Disk, News, Sealed, Verified};
 
@@ -64,6 +65,13 @@ pub(super) fn line(news: &News) -> String {
             )
         }
         News::DamagedComment(damaged) => comment(damaged),
+        News::DamagedDatabase(DamagedDatabase { page, view }) => match view {
+            Some(view) => format!(
+                "View {} of the database {}: it cannot be read.",
+                view.0, page.0
+            ),
+            None => format!("Database {}: it has no view.", page.0),
+        },
     }
 }
 
@@ -135,6 +143,14 @@ pub(super) fn summary(found: &Verified) -> String {
             "Notifications about a comment that is not where they say: {}. No comment is lost with them.",
             grouped(found.damaged_notifications)
         );
+    }
+    if found.databases + found.damaged_databases > 0 {
+        let databases = judged(
+            found.damaged_databases,
+            "All of their views can be read.",
+            "Views that cannot be read or are missing",
+        );
+        let _ = writeln!(text, "Databases: {}. {databases}", grouped(found.databases));
     }
     if found.waiting_pages > 0 {
         let _ = writeln!(
@@ -259,6 +275,8 @@ mod tests {
         comments: 0,
         damaged_comments: 0,
         damaged_notifications: 0,
+        databases: 0,
+        damaged_databases: 0,
         keys: Sealed::None,
         sealed_addresses: Sealed::None,
         plain_addresses: 0,
@@ -351,6 +369,26 @@ mod tests {
                 "Comment 00000000-0000-0000-0000-000000000000 in {place}: what it says cannot be read."
             )
         );
+    }
+
+    #[test]
+    fn a_view_that_cannot_be_read_is_named_with_its_database() {
+        let found = Verified {
+            databases: 3,
+            damaged_databases: 1,
+            ..FOUND
+        };
+        assert!(!found.is_whole());
+        let said = summary(&found);
+        let counted = "\nDatabases: 3. Views that cannot be read or are missing: 1.\n";
+        assert!(said.ends_with(counted), "{said}");
+        let (page, view) = (PageId(Uuid::nil()), zettel_api::ViewId(Uuid::max()));
+        let one = |view| line(&News::DamagedDatabase(DamagedDatabase { page, view }));
+        assert_eq!(
+            one(Some(view)),
+            "View ffffffff-ffff-ffff-ffff-ffffffffffff of the database 00000000-0000-0000-0000-000000000000: it cannot be read."
+        );
+        assert!(one(None).ends_with("it has no view."));
     }
 
     #[test]

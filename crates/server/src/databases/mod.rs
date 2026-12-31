@@ -48,7 +48,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(manage::get_database))
         .routes(routes!(manage::change_page_to_database))
         .routes(routes!(rows::search_rows))
-        .routes(routes!(rows::get_row_count))
         .routes(routes!(change::create_row, many::change_rows))
         .routes(routes!(change::move_row))
         .routes(routes!(columns::add_column))

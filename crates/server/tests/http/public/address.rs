@@ -195,12 +195,15 @@ async fn a_server_without_a_secret_key_shows_an_address_again() -> Result<()> {
     assert_eq!(stage.db.texts(sealed, &[]).await?.len(), 1);
     assert_eq!(stage.db.texts(plain, &[]).await?.len(), 0);
 
-    // The key is taken away again, or is another one: the link works, and its address is not shown.
+    // The key is taken away again, or is another one: the link works, and its address is not shown, nor does the
+    // log say that it was.
+    let before = shown_times(&stage).await?;
     let other = App::with_config(&stage.db, with_key("77")?);
     for server in [&without, &other] {
         assert_eq!(read_again(server, &a.owner, &address).await?, None);
         assert!(visit(server, &second, "").await?.status.is_success());
     }
+    assert_eq!(shown_times(&stage).await?, before);
     // The server that sealed it shows it.
     let again = read_again(&stage.app, &a.owner, &address).await?;
     assert_eq!(again.as_deref(), Some(second.as_str()));

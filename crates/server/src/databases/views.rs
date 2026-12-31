@@ -3,26 +3,27 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{NewView, PageId, View, ViewEdit, ViewId, WorkspaceId};
+use zettel_api::{ChangeView, ChangedView, NewView, PageId, View, ViewId, WorkspaceId};
 
 use super::{DatabasePath, ViewPath};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
 /// Makes a view of a database, for everybody who can open it.
 ///
-/// `bad_request`: its setup names a property that the caller does not know, or that is of another kind
-/// than a test, a sort or a group needs. `conflict`: the database has 50 views, which is the most.
+/// `{"page_id": "…", "name": "This week", "layout": "board", "group_by": "Status", "filters": [{"property": "Due", "is": "within",
+/// "value": "today/today+7"}], "sorts": [{"property": "Due"}]}`.
+///
+/// `bad_request`: it names something that the caller does not know, or that is of another kind
+/// than a filter, a sort or a group needs. `conflict`: the database has 50 views, which is the most.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/views",
     tag = "databases",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("add")),
@@ -41,24 +42,27 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn create_view(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(DatabasePath { page_id: _page }): PathParams<DatabasePath>,
-    Body(_new): Body<NewView>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(DatabasePath { page_id }): PathParams<DatabasePath>,
+    Body(new): Body<NewView>,
 ) -> Result<(StatusCode, Json<View>), AppError> {
-    Err(not_built())
+    let to = new.place()?;
+    let made = state.db().create_view(&scope, page_id, (&new, to)).await?;
+    Ok((StatusCode::CREATED, Json(made)))
 }
 
-/// Changes the name, the setup or the place of a view, for everybody.
+/// Changes the name, the place or anything else of a view, for everybody.
 ///
-/// `bad_request` as for `create_view`. `conflict`: somebody changed the view since `seen`, or the caller
-/// was given only a part of its setup, and can save it as a new view.
+/// What is left out stays, and `filters` are all filters. To undo it, send the `was` of the answer.
+///
+/// `bad_request` as for `create_view`. `value_changed`: somebody changed the view since the `expected_version`. `conflict`: its filters
+/// name something that the caller cannot see, so they cannot replace them, and can save theirs as a new view.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}",
     tag = "databases",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
@@ -70,23 +74,24 @@ pub(crate) async fn create_view(
         ("page_id" = PageId, Path),
         ("view_id" = ViewId, Path),
     ),
-    request_body = ViewEdit,
+    request_body = ChangeView,
     responses(
-        (status = 200, description = "The changed view", body = View),
+        (status = 200, description = "The changed view, and what it was", body = ChangedView),
         Refusals,
         (status = 409, response = ApiError),
     )
 )]
 pub(crate) async fn change_view(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(ViewPath {
-        page_id: _page,
-        view_id: _view,
-    }): PathParams<ViewPath>,
-    Body(_edit): Body<ViewEdit>,
-) -> Result<Json<View>, AppError> {
-    Err(not_built())
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(ViewPath { page_id, view_id }): PathParams<ViewPath>,
+    Body(change): Body<ChangeView>,
+) -> Result<Json<ChangedView>, AppError> {
+    let to = change.place()?;
+    let changed = state
+        .db()
+        .change_view(&scope, (page_id, view_id), (&change, to));
+    Ok(Json(changed.await?))
 }
 
 /// Deletes a view of a database, for everybody.
@@ -97,7 +102,6 @@ pub(crate) async fn change_view(
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/views/{view_id}",
     tag = "databases",
     extensions(
-        ("x-not-built" = json!(true)),
         ("x-audience" = json!("member")),
         ("x-token" = json!("full")),
         ("x-effect" = json!("destroy")),
@@ -115,12 +119,10 @@ pub(crate) async fn change_view(
     )
 )]
 pub(crate) async fn delete_view(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMemberWithFull>,
-    PathParams(ViewPath {
-        page_id: _page,
-        view_id: _view,
-    }): PathParams<ViewPath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberWithFull>,
+    PathParams(ViewPath { page_id, view_id }): PathParams<ViewPath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    state.db().delete_view(&scope, (page_id, view_id)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

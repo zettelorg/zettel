@@ -13,6 +13,7 @@ use zettel_import::{
 };
 
 use super::super::labels::{Labels, kept};
+use super::super::source::IsOver;
 use super::super::tally::{Tally, count, skip};
 use super::super::types::{Types, item, ordinal};
 use super::{labelled, own_attachments};
@@ -22,6 +23,9 @@ const OWN_FILES: [&str; 4] = ["!!!meta.json", "index.html", "navigation.html", "
 
 /// What stands in the archive for a further place of a note.
 const CLONE_MARK: &str = ".clone.";
+
+/// How many labels a report offers.
+const MOST_LABELS: usize = 1_000;
 
 /// All items of an import: the notes in the order of the export, those that have no place in it, and further places of
 /// notes.
@@ -94,8 +98,14 @@ impl<'a, R> List<'a, R> {
     }
 
     /// Some of the items. `raw` is what the export says of those that are notes.
-    pub(in crate::imports) fn items(&self, range: Range<usize>, raw: Vec<String>) -> Vec<NewItem> {
+    pub(in crate::imports) fn items(
+        &self,
+        range: Range<usize>,
+        raw: Vec<String>,
+        is_over: IsOver<'_>,
+    ) -> Vec<NewItem> {
         let mut raw = raw.into_iter();
+        let range = range.take_while(|_| !is_over());
         let items = range.filter_map(|index| {
             Some(match self.entry(index)? {
                 Entry::Note(note) => NewItem {
@@ -179,11 +189,11 @@ impl<'a, R> List<'a, R> {
     }
 
     /// The report, as far as the list says it: how many files and links there are is found out when the notes are read.
-    pub(in crate::imports) fn report(&self) -> ImportReport {
+    pub(in crate::imports) fn report(&self, is_over: IsOver<'_>) -> ImportReport {
         let tree = self.export.tree();
         let mut types = Types::default();
         let mut labels = Labels::default();
-        for note in tree.notes() {
+        for note in tree.notes().iter().take_while(|_| !is_over()) {
             let reason = self.export.skip_reason(&note.id);
             types.add(note.note_type.as_str(), reason.as_ref().map(skip));
             if reason.is_none() {
@@ -196,7 +206,7 @@ impl<'a, R> List<'a, R> {
             }
         }
         let others = labels.others;
-        let (tags, left_out) = labels.most_used();
+        let (tags, left_out) = labels.most_used(MOST_LABELS);
         let (importable, skipped) = (types.importable, types.skipped());
         let (skipped_by, by_type) = types.counts();
         ImportReport {

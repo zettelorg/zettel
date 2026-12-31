@@ -9,11 +9,18 @@ use super::people::Caller;
 use super::steps::{Gain, Step, Steps, level_at};
 use super::truth::{EDIT, FULL, Truth};
 
-/// What an answer may repeat of a request about several things: that is nothing new to whoever has sent it.
+/// What an answer may repeat of a request about several things, or about a value: that is nothing new to whoever has sent it.
 pub(super) fn repeated(step: &Step) -> Known {
     let names_several = matches!(
         step.what,
-        "move two" | "restore two" | "restore two elsewhere" | "tag two" | "trash two"
+        "move two"
+            | "restore two"
+            | "restore two elsewhere"
+            | "tag two"
+            | "trash two"
+            | "set a value"
+            | "make a row"
+            | "drag a row"
     );
     if !names_several {
         return Known::default();

@@ -114,7 +114,8 @@ impl Teller {
             | News::DamagedFile { .. }
             | News::DamagedKey { .. }
             | News::DamagedAddress { .. }
-            | News::DamagedComment(_) => {
+            | News::DamagedComment(_)
+            | News::DamagedDatabase(_) => {
                 self.named += 1;
                 if self.named <= NAMED {
                     self.write(&line);

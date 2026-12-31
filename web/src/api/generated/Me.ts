@@ -3,6 +3,7 @@ import type { DisplayName } from "./DisplayName";
 import type { EmailAddress } from "./EmailAddress";
 import type { InstanceRole } from "./InstanceRole";
 import type { NewWorkspaces } from "./NewWorkspaces";
+import type { Offered } from "./Offered";
 import type { UserId } from "./UserId";
 import type { WorkspaceSummary } from "./WorkspaceSummary";
 
@@ -13,4 +14,9 @@ export type Me = { user_id: UserId, email: EmailAddress, display_name: DisplayNa
 /**
  * Every workspace the account is a member of, by name.
  */
-workspaces: Array<WorkspaceSummary>, new_workspaces: NewWorkspaces, };
+workspaces: Array<WorkspaceSummary>, new_workspaces: NewWorkspaces, 
+/**
+ * `off`: the admin of the server has turned every AI feature off (`ZETTEL_AI`), and there is nothing to show of
+ * one.
+ */
+ai: Offered, };

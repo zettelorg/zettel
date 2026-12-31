@@ -33,7 +33,7 @@ pub(super) const TOO_MANY_ON_A_PAGE: Refusal =
 
 /// The property that holds the tags. A workspace gets it with its first tag. Nobody else makes it meanwhile,
 /// because the transaction has the lock of the workspace.
-async fn property(tx: &mut WorkspaceTx) -> Result<Uuid, DbError> {
+pub(crate) async fn make_property(tx: &mut WorkspaceTx) -> Result<Uuid, DbError> {
     let workspace = tx.scope().workspace_id().0;
     let found =
         sqlx::query_scalar("SELECT id FROM properties WHERE workspace_id = $1 AND role = 'tags'");
@@ -92,9 +92,9 @@ async fn has_room(tx: &mut WorkspaceTx, property: Uuid) -> Result<(), DbError> {
     Ok(())
 }
 
-/// The colour of a tag that nobody has chosen one for. The same name always gets the same.
-fn color_of(name: &TagName) -> BlockColor {
-    let digest = Sha256::digest(name.as_str().to_lowercase());
+/// The colour of a tag or another option that nobody has chosen one for. The same name always gets the same.
+pub(crate) fn color_of(name: &str) -> BlockColor {
+    let digest = Sha256::digest(name.to_lowercase());
     let (first, all) = (usize::from(digest[0]), BlockColor::ALL);
     all[first % all.len()]
 }
@@ -124,7 +124,7 @@ pub(crate) async fn ensure_colored_tags(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let property = property(tx).await?;
+    let property = make_property(tx).await?;
     let positions = at_the_end(tx, property, names.len()).await?;
     let workspace = tx.scope().workspace_id().0;
     let texts: Vec<&str> = names.iter().map(|(name, _)| name.as_str()).collect();
@@ -149,7 +149,7 @@ pub(crate) async fn ensure_colored_tags(
     .bind(
         names
             .iter()
-            .map(|(name, color)| color.unwrap_or_else(|| color_of(name)).as_str())
+            .map(|(name, color)| color.unwrap_or_else(|| color_of(name.as_str())).as_str())
             .collect::<Vec<_>>(),
     )
     .bind(positions.into_iter().map(String::from).collect::<Vec<_>>())
@@ -226,12 +226,12 @@ impl Db {
     async fn create_tag_once(&self, scope: &Scope, new: &NewTag) -> Result<Tag, DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Member)?;
-        let property = property(&mut tx).await?;
+        let property = make_property(&mut tx).await?;
         let position = at_the_end(&mut tx, property, 1).await?.pop();
         let tag = Tag {
             id: TagId::generate(),
             name: new.name.clone(),
-            color: new.color.unwrap_or_else(|| color_of(&new.name)),
+            color: new.color.unwrap_or_else(|| color_of(new.name.as_str())),
         };
         sqlx::query(
             "INSERT INTO property_options (workspace_id, property_id, id, name, color, position)

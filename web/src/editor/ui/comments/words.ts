@@ -6,11 +6,11 @@ import * as Y from "yjs";
 import { parseId } from "@/api/boundary";
 import type { DocAnchor, ThreadId } from "@/api/types";
 
+import { lettersIn, placeOfLetters } from "../../collab/followed";
 import { formattingOf } from "../format/range";
 import { isTouch } from "../floating";
 import { keep, type Range } from "../kept";
 import { canEdit } from "../steps";
-import { lineWith, placeOf } from "./found";
 import type { CommentedText, MarkedWords, ShownThreads, TextComments } from "./talk";
 
 /** How much of the words is shown with the comment: as much as the server keeps of them. */
@@ -25,10 +25,9 @@ function quoteOf({ doc }: EditorState, { from, to }: Range): string {
 /** The text that is marked and can get a comment, or `null`. */
 export function markedWords(state: EditorState): MarkedWords | null {
   const { marked } = formattingOf(state);
-  const kept = marked && keep(state, marked);
-  if (!marked || !kept) return null;
-  const quote = quoteOf(state, marked);
-  return quote === "" ? null : { quote, kept, line: lineWith(state, marked, kept) };
+  if (!marked) return null;
+  const [quote, letters] = [quoteOf(state, marked), lettersIn(state, marked)];
+  return quote === "" || letters.length === 0 ? null : { quote, letters };
 }
 
 /**
@@ -115,8 +114,7 @@ function show(editor: Editor, thread: ThreadId, again: () => void): boolean {
 export const commentedText = (editor: Editor, again: () => void): CommentedText => ({
   show: (thread) => !editor.isDestroyed && show(editor, thread, again),
   placesOf: (words) => {
-    const range = editor.isDestroyed ? null : placeOf(editor.state, words);
-    // The letters as they are now: a block that was moved or split meanwhile was written anew.
+    const range = editor.isDestroyed ? null : placeOfLetters(editor.state, words.letters);
     const now = range && keep(editor.state, range);
     if (!now) return null;
     return {
@@ -126,7 +124,7 @@ export const commentedText = (editor: Editor, again: () => void): CommentedText 
   },
   backTo: (words) => {
     if (!canEdit(editor)) return;
-    const range = placeOf(editor.state, words);
+    const range = placeOfLetters(editor.state, words.letters);
     if (range) mark(editor, range);
     editor.view.focus();
   },

@@ -155,7 +155,8 @@ pub(crate) async fn move_page(
 /// `subpages` as `all` copies those too. Left out, they are not copied.
 /// It takes `edit` on the page or the space the original is in. Nobody's access is copied: the
 /// copy inherits from its parent, and the copy of a restricted page belongs to the caller alone.
-/// Links between the pages that are copied lead to the copies. Comments and older versions stay behind.
+/// Links between the pages that are copied lead to the copies. The copy of a row is a row with the same values, and that of a
+/// database a database with columns and views of its own. Comments, tags and older versions stay behind.
 /// `forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages or 64 MiB
 /// of text. `page_trashed`: the page is in the trash. `page_damaged`: the text of one of the pages has to be
 /// recovered first.

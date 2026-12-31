@@ -1,4 +1,5 @@
-import type { DateRange, PageId, SpaceId, TagId, UserId } from "@/api/types";
+import type { DateRange } from "@/api/search";
+import type { PageId, SpaceId, TagId, UserId } from "@/api/types";
 
 import type { Chip, ListState, Match } from "./filters";
 

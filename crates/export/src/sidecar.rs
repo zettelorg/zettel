@@ -8,9 +8,10 @@
 
 use serde::{Deserialize, Serialize};
 use zettel_api::{
-    Block, Comment, Editor, ExportFormat, FileId, FileName, Icon, OtherName, PageId, PageTitle,
-    Person, Placement, Position, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId,
-    ThreadAnchor, ThreadId, ThreadStatus, Timestamp, UserId, WorkspaceId, WorkspaceName,
+    Block, Comment, Editor, ExportFormat, FileId, FileName, Icon, OtherName, PageId, PageProperty,
+    PageTitle, Person, Placement, Position, Property, SpaceId, SpaceKind, SpaceName, StoredFile,
+    Tag, TagId, ThreadAnchor, ThreadId, ThreadStatus, Timestamp, UserId, View, WorkspaceId,
+    WorkspaceName,
 };
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
@@ -173,6 +174,13 @@ pub struct PageRecord {
     /// knows, or that account is gone.
     pub edited_by: Option<Editor>,
     pub files: Vec<FileRecord>,
+    /// What the page has of its properties, as the API says it to this reader: of a row, every column of its database. A
+    /// file without it is of a server that knew none, up to 0.3.0.
+    #[serde(default)]
+    pub properties: Vec<PageProperty>,
+    /// What the page is made of, if it is a database. Its rows are the pages whose parent it is.
+    #[serde(default)]
+    pub database: Option<DatabaseRecord>,
     pub content: PageContent,
     /// The threads of comments on the page, as far as the reader could read them: open and resolved ones
     /// together, oldest first. It is the last field, because a page with many is written thread by thread.
@@ -181,6 +189,13 @@ pub struct PageRecord {
     /// `app_version` of the manifest says who wrote). It is read as a page with no threads in it.
     #[serde(default)]
     pub threads: Vec<ThreadRecord>,
+}
+
+/// The columns and the views of a database, as the API says them to this reader. It names no property that was deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatabaseRecord {
+    pub columns: Vec<Property>,
+    pub views: Vec<View>,
 }
 
 /// A thread of comments on a page: what the API says of it to this reader, with all of its comments. Where the
@@ -219,30 +234,9 @@ pub enum PageContent {
 #[error("this is not a file of a Zettel export that this version reads")]
 pub struct NotRead(#[from] serde_json::Error);
 
-impl Manifest {
-    /// Reads `zettel/export.json`.
-    ///
-    /// # Errors
-    ///
-    /// When it is not that, or of a version that this program does not know.
-    pub fn read(json: &[u8]) -> Result<Self, NotRead> {
-        Ok(serde_json::from_slice(json)?)
-    }
-
-    /// Whether this is the manifest of a later version of Zettel than this one: of another version of the format, or with
-    /// blocks that this one does not know. Then nothing of the archive can be read as it is meant.
-    #[must_use]
-    pub fn is_newer(json: &[u8]) -> bool {
-        let said = serde_json::from_slice::<Versions>(json);
-        said.is_ok_and(|said| {
-            said.version > Version::default().into() || said.doc_schema_version > DOC_SCHEMA_VERSION
-        })
-    }
-}
-
 /// What a manifest of any version of the format says of itself.
 #[derive(Debug, Clone, Copy, Deserialize)]
-struct Versions {
+pub(crate) struct Versions {
     #[serde(rename = "format")]
     _format: Format,
     version: u32,
@@ -250,14 +244,9 @@ struct Versions {
     doc_schema_version: u32,
 }
 
-impl PageRecord {
-    /// Reads `zettel/pages/<page id>.json`.
-    ///
-    /// # Errors
-    ///
-    /// When it is not that.
-    pub fn read(json: &[u8]) -> Result<Self, NotRead> {
-        Ok(serde_json::from_slice(json)?)
+impl Versions {
+    pub(crate) fn is_newer(self) -> bool {
+        self.version > Version::default().into() || self.doc_schema_version > DOC_SCHEMA_VERSION
     }
 }
 
@@ -266,6 +255,17 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::{Metered, PageNotRead, PageRoom};
+
+    const PLENTY: PageRoom = PageRoom::of(1 << 20);
+
+    fn read(mut json: &[u8]) -> Result<Manifest, PageNotRead> {
+        Manifest::read(Metered::new(&mut json, PLENTY)).map(|(manifest, _held)| manifest)
+    }
+
+    fn is_newer(mut json: &[u8]) -> bool {
+        Manifest::is_newer(Metered::new(&mut json, PLENTY))
+    }
 
     fn manifest() -> Value {
         json!({
@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn a_manifest_is_read_as_it_was_written() {
         let written = serde_json::to_vec(&manifest()).unwrap();
-        let read = Manifest::read(&written).unwrap();
+        let read = read(&written).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), manifest());
     }
 
@@ -303,7 +303,7 @@ mod tests {
             let mut other = manifest();
             other[field] = value;
             let written = serde_json::to_vec(&other).unwrap();
-            assert!(Manifest::read(&written).is_err(), "{field}");
+            assert!(read(&written).is_err(), "{field}");
         }
     }
 
@@ -319,8 +319,8 @@ mod tests {
             let mut other = manifest();
             other[field] = value;
             let written = serde_json::to_vec(&other).unwrap();
-            assert_eq!(Manifest::is_newer(&written), expected, "{field}");
+            assert_eq!(is_newer(&written), expected, "{field}");
         }
-        assert!(!Manifest::is_newer(b"[]"));
+        assert!(!is_newer(b"[]"));
     }
 }

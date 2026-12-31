@@ -86,6 +86,7 @@ impl Db {
             instance_role,
             workspaces: workspaces_of(conn, user_id).await?,
             new_workspaces,
+            ai: self.ai,
         })
     }
 

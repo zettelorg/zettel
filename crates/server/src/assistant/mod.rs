@@ -1,7 +1,9 @@
 //! The assistant: the connections of the server to providers of language models, what a workspace uses of them, who
-//! has agreed, and the conversations that each member keeps with it. Nobody can ask it anything yet.
+//! has agreed, and the conversations that each member keeps with it.
 //!
-//! What goes to a provider so far is a greeting and a made-up text, when an admin of the server checks a connection.
+//! Something goes to a provider at two moments and no other: a greeting and a made-up text when an admin of the server
+//! checks a connection (`checks.rs`), and a question when somebody asks it, with what the assistant reads for it
+//! (`run.rs`).
 //!
 //! Only that admin enters an address. The server connects to it from its own network, so whoever enters one can have
 //! the server reach what they cannot.
@@ -10,15 +12,28 @@ mod answer;
 mod checks;
 mod connections;
 mod conversations;
+mod inside;
+mod live;
+mod look;
+mod run;
+mod talk;
+mod turns;
 mod vault;
+mod way;
 mod workspace;
+
+use std::sync::Arc;
 
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use tokio::sync::Semaphore;
 use zettel_db::assistant::KeyOfConnection;
 
+pub(crate) use self::inside::around;
+
 use self::checks::Checks;
+use self::live::LiveTurns;
 use crate::AppState;
 use crate::vault::{SecretKey, Vault};
 
@@ -28,13 +43,21 @@ pub(crate) struct Assistant {
     /// `None` without `ZETTEL_SECRET_KEY`: no key can be stored or read.
     vault: Option<Vault>,
     checks: Checks,
+    live: Arc<LiveTurns>,
+    /// How many questions are answered at a time. The others wait.
+    places: Semaphore,
 }
+
+/// Each keeps what it has read in memory, up to a few hundred thousand characters.
+const ANSWERED_AT_ONCE: usize = 32;
 
 impl Assistant {
     pub(crate) fn new(secret_key: Option<&SecretKey>) -> Self {
         Self {
             vault: secret_key.map(Vault::new),
             checks: Checks::default(),
+            live: Arc::default(),
+            places: Semaphore::new(ANSWERED_AT_ONCE),
         }
     }
 }
@@ -73,4 +96,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
             conversations::rename_assistant_conversation,
             conversations::delete_assistant_conversation
         ))
+        .routes(routes!(turns::start_assistant_turn))
+        .routes(routes!(turns::get_assistant_turn))
+        .routes(routes!(turns::cancel_assistant_turn))
 }
