@@ -62,11 +62,16 @@ test("somebody is mentioned in the text of a page, is told, and is led to the wo
   await expect(heading(bobs, "Plan")).toBeAttached();
   await expect(mention(bobs)).toBeInViewport();
   await expect(text(bobs)).toBeFocused();
-  expect(await bobs.evaluate("String(getSelection())")).toBe("@Bob");
+  await expect(bobs.locator(".mention[data-led]")).toHaveCount(1);
+  // Whoever goes on typing takes nothing away from the others.
+  await bobs.keyboard.type("!");
+  await expect(mention(bobs)).toHaveText("@Bob");
+  await expect(page.locator(".ProseMirror")).toContainText("@Bob!");
+  await expect(bobs.locator(".mention[data-led]")).toHaveCount(0);
   await expect(inbox(bobs, "Inbox")).toBeVisible();
 
   // Ana takes it away, and there is nothing to be led to any more.
-  await page.keyboard.press("Backspace");
+  for (const _letter of " !") await page.keyboard.press("Backspace");
   await expect(mention(page)).toHaveText("@Bob");
   await page.keyboard.press("Backspace");
   await expect(mention(page)).toHaveCount(0);

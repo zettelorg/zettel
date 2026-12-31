@@ -11,17 +11,23 @@ ALTER TABLE page_mentions
         CONSTRAINT page_mentions_state_check CHECK (state IN ('waiting', 'told', 'quiet')),
     -- Whether the text has it, as it was read last.
     ADD COLUMN stands BOOLEAN NOT NULL DEFAULT TRUE,
-    -- When its person is told, if it stands then.
+    -- When its person is told, if it stands then and they can open the page. If they cannot, it is moved on.
     ADD COLUMN due_at TIMESTAMPTZ,
+    -- After that nobody waits any more for its person to be let in.
+    ADD COLUMN waits_until TIMESTAMPTZ,
     -- Who wrote it, and with which program, as in `page_doc_update`. Of one that nobody is told of it is not kept.
     ADD COLUMN author_id UUID,     -- no foreign key
     ADD COLUMN via TEXT CONSTRAINT page_mentions_via_check CHECK (via IN ('rest', 'mcp')),
     ADD COLUMN token_name TEXT,
     ADD CONSTRAINT page_mentions_due_check CHECK ((due_at IS NOT NULL) = (state = 'waiting' AND stands)),
+    ADD CONSTRAINT page_mentions_until_check CHECK ((waits_until IS NOT NULL) = (state = 'waiting')),
     ADD CONSTRAINT page_mentions_author_check CHECK ((author_id IS NULL) = (state = 'quiet')),
     ADD CONSTRAINT page_mentions_program_check CHECK (via IS NULL OR author_id IS NOT NULL),
     ADD CONSTRAINT page_mentions_token_check CHECK (token_name IS NULL OR via IS NOT NULL);
 CREATE INDEX page_mentions_due ON page_mentions (due_at) WHERE due_at IS NOT NULL;
+-- What one writer has told one person of one page, which their inbox shows as one entry.
+CREATE INDEX notifications_same_page ON notifications (workspace_id, user_id, page_id, actor_id, id)
+    WHERE mention_id IS NOT NULL;
 
 -- Nobody is told of what a page has already.
 INSERT INTO page_mentions (workspace_id, page_id, mention_id, user_id)

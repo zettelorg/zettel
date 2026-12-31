@@ -5,6 +5,7 @@
 //! again.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -36,6 +37,13 @@ impl MentionsDue {
     }
 }
 
+/// How long after a look somebody is looked for again who could not open the page.
+const LOOK_AGAIN: Duration = Duration::from_hours(1);
+
+/// How long this waits for a page whose text is being read. **It has the lock of the workspace meanwhile**, and with it
+/// everybody waits who writes there: a long text keeps its page for a while, and the next look finds the mention still.
+const PAGE_LIMIT: &str = "200ms";
+
 /// A mention that has waited for long enough.
 #[derive(Debug, FromRow)]
 struct DueRow {
@@ -64,14 +72,16 @@ impl Db {
     }
 
     /// Tells the people whose mentions on this page have waited for long enough: those who can open the page at
-    /// this moment, under the lock of the workspace. **Somebody who cannot is not told, now or later**: the page
-    /// may be closed to them on purpose, and nobody would expect to be told, weeks later, of a word in an old text.
+    /// this moment, under the lock of the workspace. Somebody who cannot is looked for again every hour, until
+    /// [`MAY_BE_LET_IN`](super::MAY_BE_LET_IN) after the mention was written: whoever shares a page after they have
+    /// written it means the people in it. After that nobody is told, because nobody would expect to hear, weeks later,
+    /// of a word in an old text.
     ///
     /// Whether it was done before, or by another server, does no harm: what is due is read under the lock.
     ///
     /// # Errors
     ///
-    /// Fails if a query fails. Then nothing was done, or all of it.
+    /// Fails if a query fails, also because the page is busy. Then nothing was done, or all of it.
     pub async fn tell_of_mentions(&self, due: MentionsDue) -> Result<(), DbError> {
         retry(|| self.tell_of_mentions_once(due)).await
     }
@@ -82,6 +92,10 @@ impl Db {
             Err(DbError::Refused(Refusal::NO_WORKSPACE)) => return Ok(()),
             tx => tx?,
         };
+        sqlx::query("SELECT set_config('lock_timeout', $1, TRUE)")
+            .bind(PAGE_LIMIT)
+            .execute(tx.conn())
+            .await?;
         // The page after the workspace, as everybody locks them. So its text is not read anew meanwhile.
         let list: Option<Uuid> = sqlx::query_scalar(
             "SELECT p.access_list_id FROM pages p
@@ -110,11 +124,12 @@ impl Db {
         }
         let people: BTreeSet<Uuid> = rows.iter().map(|row| row.user_id).collect();
         let readers = readers_of(tx.conn(), (due.workspace_id, list), people).await?;
-        let (told, quiet): (Vec<DueRow>, Vec<DueRow>) = rows
+        let (told, shut_out): (Vec<DueRow>, Vec<DueRow>) = rows
             .into_iter()
             .partition(|row| readers.contains(&UserId(row.user_id)));
         let made = tell_readers(&mut tx, due, &told).await?;
-        settle(&mut tx, due, (&told, &quiet)).await?;
+        are_told(&mut tx, due, &told).await?;
+        wait_on(&mut tx, due, &shut_out).await?;
         if !made.is_empty() {
             tx.signal(WorkspaceSignal::InboxChanged(made.into_iter().collect()));
         }
@@ -151,27 +166,48 @@ async fn tell_readers(
     Ok(made)
 }
 
-/// Says of these mentions that they are dealt with, whoever was told.
-async fn settle(
-    tx: &mut LockedTx,
-    due: MentionsDue,
-    (told, quiet): (&[DueRow], &[DueRow]),
-) -> Result<(), DbError> {
-    let ids = |rows: &[DueRow]| -> Vec<String> {
-        rows.iter().map(|row| row.mention_id.clone()).collect()
-    };
+fn ids(rows: &[DueRow]) -> Vec<&str> {
+    rows.iter().map(|row| row.mention_id.as_str()).collect()
+}
+
+/// Says of these mentions that their people were told.
+async fn are_told(tx: &mut LockedTx, due: MentionsDue, told: &[DueRow]) -> Result<(), DbError> {
+    if told.is_empty() {
+        return Ok(());
+    }
     sqlx::query(
-        "UPDATE page_mentions
-            SET due_at = NULL, state = CASE WHEN mention_id = ANY($3) THEN 'told' ELSE 'quiet' END,
-                author_id = CASE WHEN mention_id = ANY($3) THEN author_id END,
-                via = CASE WHEN mention_id = ANY($3) THEN via END,
-                token_name = CASE WHEN mention_id = ANY($3) THEN token_name END
-          WHERE workspace_id = $1 AND page_id = $2 AND (mention_id = ANY($3) OR mention_id = ANY($4))",
+        "UPDATE page_mentions SET state = 'told', due_at = NULL, waits_until = NULL
+          WHERE workspace_id = $1 AND page_id = $2 AND mention_id = ANY($3)",
     )
     .bind(due.workspace_id)
     .bind(due.page_id)
     .bind(ids(told))
-    .bind(ids(quiet))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// Has the mentions of those who cannot open the page wait on, or be quiet if they have waited for long enough.
+async fn wait_on(tx: &mut LockedTx, due: MentionsDue, shut_out: &[DueRow]) -> Result<(), DbError> {
+    if shut_out.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE page_mentions m
+            SET due_at = CASE WHEN waits THEN LEAST(now() + make_interval(secs => $4), m.waits_until) END,
+                state = CASE WHEN waits THEN m.state ELSE 'quiet' END,
+                waits_until = CASE WHEN waits THEN m.waits_until END,
+                author_id = CASE WHEN waits THEN m.author_id END,
+                via = CASE WHEN waits THEN m.via END,
+                token_name = CASE WHEN waits THEN m.token_name END
+           FROM (SELECT mention_id, waits_until > now() AS waits FROM page_mentions
+                  WHERE workspace_id = $1 AND page_id = $2 AND mention_id = ANY($3)) still
+          WHERE m.workspace_id = $1 AND m.page_id = $2 AND m.mention_id = still.mention_id",
+    )
+    .bind(due.workspace_id)
+    .bind(due.page_id)
+    .bind(ids(shut_out))
+    .bind(LOOK_AGAIN.as_secs_f64())
     .execute(tx.conn())
     .await?;
     Ok(())

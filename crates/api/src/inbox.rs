@@ -69,9 +69,10 @@ pub struct NotifiedPage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NotificationAbout {
-    /// Somebody mentioned the reader in the text of the page. It is there for as long as the text has the mention.
+    /// Somebody mentioned the reader in the text of the page. It is there for as long as the text has the mention, and
+    /// stands for all that this person mentions the reader for on the page.
     PageMention {
-        /// The mention in the text.
+        /// The mention in the text: the newest.
         mention_id: BlockId,
         /// Who wrote it, and through what.
         by: CommentAuthor,

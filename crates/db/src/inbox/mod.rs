@@ -20,8 +20,8 @@ mod telling;
 mod thin;
 
 pub(crate) use forget::{Gone, forget};
-pub use mentions::MENTION_WAITS;
 pub(crate) use mentions::{Begins, Mentions, Since, store_first_mentions, store_mentions};
+pub use mentions::{MAY_BE_LET_IN, MENTION_WAITS};
 pub use notify::KEPT_OF_ONE;
 pub(crate) use notify::{Thinning, notify, tell_anew};
 pub(crate) use recipients::{Wrote, recipients};

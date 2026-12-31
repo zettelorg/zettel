@@ -70,10 +70,34 @@ pub(crate) async fn tell_anew(
 /// from an inbox that is full.
 pub const KEPT_OF_ONE: u32 = 100;
 
+/// Whether the notification `$n` takes room in the inbox of its person: its thread is there (`there!`), or its mention
+/// stands in the text of its page. One of a mention that was taken out since is shown to nobody, and is there for when it
+/// comes back.
+macro_rules! takes_room {
+    ($n:literal) => {
+        concat!(
+            "(EXISTS (SELECT 1 FROM comment_threads of_told WHERE of_told.workspace_id = ",
+            $n,
+            ".workspace_id AND of_told.id = ",
+            $n,
+            ".thread_id AND ",
+            $crate::comments::there!("of_told"),
+            ") OR EXISTS (SELECT 1 FROM page_mentions of_text WHERE of_text.workspace_id = ",
+            $n,
+            ".workspace_id AND of_text.page_id = ",
+            $n,
+            ".page_id AND of_text.mention_id = ",
+            $n,
+            ".mention_id AND of_text.stands))"
+        )
+    };
+}
+pub(super) use takes_room;
+
 /// Of the notifications by the writer `$3` in the inboxes of the people `$2`, those beyond the newest `$4` of
 /// each person. The index `notifications_of_one` has them in this order. One of a thread that is not there
-/// yet is not counted, and does not go: it is in nobody's inbox, and takes nothing out of one. One that is
-/// about no thread, as of a mention in the text of a page, is counted and goes like any other.
+/// yet is not counted, and does not go: it is in nobody's inbox, and takes nothing out of one. Nor is one of a
+/// mention that was taken out of its text counted (`takes_room!`), but it goes with the others of its age.
 ///
 /// **The first one to go is looked for once for each person.** That is what `MATERIALIZED` says: the planner
 /// may not put the search for it behind the join with the rows of the writer, where it runs once for each of
@@ -85,12 +109,9 @@ const TOO_MANY_OF_ONE: &str = concat!(
          FROM unnest($2::uuid[]) AS told (user_id)
         CROSS JOIN LATERAL (
           SELECT m.id FROM notifications m
-           WHERE m.workspace_id = $1 AND m.user_id = told.user_id AND m.actor_id = $3
-             AND (m.thread_id IS NULL OR EXISTS (
-                  SELECT 1 FROM comment_threads t
-                   WHERE t.workspace_id = m.workspace_id AND t.id = m.thread_id AND ",
-    there!("t"),
-    "))
+           WHERE m.workspace_id = $1 AND m.user_id = told.user_id AND m.actor_id = $3 AND ",
+    takes_room!("m"),
+    "
            ORDER BY m.id DESC OFFSET $4 LIMIT 1
         ) first
      ) DELETE FROM notifications n USING first_to_go
