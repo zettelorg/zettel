@@ -259,18 +259,33 @@ describe("a page that leaves Private", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Move to…" }));
     const move = await screen.findByRole("dialog", { name: `Move “${name}” to` });
     await user.click(within(move).getByRole("treeitem", { name: "Engineering" }));
-    return screen.findByRole("alertdialog", { name: `Move “${name}” to Engineering?` });
+    const asked = await screen.findByRole("alertdialog", {
+      name: `Move “${name}” to Engineering?`,
+    });
+    return { user, api, asked };
   }
 
   it("is said to be for more people, and that nobody loses it", async () => {
-    const asked = await leaving("Letter");
+    const { asked } = await leaving("Letter");
     expect(asked).toHaveTextContent("Everyone who can open Engineering will be able to open");
     expect(asked).not.toHaveTextContent("lose");
   });
 
   it("is said to be lost to whoever could open it by the page above", async () => {
-    expect(await leaving("Answer")).toHaveTextContent(
+    const { asked } = await leaving("Answer");
+    expect(asked).toHaveTextContent(
       "People who can open it only because of where it is now will lose it.",
     );
+  });
+
+  it("is asked about in the same words while the yes is on its way", async () => {
+    const { user, api, asked } = await leaving("Letter");
+    const said = asked.textContent;
+    api.mock({ [`POST ${P}/{page_id}/move`]: () => new Promise<never>(() => undefined) });
+    await user.click(within(asked).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(2));
+    // The tree shows it there already: "Private" has nothing left.
+    expect(await screen.findByText("No pages yet. Only you see them.")).toBeInTheDocument();
+    expect(asked.textContent).toBe(said);
   });
 });
