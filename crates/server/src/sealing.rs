@@ -162,8 +162,8 @@ pub struct SealAgain {
 /// # Errors
 ///
 /// Fails if the database cannot be asked. Also if there are keys from before in the settings, something opens with no key, and
-/// one of the keys is to blame: see [`Blame`]. Nothing is changed then. With no key from before in the settings the server
-/// starts all the same, or one that has lost a key could never start.
+/// one of those keys has never opened anything, or one is missing among them. Nothing is changed then. With no key from before
+/// in the settings the server starts all the same, or one that has lost a key could never start.
 pub async fn settle_secret_keys(db: &Db, keys: Option<&SecretKeys>) -> Result<Option<SealAgain>> {
     let Some(keys) = keys else {
         return Ok(None);
