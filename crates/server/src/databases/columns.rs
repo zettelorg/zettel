@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    ColumnAndPlace, Database, ListPlace, MoveColumn, NewColumn, PageId, Property, PropertyId,
-    WorkspaceId,
+    ColumnAndPlace, Database, ListPlace, MoveColumn, MovedColumn, NewColumn, PageId, Property,
+    PropertyId, WorkspaceId,
 };
 
 use super::{ColumnPath, DatabasePath};
@@ -58,7 +58,8 @@ pub(crate) async fn add_column(
 
 /// Moves a column of a database among the others, for everybody.
 ///
-/// `bad_request`: `after_property_id` is no column of this database. `page_trashed`: the database is in the trash.
+/// A view that says an order of its own with `column_order` keeps it. The answer has `was`, the place where the column stood:
+/// send it as a request to undo the change. `bad_request`: `after_property_id` is no column of this database. `page_trashed`: the database is in the trash.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/databases/{page_id}/columns/{property_id}",
@@ -77,7 +78,7 @@ pub(crate) async fn add_column(
     ),
     request_body = MoveColumn,
     responses(
-        (status = 200, description = "The database, with its columns in their new order", body = Database),
+        (status = 200, description = "The database, with its columns in their new order, and where the column stood", body = MovedColumn),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -90,7 +91,7 @@ pub(crate) async fn move_column(
         property_id,
     }): PathParams<ColumnPath>,
     Body(to): Body<MoveColumn>,
-) -> Result<Json<Database>, AppError> {
+) -> Result<Json<MovedColumn>, AppError> {
     let to = ListPlace::try_from(to)?;
     let moved = state.db().move_column(&scope, (page_id, property_id), to);
     Ok(Json(moved.await?))

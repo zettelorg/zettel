@@ -43,5 +43,16 @@ async fn a_view_is_a_file_for_a_spreadsheet() -> Result<()> {
     );
     let all = file(String::new()).await?;
     assert_eq!(all.status, StatusCode::OK);
+    // What the filter of a view means by today, whoever asks says.
+    let view = json!({ "name": "Now", "filters": [{ "property": "Due", "is": "exactly", "value": "today" }] });
+    let at = uri(a, &format!("/databases/{}/views", made.tasks.0));
+    let view = send(&app, &a.member, Method::POST, &at, view).await?;
+    let view = view.json::<Value>()?["id"].clone();
+    let view = view.as_str().unwrap_or_default();
+    for (today, rows) in [("2026-05-02", 2), ("2026-05-03", 1), ("2026-05-04", 0)] {
+        let found = file(format!("?view_id={view}&today={today}")).await?;
+        let lines = std::str::from_utf8(&found.body)?.lines().count();
+        assert_eq!(lines, 1 + rows, "{today}");
+    }
     db.close().await
 }

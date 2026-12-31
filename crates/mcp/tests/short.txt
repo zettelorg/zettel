@@ -155,6 +155,22 @@ Gives an option another name, colour or place, on every page that has it. `find_
       ],
       "type": "string"
     },
+    "expected_color": {
+      "description": "The same for `color`.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
+    },
+    "expected_name": {
+      "description": "From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed.",
+      "type": "string"
+    },
     "name": {
       "description": "What an option of a property is called: a single line. White space around it is removed. Two options\nof a property may not differ in case only.",
       "type": "string"
@@ -247,6 +263,14 @@ Gives a property another name, or has a relation offer the rows of another datab
 {"readOnlyHint":false,"openWorldHint":false}
 {
   "properties": {
+    "expected_name": {
+      "description": "From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed.",
+      "type": "string"
+    },
+    "expected_relates_to": {
+      "description": "The same for `relates_to`.",
+      "type": "string"
+    },
     "name": {
       "description": "What a property is called: a single line. White space around it is removed. Two properties of one home\nmay not have the same name but for case, accents and the width of letters.",
       "type": "string"
@@ -365,8 +389,11 @@ Changes the name, the place or anything else of a view, for everybody. `find_too
     "after_view_id": {
       "type": "string"
     },
-    "columns": {
-      "description": "The columns to show, in this order. Without one, all columns of the database. `find_tools` has its fields.",
+    "column_order": {
+      "description": "The columns that come first, in this order. All others come after them as the database has them, also a new one.",
+      "items": {
+        "type": "string"
+      },
       "type": "array"
     },
     "date_property": {
@@ -404,6 +431,13 @@ Changes the name, the place or anything else of a view, for everybody. `find_too
       "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none.",
       "type": "string"
     },
+    "hidden": {
+      "description": "The columns that are not shown.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "layout": {
       "enum": [
         "table",
@@ -433,6 +467,10 @@ Changes the name, the place or anything else of a view, for everybody. `find_too
     },
     "view_id": {
       "type": "string"
+    },
+    "widths": {
+      "description": "Of the columns and of the title: `[{\"field\": \"title\", \"width\": 320}]`. Any other is as wide as its kind usually is. `find_tools` has its fields.",
+      "type": "array"
     }
   },
   "required": [
@@ -735,8 +773,11 @@ Makes a view of a database, for everybody who can open it. `find_tools` with thi
     "after_view_id": {
       "type": "string"
     },
-    "columns": {
-      "description": "The columns to show, in this order. Without one, all columns of the database. `find_tools` has its fields.",
+    "column_order": {
+      "description": "The columns that come first, in this order. All others come after them as the database has them, also a new one.",
+      "items": {
+        "type": "string"
+      },
       "type": "array"
     },
     "date_property": {
@@ -770,6 +811,13 @@ Makes a view of a database, for everybody who can open it. `find_tools` with thi
       "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none.",
       "type": "string"
     },
+    "hidden": {
+      "description": "The columns that are not shown.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "layout": {
       "enum": [
         "table",
@@ -795,6 +843,10 @@ Makes a view of a database, for everybody who can open it. `find_tools` with thi
     },
     "sorts": {
       "description": "At most 3. Without one, the rows are in the order that people gave them by hand. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "widths": {
+      "description": "Of the columns and of the title: `[{\"field\": \"title\", \"width\": 320}]`. Any other is as wide as its kind usually is. `find_tools` has its fields.",
       "type": "array"
     }
   },
@@ -1094,6 +1146,22 @@ Gets the last content of a damaged page that can still be read. `find_tools` wit
   },
   "required": [
     "page_id"
+  ],
+  "type": "object"
+}
+
+=== get_property
+Reads one property, with its options and with those that were deleted. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id"
   ],
   "type": "object"
 }
@@ -1846,6 +1914,26 @@ Its address stays the same.
   "type": "object"
 }
 
+=== restore_option
+Brings a deleted option back, to every page that had it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "option_id": {
+      "type": "string"
+    },
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
+    "option_id"
+  ],
+  "type": "object"
+}
+
 === restore_property
 Brings a deleted property back, with the values that the pages had of it. `find_tools` with this name has the rest.
 
@@ -1897,7 +1985,10 @@ Finds rows of a database with their values, by filters and in an order, or as a 
       "type": "string"
     },
     "columns": {
-      "description": "The columns to show, in this order. Without one, all columns of the database. `find_tools` has its fields.",
+      "description": "The values to have of each row, in this order, by the names of the columns. Left out, all that the view shows.",
+      "items": {
+        "type": "string"
+      },
       "type": "array"
     },
     "date_property": {
@@ -1920,13 +2011,6 @@ Finds rows of a database with their values, by filters and in an order, or as a 
       ],
       "type": "string"
     },
-    "folded": {
-      "description": "The groups that are folded away.",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
-    },
     "from": {
       "description": "Only rows whose `date_property` touches this day or a later one.",
       "type": "string"
@@ -1939,14 +2023,6 @@ Finds rows of a database with their values, by filters and in an order, or as a 
       "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none.",
       "type": "string"
     },
-    "layout": {
-      "enum": [
-        "table",
-        "board",
-        "calendar"
-      ],
-      "type": "string"
-    },
     "limit": {
       "description": "1 to 1000 rows; 100 by default.",
       "type": "integer"
@@ -1955,7 +2031,7 @@ Finds rows of a database with their values, by filters and in an order, or as a 
       "type": "string"
     },
     "page_ids": {
-      "description": "Only those of these rows that belong to the list: for whoever hears that they have changed.",
+      "description": "Only these rows, as far as the list has them, each with where it stands: `after_page_id`, the row right before it, or\n`position` for the first. In groups that is within its group, and `count` and `groups` say how many there are now of\nall rows. For whoever hears that some have changed. It goes with neither `after` nor `limit`.",
       "items": {
         "type": "string"
       },

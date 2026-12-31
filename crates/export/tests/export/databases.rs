@@ -78,7 +78,8 @@ fn database() -> DatabaseRecord {
     let view = json!({
         "id": uuid(60), "name": "Board", "layout": "board", "group_by": uuid(25), "date_property": null,
         "fits": "any", "filters": [test], "filter_groups": [{ "fits": "all", "filters": [test] }],
-        "sorts": [{ "field": "title", "direction": "ascending" }], "columns": [], "folded": ["none"],
+        "sorts": [{ "field": "title", "direction": "ascending" }], "column_order": [uuid(25)], "hidden": [],
+        "widths": [{ "field": "title", "width": 320 }], "folded": ["none"],
         "version": uuid(61), "in_part": false,
     });
     serde_json::from_value(json!({ "columns": [status], "views": [view] })).unwrap()

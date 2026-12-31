@@ -544,8 +544,17 @@ impl Truth {
         for line in self.log.iter().filter(|it| it.workspace == workspace) {
             known.ids.insert(line.id);
             let detail = line.detail.as_deref().unwrap_or_default();
-            // They knew of every tag.
-            let was_known = line.action == AuditAction::TagDeleted;
+            let reads_it = |page: Uuid| {
+                let page = self.page(page);
+                page.is_some_and(|page| self.on_page(caller, page) > 0)
+            };
+            // They knew of every tag, and of every property of the workspace. That of a database is for whoever can
+            // open it.
+            let was_known = line.action == AuditAction::TagDeleted
+                || (matches!(
+                    line.action,
+                    AuditAction::PropertyDeleted | AuditAction::OptionDeleted
+                ) && (line.subject).is_some_and(|id| id == workspace || reads_it(id)));
             if line.actor == Some(caller.user) || was_known {
                 known.marks.extend(marks(detail));
             }
