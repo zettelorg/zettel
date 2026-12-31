@@ -35,7 +35,8 @@ pub use zettel_reach::{
 };
 
 /// Why nothing came of it. Whoever asked for a preview is not told: the differences say how the network of the server
-/// answers. Whoever asked for a file is, because without the reason they cannot choose another address.
+/// answers. Whoever asked for a file is, because without the reason they cannot choose another address, but not whether a name
+/// is unknown or leads to where this server does not go: `NotAllowed` and `NoSuchName` have the same words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Failure {
     /// It leads, or was sent on, to where this server does not go.

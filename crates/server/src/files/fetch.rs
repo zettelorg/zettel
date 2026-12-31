@@ -293,16 +293,15 @@ fn about_the_address(error: AppError) -> AppError {
 /// Why no file came, for whoever has to choose another address.
 fn why_not(failure: Failure) -> AppError {
     let message = match failure {
-        Failure::NotAllowed => {
-            "this server does not fetch from there: the address leads into a private network, or its admin has closed it"
+        // Both in the same words: which names there are inside the network of this server is nobody's to find out.
+        Failure::NotAllowed | Failure::NoSuchName => {
+            "there is nothing at this address that this server may fetch: look whether the name is spelled right. If it is, \
+             the address leads into a private network, its admin has closed it, or whoever knows the name does not answer \
+             at the moment"
         }
         Failure::Unsuitable => {
             "this server does not fetch from such an address: it has to begin with `https://` and have the usual port. Its \
              admin can allow others"
-        }
-        Failure::NoSuchName => {
-            "no server was found by the name in this address: look whether it is spelled right. If it is, whoever knows \
-             the name does not answer at the moment, so try again later"
         }
         Failure::NotReached => "nothing answers at this address",
         Failure::NotTrusted => {

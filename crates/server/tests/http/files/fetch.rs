@@ -105,7 +105,7 @@ async fn whoever_asks_hears_why_nothing_came() -> Result<()> {
         ("http://example.org/unsaid", "where the file ends"),
         ("http://example.org/blob/a.png", "this is a web page"),
         ("http://example.org/mail", "nothing answers"),
-        ("http://nobody.example.org/", "no server was found"),
+        ("http://nobody.example.org/", "private network"),
         ("http://example.org:6379/", "usual port"),
     ];
     let answers = asked.map(async |(url, _)| {

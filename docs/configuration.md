@@ -775,7 +775,7 @@ An entry that is none of these stops the server at its start, with the entry and
 - Each fetch is a plain request (`GET`) that the service sees as one of this server. A service that acts on such a request, or that trusts every machine of its network without a password, does so for them.
 - Whoever asks sees whether something came, and how long a machine took that answered. So they can find out which machines of the list answer on a port that the list opens. A machine whose port is shut and an address that
   nobody has look the same to them.
-- Whoever asks for a file is also told why none came: that the address leads into a private network, that no server has the name, or that nothing answers. This is so without a list as well, so they can find out which names your name server knows.
+- Whoever asks for a file is also told why none came: that nothing answers there, for example, or what it answered. Whether a name is unknown or leads into a private network is not told apart, so nobody finds out which names your name server knows.
 - What is in the list is fetched without encryption as well. For the internet that changes nothing: a public address is fetched as without a list, also with `every-address`, and also where it is written inside an address of IPv6.
 - An address of IPv4 that is written as one of IPv6, `::ffff:10.0.0.5`, is `10.0.0.5` to every entry. A range of IPv6, such as `::/0`, opens no address of IPv4.
 - A service with a certificate of its own making needs `http://`, or the server has to know the certificate: `SSL_CERT_FILE`.
