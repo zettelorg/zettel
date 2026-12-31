@@ -41,7 +41,7 @@ pub(super) struct Named {
 enum Way {
     Web(LinkHref),
     To(Leads),
-    /// Within the text itself.
+    /// Within the text itself, or nowhere.
     Here,
     /// Its address is one that nobody can follow from here.
     Odd,
@@ -137,8 +137,9 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
         words
     }
 
-    fn way(&mut self, address: &str, part: &str, is_name: bool) -> Way {
-        if address.is_empty() && !part.is_empty() {
+    fn way(&mut self, address: &str, is_name: bool) -> Way {
+        // Without an address it is a link that nobody has finished. As a way to a file it would be the folder.
+        if address.is_empty() {
             return Way::Here;
         }
         if is_name {
@@ -179,7 +180,7 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
             words.plain = shown_name(address, part);
             words.steps = vec![text(words.plain.clone())];
         }
-        let way = self.way(whole_or(is_web), part, is_name);
+        let way = self.way(whole_or(is_web), is_name);
         if !part.is_empty() && !is_web {
             self.count(Changed::Anchor);
         }
@@ -278,7 +279,7 @@ impl<'a, I: Iterator<Item = (Event<'a>, At)>> Reader<'a, '_, I> {
             true => words(&shown_name(whole, part)),
             false => words(alt),
         };
-        let way = self.way(whole, part, shown.is_name);
+        let way = self.way(whole, shown.is_name);
         if let Way::To(Leads::Picture { file, name }) = &way {
             self.picture(Shown {
                 link: LinkHref::file(*file),

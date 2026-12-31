@@ -177,7 +177,7 @@ pub struct PageRecord {
     pub edited_by: Option<Editor>,
     pub files: Vec<FileRecord>,
     /// What the page has of its properties, as the API says it to this reader: of a row, every column of its database. A
-    /// file without it is of a server that knew none, up to 0.3.0.
+    /// file without it is of a server that knew none, up to 0.3.1.
     #[serde(default)]
     pub properties: Vec<PageProperty>,
     /// What the page is made of, if it is a database. Its rows are the pages whose parent it is.

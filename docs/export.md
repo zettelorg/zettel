@@ -217,7 +217,7 @@ Every page file has `threads`, also that of a page without any: `[]`. A file wit
 The rows of a database are the pages whose `parent_id` it is, and each has every column of it among its `properties`, with `null` where
 it has no value. A property, an option and a page in them are named by their ids, which are the same in all files of the archive. A
 page that a relation names and the reader cannot open is not there: `has_hidden` says that there was one. A file without `properties`
-is of a server up to `0.3.0`, which had none.
+is of a server up to `0.3.1`, which had none.
 
 `name` of a file is the name that it has in Zettel, also where its `path` has another one or ends in `.txt`. `blocks` are the blocks as `GET …/pages/{page_id}/body` gives them, with everything that Markdown loses: the id of each block,
 colours, the widths of columns, merged cells, the places of comments, the state of a task. A link in them names a page or a file by
