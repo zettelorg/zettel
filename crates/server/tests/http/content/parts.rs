@@ -126,11 +126,12 @@ async fn the_parts_of_a_long_page_are_all_of_it() -> Result<()> {
     assert_eq!(text, whole.markdown);
     for wrong in [format!("{}", parts + 1), "0".to_owned(), "x".to_owned()] {
         let read = asked(&stage, page, &format!("part={wrong}")).await?;
-        refused(&read, ApiErrorCode::BadRequest, "part")?;
+        assert_eq!(read.refused_as()?, (400, ApiErrorCode::BadRequest));
+        assert_eq!(read.error()?.field.as_deref(), Some("part"), "{wrong}");
     }
     // A short page is there as a whole, whoever asks.
-    let short = part(&stage, stage.pages.child, 1).await?;
-    assert_eq!(short, stage.markdown(stage.pages.child).await?);
+    let whole = stage.settled(stage.pages.child).await?;
+    assert_eq!(part(&stage, stage.pages.child, 1).await?, whole);
     stage.close().await
 }
 
@@ -170,6 +171,7 @@ async fn whoever_goes_on_reading_hears_that_the_page_has_changed() -> Result<()>
     let next = next_part(&stage, page, 2, first.version).await?;
     refused(&next, ApiErrorCode::BodyChanged, "begin again with part 1")?;
     // Whoever does not ask goes on, and so does whoever begins again.
+    stage.settled(page).await?;
     let now = part(&stage, page, 2).await?;
     assert_ne!(now.version, first.version);
     let next = next_part(&stage, page, 2, now.version).await?;
@@ -192,7 +194,7 @@ async fn whoever_has_read_a_part_changes_pieces_and_replaces_nothing() -> Result
     let stage = Stage::new().await?;
     let page = long(&stage).await?;
     let read = part(&stage, page, 2).await?;
-    let before = stage.markdown(page).await?;
+    let before = stage.settled(page).await?;
     let all = stage.write(page, replace(&read.markdown, json!(read.version)));
     refused(
         &all.await?,

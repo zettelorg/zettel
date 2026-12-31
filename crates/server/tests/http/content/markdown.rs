@@ -106,7 +106,7 @@ async fn writing_back_what_was_read_stores_nothing() -> Result<()> {
         stage.pages.child,
         stage.pages.diary,
     ] {
-        let read = stage.markdown(page).await?;
+        let read = stage.settled(page).await?;
         let entries = stage.entries(page).await?;
         let written = stage.write(page, replace(&read.markdown, json!(read.version)));
         assert_eq!(version_of(&written.await?)?, json!(read.version));
@@ -120,7 +120,7 @@ async fn writing_back_what_was_read_stores_nothing() -> Result<()> {
 async fn a_piece_has_to_be_there_exactly_once() -> Result<()> {
     let stage = Stage::new().await?;
     let page = stage.pages.child;
-    let read = stage.markdown(page).await?;
+    let read = stage.settled(page).await?;
     for (old, words) in [
         ("line", "occurs 2 times"),
         ("third", "is nowhere in the page"),
@@ -268,9 +268,10 @@ async fn a_program_reads_and_writes_as_far_as_its_token_goes() -> Result<()> {
     let reads = a.api_token(&stage.db, &a.member, TokenScope::Read).await?;
     let writes = a.api_token(&stage.db, &a.member, TokenScope::Write).await?;
     let at = (page, "/markdown");
+    let theirs = stage.settled(page).await?;
     for secret in [&reads, &writes] {
         let read = stage.ask_with(secret, Method::GET, at, Value::Null).await?;
-        assert_eq!(read.json::<MarkdownBody>()?, stage.markdown(page).await?);
+        assert_eq!(read.json::<MarkdownBody>()?, theirs);
     }
     let refusal = stage.ask_with(&reads, Method::PUT, at, append("x")).await?;
     refused(&refusal, ApiErrorCode::Forbidden, "token")?;

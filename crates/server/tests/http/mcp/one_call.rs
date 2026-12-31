@@ -75,9 +75,11 @@ async fn a_page_is_made_with_its_text() -> Result<()> {
     let scene = Scene::new().await?;
     // Far more than an id or a title may have.
     let long = "All that there is to say about soup. ".repeat(200);
-    let text = format!("# Soup\n\n- [ ] peas\n\n{}\n", long.trim_end());
+    let text = format!("- [ ] peas\n\n{}\n", long.trim_end());
+    // Programs write the title there too, and the page has it already.
+    let sent = format!("# Soup\n\n{text}");
     let parent = scene.pages.root;
-    let page = json!({ "parent_page_id": parent, "title": "Soup", "markdown": text });
+    let page = json!({ "parent_page_id": parent, "title": "Soup", "markdown": sent });
     let made = scene.assistant.call("create_page", page).await?.done()?;
     assert_eq!(made["lost"], json!([]));
     assert_eq!(made["path"], json!(["General", "Plan"]));
@@ -267,5 +269,36 @@ async fn slow_files_keep_no_other_call_waiting() -> Result<()> {
         assert_eq!(text.matches(line).count(), 1, "{text}");
     }
     assert_eq!(scene.internet.requests().len(), calls.len());
+    scene.close().await
+}
+
+/// A text that waits for its file is in nobody's way: whoever sends another one meanwhile hears of their own file.
+#[tokio::test]
+async fn a_text_with_a_slow_file_keeps_no_other_text_waiting() -> Result<()> {
+    let scene = Scene::new().await?;
+    let write = async |page: PageId, name: &str| {
+        let files = json!([{ "url": format!("http://example.org/held/{name}.gif") }]);
+        let text =
+            json!({ "page_id": page, "mode": "append", "markdown": "![](file:0)", "files": files });
+        scene.assistant.call("write_page", text).await
+    };
+    let (page, other) = (scene.pages.child, scene.pages.extended);
+    let meanwhile = async {
+        until("the first one waits", async || {
+            Ok(scene.internet.requests().len() == 1)
+        })
+        .await?;
+        let told = write(other, "other").await?;
+        assert_eq!(told.code(), "still_fetching");
+        scene.goes_on.add_permits(2);
+        anyhow::Ok(())
+    };
+    let (first, ()) = tokio::try_join!(write(page, "first"), meanwhile)?;
+    first.done()?;
+    write(other, "other").await?.done()?;
+    for page in [page, other] {
+        assert!(text_of(&scene, page).await?.contains("(zettel:file/"));
+    }
+    assert_eq!(scene.internet.requests().len(), 2);
     scene.close().await
 }

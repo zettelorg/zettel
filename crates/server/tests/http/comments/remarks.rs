@@ -34,9 +34,10 @@ async fn a_comment_in_markdown_is_told_and_read_as_markdown() -> Result<()> {
     assert_eq!(made.status, StatusCode::CREATED);
     let made: AddedComment = made.json()?;
     let read = markdown(&made.comment.said)?.to_owned();
-    // Who and what it names is called what it is called, and the end of a paragraph is the end of a line.
+    // Who and what it names is called what it is called, and the end of a paragraph is the end of a line. Other words on a
+    // mention are the author's own, and stay beside it.
     let guest = a.guest.email.split_once('@').context("no name")?.0;
-    let mentioned = format!("[@{guest}](zettel:user/{})", a.guest.id.0);
+    let mentioned = format!("[@{guest}](zettel:user/{}) @Gus, see ", a.guest.id.0);
     assert!(read.starts_with(&mentioned), "{read}");
     assert!(read.contains("[Budget](zettel:page/"), "{read}");
     assert!(read.ends_with("\\\nThanks"), "{read}");
@@ -105,7 +106,7 @@ async fn a_comment_in_markdown_is_told_and_read_as_markdown() -> Result<()> {
     let later = send(&app, &a.member, Method::PUT, &one, later).await?;
     let later: ChangedComment = later.json()?;
     let says = markdown(&later.comment.said)?;
-    let mentioned = format!("[@Augusta](zettel:user/{}), see ", a.guest.id.0);
+    let mentioned = format!("[@Augusta](zettel:user/{}) @Gus, see ", a.guest.id.0);
     assert!(says.starts_with(&mentioned), "{says}");
     let linked = format!("[Costs](zettel:page/{})", pages.child.0);
     assert!(says.contains(&linked), "{says}");
