@@ -82,10 +82,15 @@ describe("a filter that is written out in the box", () => {
   });
 
   it("stops at twenty, which is as many as the server takes", () => {
-    const { model } = filtering();
-    const days = Array.from({ length: 25 }, (_, at) => `edited:${at + 1}d`).join(" ");
-    model.type(`${days} `);
-    expect(model.view().chips).toHaveLength(20);
+    const tags = Array.from({ length: 25 }, (_, at) => ({
+      id: testId("TagId", at + 1),
+      name: `tag${at + 1}`,
+    }));
+    const { model, labels } = filtering({
+      known: knownIn({ sources, tags, people: [], onScreen: null }),
+    });
+    model.type(`${tags.map(({ name }) => `tag:${name}`).join(" ")} `);
+    expect(labels()).toEqual(tags.slice(0, 20).map(({ name }) => `Tag: ${name}`));
   });
 });
 

@@ -66,16 +66,12 @@ const isSpan = ({ filter }: Chip) => filter.filter === "edited" || filter.filter
  * place.
  */
 export function withChips(chosen: readonly Chip[], more: readonly Chip[]): readonly Chip[] {
-  const fresh = more.filter(
-    (chip, at) =>
-      !chosen.some(({ key }) => key === chip.key) &&
-      more.findIndex(({ key }) => key === chip.key) === at,
+  const all = [...chosen, ...more];
+  return all.filter((chip, at) =>
+    isSpan(chip)
+      ? all.findLastIndex(({ filter }) => filter.filter === chip.filter.filter) === at
+      : all.findIndex(({ key }) => key === chip.key) === at,
   );
-  if (fresh.length === 0) return chosen;
-  const all = [...chosen, ...fresh];
-  const isReplaced = (chip: Chip, at: number) =>
-    isSpan(chip) && all.slice(at + 1).some(({ filter }) => filter.filter === chip.filter.filter);
-  return all.filter((chip, at) => !isReplaced(chip, at));
 }
 
 /**
