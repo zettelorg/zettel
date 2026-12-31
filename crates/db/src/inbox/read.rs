@@ -20,6 +20,35 @@ use crate::editor::How;
 use crate::tree::part;
 use crate::{Db, DbError, Scope, SessionPrincipal};
 
+/// Whether the notification `n` is an entry of the inbox. **What one writer has mentioned somebody for on one page is one
+/// entry**, as far as it is unread, and one as far as it is read: a list of tasks can name one person thirty times. The
+/// entry is the newest of those whose mention still stands, so whatever is taken out of the text takes nothing else with
+/// it. Each is told and stored for itself, and only whoever lists or counts them asks this.
+macro_rules! is_entry {
+    () => {
+        "NOT EXISTS (
+           SELECT 1 FROM notifications later
+             JOIN page_mentions still ON still.workspace_id = $1 AND still.page_id = later.page_id
+                                     AND still.mention_id = later.mention_id AND still.stands
+            WHERE n.mention_id IS NOT NULL AND later.mention_id IS NOT NULL
+              AND later.workspace_id = $1 AND later.user_id = $2 AND later.page_id = n.page_id
+              AND later.actor_id = n.actor_id AND later.id > n.id
+              AND (later.read_at IS NULL) = (n.read_at IS NULL))"
+    };
+}
+
+/// Whether the notification `n` is the one that is named with `$6`, or one of those that this entry stands for: see
+/// [`is_entry`]. One that came after it is none of them.
+macro_rules! of_entry {
+    () => {
+        "n.id <= $6 AND (n.id = $6 OR n.mention_id IS NOT NULL AND EXISTS (
+           SELECT 1 FROM notifications entry
+            WHERE entry.workspace_id = $1 AND entry.user_id = $2 AND entry.id = $6
+              AND entry.mention_id IS NOT NULL AND entry.page_id = n.page_id AND entry.actor_id = n.actor_id))"
+    };
+}
+pub(super) use of_entry;
+
 /// `inbox`: what the caller of [`as_reader`] was told in the workspace `$1`, each with its page as it is called
 /// now and with its comment or its mention, of the pages that are not in the trash and on which they have the level `$5`,
 /// which is [`TO_READ_COMMENTS`]: that of whoever can open the page. A statement goes on after it with `SELECT`, with
@@ -35,7 +64,7 @@ use crate::{Db, DbError, Scope, SessionPrincipal};
 /// written. A mention in the text of a page is there as long as it stands in the text (`mentions.rs`), and has the
 /// columns of a comment: who wrote it, and through what. Its `mention_id` says that it is one.
 macro_rules! inbox_cte {
-    ($which:literal) => {
+    ($which:expr) => {
         concat!(
             $crate::access::readable_cte!(),
             ", inbox AS (
@@ -76,13 +105,17 @@ pub(super) use inbox_cte;
 /// One part of the inbox, newest first: what is older than `$6`, in the state `$7` or
 /// in any, and at most `$8`.
 const LIST: &str = concat!(
-    inbox_cte!("n.id < $6 AND ($7::bool IS NULL OR (n.read_at IS NULL) = $7) ORDER BY n.id DESC"),
+    inbox_cte!(concat!(
+        "n.id < $6 AND ($7::bool IS NULL OR (n.read_at IS NULL) = $7) AND ",
+        is_entry!(),
+        " ORDER BY n.id DESC"
+    )),
     " SELECT * FROM inbox ORDER BY notification_id DESC LIMIT $8"
 );
 
 /// How many of the inbox are unread, of at most `$6`.
 const COUNT: &str = concat!(
-    inbox_cte!("n.read_at IS NULL"),
+    inbox_cte!(concat!("n.read_at IS NULL AND ", is_entry!())),
     " SELECT count(*) FROM (SELECT 1 FROM inbox LIMIT $6) unread"
 );
 

@@ -6,7 +6,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import type { PageId } from "@/api/types";
 import { isApple } from "@/lib/platform";
 
-import { asCopy, marksOfCopy } from "../../schema/copy";
+import { asArrived, marksOfCopy } from "../../schema/copy";
 import { fileIdOf } from "../files/kinds";
 import { type LazyFiles, sharedFiles } from "../files/lazy";
 import type { PageRecord } from "../files/record";
@@ -140,7 +140,7 @@ export function pastePlugin(
       transformPasted: (slice, view) =>
         moved && view.dragging !== null
           ? slice
-          : new Slice(asCopy(slice.content), slice.openStart, slice.openEnd),
+          : new Slice(asArrived(slice.content, view.state.doc), slice.openStart, slice.openEnd),
       transformPastedText: (text) => {
         pasted = "";
         return text;

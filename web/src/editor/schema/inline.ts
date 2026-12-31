@@ -3,7 +3,7 @@ import { HardBreak } from "@tiptap/extension-hard-break";
 
 import { parseId } from "@/api/boundary";
 
-import { idAttribute, textAttribute } from "./attributes";
+import { mentionIdAttribute, textAttribute } from "./attributes";
 
 /** Other programs use the same names. Without an id of ours their words are kept as text. */
 const withId =
@@ -18,7 +18,7 @@ const Mention = Node.create({
   inline: true,
   atom: true,
   selectable: false,
-  addAttributes: () => ({ id: idAttribute, userId: textAttribute("userId") }),
+  addAttributes: () => ({ id: mentionIdAttribute, userId: textAttribute("userId") }),
   parseHTML: () => [{ tag: "span[data-user-id]", getAttrs: withId("UserId", "userId") }],
   renderHTML: ({ HTMLAttributes }) => ["span", mergeAttributes(HTMLAttributes), "@"],
 });

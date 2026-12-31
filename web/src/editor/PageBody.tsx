@@ -5,12 +5,11 @@ import { type ReactNode, useEffect, useId, useMemo, useRef, useSyncExternalStore
 import { keys } from "@/api/keys";
 import type { AccessLevel, BlockId, PageId, WorkspaceId } from "@/api/types";
 import { reload } from "@/lib/leave";
-import { Button, Callout, Skeleton } from "@/ui";
+import { Button, Callout, Skeleton, VisuallyHidden } from "@/ui";
 
 import { comeBack, type Left, leftAt } from "./caretLeft";
 import { pageEditorOptions, pageExtensions } from "./extensions";
 import { bodyOf } from "./collab/body";
-import { showMention } from "./mentionShown";
 import { askPage } from "./session/ask";
 import { wholeText } from "./session/copy-offer";
 import { copiedWords, useCopying } from "./session/copying";
@@ -20,6 +19,7 @@ import { pool } from "./session/pages";
 import type { Body, Session, View } from "./session/session";
 import type { Maker, Typing } from "./session/view";
 import "./session/session.css";
+import { useLed } from "./useLed";
 import type { BlockUiOptions, PageDirectory, TextComments, TextHelp } from "./ui";
 import { pageFiles } from "./ui/files/pageFiles";
 import type { LinkSource } from "./ui/shown/link/links";
@@ -162,6 +162,8 @@ interface TextProps {
   /** What the blocks need of the app. The same object while it is the same. */
   around: BlockUiOptions;
   mention: BlockId | null;
+  /** Whether the person may write here, also while the text takes no typing yet. */
+  writes: boolean;
 }
 
 /**
@@ -170,11 +172,10 @@ interface TextProps {
  * was given up takes typing for a moment more, so the focus stays in the text, and no key is caught
  * anywhere. Nothing of that is typed again in the next document: it is put on offer.
  */
-function Text({ body, typing, around, mention }: TextProps) {
+function Text({ body, typing, around, mention, writes }: TextProps) {
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
   const left = useRef<Left | null>(null);
-  const led = useRef<BlockId | null>(null);
   useEffect(() => {
     if (place.current === null) return undefined;
     const made = new Editor({
@@ -191,15 +192,7 @@ function Text({ body, typing, around, mention }: TextProps) {
       made.destroy();
     };
   }, [body, around]);
-  useEffect(() => {
-    const now = editor.current;
-    // Once: the text can get another document later, while the person reads somewhere else.
-    if (now === null || mention === led.current) return;
-    if (mention !== null && !showMention(now, mention)) return;
-    led.current = mention;
-    // A text that does not take typing yet has the focus as soon as it does.
-    if (mention !== null && !now.view.hasFocus()) left.current = leftAt(now);
-  }, [mention, body, around]);
+  const said = useLed(editor, left, { mention, writes, body, around });
   useEffect(() => {
     const [now, text] = [editor.current, place.current];
     if (now === null || text === null) return undefined;
@@ -220,7 +213,13 @@ function Text({ body, typing, around, mention }: TextProps) {
   }, [typing, body, around]);
   // No ancestor of the text may have a transform: what is drawn around the blocks is placed by the
   // window's own coordinates.
-  return <div ref={place} className="mt-6" />;
+  return (
+    <>
+      {/* There before it says something, or nobody would hear it. */}
+      {mention !== null && <VisuallyHidden role="status">{said}</VisuallyHidden>}
+      <div ref={place} className="mt-6" />
+    </>
+  );
 }
 
 /**
@@ -326,6 +325,7 @@ function Open({ session, workspace, page, level, mention, ...given }: OpenProps)
           <Text
             body={view.body}
             typing={mayWrite(level) ? view.typing : "closed"}
+            writes={mayWrite(level)}
             around={around}
             mention={mention}
           />

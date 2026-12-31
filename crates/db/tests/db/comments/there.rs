@@ -14,13 +14,14 @@ const SAYS: [&str; 2] = ["there", "not_there"];
 
 /// The macros that are made of one of the two, each after those that it is made of. Whoever uses one has
 /// said it.
-const MADE_OF_ONE: [&str; 6] = [
+const MADE_OF_ONE: [&str; 7] = [
     "this_thread",
     "unplaced_thread",
     "readable_threads",
     "readable_comments",
     "said_in",
     "inbox_cte",
+    "takes_room",
 ];
 
 /// A piece of a file that names a table more often than it says of which threads it speaks: the file, the
@@ -34,7 +35,7 @@ type Listed = (
 
 const VERIFY: &str = "`zettel verify` looks through every row, and shows nothing to anybody";
 
-const NEITHER: [Listed; 23] = [
+const NEITHER: [Listed; 25] = [
     (
         "cleanup.rs",
         "text in fn clean_up",
@@ -148,6 +149,18 @@ const NEITHER: [Listed; 23] = [
         "const ANEW",
         &["notifications"],
         "the newest id that the workspace has, whatever it is about: of what it changes it says `there!`",
+    ),
+    (
+        "inbox/read.rs",
+        "macro is_entry",
+        &["notifications"],
+        "it compares mentions in the text of a page with each other, which are about no thread",
+    ),
+    (
+        "inbox/read.rs",
+        "macro of_entry",
+        &["notifications"],
+        "the notification that somebody names, which `inbox_cte!` has found there",
     ),
     (
         "inbox/retell.rs",

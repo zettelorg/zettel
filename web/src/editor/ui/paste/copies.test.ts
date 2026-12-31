@@ -62,6 +62,18 @@ describe("what is copied on a page and pasted", () => {
     expect(below?.[3]).toMatch(/^@[0-9a-z]{12}$/);
   });
 
+  it("is the same mention where it is put down after it was cut, and a new one the second time", () => {
+    const page = openNoted();
+    const { html } = copied(page);
+    page.editor.commands.deleteSelection();
+    for (const block of [1, 0]) {
+      caretAt(page, [block, block === 1 ? 5 : 4]);
+      paste(page, html);
+    }
+    expect(lines(page)[1]).toContain("@m1");
+    expect(lines(page)[0]?.at(-1)).toMatch(/^@[0-9a-z]{12}$/);
+  });
+
   it("takes nothing of the thread to the clipboard, for other programs to read", () => {
     const { html } = copied(openNoted());
     expect(html).toContain("eggs");

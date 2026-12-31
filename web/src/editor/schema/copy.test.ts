@@ -2,7 +2,7 @@ import { Fragment } from "@tiptap/pm/model";
 import { expect, it } from "vitest";
 
 import { notedBlocks, notedPieces, piecesOf, schema } from "../fuzz/page";
-import { asCopy } from "./copy";
+import { asArrived, asCopy } from "./copy";
 import { madeId } from "./ids";
 
 const noted = () => Fragment.fromJSON(schema, notedBlocks);
@@ -45,4 +45,19 @@ it("gives a mention an id that no other has", () => {
   for (let n = 0; n < 50; n++) ids.add(asCopy(noted()).firstChild?.lastChild?.attrs["id"]);
   expect(ids.size).toBe(50);
   for (const id of ids) expect(id).toMatch(/^[0-9a-z]{12}$/);
+});
+
+it("lets what arrives keep a mention that the page has not, and only once", () => {
+  const [line] = noted().content;
+  if (line === undefined) throw new Error("no line");
+  const ids = (content: Fragment) => content.content.map((it) => piecesOf(it).at(-1));
+  const empty = schema.topNodeType.createAndFill();
+  const has = schema.topNodeType.create(null, [line]);
+  if (empty === null) throw new Error("no page");
+  let made = 0;
+  const createId = () => madeId(`new${made++}`);
+  const twice = Fragment.from([line, line]);
+  expect(ids(asArrived(twice, empty, createId))).toEqual(["@m1", "@new0"]);
+  expect(ids(asArrived(twice, has, createId))).toEqual(["@new1", "@new2"]);
+  expect(piecesOf(asArrived(twice, empty).firstChild ?? undefined).join()).not.toContain("comment");
 });

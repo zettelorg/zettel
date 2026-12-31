@@ -9,7 +9,6 @@ use zettel_api::{
 };
 use zettel_collab::{Brings, Plan, SaveResult, Through};
 use zettel_db::body::{FirstBody, PageContent, Projection, Restart};
-use zettel_db::inbox::KEPT_OF_ONE;
 use zettel_db::tree::FirstText;
 use zettel_db::{Db, Scope, WorkspaceSignal};
 use zettel_doc::blocks::{KnownThreads, read, seed, write};
@@ -31,7 +30,7 @@ fn id(name: &str) -> Result<BlockId> {
 }
 
 /// A line that mentions somebody.
-fn line(name: &str, user_id: UserId) -> Result<Block> {
+pub(super) fn line(name: &str, user_id: UserId) -> Result<Block> {
     let mention = Inline::Mention {
         id: Some(id(name)?),
         user_id,
@@ -45,7 +44,7 @@ fn line(name: &str, user_id: UserId) -> Result<Block> {
 }
 
 /// Reads the text of a page as it is stored, as the server does after an edit.
-async fn read_anew(server: &Server, page: PageId) -> Result<bool> {
+pub(super) async fn read_anew(server: &Server, page: PageId) -> Result<bool> {
     let stored = server.read(page).await?;
     let blocks = read(&load(&stored.content, ClientId::random())?.tree()?);
     let projection = Projection {
@@ -60,35 +59,35 @@ async fn read_anew(server: &Server, page: PageId) -> Result<bool> {
 }
 
 /// The page of `server` with a browser of `who`.
-async fn open(server: &Server, page: PageId, who: &Actor) -> Result<(OpenPage, Tab)> {
+pub(super) async fn open(server: &Server, page: PageId, who: &Actor) -> Result<(OpenPage, Tab)> {
     let mut open = server.open(page).await?;
     let tab = open.join(who.id, fresh_client())?;
     Ok((open, tab))
 }
 
 /// Somebody writes a line at the top of the page.
-async fn put(server: &Server, page: PageId, who: &Actor, block: Block) -> Result<()> {
+pub(super) async fn put(server: &Server, page: PageId, who: &Actor, block: Block) -> Result<()> {
     let (mut open, mut tab) = open(server, page, who).await?;
     open.insert(&mut tab, write(&[block])?)?;
     server.save_all(&mut open).await
 }
 
 /// Somebody deletes the first line of the page.
-async fn take(server: &Server, page: PageId, who: &Actor) -> Result<()> {
+pub(super) async fn take(server: &Server, page: PageId, who: &Actor) -> Result<()> {
     let (mut open, mut tab) = open(server, page, who).await?;
     open.delete_first(&mut tab)?;
     server.save_all(&mut open).await
 }
 
 /// As long as a mention waits goes by.
-async fn time_goes_by(server: &Server) -> Result<()> {
+pub(super) async fn time_goes_by(server: &Server) -> Result<()> {
     let sql = "UPDATE page_mentions SET due_at = now() WHERE due_at IS NOT NULL";
     server.test_db.run(sql, &[]).await?;
     Ok(())
 }
 
 /// What the server does every few seconds.
-async fn tell(db: &Db) -> Result<()> {
+pub(super) async fn tell(db: &Db) -> Result<()> {
     for due in db.mentions_due().await? {
         db.tell_of_mentions(due).await?;
     }
@@ -97,13 +96,13 @@ async fn tell(db: &Db) -> Result<()> {
 }
 
 /// Reads the text, lets time go by and tells whoever is to be told.
-async fn settle(server: &Server, page: PageId) -> Result<()> {
+pub(super) async fn settle(server: &Server, page: PageId) -> Result<()> {
     read_anew(server, page).await?;
     time_goes_by(server).await?;
     tell(server.db()).await
 }
 
-async fn inbox(server: &Server, reader: &Scope) -> Result<Vec<Notification>> {
+pub(super) async fn inbox(server: &Server, reader: &Scope) -> Result<Vec<Notification>> {
     let db = server.db();
     let told = db.notifications(reader, None, PartOf::default()).await?;
     let unread = db.unread(reader).await?;
@@ -114,12 +113,12 @@ async fn inbox(server: &Server, reader: &Scope) -> Result<Vec<Notification>> {
     Ok(told.items)
 }
 
-async fn reader(server: &Server, who: &Actor) -> Result<Scope> {
+pub(super) async fn reader(server: &Server, who: &Actor) -> Result<Scope> {
     scope(server.db(), who, server.world.a.id).await
 }
 
 /// The mentions that somebody was told of, by whom, newest first.
-async fn told(server: &Server, reader: &Scope) -> Result<Vec<(String, UserId)>> {
+pub(super) async fn told(server: &Server, reader: &Scope) -> Result<Vec<(String, UserId)>> {
     let told = inbox(server, reader).await?;
     let mentions = told.into_iter().map(|told| {
         let NotificationAbout::PageMention {
@@ -135,7 +134,7 @@ async fn told(server: &Server, reader: &Scope) -> Result<Vec<(String, UserId)>> 
 }
 
 /// What the table says of each mention of a page: its state, and whether it stands.
-async fn known(server: &Server, page: PageId) -> Result<Vec<(String, String, bool)>> {
+pub(super) async fn known(server: &Server, page: PageId) -> Result<Vec<(String, String, bool)>> {
     let known = sqlx::query_as(
         "SELECT mention_id, state, stands FROM page_mentions WHERE page_id = $1 ORDER BY mention_id",
     );
@@ -143,7 +142,7 @@ async fn known(server: &Server, page: PageId) -> Result<Vec<(String, String, boo
     Ok(known)
 }
 
-fn says(name: &str, state: &str, stands: bool) -> (String, String, bool) {
+pub(super) fn says(name: &str, state: &str, stands: bool) -> (String, String, bool) {
     (name.to_owned(), state.to_owned(), stands)
 }
 
@@ -262,8 +261,9 @@ fn grant(who: UserId, change: GrantChange) -> SetGrant {
     }
 }
 
-/// **Only who can open the page is told, at that moment.** Somebody who cannot is not told later either, and whoever
-/// loses the page does not see it any more, and does again when they are let in.
+/// **Only who can open the page is told**, and whoever loses the page does not see it any more, and does again when they
+/// are let in. **Whoever shares a page after they have written it tells the people in it**: that is looked for again every
+/// hour.
 #[tokio::test]
 async fn only_somebody_who_can_open_the_page_is_told() -> Result<()> {
     let server = Server::start().await?;
@@ -278,14 +278,17 @@ async fn only_somebody_who_can_open_the_page_is_told() -> Result<()> {
     let shut = grant(a.guest.id, GrantChange::Remove);
     let open = grant(a.guest.id, view);
     db.set_page_grant(&owner, page, shut).await?;
-    put(&server, page, &a.member, line("early", a.guest.id)?).await?;
-    settle(&server, page).await?;
-    db.set_page_grant(&owner, page, open).await?;
+    put(&server, page, &a.member, line("m", a.guest.id)?).await?;
     settle(&server, page).await?;
     assert_eq!(inbox(&server, &guest).await?, []);
-    assert_eq!(known(&server, page).await?, [says("early", "quiet", true)]);
+    assert_eq!(known(&server, page).await?, [says("m", "waiting", true)]);
+    let due = "SELECT (due_at - now() BETWEEN interval '50 minutes' AND interval '1 hour')::text FROM page_mentions";
+    assert_eq!(
+        server.test_db.texts(due, &[]).await?,
+        [Some("true".to_owned())]
+    );
 
-    put(&server, page, &a.member, line("m", a.guest.id)?).await?;
+    db.set_page_grant(&owner, page, open).await?;
     settle(&server, page).await?;
     let there = [("m".to_owned(), a.member.id)];
     assert_eq!(told(&server, &guest).await?, there);
@@ -296,6 +299,38 @@ async fn only_somebody_who_can_open_the_page_is_told() -> Result<()> {
     server.close().await
 }
 
+/// **After a week nobody waits any more** for somebody to be let in, and nothing is kept of who wrote it. Nobody is told
+/// either of a mention that is gone by the time the page is shared.
+#[tokio::test]
+async fn whoever_is_let_in_much_later_is_not_told() -> Result<()> {
+    let server = Server::start().await?;
+    let (a, page, db) = (&server.world.a, server.pages.extended, server.db());
+    let (owner, guest) = (
+        reader(&server, &a.owner).await?,
+        reader(&server, &a.guest).await?,
+    );
+    db.set_page_grant(&owner, page, grant(a.guest.id, GrantChange::Remove))
+        .await?;
+    put(&server, page, &a.member, line("old", a.guest.id)?).await?;
+    settle(&server, page).await?;
+    let week = "UPDATE page_mentions SET waits_until = now()";
+    server.test_db.run(week, &[]).await?;
+    put(&server, page, &a.member, line("gone", a.guest.id)?).await?;
+    settle(&server, page).await?;
+    take(&server, page, &a.member).await?;
+    settle(&server, page).await?;
+    let known_now = [says("gone", "waiting", false), says("old", "quiet", true)];
+    assert_eq!(known(&server, page).await?, known_now);
+    let level = AccessLevel::View;
+    db.set_page_grant(&owner, page, grant(a.guest.id, GrantChange::Set { level }))
+        .await?;
+    settle(&server, page).await?;
+    assert_eq!(inbox(&server, &guest).await?, []);
+    server.close().await
+}
+
+/// **What one writer mentions somebody for on one page is one entry**: it is listed and counted once, a mark is for all
+/// of it, and what is taken out of the text takes nothing else along. Another writer and another page are other entries,
 /// A mention on a page in the trash waits until the page is back.
 #[tokio::test]
 async fn a_page_in_the_trash_tells_nobody_until_it_is_back() -> Result<()> {
@@ -442,44 +477,6 @@ async fn a_mention_from_right_before_a_new_document_is_told() -> Result<()> {
         told(&server, &admin).await?,
         [("m".to_owned(), a.member.id)]
     );
-    server.close().await
-}
-
-/// Two servers at once, or one that comes back: whoever is second finds nothing to do.
-#[tokio::test]
-async fn telling_twice_at_once_tells_once() -> Result<()> {
-    let server = Server::start().await?;
-    let (a, page, db) = (&server.world.a, server.pages.child, server.db());
-    let admin = reader(&server, &a.admin).await?;
-    put(&server, page, &a.member, line("m", a.admin.id)?).await?;
-    read_anew(&server, page).await?;
-    time_goes_by(&server).await?;
-    let due = db.mentions_due().await?[0];
-    tokio::try_join!(db.tell_of_mentions(due), db.tell_of_mentions(due))?;
-    assert_eq!(told(&server, &admin).await?.len(), 1);
-
-    // If what is known of it were lost, the inbox itself has it once.
-    let lost = "UPDATE page_mentions SET state = 'waiting', due_at = now()";
-    server.test_db.run(lost, &[]).await?;
-    tell(db).await?;
-    assert_eq!(told(&server, &admin).await?.len(), 1);
-    server.close().await
-}
-
-/// **One writer has no more than their share of an inbox**, with mentions as with comments.
-#[tokio::test]
-async fn very_many_mentions_leave_the_newest_ones() -> Result<()> {
-    let server = Server::start().await?;
-    let (a, page) = (&server.world.a, server.pages.child);
-    let (mut open, mut tab) = open(&server, page, &a.member).await?;
-    let lines = (0..KEPT_OF_ONE + 5).map(|n| line(&format!("m-{n}"), a.admin.id));
-    let lines = lines.collect::<Result<Vec<_>>>()?;
-    open.insert(&mut tab, write(&lines)?)?;
-    server.save_all(&mut open).await?;
-    settle(&server, page).await?;
-    let stored = "SELECT count(*)::text FROM notifications";
-    let stored = server.test_db.texts(stored, &[]).await?;
-    assert_eq!(stored, [Some(KEPT_OF_ONE.to_string())]);
     server.close().await
 }
 
