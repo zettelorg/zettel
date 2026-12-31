@@ -6,6 +6,11 @@ import type { Offered } from "./Offered";
  */
 export type Info = { name: string, version: string, 
 /**
+ * Which build of the browser's app the server has: another value means another app, also where two servers say
+ * the same version. `null` for a server without one.
+ */
+ui: string | null, 
+/**
  * Whether somebody who edits a page can have this server fetch what a link leads to.
  */
 link_previews: Offered, 

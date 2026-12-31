@@ -175,7 +175,13 @@ const PAGE = `${WORKSPACE}/pages/{page_id}`;
  */
 const byDefault: MockHandlers = {
   "GET /api/auth/methods": passwordOnly,
-  "GET /api/info": () => ({ name: "zettel", version: "0.0.0", link_previews: "on", embeds: "on" }),
+  "GET /api/info": () => ({
+    name: "zettel",
+    version: "0.0.0",
+    ui: null,
+    link_previews: "on",
+    embeds: "on",
+  }),
   [`GET ${WORKSPACE}/tags`]: () => listOf([]),
   [`GET ${PAGE}/tags`]: () => listOf([]),
   [`GET ${PAGE}/backlinks`]: () => ({ items: [], next: null }),

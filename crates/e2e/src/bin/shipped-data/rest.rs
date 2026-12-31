@@ -14,6 +14,9 @@ const LASTING_SESSIONS: &str =
     "UPDATE sessions SET expires_at = '2100-01-01', last_seen_at = '2100-01-01'";
 const LASTING_TOKENS: &str = "UPDATE api_tokens SET expires_at = '2100-01-01'";
 
+/// A server deletes a notification after 180 days, and the test looks for these for longer.
+const LASTING_NOTIFICATIONS: &str = "UPDATE notifications SET created_at = '2100-01-01'";
+
 /// A server makes the secret of a public link itself. The link without a name that the owner made gets the hash of
 /// a secret that the test knows, and is the same link otherwise. What the server sealed is the address that it made,
 /// which opens nothing any more: it goes, and the link is one whose address nobody kept, as every link was once.
@@ -49,9 +52,10 @@ pub(crate) async fn write(stage: &Stage) -> Result<()> {
     let link = shipped::link();
     let plan = stage.pages.root.0.to_string();
     let (owner, member) = (stage.world.a.owner.id.0.to_string(), &stage.world.a.member);
-    let changes: [(&'static str, &[&str]); 7] = [
+    let changes: [(&'static str, &[&str]); 8] = [
         (LASTING_SESSIONS, &[]),
         (LASTING_TOKENS, &[]),
+        (LASTING_NOTIFICATIONS, &[]),
         (KNOWN_LINK, &[link.expose()]),
         (DROPPED_FILE_ROW, &[DROPPED_FILE]),
         (DROPPED_BLOB, &[]),

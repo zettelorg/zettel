@@ -6968,6 +6968,13 @@
           "name": {
             "type": "string"
           },
+          "ui": {
+            "description": "Which build of the browser's app the server has: another value means another app, also where two servers say\nthe same version. `null` for a server without one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "version": {
             "type": "string"
           }

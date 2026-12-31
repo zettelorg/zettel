@@ -1066,7 +1066,7 @@ For whatever watches over your machines, without signing in:
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `/api/health` | 200 as long as the server runs. `status` is `ok`, or `degraded` if the database does not answer. Restarting would not help then |
 | `/api/ready`  | 200 if people can work, also while the database is busy, and 503 while it does not answer or takes no changes                   |
-| `/api/info`   | the version                                                                                                                     |
+| `/api/info`   | the version, and which build of the app it has                                                                                  |
 
 On Kubernetes, `/api/health` is right for the readiness probe too, and `/api/ready` is for monitoring only: there is one Zettel, so nobody
 else could take its requests while the database is away. [kubernetes.md](kubernetes.md#what-the-chart-does) says more.

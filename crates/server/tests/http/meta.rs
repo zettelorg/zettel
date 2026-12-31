@@ -46,6 +46,8 @@ async fn info_reports_name_and_version() -> Result<()> {
         info.version,
         option_env!("ZETTEL_VERSION").unwrap_or("0.0.0-dev")
     );
+    // A tab that stays open goes by this to know that there is another app.
+    assert_eq!(info.ui.is_some(), cfg!(feature = "embed-ui"));
     db.close().await
 }
 
