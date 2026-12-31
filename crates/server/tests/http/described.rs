@@ -4,8 +4,8 @@
 //!
 //! [`Call::send`](crate::support::Call::send) does this for every request.
 
-use std::collections::BTreeSet;
-use std::sync::LazyLock;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::http::{Method, header};
@@ -110,7 +110,7 @@ pub(crate) fn request(operation: &Operation, query: &str, body: &[u8]) -> Result
         Body::Bytes => {}
         Body::Json(schema) => {
             let mut body = serde_json::from_slice(body).context("the document wants a body")?;
-            let written = catalog()?.schemas().written_out(schema);
+            let written = written_out(schema)?;
             leave_out_nulls(&written, &written.schema, &mut body);
             fits(schema, &body).context("the body is not what the document says")?;
         }
@@ -246,8 +246,21 @@ pub(crate) fn has_items(operation: &Operation, answer: &Answer) -> Result<bool> 
     Ok(list.as_array().is_some_and(|items| !items.is_empty()))
 }
 
+/// Each type that was compared so far, written out once: that takes longer than most requests do, and a test makes
+/// thousands of them.
+static WRITTEN: LazyLock<Mutex<BTreeMap<String, Arc<Written>>>> = LazyLock::new(Mutex::default);
+
+fn written_out(schema: &SchemaRef) -> Result<Arc<Written>> {
+    let schemas = catalog()?.schemas();
+    let mut all = WRITTEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let written = all
+        .entry(schema.name().to_owned())
+        .or_insert_with(|| Arc::new(schemas.written_out(schema)));
+    Ok(Arc::clone(written))
+}
+
 fn fits(schema: &SchemaRef, json: &Value) -> Result<()> {
-    let written = catalog()?.schemas().written_out(schema);
+    let written = written_out(schema)?;
     check(&written, &written.schema, json).with_context(|| schema.name().to_owned())
 }
 
