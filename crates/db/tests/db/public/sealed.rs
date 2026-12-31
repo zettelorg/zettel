@@ -40,8 +40,8 @@ fn no_statement_reads_every_column_of_a_link() -> Result<()> {
     Ok(())
 }
 
-/// It leaves the file as a `StoredAddress`, which two functions give out: the one for the route that shows an
-/// address again, and the one for `zettel verify`. Nothing else makes one, and it cannot be written to a client.
+/// Two functions give it out: the one for the route that shows an address again, as an `AskedAddress`, and the one
+/// for `zettel verify`, as a `StoredAddress`. Nothing else makes one, and it cannot be written to a client.
 #[test]
 fn a_kept_address_leaves_by_two_functions() -> Result<()> {
     let sources = sources()?;
@@ -53,6 +53,7 @@ fn a_kept_address_leaves_by_two_functions() -> Result<()> {
         .filter(|text| {
             let end = text.find('{').unwrap_or(text.len());
             let sealed = [
+                "AskedAddress",
                 "StoredAddress",
                 "InspectedAddresses",
                 "KeptAddress",
@@ -69,7 +70,12 @@ fn a_kept_address_leaves_by_two_functions() -> Result<()> {
     assert!(!home.contains("Serialize"), "it can be written down");
     for (name, code) in &sources {
         if name != HOME && name != "public/mod.rs" {
-            for made in ["StoredAddress", "KeptAddress", "SealedAddress"] {
+            for made in [
+                "AskedAddress",
+                "StoredAddress",
+                "KeptAddress",
+                "SealedAddress",
+            ] {
                 assert!(!code.contains(made), "{name} has a {made}");
             }
         }

@@ -24,16 +24,6 @@ pub(crate) struct Addresses {
     vault: Option<Vault>,
 }
 
-/// What became of asking for an address again.
-#[derive(Debug)]
-pub(crate) enum Opened {
-    Secret(PublicLinkSecret),
-    /// Nothing is kept of it.
-    ShownOnce,
-    /// What is kept takes another key than this server has, or is not the address of the link.
-    Damaged,
-}
-
 /// The id of the workspace and of the link. Both have a fixed length.
 fn bound_to(place: LinkPlace) -> Vec<u8> {
     [
@@ -75,21 +65,20 @@ impl Addresses {
     /// Whether what is stored of an address opens here, and is the address of its link: what `zettel verify`
     /// asks of each one that is kept.
     pub(crate) fn opens(&self, stored: &StoredAddress) -> bool {
-        matches!(self.open(stored), Opened::Secret(_))
+        self.open(stored).is_some()
     }
 
-    /// The secret behind what is stored of an address. **The only way from what is kept to an address.**
-    pub(crate) fn open(&self, stored: &StoredAddress) -> Opened {
+    /// The secret behind what is stored of an address. `None` if nothing is kept, if it takes
+    /// another key than this server has, or if it is not the address of the link. **The only way from what is kept to
+    /// an address.**
+    pub(crate) fn open(&self, stored: &StoredAddress) -> Option<PublicLinkSecret> {
         let secret = match (&stored.kept, &self.vault) {
-            (KeptAddress::ShownOnce, _) => return Opened::ShownOnce,
+            (KeptAddress::ShownOnce, _) | (KeptAddress::Sealed(_), None) => None,
             (KeptAddress::Plain(secret), _) => Some(secret.clone()),
             (KeptAddress::Sealed(sealed), Some(vault)) => open(vault, sealed, stored.place),
-            (KeptAddress::Sealed(_), None) => None,
         };
         // One of another secret leads nowhere, or to another link.
-        secret
-            .filter(|secret| SecretHash::of(secret).matches(stored.hash.as_bytes()))
-            .map_or(Opened::Damaged, Opened::Secret)
+        secret.filter(|secret| SecretHash::of(secret).matches(stored.hash.as_bytes()))
     }
 }
 
@@ -164,7 +153,7 @@ mod tests {
                 .any(|part| part == &secret.expose().as_bytes()[..8])
         );
         let whole = stored(here, &new, KeptAddress::Sealed(sealed.clone()));
-        let Opened::Secret(opened) = ours.open(&whole) else {
+        let Some(opened) = ours.open(&whole) else {
             panic!("it does not open");
         };
         assert_eq!(opened.expose(), secret.expose());
@@ -182,22 +171,22 @@ mod tests {
             },
         ] {
             let moved = stored(elsewhere, &new, KeptAddress::Sealed(sealed.clone()));
-            assert!(matches!(ours.open(&moved), Opened::Damaged));
+            assert!(ours.open(&moved).is_none());
         }
-        assert!(matches!(addresses("ac").open(&whole), Opened::Damaged));
+        assert!(addresses("ac").open(&whole).is_none());
         assert!(!addresses("ac").opens(&whole));
 
         // Sealed for this link, and of a secret that is not the one that visitors are found by.
         let (_, other, _) = kept(&ours, here);
         let swapped = stored(here, &other, KeptAddress::Sealed(sealed.clone()));
-        assert!(matches!(ours.open(&swapped), Opened::Damaged));
+        assert!(ours.open(&swapped).is_none());
 
         for at in 0..SealedAddress::BYTES {
             let mut changed = sealed.as_bytes().to_vec();
             changed[at] ^= 1;
             let changed = KeptAddress::Sealed(SealedAddress::new(changed).unwrap());
             let changed = stored(here, &new, changed);
-            assert!(matches!(ours.open(&changed), Opened::Damaged), "byte {at}");
+            assert!(ours.open(&changed).is_none(), "byte {at}");
         }
     }
 
@@ -209,7 +198,7 @@ mod tests {
         let plain = stored(here, &new, new.kept().clone());
         // Also on a server that has got a key since.
         for server in [&none, &ours] {
-            let Opened::Secret(opened) = server.open(&plain) else {
+            let Some(opened) = server.open(&plain) else {
                 panic!("it does not open");
             };
             assert_eq!(opened, secret);
@@ -217,14 +206,14 @@ mod tests {
 
         let (_, new, sealed) = kept(&ours, here);
         let whole = stored(here, &new, KeptAddress::Sealed(sealed));
-        assert!(matches!(none.open(&whole), Opened::Damaged));
+        assert!(none.open(&whole).is_none());
         // Not the secret that visitors are found by.
         let swapped = stored(here, &new, KeptAddress::Plain(secret));
-        assert!(matches!(none.open(&swapped), Opened::Damaged));
+        assert!(none.open(&swapped).is_none());
         // From a version that kept none.
         let old = stored(here, &new, KeptAddress::ShownOnce);
-        assert!(matches!(none.open(&old), Opened::ShownOnce));
-        assert!(matches!(ours.open(&old), Opened::ShownOnce));
+        assert!(none.open(&old).is_none());
+        assert!(ours.open(&old).is_none());
     }
 
     #[test]

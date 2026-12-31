@@ -471,8 +471,8 @@ several links, and nobody asks first what the others show, because one of them m
 **A page has several links, and the address of each is a secret that is kept.** A visitor is found by a hash of it. Beside the hash the server keeps
 the address, sealed with `ZETTEL_SECRET_KEY` or, without that key, as it is (`KeptAddress`), so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and
 not the assistant (`Scope::require_person` in the database, `FullMemberSession` at the route). Every statement that names the columns `address_sealed` and `address_plain` is in
-`crates/db/src/public/address.rs`, and what is kept leaves `zettel-db` by `show_public_link_address`, for the one route that shows it (a POST with the effect `read`) and writes
-the audit line in the same transaction, and by `inspect_link_addresses`, for `zettel verify`. Only `Addresses` (`crates/server/src/public/address.rs`)
+`crates/db/src/public/address.rs`, and what is kept leaves `zettel-db` by `show_public_link_address`, for the one route that shows it (a POST with the effect `read`), which has the server open it inside of its transaction and writes
+the audit line there if it opened (`AskedAddress`), and by `inspect_link_addresses`, for `zettel verify`. Only `Addresses` (`crates/server/src/public/address.rs`)
 seals one and opens one. `crates/db/tests/db/public/sealed.rs` and `crates/server/src/address_exits_tests.rs` read the sources and have the list of each
 file that names any of this: a new one is a decision. A list, an export, a search, a log line and an error have no address. What a link is to the person
 who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once: a link from before every address was kept), `ShownAddress`, `PublicLinkEnding`. The most links of one page is

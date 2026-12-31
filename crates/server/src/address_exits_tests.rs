@@ -101,16 +101,13 @@ fn an_opened_address_is_taken_apart_by_its_route_alone() {
     let takes_apart = |code: &str| {
         let lines = code.lines();
         let mut code = lines.filter(|line| !line.trim_start().starts_with("//"));
-        code.any(|line| line.contains("Opened::Secret"))
+        code.any(|line| line.contains("AskedAddress::Given"))
     };
     let sources = sources();
     let found = sources.iter().filter(|(_, code)| takes_apart(code));
     let found: BTreeSet<&str> = found.map(|(name, _)| name.as_str()).collect();
     assert_eq!(
         found,
-        BTreeSet::from([
-            "server/src/public/address.rs",
-            "server/src/public/manage.rs"
-        ])
+        BTreeSet::from(["db/src/public/address.rs", "server/src/public/manage.rs"])
     );
 }

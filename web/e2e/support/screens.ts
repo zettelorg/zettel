@@ -238,7 +238,6 @@ export const screens: readonly Screen[] = [
   { ...onPage, name: "share", open: share },
   {
     ...onPage,
-    // The server of this run keeps no address: the row of the link says why it cannot be copied.
     name: "public links",
     open: async (page) => (await publicLinks(page)).getByRole("listitem").getByText("Press"),
   },
@@ -269,7 +268,7 @@ export const screens: readonly Screen[] = [
     ...onPage,
     name: "a new address for a public link",
     open: async (page) => {
-      await (await publicLinks(page)).getByRole("button", { name: "New address…" }).click();
+      await ofPress(page, "New address…");
       return page.getByRole("alertdialog");
     },
   },
