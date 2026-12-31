@@ -226,7 +226,9 @@ async fn a_comment_that_cannot_be_read_says_so_and_can_go() -> Result<()> {
     let again = json!({ "text": line("Since Tuesday.") });
     let healed = send(&app, &a.guest, Method::PUT, &answer, again).await?;
     assert_eq!(healed.status, StatusCode::OK);
-    assert_eq!(healed.json::<Value>()?["said"]["kind"], json!("text"));
+    let healed: Value = healed.json()?;
+    assert_eq!(healed["comment"]["said"]["kind"], json!("text"));
+    assert_eq!(healed["was"], json!({ "kind": "unreadable" }));
     // Or somebody with full access takes it away, and its author can as well.
     assert_eq!(spoil(comments.answer, "[]").await?, 1);
     let gone = send(&app, &a.owner, Method::DELETE, &answer, Value::Null).await?;

@@ -46,7 +46,14 @@ async fn a_version_stays_the_same_while_nobody_edits() -> Result<()> {
     let page = stage.pages.child;
     let before = stage.markdown(page).await?;
     let open = stage.open(page, stage.member(), 7001).await?;
-    assert_eq!(stage.markdown(page).await?, before);
+    let now = stage.settled(page).await?;
+    // Only when it was edited is known since the server has looked at the edit.
+    let edited_at = now.edited_at;
+    let before = MarkdownBody {
+        edited_at,
+        ..before
+    };
+    assert_eq!(now, before);
     let settled = "SELECT 1::text FROM page_projection p JOIN page_doc d USING (page_id)
                     WHERE p.page_id = $1::uuid AND d.snapshot_seq = p.seq";
     until(async || {

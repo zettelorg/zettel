@@ -92,7 +92,8 @@ async fn whoever_asks_hears_why_nothing_came() -> Result<()> {
     let inside: SocketAddr = "10.0.0.1:80".parse()?;
     web.internet.site(inside, |_| Reply::ok("image/png", PNG));
     let (member, page) = (&web.world.a.member, web.pages.child);
-    // All at once: an address that comes to nothing takes some seconds, whatever the reason.
+    // All at once: an address that comes to nothing takes some seconds, whatever the reason. One waits for that, and the others
+    // are told to ask again.
     let asked = [
         ("http://example.org/gone", "answered with 404"),
         ("http://example.org/private", "not for everybody"),
@@ -108,8 +109,13 @@ async fn whoever_asks_hears_why_nothing_came() -> Result<()> {
         ("http://example.org:6379/", "usual port"),
     ];
     let answers = asked.map(async |(url, _)| {
-        let body = json!({ "url": url, "show": true });
-        web.fetch(member, page, &body, ChangeKey::generate()).await
+        let (body, key) = (json!({ "url": url, "show": true }), ChangeKey::generate());
+        loop {
+            let told = web.fetch(member, page, &body, key).await?;
+            if told.refused_as()? != (429, ApiErrorCode::StillFetching) {
+                return anyhow::Ok(told);
+            }
+        }
     });
     let answers = futures_util::future::try_join_all(answers).await?;
     for ((url, words), refused) in asked.into_iter().zip(answers) {

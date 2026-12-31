@@ -11,7 +11,7 @@ use url::form_urlencoded;
 use zettel_ops::{Body, SchemaRef, UnknownName};
 
 use super::extract::parse;
-use crate::app_error::AppError;
+use crate::app_error::{AppError, BODY};
 use crate::meta::takes_any_query;
 use crate::openapi::{catalog, operation};
 
@@ -51,6 +51,12 @@ impl Documented {
     /// `bad_request` about the first thing that is wrong, and as for [`catalog`].
     pub(crate) fn read<T: DeserializeOwned>(self, bytes: &[u8]) -> Result<T, AppError> {
         if let Some(schema) = self.0 {
+            // It would be read as an object whose fields come in the order in which they are declared, and an empty one as
+            // an object that leaves out all of them. Nobody is told that order, and no name says what is meant.
+            if bytes.trim_ascii_start().starts_with(b"[") {
+                let message = "this is a list: send an object, in which each field has its name";
+                return Err(AppError::bad_request(BODY, message));
+            }
             let catalog =
                 catalog().map_err(|problems| AppError::Internal(problems.clone().into()))?;
             let mut json = serde_json::Deserializer::from_slice(bytes);
