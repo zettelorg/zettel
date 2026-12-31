@@ -23,6 +23,19 @@ pub struct Passage<K> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Passages<K>(pub Vec<Passage<K>>);
 
+impl<K> Passages<K> {
+    /// What a page takes in memory of which there are no passages, with its place in a list, in bytes.
+    pub const NONE: usize = 128;
+
+    /// What these take in memory, with their place in a list, in bytes. Whoever keeps the passages of many pages and whoever
+    /// says how many pages are compared count by this, both.
+    #[must_use]
+    pub fn memory(&self) -> usize {
+        let passages = self.0.len() * size_of::<Passage<K>>();
+        Self::NONE + if passages == 0 { 0 } else { 64 + passages }
+    }
+}
+
 impl<K> Default for Passages<K> {
     fn default() -> Self {
         Self(Vec::new())

@@ -35,6 +35,8 @@ struct Read {
     sheet: Sheet,
     text: Vec<Direction>,
     said: Vec<Direction>,
+    /// The first pages say all the same: they are copies.
+    is_copy: bool,
     /// No model has read it yet.
     is_unread: bool,
 }
@@ -58,7 +60,7 @@ fn of_comment(says: &str) -> PieceHash<OfComments> {
 
 impl Read {
     fn passages(&self) -> Option<Arc<PagePassages>> {
-        let number = self.sheet.number;
+        let number = if self.is_copy { 0 } else { self.sheet.number };
         (!self.is_unread).then(|| {
             Arc::new(PagePassages {
                 text: passages(&self.text, |at| of_text(&format!("text {at} of {number}"))),
@@ -124,9 +126,14 @@ fn direction() -> impl Strategy<Value = Direction> {
 fn page(number: u32) -> impl Strategy<Value = Read> {
     let place = (0..4_u32, 0..3_u32, 0..3_u32, 0..4_i64);
     let directions = || prop::collection::vec(direction(), 0..4);
-    let read = (directions(), directions(), prop::bool::weighted(0.2));
+    let read = (
+        directions(),
+        directions(),
+        prop::bool::weighted(0.2),
+        prop::bool::weighted(0.2),
+    );
     (place, read).prop_map(
-        move |((list, space, tag, edited), (text, said, is_unread))| Read {
+        move |((list, space, tag, edited), (text, said, is_unread, is_copy))| Read {
             sheet: Sheet {
                 list,
                 space,
@@ -137,6 +144,7 @@ fn page(number: u32) -> impl Strategy<Value = Read> {
             },
             text,
             said,
+            is_copy,
             is_unread,
         },
     )
@@ -152,13 +160,13 @@ fn workspace() -> impl Strategy<Value = Vec<Read>> {
 
 fn wanted() -> impl Strategy<Value = Nearness> {
     let least = prop_oneof![Just(-1.0_f32), Just(0.4)];
-    (least, 0..12_usize, prop_oneof![0..30_usize, Just(1_000)]).prop_map(
-        |(least, pages, passages)| Nearness {
-            least,
-            pages,
-            passages,
-        },
-    )
+    let room = || prop_oneof![0..15_000_usize, Just(1 << 20)];
+    (least, 0..12_usize, room(), room()).prop_map(|(least, pages, texts, comments)| Nearness {
+        least,
+        pages,
+        texts,
+        comments,
+    })
 }
 
 fn filters() -> impl Strategy<Value = Filters> {
@@ -199,9 +207,16 @@ fn by_hand(
         coverage: Coverage::Whole,
         unread: 0,
     };
-    let mut room = wanted.passages;
+    let (mut texts, mut said) = (wanted.texts, Some(wanted.comments));
     for page in pages {
-        let Some(read) = page.passages() else {
+        let read = page.passages();
+        let size = read.as_ref().map_or(128, |read| read.text.memory());
+        let Some(left) = texts.checked_sub(size) else {
+            nearest.coverage = Coverage::InPart;
+            break;
+        };
+        texts = left;
+        let Some(read) = read else {
             nearest.unread += 1;
             continue;
         };
@@ -210,14 +225,15 @@ fn by_hand(
             .map(|it| (NearPiece::Text(it.hash), &it.vector))
             .collect();
         if comments == Comments::Told {
+            said = said.and_then(|left| left.checked_sub(read.comments.memory()));
+            if said.is_none() {
+                nearest.coverage = Coverage::InPart;
+            }
+        }
+        if comments == Comments::Told && said.is_some() {
             let said = read.comments.0.iter();
             all.extend(said.map(|it| (NearPiece::Comment(it.hash), &it.vector)));
         }
-        let Some(left) = room.checked_sub(all.len()) else {
-            nearest.coverage = Coverage::InPart;
-            break;
-        };
-        room = left;
         let mut best: Option<Near> = None;
         for (piece, vector) in all {
             let cosine = query.cosine(vector);
@@ -237,7 +253,14 @@ fn by_hand(
             .unwrap()
             .then(a.page.0.cmp(&b.page.0))
     });
-    nearest.pages.truncate(wanted.pages);
+    let mut only: Vec<Near> = Vec::new();
+    for near in nearest.pages {
+        if only.iter().all(|other| other.piece != near.piece) {
+            only.push(near);
+        }
+    }
+    only.truncate(wanted.pages);
+    nearest.pages = only;
     nearest
 }
 
@@ -333,13 +356,15 @@ fn titles_have_no_meaning_of_their_own() {
         },
         text: vec![[1, 0, 0]],
         said: Vec::new(),
+        is_copy: false,
         is_unread: false,
     };
     let query = QueryVector::of(&numbers([1, 0, 0])).unwrap();
     let wanted = Nearness {
         least: 0.5,
         pages: 5,
-        passages: 100,
+        texts: 1 << 20,
+        comments: 1 << 20,
     };
     for (look_in, count) in [(LookIn::Everything, 1), (LookIn::Titles, 0)] {
         let filters = Filters {

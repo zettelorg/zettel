@@ -74,7 +74,7 @@ pub(super) async fn work(shared: &Shared, model: &Arc<dyn Embed>) {
         looked: HashMap::new(),
         failures: 0,
     };
-    worker.find_workspaces().await;
+    shared.queue().find_all();
     loop {
         worker.step().await;
     }
@@ -85,16 +85,16 @@ impl Worker<'_> {
         &self.shared.db
     }
 
-    /// Every workspace that there is now. Whoever makes one later is heard of.
+    /// Every workspace that there is now. Whoever makes one later is heard of, unless commits are missed.
     async fn find_workspaces(&self) {
-        loop {
-            match in_time(self.db().all_workspaces()).await {
-                Ok(all) => {
-                    let mut queue = self.shared.queue();
-                    all.into_iter().for_each(|it| queue.compare(it, now()));
-                    return;
-                }
-                Err(error) => rest_after(&error.into()).await,
+        match in_time(self.db().all_workspaces()).await {
+            Ok(all) => {
+                let mut queue = self.shared.queue();
+                all.into_iter().for_each(|it| queue.compare(it, now()));
+            }
+            Err(error) => {
+                self.shared.queue().find_all();
+                rest_after(&error.into()).await;
             }
         }
     }
@@ -103,6 +103,7 @@ impl Worker<'_> {
         let step = self.shared.queue().next(now());
         match step {
             Step::Wait(until) => self.wait(until).await,
+            Step::Find => self.find_workspaces().await,
             Step::Compare(workspace) => match self.compare(workspace).await {
                 Ok(()) => {}
                 Err(trouble) if trouble.is_everywhere() => {
@@ -204,6 +205,7 @@ impl Worker<'_> {
         };
         if before.as_ref() == Some(&passages) {
             in_time(self.db().keep_meaning(workspace, page, version, made_by)).await?;
+            self.renew(workspace, page, passages);
             return Ok(());
         }
         let new = NewMeaning {
@@ -212,11 +214,15 @@ impl Worker<'_> {
             passages: &passages,
         };
         if in_time(self.db().store_meaning(workspace, page, new)).await? {
-            let PagePassages { text, comments } = passages;
-            self.shared.texts.renew(workspace, page, text);
-            self.shared.comments.renew(workspace, page, comments);
+            self.renew(workspace, page, passages);
         }
         Ok(())
+    }
+
+    fn renew(&self, workspace: WorkspaceId, page: PageId, passages: PagePassages) {
+        let PagePassages { text, comments } = passages;
+        self.shared.texts.renew(workspace, page, text);
+        self.shared.comments.renew(workspace, page, comments);
     }
 
     /// The pieces of a page, and what is known of it.

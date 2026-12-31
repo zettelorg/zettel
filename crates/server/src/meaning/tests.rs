@@ -105,8 +105,8 @@ impl Stage {
 
     /// How many passages the text of a page has, and what people say about it.
     async fn counts(&self, meaning: &Meaning, page: PageId) -> Result<(usize, usize)> {
-        let text = meaning.texts(self.world.a.id, &[page]).await?;
-        let comments = meaning.comments(self.world.a.id, &[page]).await?;
+        let text = meaning.scan(self.world.a.id).texts(&[page]).await?;
+        let comments = meaning.scan(self.world.a.id).comments(&[page]).await?;
         let text = text[0].as_ref().context("nobody has read it")?;
         let comments = comments[0].as_ref().context("nobody has read it")?;
         Ok((text.0.len(), comments.0.len()))
@@ -199,7 +199,7 @@ async fn a_piece_that_is_too_long_for_the_model_is_read_in_parts() -> Result<()>
     let meaning = stage.started(&model).await?;
     let text = (0..60).map(|n| format!("word{n} ")).collect::<String>();
     stage.write(&meaning, page, &[paragraph(&text)]).await?;
-    let found = meaning.texts(stage.world.a.id, &[page]).await?;
+    let found = meaning.scan(stage.world.a.id).texts(&[page]).await?;
     let found = found[0].as_ref().context("nobody has read it")?;
     let first = found.0[0].hash;
     assert!(found.0.len() >= 4 && found.0.iter().all(|it| it.hash == first));
@@ -240,12 +240,12 @@ async fn a_page_that_is_deleted_or_moved_leaves_the_memory() -> Result<()> {
     let pages = [p.child, p.restricted, p.extended];
     let shared = &meaning.shared;
     let has = |page| shared.texts.has(workspace, page) || shared.comments.has(workspace, page);
-    let found = meaning.texts(workspace, &pages).await?;
-    meaning.comments(workspace, &pages).await?;
+    let found = meaning.scan(workspace).texts(&pages).await?;
+    meaning.scan(workspace).comments(&pages).await?;
     assert!(found.iter().all(Option::is_some) && pages.into_iter().all(has));
     stage.db.trash_page(&owner, p.extended).await?;
     until("the deleted page is gone", async || Ok(!has(p.extended))).await?;
-    assert!(meaning.texts(workspace, &[p.extended]).await?[0].is_none());
+    assert!(meaning.scan(workspace).texts(&[p.extended]).await?[0].is_none());
     stage
         .db
         .restrict_page(&owner, p.child, RestrictKeep::OnlyMe)
@@ -256,7 +256,7 @@ async fn a_page_that_is_deleted_or_moved_leaves_the_memory() -> Result<()> {
     .await?;
     assert!(has(p.restricted));
     // Whoever can still read it gets it again.
-    assert!(meaning.texts(workspace, &[p.child]).await?[0].is_some());
+    assert!(meaning.scan(workspace).texts(&[p.child]).await?[0].is_some());
     stage.end(meaning).await
 }
 
@@ -288,7 +288,10 @@ async fn without_a_model_nothing_is_known_and_nothing_is_read() -> Result<()> {
     meaning.begin(ModelSource::Folder(nowhere.path().to_owned()));
     let asked = meaning.query("soup".to_owned()).await;
     assert!(matches!(asked, Err(NotUnderstood::NotReady)), "{asked:?}");
-    let found = meaning.texts(stage.world.a.id, &[stage.pages.child]).await;
+    let found = meaning
+        .scan(stage.world.a.id)
+        .texts(&[stage.pages.child])
+        .await;
     assert!(matches!(found, Err(NotUnderstood::NotReady)), "{found:?}");
     meaning.stop().await;
     let stored = stage
@@ -423,11 +426,48 @@ async fn what_the_disk_has_lost_is_in_the_way_of_nothing_else() -> Result<()> {
         let all: Vec<PageId> = all.collect::<Result<_>>()?;
         let mut known = Vec::new();
         while let Some(left) = all.get(known.len()..).filter(|left| !left.is_empty()) {
-            known.extend(meaning.texts(workspace, left).await?);
+            known.extend(meaning.scan(workspace).texts(left).await?);
         }
         let read = known.iter().flatten().count();
         assert!(read >= 60 && read < all.len(), "{read} of {}", all.len());
         stage.end(meaning).await?;
     }
     Ok(())
+}
+
+/// Whoever searches again finds all in memory: also that nothing is known of a page.
+#[tokio::test]
+async fn the_second_search_asks_the_database_nothing() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (workspace, p) = (stage.world.a.id, &stage.pages);
+    let meaning = stage.started(&Arc::new(MockModel::new())).await?;
+    let nobody = PageId::generate();
+    let pages = [p.child, nobody, p.restricted, p.extended];
+    let scan = meaning.scan(workspace);
+    let first = (scan.texts(&pages).await?, scan.comments(&pages).await?);
+    let known: Vec<bool> = first.0.iter().map(Option::is_some).collect();
+    assert_eq!(known, [true, false, true, true]);
+    let away = "ALTER TABLE page_meaning RENAME TO nowhere";
+    stage.test_db.run(away, &[]).await?;
+    let scan = meaning.scan(workspace);
+    assert_eq!(
+        (scan.texts(&pages).await?, scan.comments(&pages).await?),
+        first
+    );
+    assert!(scan.texts(&[p.root]).await.is_err());
+    stage.end(meaning).await
+}
+
+/// A workspace that somebody has made while commits were missed.
+#[tokio::test]
+async fn whoever_has_missed_something_looks_for_new_workspaces() -> Result<()> {
+    let stage = Stage::new().await?;
+    let meaning = stage.started(&Arc::new(MockModel::new())).await?;
+    let shared = &meaning.shared;
+    shared.queue().forget(stage.world.b.id);
+    PageWorld::create(&stage.test_db, &stage.world.b).await?;
+    super::listen::begin_anew(shared);
+    shared.more.notify_one();
+    stage.settle(&meaning).await?;
+    stage.end(meaning).await
 }

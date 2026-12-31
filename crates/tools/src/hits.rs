@@ -18,8 +18,8 @@ pub(crate) const SEARCH: &str = "search_pages";
 const SIMILAR: &str = "similar";
 
 /// Said beside what the route says about itself.
-pub(crate) const ABOUT: &str = "Use it whenever you have no id: `{\"text\": \"invoice\", \"edited_from\": \"2026-12-01\"}`. Pages `without` a \
-     word come last. Without `text` the last edited come first. `similar` ones fit by meaning. `spaces` have that name: see \
+pub(crate) const ABOUT: &str = "Use it if you have no id: `{\"text\": \"invoice\"}`. Pages `without` a word come last. Without `text` the last \
+     edited come first. `similar`, beside `limit`, may lack the words: read one before you rely on it. `spaces` have that name: see \
      `get_page_tree`.";
 
 #[derive(Debug, Serialize)]
@@ -45,6 +45,9 @@ struct ShortHit {
     /// Words that were typed and that the page does not have.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     without: Vec<String>,
+    /// It says something like what was typed. None of the words need be on it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    by_meaning: bool,
     url: String,
 }
 
@@ -63,6 +66,7 @@ impl From<SearchHit> for ShortHit {
                 SearchCertainty::Complete => None,
                 SearchCertainty::Guessed => Some(SearchCertainty::Guessed),
             },
+            by_meaning: hit.reason == SearchReason::ByMeaning,
             without: match hit.reason {
                 SearchReason::Without { words } => words,
                 SearchReason::AsTyped | SearchReason::Respelled | SearchReason::ByMeaning => {
@@ -161,6 +165,11 @@ mod tests {
         expected["certainty"] = json!("guessed");
         expected["without"] = json!(["cold"]);
         assert_eq!(short["items"][1], expected);
+        let mut near = hit("guessed", &Value::Null);
+        near["reason"] = json!({ "why": "by_meaning" });
+        let answer = json!({ "items": [], "similar": [near], "next": null });
+        let answer = shorten(Reply::read(&answer.to_string().into()).unwrap()).into_value();
+        assert_eq!(answer["similar"][0]["by_meaning"], true);
         assert!(short.to_string().len() * 2 < whole.to_string().len());
     }
 }

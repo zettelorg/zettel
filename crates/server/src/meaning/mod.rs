@@ -15,8 +15,8 @@
 //! has another version by now, or was read by another model, is read again. So a server can be killed at any moment: it
 //! loses what it has computed of one page.
 //!
-//! Who may read a page is not known here. Whoever searches asks [`Meaning::texts`] and [`Meaning::comments`] for pages that their view of the
-//! index has, and compares them by `ReadableView::nearest` alone.
+//! Who may read a page is not known here. Whoever searches asks [`Scan::texts`] and [`Scan::comments`] for pages that their view of the index has,
+//! and compares them by `ReadableView::nearest` alone.
 
 mod cache;
 mod listen;
@@ -28,6 +28,7 @@ mod tests;
 mod worker;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use tokio::sync::{Notify, Semaphore};
@@ -42,7 +43,7 @@ use zettel_index::Kept;
 use zettel_meaning::{Kind, MadeBy, OfComments, OfText, Passages, QueryVector};
 
 use crate::{Cpu, CpuPanic, Lane};
-use cache::{Cache, Moment};
+use cache::{Cache, Moment, Place};
 use queue::{PATIENCE, Patience, Queue};
 
 pub use opening::ModelSource;
@@ -50,9 +51,7 @@ pub use room::{MeaningPlan, MeaningRoom};
 
 /// How many get numbers from the database at the same time, and how much each, in bytes. There is more in the next part.
 const READINGS: usize = 2;
-const READ_AT_ONCE: usize = 2 << 20;
-/// Passages that every search may compare.
-const LEAST_COMPARED: usize = 10_000;
+const READ_AT_ONCE: usize = 1 << 20;
 
 /// Search by meaning on this server. Clones share it.
 #[derive(Debug, Clone)]
@@ -83,6 +82,8 @@ struct Shared {
     is_off: OnceLock<()>,
     texts: Cache<OfText>,
     comments: Cache<OfComments>,
+    /// How many searches there were.
+    searches: AtomicU64,
     /// Whoever gets numbers from the database: what is on its way is memory, too.
     reading: Semaphore,
     queue: Mutex<Queue>,
@@ -118,8 +119,9 @@ impl Meaning {
                 cpu,
                 model: OnceLock::new(),
                 is_off: OnceLock::new(),
-                texts: Cache::new(kept / 4 * 3),
-                comments: Cache::new(kept / 4),
+                texts: Cache::new(kept / 8 * 7),
+                comments: Cache::new(kept / 8),
+                searches: AtomicU64::new(0),
                 reading: Semaphore::new(READINGS),
                 queue: Mutex::new(Queue::new(patience)),
                 more: Notify::new(),
@@ -188,11 +190,23 @@ impl Meaning {
         self.shared.is_off.get().is_some()
     }
 
-    /// How many passages one search compares at most: as many as there is room for. With more, each search would ask the
-    /// database for most of them.
+    /// How much of the texts of pages one search compares, and of what people say about them, in bytes as
+    /// `Passages::memory` counts them: as much as stays in memory until the next search.
     #[must_use]
-    pub fn most_passages(&self) -> usize {
-        self.shared.texts.room().max(LEAST_COMPARED)
+    pub fn compares(&self) -> (usize, usize) {
+        (self.shared.texts.room(), self.shared.comments.room())
+    }
+
+    /// One search in a workspace, which goes through the pages that somebody can read.
+    #[must_use]
+    pub fn scan(&self, workspace: WorkspaceId) -> Scan<'_> {
+        Scan {
+            meaning: self,
+            workspace,
+            number: self.shared.searches.fetch_add(1, Ordering::Relaxed),
+            texts: AtomicUsize::new(0),
+            comments: AtomicUsize::new(0),
+        }
     }
 
     /// What somebody looks for, for `ReadableView::nearest`. It waits for the piece of a page that is being read, and
@@ -206,60 +220,6 @@ impl Meaning {
         let model = Arc::clone(model);
         let read = move || model.query(&asked);
         Ok(self.shared.cpu.run(Lane::Meaning, read).await??)
-    }
-
-    /// What is known of the texts of the first of these pages, in this order: of as many as there is room for, and of one at
-    /// least. `None` for one that was not read yet.
-    ///
-    /// **Only for pages that somebody can read**, as `ReadableView::nearest` asks for them.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the database does.
-    pub async fn texts(
-        &self,
-        workspace: WorkspaceId,
-        pages: &[PageId],
-    ) -> Result<Vec<Kept<OfText>>, NotUnderstood> {
-        let Shared { db, texts, .. } = &*self.shared;
-        let made_by = self.made_by()?;
-        let sought = Sought::of(texts, workspace, pages);
-        if sought.missing.is_empty() {
-            return Ok(sought.known);
-        }
-        let _reading = self.shared.reading.acquire().await.ok();
-        // Before the database is asked: what changes meanwhile is not kept as it was.
-        let since = texts.now();
-        let asked = sought.pages();
-        let stored = db.text_meanings(workspace, &asked, made_by, READ_AT_ONCE);
-        let decoded = self.decode(workspace, stored.await?, made_by).await?;
-        Ok(sought.fill(texts, decoded, since))
-    }
-
-    /// The same of what people say about them. **Only for somebody who is told that**: these numbers have a cache and a
-    /// statement of their own, so that nobody else is slower for them.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the database does.
-    pub async fn comments(
-        &self,
-        workspace: WorkspaceId,
-        pages: &[PageId],
-    ) -> Result<Vec<Kept<OfComments>>, NotUnderstood> {
-        let Shared { db, comments, .. } = &*self.shared;
-        let made_by = self.made_by()?;
-        let sought = Sought::of(comments, workspace, pages);
-        if sought.missing.is_empty() {
-            return Ok(sought.known);
-        }
-        let _reading = self.shared.reading.acquire().await.ok();
-        // Before the database is asked: what changes meanwhile is not kept as it was.
-        let since = comments.now();
-        let asked = sought.pages();
-        let stored = db.comment_meanings(workspace, &asked, made_by, READ_AT_ONCE);
-        let decoded = self.decode(workspace, stored.await?, made_by).await?;
-        Ok(sought.fill(comments, decoded, since))
     }
 
     fn made_by(&self) -> Result<MadeBy, NotUnderstood> {
@@ -301,20 +261,101 @@ impl Meaning {
     }
 }
 
-/// Pages, with what is known of them, and those of which the database has to be asked, each with its place.
+/// One search: what it asks for first is kept the longest.
+#[derive(Debug)]
+pub struct Scan<'a> {
+    meaning: &'a Meaning,
+    workspace: WorkspaceId,
+    number: u64,
+    /// How many pages it was told of.
+    texts: AtomicUsize,
+    comments: AtomicUsize,
+}
+
+impl Scan<'_> {
+    fn place(&self, told: &AtomicUsize) -> Place {
+        Place {
+            search: self.number,
+            at: told.load(Ordering::Relaxed),
+        }
+    }
+
+    /// What is known of the texts of the first of these pages, in this order: of as many as there is room for, and of one at
+    /// least. `None` for one that was not read yet.
+    ///
+    /// **Only for pages that somebody can read**, as `ReadableView::nearest` asks for them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the database does.
+    pub async fn texts(&self, pages: &[PageId]) -> Result<Vec<Kept<OfText>>, NotUnderstood> {
+        let shared = &*self.meaning.shared;
+        let made_by = self.meaning.made_by()?;
+        let first = self.place(&self.texts);
+        let sought = Sought::of(&shared.texts, self.workspace, (pages, first));
+        let known = if sought.missing.is_empty() {
+            sought.known()
+        } else {
+            let _reading = shared.reading.acquire().await.ok();
+            // Before the database is asked: what changes meanwhile is not kept as it was.
+            let since = shared.texts.now();
+            let asked = sought.pages();
+            let stored = shared
+                .db
+                .text_meanings(self.workspace, &asked, made_by, READ_AT_ONCE);
+            let decoded = self.meaning.decode(self.workspace, stored.await?, made_by);
+            sought.fill(&shared.texts, decoded.await?, since)
+        };
+        self.texts.fetch_add(known.len(), Ordering::Relaxed);
+        Ok(known)
+    }
+
+    /// The same of what people say about them. **Only for somebody who is told that**: these numbers have a cache and a
+    /// statement of their own, so that nobody else is slower for them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the database does.
+    pub async fn comments(&self, pages: &[PageId]) -> Result<Vec<Kept<OfComments>>, NotUnderstood> {
+        let shared = &*self.meaning.shared;
+        let made_by = self.meaning.made_by()?;
+        let first = self.place(&self.comments);
+        let sought = Sought::of(&shared.comments, self.workspace, (pages, first));
+        let known = if sought.missing.is_empty() {
+            sought.known()
+        } else {
+            let _reading = shared.reading.acquire().await.ok();
+            // Before the database is asked: what changes meanwhile is not kept as it was.
+            let since = shared.comments.now();
+            let asked = sought.pages();
+            let stored = shared
+                .db
+                .comment_meanings(self.workspace, &asked, made_by, READ_AT_ONCE);
+            let decoded = self.meaning.decode(self.workspace, stored.await?, made_by);
+            sought.fill(&shared.comments, decoded.await?, since)
+        };
+        self.comments.fetch_add(known.len(), Ordering::Relaxed);
+        Ok(known)
+    }
+}
+
+/// Pages, with what is known of them. `None`: the database has to be asked.
 struct Sought<K> {
     workspace: WorkspaceId,
-    known: Vec<Kept<K>>,
+    first: Place,
+    known: Vec<Option<Kept<K>>>,
+    /// Those of which it has to be asked, each with its place in `known`.
     missing: Vec<(usize, PageId)>,
 }
 
 impl<K: Kind> Sought<K> {
-    fn of(cache: &Cache<K>, workspace: WorkspaceId, pages: &[PageId]) -> Self {
-        let known = cache.get(workspace, pages);
+    fn of(cache: &Cache<K>, workspace: WorkspaceId, (pages, first): (&[PageId], Place)) -> Self {
+        let known = cache.get(workspace, pages, first);
         let missing = pages.iter().zip(&known).enumerate();
         let missing = missing.filter(|(_, (_, known))| known.is_none());
         Self {
             workspace,
+            first,
             missing: missing.map(|(at, (page, _))| (at, *page)).collect(),
             known,
         }
@@ -324,18 +365,25 @@ impl<K: Kind> Sought<K> {
         self.missing.iter().map(|(_, page)| *page).collect()
     }
 
+    fn known(self) -> Vec<Kept<K>> {
+        self.known.into_iter().map(Option::flatten).collect()
+    }
+
     /// What is known now, up to the first page that there was no room for.
-    fn fill(mut self, cache: &Cache<K>, read: Decoded<K>, since: Moment) -> Vec<Kept<K>> {
+    fn fill(mut self, cache: &Cache<K>, mut read: Decoded<K>, since: Moment) -> Vec<Kept<K>> {
         if let Some((first_left, _)) = self.missing.get(read.asked) {
             self.known.truncate(*first_left);
         }
-        cache.keep(self.workspace, &read.pages, since);
-        for (at, page) in self.missing {
-            if let Some(known) = self.known.get_mut(at) {
-                *known = read.pages.get(&page).cloned();
+        let mut new = Vec::new();
+        for (at, page) in self.missing.iter().take(read.asked) {
+            let passages = read.pages.remove(page);
+            if let Some(known) = self.known.get_mut(*at) {
+                *known = Some(passages.clone());
             }
+            new.push((*page, self.first.after(*at), passages));
         }
-        self.known
+        cache.keep(self.workspace, new, since);
+        self.known()
     }
 }
 

@@ -13,6 +13,7 @@
 //! alone, too.
 
 use std::cmp::Reverse;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use zettel_api::PageId;
@@ -54,8 +55,11 @@ pub struct Nearness {
     pub least: f32,
     /// The most pages.
     pub pages: usize,
-    /// The most passages that are compared.
-    pub passages: usize,
+    /// How much is compared of what pages say, in bytes of memory ([`Of::memory`]). It is as much as whoever keeps the numbers
+    /// has room for: with more, each search would throw away what the next one needs.
+    pub texts: usize,
+    /// The same of what people say about them.
+    pub comments: usize,
 }
 
 /// A page that is near, by the nearest of its passages.
@@ -67,7 +71,7 @@ pub struct Near {
 }
 
 /// What the nearest passage says: whoever cuts the page again finds it by this, unless it was changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NearPiece {
     Text(PieceHash<OfText>),
     Comment(PieceHash<OfComments>),
@@ -75,7 +79,7 @@ pub enum NearPiece {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Nearest {
-    /// The nearest first.
+    /// The nearest first. Of several pages whose nearest passages say the same, as of copies, there is one.
     pub pages: Vec<Near>,
     /// Whether every page was compared that could be.
     pub coverage: Coverage,
@@ -98,6 +102,9 @@ impl ReadableView {
             wanted,
             compared: 0,
             looked_at: 0,
+            texts: 0,
+            comments: 0,
+            has_all_comments: true,
             near: Vec::new(),
             nearest: Nearest {
                 pages: Vec::new(),
@@ -111,8 +118,8 @@ impl ReadableView {
             let texts = passages.of_texts(some)?;
             let some = some.get(..texts.len()).unwrap_or(some);
             let comments = match self.comments {
-                Comments::Told => passages.of_comments(some)?,
-                Comments::Withheld => vec![None; some.len()],
+                Comments::Told if found.has_all_comments => passages.of_comments(some)?,
+                Comments::Told | Comments::Withheld => vec![None; some.len()],
             };
             let some = some.get(..comments.len()).unwrap_or(some);
             left = left.get(some.len()..).unwrap_or_default();
@@ -168,6 +175,11 @@ struct Found<'a> {
     compared: usize,
     /// Pages. How many are asked for at once depends on what there is room for, so that is not counted.
     looked_at: usize,
+    /// The memory of all that was compared: see [`Nearness`].
+    texts: usize,
+    comments: usize,
+    /// What people say about older pages is not compared once there is no room for it.
+    has_all_comments: bool,
     near: Vec<Near>,
     nearest: Nearest,
 }
@@ -181,22 +193,33 @@ impl Found<'_> {
         comments: Option<&Of<OfComments>>,
     ) -> bool {
         self.looked_at += 1;
+        self.texts += text.map_or(Of::<OfText>::NONE, Of::memory);
+        if self.texts > self.wanted.texts {
+            return false;
+        }
+        let comments = comments.filter(|comments| self.has_room_for(comments));
         let Some(text) = text else {
             self.nearest.unread += 1;
             return true;
         };
-        let said = comments.map_or(0, |comments| comments.0.len());
-        let count = self.compared + text.0.len() + said;
-        if count > self.wanted.passages {
-            return false;
-        }
-        self.compared = count;
+        self.compared += text.0.len() + comments.map_or(0, |comments| comments.0.len());
         let text = self.best_of(page, text, NearPiece::Text);
         let comment = comments.and_then(|it| self.best_of(page, it, NearPiece::Comment));
         let best = [text, comment].into_iter().flatten().reduce(nearer);
         self.near
             .extend(best.filter(|best| best.cosine >= self.wanted.least));
         true
+    }
+
+    fn has_room_for(&mut self, comments: &Of<OfComments>) -> bool {
+        if self.has_all_comments {
+            self.comments += comments.memory();
+            self.has_all_comments = self.comments <= self.wanted.comments;
+        }
+        if !self.has_all_comments {
+            self.nearest.coverage = Coverage::InPart;
+        }
+        self.has_all_comments
     }
 
     fn best_of<K>(
@@ -219,6 +242,8 @@ impl Found<'_> {
     fn best(mut self) -> Nearest {
         self.near
             .sort_by(|a, b| b.cosine.total_cmp(&a.cosine).then(a.page.0.cmp(&b.page.0)));
+        let mut said = HashSet::new();
+        self.near.retain(|near| said.insert(near.piece));
         self.near.truncate(self.wanted.pages);
         self.nearest.pages = self.near;
         self.nearest

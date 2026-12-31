@@ -14,12 +14,12 @@ use super::opening::look_in;
 use crate::{ByMeaning, Config, Memory};
 
 const MIB: usize = 1 << 20;
-/// Room for 20,000 passages, and for those that are on their way from the database. With less, a search would ask for most
-/// of them each time.
+/// Room for 6,000 pages of three pieces, and for those that are on their way from the database. A search compares no more
+/// pages than there is room for.
 const LEAST_CACHE: usize = 16 * MIB;
 /// No more of the memory than one part in so many is for the cache, and for all of this. Of the memory, three parts in ten
 /// are for open pages, and what is taken of them is three fifths of this: see `Pools::new`.
-const CACHE_SHARE: usize = 16;
+const CACHE_SHARE: usize = 32;
 const SHARE: usize = 4;
 
 /// The memory that search by meaning has set aside for the numbers of pages, beside that of the model.
@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn it_takes_a_quarter_of_the_memory_at_most() {
-        for (mib, cache) in [(640, 16), (704, 32), (1024, 64), (4096, 256)] {
+        for (mib, cache) in [(640, 16), (704, 22), (1024, 32), (4096, 128)] {
             let room = MeaningRoom::of(Memory::from_mib(mib)).unwrap();
             assert_eq!(room.cache() / MIB, cache, "{mib}");
             assert!(room.cache() + MeaningRoom::MODEL <= mib * MIB / 4);

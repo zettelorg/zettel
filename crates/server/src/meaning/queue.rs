@@ -49,6 +49,8 @@ pub(super) const PATIENCE: Patience = Patience {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Step {
+    /// Ask the database which workspaces there are.
+    Find,
     Read(WorkspaceId, PageId),
     /// Ask the database which pages of it were not read.
     Compare(WorkspaceId),
@@ -62,6 +64,10 @@ pub(super) struct Queue {
     /// Whose turn it is.
     turns: VecDeque<WorkspaceId>,
     workspaces: HashMap<WorkspaceId, Waiting>,
+    /// Somebody can have made one that nobody here has heard of.
+    is_to_find: bool,
+    /// The last step is being done.
+    is_at_work: bool,
 }
 
 #[derive(Debug, Default)]
@@ -148,6 +154,8 @@ impl Queue {
             patience,
             turns: VecDeque::new(),
             workspaces: HashMap::new(),
+            is_to_find: false,
+            is_at_work: false,
         }
     }
 
@@ -201,8 +209,9 @@ impl Queue {
         self.of(workspace).compare(at);
     }
 
-    pub(super) fn compare_all(&mut self, at: Instant) {
-        self.workspaces.values_mut().for_each(|it| it.compare(at));
+    /// Nobody knows what has happened: whatever workspace there is, it is compared.
+    pub(super) fn find_all(&mut self) {
+        self.is_to_find = true;
     }
 
     /// How many pages a comparison is asked for: so many that those which cannot be read hide no others.
@@ -256,8 +265,17 @@ impl Queue {
         }
     }
 
-    /// Takes the next step out of the queue.
+    /// Takes the next step out of the queue. The one before is done, or was given up.
     pub(super) fn next(&mut self, now: Instant) -> Step {
+        let step = self.take(now);
+        self.is_at_work = !matches!(step, Step::Wait(_));
+        step
+    }
+
+    fn take(&mut self, now: Instant) -> Step {
+        if std::mem::take(&mut self.is_to_find) {
+            return Step::Find;
+        }
         for _ in 0..self.turns.len() {
             self.turns.rotate_left(1);
             let Some(workspace) = self.turns.back().copied() else {
@@ -275,9 +293,12 @@ impl Queue {
     }
 
     pub(super) fn is_settled(&self, now: Instant) -> bool {
-        // While a workspace is compared, it has no time for the next comparison.
         let is_compared = |it: &Waiting| it.compare_at.is_some_and(|at| at > now);
-        !self.workspaces.is_empty() && self.workspaces.values().all(is_compared) && self.len() == 0
+        let is_idle = !self.is_at_work && !self.is_to_find;
+        is_idle
+            && !self.workspaces.is_empty()
+            && self.workspaces.values().all(is_compared)
+            && self.len() == 0
     }
 
     pub(super) fn len(&self) -> usize {
@@ -358,7 +379,10 @@ mod tests {
         assert_eq!(queue.next(now), Step::Wait(Some(now + PATIENCE.compared)));
         let later = now + PATIENCE.compared;
         assert!(matches!(queue.next(later), Step::Compare(_)));
-        queue.compare_all(now);
+        assert_eq!(queue.next(now), Step::Wait(Some(now + PATIENCE.compared)));
+        queue.find_all();
+        assert_eq!(queue.next(now), Step::Find);
+        queue.compare(a, now);
         assert!(matches!(queue.next(now), Step::Compare(_)));
     }
 
@@ -425,7 +449,7 @@ mod tests {
             let step = loop {
                 match queue.next(due) {
                     Step::Compare(_) => queue.found(a, vec![page(1)], due),
-                    step @ (Step::Read(..) | Step::Wait(_)) => break step,
+                    step @ (Step::Read(..) | Step::Wait(_) | Step::Find) => break step,
                 }
             };
             assert_eq!(step, Step::Read(a, page(1)), "{minutes}");

@@ -1115,7 +1115,7 @@ reads every page in the background, and what it makes of them is stored in the d
 
 What it finds is beside what the words find, and never among it: the pages that have the words are the same as without it, in the same order. The quick switcher lists up to five such pages under "Similar pages",
 below everything else, once somebody has stopped typing for a moment. The answer of a search has them in `similar`, for programs, for AI clients and for the assistant. Only pages that the person can open are compared, and visitors with a public link find words alone.
-Nobody waits for it longer than half a second, and `meaning` says why there is nothing similar yet. It is not asked for a search with words in quotes, with a word to leave out, for titles
+A search waits for them half a second at most, beyond what it takes for the words, and `meaning` says why there is nothing similar yet. Of several copies of a page there is one. It is not asked for a search with words in quotes, with a word to leave out, for titles
 only or by date: whoever searches like that wants exactly this.
 
 It is off by default, and the container image does not have the model.
@@ -1140,8 +1140,8 @@ If the model cannot be used, the server starts all the same, and search finds wo
 ERROR zettel_server::meaning::room: ZETTEL_MEANING is on, and this server has too little memory for it. Search finds words only has_mib=256 needed_mib=640
 ```
 
-It takes 144 MiB for the model, and a sixteenth of `ZETTEL_MEMORY` for what it knows of pages, 16 MiB at least. That is set aside at the start, and the pages that people have open do without
-it: with 1 GiB they have 182 MiB in place of 307. If there is no room for all of them, those that nobody looks at are closed first, as ever. How large a page can be stays the same, and so
+It takes 144 MiB for the model, and one part in 32 of `ZETTEL_MEMORY` for what it knows of pages, 16 MiB at least. That is set aside at the start, and the pages that people have open do without
+it: with 1 GiB they have 201 MiB in place of 307. If there is no room for all of them, those that nobody looks at are closed first, as ever. How large a page can be stays the same, and so
 does the memory for the search index, for imports and for exports.
 [limits.md](limits.md#search-by-meaning) says how long the first reading takes and how much room it needs in the database.
 

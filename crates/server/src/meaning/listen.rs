@@ -24,10 +24,10 @@ pub(super) async fn listen(shared: &Shared, mut commits: Receiver<Arc<Committed>
     }
 }
 
-fn begin_anew(shared: &Shared) {
+pub(super) fn begin_anew(shared: &Shared) {
     shared.texts.clear();
     shared.comments.clear();
-    shared.queue().compare_all(now());
+    shared.queue().find_all();
 }
 
 fn hear(shared: &Shared, commit: &Committed) {
@@ -67,6 +67,8 @@ fn hear_one(shared: &Shared, workspace: WorkspaceId, signal: &WorkspaceSignal) {
     }
     let pages = signal.in_search();
     if !pages.is_empty() {
+        shared.texts.ask_again(workspace, pages);
+        shared.comments.ask_again(workspace, pages);
         shared.queue().edited(workspace, pages, now());
     }
 }

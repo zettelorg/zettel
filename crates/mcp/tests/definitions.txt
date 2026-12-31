@@ -3784,7 +3784,7 @@ Runs a tool that `find_tools` has found: `{"name": "duplicate_page", "arguments"
 === search_pages
 Finds pages by words, place, tag, person or date, up to 20 at a time.
 
-Use it whenever you have no id: `{"text": "invoice", "edited_from": "2026-12-01"}`. Pages `without` a word come last. Without `text` the last edited come first. `similar` ones fit by meaning. `spaces` have that name: see `get_page_tree`.
+Use it if you have no id: `{"text": "invoice"}`. Pages `without` a word come last. Without `text` the last edited come first. `similar`, beside `limit`, may lack the words: read one before you rely on it. `spaces` have that name: see `get_page_tree`.
 
 It finds only pages that the caller can see. Every field may be left out, and a page has to fit all that are there.
 Without `text` it lists the pages that were edited last. Of the things in one list a page has to fit one: `{"text":

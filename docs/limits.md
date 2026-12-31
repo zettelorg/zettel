@@ -29,6 +29,8 @@ Where [`ZETTEL_MEANING`](configuration.md#zettel_meaning) is on:
 - A page is read when nobody has changed it for a minute, or every ten minutes while somebody writes without a pause. Only the pieces that changed are computed.
 - The first reading takes about half an hour for 10,000 pages of three pieces each, on one core. The last edited pages come first, and people can work meanwhile. On a machine with fewer
   than four cores it takes twice as long, because the server rests in between.
+- One search compares as many pages as there is memory for, the last edited first: about 16,000 such pages on a server with 1 GiB, and 65,000 with 4 GiB
+  ([`ZETTEL_MEMORY`](configuration.md#zettel_memory)). If somebody can read more than that, their older pages are found by their words alone, and the answer of the search says so.
 - It takes about 16 MB in the database for 10,000 such pages, and as much more in each backup.
 
 ## Workspaces

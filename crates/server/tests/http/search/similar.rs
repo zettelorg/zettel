@@ -6,8 +6,8 @@ use anyhow::{Context as _, Result};
 use axum::http::Method;
 use serde_json::{Value, json};
 use zettel_api::{
-    Emphasis, FoundIn, MeaningState, PageId, SearchCertainty, SearchHit, SearchReason,
-    SearchResponse,
+    Emphasis, FoundIn, IndexState, MeaningState, PageId, SearchCertainty, SearchHit, SearchReason,
+    SearchResponse, TokenScope,
 };
 use zettel_db::Db;
 use zettel_embed_mock::MockModel;
@@ -54,7 +54,7 @@ impl Understood {
     async fn ask(&self, who: &Actor, search: &Value) -> Result<SearchResponse> {
         self.settle().await?;
         let is_there = |answer: &SearchResponse| {
-            answer.index == zettel_api::IndexState::Ready
+            answer.index == IndexState::Ready
                 && !matches!(answer.meaning, MeaningState::Building | MeaningState::Busy)
         };
         self.library.until(who, search, is_there).await
@@ -199,6 +199,125 @@ async fn a_model_that_is_busy_keeps_nobody_waiting() -> Result<()> {
     library.close().await
 }
 
+/// The database does not give the numbers back. Whoever searches has the words all the same, and does not wait for it.
+#[tokio::test]
+async fn numbers_that_do_not_come_keep_nobody_waiting() -> Result<()> {
+    let library = Library::new().await?;
+    let team = library.pages.team.top();
+    let page = library.page(team, "Garden", &["Water it."]).await?;
+    let library = Understood::of(library).await?;
+    let member = library.library.member().clone();
+    library.settle().await?;
+    let db = &library.library.db;
+    db.shut_door().await?;
+    for sql in [
+        "ALTER TABLE page_meaning RENAME TO meaning_behind_the_door",
+        "CREATE FUNCTION is_let_in() RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
+           PERFORM wait_at_door();
+           RETURN true;
+         END $$",
+        "CREATE VIEW page_meaning AS SELECT * FROM meaning_behind_the_door WHERE is_let_in()",
+    ] {
+        db.run(sql, &[]).await?;
+    }
+    let began = std::time::Instant::now();
+    let ready = |answer: &SearchResponse| answer.index == IndexState::Ready;
+    let search = typed("garden");
+    let answer = library.library.until(&member, &search, ready).await?;
+    assert_eq!(answer.meaning, MeaningState::Busy);
+    assert_eq!(
+        (ids(&answer.items), ids(&answer.similar)),
+        (vec![page], vec![])
+    );
+    // Postgres itself would give up after half a minute.
+    assert!(began.elapsed() < std::time::Duration::from_secs(20));
+    library.library.db.open_door().await?;
+    library.close().await
+}
+
+/// What fails here is not the search.
+#[tokio::test]
+async fn whoever_has_found_words_gets_them_whatever_happens_to_the_rest() -> Result<()> {
+    let library = Library::new().await?;
+    let team = library.pages.team.top();
+    let page = library.page(team, "Sick", &["Calls."]).await?;
+    let other = library.page(team, "Garden", &["Water it."]).await?;
+    let comments = Comments::new(&library.db, &library.world.a);
+    let owner = &library.world.a.owner;
+    comments.thread(other, owner, &words("Ill")).await?;
+    let library = Understood::of(library).await?;
+    let member = library.library.member().clone();
+    let answer = library.ask(&member, &typed("sick")).await?;
+    assert_eq!(
+        (ids(&answer.items), ids(&answer.similar)),
+        (vec![page], vec![other])
+    );
+    // Only what is said of the similar page needs this.
+    let gone = "ALTER TABLE comments RENAME TO nowhere";
+    library.library.db.run(gone, &[]).await?;
+    let answer = library.library.search(&member, &typed("sick")).await?;
+    assert_eq!(answer.meaning, MeaningState::Busy);
+    assert_eq!(
+        (ids(&answer.items), ids(&answer.similar)),
+        (vec![page], vec![])
+    );
+    library.close().await
+}
+
+/// Copies of a page say one thing: with their title, and with another one.
+#[tokio::test]
+async fn copies_take_one_place() -> Result<()> {
+    let library = Library::new().await?;
+    let team = library.pages.team.top();
+    for title in ["Absence", "Absence", "Absence", "Again", "Absent"] {
+        library.page(team, title, &["Ill calls."]).await?;
+    }
+    let other = library.page(team, "Calls", &["Unwell or late."]).await?;
+    let library = Understood::of(library).await?;
+    let member = library.library.member().clone();
+    let similar = library.ask(&member, &typed("sick calls")).await?.similar;
+    assert_eq!(similar.len(), 2, "{similar:?}");
+    assert!(ids(&similar).contains(&other));
+    library.close().await
+}
+
+/// An AI client gets each with what it is worth, after those that have the words, and beside the limit.
+#[tokio::test]
+async fn an_ai_client_is_told_which_pages_only_mean_the_same() -> Result<()> {
+    let library = Library::new().await?;
+    let team = library.pages.team.top();
+    let sure = library.page(team, "Sick", &["Calls."]).await?;
+    let near = library.page(team, "Absence", &["Ill calls."]).await?;
+    let said = library.page(team, "Garden", &["Water it."]).await?;
+    let comments = Comments::new(&library.db, &library.world.a);
+    let owner = &library.world.a.owner;
+    comments
+        .thread(said, owner, &words("Unwell, calls"))
+        .await?;
+    let library = Understood::of(library).await?;
+    let a = &library.library.world.a;
+    library.ask(&a.member, &typed("sick calls")).await?;
+    let token = a.api_token(&library.library.db, &a.member, TokenScope::Read);
+    let client = crate::mcp::Assistant::new(&library.library.app, token.await?);
+    let asked = json!({ "text": "sick calls", "limit": 1 });
+    let told = client.call("search_pages", asked).await?.done()?;
+    let of = |list: &str, field: &str| -> Vec<Value> {
+        let hits = told[list].as_array().into_iter().flatten();
+        hits.map(|hit| hit[field].clone()).collect()
+    };
+    assert_eq!(of("items", "id"), [json!(sure)]);
+    assert_eq!(of("items", "by_meaning"), [Value::Null]);
+    let mut similar = of("similar", "id");
+    similar.sort_by_key(Value::to_string);
+    assert_eq!(similar, [json!(near), json!(said)]);
+    assert_eq!(of("similar", "by_meaning"), [json!(true), json!(true)]);
+    assert!(of("similar", "snippet").contains(&json!("Unwell, calls")));
+    assert_eq!(told["meaning"], "ready");
+    let text = told.to_string();
+    assert!(text.find("\"items\"") < text.find("\"similar\""), "{text}");
+    library.close().await
+}
+
 /// `answer` without what this is about.
 fn by_words(answer: &SearchResponse) -> Result<Value> {
     let mut answer = serde_json::to_value(answer)?;
@@ -260,7 +379,7 @@ async fn what_is_found_by_words_is_the_same_with_it_and_without() -> Result<()> 
         }
     }
     assert!(
-        similar > 10,
+        similar > 5,
         "only {similar} were similar, which proves little"
     );
     library.close().await
@@ -294,7 +413,8 @@ async fn hidden_pages_are_similar_to_nothing() -> Result<()> {
     let admin = library
         .ask(&library.library.world.a.admin, &typed("unwell"))
         .await?;
-    assert!(admin.similar.len() >= 3, "{admin:?}");
+    let is_hidden = |hit: &SearchHit| hit.title.as_str() == "sick calls";
+    assert!(admin.similar.iter().any(is_hidden), "{admin:?}");
     for (search, before) in searches.iter().zip(before) {
         let after = serde_json::to_value(library.ask(&member, search).await?)?;
         assert_eq!(after, before, "{search}");

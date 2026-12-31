@@ -179,6 +179,18 @@ impl App {
         })
     }
 
+    /// The same server, with rooms, that knows what pages mean.
+    pub(crate) fn knowing(self, meaning: &Meaning) -> Result<Self> {
+        let rooms = self.rooms.and_then(Arc::into_inner);
+        let Rooms { state, _lock } = rooms.context("it has no rooms, or somebody else has them")?;
+        let state = state.with_meaning(meaning.clone());
+        let app = Self::with_state(state.clone());
+        Ok(Self {
+            rooms: Some(Arc::new(Rooms { state, _lock })),
+            ..app
+        })
+    }
+
     /// What the server asks, which hears what it does itself.
     pub(crate) fn database(&self) -> &Db {
         &self.db

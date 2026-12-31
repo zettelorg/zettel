@@ -1,17 +1,22 @@
 //! Pages that say the same in other words, beside what is found by words.
 //!
 //! The two never touch: `items` is what it would be without this, page for page, and whatever goes wrong here only means that
-//! nothing is similar. While the words are looked for, a model reads the question, and then the numbers of the pages that
-//! this person can open are compared with it (`ReadableView::nearest`).
+//! nothing is similar.
 //!
-//! Only the model has a limit in time. It reads the question before any page is looked at, so whether it was quick enough says
-//! nothing about pages. How long the rest takes depends on pages that this person can read, and on no others.
+//! 1. A model reads the question, before the search has its place in the line: so nobody else waits for a model that is slow.
+//! 2. While the words are looked for, the numbers of the pages that this person can open are compared with it
+//!    (`ReadableView::nearest`).
+//! 3. While the pages with the words are read once more, so are those that are shown here.
+//!
+//! **Nobody waits for all of that longer than [`PATIENCE`]**: whatever the search waits for this alone is counted, over all
+//! three. If that is used up, the state is `busy`, and what was read of the database until then stays in memory for the next
+//! search. How long it takes depends on pages that this person can read, and on how much the server has to do.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 use zettel_api::{MeaningState, PageId, SearchHit, SearchResponse, WorkspaceId};
 use zettel_db::Scope;
 use zettel_db::search::FoundPage;
@@ -29,13 +34,81 @@ use crate::cpu::{Asking, InVain};
 use crate::meaning::{Meaning, NotUnderstood};
 use crate::{AppState, Lane};
 
-/// How long the model may take for a question. It waits for one piece of a page at most, and for questions of others.
+/// How long a search waits for this in all, when it has nothing else to wait for.
 const PATIENCE: Duration = Duration::from_millis(500);
 /// The least cosine of a page that says something similar. It was chosen by a hundred questions about made-up pages, and
 /// belongs to the model.
 const LEAST: f32 = 0.43;
 /// How many pages are taken to choose from. Some have all of the words, and are left out here.
 const NEAREST: usize = 50;
+
+/// What the question means.
+pub(super) struct Meant {
+    query: Result<Arc<QueryVector>, MeaningState>,
+    left: Patience,
+}
+
+/// How much longer a search waits for what is similar.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Patience(Duration);
+
+impl Patience {
+    async fn wait<T>(&mut self, second: impl Future<Output = T>) -> Option<T> {
+        let began = Instant::now();
+        let done = timeout(self.0, second).await.ok();
+        self.0 = self.0.saturating_sub(began.elapsed());
+        done
+    }
+
+    /// Both beside each other. The second is given up, `None`, if it takes too long after the first.
+    pub(super) async fn beside<A, B>(
+        &mut self,
+        first: impl Future<Output = A>,
+        second: impl Future<Output = B>,
+    ) -> (A, Option<B>) {
+        let (mut first, mut second) = (std::pin::pin!(first), std::pin::pin!(second));
+        tokio::select! {
+            biased;
+            first = &mut first => (first, self.wait(second).await),
+            second = &mut second => (first.await, Some(second)),
+        }
+    }
+}
+
+impl Meant {
+    pub(super) fn left(&self) -> Patience {
+        self.left
+    }
+}
+
+/// Has a model read what somebody looks for.
+pub(super) async fn read(state: &AppState, wanted: &Wanted) -> Meant {
+    let mut left = Patience(PATIENCE);
+    let query = understand(state, wanted, &mut left).await;
+    let query = query.map(Arc::new);
+    Meant { query, left }
+}
+
+async fn understand(
+    state: &AppState,
+    wanted: &Wanted,
+    left: &mut Patience,
+) -> Result<QueryVector, MeaningState> {
+    let meaning = state.meaning().filter(|meaning| !meaning.is_off());
+    let meaning = meaning.ok_or(MeaningState::Off)?;
+    if !wanted.asks_for_meaning() {
+        return Err(MeaningState::NotAsked);
+    }
+    match left.wait(meaning.query(wanted.text.clone())).await {
+        Some(Ok(query)) => Ok(query),
+        None => Err(MeaningState::Busy),
+        Some(Err(NotUnderstood::NotReady)) => Err(MeaningState::Building),
+        Some(Err(error)) => {
+            tracing::warn!(?error, "nobody knows what a search means");
+            Err(MeaningState::Busy)
+        }
+    }
+}
 
 /// What was found near, before anybody has asked the database about it.
 #[derive(Debug)]
@@ -78,23 +151,15 @@ impl InView {
 pub(super) async fn nearby(
     state: &AppState,
     workspace: WorkspaceId,
-    wanted: &Wanted,
+    meant: &Meant,
     view: InView,
 ) -> Nearby {
-    let Some(meaning) = state.meaning().filter(|meaning| !meaning.is_off()) else {
-        return MeaningState::Off.into();
+    let query = match &meant.query {
+        Ok(query) => Arc::clone(query),
+        Err(state) => return (*state).into(),
     };
-    if !wanted.asks_for_meaning() {
-        return MeaningState::NotAsked.into();
-    }
-    let query = match timeout(PATIENCE, meaning.query(wanted.text.clone())).await {
-        Ok(Ok(query)) => query,
-        Err(_elapsed) => return MeaningState::Busy.into(),
-        Ok(Err(NotUnderstood::NotReady)) => return MeaningState::Building.into(),
-        Ok(Err(error)) => {
-            tracing::warn!(?error, "nobody knows what a search means");
-            return MeaningState::Busy.into();
-        }
+    let Some(meaning) = state.meaning() else {
+        return MeaningState::Off.into();
     };
     let nearest = compare(state, meaning, workspace, (query, view)).await;
     let Nearest {
@@ -122,13 +187,16 @@ async fn compare(
     state: &AppState,
     meaning: &Meaning,
     workspace: WorkspaceId,
-    (query, view): (QueryVector, InView),
+    (query, view): (Arc<QueryVector>, InView),
 ) -> Result<Result<Nearest, Stop>, AppError> {
+    let (texts, comments) = meaning.compares();
     let wanted = Nearness {
         least: LEAST,
         pages: NEAREST,
-        passages: meaning.most_passages(),
+        texts,
+        comments,
     };
+    let scan = &meaning.scan(workspace);
     let cpu = &state.search().shared.cpu;
     cpu.converse(
         Lane::Search,
@@ -145,10 +213,8 @@ async fn compare(
         },
         |question| async move {
             let answer = match question {
-                Question::Texts(pages) => Answer::Texts(meaning.texts(workspace, &pages).await?),
-                Question::Comments(pages) => {
-                    Answer::Comments(meaning.comments(workspace, &pages).await?)
-                }
+                Question::Texts(pages) => Answer::Texts(scan.texts(&pages).await?),
+                Question::Comments(pages) => Answer::Comments(scan.comments(&pages).await?),
             };
             Ok(answer)
         },
@@ -194,8 +260,8 @@ impl Passages for Numbers<'_> {
 }
 
 /// What the answer has of these pages: of those that this person may see now, and of none in `sure`, which have all of the
-/// words.
-pub(super) async fn show(
+/// words. Of several that show the same there is the nearest one: copies with a title of their own.
+async fn hits_of(
     state: &AppState,
     scope: &Scope,
     wanted: &Wanted,
@@ -214,7 +280,10 @@ pub(super) async fn show(
     let confirmed = db.confirm(scope, &wanted.filters, &ids).await?;
     let confirmed: HashSet<PageId> = confirmed.iter().map(|page| page.id()).collect();
     let shown = others.into_iter().filter(|it| confirmed.contains(&it.page));
-    let shown: Vec<Near> = shown.take(SearchResponse::MAX_SIMILAR).copied().collect();
+    let shown: Vec<Near> = shown
+        .take(SearchResponse::MAX_SIMILAR * 2)
+        .copied()
+        .collect();
     let ids: Vec<PageId> = shown.iter().map(|near| near.page).collect();
     let by_comment = shown.iter().filter(|near| match near.piece {
         NearPiece::Comment(_) => true,
@@ -236,5 +305,35 @@ pub(super) async fn show(
     let pages: Vec<Similar> = pages.collect();
     let cpu = &state.search().shared.cpu;
     let hits = cpu.run(Lane::Search, move || pages.into_iter().map(hit).collect());
-    Ok(hits.await?)
+    let mut hits: Vec<SearchHit> = hits.await?;
+    let mut said = HashSet::new();
+    hits.retain(|hit| match &hit.snippet {
+        Some(snippet) => {
+            let parts = snippet.parts.iter().map(|part| part.text.as_str());
+            said.insert((snippet.heading.clone(), parts.collect::<String>()))
+        }
+        None => true,
+    });
+    hits.truncate(SearchResponse::MAX_SIMILAR);
+    Ok(hits)
 }
+
+/// What is shown, or nothing: a search that has found words is an answer, whatever happens here.
+pub(super) async fn show(
+    state: &AppState,
+    scope: &Scope,
+    wanted: &Wanted,
+    found: (&Nearby, &HashSet<PageId>),
+) -> Option<Vec<SearchHit>> {
+    match hits_of(state, scope, wanted, found).await {
+        Ok(hits) => Some(hits),
+        Err(error) => {
+            tracing::warn!(?error, "similar pages cannot be shown");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "similar_tests.rs"]
+mod tests;
