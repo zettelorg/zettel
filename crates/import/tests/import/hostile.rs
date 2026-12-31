@@ -147,6 +147,42 @@ fn every_warning_beyond_the_most_that_are_kept_is_counted() -> Result<()> {
 }
 
 #[test]
+fn php_without_an_end_is_one_piece() -> Result<()> {
+    for piece in [
+        "<?php ",
+        "<?php",
+        "<?=",
+        "<?",
+        "<?xml ",
+        "<pre><?php ",
+        "<?php &",
+        "<title><?php ",
+        "<a b=\"<?php ",
+        "</<?php ",
+    ] {
+        convert_quickly(piece.repeat(200_000))?;
+    }
+    let note = convert_quickly("<?php ".repeat(200_000))?;
+    assert_eq!(warnings(&note), []);
+    assert_eq!(note.document.blocks.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn much_php_stays_within_the_budget() -> Result<()> {
+    for piece in [
+        "<?=?>",
+        "<?php a() ?><p>x</p>",
+        "<pre><?=?>",
+        "<p><b><?=?>",
+        "<?xml ?>",
+    ] {
+        convert_quickly(piece.repeat(100_000))?;
+    }
+    Ok(())
+}
+
+#[test]
 fn a_very_long_srcset_is_read_once() -> Result<()> {
     let long = (0..5_000).map(|n| format!("https://a.example/{n}.png {n}w,"));
     let note = convert_quickly(format!("<img srcset='{}'>", long.collect::<String>()))?;

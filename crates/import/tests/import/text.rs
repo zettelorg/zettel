@@ -20,6 +20,8 @@ enum Piece {
     /// An image attached to the note.
     Image,
     Comment,
+    /// Between tags, where a parser would hide it.
+    Php,
     /// Ordinary content between two pieces of markup.
     In(&'static str, &'static str, Vec<Piece>),
     /// A table, and the number of words in its caption, which follows the table in the markup and
@@ -79,6 +81,11 @@ impl Written {
                 let word = self.word();
                 self.html.push_str(&format!("<!-- {word} -->"));
                 self.comments.push(word);
+            }
+            Piece::Php => {
+                let word = self.word();
+                self.html.push_str(&format!("<?php $a->b; {word} ?>"));
+                self.text.push(word);
             }
             Piece::In(open, close, inner) => {
                 self.html.push_str(open);
@@ -170,6 +177,7 @@ fn pieces() -> impl Strategy<Value = Vec<Piece>> {
         1 => Just(Piece::LostImage),
         1 => Just(Piece::Image),
         1 => Just(Piece::Comment),
+        1 => Just(Piece::Php),
     ];
     let piece = leaf.prop_recursive(8, 64, 5, |inner| {
         let several = prop::collection::vec(inner, 1..5);

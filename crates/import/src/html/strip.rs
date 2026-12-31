@@ -230,7 +230,7 @@ impl<'a> Stripper<'a> {
 }
 
 /// Where a tag ends if its quoted values are respected.
-fn tag_end(markup: &str) -> Option<usize> {
+pub(super) fn tag_end(markup: &str) -> Option<usize> {
     let mut quote = None;
     let mut previous = b' ';
     for (position, byte) in markup.bytes().enumerate() {

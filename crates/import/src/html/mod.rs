@@ -6,6 +6,7 @@ mod code;
 mod dom;
 mod embed;
 mod hoist;
+mod instructions;
 mod kind;
 mod line;
 mod link;
@@ -46,6 +47,9 @@ const MAX_ADDED_BYTES: usize = 4 * 1024 * 1024;
 /// What a paragraph takes beside its text while the text is taken out of the markup.
 const BYTES_PER_PARAGRAPH: usize = 64;
 
+/// How many more copies of markup with PHP in it there are for a while, longer ones among them.
+const COPIES_WITH_PHP: usize = 4;
+
 /// What moving a block is charged as.
 const UNITS_PER_BLOCK: usize = 8;
 
@@ -59,7 +63,10 @@ pub(crate) fn convert(
     links: &Links<'_>,
     room: usize,
 ) -> Option<ConvertedNote> {
-    let hoisted = Hoisted::new(html);
+    let copies = html.contains("<?").then_some(COPIES_WITH_PHP * html.len());
+    let room = room.checked_sub(copies.unwrap_or_default())?;
+    let html = instructions::keep_php(html);
+    let hoisted = Hoisted::new(&html);
     let converted = match parse::parse(&hoisted, room) {
         Ok(dom) => Converter::new(&dom, note, links).run(),
         Err(NoDom::TooComplex) => None,

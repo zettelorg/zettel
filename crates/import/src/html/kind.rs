@@ -1,5 +1,6 @@
 //! What each HTML element means to the conversion.
 
+use super::instructions::PHP_ELEMENT;
 use crate::document::{Color, HeadingLevel, Mark};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,7 +96,7 @@ fn block_kind(tag: &str) -> Option<Kind> {
         "blockquote" => Kind::Quote,
         "aside" => Kind::Aside,
         "details" => Kind::Details,
-        "pre" => Kind::Preformatted,
+        "pre" | PHP_ELEMENT => Kind::Preformatted,
         "hr" => Kind::Rule,
         "table" => Kind::Table,
         "figure" => Kind::Figure,

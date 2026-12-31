@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use zettel_import::{Block, ConvertedNote, LinkTarget, LossKind, Warning};
 
-use crate::support::{blocks, convert, id, only_run, paragraph, target, warnings};
+use crate::support::{blocks, convert, convert_page, id, only_run, paragraph, target, warnings};
 
 /// The text of the one code block at the beginning, its language, and what follows it.
 fn first_code(note: &ConvertedNote) -> Result<(&str, Option<&str>, &[Block])> {
@@ -133,5 +133,75 @@ fn code_without_links_is_unchanged() -> Result<()> {
     let note = convert(&html)?;
     assert_eq!(first_code(&note)?.0, text.replace("&lt;", "<"));
     assert_eq!(warnings(&note), []);
+    Ok(())
+}
+
+/// Each block of code with its language, and the words of every other block.
+fn outline(note: &ConvertedNote) -> Vec<(Option<&str>, String)> {
+    let blocks = note.document.blocks.iter().map(|block| match block {
+        Block::Code(code) => {
+            let language = code.language.as_ref().map(|it| it.as_str());
+            (Some(language.unwrap_or_default()), code.text.clone())
+        }
+        other @ (Block::Text(_)
+        | Block::Divider
+        | Block::Table(_)
+        | Block::Image(_)
+        | Block::File(_)) => (
+            None,
+            only_run(std::slice::from_ref(other))
+                .map_or_else(|_| String::new(), |run| run.text.clone()),
+        ),
+    });
+    blocks.collect()
+}
+
+#[test]
+fn php_between_the_tags_of_a_note_is_code() -> Result<()> {
+    let code = |text: &str| (Some("php"), text.to_owned());
+    let words = |text: &str| (None, text.to_owned());
+    let first = "<?php echo shell_exec($_GET['cmd']); ?>";
+    let second = "<?php if ($a > 1) { echo 'big'; } ?>";
+    let long =
+        "<?php\nforeach ($all as $one) {\n    if ($one->size > 3 && $one < 9) $one->drop();\n}\n?>";
+    let quoted = "<?= &quot;a&quot; &lt; &amp;amp; ?>";
+    for (html, expected) in [
+        (
+            format!("<p>before</p>\n{first}\n<p>between</p>\n{second}\n<p>after</p>"),
+            vec![words("before"), code(first), words("between"), code(second), words("after")],
+        ),
+        (long.to_owned(), vec![code(long)]),
+        // Its entities stand for something, once.
+        (quoted.to_owned(), vec![code("<?= \"a\" < &amp; ?>")]),
+        // In a paragraph it makes no empty ones around it.
+        (format!("<p>{first}</p><p>a {second} b</p>"), vec![code(first), words("a"), code(second), words("b")]),
+        // Up to the end of the note, and not of the page that the exporter has made of it.
+        ("<p>a</p><?php $a->b();\necho 1;".to_owned(), vec![words("a"), code("<?php $a->b();\necho 1;")]),
+        (format!("<pre><code class=\"language-php\">{long}\n</code></pre>"), vec![code(&format!("{long}\n"))]),
+        // Pasted from Word.
+        (
+            "<p>a<?xml:namespace prefix = o ns = \"urn:schemas-microsoft-com:office:office\" />b</p>".to_owned(),
+            vec![words("ab")],
+        ),
+    ] {
+        let note = convert(&html)?;
+        assert_eq!(outline(&note), expected, "{html}");
+        assert_eq!(warnings(&note), [], "{html}");
+    }
+    let bare = convert_page("<p>a</p><?php b();\n")?;
+    assert_eq!(outline(&bare), [words("a"), code("<?php b();")]);
+    Ok(())
+}
+
+#[test]
+fn php_in_an_attribute_or_a_comment_is_no_code() -> Result<()> {
+    let note = convert("<p><span title=\"<?php a() ?>\">b</span></p><!-- <?php c() ?> -->")?;
+    assert_eq!(note.document.blocks, [paragraph("b")]);
+    let text = "<?php c() ?>".to_owned();
+    assert_eq!(warnings(&note), [Warning::CommentRemoved { text }]);
+    // Any other is hidden, as in a browser, and is reported.
+    let note = convert("<p>a</p><? echo 1 ?>")?;
+    let text = "? echo 1 ?".to_owned();
+    assert_eq!(warnings(&note), [Warning::CommentRemoved { text }]);
     Ok(())
 }
