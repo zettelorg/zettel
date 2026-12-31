@@ -317,6 +317,30 @@ fn a_page_that_cannot_be_read_has_its_original() -> Result<()> {
     Ok(())
 }
 
+/// It is said that a file stays out, and which one: nobody else would know.
+#[test]
+fn an_original_that_is_too_large_is_counted_and_named() -> Result<()> {
+    let zip = export(&[(json!([]), json!([{ "id": 1 }]), json!([]))], &[])?;
+    let bounds = Bounds {
+        room: PLENTY,
+        is_over: &|| false,
+    };
+    // More than the text that people read, and less than the file for Zettel.
+    let mut session = session(zip)?;
+    session.max_file_bytes = 50;
+    let whole = whole(&mut session, ItemOrdinal(0), &[], bounds)?;
+    assert_eq!(
+        counts(&whole),
+        [(W::DamagedContent, 1), (W::FilesLeftOut, 1)]
+    );
+    let part = &whole.parts[0];
+    let names: Vec<_> = part.files.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(names, ["1.md"]);
+    let blocks = serde_json::to_string(&part.blocks)?;
+    assert!(blocks.contains(&format!("{}.json", uuid(1))), "{blocks}");
+    Ok(())
+}
+
 /// A page that is too long for this server goes on below its own, and each thread is where its words are.
 #[test]
 fn a_thread_goes_with_its_words() -> Result<()> {

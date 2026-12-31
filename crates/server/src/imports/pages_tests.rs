@@ -167,3 +167,38 @@ fn a_note_takes_no_more_memory_than_it_may() -> Result<()> {
     }
     Ok(())
 }
+
+/// Postgres has refused what is in it. What is attached is none of that.
+#[test]
+fn a_note_without_its_content_keeps_what_is_attached() -> Result<()> {
+    let note = TriliumNote::text("note00000000", "Note", "<p>x</p>").attach(
+        "plan00000000",
+        "plan.pdf",
+        "file",
+        b"%PDF-1.4",
+    );
+    let mut session: InMemory = session(export(&[note])?)?;
+    let choices = ImportChoices {
+        tags: Vec::new(),
+        unlinked_attachments: UnlinkedChoice::Append,
+    };
+    let wishes = Wishes::new(PageId::generate(), &choices);
+    let pending = PendingNote {
+        ordinal: ItemOrdinal(0),
+        unlinked: vec!["plan00000000".to_owned()],
+        warnings: Vec::new(),
+    };
+    let bounds = Bounds {
+        room: 512 * MIB,
+        is_over: &|| false,
+    };
+    let care = Care::WithoutContent;
+    let some = draft_some(&mut session, &wishes, &[pending], (care, bounds))?;
+    let files = some[0].parts.iter().flat_map(|part| &part.files);
+    let files: Vec<_> = files.map(|file| file.name.as_str()).collect();
+    assert_eq!(files, ["plan.pdf", "note00000000.html"]);
+    let warnings = some[0].tally.counts();
+    let warnings: Vec<_> = warnings.iter().map(|told| told.warning).collect();
+    assert_eq!(warnings, [ImportWarning::PageTooLarge]);
+    Ok(())
+}

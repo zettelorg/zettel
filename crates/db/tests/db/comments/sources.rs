@@ -23,7 +23,8 @@ const TABLES: [&str; 6] = [
 /// import that they are about (`imported.rs`), make a thread about words be there
 /// with its mark or take it away without one (`place.rs`), say which threads stand on words of their page
 /// (`standing.rs`), look through everything for `zettel verify`, leave what is told of a thread that is not
-/// there out of an inbox that is thinned (`inbox/`), or remove a workspace.
+/// there out of an inbox that is thinned (`inbox/`), have Postgres count the rows after an import (`imports/pages.rs`), or
+/// remove a workspace.
 #[test]
 fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
     let mut found = BTreeSet::new();
@@ -40,6 +41,7 @@ fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
         "comments/read.rs",
         "comments/standing.rs",
         "comments/write.rs",
+        "imports/pages.rs",
         "inbox/notify.rs",
         "inbox/thin.rs",
         "removal.rs",

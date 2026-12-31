@@ -6246,6 +6246,12 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "record_mib": {
+                "description": "How much of the workspace what is kept of the export takes, in MiB, as in the report. 0: nothing is kept.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
               "root_page_id": {
                 "$ref": "#/components/schemas/PageId",
                 "description": "The page that they are under. Somebody may have deleted it since."
@@ -6254,6 +6260,7 @@
             "required": [
               "root_page_id",
               "made",
+              "record_mib",
               "is"
             ],
             "type": "object"

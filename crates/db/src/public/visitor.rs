@@ -15,7 +15,7 @@ use super::marks::reach_with;
 use super::previews::shows_preview;
 use super::shown::{shown_cte, visited_cte};
 use crate::access::as_person;
-use crate::body::read_blocks;
+use crate::body::{Within, read_blocks};
 use crate::codec::decode;
 use crate::files::{FileOnPage, FileRow, ServedRow};
 use crate::tree::part;
@@ -219,7 +219,7 @@ impl Db {
     }
 
     /// The text of a page that the link shows, as it is stored since it was last settled. `None`: nobody has
-    /// written there, or it has not settled yet.
+    /// written there, or it has not settled yet. One with more than `most` bytes is not read: only how many it has.
     ///
     /// # Errors
     ///
@@ -228,17 +228,26 @@ impl Db {
         &self,
         visitor: &Visitor,
         page: PageId,
-    ) -> Result<Option<SettledBlocks>, DbError> {
+        most: usize,
+    ) -> Result<Option<Within<SettledBlocks>>, DbError> {
         let sql = concat!(
             shown_cte!("ARRAY[$7::uuid]"),
-            "SELECT b.blocks::text FROM shown
-               JOIN page_projection b ON b.workspace_id = $1 AND b.page_id = shown.id"
+            "SELECT octet_length(written.json)::bigint,
+                    CASE WHEN octet_length(written.json) <= $8 THEN written.json END
+               FROM shown JOIN page_projection b ON b.workspace_id = $1 AND b.page_id = shown.id
+              -- `OFFSET 0`: it is written out once, and not at each place that names it.
+              CROSS JOIN LATERAL (SELECT b.blocks::text AS json OFFSET 0) written"
         );
-        let found: Option<(String,)> = as_visitor(sql, visitor)
+        let found: Option<(i64, Option<String>)> = as_visitor(sql, visitor)
             .bind(page.0)
+            .bind(i64::try_from(most).unwrap_or(i64::MAX))
             .fetch_optional(&self.pool)
             .await?;
-        Ok(found.map(|(json,)| SettledBlocks { json }))
+        Ok(match found {
+            None => None,
+            Some((_, Some(json))) => Some(Within::Whole(SettledBlocks { json })),
+            Some((bytes, None)) => Some(Within::Longer(decode(bytes)?)),
+        })
     }
 
     /// Those of `pages` that the link shows, in no order.

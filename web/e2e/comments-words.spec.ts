@@ -47,12 +47,20 @@ async function openPlan(page: Page): Promise<void> {
   await expect(page.getByText(BEFORE + WORDS)).toBeVisible();
 }
 
-/** Marks "next Tuesday" with the keyboard, as somebody who writes does. */
+/**
+ * Marks "next Tuesday" with the keyboard, as somebody who writes does. ProseMirror looks 20 ms after the text got the
+ * focus whether the caret of the browser is still where it was at first, which is the beginning, and then puts
+ * it where the press was: a Home that is pressed before that is undone. No hand is as quick as this test on a machine
+ * that is busy. So it marks them again then, in a text that has the focus.
+ */
 async function markWords(page: Page): Promise<void> {
-  await text(page).click();
-  await page.keyboard.press("ControlOrMeta+Home");
-  for (const _letter of BEFORE) await page.keyboard.press("ArrowRight");
-  for (const _letter of WORDS) await page.keyboard.press("Shift+ArrowRight");
+  await expect(async () => {
+    await text(page).click();
+    await page.keyboard.press("ControlOrMeta+Home");
+    for (const _letter of BEFORE) await page.keyboard.press("ArrowRight");
+    for (const _letter of WORDS) await page.keyboard.press("Shift+ArrowRight");
+    expect(await page.evaluate("String(getSelection())")).toBe(WORDS);
+  }).toPass();
 }
 
 /** Begins a comment on the marked words with the button of the bar over them. */

@@ -1,6 +1,7 @@
 import "./comments.css";
 
 import { useEffect, useMemo } from "react";
+import { flushSync } from "react-dom";
 
 import { PanelSlot } from "@/app/panel-slot";
 import { useMe, useWorkspace } from "@/app/session";
@@ -30,7 +31,7 @@ export interface CommentsRootProps extends PageCommentsProps {
 export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: CommentsRootProps) {
   const me = useMe();
   const { slug } = useWorkspace();
-  const { panel, show, made, talk } = comments;
+  const { panel, show, made, goOn, talk } = comments;
   const where = useWhere(node.id);
   const [said, announce] = useSaid();
   const desk = useDeskOf(where, announce);
@@ -46,8 +47,9 @@ export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: C
       goToWords: trashed
         ? null
         : (thread) => {
-            // Its words stand out in the text while it is the one that is read.
-            show({ is: "one", thread, focus: "text" });
+            // Its words stand out in the text while it is the one that is read. The text has to know that before it
+            // goes there: whoever only reads has the focus on those words, and the button that they pressed goes.
+            flushSync(() => show({ is: "one", thread, focus: "text" }));
             if (talk.text?.show(thread) !== true) {
               showToast({ title: "These words are not on the page now" });
             }
@@ -71,6 +73,7 @@ export function CommentsRoot({ node, pages, trashed, comments, writesAtOnce }: C
         writesAtOnce={writesAtOnce}
         begun={begun}
         isWritten={panel.is === "words"}
+        onGoOn={goOn}
       />
       {panel.is !== "closed" && (
         <PanelSlot label="Comments">

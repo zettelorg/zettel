@@ -35,7 +35,11 @@ function placeFor(page: PageId, isOnItsWay: Desk["isOnItsWay"]): string {
 export function useBegun(panel: PanelView, page: PageId, { isOnItsWay }: Desk): OnWords {
   const [begun, setBegun] = useState<OnWords>({ at: "words", draft: "", turn: 0 });
   if (panel.is !== "words" || panel.turn === begun.turn) return begun;
-  const next = { at: "words", draft: placeFor(page, isOnItsWay), turn: panel.turn } as const;
+  const next = {
+    at: "words",
+    draft: panel.draft ?? placeFor(page, isOnItsWay),
+    turn: panel.turn,
+  } as const;
   setBegun(next);
   return next;
 }

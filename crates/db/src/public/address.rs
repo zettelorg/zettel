@@ -184,14 +184,29 @@ impl StoredAddress {
 pub enum AskedAddress {
     /// It is given out, and the log of the workspace says so. Only [`Db::show_public_link_address`] makes one.
     Given(PublicLinkSecret),
-    /// Nothing is kept of it.
-    NotKept,
-    /// The server could not open what is kept, so nobody has got anything.
-    DoesNotOpen,
+    /// Nobody has got anything.
+    Closed(ClosedAddress),
 }
 
-/// How a server opens what is kept of an address. `None`: it cannot, or it is not the address of the link.
-pub type OpenAddress<'a> = &'a (dyn Fn(&StoredAddress) -> Option<PublicLinkSecret> + Sync);
+/// Why a server cannot show the address of a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClosedAddress {
+    /// Nothing is kept of it.
+    NotKept,
+    /// It is sealed, and this server has no secret key.
+    NoKey,
+    /// It does not open with the secret key of this server. It was sealed with another one, or its bytes are
+    /// damaged: the two look the same.
+    AnotherKey,
+    /// It opens with the secret key, and is not the address of the link: no other key helps.
+    DamagedSealed,
+    /// It is stored as it is, and is not the address of the link: it never had anything to do with a key.
+    DamagedPlain,
+}
+
+/// How a server opens what is stored of an address.
+pub type OpenAddress<'a> =
+    &'a (dyn Fn(&StoredAddress) -> Result<PublicLinkSecret, ClosedAddress> + Sync);
 
 /// What was looked at in one part of the way through all links.
 #[derive(Debug, Clone, Default)]
@@ -329,14 +344,13 @@ impl Db {
         .fetch_optional(tx.conn())
         .await?;
         let stored = row.ok_or(NO_LINK)?.read()?;
-        let asked = if stored.kept == KeptAddress::ShownOnce {
-            AskedAddress::NotKept
-        } else if let Some(secret) = open(&stored) {
-            tx.audit(&WorkspaceAudit::PublicLinkAddressShown { page, link })
-                .await?;
-            AskedAddress::Given(secret)
-        } else {
-            AskedAddress::DoesNotOpen
+        let asked = match open(&stored) {
+            Ok(secret) => {
+                tx.audit(&WorkspaceAudit::PublicLinkAddressShown { page, link })
+                    .await?;
+                AskedAddress::Given(secret)
+            }
+            Err(why) => AskedAddress::Closed(why),
         };
         tx.commit().await?;
         Ok(asked)
