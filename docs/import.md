@@ -157,16 +157,20 @@ missing. A comment whose words are not on the page any more stays, with the word
 - A property that the workspace has under the same name and of the same kind is used as it is, whatever its case and accents. Its options are found by
   their names too, and keep their colors and their order. Where a value or a filter needs an option that it does not have, the option is added after the
   others, and the report says so.
-- If the workspace has a property of that name and of **another kind**, the values and the column stay out, and the report says how many. Give yours
-  another name before you start, and they come along.
+- If the workspace has a property of that name and of **another kind**, the values and the column stay out. The report says so **before you start**, and
+  so it does of options that would be added: give yours another name, look at the report again, and they come along.
 - A property that belongs to a database comes with it, and the columns of two databases never get mixed up. If a page has a value of a property whose
-  database is not in the file, or if whoever made the export was not told where it belongs, it becomes a property of the workspace.
+  database is not in the file, or if whoever made the export was not told where it belongs, it becomes a property of the workspace. If its name is that of
+  another property, in the file or here, it gets one of its own, such as "Status (2)".
 - A relation leads to the new pages. A page that is not in the file, or that whoever made it could not open, is left out of it and counted.
-- The filters, sorts and groups of a view that name something that did not come along stay out, and the rest of the view is there.
+- A filter comes along whole or not at all. Without one of the options, tags, pages or people that it names it would show rows that it hid, so it stays out
+  and is counted. Sorts and groups by something that did not come along stay out too, and the rest of the view is there.
+- An option is only added to a database that was there before if you may edit that. Otherwise the value stays out and is counted.
+- If the text of a database is too long for one page, it goes on in pages below the page of the import, because what is below a database is a row.
 - What is more than [there can be](databases.md) stays out and is counted: 500 properties in a workspace, 100 columns and 50 views in a database, 500
   options, and 100 things in one value.
 
-If an export has a tag in a filter and you leave the tag out, the filter stays out as well.
+A tag that only a filter names is among those that you can tick. If you leave it out, the filter stays out as well.
 
 **Rows that an earlier import has brought stay as they are**, with their values. A new row in a later export of the same database becomes a row of the
 database that is there. Its columns and views stay as they are too, so a value in a column that is new in the later export stays out and is counted. An export

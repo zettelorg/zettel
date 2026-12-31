@@ -9,7 +9,7 @@ import type { ThreadId } from "./ThreadId";
  */
 export type NotificationAbout = { "kind": "page_mention", 
 /**
- * The mention in the text.
+ * The mention in the text: the newest.
  */
 mention_id: BlockId, 
 /**

@@ -1,4 +1,4 @@
-import { act, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { testId } from "@/test/ids";
@@ -14,6 +14,7 @@ import {
   plan,
   settle,
   shownEditor,
+  typeAt,
 } from "./testing/app";
 
 const M = madeId("m-1");
@@ -28,10 +29,8 @@ beforeEach(() => {
 });
 afterEach(() => void vi.restoreAllMocks());
 
-/** The page with "first Ben", where the name is a mention, and the caret at the beginning. */
-async function withMention(opening: Opening = {}): Promise<OpenApp> {
-  const app = await openApp(opening);
-  await pageText();
+/** Puts the mention at the end of the first line. */
+async function putMention(app: OpenApp): Promise<void> {
   const editor = await shownEditor();
   act(() => {
     const { state, view } = editor;
@@ -41,59 +40,104 @@ async function withMention(opening: Opening = {}): Promise<OpenApp> {
     select({ editor }, 0, 0);
   });
   await settle(app);
+}
+
+/** The page with "first@…", where the name is a mention, and the caret at the beginning. */
+async function withMention(opening: Opening = {}): Promise<OpenApp> {
+  const app = await openApp(opening);
+  await pageText();
+  await putMention(app);
   return app;
 }
 
-const selected = async () => {
+const follow = (app: OpenApp) => act(() => app.router.navigate({ href: there }));
+const led = () => document.querySelector(".mention[data-led]");
+
+/** What the first line has, with the mention as "@". */
+async function firstLine(): Promise<string> {
   const { state } = await shownEditor();
-  const node: unknown = state.doc.nodeAt(state.selection.from)?.attrs["id"];
-  return state.selection.to - state.selection.from === 1 ? node : null;
+  return state.doc.child(0).textBetween(0, state.doc.child(0).content.size, "", "@");
+}
+
+const onTouchScreen = () => {
+  const real = window.matchMedia.bind(window);
+  vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    const answer = real(query);
+    if (query === "(pointer: coarse)") Object.defineProperty(answer, "matches", { value: true });
+    return answer;
+  });
 };
 
+const GONE = "This mention is no longer in the text.";
+
 describe("a link to a mention", () => {
-  it("brings it into view, marks it and puts the caret there", async () => {
-    const { router } = await withMention();
-    await act(() => router.navigate({ href: there }));
-    await waitFor(async () => expect(await selected()).toBe(M));
+  it("brings it into view and marks it, with the caret behind it: what is typed takes nothing away", async () => {
+    const app = await withMention();
+    await follow(app);
+    await waitFor(() => expect(led()).not.toBeNull());
     expect(scrolled).toHaveBeenCalledOnce();
     expect(scrolled.mock.contexts[0]).toHaveClass("mention");
     expect(await pageText()).toHaveFocus();
+    const editor = await shownEditor();
+    expect(editor.state.selection.empty).toBe(true);
+    act(() => editor.view.dispatch(editor.state.tr.insertText("!")));
+    expect(await firstLine()).toBe("first@!");
+    // Drawing it has written nothing, and the first key takes it away.
+    fireEvent.keyDown(await pageText(), { key: "a" });
+    expect(led()).toBeNull();
   });
 
   it("does so once, and leaves the person alone afterwards", async () => {
     const app = await withMention();
-    await act(() => app.router.navigate({ href: there }));
+    await follow(app);
     await waitFor(() => expect(scrolled).toHaveBeenCalledOnce());
-    const editor = await shownEditor();
-    act(() => {
-      select({ editor }, 0, 0);
-      editor.view.dispatch(editor.state.tr.insertText("x"));
-    });
+    await typeAt(1, 0, "x");
     await settle(app);
     expect(scrolled).toHaveBeenCalledOnce();
-    expect(await selected()).toBeNull();
   });
 
-  it("marks it for somebody who may only read, and takes no keyboard", async () => {
+  it("opens no keyboard on a touch screen, and says in words where the person is", async () => {
+    onTouchScreen();
     const app = await withMention();
-    await act(() => app.router.navigate({ href: addressOf(plan) }));
-    const editor = await shownEditor();
-    act(() => {
-      editor.setEditable(false);
-      editor.view.dom.blur();
-    });
-    await act(() => app.router.navigate({ href: there }));
-    await waitFor(() => expect(scrolled).toHaveBeenCalledOnce());
-    expect(String(document.getSelection())).toContain("@");
+    await follow(app);
+    expect(await screen.findByText(/^You are mentioned here: first@/)).toHaveRole("status");
+    expect(led()).not.toBeNull();
     expect(await pageText()).not.toHaveFocus();
   });
 
-  it("opens the page and nothing more if the text does not have it any more", async () => {
-    const app = await openApp();
-    await pageText();
-    await act(() => app.router.navigate({ href: there }));
-    await settle(app);
-    expect(scrolled).not.toHaveBeenCalled();
-    expect(await pageText()).toHaveTextContent("first");
+  it("says it to somebody who may only read, and gives them no caret later", async () => {
+    const readable = { ...plan, level: "view" } as const;
+    const app = await withMention({ at: readable, level: "view" });
+    await follow(app);
+    expect(await screen.findByText(/^You are mentioned here: first@/)).toHaveRole("status");
+    expect(await pageText()).not.toHaveFocus();
+  });
+
+  describe("that is not in the text", () => {
+    beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+    afterEach(() => vi.useRealTimers());
+
+    it("finds one that arrives a moment later", async () => {
+      const app = await openApp();
+      await pageText();
+      await follow(app);
+      expect(scrolled).not.toHaveBeenCalled();
+      await putMention(app);
+      expect(scrolled).toHaveBeenCalledOnce();
+      act(() => void vi.advanceTimersByTime(10_000));
+      expect(screen.queryByText(GONE)).not.toBeInTheDocument();
+    });
+
+    it("says so after some seconds, and never jumps after that", async () => {
+      const app = await openApp();
+      await pageText();
+      await follow(app);
+      expect(screen.queryByText(GONE)).not.toBeInTheDocument();
+      act(() => void vi.advanceTimersByTime(5_000));
+      expect(await screen.findByText(GONE)).toBeInTheDocument();
+      await putMention(app);
+      expect(scrolled).not.toHaveBeenCalled();
+      expect(led()).toBeNull();
+    });
   });
 });

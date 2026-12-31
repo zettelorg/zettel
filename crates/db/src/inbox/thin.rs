@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
+use super::notify::takes_room;
 use crate::Db;
 use crate::cleanup::{BATCH, BATCHES, LIMIT};
-use crate::comments::there;
 
 /// How many notifications a person keeps in one workspace: the newest, read or not. Of one writer they are
 /// never more than [`KEPT_OF_ONE`](super::KEPT_OF_ONE) of these, so no one writer fills this room.
@@ -20,27 +20,30 @@ const TOO_OLD: &str = "WITH old AS MATERIALIZED (
         LIMIT $1 FOR UPDATE SKIP LOCKED
      ) DELETE FROM notifications WHERE (workspace_id, id) IN (SELECT workspace_id, id FROM old)";
 
-/// Up to `$1` notifications that `$2` newer ones of the same person in the same workspace come after. One of
-/// a thread that is not there yet is none of the `$2`: it is in nobody's inbox, and takes nothing out of one.
-/// One that is about no thread, as of a mention in the text of a page, is one of them like any other.
+/// Up to `$1` notifications that `$2` newer ones of the same person in the same workspace come after. Only those that
+/// somebody can see are counted (`takes_room!`): not one of a thread that is not there yet, and not one of a mention
+/// that was taken out of its text. Of the latter a person has the newest `$2` besides, for when they come back.
 const TOO_MANY: &str = concat!(
     "WITH crowded AS (
        SELECT workspace_id, user_id FROM notifications
         GROUP BY workspace_id, user_id HAVING count(*) > $2
      ), old AS MATERIALIZED (
        SELECT n.workspace_id, n.id FROM crowded
+        CROSS JOIN (VALUES (TRUE), (FALSE)) AS of_those (take_room)
         CROSS JOIN LATERAL (
           SELECT k.id FROM notifications k
            WHERE k.workspace_id = crowded.workspace_id AND k.user_id = crowded.user_id
-             AND (k.thread_id IS NULL OR EXISTS (
-                  SELECT 1 FROM comment_threads t
-                   WHERE t.workspace_id = k.workspace_id AND t.id = k.thread_id AND ",
-    there!("t"),
-    "))
+             AND (of_those.take_room OR k.mention_id IS NOT NULL)
+             AND ",
+    takes_room!("k"),
+    " = of_those.take_room
            ORDER BY k.id DESC OFFSET $2 LIMIT 1
         ) first_to_go
          JOIN notifications n ON n.workspace_id = crowded.workspace_id AND n.user_id = crowded.user_id
                              AND n.id <= first_to_go.id
+                             AND (of_those.take_room OR (n.mention_id IS NOT NULL AND NOT ",
+    takes_room!("n"),
+    "))
         LIMIT $1 FOR UPDATE OF n SKIP LOCKED
      ) DELETE FROM notifications WHERE (workspace_id, id) IN (SELECT workspace_id, id FROM old)"
 );

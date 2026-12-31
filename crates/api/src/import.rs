@@ -282,7 +282,7 @@ pub struct TypeCount {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TagCandidate {
     pub name: TagName,
-    /// How many of the pages would have it.
+    /// How many of the pages would have it. 0 for a tag that only a filter of a database names.
     pub pages: u32,
     /// The colour that a tag had where it comes from. It has it here as well, unless there is a tag with this name.
     #[serde(default, skip_serializing_if = "Option::is_none")]

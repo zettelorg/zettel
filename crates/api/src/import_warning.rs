@@ -58,8 +58,9 @@ use crate::words::words;
 /// in the export, or that whoever made it could not open. `property_taken`: the workspace has a property with this name and
 /// of another kind, so the value or the column stays out. `property_without_database`: the export does not have the database
 /// that the property of a value belongs to, so it is a property of the workspace. `option_added`: an existing property has
-/// one more option now. `properties_left_out`: a value, a column, a view or an option that could not be read, or one of more
-/// than there can be. `view_parts_left_out`: a filter, a sort or the like of a view that names something of these.
+/// one more option now. `properties_left_out`: a value, a column, a view or an option that could not be read, one of more
+/// than there can be, or an option for a database that whoever imports it may not edit. `view_parts_left_out`: a filter, a sort or the like of a view that names something of these. A report that is ready
+/// says `property_taken` and `option_added` as they are at that moment.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
 )]

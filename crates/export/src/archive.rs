@@ -53,6 +53,8 @@ pub struct PageData {
     pub properties: Vec<PageProperty>,
     /// If the page is one.
     pub database: Option<DatabaseRecord>,
+    /// The tags that the filters of its views name, for the manifest.
+    pub filter_tags: Vec<Tag>,
     pub content: PageContent,
     /// What the pages and people are called that the content names, for this reader.
     pub names: Names,
@@ -210,8 +212,12 @@ impl Archive {
         self.entry(&path, text.as_bytes())?;
         self.record(&record, data.threads)?;
         self.counts.pages += 1;
-        self.tags
-            .extend(data.tags.into_iter().map(|tag| (tag.id, tag)));
+        self.tags.extend(
+            data.tags
+                .into_iter()
+                .chain(data.filter_tags)
+                .map(|tag| (tag.id, tag)),
+        );
         self.people.extend(data.names.people);
         let edited_by = record.edited_by.as_ref().map(|by| by.person.clone());
         let by = [data.page.created_by, edited_by].into_iter().flatten();

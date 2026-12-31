@@ -2,6 +2,7 @@
 export const actionIds = [
   "new_page_here",
   "new_page",
+  "new_space",
   "home",
   "settings",
   "invite",
@@ -49,6 +50,8 @@ export interface Action {
 export const effects = {
   new_page_here: "changes",
   new_page: "changes",
+  // Its dialog is no screen, and Back does not undo it.
+  new_space: "changes",
   home: "opens",
   settings: "opens",
   invite: "opens",
@@ -62,6 +65,7 @@ export const effects = {
 export const otherWords = {
   new_page_here: "new page create",
   new_page: "new page create",
+  new_space: "create section topic",
   home: "start recent favourites",
   settings: "members preferences workspace",
   invite: "invites people members add share",
@@ -90,6 +94,7 @@ export function readText(text: string): Typed {
 const namesAPlace = {
   new_page_here: true,
   new_page: true,
+  new_space: false,
   home: false,
   settings: false,
   invite: false,

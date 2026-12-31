@@ -246,6 +246,12 @@ async fn a_folder_of_somebody_else_is_no_question() -> Result<()> {
     run(&stage, &people.member, (private, &files), &start).await?;
     let theirs = ready(&stage, &people.owner, &files).await?;
     assert_eq!(asked(&stage, &people.owner, theirs).await?, (0, None));
+    // One page that they can open says nothing of the others.
+    let show = "UPDATE pages SET space_id = $1::uuid, access_list_id = $2::uuid, parent_id = NULL, position = 'a' || id::text
+                 WHERE title = 'Title of /0.md'";
+    let team = [stage.pages.team.id.0, stage.pages.team.list.0].map(|id| id.to_string());
+    stage.test_db.run(show, &[&team[0], &team[1]]).await?;
+    assert_eq!(asked(&stage, &people.owner, theirs).await?, (0, None));
     // And of what they can open they are told.
     let shared = ready(&stage, &people.member, &files).await?;
     let anew = StartImport {

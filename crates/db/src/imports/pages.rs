@@ -8,7 +8,7 @@ use zettel_api::{
     PageId, PageTitle, TagId, WarningCount,
 };
 
-use super::properties::{Told, Waiting, put_properties};
+use super::properties::{Told, Waiting, put_properties, weight};
 use super::{ImportJob, ImportedProperties, PageTimes, Progress};
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::codec::decode;
@@ -47,7 +47,7 @@ pub struct ImportedPage {
     /// taken one of them away, it goes in the next.
     pub above: Vec<PageId>,
     pub text: PageText,
-    /// Pages of their own right below it, if it is too much for one.
+    /// Pages of their own right below it, if it is too much for one, or below the root page if it is a database.
     pub goes_on: Vec<PageText>,
     pub tags: Vec<TagId>,
     /// Of its own page.
@@ -78,10 +78,15 @@ impl ImportedPage {
         std::iter::once(&self.text).chain(&self.goes_on)
     }
 
-    /// Where its pages go: first its own, and then those below it.
+    /// Where its pages go: first its own, and then those that go on from it.
     fn places(&self) -> impl Iterator<Item = ImportedPlace<'_>> {
         let own = std::iter::once((&self.text, self.above.as_slice()));
-        let below = std::slice::from_ref(&self.text.page);
+        // What is right below a database is a row. So what goes on from its text is at the end of all that is imported.
+        let below = match self.properties.database {
+            Some(_) => self.above.get(self.above.len().saturating_sub(1)..),
+            None => Some(std::slice::from_ref(&self.text.page)),
+        };
+        let below = below.unwrap_or_default();
         let all = own.chain(self.goes_on.iter().map(move |text| (text, below)));
         all.map(|(text, above)| ImportedPlace {
             id: text.page,
@@ -163,11 +168,12 @@ async fn mark_made(
         |value: serde_json::Result<String>| value.map_err(|error| DbError::Internal(error.into()));
     let (mut ordinals, mut states) = (Vec::<i32>::new(), Vec::new());
     let (mut warnings, mut named, mut further) = (Vec::new(), Vec::new(), Vec::new());
-    let mut waiting = Vec::new();
+    let (mut waiting, mut weights) = (Vec::new(), Vec::new());
     for page in pages {
         let waits = of_properties.waiting.get(&page.ordinal);
         let waits = waits.map_or(&[][..], Vec::as_slice);
         waiting.push(json(serde_json::to_string(waits))?);
+        weights.push(weight(waits));
         ordinals.push(decode(page.ordinal.0)?);
         states.push(page.outcome.state().as_str());
         let mut told = page.warnings.clone();
@@ -189,9 +195,10 @@ async fn mark_made(
     }
     sqlx::query(
         "WITH made AS (SELECT * FROM unnest($3::integer[], $4::text[], $5::text[], $6::text[],
-                                                  $7::text[], $8::text[])
-                                       AS made (ordinal, state, warnings, named, further, waiting))
+                                                  $7::text[], $8::text[], $9::integer[])
+                                       AS made (ordinal, state, warnings, named, further, waiting, weight))
          UPDATE import_items n SET state = made.state, warnings = made.warnings::jsonb, values_ahead = made.waiting::jsonb,
+                ahead_weight = made.weight,
                 further_pages = ARRAY(SELECT it::uuid FROM jsonb_array_elements_text(made.further::jsonb) AS it),
                 links_ahead = ARRAY(
                   SELECT it::uuid FROM jsonb_array_elements_text(made.named::jsonb) AS it
@@ -206,6 +213,7 @@ async fn mark_made(
     .bind(named)
     .bind(further)
     .bind(waiting)
+    .bind(weights)
     .execute(tx.conn())
     .await?;
     sqlx::query("UPDATE imports SET tries = 0 WHERE workspace_id = $1 AND id = $2")
@@ -322,7 +330,7 @@ impl Db {
             .iter()
             .map(|page| (page.ordinal, page.text.page, &page.properties));
         let has: Vec<_> = has.collect();
-        of_properties.waiting = put_properties(&mut tx, &has, &mut of_properties.told).await?;
+        of_properties.waiting = put_properties(&mut tx, job, &has, &mut of_properties.told).await?;
         mark_made(&mut tx, job, &pages, (&landed, &of_properties)).await?;
         tx.commit().await?;
         Ok(Progress::Stored)

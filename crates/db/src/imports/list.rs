@@ -14,6 +14,7 @@ use zettel_api::{
 
 use super::existing::{Charges, Existing, existing};
 use super::over::WAITS;
+use super::properties::{Expected, expected};
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::tree::part;
@@ -124,8 +125,11 @@ impl ImportRow {
         })
     }
 
-    /// `existing` is about an import that is ready.
-    fn status(&mut self, existing: &Existing) -> Result<ImportStatus, DbError> {
+    /// What is there already is about an import that is ready.
+    fn status(
+        &mut self,
+        (existing, expected): &(Existing, Expected),
+    ) -> Result<ImportStatus, DbError> {
         Ok(match self.status.as_str() {
             "uploading" => ImportStatus::Uploading,
             "analysing" => ImportStatus::Analysing,
@@ -135,8 +139,10 @@ impl ImportRow {
                     unlinked: self.unlinked_charge,
                     free: self.free,
                 })?;
+                let mut report = self.report()?;
+                expected.add_to(&mut report.warnings)?;
                 ImportStatus::Ready {
-                    report: self.report()?,
+                    report,
                     existing: now.existing,
                     room: now.room,
                     earlier,
@@ -169,10 +175,10 @@ impl ImportRow {
 }
 
 impl ImportRow {
-    fn shown(mut self, existing: &Existing) -> Result<Import, DbError> {
+    fn shown(mut self, there: &(Existing, Expected)) -> Result<Import, DbError> {
         let row = &mut self;
         Ok(Import {
-            status: row.status(existing)?,
+            status: row.status(there)?,
             id: ImportId(row.id),
             file: row.file()?,
             created_at: row.created_at.into(),
@@ -282,14 +288,17 @@ async fn with_existing(
     row: ImportRow,
 ) -> Result<Import, DbError> {
     // Everybody has one that is ready, at most.
-    let existing = match row.created_by.filter(|_| row.status == "ready") {
+    let there = match row.created_by.filter(|_| row.status == "ready") {
         Some(creator) => {
             let import = (scope.workspace_id(), ImportId(row.id));
-            existing(conn, import, UserId(creator)).await?
+            (
+                existing(&mut *conn, import, UserId(creator)).await?,
+                expected(conn, import, UserId(creator)).await?,
+            )
         }
-        None => Existing::default(),
+        None => Default::default(),
     };
-    row.shown(&existing)
+    row.shown(&there)
 }
 
 impl Db {

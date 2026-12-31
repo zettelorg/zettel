@@ -14,7 +14,7 @@ use zettel_api::{
     WarningTotal,
 };
 
-use super::{ImportJob, Progress};
+use super::{ImportJob, Need, Progress};
 use crate::codec::decode;
 use crate::steps::statement;
 use crate::{Db, DbError};
@@ -72,6 +72,8 @@ pub struct ReadNote {
     pub copies: Vec<String>,
     /// All that there is to say about the note.
     pub warnings: Vec<WarningCount>,
+    /// The properties of the workspace that its page names.
+    pub needs: Vec<Need>,
 }
 
 /// The columns of several items, one list for each.
@@ -313,6 +315,8 @@ impl Db {
         let copies: Vec<String> = copies.collect::<Result<_, _>>()?;
         let warnings = notes.iter().map(|note| json(&note.warnings));
         let warnings: Vec<String> = warnings.collect::<Result<_, _>>()?;
+        let needs = notes.iter().map(|note| json(&note.needs));
+        let needs: Vec<String> = needs.collect::<Result<_, _>>()?;
         // Whoever cancels it waits, as above.
         let stored = sqlx::query_scalar::<_, i64>(
             "WITH import AS (
@@ -321,20 +325,22 @@ impl Db {
                   AND w.id = i.workspace_id AND w.deleted_at IS NULL RETURNING 1
              ), stored AS (
                UPDATE import_items n
-                  SET is_read = TRUE, is_hopeless = r.is_hopeless, warnings = r.warnings::jsonb,
+                  SET is_read = TRUE, is_hopeless = r.is_hopeless, warnings = r.warnings::jsonb, needs = r.needs::jsonb,
                       files_charge = (SELECT coalesce(sum(storage_charge(size::bigint)), 0)
                                         FROM jsonb_array_elements_text(r.files::jsonb) AS size),
                       file_count = jsonb_array_length(r.files::jsonb),
                       shows = ARRAY(SELECT jsonb_array_elements_text(r.shows::jsonb)),
                       copies = ARRAY(SELECT jsonb_array_elements_text(r.copies::jsonb))
-                 FROM import, unnest($3::integer[], $4::boolean[], $5::text[], $6::text[], $7::text[], $9::text[])
-                        AS r (ordinal, is_hopeless, files, shows, warnings, copies)
+                 FROM import, unnest($3::integer[], $4::boolean[], $5::text[], $6::text[], $7::text[], $9::text[],
+                                     $10::text[])
+                        AS r (ordinal, is_hopeless, files, shows, warnings, copies, needs)
                 WHERE n.workspace_id = $1 AND n.import_id = $2 AND n.ordinal = r.ordinal
              ) SELECT count(*) FROM import",
         );
         let stored = stored.bind(job.workspace.0).bind(job.import.0);
         let stored = stored.bind(ordinals).bind(hopeless).bind(files).bind(shows);
         let stored = stored.bind(warnings).bind(job.taken_by).bind(copies);
+        let stored = stored.bind(needs);
         Ok(match stored.fetch_one(&self.pool).await? {
             0 => Progress::Over,
             _one => Progress::Stored,

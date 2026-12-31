@@ -81,6 +81,7 @@ pub(super) fn read_note(item: &NewItem) -> ReadNote {
         shows: Vec::new(),
         copies: Vec::new(),
         warnings: item.warnings.clone(),
+        needs: Vec::new(),
     }
 }
 

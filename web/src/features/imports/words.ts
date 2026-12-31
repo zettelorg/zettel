@@ -116,7 +116,7 @@ export const warningWords = {
   },
   people_in_values_left_out: {
     group: "left_out",
-    what: "People in the properties of pages and in the filters of databases. The same person can have another account here, or none, so only you stay in them.",
+    what: "People in the properties of pages and in the filters of databases. The same person can have another account here, or none, so only you stay in their values.",
   },
   relations_left_out: {
     group: "left_out",
@@ -124,7 +124,7 @@ export const warningWords = {
   },
   property_taken: {
     group: "left_out",
-    what: "Columns and values of properties whose name this workspace has already for a property of another kind. The rest of the page is there.",
+    what: "Columns and values of properties whose name this workspace has already for a property of another kind. If you give that one another name before the import starts, they come along.",
   },
   properties_left_out: {
     group: "left_out",
@@ -132,7 +132,7 @@ export const warningWords = {
   },
   view_parts_left_out: {
     group: "left_out",
-    what: "Filters, sorts and the like in the views of databases that name something that did not come along.",
+    what: "Filters, sorts and the like in the views of databases that name something that did not come along. A filter stays out as a whole, because it would show other rows without a part of it.",
   },
   shared_file: {
     group: "left_out",

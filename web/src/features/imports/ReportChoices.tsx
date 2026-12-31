@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { errorCode } from "@/api/errors";
 import { ownSpace } from "@/api/spaces";
 import type {
+  EarlierFolder,
   Import,
   ImportId,
   PageId,
@@ -28,7 +29,7 @@ import { Button, Callout, Dialog, FormError } from "@/ui";
 import { counted, many } from "./numbers";
 import { Part, Prose } from "./parts";
 import { tagsToSend } from "./report-math";
-import { readChoices, writeChoices } from "./choices";
+import { readChoices, writeChoices, type Choices as ChosenSoFar } from "./choices";
 import { Discard } from "./Discard";
 import { Either } from "./Either";
 import { Tags } from "./ReportLabels";
@@ -162,9 +163,37 @@ function useKept(of: ImportId, until: Timestamp) {
   return [choices, setChoices] as const;
 }
 
+type Ready = Extract<Import["status"], { is: "ready" }>;
+
+/** An import of a folder that can be an earlier one finds and takes what the answer to that says. */
+function whatItTakes(status: Ready, choices: ChosenSoFar) {
+  const { earlier, report } = status;
+  const folder = choices.folder ?? earlier?.proposal ?? "as_new";
+  const { existing, room } = earlier?.[folder] ?? status;
+  const brings = choices.unlinked === "append";
+  return {
+    folder,
+    fresh: report.importable - existing,
+    files: brings ? (earlier?.[folder].new_files ?? 0) : 0,
+    needed: room.files_mib + (brings ? room.unlinked_files_mib : 0),
+    free: room.free_mib,
+  };
+}
+
+/** What is sent. Of a folder that nobody has seen before there is nothing to answer. */
+function whatToStart(
+  parent: ParentRef,
+  chosen: { tags: string[]; choices: ChosenSoFar; earlier: EarlierFolder | undefined },
+): StartImport {
+  const { tags, choices, earlier } = chosen;
+  const body = { parent, tags, unlinked_attachments: choices.unlinked };
+  if (earlier === undefined) return body;
+  return { ...body, earlier_folder: choices.folder ?? earlier.proposal };
+}
+
 export interface ChoicesProps {
   shown: Import;
-  status: Extract<Import["status"], { is: "ready" }>;
+  status: Ready;
   /** The report may be out of date: nothing is started on the strength of it. */
   stale: boolean;
 }
@@ -190,11 +219,7 @@ export function Choices({ shown, status, stale }: ChoicesProps) {
   const lost = usePlaceState(choices.parent) === "gone";
   const parent = lost ? own : (choices.parent ?? own);
   const tags = tagsToSend(candidates, choices.unticked);
-  // An import of a folder that can be an earlier one finds and takes what the answer to that says.
-  const folder = choices.folder ?? earlier?.proposal ?? "as_new";
-  const { existing, room } = earlier?.[folder] ?? status;
-  const files = choices.unlinked === "append" ? (earlier?.[folder].new_files ?? 0) : 0;
-  const needed = room.files_mib + (choices.unlinked === "append" ? room.unlinked_files_mib : 0);
+  const { folder, fresh, files, needed, free } = whatItTakes(status, choices);
   return (
     <>
       {earlier !== undefined && (
@@ -236,23 +261,14 @@ export function Choices({ shown, status, stale }: ChoicesProps) {
         onParent={(place) => setChoices((now) => ({ ...now, parent: place }))}
       />
       <div className="flex max-w-[36rem] flex-col gap-3 border-t border-line pt-6">
-        {needed > room.free_mib && <NoRoom needed={needed} free={room.free_mib} />}
+        {needed > free && <NoRoom needed={needed} free={free} />}
         <Kept until={status.dropped_at} />
         <Begin
           shown={shown}
-          fresh={report.importable - existing}
+          fresh={fresh}
           files={files}
-          body={
-            parent === null
-              ? null
-              : {
-                  parent,
-                  tags,
-                  unlinked_attachments: choices.unlinked,
-                  ...(earlier !== undefined && { earlier_folder: folder }),
-                }
-          }
-          held={stale || needed > room.free_mib}
+          body={parent === null ? null : whatToStart(parent, { tags, choices, earlier })}
+          held={stale || needed > free}
           onPlaceGone={() => setChoices((now) => ({ ...now, parent: null }))}
         />
       </div>

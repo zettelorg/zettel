@@ -6,12 +6,12 @@ mod limits;
 mod others;
 mod picture;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, TestCaseError, TestRunner};
 use serde_json::json;
-use zettel_api::{ImportStatus, ImportWarning as W, ParentRef};
-use zettel_test_support::fixtures::{DatabaseWorld, Tree};
+use zettel_api::{BlockColor, ImportStatus, ImportWarning as W, ParentRef, PropertyId};
+use zettel_test_support::fixtures::{DatabaseWorld, Databases, Tags, Tree};
 
 use self::dice::Dice;
 use self::picture::{Picture, picture};
@@ -122,13 +122,14 @@ async fn whatever_a_database_is_it_comes_back() -> Result<()> {
         nth.set(nth.get() + 1);
         let zip = dice::garden(&mut Dice::new(&throws), (nth.get(), importer));
         let work = async {
-            let zip = zip?;
-            let expected = picture(&zip)?;
+            let (zip, settled) = zip?;
+            let expected = picture(&settled)?;
             let (once, found, told) = there(&stage, into, zip).await?;
             ensure!(found == expected, "{}", found.unlike(&expected));
             let told: Vec<_> = told
                 .into_iter()
-                .filter(|(it, _)| is_about_properties(*it))
+                // That a property has another home now is so.
+                .filter(|(it, _)| is_about_properties(*it) && *it != W::PropertyWithoutDatabase)
                 .collect();
             ensure!(told.is_empty(), "{told:?}");
             let (_, again, told) = there(&stage, into, once).await?;
@@ -185,5 +186,40 @@ async fn a_new_row_comes_to_the_database_that_is_there() -> Result<()> {
                     JOIN database_columns c ON c.property_id = v.property_id AND c.database_id = d.id ORDER BY 1";
     let expected = ["Beds: Dig of Garden", "Seeds: Mine of Garden"];
     assert_eq!(stage.texts(values).await?, expected);
+    stage.end().await
+}
+
+/// The export says what a tag is called that only a filter names, so it comes along if whoever imports it wants that.
+#[tokio::test]
+async fn a_tag_that_only_a_filter_names_comes_along() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, a, both) = (&stage.test_db, &stage.world.a, &stage.world.both);
+    let tree = Tree::new(db, a);
+    let garden = tree.page(stage.pages.team.top(), "Garden").await?;
+    Tags::new(db, a)
+        .await?
+        .tag("archived", BlockColor::Rose, &[])
+        .await?;
+    let make = Databases::new(db, a);
+    make.database(garden).await?;
+    let ids = "SELECT t.id || ' ' || o.id FROM property_options o JOIN properties t ON t.id = o.property_id WHERE o.name = 'archived'";
+    let ids = stage.texts(ids).await?.concat();
+    let (tags, archived) = ids.split_once(' ').context("no tag")?;
+    let test = json!({ "property": tags, "is": "none_of", "value": [archived] });
+    let setup = serde_json::from_value(json!({ "filters": [test] }))?;
+    make.column(garden, PropertyId(tags.parse()?)).await?;
+    make.view(garden, "Table", &setup).await?;
+
+    let of = format!("/pages/{}", garden.0);
+    let zip = export(&stage, both, a.id, &of).await?;
+    let mut expected = picture(&zip)?;
+    let (_, mut found, told) = there(&stage, somewhere(&stage).await?, zip).await?;
+    let filters = expected.page("Garden")?["database"]["views"][0]["filters"].clone();
+    assert_eq!(filters[0]["value"], json!(["tag archived"]));
+    assert_eq!(
+        found.page("Garden")?["database"]["views"][0]["filters"],
+        filters
+    );
+    assert!(!told.into_iter().any(|(word, _)| is_about_properties(word)));
     stage.end().await
 }

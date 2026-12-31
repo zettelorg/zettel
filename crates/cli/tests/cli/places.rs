@@ -124,7 +124,9 @@ async fn many_at_once_do_not_lose_what_the_others_keep() {
             all.spawn(async move {
                 let line =
                     format!("login --server {address} --profile p{round}{one} --token-file -");
-                home.run_with(&line, &token()).await.printed();
+                // It may say that it waits for another one: it does, if the machine is busy.
+                let run = home.run_with(&line, &token()).await;
+                assert_eq!(run.code, 0, "{run:?}");
             });
         }
         let leaving = Arc::clone(&home);

@@ -32,3 +32,4 @@ zip = { workspace = true }
 allocation-counter = { workspace = true }
 anyhow = { workspace = true }
 proptest = { workspace = true }
+uuid = { workspace = true }

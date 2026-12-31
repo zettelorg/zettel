@@ -2,30 +2,27 @@
 //! is looked up for it, and nothing of it is stored: it is in memory until whoever asked has it.
 //!
 //! It goes by the rules of a question to the assistant, in the same code: the database gives the go-ahead
-//! ([`Db::begin_text_help`](zettel_db::Db::begin_text_help)), and says while the model writes whether it still holds.
+//! ([`Db::go_on_with_text_help`](zettel_db::Db::go_on_with_text_help)) once there is a place for it, and says while the model writes whether it still holds.
 
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::time::{interval, sleep};
 use zettel_ai::chat::{Calls, Chat, End, Heard, Said};
 use zettel_ai::took::Meter;
 use zettel_api::{AiTurnFailure, Block, PageId, TextHelpId, TextHelpState};
-use zettel_db::assistant::{Helping, MaySend};
+use zettel_db::assistant::{FOR_THE_ANSWER, Helping, MaySend, TurnEnd};
 use zettel_doc::markdown::{Masked, RewriteError};
 
 use super::call::{Call, Unheard, took};
+use super::course::Course;
 use super::live::{Live, Seat, Written, without_half_a_mark};
 use super::way::AiOn;
-use super::wording::{Wording, cleaned};
+use super::wording::{BareFence, Wording, cleaned};
 use crate::AppState;
 
 /// From its beginning to its end, waiting for its turn included.
 const LONGEST: Duration = Duration::from_secs(6 * 60);
-/// How often it is asked while a model writes whether the text may still be there.
-const LOOK_AGAIN: Duration = Duration::from_secs(5);
-
 /// How what the model writes is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReadAs {
@@ -40,6 +37,7 @@ pub(super) enum ReadAs {
 pub(super) struct Source {
     pub(super) masked: Masked,
     pub(super) read_as: ReadAs,
+    pub(super) fence: BareFence,
 }
 
 /// It is on somebody's page.
@@ -52,7 +50,7 @@ impl fmt::Debug for Source {
 impl Source {
     /// What the model has written, as blocks. Reading it takes the processor a while.
     pub(super) fn read(&self, wrote: &str) -> Result<Vec<Block>, RewriteError> {
-        let text = cleaned(wrote, self.masked.markdown());
+        let text = cleaned(wrote, self.masked.markdown(), self.fence);
         match self.read_as {
             ReadAs::Changed => self.masked.changed(text),
             ReadAs::Beside => self.masked.beside(text),
@@ -87,6 +85,7 @@ impl Standing {
             TextHelpState::Done
             | TextHelpState::Stopped
             | TextHelpState::CutOff
+            | TextHelpState::OverLimit { .. }
             | TextHelpState::Failed { .. } => self.source.read(wrote),
         }
     }
@@ -107,14 +106,13 @@ fn without_half_a_link(text: &str) -> &str {
     if is_whole { text } else { &text[..open] }
 }
 
-/// What somebody has asked for, with the go-ahead for it.
+/// What somebody has asked for.
 pub(super) struct Asked {
     pub(super) state: AppState,
     pub(super) on: AiOn,
     pub(super) wording: Wording,
     pub(super) most_tokens: u32,
     pub(super) helping: Helping,
-    pub(super) may: Box<MaySend>,
 }
 
 /// Has the model write it, and keeps what came of it until whoever asked has read it, or does not ask any more.
@@ -131,46 +129,32 @@ pub(super) async fn help(asked: Asked, seat: Seat<Standing>) {
 
 impl Asked {
     async fn work(self, live: &Live<Standing>) -> TextHelpState {
-        const fn failed(why: AiTurnFailure) -> TextHelpState {
-            TextHelpState::Failed { why }
-        }
-        let state = &self.state;
-        let halted = async {
-            tokio::select! {
-                () = live.is_not_wanted() => TextHelpState::Stopped,
-                () = state.shutdown().cancelled() => failed(AiTurnFailure::Other),
-                () = sleep(LONGEST) => failed(AiTurnFailure::NotReached),
-            }
+        let mut course = match Course::begin(&self.state, live, LONGEST).await {
+            Ok(course) => course,
+            Err(end) => return state_of(end),
         };
-        let mut halted = std::pin::pin!(halted);
-        let place = tokio::select! {
-            place = state.assistant().places.acquire() => place.ok(),
-            _end = &mut halted => None,
+        let db = self.state.db();
+        let sent = self.wording.weight();
+        let taking = sent.saturating_add(self.most_tokens.saturating_sub(FOR_THE_ANSWER));
+        let may = match db.go_on_with_text_help(&self.helping, taking).await {
+            Ok(Ok(may)) => may,
+            Ok(Err(end)) => return state_of(end),
+            Err(error) => {
+                tracing::error!(%error, "help with a text ends without the database");
+                return failed(AiTurnFailure::Other);
+            }
         };
         let meter = Meter::default();
-        let heard = {
-            let over = async {
-                tokio::select! {
-                    end = &mut halted => end,
-                    why = self.is_over() => failed(why),
-                }
-            };
-            match &place {
-                Some(_) => Box::pin(self.ask(&meter, live, over)).await,
-                // Nothing was sent, which its go-ahead has taken something of the day for.
-                None => Err(Unheard::Broke(AiTurnFailure::Other)),
-            }
-        };
-        let took = took(&heard, &meter, self.wording.weight());
-        if let Err(error) = state.db().settle_ai_usage(*self.may, took).await {
+        let heard = self.ask(&mut course, &may, (live, &meter)).await;
+        let took = took(&heard, &meter, sent);
+        if let Err(error) = db.settle_ai_usage(*may, took).await {
             // What was taken beforehand stays counted, which is more.
             tracing::warn!(%error, "what help with a text took is not stored");
         }
-        match (heard, place) {
-            (_, None) => TextHelpState::Stopped,
-            (Err(Unheard::Over(end)), _) => end,
-            (Err(Unheard::Broke(why)), _) => failed(why),
-            (Ok(heard), _) => match heard.end {
+        match heard {
+            Err(Unheard::Over(end)) => state_of(end),
+            Err(Unheard::Broke(why)) => failed(why),
+            Ok(heard) => match heard.end {
                 End::Done => TextHelpState::Done,
                 End::CutOff => TextHelpState::CutOff,
                 End::Declined => TextHelpState::Declined,
@@ -182,42 +166,45 @@ impl Asked {
 
     async fn ask(
         &self,
-        meter: &Meter,
-        live: &Live<Standing>,
-        over: impl Future<Output = TextHelpState>,
-    ) -> Result<Heard, Unheard<TextHelpState>> {
+        course: &mut Course<'_>,
+        may: &MaySend,
+        (live, meter): (&Live<Standing>, &Meter),
+    ) -> Result<Heard, Unheard<TurnEnd>> {
         let call = Call {
             assistant: self.state.assistant(),
             on: self.on,
-            may: &self.may,
+            may,
             meter,
         };
         let chat = Chat {
-            model: self.may.to().model().as_str(),
+            model: may.to().model().as_str(),
             system: Some(&self.wording.system),
             said: &[Said::Question(&self.wording.text)],
             tools: &[],
             calls: Calls::NotNow,
             most_tokens: self.most_tokens,
         };
-        call.ask(&chat, |text| live.write(text), over).await
+        let look = || self.state.db().is_text_help_over(&self.helping);
+        course
+            .ask(&call, &chat, |text| live.write(text), look)
+            .await
     }
+}
 
-    /// Returns as soon as nothing of this page may go to the provider any more.
-    async fn is_over(&self) -> AiTurnFailure {
-        let mut again = interval(LOOK_AGAIN);
-        // The first one is at once, and that was asked just now.
-        again.tick().await;
-        loop {
-            again.tick().await;
-            match self.state.db().is_text_help_over(&self.helping).await {
-                Ok(None) => {}
-                Ok(Some(why)) => return why,
-                Err(error) => {
-                    tracing::warn!(%error, "nobody can say whether help with a text may go on")
-                }
-            }
-        }
+const fn failed(why: AiTurnFailure) -> TextHelpState {
+    TextHelpState::Failed { why }
+}
+
+fn state_of(end: TurnEnd) -> TextHelpState {
+    match end {
+        TurnEnd::Done => TextHelpState::Done,
+        TurnEnd::Stopped => TextHelpState::Stopped,
+        TurnEnd::CutOff => TextHelpState::CutOff,
+        TurnEnd::Declined => TextHelpState::Declined,
+        TurnEnd::OverLimit { resets_at, .. } => TextHelpState::OverLimit { resets_at },
+        TurnEnd::Failed { why } => failed(why),
+        // The server stops, and nothing of this is anywhere else.
+        TurnEnd::Interrupted => failed(AiTurnFailure::Other),
     }
 }
 

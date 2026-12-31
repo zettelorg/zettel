@@ -8,6 +8,7 @@ use sqlx::postgres::PgPoolOptions;
 use zettel_api::{ImportStatus, PartOf};
 use zettel_db::Db;
 use zettel_db::imports::Progress;
+use zettel_test_support::fixtures::Databases;
 
 use super::support::{Stage, file, into, note, page_of, put};
 use crate::support::scope;
@@ -15,7 +16,7 @@ use crate::support::scope;
 const NOTES: i32 = 5_000;
 
 /// An import that is done, with a page for each note, and another one of the same notes that waits. Each note
-/// names the one after it.
+/// names the one after it, and an option of a property of the workspace.
 const FILL: [&str; 6] = [
     "ALTER TABLE import_items SET (autovacuum_enabled = false)",
     "ALTER TABLE pages SET (autovacuum_enabled = false)",
@@ -34,9 +35,10 @@ const FILL: [&str; 6] = [
        INSERT INTO pages (workspace_id, id, space_id, position, access_list_id, title)
        SELECT $1::uuid, uuidv7(), $2::uuid, 'd' || lpad(n::text, 4, '0'), $3::uuid, n::text
          FROM generate_series(1, $4::int) AS n RETURNING id, title
-     ) INSERT INTO import_items (workspace_id, import_id, ordinal, source_id, title, note_type, state, page_id)
+     ) INSERT INTO import_items (workspace_id, import_id, ordinal, source_id, title, note_type, state, page_id, needs)
        SELECT i.workspace_id, i.id, made.title::int, 'note' || made.title, '', 'text',
-              CASE i.status WHEN 'done' THEN 'imported' ELSE 'pending' END, made.id
+              CASE i.status WHEN 'done' THEN 'imported' ELSE 'pending' END, made.id,
+              '[{\"name\": \"Status\", \"kind\": \"select\", \"yields\": false, \"uses\": 1, \"options\": [\"Done\"]}]'
          FROM made, imports i",
     "INSERT INTO page_projection (workspace_id, page_id, generation, seq, writer, projector_version, blocks,
                                   search_text, projected_at)
@@ -112,7 +114,10 @@ async fn a_large_import(before: Before) -> Result<()> {
         Before::Nothing => &["DELETE FROM import_items WHERE state = 'imported'"],
         Before::Done => &[],
         Before::Existing => {
-            &["UPDATE import_items SET links_ahead = ARRAY[uuidv7()] WHERE state = 'imported'"]
+            &["UPDATE import_items SET links_ahead = ARRAY[uuidv7()], ahead_weight = 1, values_ahead = jsonb_build_array(
+                  jsonb_build_object('value', jsonb_build_object('page', page_id, 'property', uuidv7(), 'home', uuidv7(),
+                    'cell', jsonb_build_object('pages', jsonb_build_array(uuidv7())))))
+                WHERE state = 'imported'"]
         }
         Before::Cancelled => &[
             "DELETE FROM pages WHERE id IN (SELECT page_id FROM import_items WHERE state = 'imported')",
@@ -123,6 +128,9 @@ async fn a_large_import(before: Before) -> Result<()> {
     for sql in old {
         sqlx::query(*sql).execute(stage.test_db.pool()).await?;
     }
+    // It lacks the option that each note names.
+    let make = Databases::new(&stage.test_db, a);
+    make.property(None, "Status", "select").await?;
     // Postgres has not looked at these since they were filled either, as in an import, and may not do so in the middle.
     for sql in [
         "ALTER TABLE page_link SET (autovacuum_enabled = false)",

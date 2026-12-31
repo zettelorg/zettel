@@ -22,7 +22,7 @@ use crate::{DbError, Refusal};
 
 /// `opened`: what earlier imports have of the pending notes of `$5`, whoever made them, with the page if it is there and can be
 /// opened by the caller. `found`: for each note the newest of these pages. Of a folder that is one from an import in
-/// `same_folder`, which `$same` says.
+/// `same_folder`, which `$same` says: without it no folder is asked about.
 ///
 /// A page that they cannot open is as good as none, and nothing here says that it is there: what somebody else has imported
 /// counts only as far as they can open it. Trilium has a few ids that are the same in each instance, such as `root`. Two
@@ -32,6 +32,9 @@ use crate::{DbError, Refusal};
 /// The notes were stored a moment ago, so Postgres does not know yet how many there are. The `OFFSET 0` keeps it
 /// from comparing all of them with all others: each is looked up by its id.
 macro_rules! existing_cte {
+    () => {
+        $crate::imports::existing::existing_cte!("same_folder AS (SELECT NULL::uuid AS import_id WHERE FALSE)")
+    };
     ($same:expr) => {
         concat!(
             readable_cte!(),
@@ -67,6 +70,8 @@ macro_rules! existing_cte {
         )
     };
 }
+
+pub(super) use existing_cte;
 
 /// The imports of the same folder that this one goes on with: [`goes_on`] has found them.
 macro_rules! given {

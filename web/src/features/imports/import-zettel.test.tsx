@@ -56,6 +56,21 @@ describe("an export of another workspace", () => {
     expect(about).toEqual([screen.getByText(/^Bring notes from Obsidian/)]);
   });
 
+  it("offers a tag that only a filter names, and says so", async () => {
+    const tags = [
+      { name: "cooking", pages: 3 },
+      { name: "archived", pages: 0 },
+    ];
+    const labels = { is: "shown" as const, tags };
+    await openImport({ imports: [readyWith({ ...fromZettel, labels })] });
+    const list = await screen.findByRole("list", { name: "Tags of the export" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "cooking3 pages",
+      "archivedonly in a filter",
+    ]);
+  });
+
   it("is called pages and tags in every part of the report", async () => {
     const tags = Array.from({ length: 12 }, (_, at) => ({
       name: `tag ${String(at)}`,

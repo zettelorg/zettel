@@ -1,12 +1,14 @@
 //! What a page has of properties comes with it, whatever else can be read of it, and without an id of the file.
 
+use std::io::Cursor;
+
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use zettel_api::{ImportWarning as W, ItemOrdinal};
-use zettel_db::imports::ImportedProperties;
+use zettel_api::{BlockColor, ImportWarning as W, ItemOrdinal, ReportedLabels};
+use zettel_db::imports::{ImportedColumn, ImportedProperties};
 
 use super::super::super::source::Said;
-use super::super::super::testing::session;
+use super::super::super::testing::{read, session};
 use super::super::super::whole::{Bounds, NoPages, whole};
 use super::{PLENTY, counts, entries, first, uuid, zipped};
 
@@ -130,5 +132,87 @@ fn only_the_first_of_several_pages_has_the_properties() -> Result<()> {
         .map(|part| parts(&part.extras.properties))
         .collect();
     assert_eq!(found, [(2, 1, 2), (0, 0, 0)]);
+    Ok(())
+}
+
+/// A short file can name many things often. What there can be no more of is cut before anything is made of it, so nobody waits
+/// while each of 400 filters looks for 100 options among 40,000.
+#[test]
+fn what_is_too_much_is_cut_before_it_is_translated() -> Result<()> {
+    let zip = garden(|page| {
+        let options = (0..40_000).map(|nth| json!({ "id": uuid(1_000_000 + nth), "name": format!("Option {nth}"), "color": "blue" }));
+        page["database"]["columns"][0]["options"] = options.collect();
+        let last: Vec<_> = (0..100).map(|nth| uuid(1_000_499 - nth)).collect();
+        let test = json!({ "property": uuid(20), "is": "none_of", "value": last });
+        let view = &mut page["database"]["views"][0];
+        view["filters"] = vec![test.clone(); 30].into();
+        view["filter_groups"] =
+            vec![json!({ "fits": "any", "filters": vec![test; 37] }); 10].into();
+        view["folded"] = json!([uuid(1_000_499), uuid(1_000_500)]);
+    })?;
+    let (whole, _) = first(zip)?;
+    let properties = &whole.parts.first().context("no page")?.extras.properties;
+    let database = properties.database.as_ref().context("no database")?;
+    let view = database.views.first().context("no view")?;
+    let groups: Vec<_> = view
+        .setup
+        .filter_groups
+        .iter()
+        .map(|group| group.filters.len())
+        .collect();
+    assert_eq!(
+        (view.setup.filters.len(), groups, view.folded.len()),
+        (30, vec![20], 1)
+    );
+    let options = database.columns.iter().map(|column| match column {
+        ImportedColumn::Own(property) | ImportedColumn::Shared(property) => property.options.len(),
+        ImportedColumn::Tags(_) => 0,
+    });
+    assert_eq!(options.collect::<Vec<_>>(), [500, 0]);
+    assert_eq!(
+        counts(&whole),
+        // The options, 350 filters, and what was folded by an option that is not here.
+        [(W::PropertiesLeftOut, 39_500), (W::ViewPartsLeftOut, 351)]
+    );
+    Ok(())
+}
+
+/// Nobody else says whether it comes along.
+#[test]
+fn a_tag_that_only_a_filter_names_is_offered() -> Result<()> {
+    let zip = garden(|page| {
+        page["tags"] = json!([uuid(50)]);
+    })?;
+    let mut archive = zip::ZipArchive::new(Cursor::new(zip))?;
+    let mut entries = Vec::new();
+    for at in 0..archive.len() {
+        let mut entry = archive.by_index(at)?;
+        let name = entry.name()?.into_owned();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut bytes)?;
+        if name == "zettel/export.json" {
+            let mut manifest: Value = serde_json::from_slice(&bytes)?;
+            manifest["tags"] = json!([
+                { "id": uuid(50), "name": "on a page", "color": "green" },
+                { "id": uuid(51), "name": "in a filter", "color": "rose" },
+            ]);
+            bytes = manifest.to_string().into_bytes();
+        }
+        entries.push((name, bytes));
+    }
+    let ReportedLabels::Shown { tags } = read(zipped(entries)?)?.report.labels else {
+        anyhow::bail!("no tags");
+    };
+    let tags: Vec<_> = tags
+        .iter()
+        .map(|tag| (tag.name.as_str(), tag.pages, tag.color))
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            ("on a page", 1, Some(BlockColor::Green)),
+            ("in a filter", 0, Some(BlockColor::Rose))
+        ]
+    );
     Ok(())
 }

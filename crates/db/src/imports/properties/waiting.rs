@@ -1,17 +1,19 @@
 //! What names something that is still to come: it waits in the item of its page until every page is made.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use sqlx::types::Uuid;
-use zettel_api::{ImportWarning, ItemOrdinal, PageId, PropertyId, WarningCount, WorkspaceId};
+use zettel_api::{
+    AccessListId, ImportWarning, ItemOrdinal, PageId, PropertyId, WarningCount, WorkspaceId,
+};
 
-use super::values::{Pending, put_values};
+use super::values::{Pending, made_by, put_values};
 use super::{ImportedCell, Told};
-use crate::DbError;
 use crate::codec::decode;
 use crate::imports::{ImportJob, ImportStage};
+use crate::{DbError, KnownTo, WorkspaceSignal};
 
 /// As it is stored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -51,6 +53,21 @@ impl From<Pending> for WaitingValue {
             cell,
         }
     }
+}
+
+/// How many bytes of a text are as much as one link.
+const BYTES_FOR_A_LINK: usize = 64;
+
+/// How much there is to store of these, counted as links are.
+pub(in crate::imports) fn weight(waiting: &[Waiting]) -> i32 {
+    let weights = waiting.iter().map(|one| match one {
+        Waiting::Value(value) => {
+            let cell = &value.cell;
+            1 + cell.pages().len() + cell.options().len() + cell.text_bytes() / BYTES_FOR_A_LINK
+        }
+        Waiting::Relation { .. } => 1,
+    });
+    i32::try_from(weights.sum::<usize>()).unwrap_or(i32::MAX)
 }
 
 impl Waiting {
@@ -116,12 +133,13 @@ pub(super) async fn point(
 type Row = (i32, String, String);
 
 /// Stores what waits with these notes, as far as it can be by now. Once every page of the import is there, what is left is told
-/// of. Of an import that did not come to its end it goes on waiting: another one can still make those pages.
+/// of. Of an import that did not come to its end it goes on waiting: another one can still make those pages. Returns what there
+/// is to announce: somebody can have the pages open.
 pub(in crate::imports) async fn put_waiting(
     conn: &mut PgConnection,
     job: &ImportJob,
     notes: &[i32],
-) -> Result<(), DbError> {
+) -> Result<Vec<WorkspaceSignal>, DbError> {
     let read = |error| DbError::Internal(anyhow::Error::from(error));
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT ordinal, values_ahead::text, warnings::text FROM import_items
@@ -133,7 +151,7 @@ pub(in crate::imports) async fn put_waiting(
     .fetch_all(&mut *conn)
     .await?;
     if rows.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let mut told = Told::default();
     let (mut values, mut points) = (Vec::new(), Vec::new());
@@ -163,7 +181,12 @@ pub(in crate::imports) async fn put_waiting(
             }
         }
     }
-    let mut still = put_values((&mut *conn, job.workspace), values, &mut told).await?;
+    let targets = points.iter().map(|(_, property, _)| property.0);
+    let targets: Vec<Uuid> = targets.collect();
+    let open = made_by(&mut *conn, job, &values).await?;
+    let stored = put_values((&mut *conn, job.workspace), (values, &open), &mut told).await?;
+    let signals = changed(&mut *conn, job, (&stored.pages, &targets)).await?;
+    let mut still = stored.waiting;
     still.extend(point((&mut *conn, job.workspace), points, &mut told).await?);
     let goes_on = matches!(job.stage, ImportStage::Linking { .. });
     for (note, one) in still {
@@ -174,15 +197,17 @@ pub(in crate::imports) async fn put_waiting(
         }
     }
     let (mut ordinals, mut ahead, mut warnings) = (Vec::new(), Vec::new(), Vec::new());
+    let mut weights = Vec::new();
     for (ordinal, (waiting, mut known)) in left {
         told.add_to(ItemOrdinal(decode(ordinal)?), &mut known);
         ordinals.push(ordinal);
+        weights.push(weight(&waiting));
         ahead.push(serde_json::to_string(&waiting).map_err(read)?);
         warnings.push(serde_json::to_string(&known).map_err(read)?);
     }
     sqlx::query(
-        "UPDATE import_items n SET values_ahead = new.ahead::jsonb, warnings = new.warnings::jsonb
-           FROM unnest($3::integer[], $4::text[], $5::text[]) AS new (ordinal, ahead, warnings)
+        "UPDATE import_items n SET values_ahead = new.ahead::jsonb, ahead_weight = new.weight, warnings = new.warnings::jsonb
+           FROM unnest($3::integer[], $4::text[], $5::text[], $6::integer[]) AS new (ordinal, ahead, warnings, weight)
           WHERE n.workspace_id = $1 AND n.import_id = $2 AND n.ordinal = new.ordinal",
     )
     .bind(job.workspace.0)
@@ -190,7 +215,65 @@ pub(in crate::imports) async fn put_waiting(
     .bind(ordinals)
     .bind(ahead)
     .bind(warnings)
+    .bind(weights)
     .execute(&mut *conn)
     .await?;
-    Ok(())
+    Ok(signals)
+}
+
+/// What is new about pages that have a value more, and about relations that may offer the rows of a database now.
+async fn changed(
+    conn: &mut PgConnection,
+    job: &ImportJob,
+    (pages, relations): (&BTreeSet<Uuid>, &[Uuid]),
+) -> Result<Vec<WorkspaceSignal>, DbError> {
+    let pages: Vec<Uuid> = pages.iter().copied().collect();
+    let lists: Vec<(Uuid, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT access_list_id, array_agg(id) FROM pages WHERE workspace_id = $1 AND id = ANY($2) GROUP BY access_list_id",
+    )
+    .bind(job.workspace.0)
+    .bind(pages)
+    .fetch_all(&mut *conn)
+    .await?;
+    let values = lists
+        .into_iter()
+        .map(|(list, pages)| WorkspaceSignal::Values {
+            list: AccessListId(list),
+            page_ids: pages.into_iter().map(PageId).collect(),
+        });
+    let mut signals: Vec<_> = values.collect();
+    if relations.is_empty() {
+        return Ok(signals);
+    }
+    let shown: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT p.id, p.access_list_id FROM database_columns c
+           JOIN pages p ON p.workspace_id = $1 AND p.id = c.database_id
+          WHERE c.workspace_id = $1 AND c.property_id = ANY($2)",
+    )
+    .bind(job.workspace.0)
+    .bind(relations)
+    .fetch_all(&mut *conn)
+    .await?;
+    // Every member knows one of the workspace, and nobody but its readers one of a database.
+    let is_shared: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM properties WHERE workspace_id = $1 AND id = ANY($2) AND database_id IS NULL)",
+    )
+    .bind(job.workspace.0)
+    .bind(relations)
+    .fetch_one(conn)
+    .await?;
+    let shown = shown.into_iter();
+    let databases: Vec<_> = shown
+        .map(|(page, list)| (PageId(page), AccessListId(list)))
+        .collect();
+    signals.push(WorkspaceSignal::PropertiesChanged {
+        known: if is_shared {
+            KnownTo::Members
+        } else {
+            KnownTo::Readers
+        },
+        lists: databases.iter().map(|(_, list)| *list).collect(),
+        databases,
+    });
+    Ok(signals)
 }

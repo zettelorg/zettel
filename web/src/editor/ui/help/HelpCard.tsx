@@ -18,22 +18,34 @@ import { floating, useFloating, type Where } from "../floating";
 import { useCanEdit } from "../useCanEdit";
 import { Agreeing } from "./Agreeing";
 import { Choose } from "./Choose";
-import type { HelpDesk, HelpPlace } from "./desk";
+import type { HelpDesk, HelpPlace, HelpPress } from "./desk";
 import { aboutIn } from "./drawing";
 import { type About, aboutOf, placeNow } from "./followed";
 import { type Asked, Outcome } from "./Outcome";
 import type { Running, TextHelp, Wish } from "./talk";
 
+const nothingYet = (wish: Wish): Asked => ({ wish, now: { is: "writing", blocks: [] } });
+
 /** Asks, tells what comes, and gives up whatever is on its way when the card goes. */
-function useAsking(help: TextHelp, about: About) {
-  const [asked, setAsked] = useState<Asked | null>(null);
+function useAsking(help: TextHelp, about: About, chosen: Wish | null) {
+  const [asked, setAsked] = useState<Asked | null>(chosen && nothingYet(chosen));
   const running = useRef<Running | null>(null);
   useEffect(() => () => running.current?.leave(), []);
-  const ask = (wish: Wish) => {
+  const ask = (wish: Wish): Promise<void> => {
     running.current?.leave();
-    setAsked({ wish, now: { is: "writing", blocks: [] } });
+    setAsked(nothingYet(wish));
     const text = about.is === "marked" ? { blocks: about.blocks } : { before: about.before };
-    running.current = help.ask(wish, text, (now) => setAsked({ wish, now }));
+    const taken = new Promise<void>((resolve, reject) => {
+      running.current = help.ask(wish, text, (now) => {
+        setAsked({ wish, now });
+        // The first thing that is heard: the server has begun it, or says why not.
+        if (now.is === "ended" && now.blocks.length === 0) reject(new Error(now.why));
+        else resolve();
+      });
+    });
+    // Why there is none stands in the card.
+    taken.catch(() => undefined);
+    return taken;
   };
   return {
     asked,
@@ -46,38 +58,64 @@ function useAsking(help: TextHelp, about: About) {
   };
 }
 
-function Work({
-  editor,
-  desk,
-  place,
-  about,
-  onClose,
-}: HelpCardProps & { about: About; onClose: () => void }) {
-  const { asked, ask, stop, again } = useAsking(desk.help, about);
-  const chosen = place.is === "below" ? place.task : null;
+interface WorkProps {
+  editor: Editor;
+  desk: HelpDesk;
+  place: HelpPlace;
+  about: About;
+  onClose: () => void;
+}
+
+function Work({ editor, desk, place, about, onClose }: WorkProps) {
   // The menu has asked for it already, by the press that opened this.
+  const [chosen] = useState<Wish | null>(
+    place.is === "below" && place.task !== null ? { task: place.task } : null,
+  );
+  const { asked, ask, stop, again } = useAsking(desk.help, about, chosen);
   const begin = useRef(ask);
   useEffect(() => {
-    if (chosen !== null) begin.current({ task: chosen });
+    if (chosen !== null) void begin.current(chosen);
   }, [chosen]);
-  if (asked === null) return chosen === null && <Choose about={about} ask={ask} />;
+  if (asked === null) return <Choose about={about} ask={ask} />;
   return (
     <Outcome
       editor={editor}
+      names={desk.names}
       about={about}
       asked={asked}
       onStop={stop}
-      onAgain={() => ask(asked.wish)}
+      onAgain={() => void ask(asked.wish)}
       onOther={again}
       onClose={onClose}
     />
   );
 }
 
+/**
+ * Keeps the card at the bottom of what can be seen. On some phones the keyboard lies over the window, and what is at the
+ * bottom of that is behind it.
+ */
+function keepAtBottom(element: HTMLElement): () => void {
+  const seen = window.visualViewport;
+  Object.assign(element.style, { top: "", left: "", visibility: "" });
+  if (!seen) return () => undefined;
+  const put = () => {
+    const covered = Math.max(0, window.innerHeight - seen.offsetTop - seen.height);
+    element.style.setProperty("--hp-covered", `${covered}px`);
+  };
+  put();
+  seen.addEventListener("resize", put);
+  seen.addEventListener("scroll", put);
+  return () => {
+    seen.removeEventListener("resize", put);
+    seen.removeEventListener("scroll", put);
+  };
+}
+
 export interface HelpCardProps {
   editor: Editor;
   desk: HelpDesk;
-  place: HelpPlace;
+  press: HelpPress;
 }
 
 /**
@@ -85,7 +123,8 @@ export interface HelpCardProps {
  * becomes of it. It belongs to the letters that were marked, wherever others move them meanwhile, and
  * it goes when the page may not be changed any more.
  */
-export function HelpCard({ editor, desk, place }: HelpCardProps) {
+export function HelpCard({ editor, desk, press }: HelpCardProps) {
+  const { place } = press;
   const [about] = useState(() => aboutOf(editor.state, place));
   const standing = useSyncExternalStore(desk.help.subscribe, desk.help.standing);
   const isNarrow = useMediaQuery(NARROW_QUERY);
@@ -103,17 +142,33 @@ export function HelpCard({ editor, desk, place }: HelpCardProps) {
   // The keyboard goes back to the text, and is not lost with the card.
   useLayoutEffect(() => {
     const element = card.current;
+    // What draws the card can take a while to come, and somebody may be typing by then.
+    if (editor.state.doc === press.page) element?.focus({ preventScroll: true });
     return () => {
       if (element?.contains(document.activeElement) && !editor.isDestroyed) editor.view.focus();
     };
-  }, [editor]);
+  }, [editor, press]);
+  // From the page nothing else leads here without a mouse.
+  useEffect(() => {
+    const { enter } = desk;
+    const go = () => {
+      const first = card.current?.querySelector<HTMLElement>(
+        ".hp-text, textarea, .hp-choices button",
+      );
+      (first ?? card.current)?.focus({ preventScroll: true });
+    };
+    enter.set(go);
+    return () => {
+      if (enter.get() === go) enter.set(null);
+    };
+  }, [desk]);
   // Without its text it stays with the caret, which is where that text was.
   const where = useCallback<Where>(
     (state) =>
       (about && placeNow(state, about)) ?? { from: state.selection.from, to: state.selection.to },
     [about],
   );
-  const float = useFloating(editor, where);
+  const float = useFloating(editor, where, "below", { stays: true });
   const attach = useCallback(
     (element: HTMLDivElement | null) => {
       card.current = element;
@@ -123,7 +178,7 @@ export function HelpCard({ editor, desk, place }: HelpCardProps) {
         close();
       };
       element?.addEventListener("keydown", pressed);
-      const release = isNarrow ? undefined : float(element);
+      const release = element && isNarrow ? keepAtBottom(element) : float(element);
       return () => {
         element?.removeEventListener("keydown", pressed);
         release?.();

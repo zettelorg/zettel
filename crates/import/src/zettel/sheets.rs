@@ -4,10 +4,12 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use zettel_api::{
-    Icon, OtherName, PageId, PageTitle, Placement, Position, PropertyId, SpaceId, TagId, Timestamp,
+    Icon, OtherName, PageId, PageTitle, Placement, Position, PropertyHome, PropertyId, SpaceId,
+    TagId, Timestamp,
 };
 use zettel_export::{EntryPath as ExportPath, Exported, PageHead, SpaceRecord, Why};
 
+use super::names::{Belongs, Names};
 use super::{Archive, EntryPath, Lack, Manifest, MetaError, Missing, PageFile};
 use crate::foreign::Foreign;
 
@@ -79,6 +81,7 @@ pub(super) struct Gathered {
     pub(super) missing: Vec<Missing>,
     pub(super) files: Vec<PageFile>,
     pub(super) by_property: HashMap<Foreign<PropertyId>, Foreign<PageId>>,
+    pub(super) names: Names,
     pub(super) held_bytes: usize,
     most_held: usize,
     lost_files: HashMap<PageId, usize>,
@@ -89,7 +92,7 @@ pub(super) struct Gathered {
 const MAX_LEVELS: usize = 1_000;
 
 /// What a page or a file takes in the tables that find it by its id.
-const FOR_A_TABLE: usize = 128;
+pub(super) const FOR_A_TABLE: usize = 128;
 
 impl Gathered {
     pub(super) fn within(
@@ -101,6 +104,7 @@ impl Gathered {
             missing: Vec::new(),
             files: Vec::new(),
             by_property: HashMap::new(),
+            names: Names::default(),
             held_bytes: 0,
             most_held,
             lost_files: HashMap::new(),
@@ -179,12 +183,25 @@ impl Gathered {
         let tags = head.tags.len() * size_of::<TagId>();
         self.hold(size_of::<Loose>() + FOR_A_TABLE + head.title.as_str().len() + names + tags)?;
         let text = EntryPath::parse(&head.path).ok();
-        let own = head.database.as_deref().unwrap_or_default();
-        self.hold(own.len().saturating_mul(FOR_A_TABLE))?;
-        for property in own {
-            // One that two databases claim to have is that of the first.
-            let home = self.by_property.entry(Foreign::new(*property));
-            home.or_insert(Foreign::new(head.id));
+        for column in head.database.iter().flatten() {
+            if column.home == Some(PropertyHome::Database) {
+                self.hold(FOR_A_TABLE)?;
+                // One that two databases claim to have is that of the first.
+                let home = self.by_property.entry(Foreign::new(column.id));
+                home.or_insert(Foreign::new(head.id));
+            } else {
+                // A database shows its own and those of the workspace, and no other.
+                let held = self.names.add(column, Belongs::ToTheWorkspace);
+                self.hold(held)?;
+            }
+        }
+        for property in &head.properties {
+            let belongs = match property.home {
+                Some(PropertyHome::Workspace) => Belongs::ToTheWorkspace,
+                Some(PropertyHome::Database | PropertyHome::NotTold) | None => Belongs::Elsewhere,
+            };
+            let held = self.names.add(property, belongs);
+            self.hold(held)?;
         }
         self.pages.push(Loose {
             sheet: Sheet {

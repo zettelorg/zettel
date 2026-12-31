@@ -4,6 +4,7 @@
 //! HTML beside them. The ids in there mean what they name within the archive, and nothing else: whoever makes pages of it
 //! gives them ids of their own.
 
+mod names;
 mod records;
 mod sheets;
 
@@ -142,6 +143,8 @@ pub struct ZettelExport<R> {
     by_entry: HashMap<EntryPath, usize>,
     /// The database that each of its properties belongs to.
     by_property: HashMap<Foreign<PropertyId>, Foreign<PageId>>,
+    /// See [`ZettelExport::stray`].
+    strays: HashMap<Foreign<PropertyId>, usize>,
     tags: HashMap<TagId, Tag>,
     people: HashMap<UserId, DisplayName>,
     held_bytes: usize,
@@ -173,6 +176,7 @@ impl<R: Read + Seek> ZettelExport<R> {
         }
         let (missing, files, held_bytes) = (gathered.missing, gathered.files, gathered.held_bytes);
         let by_property = gathered.by_property;
+        let strays = gathered.names.strays(&by_property);
         let sheets = sheets(gathered.pages, &manifest);
         let by_page = sheets.iter().enumerate();
         let by_page = by_page.filter_map(|(place, sheet)| match sheet.id {
@@ -190,6 +194,7 @@ impl<R: Read + Seek> ZettelExport<R> {
             by_file,
             by_entry,
             by_property,
+            strays,
             sheets,
             missing,
             files,
@@ -317,6 +322,18 @@ impl<R> ZettelExport<R> {
     #[must_use]
     pub fn home_of(&self, property: Foreign<PropertyId>) -> Option<Foreign<PageId>> {
         self.by_property.get(&property).copied()
+    }
+
+    /// Of a property that belongs neither to the workspace of the export nor to a database in it, or of which the export does
+    /// not say it: how many others of the export are to have its name before it.
+    #[must_use]
+    pub fn stray(&self, property: Foreign<PropertyId>) -> Option<usize> {
+        self.strays.get(&property).copied()
+    }
+
+    /// Every tag that the export knows, also one that only a filter names.
+    pub fn tags(&self) -> impl Iterator<Item = &Tag> {
+        self.tags.values()
     }
 
     /// Whether a page of the export is a database.

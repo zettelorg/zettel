@@ -38,8 +38,11 @@ _Make shorter_ or _Translate…_, or say it in your own words. In the menu that 
 
 The suggestion appears beside the text while the model writes it. **Nothing on the page changes until you press a button**: _Replace_, _Insert below_, _Copy_,
 _Try again_ or _Discard_. One undo takes back what was put on the page. If somebody has changed the marked text meanwhile, the card says so before you replace it.
+_Replace_ is there for a whole suggestion alone: one that you stopped, or that broke off, can be copied or inserted below. You can go on writing on the page while you
+wait: the card does not take the keyboard from you, and Alt and F10 lead back to it. A table of which you mark a part goes along as a whole, and is marked as a whole.
 
-- **Words that stay are the same words**: with the comments on them, their colours, and the mentions that they are.
+- **Words that stay are the same words**: with the comments on them, their colours, and the mentions that they are. Other words in their place have the comment and the
+  colour that all the words before them had. What only some of them had goes with those.
 - **Links, mentions and links to pages stay what they are.** The model gets a number for each, so it cannot lead one elsewhere or make a new one. One that it leaves
   out is gone, with one undo to get it back.
 - You need to be able to edit the page, and its space has to be open to the assistant. What a page gives to the model is up to whoever may edit it.
@@ -162,9 +165,11 @@ again. The log of the workspace has a line for each of these, and for a move to 
 - The key of the connection, which it was made for.
 - When somebody asks: the question, up to 50 earlier questions of the same conversation with their answers, the day, and what the assistant finds and reads for
   it. That is the title, the space, the tags and the text of pages.
-- When somebody asks for help with a text: the text that they marked, at most 20,000 characters, as Markdown, and what is to be done with it. Of a link, a mention, a
-  link to a page, a picture and a file there is a number in place of the address or the name, and colours and comments are left out. The page around it does not go
-  along. Only for _Continue writing_ and _Ask for text_ the title of the page goes along, and about 2,000 characters: the last ones up to the end of the line with the caret.
+- When somebody asks for help with a text: the text that they marked, at most 20,000 characters, as Markdown, and what is to be done with it. Of a link, a mention,
+  a link to a page, a picture and a file there is a number in place of what it leads to, and colours and comments are left out. An address that is written in the text is
+  such a number too, if one can see that it is one: it begins with `https://` or the name of another protocol, or with `www.`, or it is one of mail. These go as they
+  are: an address without such a beginning, as `example.org/plan`, whatever stands in code, the names of files, and the words that describe a picture. The page around it does not go
+  along. Only for _Continue writing_ and _Ask for text_ the title of the page goes along, and about 2,000 characters: the last ones up to the end of the line with the caret, or the last rows of a large table.
 - When a server admin checks a connection: made-up text, and nothing of your notes.
 - The name `zettel`. Nothing about the machine that the server runs on, and nobody's name or email address.
 

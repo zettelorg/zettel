@@ -5966,6 +5966,7 @@ dependencies = [
  "thiserror",
  "time",
  "unicode-normalization",
+ "uuid",
  "zettel-api",
  "zettel-doc",
  "zettel-export",

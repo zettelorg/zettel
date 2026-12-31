@@ -73,6 +73,8 @@ export interface TreeListProps {
   children: (row: Row, slot: RowSlot) => ReactNode;
   /** What is drawn over the rows, at positions of its own. */
   overlay?: ReactNode;
+  /** What stands over the rows and is none of them, so it is outside of the tree: it scrolls along. */
+  above?: ReactNode;
   className?: string;
 }
 
@@ -320,6 +322,7 @@ export function TreeList(props: TreeListProps) {
         })}
         {props.overlay}
       </div>
+      {props.above}
     </div>
   );
 }

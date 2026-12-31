@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 use crate::body::left_out;
 use crate::newtypes::{composed, is_forbidden, is_invisible, redacted_debug, wire_name};
 use crate::text::wire_text;
-use crate::{AiRevision, AiTurnFailure, Block, TextHelpId, WrongField};
+use crate::{AiRevision, AiTurnFailure, Block, TextHelpId, Timestamp, WrongField};
 
 wire_name! {
     /// A language, in the words of whoever asks for it: `French`, or `français`.
@@ -198,6 +198,10 @@ pub enum TextHelpState {
     CutOff,
     /// The model would not do it.
     Declined,
+    /// Others asked at the same time, and what there is for a day was used before its turn came.
+    OverLimit {
+        resets_at: Timestamp,
+    },
     Failed {
         why: AiTurnFailure,
     },

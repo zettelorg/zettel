@@ -7,7 +7,7 @@
 //!
 //! | `state`   | What it says                                                                              |
 //! | --------- | ----------------------------------------------------------------------------------------- |
-//! | `waiting` | somebody wrote it, and its person is told once it has stood for [`MENTION_WAITS`]         |
+//! | `waiting` | somebody wrote it, and its person is told once it has stood for [`MENTION_WAITS`], or later when they can open the page (`telling.rs`) |
 //! | `told`    | its person was told. The notification shows as long as the mention stands (`inbox_cte!`)  |
 //! | `quiet`   | nobody is told, now or later                                                              |
 //!
@@ -39,6 +39,10 @@ use crate::write::WorkspaceTx;
 /// How long a mention stands in the text before its person is told of it: somebody who has picked the wrong name
 /// takes it away again.
 pub const MENTION_WAITS: Duration = Duration::from_mins(1);
+
+/// How long after it was written somebody is still told of a mention who could not open the page at first: people write a
+/// page, mention others in it, and share it then.
+pub const MAY_BE_LET_IN: Duration = Duration::from_hours(7 * 24);
 
 /// The mentions that the content of a page has.
 #[derive(Debug, Default)]
@@ -241,10 +245,11 @@ impl<'a> NewRows<'a> {
             return Ok(());
         }
         sqlx::query(
-            "INSERT INTO page_mentions (workspace_id, page_id, mention_id, user_id, state, due_at, author_id, via,
-                                        token_name)
+            "INSERT INTO page_mentions (workspace_id, page_id, mention_id, user_id, state, due_at, waits_until,
+                                        author_id, via, token_name)
              SELECT $1, new.page_id, new.id, new.person, CASE WHEN new.author IS NULL THEN 'quiet' ELSE 'waiting' END,
                     CASE WHEN new.author IS NOT NULL THEN now() + make_interval(secs => $8) END,
+                    CASE WHEN new.author IS NOT NULL THEN now() + make_interval(secs => $9) END,
                     new.author, new.via, new.token
                FROM unnest($2::uuid[], $3::text[], $4::uuid[], $5::uuid[], $6::text[], $7::text[])
                       AS new (page_id, id, person, author, via, token)
@@ -258,6 +263,7 @@ impl<'a> NewRows<'a> {
         .bind(self.vias)
         .bind(self.tokens)
         .bind(MENTION_WAITS.as_secs_f64())
+        .bind(MAY_BE_LET_IN.as_secs_f64())
         .execute(conn)
         .await?;
         Ok(())

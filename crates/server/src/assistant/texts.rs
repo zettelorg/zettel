@@ -18,7 +18,7 @@ use zettel_doc::markdown::Masked;
 use super::help::{Asked, ReadAs, Source, Standing, help};
 use super::turns::{SeenTurn, refused};
 use super::way::{AiOn, on};
-use super::wording::Wording;
+use super::wording::{BareFence, Wording};
 use crate::app_error::AppError;
 use crate::auth::{FullMemberSession, Scoped};
 use crate::error::Refusals;
@@ -140,11 +140,15 @@ async fn begin(
         wording.weight().saturating_add(most)
     };
     let begun = state.db().begin_text_help(&page, taking).await?;
-    let (helping, may) = begun.map_err(refused)?;
+    let helping = begun.map_err(refused)?;
     let standing = Standing {
         id: TextHelpId::generate(),
         state: TextHelpState::Running,
-        source: Arc::new(Source { masked, read_as }),
+        source: Arc::new(Source {
+            masked,
+            read_as,
+            fence: BareFence::of(&asked),
+        }),
     };
     let id = standing.id;
     let seat = (state.assistant().helps).enter_alone(page.scope(), (id, page.page_id()), standing);
@@ -155,7 +159,6 @@ async fn begin(
             most_tokens: wording.most_written(helping.context_tokens()),
             wording,
             helping,
-            may,
         },
         seat,
     );

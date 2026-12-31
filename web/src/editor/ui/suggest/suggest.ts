@@ -54,8 +54,8 @@ export interface Open extends Asked {
   misses: number;
 }
 
-/** What a transaction tells the menu: to close, or which entry is meant now. */
-type Change = "close" | number;
+/** What a transaction tells the menu: to close, to look for what it offers once more, or which entry is meant now. */
+type Change = "close" | "again" | number;
 
 export const suggestKey = new PluginKey<Open | null>("suggest");
 
@@ -145,8 +145,21 @@ function followed(sources: readonly Source[], open: Open, tr: Transaction, state
   return next?.query === open.query ? { ...next, index: open.index } : next;
 }
 
+/** The same words, for which there can be more entries by now. The one that was meant stays meant. */
+function lookedUpAgain(sources: readonly Source[], open: Open, state: EditorState): Open {
+  const entries =
+    sources.find(({ name }) => name === open.source)?.entries(open.query, state) ?? [];
+  const meant = open.entries[open.index]?.id;
+  const index = Math.max(
+    0,
+    entries.findIndex(({ id }) => id === meant),
+  );
+  return { ...open, entries, index, misses: entries.length === 0 ? open.misses : 0 };
+}
+
 function apply(sources: readonly Source[], tr: Transaction, open: Open | null, state: EditorState) {
   const change: unknown = tr.getMeta(suggestKey);
+  if (change === "again") return open && lookedUpAgain(sources, open, state);
   if (change === "close") return null;
   if (typeof change === "number") return open && { ...open, index: change };
   if (!tr.docChanged && !tr.selectionSet) return open;
@@ -161,6 +174,11 @@ const tell = (editor: Editor, change: Change): void => {
 
 export const closeMenu = (editor: Editor): void => {
   if (openMenu(editor.state)) tell(editor, "close");
+};
+
+/** For whoever offers something that was not there yet when somebody began to type: nobody has to type on to see it. */
+export const lookAgain = (editor: Editor): void => {
+  if (!editor.isDestroyed && openMenu(editor.state)) tell(editor, "again");
 };
 
 export const pointAt = (editor: Editor, index: number): void => {
