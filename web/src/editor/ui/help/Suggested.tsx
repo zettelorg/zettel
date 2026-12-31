@@ -2,43 +2,96 @@ import type { Editor } from "@tiptap/core";
 import { DOMSerializer, Fragment, type Node } from "@tiptap/pm/model";
 import { useEffect, useRef } from "react";
 
+import { parseId } from "@/api/boundary";
+
+import { type PageDirectory, shownTitle } from "../pages/directory";
+import { SOMEBODY } from "../people/directory";
+
+/** What stands for a node that is no text, as whoever reads it sees it: the suggestion has ids alone. */
+function nameOf({ type, attrs }: Node, names: PageDirectory | null): string {
+  switch (type.name) {
+    case "mention": {
+      const id = parseId("UserId", String(attrs["userId"]));
+      return `@${(id && names?.people?.find(id)) ?? SOMEBODY}`;
+    }
+    case "pageLink":
+    case "pageBlock": {
+      const id = parseId("PageId", String(attrs["pageId"]));
+      return shownTitle(id === null ? null : (names?.find(id) ?? null));
+    }
+    case "image":
+      return String(attrs["alt"] ?? "");
+    case "file":
+      return String(attrs["name"] ?? "");
+    default:
+      return "\n";
+  }
+}
+
+/** The words of a block, for the clipboard. */
+export const wordsOf = (node: Node, names: PageDirectory | null): string =>
+  node.isLeaf
+    ? nameOf(node, names)
+    : node.textBetween(0, node.content.size, "\n", (leaf) => nameOf(leaf, names));
+
+/** The nodes as the page writes them, and nothing of them alive: no field, no menu, and no link that is followed by a slip. */
+export function domOf(
+  editor: Editor,
+  nodes: readonly Node[],
+  names: PageDirectory | null,
+): DocumentFragment {
+  const serializer = DOMSerializer.fromSchema(editor.schema);
+  const page = document.createDocumentFragment();
+  page.append(serializer.serializeFragment(Fragment.fromArray([...nodes]), { document }));
+  for (const link of page.querySelectorAll("a")) link.removeAttribute("href");
+  // In the order in which the nodes stand, which is that of what was made of them.
+  const shown = page.querySelectorAll(
+    "[data-user-id], [data-page-id], [data-type='image'], [data-type='file']",
+  );
+  const named: string[] = [];
+  for (const node of nodes) {
+    const add = (one: Node) => {
+      const isNamed =
+        one.isLeaf && !one.isText && !["hardBreak", "divider"].includes(one.type.name);
+      if (isNamed) named.push(nameOf(one, names));
+    };
+    add(node);
+    node.descendants(add);
+  }
+  shown.forEach((element, n) => {
+    element.textContent = named[n] ?? "";
+  });
+  return page;
+}
+
 interface SuggestedProps {
   editor: Editor;
+  names: PageDirectory | null;
   nodes: readonly Node[];
   isWriting: boolean;
 }
 
-/** The nodes as the page writes them, and nothing of them alive: no field, no menu, and no link that is followed by a slip. */
-export function domOf(editor: Editor, nodes: readonly Node[]): DocumentFragment {
-  const made = DOMSerializer.fromSchema(editor.schema).serializeFragment(
-    Fragment.fromArray([...nodes]),
-    {
-      document,
-    },
-  );
-  const page = document.createDocumentFragment();
-  page.append(made);
-  for (const link of page.querySelectorAll("a")) link.removeAttribute("href");
-  return page;
-}
-
 /** The text that is suggested, as it would be on the page. Its end stays in view while it is written. */
-export function Suggested({ editor, nodes, isWriting }: SuggestedProps) {
+export function Suggested({ editor, names, nodes, isWriting }: SuggestedProps) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const place = box.current;
     if (place === null) return;
-    place.replaceChildren(domOf(editor, nodes));
+    // It scrolls, and the arrow keys do that for whoever is in it.
+    place.tabIndex = 0;
+    const draw = () => place.replaceChildren(domOf(editor, nodes, names));
+    draw();
     if (isWriting) place.scrollTop = place.scrollHeight;
-  }, [editor, nodes, isWriting]);
+    // A name can come later than the suggestion that has it.
+    const ends = [names?.subscribe(draw), names?.people?.subscribe(draw)];
+    return () => ends.forEach((end) => end?.());
+  }, [editor, names, nodes, isWriting]);
   return (
     <div
       ref={box}
       role="group"
       aria-label="The suggestion"
       aria-busy={isWriting}
-      // It scrolls, so the keyboard has to get into it.
-      tabIndex={-1}
       className="hp-text"
     />
   );

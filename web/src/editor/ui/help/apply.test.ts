@@ -2,13 +2,15 @@ import { TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 
 import { parseText } from "@/api/boundary";
-import type { Block } from "@/api/types";
+import type { Block, Inline, UserId } from "@/api/types";
 import { testId } from "@/test/ids";
 
 import { idAt, runAsStep } from "../steps";
-import { closePagesAfterEach, type OpenPage, openPage } from "../testing";
-import { goOn, insertBelow, replaceMarked } from "./apply";
-import { aboutOf, blocksIn } from "./followed";
+import { closePagesAfterEach, type OpenPage, openPage, shown } from "../testing";
+import { replaceMarked } from "./apply";
+import { goOn, insertBelow } from "./below";
+import { aboutOf } from "./followed";
+import { blocksIn } from "./marked";
 import { markWords, paragraph } from "./testing";
 import { nodesOf } from "./toPage";
 
@@ -17,6 +19,23 @@ closePagesAfterEach();
 const lines = ({ editor }: OpenPage) => editor.state.doc.children.map((node) => node.textContent);
 const ids = ({ editor }: OpenPage) =>
   editor.state.doc.children.map((node): unknown => node.attrs["id"]);
+
+const THREAD = "0190b2f0-7c3a-7e4b-9a51-0242ac1200a1";
+const kinds = ({ editor }: OpenPage) =>
+  editor.state.doc.children.map((node): unknown => node.attrs["kind"]);
+const bullet = (text: string): Block => ({
+  ...paragraph(text),
+  content: { type: "bulleted", text: [{ type: "text", text, marks: [] }] },
+});
+
+/** The words that have this mark. */
+function wordsWith({ editor }: OpenPage, mark: string): string {
+  const words: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.marks.some(({ type }) => type.name === mark)) words.push(node.text ?? "");
+  });
+  return words.join("");
+}
 
 /** Puts the blocks in the place of what is marked, as the button does. */
 function replace(page: OpenPage, change: (blocks: Block[]) => Block[]): void {
@@ -90,6 +109,87 @@ describe("a suggestion in the place of marked text", () => {
     expect(lines(page)).toEqual(["Before one", "two after"]);
   });
 
+  it("makes a list of one paragraph from its first line on", () => {
+    const page = openPage(["Milk, bread and tea"]);
+    markWords(page, "Milk, bread and tea");
+    replace(page, () => [bullet("Milk"), bullet("Bread"), bullet("Tea")]);
+    expect(kinds(page)).toEqual(["bulleted", "bulleted", "bulleted"]);
+    expect(lines(page)).toEqual(["Milk", "Bread", "Tea"]);
+  });
+
+  it("leaves what was not marked of a line by itself beside a list", () => {
+    const page = openPage(["Buy milk and bread today"]);
+    markWords(page, "milk and bread");
+    replace(page, () => [bullet("milk"), bullet("bread")]);
+    expect(lines(page)).toEqual(["Buy ", "milk", "bread", " today"]);
+    expect(kinds(page)).toEqual(["paragraph", "bulleted", "bulleted", "paragraph"]);
+  });
+
+  it("puts new blocks as deep as those that they came with", () => {
+    const page = openPage(["Trip", ">Teh plan", ">>Go", "End"]);
+    markWords(page, "Teh plan", "Go");
+    replace(page, (blocks) => {
+      expect(blocks.map(({ indent }) => indent)).toEqual([0, 1]);
+      return [paragraph("First"), ...blocks, { ...paragraph("Last"), indent: 1 }];
+    });
+    expect(shown(page)).toEqual(["Trip", ">First", ">Teh plan", ">>Go", ">>Last", "End"]);
+  });
+
+  it("gives other words the comment and the colour that all of those before them had", () => {
+    const page = openPage(["One big dog", "Two big cats and more"]);
+    const { editor } = page;
+    markWords(page, "big dog");
+    editor.commands.setMark("comment", { threadId: THREAD });
+    markWords(page, "cats");
+    editor.commands.setMark("color", { text: "rose", background: null });
+    markWords(page, "One", "more");
+    replace(page, (blocks) =>
+      [...reworded("big dog", "small horse")(blocks)].map(
+        (block) => reworded("cats and", "lions or")([block])[0] ?? block,
+      ),
+    );
+    expect(lines(page)).toEqual(["One small horse", "Two big lions or more"]);
+    expect(wordsWith(page, "comment")).toBe("small horse");
+    expect(wordsWith(page, "color")).toBe("lions");
+  });
+
+  it("is new mentions with ids, and leaves one that was there as it was", () => {
+    const page = openPage([""]);
+    const { editor } = page;
+    const [ana, ben] = [testId("UserId", 1), testId("UserId", 2)];
+    editor.commands.insertContent([
+      { type: "text", text: "Ask " },
+      { type: "mention", attrs: { id: "m1", userId: ana } },
+      { type: "text", text: " now" },
+    ]);
+    const marked = { from: 1, to: editor.state.doc.content.size - 1 };
+    const mention = (user_id: UserId, id: string | null): Inline => ({
+      type: "mention",
+      id: id === null ? null : parseText("BlockId", id),
+      user_id,
+    });
+    const text = [mention(ana, "m1"), mention(ben, null), mention(ana, "m1")];
+    const block: Block = { ...paragraph(""), content: { type: "paragraph", text } };
+    const tr = replaceMarked(editor.state, marked, nodesOf(editor.schema, [block]));
+    if (tr) editor.view.dispatch(tr);
+    const ids = editor.state.doc.firstChild?.children.map(({ attrs }): unknown => attrs["id"]);
+    expect(ids).toHaveLength(3);
+    expect(ids).toContain("m1");
+    expect(ids).not.toContain(null);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it("leaves a block of a newer version where it is", () => {
+    const page = openPage(["One", "pageBlock:", "Two"]);
+    markWords(page, "One", "Two");
+    replace(page, (blocks) => {
+      expect(blocks).toHaveLength(2);
+      return [paragraph("All of it")];
+    });
+    expect(page.editor.state.doc.children.map(({ type }) => type.name)).toContain("pageBlock");
+    expect(lines(page).join("")).toBe("All of it");
+  });
+
   it("stays in its cell of a table, on several lines", () => {
     const page = openPage(["Text"]);
     const { editor } = page;
@@ -158,6 +258,14 @@ describe("something new", () => {
     expect(lines(page)).toEqual(["Soup"]);
   });
 
+  it("stands below a heading, a toggle and a link, and never goes on in one", () => {
+    for (const kind of ["heading", "toggle", "embed"]) {
+      const page = openPage([`${kind}:Trip`, "End"]);
+      put(page, goOn, 0, [paragraph("We left at noon.")]);
+      expect(lines(page), kind).toEqual(["Trip", "We left at noon.", "End"]);
+    }
+  });
+
   it("stands below the marked text and what is under that, as a second piece of it", () => {
     const page = openPage(["toggle:Trip", ">Milk", "End"]);
     const { state } = page.editor;
@@ -180,6 +288,44 @@ describe("something new", () => {
     expect(shown?.type.name).toBe("mention");
     expect(shown?.attrs["userId"]).toBe(mention.user_id);
     expect(shown?.attrs["id"]).not.toBe("m1");
+  });
+});
+
+describe("what stands before a place", () => {
+  const sentFrom = (page: OpenPage, index: number): Block[] => {
+    const block = idAt(page.editor, index);
+    const about = block && aboutOf(page.editor.state, { is: "below", block, task: null });
+    return about?.is === "below" ? about.before : [];
+  };
+
+  it("is the last rows of a table that is too large", () => {
+    const page = openPage(["Above"]);
+    const { editor } = page;
+    const cell = (text: string) => ({ type: "tableCell", content: [{ type: "text", text }] });
+    const rows = Array.from({ length: 400 }, (_, n) => ({
+      type: "tableRow",
+      content: [cell(`Row ${n}`), cell("something long enough")],
+    }));
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: "table",
+      content: rows,
+    });
+    const sent = sentFrom(page, 1);
+    expect(JSON.stringify(sent.at(-1))).toContain("Row 399");
+    const letters = [...JSON.stringify(sent).matchAll(/"text":"([^"]*)"/gu)].map(
+      ([, said]) => said,
+    );
+    const size = letters.join("").length;
+    expect(size).toBeGreaterThan(1500);
+    expect(size).toBeLessThanOrEqual(2000);
+  });
+
+  it("begins with no half of an emoji", () => {
+    for (const more of ["", "a", "ab", "abc", "abcd"]) {
+      const page = openPage(["👩‍💻".repeat(600) + more]);
+      const said = JSON.stringify(sentFrom(page, 0));
+      expect(said).toContain('"text":"👩‍💻');
+    }
   });
 });
 

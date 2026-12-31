@@ -17,10 +17,10 @@
 
   /* On a phone it is at the bottom of the window, above the keyboard and beside no text. */
   .hp-card[data-narrow] {
-    inset-block-end: 0;
+    inset-block-end: var(--hp-covered, 0px);
     inset-inline: 0;
     inline-size: auto;
-    max-block-size: 60dvh;
+    max-block-size: min(60dvh, calc(100dvh - var(--hp-covered, 0px) - 24px));
     border-radius: var(--radius-md) var(--radius-md) 0 0;
     padding-block-end: calc(0.625rem + env(safe-area-inset-bottom));
   }

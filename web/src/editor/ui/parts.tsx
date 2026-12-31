@@ -124,8 +124,8 @@ const lazyOf = <Parts,>(load: (() => Promise<Parts>) | undefined, shared: Lazy<P
   load ? lazily(load) : shared;
 
 /** Help with the text of one page, and its card. */
-function helpWith(help: TextHelp | null, load: LoadHelp | undefined) {
-  const desk = help && createHelpDesk(help);
+function helpWith(help: TextHelp | null, load: LoadHelp | undefined, names: PageDirectory | null) {
+  const desk = help && createHelpDesk(help, names);
   const helpLazy = lazyOf(load, sharedHelp);
   const drawnHelp: Record<string, Part> = desk
     ? { help: ({ editor }) => <HelpShown editor={editor} desk={desk} lazy={helpLazy} /> }
@@ -164,7 +164,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     }),
   };
   // The menu of blocks begins to fetch what its entries for pictures and files open.
-  const { desk, helpLazy, drawnHelp } = helpWith(help, loadHelp);
+  const { desk, helpLazy, drawnHelp } = helpWith(help, loadHelp, pages);
   const prepare = { image: lazy.want, file: lazy.want, goOn: helpLazy.want, write: helpLazy.want };
   const blocks = slashSource(makers, prepare, offersKind(links), helpMakers(desk));
   const sources: readonly Source[] = [blocks, ...(pages ? pageSources(pages) : [])];
