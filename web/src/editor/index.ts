@@ -20,6 +20,7 @@ import type { SaveState } from "./session/save-state";
  */
 
 export type { CommentFieldProps } from "./comment/CommentField";
+export type { Opening } from "./comment/opening";
 export { KeptOpen, type Elsewhere, type UnsavedWork } from "./session/board";
 export type { UnsentText } from "./session/copy-offer";
 export type { StopReason } from "./session/machine";

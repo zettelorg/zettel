@@ -15,8 +15,8 @@ const T = `${P}/threads/{thread_id}`;
 
 /**
  * A comment on marked words has no place that is there before it. `draft`: where its words are kept
- * while they are written and on their way. `turn` is another number each time that somebody begins,
- * by which what becomes of one comment is never said of another.
+ * while they are written and on their way, a name that no other comment gets. By it is told what
+ * becomes of the comment, whichever was begun last. `turn` is another number each time that somebody begins.
  */
 export interface OnWords {
   at: "words";
@@ -59,21 +59,11 @@ export function placeName({ page_id }: Where, place: Place): string {
   }
 }
 
-/** By which what becomes of a comment is told: its place, and on marked words which one it was. */
-const rowAt = (where: Where, place: Place): string =>
-  place.at === "words" ? `${place.draft}#${place.turn}` : placeName(where, place);
-
 /** A comment on its way to the server. */
 interface Sent extends Written {
   place: Target;
   /** What its field does once the server has it. */
   onSent: (made: Made) => void;
-}
-
-/** What is shown of a comment that is on its way, and where its words are kept until it has arrived. */
-interface OnItsWay {
-  said: Inline[];
-  draft: string;
 }
 
 /** What the server made of it: a new thread, or a comment in one. */
@@ -221,11 +211,11 @@ const without = <Key,>(set: ReadonlySet<Key>, key: Key): ReadonlySet<Key> => {
  */
 export function useDeskOf(where: Where, announce: (words: string) => void) {
   const client = useQueryClient();
-  const [sending, setSending] = useState<ReadonlyMap<string, OnItsWay>>(new Map());
+  const [sending, setSending] = useState<ReadonlyMap<string, Inline[]>>(new Map());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const asked = () =>
     client.invalidateQueries({ queryKey: keys.threads(where.workspace_id, where.page_id) });
-  const nameOf = (place: Place) => rowAt(where, place);
+  const nameOf = (place: Place) => placeName(where, place);
 
   const sends = useChange<Sent, Made>({
     send: (sent) => send(where, sent),
@@ -236,7 +226,7 @@ export function useDeskOf(where: Where, announce: (words: string) => void) {
     row: ({ place }) => nameOf(place),
     early: ({ place, said }) => {
       const name = nameOf(place);
-      setSending((now) => new Map(now).set(name, { said, draft: placeName(where, place) }));
+      setSending((now) => new Map(now).set(name, said));
       return Promise.resolve(() => {
         setSending((now) => {
           const next = new Map(now);
@@ -249,7 +239,7 @@ export function useDeskOf(where: Where, announce: (words: string) => void) {
       const name = nameOf(place);
       keep(client, where, made);
       // The server has these words now. Whatever else is kept there by now was not sent.
-      dropCommentDraft(placeName(where, place), sent);
+      dropCommentDraft(name, sent);
       setSending((now) => {
         const next = new Map(now);
         next.delete(name);
@@ -291,12 +281,13 @@ export function useDeskOf(where: Where, announce: (words: string) => void) {
     send: (place: Target, written: Written, onSent: Sent["onSent"]) =>
       sends.mutate({ place, ...written, onSent }),
     /** What is on its way from a place, to draw pale. `null` when nothing is. */
-    sending: (place: Place): Inline[] | null => sending.get(nameOf(place))?.said ?? null,
+    sending: (place: Place): Inline[] | null => sending.get(nameOf(place)) ?? null,
     /** Whether the words that are kept under that name are on their way: nobody says that they were not sent. */
-    isOnItsWay: (draft: string): boolean =>
-      [...sending.values()].some((one) => one.draft === draft),
+    isOnItsWay: (draft: string): boolean => sending.has(draft),
     /** Why what was sent from a place was not taken. Its words are in the field again. */
     problem: (place: Place): string | null => failureOf(sends, nameOf(place)),
+    /** The same of the words that are kept under that name, for whoever shows them without their field. */
+    problemWith: (draft: string): string | null => failureOf(sends, draft),
     /** Does something to a thread or a comment, with nothing asked first. */
     act: (act: Act) => acts.mutate(act),
     /** The same for a dialog that asks first, waits, and says a refusal itself. */

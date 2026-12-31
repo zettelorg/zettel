@@ -204,6 +204,20 @@ describe("what the server answers in parts", () => {
   });
 });
 
+it("says so where everybody sees it when the words of a thread are not on the page now", async () => {
+  const about = aThread(1, [aComment(1, ben, "Which one?")], {
+    anchor: { kind: "text", quote: "the plan" },
+  });
+  const { user } = await openPlan(threadServer([about]));
+  await user.click(await screen.findByRole("button", { name: /^Comments/ }));
+  await user.click(await screen.findByTitle("Show in the text"));
+  expect(await screen.findByText("These words are not on the page now")).toBeInTheDocument();
+  expect(await screen.findByText("Comment by Ben on: the plan, no answers, open")).toHaveAttribute(
+    "role",
+    "status",
+  );
+});
+
 it("shows what was said in a thread, each thread in the same words wherever it stands", async () => {
   const { user } = await openPlan(threadServer([late()]));
   await thread(BY_ANA);

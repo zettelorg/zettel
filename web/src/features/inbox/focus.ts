@@ -1,5 +1,7 @@
 import { useCallback } from "react";
 
+import { isFocusFree } from "@/lib/focus-free";
+
 /** Marks the button that brings the older rows. */
 const OLDER = "[data-older]";
 
@@ -28,10 +30,6 @@ function nextFrom(place: HTMLElement, element: Element): Next {
   return at >= 0 ? { to: "row", at } : { to: "top" };
 }
 
-/** Whether the focus is nobody's: whoever has it by now keeps it. */
-const isFree = (): boolean =>
-  document.activeElement === null || document.activeElement === document.body;
-
 function goTo(place: HTMLElement, next: Next): void {
   const rows = rowsIn(place);
   const row = next.to === "top" ? undefined : (rows[next.at] ?? rows.at(-1));
@@ -42,7 +40,7 @@ function goTo(place: HTMLElement, next: Next): void {
 function afterChange(place: HTMLElement, held: Held): Held | null {
   const { element, next } = held;
   if (element.isConnected) return { element, next: nextFrom(place, element) };
-  if (isFree()) goTo(place, next);
+  if (isFocusFree()) goTo(place, next);
   return null;
 }
 

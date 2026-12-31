@@ -523,7 +523,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
 - **Text goes where its neighbours go.** Yjs cannot move text: an Enter, a join, a page link in a line and a program delete it and write
   it again. What somebody types into it meanwhile follows the letters that it was typed beside: `leftBehind.ts` and
-  `beside.ts` in `web/src/editor/collab`, and the caret by the same (`caretKeeper.ts`). On the server a paragraph becomes another one only if
+  `beside.ts` in `web/src/editor/collab`, and the caret by the same (`caretKeeper.ts`). Whatever is about some letters of the page and
+  writes nothing, as the comment that is being written, follows the letters themselves (`lettersIn` and `placeOfLetters` in `followed.ts`), and never
+  looks for what they say. What it knows more than the guard of where text went (`rewritten.ts`) is for that alone: a wrong match there costs no text. On the server a paragraph becomes another one only if
   they say the same (`crates/doc/src/blocks/likeness.rs`, for blocks and for rows). The mix `sentences` of the editor's fuzz tests, and
   `crates/doc/tests/blocks/in_their_place.rs`, look at _where_ a text is, not only whether it is there.
 - **Comments on words:** the text and the comments beside it tell each other of threads and marked words by one object, `TextComments`

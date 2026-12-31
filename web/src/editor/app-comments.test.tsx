@@ -5,6 +5,7 @@ import type { Comment, Thread } from "@/api/types";
 import { commentDraftsOf, keepCommentDraft } from "@/api/comment-drafts";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { drawn } from "@/test/drawn";
 import { testId, testTime } from "@/test/ids";
 
 import { select } from "./fuzz/client";
@@ -186,7 +187,7 @@ describe("a comment on words of the text", () => {
     expect(screen.queryByRole("complementary", { name: "Comments" })).not.toBeInTheDocument();
   });
 
-  it("says why one was refused under that one alone, and not under the next on other words", async () => {
+  it("says why one was refused with that one, also when its words are to be said of others", async () => {
     const app = await openApp({
       more: { ...oneThread(), [`POST ${P}/threads`]: () => apiFailure("conflict") },
     });
@@ -194,12 +195,84 @@ describe("a comment on words of the text", () => {
     await settle(app);
     await commentOnFirst();
     await app.user.keyboard("Is it?{Enter}");
-    expect(await screen.findByText(/These words are being changed/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^Your comment was not sent\. These words are/),
+    ).toBeInTheDocument();
     await app.user.keyboard("{Escape}");
     await commentOnFirst();
     expect(await theField()).toHaveTextContent("Is it?");
+    const alert = within(await side()).getByRole("alert");
+    expect(alert).toHaveTextContent(/^When you sent this before: Your comment was not sent\./);
+    // Whoever gives these words up begins with nothing of them, nor of what became of them.
+    await app.user.keyboard("{Control>}a{/Control}{Backspace}{Escape}");
+    const { field } = await commentOnFirst();
+    expect(field).toHaveTextContent(/^$/);
     expect(within(await side()).queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  it("says what became of one that was left on its way, with it, though another was begun since", async () => {
+    const answer = deferred();
+    const app = await openApp({
+      more: {
+        ...oneThread(),
+        [`POST ${P}/threads`]: async () => {
+          await answer.promise;
+          return apiFailure("internal");
+        },
+      },
+    });
+    await pageText();
+    await settle(app);
+    const { editor } = await commentOnFirst();
+    await app.user.keyboard("Is it?{Enter}");
+    await screen.findByText(/Sending…/);
+    act(() => editor.view.focus());
+    await commentOnFirst();
+    await app.user.keyboard("And this");
+    answer.resolve();
+    const said = await screen.findByText(/^You wrote the comment/);
+    expect(said).toHaveTextContent(
+      /“Is it\?” on words that you had marked\. We don't know if your comment was sent\./,
+    );
+    expect(said).not.toHaveTextContent("was not sent");
+    expect(within(await side()).queryByRole("alert")).not.toBeInTheDocument();
+    expect(await theField()).toHaveFocus();
+  });
+
+  it.each(["is refused", "has lost its words"])(
+    "leaves the keyboard in the text when it %s late",
+    async (what) => {
+      const answer = deferred();
+      const app = await openApp({
+        more: {
+          ...oneThread(),
+          [`POST ${P}/threads`]: async () => {
+            await answer.promise;
+            return apiFailure("conflict");
+          },
+        },
+      });
+      await pageText();
+      await settle(app);
+      const isLost = what === "has lost its words";
+      app.server.autosave = !isLost;
+      const editor = await shownEditor();
+      if (isLost) act(() => editor.view.dispatch(editor.state.tr.insertText("!", 6)));
+      await commentOnFirst();
+      await app.user.keyboard("Is it?{Enter}");
+      await screen.findByText(isLost ? /as soon as the page is saved/ : /Sending…/);
+      act(() => {
+        editor.view.focus();
+        if (isLost) editor.view.dispatch(editor.state.tr.delete(1, 6));
+      });
+      act(() => app.server.save());
+      answer.resolve();
+      expect(await within(await side()).findByRole("alert")).toBeInTheDocument();
+      expect(await theField()).toHaveTextContent("Is it?");
+      await drawn();
+      expect(editor.view.hasFocus()).toBe(true);
+    },
+  );
 
   it("goes back to the text when it is closed, and keeps what was typed for the next one", async () => {
     const app = await openApp({ more: oneThread() });

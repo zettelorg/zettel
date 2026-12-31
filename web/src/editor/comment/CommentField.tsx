@@ -10,6 +10,7 @@ import { Button } from "@/ui";
 import type { PageDirectory } from "../ui/pages/directory";
 import { useEditorValue } from "../ui/useEditorValue";
 import { measureOf, openField, type Send, send } from "./field";
+import { type Opening, takesFocus } from "./opening";
 
 export interface CommentFieldProps {
   /**
@@ -31,8 +32,8 @@ export interface CommentFieldProps {
   pages: PageDirectory | null;
   /** What a person who is mentioned is called for this reader. */
   people: (id: UserId) => string | null;
-  /** Whether the caret is in it as soon as it is there: for a field that a person has just asked for. */
-  focused: boolean;
+  /** Why it is there, which says whether the caret is in it from the start. */
+  opening: Opening;
   /** Why what was sent last was not taken, under the field. */
   problem: string | null;
   /** Enter or the button, with the comment (`Send`). */
@@ -99,7 +100,7 @@ export function CommentField({
   initial,
   pages,
   people,
-  focused,
+  opening,
   problem,
   onSend,
   onClose,
@@ -111,7 +112,7 @@ export function CommentField({
     latest.current = { onSend, onClose, people };
   });
   // What it begins with is read once, when it opens: its owner gives the same comment each time.
-  const first = useRef({ initial: initial ?? [], focused });
+  const first = useRef({ initial: initial ?? [], opening });
   const mount = useCallback(
     (element: HTMLDivElement | null) => {
       if (element === null) return undefined;
@@ -126,7 +127,7 @@ export function CommentField({
         send: (said, words) => latest.current.onSend(said, words),
         close: () => latest.current.onClose(),
       });
-      if (first.current.focused) made.commands.focus("end");
+      if (takesFocus(first.current.opening)) made.commands.focus("end");
       setEditor(made);
       return () => {
         setEditor(null);

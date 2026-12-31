@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { ThreadId } from "@/api/types";
-import { type SaveState, useSaveState } from "@/editor";
+import { type Opening, type SaveState, useSaveState } from "@/editor";
+import { isFocusFree } from "@/lib/focus-free";
 import { Button } from "@/ui";
 
 import { type OnWords, useDesk, type Written } from "./desk";
@@ -27,9 +28,17 @@ type Placing =
 const GONE =
   "These words are no longer in the text. Copy your comment, or mark other words for it.";
 
+/** What stands under the field. What was typed for other words, and sent, may have been refused before. */
+function problemOf(placing: Placing, refused: string | null, opening: Opening): string | null {
+  if (placing.is === "words_gone") return GONE;
+  return refused !== null && opening === "asked"
+    ? `When you sent this before: ${refused}`
+    : refused;
+}
+
 /** Takes the focus from the field that has gone, if nobody has gone on to something else. */
 const focused = (place: HTMLElement | null): void => {
-  if (document.activeElement === document.body) place?.focus();
+  if (isFocusFree()) place?.focus();
 };
 
 export interface OnWordsProps {
@@ -56,7 +65,9 @@ export function WordsField({ view, place, who, talk, onAll, onMade, onClose }: O
   const reader = useReader(who, undefined);
   const stored = isStored(useSaveState(desk.where.page_id));
   const [placing, setPlacing] = useState<Placing>({ is: "writing" });
+  const [opening, setOpening] = useState<Opening>("asked");
   const sending = desk.sending(place);
+  const refused = desk.problem(place);
 
   const go = (written: Written) => {
     const between = talk.text?.placesOf(words) ?? null;
@@ -74,6 +85,15 @@ export function WordsField({ view, place, who, talk, onAll, onMade, onClose }: O
     if (stored && placing.is === "waiting") latest.current(placing.written);
   }, [stored, placing]);
 
+  const send = (written: Written) => {
+    setOpening("returned");
+    if (stored) go(written);
+    else setPlacing({ is: "waiting", written });
+  };
+  const change = () => {
+    setOpening("asked");
+    setPlacing({ is: "writing" });
+  };
   const close = () => {
     onClose();
     talk.text?.backTo(words);
@@ -93,7 +113,7 @@ export function WordsField({ view, place, who, talk, onAll, onMade, onClose }: O
             <p role="status" className="cm-note">
               Your comment is sent as soon as the page is saved.
             </p>
-            <Button size="sm" onClick={() => setPlacing({ is: "writing" })}>
+            <Button size="sm" onClick={change}>
               Change it
             </Button>
           </div>
@@ -104,8 +124,9 @@ export function WordsField({ view, place, who, talk, onAll, onMade, onClose }: O
             label="Comment on the marked words"
             action="Comment"
             reader={reader}
-            problem={placing.is === "words_gone" ? GONE : null}
-            onSend={(written) => (stored ? go(written) : setPlacing({ is: "waiting", written }))}
+            opening={opening}
+            problem={problemOf(placing, refused, opening)}
+            onSend={send}
             onClose={close}
           />
         )}

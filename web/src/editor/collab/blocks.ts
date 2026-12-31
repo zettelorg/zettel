@@ -29,3 +29,10 @@ export function elementIn({ content }: Y.Item): Y.XmlElement | null {
 
 /** The id of a block. One that holds a text that is no id has none. */
 export const blockId = (block: Y.XmlElement): BlockId | null => readId(block.getAttribute("id"));
+
+/** Whether the element is somewhere in one of the others, and not one of them itself. */
+export function isInside(element: Y.XmlElement | null, others: ReadonlySet<unknown>): boolean {
+  let parent = element?.parent ?? null;
+  while (parent instanceof Y.XmlElement && !others.has(parent)) parent = parent.parent;
+  return others.has(parent);
+}

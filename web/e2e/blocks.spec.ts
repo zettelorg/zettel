@@ -175,9 +175,10 @@ test("marked text is formatted from the bar and by keys, and a link takes only a
 test("code is highlighted by a part of the app that is fetched when the page first has code", async ({
   page,
 }) => {
+  // The grammars are in the file of what colours code (`editor/ui/code/colours.ts`).
   const fetched: string[] = [];
   page.on("request", (request) => {
-    if (/tokenizer/i.test(request.url())) fetched.push(request.url());
+    if (/\/colours[-.]/.test(request.url())) fetched.push(request.url());
   });
   await openPage(page);
   await page.keyboard.type("no code yet");

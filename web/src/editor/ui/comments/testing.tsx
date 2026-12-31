@@ -72,14 +72,14 @@ export const looking =
   (thread) =>
     looks[thread] ?? "quiet";
 
-/**
- * Puts the mark of a thread on letters of a line, as the server does: with a change of the shared
- * document that comes from there. What is drawn follows by itself.
- */
 let servers = 500;
 /** The page as a server has it, which nobody looks at. */
 export const openPageOn = (page: Uint8Array) => openStored(page, { clientId: (servers += 1) });
 
+/**
+ * Puts the mark of a thread on letters of a line, as the server does: with a change of the shared
+ * document that comes from there. What is drawn follows by itself.
+ */
 export function mark({ editor, doc }: OpenPage, thread: ThreadId, from: number, to: number): void {
   const type = editor.schema.marks["comment"];
   if (type === undefined) throw new Error("There is no mark for comments");
