@@ -19,7 +19,7 @@ fn shown(title: &str, above: Option<&str>) -> ImportedNote {
 
 fn notes() -> [NewItem; 4] {
     let mut skipped = note(1, "b", Some(0));
-    skipped.state = NewItemState::Skipped(ImportSkip::Script);
+    skipped.state = NewItemState::Skipped(ImportSkip::UnsupportedType);
     let mut further = note(3, "a", Some(2));
     further.state = NewItemState::CloneOf(ItemOrdinal(0));
     let mut warned = note(2, "c", None);
@@ -106,7 +106,7 @@ async fn items_say_where_a_note_is_and_come_in_parts() -> Result<()> {
         ]
     );
     let skipped = ImportItemState::Skipped {
-        reason: ImportSkip::Script,
+        reason: ImportSkip::UnsupportedType,
     };
     assert_eq!(items.items[1].state, skipped);
     assert_eq!(

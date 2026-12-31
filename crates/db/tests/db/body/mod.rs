@@ -17,6 +17,7 @@ mod migration;
 mod notes;
 mod opening;
 mod own_text;
+mod projected_links;
 mod projecting;
 #[cfg(test)]
 mod random;

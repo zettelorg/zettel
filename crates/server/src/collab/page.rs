@@ -10,9 +10,9 @@ use zettel_db::body::BodyRef;
 use zettel_doc::engine::TextRange;
 use zettel_doc::markdown::Names;
 
-use super::memory::{FOR_SAVES, Payer, Purpose};
+use super::memory::{FOR_SAVES, Load, Payer, Purpose};
 use super::registry::Seat;
-use super::room::{Alone, ToRoom};
+use super::room::{Alone, TimeAlone, ToRoom};
 use super::{Collab, Rooms, USUALLY, now};
 
 /// The room of a page, which stays open while somebody has this. So nothing has to be loaded any more between
@@ -135,71 +135,143 @@ impl OpenPage {
     /// See [`EditRefused`]. The page is then as if nobody had asked, unless the plan was made and the room
     /// ended after that.
     pub(crate) async fn edit(&self, plan: Plan) -> Result<BodyPoint, EditRefused> {
-        self.change(plan, None).await
+        let memory = self.memory_for(plan.bytes()).await?;
+        self.edit_with(plan, Way::Passing(memory)).await
     }
 
-    /// Has the page for the author alone, for a moment: what is typed on it waits, and comes after the change that
-    /// they make [with it](Self::edit_alone). When this is answered, everything that was typed before is stored.
+    /// Waits for the memory of a change with so many bytes ([`Plan::bytes`]). Get it before anything that others wait for.
     ///
     /// # Errors
     ///
-    /// As for [`edit`](Self::edit).
-    pub(crate) async fn alone(&self) -> Result<AlonePage, EditRefused> {
-        let (letters, alone) = Alone::new();
-        let begins = self.seat.send(ToRoom::Alone(alone)).await;
-        begins.map_err(EditRefused::Ended)?;
-        let alone = AlonePage { letters };
-        let nothing = Plan::append(Vec::new(), |_planned| {});
-        self.change(nothing, Some(&alone)).await?;
-        Ok(alone)
-    }
-
-    /// The same as [`edit`](Self::edit) for whoever has the page alone. [`EditRefused::Changed`] if they have had it for too
-    /// long, and others go on.
-    pub(crate) async fn edit_alone(
-        &self,
-        plan: Plan,
-        alone: &AlonePage,
-    ) -> Result<BodyPoint, EditRefused> {
-        self.change(plan, Some(alone)).await
-    }
-
-    async fn change(
-        &self,
-        plan: Plan,
-        alone: Option<&AlonePage>,
-    ) -> Result<BodyPoint, EditRefused> {
+    /// [`EditRefused::Busy`] if that takes too long.
+    pub(crate) async fn memory_for(&self, bytes: usize) -> Result<ChangeMemory, EditRefused> {
         let rooms = self.seat.rooms();
         let payer = Payer {
             workspace: self.seat.workspace(),
             account: Some(self.author),
         };
-        let on_its_way = rooms.claim_moving(payer, plan.bytes(), FOR_SAVES).await;
+        let on_its_way = rooms.claim_moving(payer, bytes, FOR_SAVES).await;
         // If that is more than a page may have, the room refuses it.
-        let bytes = (plan.bytes() * USUALLY).min(rooms.pools.most_of_page());
-        let in_page = rooms.claim(payer, Purpose::Write, bytes).await;
+        let weight = (bytes * USUALLY).min(rooms.pools.most_of_page());
+        let in_page = rooms.claim(payer, Purpose::Write, weight).await;
         let (Ok(on_its_way), Ok(in_page)) = (on_its_way, in_page) else {
             return Err(EditRefused::Busy);
         };
+        let loads = vec![on_its_way, in_page];
+        Ok(ChangeMemory { bytes, loads })
+    }
+
+    /// Has the page for the author alone, for a moment: what is typed on it waits, and comes after the change that
+    /// they make in [this way](Way::Alone). When this is answered, everything that was typed before is stored. The memory
+    /// for the change comes first: nobody waits for any with the page in hand. `time` is what the request has for all its
+    /// tries.
+    ///
+    /// # Errors
+    ///
+    /// As for [`edit`](Self::edit). [`EditRefused::Changed`] if the time was over before that, and others go on.
+    pub(crate) async fn alone(
+        &self,
+        memory: ChangeMemory,
+        time: &TimeAlone,
+    ) -> Result<AlonePage, EditRefused> {
+        if time.is_over() {
+            return Err(EditRefused::Busy);
+        }
+        let (letters, alone) = Alone::new(time.clone());
+        let begins = self.seat.send(ToRoom::Alone(alone)).await;
+        begins.map_err(EditRefused::Ended)?;
+        let nothing = Plan::append(Vec::new(), |_planned| {});
+        let answer = self.send_alone(&letters, nothing, Vec::new()).await?;
+        self.answered(answer).await?;
+        Ok(AlonePage { letters, memory })
+    }
+
+    /// Changes the page with memory that is there already, so it waits for none. [`EditRefused::Changed`] also for whoever
+    /// has had the page alone for too long, and others go on.
+    ///
+    /// # Errors
+    ///
+    /// As for [`edit`](Self::edit), and [`EditRefused::Busy`] if the memory is for less.
+    pub(crate) async fn edit_with(&self, plan: Plan, way: Way) -> Result<BodyPoint, EditRefused> {
+        if !way.memory().covers(plan.bytes()) {
+            return Err(EditRefused::Busy);
+        }
+        let answer = match way {
+            Way::Passing(ChangeMemory { loads, .. }) => {
+                let (edit, answer) = self.change(plan, loads);
+                self.seat.send(edit).await.map_err(EditRefused::Ended)?;
+                answer
+            }
+            // Everybody goes on as soon as the room has taken it.
+            Way::Alone(AlonePage { letters, memory }) => {
+                self.send_alone(&letters, plan, memory.loads).await?
+            }
+        };
+        self.answered(answer).await
+    }
+
+    fn change(&self, plan: Plan, loads: Vec<Load>) -> (ToRoom, Answer) {
         let (reply, answer) = oneshot::channel();
         let edit = ToRoom::Edit {
             plan,
             author: self.author,
-            loads: vec![on_its_way, in_page],
+            loads,
             reply,
         };
-        match alone {
-            None => self.seat.send(edit).await.map_err(EditRefused::Ended)?,
-            Some(AlonePage { letters }) => {
-                let sent = letters.send(edit).await;
-                sent.map_err(|_over| {
-                    let ended = self.seat.has_ended();
-                    ended.map_or(EditRefused::Changed, EditRefused::Ended)
-                })?;
-            }
-        }
+        (edit, answer)
+    }
+
+    async fn send_alone(
+        &self,
+        letters: &mpsc::Sender<ToRoom>,
+        plan: Plan,
+        loads: Vec<Load>,
+    ) -> Result<Answer, EditRefused> {
+        let (edit, answer) = self.change(plan, loads);
+        let sent = letters.send(edit).await;
+        sent.map_err(|_over| {
+            let ended = self.seat.has_ended();
+            ended.map_or(EditRefused::Changed, EditRefused::Ended)
+        })?;
+        Ok(answer)
+    }
+
+    async fn answered(&self, answer: Answer) -> Result<BodyPoint, EditRefused> {
         let answer = answer.await;
         answer.unwrap_or_else(|_gone| Err(EditRefused::Ended(self.seat.end())))
+    }
+}
+
+/// What a room says about a change.
+type Answer = oneshot::Receiver<Result<BodyPoint, EditRefused>>;
+
+/// The memory for a change of so many bytes, until the room has it.
+#[derive(Debug)]
+pub(crate) struct ChangeMemory {
+    bytes: usize,
+    loads: Vec<Load>,
+}
+
+impl ChangeMemory {
+    pub(crate) fn covers(&self, bytes: usize) -> bool {
+        bytes <= self.bytes
+    }
+}
+
+/// How a change comes to the room. Its memory is there in either way.
+#[derive(Debug)]
+pub(crate) enum Way {
+    /// In line with what others do.
+    Passing(ChangeMemory),
+    /// While the others wait.
+    Alone(AlonePage),
+}
+
+impl Way {
+    fn memory(&self) -> &ChangeMemory {
+        match self {
+            Self::Passing(memory) | Self::Alone(AlonePage { memory, .. }) => memory,
+        }
     }
 }
 
@@ -215,4 +287,12 @@ impl OpenPage {
 #[derive(Debug)]
 pub(crate) struct AlonePage {
     letters: mpsc::Sender<ToRoom>,
+    memory: ChangeMemory,
+}
+
+impl AlonePage {
+    /// Whether the memory that came with it is enough for a change of so many bytes.
+    pub(crate) fn covers(&self, bytes: usize) -> bool {
+        self.memory.covers(bytes)
+    }
 }
