@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::{ThreadId, UserId, WorkspaceId};
+use zettel_api::{CommentId, PageId, ThreadId, UserId, WorkspaceId};
 
 use super::recipients::Told;
 use crate::comments::there;
@@ -13,7 +13,8 @@ use crate::write::WorkspaceTx;
 use crate::{Db, DbError, WorkspaceSignal};
 
 /// The only statement that makes a notification. Somebody who was told of this comment before is not told
-/// again, which the index `notifications_comment` sees to.
+/// again, which the index `notifications_comment` sees to, nor of a mention in the text of a page, by the index
+/// `notifications_mention`.
 ///
 /// **The ids of the notifications of a workspace are in the order in which they were written.** Whoever marks
 /// everything up to one as read counts on that: nothing that came after it is marked. Each is made here, under
@@ -21,10 +22,11 @@ use crate::{Db, DbError, WorkspaceSignal};
 /// has: if the clock is not past that one, because it was set back or two were written in one millisecond, the
 /// new ids are of the millisecond after it.
 const TELL: &str =
-    "INSERT INTO notifications (workspace_id, id, user_id, kind, page_id, thread_id, comment_id, actor_id)
+    "INSERT INTO notifications (workspace_id, id, user_id, kind, page_id, thread_id, comment_id, actor_id,
+                                mention_id)
      SELECT $1, uuidv7(GREATEST(interval '0', newest.at - clock_timestamp() + interval '1 millisecond')),
-            told.user_id, told.kind, $2, $3, $4, $5
-       FROM unnest($6::uuid[], $7::text[]) AS told (user_id, kind)
+            told.user_id, told.kind, $2, $3, $4, $5, told.mention_id
+       FROM unnest($6::uuid[], $7::text[], $8::text[]) AS told (user_id, kind, mention_id)
       CROSS JOIN (SELECT uuid_extract_timestamp((SELECT n.id FROM notifications n
                                                   WHERE n.workspace_id = $1
                                                   ORDER BY n.id DESC LIMIT 1)) AS at) newest
@@ -110,11 +112,67 @@ pub(crate) enum Thinning {
     OnceThere,
 }
 
-/// Tells the people of `told` of the comment that it is about, each for its reason. They hear that their inbox has changed once the transaction commits.
+/// What one writer has done on a page, and who is told of it.
+#[derive(Debug)]
+pub(super) struct News<'a> {
+    pub(super) page: PageId,
+    /// What it is about, if it is a comment.
+    pub(super) comment: Option<(ThreadId, CommentId)>,
+    pub(super) writer: UserId,
+    pub(super) people: Vec<Uuid>,
+    /// Why, for each of them.
+    pub(super) kinds: Vec<&'static str>,
+    /// The mention in the text of the page, for each of them whom it is about.
+    pub(super) mentions: Vec<Option<&'a str>>,
+}
+
+/// Writes the notifications, under the lock of the workspace, and returns who has one more.
+async fn write(
+    conn: &mut PgConnection,
+    workspace: Uuid,
+    news: News<'_>,
+) -> Result<Vec<Uuid>, DbError> {
+    let (thread, comment) = news.comment.unzip();
+    let made = sqlx::query_scalar(TELL)
+        .bind(workspace)
+        .bind(news.page.0)
+        .bind(thread.map(|thread| thread.0))
+        .bind(comment.map(|comment| comment.0))
+        .bind(news.writer.0)
+        .bind(news.people)
+        .bind(news.kinds)
+        .bind(news.mentions)
+        .fetch_all(conn)
+        .await?;
+    Ok(made)
+}
+
+/// The same, and the older notifications by this writer go from the inbox of each of them, beyond [`KEPT_OF_ONE`]:
+/// that is true at every commit, and not an hour later.
+pub(super) async fn tell(
+    conn: &mut PgConnection,
+    workspace: Uuid,
+    news: News<'_>,
+) -> Result<BTreeSet<UserId>, DbError> {
+    let writer = news.writer;
+    let made = write(&mut *conn, workspace, news).await?;
+    if !made.is_empty() {
+        sqlx::query(TOO_MANY_OF_ONE)
+            .bind(workspace)
+            .bind(&made)
+            .bind(writer.0)
+            .bind(i64::from(KEPT_OF_ONE))
+            .execute(conn)
+            .await?;
+    }
+    Ok(made.into_iter().map(UserId).collect())
+}
+
+/// Tells the people of `told` of the comment that it is about, each for its reason, as [`tell`] does. They hear that their
+/// inbox has changed once the transaction commits.
 ///
-/// In the same transaction the older notifications by this writer go from the inbox of each of them, beyond
-/// [`KEPT_OF_ONE`]: that is true at every commit, and not an hour later. For a comment whose thread is not
-/// there yet (`thinning`) they go once it is, right after the commit that makes it so.
+/// For a comment whose thread is not there yet (`thinning`) the older notifications go once it is, right after the
+/// commit that makes it so.
 pub(crate) async fn notify(
     tx: &mut WorkspaceTx,
     page: &LivePage,
@@ -129,35 +187,25 @@ pub(crate) async fn notify(
     if people.is_empty() {
         return Ok(());
     }
-    let (thread, comment) = told.at();
-    let (workspace, writer) = (tx.scope().workspace_id().0, tx.scope().user_id().0);
-    let made: Vec<Uuid> = sqlx::query_scalar(TELL)
-        .bind(workspace)
-        .bind(page.page_id().0)
-        .bind(thread.0)
-        .bind(comment.0)
-        .bind(writer)
-        .bind(people)
-        .bind(kinds)
-        .fetch_all(tx.conn())
-        .await?;
-    if made.is_empty() {
-        return Ok(());
-    }
-    match thinning {
-        Thinning::Now => {
-            sqlx::query(TOO_MANY_OF_ONE)
-                .bind(workspace)
-                .bind(&made)
-                .bind(writer)
-                .bind(i64::from(KEPT_OF_ONE))
-                .execute(tx.conn())
-                .await?;
+    let workspace = tx.scope().workspace_id().0;
+    let news = News {
+        page: page.page_id(),
+        comment: Some(told.at()),
+        writer: tx.scope().user_id(),
+        mentions: vec![None; people.len()],
+        people,
+        kinds,
+    };
+    let made = match thinning {
+        Thinning::Now => tell(tx.conn(), workspace, news).await?,
+        Thinning::OnceThere => {
+            let made = write(tx.conn(), workspace, news).await?;
+            made.into_iter().map(UserId).collect()
         }
-        Thinning::OnceThere => {}
+    };
+    if !made.is_empty() {
+        tx.signal(WorkspaceSignal::InboxChanged(made.into_iter().collect()));
     }
-    let made: BTreeSet<UserId> = made.into_iter().map(UserId).collect();
-    tx.signal(WorkspaceSignal::InboxChanged(made.into_iter().collect()));
     Ok(())
 }
 

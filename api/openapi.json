@@ -10338,18 +10338,11 @@
         "description": "What happened, with what it shows now.",
         "oneOf": [
           {
-            "description": "Somebody mentioned the reader in the text of the page. No notification of this kind is made yet: so\nfar only comments tell somebody.",
+            "description": "Somebody mentioned the reader in the text of the page. It is there for as long as the text has the mention.",
             "properties": {
               "by": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/Person",
-                    "description": "`null` for somebody who has left the workspace."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/CommentAuthor",
+                "description": "Who wrote it, and through what."
               },
               "kind": {
                 "enum": [
@@ -10364,6 +10357,7 @@
             },
             "required": [
               "mention_id",
+              "by",
               "kind"
             ],
             "type": "object"
@@ -26247,7 +26241,7 @@
     },
     "/api/workspaces/{workspace_id}/notifications": {
       "get": {
-        "description": "Somebody is told when a comment mentions them, when somebody answers in a thread that they wrote in, and\nwhen somebody starts a thread on a page that they made. Each notification has its page as it is called now\nand its comment as it is now. Only what is about a page that the caller can open now is listed, and nothing\nabout a page in the trash. `named` is as for a thread.",
+        "description": "Somebody is told when a comment or the text of a page mentions them, when somebody answers in a thread that they\nwrote in, and when somebody starts a thread on a page that they made. Each notification has its page as it is\ncalled now and its comment as it is now. A mention in the text (`page_mention`) is told about a minute after it was\nwritten, and is listed for as long as it stands there. Only what is about a page that the caller can open now is listed, and nothing\nabout a page in the trash. `named` is as for a thread.",
         "operationId": "list_notifications",
         "parameters": [
           {

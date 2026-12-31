@@ -6,7 +6,7 @@ use zettel_api::{PageId, WorkspaceId};
 use zettel_doc::engine::{ClientId, Remains, UnseenText};
 
 use super::*;
-use crate::batch::{ClientRow, Origin};
+use crate::batch::{Brings, ClientRow, Origin};
 use crate::note::{NoteChange, NoteKey, NoteStep};
 use crate::position::Generation;
 use crate::update::OriginalUpdate;
@@ -40,6 +40,7 @@ fn group(seqs: std::ops::RangeInclusive<u32>, bytes: usize) -> Group {
         update: OriginalUpdate::new(Bytes::from(vec![0; bytes])),
         author: None,
         through: None,
+        brings: Brings::New,
         origin,
     });
     Group {

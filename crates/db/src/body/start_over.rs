@@ -2,7 +2,7 @@
 
 use sqlx::{Connection as _, FromRow, PgConnection};
 use uuid::Uuid;
-use zettel_api::{AccessLevel, PageId};
+use zettel_api::{AccessLevel, PageId, UserId};
 use zettel_collab::{Generation, LogEntry, LogSeq, Position, StartOverReason};
 use zettel_doc::engine::Snapshot;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
@@ -54,6 +54,14 @@ enum Old<'a> {
     },
 }
 
+/// A page with a new document.
+struct Replaced {
+    at: Position,
+    page: LockedPage,
+    /// Whose inbox shows something else now.
+    inboxes: Vec<UserId>,
+}
+
 /// The document that is stored now, with its row locked.
 #[derive(FromRow)]
 struct CurrentRow {
@@ -83,12 +91,15 @@ impl Db {
             let mut tx = self.write_apart(body.workspace).await?;
             let old = Old::Whole { last: restart.from };
             let replaced = replace(tx.conn(), (writer, body, old), new, columns).await?;
-            let Some((at, page)) = replaced else {
+            let Some(Replaced { at, page, inboxes }) = replaced else {
                 tx.undo().await;
                 return Ok(None);
             };
             tracing::info!(page = %body.page.0, reason = ?restart.reason, "a page starts over");
             tx.signal(WorkspaceSignal::BodyProjected(body.page));
+            if !inboxes.is_empty() {
+                tx.signal(WorkspaceSignal::InboxChanged(inboxes));
+            }
             self.commit_and_tell(tx, body, Hears::InTurn(page)).await?;
             self.hub.moves.text_is_stored(body, at);
             Ok(Some(at))
@@ -131,11 +142,14 @@ impl Db {
                 kept,
             };
             let replaced = replace(tx.conn(), (writer, &body, old), new, columns).await?;
-            let Some((at, page)) = replaced else {
+            let Some(Replaced { at, page, inboxes }) = replaced else {
                 tx.undo().await;
                 return Ok(None);
             };
             tx.signal(WorkspaceSignal::BodyProjected(body.page));
+            if !inboxes.is_empty() {
+                tx.signal(WorkspaceSignal::InboxChanged(inboxes));
+            }
             tx.signal(page.changed(&body));
             tx.commit().await?;
             self.hub.moves.text_is_stored(&body, at);
@@ -151,7 +165,7 @@ async fn replace(
     (writer, body, old): (&Writer, &BodyRef, Old<'_>),
     new: &NewBody,
     columns: ContentColumns,
-) -> Result<Option<(Position, LockedPage)>, DbError> {
+) -> Result<Option<Replaced>, DbError> {
     writer.hold(conn).await?;
     let Some(page) = lock_page(conn, body).await? else {
         return Ok(None);
@@ -175,10 +189,14 @@ async fn replace(
     }
     let at = replace_document(conn, (writer, body, next), new).await?;
     let stored = store_content(conn, (body, at), &new.content, columns).await?;
-    if let Some(changes) = stored {
-        date_page(conn, body, at, changes).await?;
-    }
-    Ok(Some((at, page)))
+    let inboxes = match stored {
+        Some(changes) => {
+            date_page(conn, body, at, &changes).await?;
+            changes.inboxes
+        }
+        None => Vec::new(),
+    };
+    Ok(Some(Replaced { at, page, inboxes }))
 }
 
 /// Waits for a save that is being stored.

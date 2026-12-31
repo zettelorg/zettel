@@ -10,7 +10,7 @@ use super::Room;
 use super::io::{Output, ReloadReason};
 use super::log::{Along, NewRow};
 use super::notes::{Cause, OpenNote};
-use crate::batch::{Origin, PeerId};
+use crate::batch::{Brings, Origin, PeerId};
 use crate::document::EditFailure;
 use crate::frames::Rescue;
 use crate::note::{Note, NoteStep};
@@ -149,12 +149,14 @@ impl<E: DocEngine> Room<E> {
             update,
             author: None,
             through: None,
+            brings: Brings::New,
             origin: Origin { writer, peer: None },
         };
         let original = NewRow {
             update: taken.update,
             author: Some(taken.account),
             through: None,
+            brings: Brings::New,
             origin: Origin {
                 writer: taken.client,
                 peer: Some(taken.peer),
@@ -265,6 +267,7 @@ impl<E: DocEngine> Room<E> {
             update,
             author: None,
             through: None,
+            brings: Brings::New,
             origin,
         };
         let along = Along {

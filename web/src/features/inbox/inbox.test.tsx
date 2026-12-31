@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type {
   Comment,
+  EditedThrough,
   Notification,
   NotificationAbout,
   NotificationState,
@@ -10,7 +11,7 @@ import type {
 } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
-import { testId, testTime } from "@/test/ids";
+import { testBlockId, testId, testTime } from "@/test/ids";
 import { aNode } from "@/test/pages";
 import { openApp, W } from "@/test/workspace";
 
@@ -48,6 +49,16 @@ const told = (
   at: testTime("2026-12-20T10:00:00Z"),
   page: { page_id: plan.id, title: "Plan", icon: null },
   about: { kind, thread_id, comment: comment(text) },
+});
+
+/** A mention in the text of the page, which has no words of its own to show. */
+const mentioned = (n: number, through: EditedThrough | null): Notification => ({
+  ...told(n, "reply", ""),
+  about: {
+    kind: "page_mention",
+    mention_id: testBlockId("m-1"),
+    by: { kind: "person", person: { user_id: testId("UserId", 2), display_name: "Ben" }, through },
+  },
 });
 
 /** A server with an inbox, newest first, that does what it is told with it. */
@@ -123,6 +134,13 @@ describe("the list of what somebody was told", () => {
     expect(mention.getAttribute("href")).toMatch(new RegExp(`/p/plan-\\w+#thread=${thread_id}$`));
     expect(await link(/answered on Plan/)).toBeInTheDocument();
     expect(await link(/^Ben commented on Plan/)).toBeInTheDocument();
+  });
+
+  it("leads to a mention in the text, and says which program wrote it", async () => {
+    await open(inbox([mentioned(2, { kind: "mcp", token: null }), mentioned(1, null)]));
+    const byProgram = await link(/^Unread: Ben through an AI assistant mentioned you on Plan/);
+    expect(byProgram.getAttribute("href")).toMatch(/\/p\/plan-\w+#mention=m-1$/);
+    expect(await link(/^Unread: Ben mentioned you on Plan/)).toBeInTheDocument();
   });
 
   it("marks one as read, and as unread again, where it stands", async () => {
