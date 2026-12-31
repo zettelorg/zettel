@@ -9,11 +9,12 @@ use uuid::Uuid;
 use zettel_api::{AccessListId, PageId, SpaceId, UserId};
 use zettel_find::constants::ROUNDS;
 use zettel_find::{
-    Authorship, Days, Favourite, Found, Score, Standing, Step, Title, Typing, Visits, best_name,
+    Authorship, Days, Favourite, Found, Hit, Judged, Score, Standing, Step, Title, Typing, Visits,
+    best_name, copies_last,
 };
 use zettel_index::{
     Asker, Candidate, Filters, Index, OwnPage, People, ReadableLists, ReadableView, Respelling,
-    Version, Writer,
+    Tag, Version, Writer,
 };
 use zettel_text::{BlockKind, title_words};
 
@@ -21,6 +22,8 @@ use crate::corpus::{LISTS, Page, ana_can_read};
 
 /// How many results a search shows at once.
 pub const SHOWN: usize = 20;
+/// How much of the text two pages have in common that are copies, as `crates/server/src/search/hits.rs` has it.
+const COPIED: usize = 200;
 /// Who searches in the invented workspace of any size.
 const ANA: &str = "ana";
 
@@ -30,8 +33,9 @@ pub struct Known {
     /// The name of whoever searches.
     asker: String,
     pages: BTreeMap<u32, Page>,
-    /// Other names of pages.
-    names: BTreeMap<u32, Vec<String>>,
+    /// How the text of each page begins.
+    begins: BTreeMap<u32, String>,
+    more: BTreeMap<u32, More>,
     authors: BTreeMap<String, UserId>,
 }
 
@@ -39,6 +43,16 @@ impl Default for Known {
     fn default() -> Self {
         Self::asked_by(ANA)
     }
+}
+
+/// What few of the invented pages have.
+#[derive(Debug, Clone, Default)]
+pub struct More {
+    pub names: Vec<String>,
+    /// The number of the page that it is in.
+    pub parent: Option<u32>,
+    pub tags: Vec<String>,
+    pub comments: Vec<String>,
 }
 
 /// A result.
@@ -87,13 +101,14 @@ impl Known {
         Self {
             asker: asker.to_owned(),
             pages: BTreeMap::new(),
-            names: BTreeMap::new(),
+            begins: BTreeMap::new(),
+            more: BTreeMap::new(),
             authors: BTreeMap::new(),
         }
     }
 
     /// Puts a page into an index, and remembers what the database would know.
-    pub fn put(&mut self, writer: &mut Writer, mut page: Page, names: Vec<String>) -> Result<()> {
+    pub fn put(&mut self, writer: &mut Writer, mut page: Page, more: More) -> Result<()> {
         let blocks = page.blocks.iter().map(|block| zettel_text::Block {
             kind: if block.is_heading {
                 BlockKind::Heading
@@ -102,6 +117,8 @@ impl Known {
             },
             text: &block.text,
         });
+        let tags = (0..).zip(&more.tags);
+        let tags = tags.map(|(number, name)| (Tag(id(6, number)), name.as_str()));
         let edited = today() - Duration::seconds_f64(page.age * 86_400.0);
         writer.put(&zettel_index::Page {
             id: page_id(page.number),
@@ -109,15 +126,21 @@ impl Known {
             list: list_id(page.list),
             space: SpaceId(id(4, page.list % 7)),
             author: Some(self.author(&page.author)),
-            tags: &[],
+            parent: more.parent.map(page_id),
+            tags: &tags.collect::<Vec<_>>(),
+            comments: &more.comments.iter().map(String::as_str).collect::<Vec<_>>(),
             edited: edited.into(),
             created: edited.into(),
             title: &page.title,
-            names: &names,
+            names: &more.names,
             body: &blocks.collect::<Vec<_>>(),
         })?;
+        let lines = page.blocks.iter().map(|block| block.text.as_str());
+        let begins: String = lines.collect::<Vec<_>>().join("\n");
+        let begins = begins.chars().take(COPIED).collect();
+        self.begins.insert(page.number, begins);
         page.blocks = Vec::new();
-        self.names.insert(page.number, names);
+        self.more.insert(page.number, more);
         self.pages.insert(page.number, page);
         Ok(())
     }
@@ -164,7 +187,7 @@ impl Known {
         }
     }
 
-    fn judge(&self, step: &Step, candidate: &Candidate) -> Option<(Score, zettel_find::FoundBy)> {
+    fn judge(&self, step: &Step, candidate: &Candidate) -> Option<(Judged, zettel_find::FoundBy)> {
         let number = number_of(candidate.page);
         let page = self
             .pages
@@ -181,7 +204,8 @@ impl Known {
             },
             depth: u8::try_from(page.depth).unwrap_or(u8::MAX),
         };
-        let names = self.names.get(&number).into_iter().flatten().enumerate();
+        let names = self.more.get(&number).map(|more| &more.names);
+        let names = names.into_iter().flatten().enumerate();
         let names = names.map(|(at, name)| (zettel_find::FoundBy::Name(at), name));
         let called = std::iter::once((zettel_find::FoundBy::Title, &page.title)).chain(names);
         best_name(called.filter_map(|(by, name)| {
@@ -199,8 +223,8 @@ impl Known {
                 words: &texts,
                 joined: &joined,
             };
-            let body = candidate.body.as_ref();
-            Some((step.judge(name, title, body, standing)?, by))
+            let page = (candidate.body.as_ref(), candidate.above);
+            Some((step.judge(name, title, page, standing)?, by))
         }))
     }
 
@@ -226,15 +250,15 @@ impl Known {
         let mut found = Found::<PageId>::default();
         let mut respelled = HashMap::new();
         let mut search = view.search(text, typing, filters, asker)?;
-        while let Some(step) = search.next(found.len())? {
+        while let Some(step) = search.next(found.sure())? {
             let mut matches = search.find(&step)?;
             found.begin(step.clone());
             for _ in 0..ROUNDS {
                 for candidate in matches.next_candidates()? {
                     if found.wants(candidate.page)
-                        && let Some((score, by)) = self.judge(&step, &candidate)
+                        && let Some((judged, by)) = self.judge(&step, &candidate)
                     {
-                        found.add(candidate.page, score, by);
+                        found.add(candidate.page, judged, by);
                         respelled
                             .entry(candidate.page)
                             .or_insert(candidate.respelled);
@@ -245,7 +269,14 @@ impl Known {
                 }
             }
         }
-        let rows = found.best(most, |_| true).map(|(hit, _)| Row {
+        let what = |hit: &Hit<PageId>| {
+            let number = number_of(hit.key);
+            let title = self.pages.get(&number).map(|page| page.title.as_str());
+            (hit.whole, (title, self.begins.get(&number)))
+        };
+        let hits = found.best(most, |_| true).map(|(hit, _)| hit);
+        let hits = copies_last(hits.collect(), what).into_iter();
+        let rows = hits.map(|hit| Row {
             number: number_of(hit.key),
             score: hit.score,
             respelled: respelled.remove(&hit.key).unwrap_or_default(),
@@ -273,7 +304,7 @@ pub fn in_memory(pages: impl IntoIterator<Item = Page>) -> Result<(Index, Known)
     let mut writer = index.writer()?;
     let mut known = Known::default();
     for page in pages {
-        known.put(&mut writer, page, Vec::new())?;
+        known.put(&mut writer, page, More::default())?;
     }
     writer.commit()?;
     writer.close()?;

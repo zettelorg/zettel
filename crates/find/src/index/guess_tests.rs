@@ -34,7 +34,8 @@ fn a_guess_says_that_it_is_one() {
     let index = index(&["Garden plan", "Garden party", "Дорожная карта"]);
     assert_eq!(guesses(&index, "garden plan "), [(0, false), (1, true)]);
     assert_eq!(guesses(&index, "gardne plan "), [(0, true), (1, true)]);
-    assert_eq!(guesses(&index, "arden"), [(0, false), (1, false)]);
+    // A piece of a word is a guess, however sure it is that it is there.
+    assert_eq!(guesses(&index, "arden"), [(0, true), (1, true)]);
     // Another keyboard layout is a guess too.
     assert_eq!(guesses(&index, "rfhnf"), [(2, true)]);
 }
@@ -72,19 +73,16 @@ fn any_word_is_enough_if_nothing_else_is_found_and_the_rarest_counts_most() {
 }
 
 #[test]
-fn one_word_is_not_enough_behind_a_page_with_every_word() {
-    let mut titles = vec![
+fn pages_that_lack_a_word_come_below_one_that_has_all() {
+    let titles = [
         "Half marathon training",
         "Half term",
         "Marathon",
         "Training plan",
     ];
-    let text = "half marathon training ";
-    assert_eq!(found(&index(&titles), text), [0]);
-    // A page that lacks one keeps nobody from looking further.
-    titles[0] = "Half marathon";
-    let all = found(&index(&titles), text);
-    assert_eq!((all.first(), all.len()), (Some(&0), 4));
+    let all = guesses(&index(&titles), "half marathon training ");
+    assert_eq!((all[0], all.len()), ((0, false), 4));
+    assert!(all[1..].iter().all(|(_, is_guess)| *is_guess));
 }
 
 #[test]

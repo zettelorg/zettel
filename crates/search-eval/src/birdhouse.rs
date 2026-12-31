@@ -20,7 +20,7 @@ use zettel_text::BlockKind;
 use crate::corpus::{Block, LIST_EVERYONE, Page};
 use crate::marks::{Entrance, Table};
 use crate::switcher::{Hit, shown};
-use crate::texts::{Known, SHOWN, lists_of_ana};
+use crate::texts::{Known, More, SHOWN, lists_of_ana};
 
 const PAGES: &str = include_str!("../data/birdhouse-pages.json");
 const QUERIES: &str = include_str!("../data/birdhouse-queries.json");
@@ -279,7 +279,13 @@ impl Workspace {
             let page = page(number, note)?;
             let above = note.above.last().and_then(|id| places.get(id.as_str()));
             rows.push(row(&page, note.other_names.clone(), above.copied()));
-            known.put(&mut writer, page, note.other_names.clone())?;
+            let more = More {
+                names: note.other_names.clone(),
+                parent: above.copied(),
+                tags: note.tags.clone(),
+                comments: note.comments.clone(),
+            };
+            known.put(&mut writer, page, more)?;
         }
         for page in more {
             let page = Page {
@@ -290,7 +296,7 @@ impl Workspace {
             };
             rows.push(row(&page, Vec::new(), None));
             ids.push(format!("filler {}", page.number));
-            known.put(&mut writer, page, Vec::new())?;
+            known.put(&mut writer, page, More::default())?;
         }
         writer.commit()?;
         writer.close()?;
@@ -401,6 +407,15 @@ fn parts(notes: &[Note], size: usize) -> Vec<Vec<Note>> {
     notes.chunks(size).map(part).collect()
 }
 
+/// The first workspace that has an answer to a query, a messy one for those that are asked there.
+pub fn workspace_for<'w>(workspaces: &'w [Workspace], case: &Case) -> Result<&'w Workspace> {
+    let with_answer = |workspace: &&Workspace| {
+        workspace.is_messy == (case.set == MESS) && workspace.has_answer(case)
+    };
+    let workspace = workspaces.iter().find(with_answer);
+    workspace.with_context(|| format!("nothing answers {:?}", case.text))
+}
+
 /// Asks every query in the first workspace that has an answer to it, and passes on what each entrance finds.
 pub fn ask_all(
     workspaces: &[Workspace],
@@ -408,11 +423,7 @@ pub fn ask_all(
 ) -> Result<Table> {
     let mut table = Table::default();
     for case in &queries()? {
-        let with_answer = |workspace: &&Workspace| {
-            workspace.is_messy == (case.set == MESS) && workspace.has_answer(case)
-        };
-        let workspace = workspaces.iter().find(with_answer);
-        let workspace = workspace.with_context(|| format!("nothing answers {:?}", case.text))?;
+        let workspace = workspace_for(workspaces, case)?;
         let answers = workspace.ask(case)?;
         for entrance in Entrance::ALL {
             table.add(case, entrance, &workspace.found(&answers, entrance));

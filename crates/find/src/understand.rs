@@ -1,11 +1,12 @@
 //! From what somebody typed to what it may mean.
 
 use zettel_text::{
-    LastWord, Need, ParsedQuery, Pattern, PhraseWord, QueryTerm, Quoting, WordEnd, parse_query,
-    stem,
+    LastWord, Need, ParsedQuery, Pattern, PhraseWord, QueryTerm, Quoting, WordEnd, inflected, kin,
+    parse_query, stem,
 };
 
-use crate::constants::{FORM, NUMBER_PREFIX, PREFIX, TERMS};
+use crate::constants::{NUMBER_START, START, TERMS};
+use crate::evidence::{Evidence, Proof};
 use crate::quality::{Likeness, is_number};
 use crate::share::Share;
 use crate::terms::{Alternative, Form, Rarity, Reading, Term, Terms, Typing};
@@ -122,41 +123,42 @@ fn term(typed: &QueryTerm, words: &dyn Vocabulary) -> Term {
         Some(word) => {
             let is_whole_number =
                 is_number(&word.text) && words.count(&word.text, WordEnd::Whole) > 0;
-            let open = if is_whole_number {
-                NUMBER_PREFIX
-            } else {
-                PREFIX
-            };
-            offer_word(&mut term, word, Share::ALL, open);
+            let open = if is_whole_number { NUMBER_START } else { START };
+            offer_word(&mut term, word, Proof::FULL, open);
         }
-        None => offer_phrase(&mut term, &typed.words, Share::ALL),
+        None => offer_phrase(&mut term, &typed.words, Proof::FULL),
     }
     if let Some(joined) = &typed.joined {
-        offer_word(&mut term, joined, Share::ALL, PREFIX);
+        offer_word(&mut term, joined, Proof::FULL, START);
     }
-    if let Some(stem) = term.typed.as_ref().and_then(|word| stem(&word.text)) {
+    let word = term.typed.as_ref().map(|word| word.text.clone());
+    let word = word.unwrap_or_default();
+    let forms = inflected(&word).map(|form| (Form::Stem(form), Evidence::Form));
+    let akin = [stem(&word), kin(&word)].into_iter().flatten();
+    let akin = akin.map(|root| (Form::Akin(root), Evidence::Alike));
+    for (form, evidence) in forms.into_iter().chain(akin) {
         term.offer(Alternative {
-            form: Form::Stem(stem),
-            credit: FORM,
+            form,
+            proof: Proof::new(evidence, Share::ALL),
         });
     }
     term
 }
 
 /// Offers a word, and if it may go on, for less also what begins with it.
-pub(crate) fn offer_word(term: &mut Term, word: &Pattern, credit: Share, open: Share) {
-    term.offer(Alternative::word(&word.text, WordEnd::Whole, credit));
+pub(crate) fn offer_word(term: &mut Term, word: &Pattern, proof: Proof, open: Share) {
+    term.offer(Alternative::word(&word.text, WordEnd::Whole, proof));
     match word.end {
         WordEnd::Whole => {}
         WordEnd::Open => {
-            let credit = credit.times(open);
-            term.offer(Alternative::word(&word.text, WordEnd::Open, credit));
+            let open = Proof::new(Evidence::Begun, open).weakened(proof.share());
+            term.offer(Alternative::word(&word.text, WordEnd::Open, open));
         }
     }
 }
 
 /// Offers words in sequence, and if the last may go on, for less also with longer ones there.
-pub(crate) fn offer_phrase(term: &mut Term, words: &[PhraseWord], credit: Share) {
+pub(crate) fn offer_phrase(term: &mut Term, words: &[PhraseWord], proof: Proof) {
     let is_open = words
         .last()
         .is_some_and(|last| last.pattern.end == WordEnd::Open);
@@ -166,12 +168,12 @@ pub(crate) fn offer_phrase(term: &mut Term, words: &[PhraseWord], credit: Share)
     }
     term.offer(Alternative {
         form: Form::Phrase(whole),
-        credit,
+        proof,
     });
     if is_open {
         term.offer(Alternative {
             form: Form::Phrase(words.to_vec()),
-            credit: credit.times(PREFIX),
+            proof: Proof::new(Evidence::Begun, START).weakened(proof.share()),
         });
     }
 }
@@ -183,12 +185,19 @@ fn as_typed(typed: &QueryTerm) -> Form {
     }
 }
 
-/// Counts the pages of a term, by its most common alternative.
+/// Counts the pages of a term. How much it says is what the surest of its alternatives say that any page has: a rare
+/// name is no less rare for a common word that is spelled almost like it.
 pub(crate) fn weigh(term: &mut Term, words: &dyn Vocabulary) {
-    let counts = term.alternatives.iter();
-    let counts = counts.map(|alternative| count_form(&alternative.form, words));
-    term.pages = counts.max().unwrap_or(0);
-    term.rarity = Rarity::new(term.pages, words.pages());
+    let (mut sure, mut any) = (0, 0);
+    for alternative in &term.alternatives {
+        let pages = count_form(&alternative.form, words);
+        any = any.max(pages);
+        if alternative.proof.evidence().is_sure() {
+            sure = sure.max(pages);
+        }
+    }
+    term.pages = any;
+    term.rarity = Rarity::new(if sure > 0 { sure } else { any }, words.pages());
 }
 
 /// Leaves out some of too many terms: the optional ones first, then the most common, and of equal ones

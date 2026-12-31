@@ -11,7 +11,7 @@ use zettel_index::{Filters, Index, Opened, Order};
 use zettel_search_eval::corpus::{Corpus, Page};
 use zettel_search_eval::data::{independent_queries, queries};
 use zettel_search_eval::judge::judge;
-use zettel_search_eval::texts::{Known, SHOWN, lists_of_ana};
+use zettel_search_eval::texts::{Known, More, SHOWN, lists_of_ana};
 
 /// Pages that are stored together while an index is built.
 const STORED: u32 = 5_000;
@@ -83,7 +83,7 @@ fn build(corpus: &Corpus, folder: &Path) -> Result<(Known, Duration)> {
         let pages = made(corpus, numbers);
         let start = Instant::now();
         for page in pages {
-            known.put(&mut writer, page, Vec::new())?;
+            known.put(&mut writer, page, More::default())?;
         }
         writer.commit()?;
         took += start.elapsed();
@@ -198,7 +198,7 @@ fn one_edit(
             ..corpus.page(number * 7)
         };
         let start = Instant::now();
-        known.put(&mut writer, page, Vec::new())?;
+        known.put(&mut writer, page, More::default())?;
         writer.commit()?;
         let view = index.view(&lists_of_ana(), known.people())?;
         let text = format!("quite new {number}");

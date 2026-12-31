@@ -13,10 +13,13 @@ fn no_kind_of_query_does_worse_than_before() {
     );
 }
 
-/// `web/tooling/judged-switcher.test.ts` compares it with what the switcher shows.
+/// `web/src/features/switcher/judged.test.ts` compares it with what the switcher shows.
 #[test]
 fn the_sheet_of_the_switcher_is_what_is_found() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/switcher.tsv");
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../web/src/features/switcher/judged.tsv"
+    );
     let expected = std::fs::read_to_string(path).unwrap_or_default();
     assert!(
         switcher_sheet().unwrap() == expected,

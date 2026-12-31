@@ -2,15 +2,18 @@
 
 use std::cmp::Ordering;
 
+use crate::body::presence;
 use crate::constants::{
-    AUTHOR, BODY, DEPTH, DEPTH_MOST, FAVOURITE, LENGTH, MISSING_POWER, PROXIMITY, RECENCY,
-    RECENCY_HALF_LIFE, SCORE_STEPS, TITLE, TITLE_COVERAGE, TITLE_ORDER, USUAL_WORDS, VERBATIM,
-    VISITS, VISITS_FULL, VISITS_HALF_LIFE, WHOLE, WHOLE_RESPELLED, WHOLE_TITLE,
+    ABOVE, ALL_OF_IT, AS_TYPED, AUTHOR, BODY, DEPTH, DEPTH_MOST, FAVOURITE, LENGTH, MISSING_POWER,
+    PRESENT, PROXIMITY, RECENCY, RECENCY_HALF_LIFE, SCORE_STEPS, TITLE, TITLE_COVERAGE,
+    TITLE_ORDER, USUAL_WORDS, VERBATIM, VISITS, VISITS_FULL, VISITS_HALF_LIFE, WHOLE_TITLE,
 };
+use crate::evidence::Proof;
 use crate::share::Share;
 use crate::stage::Certainty;
 use crate::tally::Mean;
 use crate::terms::Terms;
+use crate::termset::TermSet;
 use crate::title::TitleMatch;
 
 /// Everything that decides where a page stands among the results of one person.
@@ -19,6 +22,8 @@ pub struct Signals {
     pub title: TitleMatch,
     /// `None` where only titles are searched, as in the browser.
     pub body: Option<BodyMatch>,
+    /// The terms that the title of a page above has.
+    pub place: TermSet,
     pub standing: Standing,
     pub whole: Whole,
 }
@@ -26,14 +31,16 @@ pub struct Signals {
 /// How well the text of a page answers a query.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BodyMatch {
-    /// The strength of each term, in the order of [`Terms::terms`].
-    pub per_term: Vec<Share>,
-    /// The number of terms over the length of the shortest stretch that has them all.
+    /// How strong each term is in it, in the order of [`Terms::terms`].
+    pub per_term: Vec<Option<Proof>>,
+    /// See [`nearness`](crate::nearness()).
     pub nearness: Share,
     /// The longest run of typed words in it, as [`Wording::share`](crate::Wording::share) counts it.
     pub verbatim: Share,
     /// The length of the text.
     pub words: u32,
+    /// The terms that one passage of it has, see [`passage`](crate::passage()).
+    pub passage: TermSet,
 }
 
 /// What a page has going for it whatever is searched for.
@@ -83,15 +90,17 @@ pub enum Authorship {
 pub enum Whole {
     /// Every word, and the title has no other. Nothing comes before that.
     Title,
-    /// Every word as typed.
+    /// Every word, each certainly the one that was typed.
     AsTyped,
-    /// Every word, but some in another spelling, or read on another keyboard layout.
+    /// Every word, but something is only taken for one of them.
     Respelled,
+    /// Every word, but in a long text they are far apart.
+    Scattered,
     /// Not every word.
     WordMissing,
 }
 
-/// Where a page stands. A higher score comes first.
+/// Where a page stands. A higher score comes first, and nothing else decides: that it is sure is a part of the score.
 ///
 /// It is rounded far below any difference that matters, because logarithms differ in their last
 /// digits between a browser and a server.
@@ -187,8 +196,7 @@ impl PartialOrd for Score {
 
 impl Ord for Score {
     fn cmp(&self, other: &Self) -> Ordering {
-        let is_surer = other.certainty.cmp(&self.certainty);
-        is_surer.then(self.points.total_cmp(&other.points))
+        self.points.total_cmp(&other.points)
     }
 }
 
@@ -196,39 +204,70 @@ impl Ord for Score {
 #[must_use]
 pub fn score(signals: &Signals, terms: &Terms) -> Score {
     let whole = match signals.whole {
-        Whole::Title => WHOLE_TITLE,
-        Whole::AsTyped => WHOLE,
-        Whole::Respelled => WHOLE_RESPELLED,
-        Whole::WordMissing => 0.0,
+        Whole::Title => ALL_OF_IT + WHOLE_TITLE,
+        Whole::AsTyped => ALL_OF_IT + AS_TYPED,
+        Whole::Respelled => ALL_OF_IT,
+        Whole::Scattered | Whole::WordMissing => 0.0,
     };
     Score::new(whole + relevance(signals, terms) + signals.standing.worth())
+}
+
+impl Signals {
+    /// The terms that the page is about: in its title, in the title of a page above it, or in one passage of its text.
+    pub(crate) fn firm(&self) -> TermSet {
+        let mut titles = TermSet::NONE;
+        for (at, proof) in self.title.per_term.iter().enumerate() {
+            if proof.is_some() {
+                titles.insert(at);
+            }
+        }
+        let passage = self
+            .body
+            .as_ref()
+            .map_or(TermSet::NONE, |body| body.passage);
+        titles.with(self.place).with(passage)
+    }
 }
 
 /// How well the page answers the query, whoever asks.
 fn relevance(signals: &Signals, terms: &Terms) -> f64 {
     let (title, body) = (&signals.title, signals.body.as_ref());
-    let has = |shares: &[Share], at: usize| shares.get(at).is_some_and(|share| !share.is_none());
-    let present: Vec<Share> = (0..terms.terms.len())
-        .map(|at| {
-            let in_body = body.is_some_and(|body| has(&body.per_term, at));
-            if in_body || has(&title.per_term, at) {
-                Share::ALL
-            } else {
-                Share::NONE
-            }
-        })
+    let proof = |at: usize| {
+        let in_body = body.and_then(|body| body.per_term.get(at));
+        let all = title.per_term.get(at).into_iter().chain(in_body);
+        all.copied().flatten().reduce(Proof::or)
+    };
+    let own = |at| proof(at).is_some();
+    // What only a page above has is there for sure.
+    let presence_of = |at| match proof(at) {
+        Some(proof) if !signals.place.has(at) => proof.presence(),
+        Some(_) | None => Share::ALL.get(),
+    };
+    let is_there = |is_there: bool| if is_there { Share::ALL } else { Share::NONE };
+    let count = 0..terms.terms.len();
+    let above: Vec<Share> = count
+        .clone()
+        .map(|at| is_there(signals.place.has(at)))
         .collect();
+    let mut loose = TermSet::NONE;
+    count.filter(|at| own(*at)).for_each(|at| loose.insert(at));
+    let firm = signals.firm().among(loose.with(signals.place));
+    let shares = |proofs: &[Option<Proof>]| -> Vec<Share> {
+        let share = |proof: &Option<Proof>| proof.map_or(Share::NONE, Proof::share);
+        proofs.iter().map(share).collect()
+    };
     let answered = Answered {
-        title: by_rarity(&title.per_term, terms).get(terms),
+        title: by_rarity(&shares(&title.per_term), terms).get(terms),
         coverage: title.coverage,
         order: title.order,
+        above: by_rarity(&above, terms).get(terms),
         body: body.map(|body| InText {
-            answered: by_rarity(&body.per_term, terms).get(terms),
+            answered: by_rarity(&shares(&body.per_term), terms).get(terms),
             nearness: body.nearness,
             verbatim: body.verbatim,
             words: body.words,
         }),
-        present: by_rarity(&present, terms).of_required(terms).get(),
+        present: presence(firm, loose, terms, presence_of).get(),
     };
     answered.points()
 }
@@ -238,6 +277,8 @@ struct Answered {
     title: f64,
     coverage: Share,
     order: Share,
+    /// What the pages above it have.
+    above: f64,
     body: Option<InText>,
     /// How much of the query it has at all.
     present: f64,
@@ -266,7 +307,7 @@ impl Answered {
                 + PROXIMITY * body.nearness.get()
                 + VERBATIM * body.verbatim.get()
         });
-        let points = in_title + in_body;
+        let points = PRESENT + in_title + in_body + ABOVE * self.above;
         // Most pages have all of it, and a power takes longer than the rest.
         if self.present < 1.0 {
             points * self.present.powf(MISSING_POWER)
@@ -283,6 +324,8 @@ pub struct Outlook {
     pub title: f64,
     /// About how much of its title is part of an answer.
     pub coverage: Share,
+    /// How much of the query the pages above it have, likewise.
+    pub above: f64,
     pub body: Option<InText>,
     /// How much of the query it has at all, by rarity.
     pub present: Share,
@@ -295,6 +338,7 @@ pub fn estimate(outlook: &Outlook, worth: f64) -> Score {
         title: outlook.title,
         coverage: outlook.coverage,
         order: Share::NONE,
+        above: outlook.above,
         body: outlook.body,
         present: outlook.present.get(),
     };

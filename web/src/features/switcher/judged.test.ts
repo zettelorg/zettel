@@ -1,15 +1,13 @@
-import { readFileSync } from "node:fs";
-
 import { expect, it } from "vitest";
 
-import { lists, setUp, textSource } from "@/features/switcher/model-testing";
 import { aNode } from "@/test/pages";
 import { aHit } from "@/test/search";
 
-/** The queries that `cargo test -p zettel-search-eval` judges, and what the switcher shows of what is found for them. */
-const sheet = new URL("../../crates/search-eval/tests/switcher.tsv", import.meta.url);
+// The queries that the quality gate of the search judges, and what the switcher shows for them.
+import sheet from "./judged.tsv?raw";
+import { lists, setUp, textSource } from "./model-testing";
 
-const lines = readFileSync(sheet, "utf8")
+const lines = sheet
   .split("\n")
   .filter((line) => line !== "" && !line.startsWith("#"))
   .map((line) => line.split("\t"));
@@ -32,7 +30,7 @@ function shownFor(text: string, titles: readonly string[], server: readonly stri
       nodes([hit]).map((page) => aHit(page, { certainty: isGuess(hit) ? "guessed" : "complete" })),
     ),
   );
-  const ids = new Map([...pages].map(([name, { id }]) => [id as string, name]));
+  const ids = new Map<string, string>([...pages].map(([name, { id }]) => [id, name]));
   return model.view().rows.flatMap(({ key }) => ids.get(key) ?? []);
 }
 

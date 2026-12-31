@@ -2,7 +2,9 @@
 
 use zettel_text::{Pattern, WordEnd};
 
-use crate::constants::{JOINED, SPLIT, SPLIT_DIGITS, SPLIT_LETTERS, SPLIT_WORD};
+use crate::constants::{SPLIT, SPLIT_DIGITS, SPLIT_LETTERS, SPLIT_WORD};
+use crate::evidence::{Evidence, Proof};
+use crate::joined::joined_as_one;
 use crate::quality::is_number;
 use crate::terms::{Alternative, Form};
 use crate::vocabulary::Vocabulary;
@@ -32,7 +34,7 @@ pub(crate) fn split(word: &str, words: &dyn Vocabulary) -> Option<Alternative> {
     let (_, (first, second)) = best?;
     Some(if is_number {
         // Digits apart from each other are other numbers.
-        Alternative::phrase(&[first, second], JOINED)
+        Alternative::phrase(&[first, second], joined_as_one())
     } else {
         let parts = [first, second].map(|part| Pattern {
             text: part.to_owned(),
@@ -40,7 +42,7 @@ pub(crate) fn split(word: &str, words: &dyn Vocabulary) -> Option<Alternative> {
         });
         Alternative {
             form: Form::All(parts.to_vec()),
-            credit: SPLIT,
+            proof: Proof::new(Evidence::Respelled, SPLIT),
         }
     })
 }

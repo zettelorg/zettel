@@ -11,6 +11,7 @@
 //! | the same with other spellings                   | [`respell()`]                   |
 //! | which steps a search takes                      | [`Steps`]                       |
 //! | what they have found                            | [`Found`]                       |
+//! | what is sure and what is a guess                | [`Evidence`]                    |
 //! | how well a word of a title answers a typed one  | [`quality()`]                   |
 //! | how well a title answers a query                | [`match_title`]                 |
 //! | the order of the results                        | [`score()`]                     |
@@ -25,7 +26,9 @@ mod best;
 mod body;
 mod compounds;
 pub mod constants;
+mod copies;
 mod dates;
+mod evidence;
 mod found;
 mod index;
 mod inside;
@@ -42,16 +45,22 @@ mod stage;
 mod steps;
 mod tally;
 mod terms;
+mod termset;
 mod title;
 mod umlauts;
 mod understand;
+mod unspaced;
 mod vocabulary;
 mod wording;
 
 #[cfg(test)]
+mod order_tests;
+#[cfg(test)]
 mod testing;
 
-pub use body::{Seen, nearness, strength};
+pub use body::{Seen, Times, nearness, passage, presence, strength};
+pub use copies::copies_last;
+pub use evidence::{Evidence, Proof};
 pub use found::{Found, FoundBy, Hit, best_name};
 pub use index::{Mark, TitleHit, TitleIndex, TitleRow};
 pub use quality::{Likeness, quality};
@@ -63,9 +72,10 @@ pub use score::{
 pub use share::Share;
 pub use spelling::Speller;
 pub use stage::{Certainty, Stage};
-pub use steps::{Spelling, Step, Steps};
+pub use steps::{Judged, Spelling, Step, Steps};
 pub use tally::{Mean, Tally};
 pub use terms::{Alternative, Form, Rarity, Reading, Term, Terms, Typing};
+pub use termset::TermSet;
 pub use title::{Title, TitleMatch, has_form, match_title};
 pub use understand::{understand, understand_in_parts};
 pub use vocabulary::{Errors, FirstLetter, Similar, Vocabulary};

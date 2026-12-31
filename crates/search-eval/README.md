@@ -52,7 +52,7 @@ something against pages that name it, places in the tree, tags. `birdhouse-messy
 an import: empty pages, many with one title, copies, commands, and one enormous page with every word.
 
 Every query is asked at three entrances: the route, the titles of the browser, and the list of the quick switcher.
-`web/tooling/judged-switcher.test.ts` compares that list with what the switcher shows.
+`web/src/features/switcher/judged.test.ts` compares that list with what the switcher shows.
 
 **Two halves.** Of each kind in each set, every second query by a number made of its text is held out. Fit rules and numbers to the
 others alone, and look at the marks of the held-out ones once a change is made: `--example birdhouse` shows them only with

@@ -1,7 +1,7 @@
 use zettel_text::title_words;
 
 use super::*;
-use crate::body::strength;
+use crate::body::{Times, strength};
 use crate::score::{Authorship, Days, Favourite};
 use crate::share::Share;
 use crate::terms::Term;
@@ -26,27 +26,32 @@ fn judged(step: &Step, title: &str, in_text: &[usize]) -> Option<Score> {
     let words = title_words(title);
     let texts: Vec<_> = words.words.iter().map(|word| word.text()).collect();
     let share = |at: usize| {
-        let times = usize::from(in_text.contains(&at));
-        strength(times, Share::ALL)
+        let times = Times {
+            all: u32::from(in_text.contains(&at)),
+            ..Times::default()
+        };
+        strength(times, Proof::FULL)
     };
     let body = BodyMatch {
         per_term: (0..step.terms.terms.len()).map(share).collect(),
         nearness: Share::NONE,
         verbatim: Share::NONE,
         words: 50,
+        passage: TermSet::ALL,
     };
     let title = Title {
         words: &texts,
         joined: &[],
     };
-    step.judge("", title, Some(&body), STANDING)
+    let judged = step.judge("", title, (Some(&body), TermSet::NONE), STANDING);
+    judged.map(|judged| judged.score)
 }
 
 #[test]
 fn in_the_last_step_one_known_word_is_enough_and_the_rarest_counts_most() {
     let words = Words::new(1_000, &[("wine", 90), ("goes", 200), ("goulash", 2)]);
     let step = step_of(
-        Stage::Rarest,
+        Stage::SomeMissing,
         "which wine goes with goulash and spatzle",
         &words,
     );
@@ -67,19 +72,31 @@ fn in_the_last_step_one_known_word_is_enough_and_the_rarest_counts_most() {
     assert!(goulash > wine && wine > goes && goes.is_some());
 }
 
-/// "acknowlegement" in somebody's notes is no better than a page with the right word.
+/// "acknowlegement" in somebody's notes is on a page, so it is what was typed, however many pages have the right word.
 #[test]
-fn a_mistake_that_somebody_else_made_too_is_only_a_guess() {
-    let certainty = |right: u32, title: &str, in_text: &[usize]| {
-        let words = Words::new(1_000, &[("acknowlegement", 1), ("acknowledgement", right)]);
-        let step = step_of(Stage::Typed, "acknowlegement ", &words);
-        judged(&step, title, in_text).map(Score::certainty)
-    };
-    assert_eq!(certainty(9, "Notes", &[0]), Some(Certainty::Guessed));
-    // Whoever writes it in a title means it, and so does everybody if it is hardly rarer than the other.
-    assert_eq!(
-        certainty(9, "Acknowlegement", &[0]),
-        Some(Certainty::Complete)
-    );
-    assert_eq!(certainty(4, "Notes", &[0]), Some(Certainty::Complete));
+fn a_word_that_a_page_has_is_never_taken_for_a_mistake() {
+    let words = Words::new(1_000, &[("acknowlegement", 1), ("acknowledgement", 900)]);
+    let step = step_of(Stage::Typed, "acknowlegement ", &words);
+    let score = judged(&step, "Notes", &[0]);
+    assert_eq!(score.map(Score::certainty), Some(Certainty::Complete));
+    let step = step_of(Stage::Respelled, "acknowlegement ", &words);
+    assert_eq!(step.spellings().count(), 0);
+}
+
+/// A dash excludes a word, but where that leaves nothing it was a dash.
+#[test]
+fn an_exclusion_that_leaves_nothing_is_none() {
+    let words = Words::new(1_000, &[("git", 5), ("push", 5), ("force", 5)]);
+    let mut steps = Steps::new("git push -force", Typing::Finished, &words);
+    let mut excluded = Vec::new();
+    while let Some(step) = steps.next(0, &words) {
+        excluded.push((step.stage, step.terms.excluded.len()));
+    }
+    assert!(excluded.contains(&(Stage::Typed, 1)));
+    assert!(excluded.contains(&(Stage::SomeMissing, 0)), "{excluded:?}");
+    let mut steps = Steps::new("git push -force", Typing::Finished, &words);
+    while let Some(step) = steps.next(2, &words) {
+        let is_title = matches!(step.stage, Stage::Title | Stage::InTitle);
+        assert_eq!(step.terms.excluded.len(), usize::from(!is_title));
+    }
 }

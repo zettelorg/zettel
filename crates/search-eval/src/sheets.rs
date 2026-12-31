@@ -51,7 +51,7 @@ pub fn below(floor: &str) -> Result<Vec<String>> {
 const IN_SHEET: usize = 8;
 
 /// What the browser and the server find for the queries for tuning, the first few each, and what the switcher shows of
-/// it, for `tests/switcher.tsv`.
+/// it, for `web/src/features/switcher/judged.tsv`.
 pub fn switcher_sheet() -> Result<String> {
     let mut sheet =
         "# text, titles, pages of the server, what is shown. A guess has a question mark.\n"

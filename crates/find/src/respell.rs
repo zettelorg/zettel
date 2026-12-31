@@ -1,12 +1,13 @@
 //! Other spellings, for words that may be typed wrong.
 
-use zettel_text::{Pattern, WordEnd, stem};
+use zettel_text::{INITIALS, Pattern, WordEnd, inflected, initials};
 
 use crate::best::best;
 use crate::constants::{
-    COST_BEGINNING, COST_COMMON, FORM, LEAST_RARITY, MUCH_COMMONER, ONE_ERROR, ONLY_BEGINNING,
-    OTHER_FIRST_LETTER, PER_ERROR, SPELLINGS, STARTS, TWO_ERRORS, TWO_ERRORS_IF_NEEDED,
+    COST_BEGINNING, COST_COMMON, LEAST_RARITY, MOST_FORM, ONE_ERROR, ONLY_BEGINNING,
+    OTHER_FIRST_LETTER, PER_ERROR, SPELLINGS, START, TWO_ERRORS, TWO_ERRORS_IF_NEEDED,
 };
+use crate::evidence::{Evidence, Proof};
 use crate::inside;
 use crate::quality::is_long_enough;
 use crate::share::Share;
@@ -33,8 +34,6 @@ enum Doubt {
     /// No page has it, but other forms of it are common. A better spelling of those is wanted:
     /// "insurence" has the stem of `insurance`.
     FormsOnly,
-    /// This many pages have it, which is few.
-    Rare(u32),
 }
 
 /// A word that may have been meant.
@@ -45,8 +44,7 @@ struct Guess {
     has_other_first_letter: bool,
 }
 
-/// Adds other spellings to words that no page has, and to rare ones with a much more common
-/// neighbour. What was typed stays.
+/// Adds other spellings to words that no page has, and to nothing else. What was typed stays.
 pub fn respell(mut terms: Terms, words: &dyn Vocabulary) -> Respelled {
     let mut is_changed = false;
     for term in &mut terms.terms {
@@ -61,6 +59,7 @@ pub fn respell(mut terms: Terms, words: &dyn Vocabulary) -> Respelled {
         weigh(term, words);
         term.rarity = term.rarity.at_least(LEAST_RARITY);
     }
+    is_changed |= shorten(&mut terms, words);
     if is_changed {
         Respelled::Changed(terms)
     } else {
@@ -68,20 +67,31 @@ pub fn respell(mut terms: Terms, words: &dyn Vocabulary) -> Respelled {
     }
 }
 
-/// The places of the required terms that a page has as they were typed, but far more pages have something that
-/// is spelled almost like that.
-pub(crate) fn doubted(terms: &Terms, words: &dyn Vocabulary) -> Vec<usize> {
-    let terms = terms.terms.iter().enumerate();
-    let is_doubted = |term: &Term| match doubt(term, words) {
-        Some((typed, doubt @ Doubt::Rare(_))) => {
-            typed.text.chars().all(char::is_alphabetic) && !guesses(typed, doubt, words).is_empty()
+/// Lets words side by side also mean the abbreviation of them, if a page has it: a "standard operating procedure" is an
+/// `sop`. Says whether there is one.
+fn shorten(terms: &mut Terms, words: &dyn Vocabulary) -> bool {
+    let typed = |term: &Term| term.typed.as_ref().map(|typed| typed.text.clone());
+    // What is no single word ends a run of them.
+    let typed = terms
+        .terms
+        .iter()
+        .map(|term| typed(term).unwrap_or_default());
+    let typed: Vec<String> = typed.collect();
+    let typed: Vec<&str> = typed.iter().map(String::as_str).collect();
+    let mut is_changed = false;
+    for (short, run) in initials(&typed) {
+        if words.count(&short, WordEnd::Whole) == 0 {
+            continue;
         }
-        Some((_, Doubt::Unknown | Doubt::FormsOnly)) | None => false,
-    };
-    terms
-        .filter(|(_, term)| is_doubted(term))
-        .map(|(at, _)| at)
-        .collect()
+        let proof = Proof::new(Evidence::Initials, Share::ALL);
+        let short = Alternative::word(short, WordEnd::Whole, proof);
+        for term in terms.terms.get_mut(run).into_iter().flatten() {
+            term.offer(short.clone());
+            weigh(term, words);
+            is_changed = true;
+        }
+    }
+    is_changed
 }
 
 fn spellings(term: &Term, words: &dyn Vocabulary) -> Vec<Alternative> {
@@ -90,15 +100,24 @@ fn spellings(term: &Term, words: &dyn Vocabulary) -> Vec<Alternative> {
     };
     let is_word = typed.text.chars().all(char::is_alphabetic);
     let mut found = Vec::new();
-    if is_word && let Some((begins, alternative)) = beginning(typed, doubt, words) {
+    if is_word
+        && doubt == Doubt::Unknown
+        && let Some((begins, alternative)) = beginning(typed, words)
+    {
         found.push(alternative);
         // The word is only unfinished. No guess is better than that.
-        if doubt == Doubt::Unknown && !is_rare(begins, words.pages()) {
+        if !is_rare(begins, words.pages()) {
             return found;
         }
     }
     if doubt == Doubt::Unknown {
         found.extend(split(&typed.text, words));
+    }
+    if is_word && doubt == Doubt::Unknown && INITIALS.contains(&typed.text.chars().count()) {
+        found.push(Alternative {
+            form: Form::Initials(typed.text.clone()),
+            proof: Proof::new(Evidence::Initials, Share::ALL),
+        });
     }
     if is_word {
         let guesses = guesses(typed, doubt, words);
@@ -110,42 +129,42 @@ fn spellings(term: &Term, words: &dyn Vocabulary) -> Vec<Alternative> {
     found
 }
 
-/// The typed word, if there is reason to doubt it. Only the word as spelled counts here.
+/// The typed word, if there is reason to doubt it. **A word that is on a page is never taken for a typing error**, however
+/// few pages have it. Only the word as spelled counts here.
 fn doubt<'t>(term: &'t Term, words: &dyn Vocabulary) -> Option<(&'t Pattern, Doubt)> {
     let typed = term.typed.as_ref().filter(|_| term.is_required())?;
-    let doubt = match words.count(&typed.text, typed.end) {
-        0 if is_rare(term.pages, words.pages()) => Doubt::Unknown,
-        0 => Doubt::FormsOnly,
-        pages if is_rare(pages, words.pages()) => Doubt::Rare(pages),
-        _ => return None,
+    if words.count(&typed.text, typed.end) > 0 {
+        return None;
+    }
+    let forms = inflected(&typed.text).map_or(0, |form| words.count_forms(&form));
+    let doubt = if is_rare(forms, words.pages()) {
+        Doubt::Unknown
+    } else {
+        Doubt::FormsOnly
     };
     Some((typed, doubt))
 }
 
 /// Longer words that begin with this one, although another word follows it: "passw res". Also how
 /// many pages have one.
-fn beginning(typed: &Pattern, doubt: Doubt, words: &dyn Vocabulary) -> Option<(u32, Alternative)> {
-    let own = match doubt {
-        Doubt::Unknown => 0,
-        Doubt::Rare(pages) => pages,
-        Doubt::FormsOnly => return None,
-    };
+fn beginning(typed: &Pattern, words: &dyn Vocabulary) -> Option<(u32, Alternative)> {
     let is_open = typed.end == WordEnd::Open;
     if is_open || !is_long_enough(&typed.text) {
         return None;
     }
     let begins = words.count(&typed.text, WordEnd::Open);
-    let alternative = Alternative::word(&typed.text, WordEnd::Open, STARTS);
-    (begins > own).then_some((begins, alternative))
+    let proof = Proof::new(Evidence::Beginning, START);
+    let alternative = Alternative::word(&typed.text, WordEnd::Open, proof);
+    (begins > 0).then_some((begins, alternative))
 }
 
 /// The most likely words that `typed` is a misspelling of, the best first.
 fn guesses(typed: &Pattern, doubt: Doubt, words: &dyn Vocabulary) -> Vec<Guess> {
     let length = typed.text.chars().count();
-    let most = match (length, doubt) {
-        (..ONE_ERROR, _) => return Vec::new(),
-        (_, Doubt::Rare(_)) | (..TWO_ERRORS, _) => Errors::One,
-        (_, Doubt::Unknown | Doubt::FormsOnly) => Errors::Two,
+    let most = match length {
+        ..ONE_ERROR => return Vec::new(),
+        ONE_ERROR..TWO_ERRORS => Errors::One,
+        _ => Errors::Two,
     };
     let at_worst = if doubt == Doubt::Unknown && length >= TWO_ERRORS_IF_NEEDED {
         Errors::Two
@@ -156,9 +175,9 @@ fn guesses(typed: &Pattern, doubt: Doubt, words: &dyn Vocabulary) -> Vec<Guess> 
     // Looking takes long, so it is done once for both numbers of errors. The longer words come first: the
     // whole ones are among them, and are remembered.
     let same = FirstLetter::Same;
-    let longer = match (doubt, typed.end) {
-        (Doubt::Rare(_), _) | (_, WordEnd::Whole) => Vec::new(),
-        (Doubt::Unknown | Doubt::FormsOnly, WordEnd::Open) => look(at_worst, WordEnd::Open, same),
+    let longer = match typed.end {
+        WordEnd::Whole => Vec::new(),
+        WordEnd::Open => look(at_worst, WordEnd::Open, same),
     };
     let whole = look(at_worst, WordEnd::Whole, same);
     let within = |most| guesses_within(most, typed, doubt, (&whole, &longer));
@@ -187,16 +206,13 @@ fn guesses_within(
     let whole: Vec<&Similar> = whole.iter().filter(is_near).collect();
     let is_longer = |longer: &&Similar| whole.iter().all(|whole| whole.word != longer.word);
     let longer = longer.iter().filter(is_near).filter(is_longer);
-    let own_stem = stem(&typed.text);
+    let own_form = inflected(&typed.text);
     let is_wanted = |found: &&Similar| {
-        let is_form = || own_stem.is_some() && stem(&found.word) == own_stem;
+        let is_form = || own_form.is_some() && inflected(&found.word) == own_form;
         found.word.chars().all(char::is_alphabetic)
             && match doubt {
                 Doubt::Unknown => true,
                 Doubt::FormsOnly => is_form(),
-                Doubt::Rare(pages) => {
-                    found.pages >= pages.saturating_mul(MUCH_COMMONER) && !is_form()
-                }
             }
     };
     let first = typed.text.chars().next();
@@ -219,8 +235,9 @@ impl Guess {
         self.sum(1.0, 0.0, COST_BEGINNING) - COST_COMMON * common
     }
 
-    fn credit(&self) -> Share {
-        Share::new(1.0 - self.sum(PER_ERROR, OTHER_FIRST_LETTER, ONLY_BEGINNING))
+    fn proof(&self) -> Proof {
+        let right = Share::new(1.0 - self.sum(PER_ERROR, OTHER_FIRST_LETTER, ONLY_BEGINNING));
+        Proof::new(Evidence::Respelled, right)
     }
 
     /// What is wrong with it, at so much for each error, another first letter, and a missing end.
@@ -233,11 +250,11 @@ impl Guess {
 
     /// The word, and its other forms.
     fn alternatives(&self) -> impl Iterator<Item = Alternative> {
-        let credit = self.credit();
-        let word = Alternative::word(&self.found.word, WordEnd::Whole, credit);
-        let forms = stem(&self.found.word).map(|stem| Alternative {
-            form: Form::Stem(stem),
-            credit: credit.times(FORM),
+        let proof = self.proof();
+        let word = Alternative::word(&self.found.word, WordEnd::Whole, proof);
+        let forms = inflected(&self.found.word).map(|form| Alternative {
+            form: Form::Stem(form),
+            proof: proof.weakened(MOST_FORM),
         });
         std::iter::once(word).chain(forms)
     }

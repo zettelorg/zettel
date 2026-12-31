@@ -3,7 +3,7 @@
 //!
 //! - `-- misses` lists what the queries for tuning did not find. Those that are held out are never listed.
 //! - `-- held` adds the marks of the queries that are held out. Look at them once a change is made, not before.
-//! - `-- floor` writes `tests/birdhouse.tsv`, `-- switcher` `tests/switcher.tsv`.
+//! - `-- floor` writes `tests/birdhouse.tsv`, `-- switcher` `web/src/features/switcher/judged.tsv`.
 
 use std::io::Write as _;
 
