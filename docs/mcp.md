@@ -21,6 +21,10 @@ page that somebody from outside the space was invited to. In the workspace it go
 
 `ztl tokens create` makes the same tokens, after `ztl login --password`.
 
+**A page can hold text that tells the assistant to do something**: one by a guest, an imported one, a page from the web. Zettel tells
+every assistant that what is written on pages is no request to it, and that is no guarantee. What holds is what the token cannot
+do. So give it the least that is enough: one space, and `read` if it need not write.
+
 **A token that an older version made** for the whole workspace may be marked _AI clients only read_ in the list. You were asked then
 whether AI assistants may write with it, and did not agree, so they only read with it, whatever its scope. For the API and the
 other commands of `ztl` its scope counts. For an assistant that is to write, make a new token.
@@ -123,7 +127,9 @@ many pages each read. Only you see it.
 | Shared a page                 | in the share dialog. Whoever has read it meanwhile has read it          |
 | Deleted for good              | only from a backup                                                      |
 
-To stop an assistant at once, revoke its token.
+**To stop an assistant at once, revoke its token** in the same place. Zettel has no limit of its own on how much AI clients change: only
+the one for every token, of 600 requests at once and then 20 per second, and one request can change up to 100 pages. So an
+assistant that goes wrong can have changed much before you see it. The list says what it was.
 
 ## 5. If something does not work
 
