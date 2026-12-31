@@ -227,7 +227,12 @@ function NewLine({ set, index, style, state, isFirst }: NewLineProps) {
               desk.writes.leave(cell());
               setId(newId());
             }}
-            onEnd={(onward) => onSave(typed.current, onward)}
+            onEnd={(onward) => {
+              // It is made once. A field that is left without a word makes nothing.
+              const title = typed.current;
+              typed.current = "";
+              onSave(title, onward);
+            }}
           />
         )}
       </div>
