@@ -144,13 +144,13 @@ describe("the report before an import", () => {
       within(differ)
         .getAllByRole("heading", { level: 4 })
         .map((group) => group.textContent),
-    ).toEqual(["Empty pages", "Kept, and different from the original"]);
+    ).toEqual(["Empty and damaged pages", "Kept, and different from the original"]);
     expect(
       within(differ)
         .getAllByRole("listitem")
         .map((line) => line.textContent),
     ).toEqual([
-      "Notes whose content is damaged in the export.2× times",
+      "Notes or pages that are damaged in the export. What can be read of them is there.2× times",
       "Formatting that Zettel does not have, such as subscript or a font size. The text is kept.312× timesin 41 notes",
       "To-do items in a state other than open and done. They become open.40× timesin 1 note",
     ]);

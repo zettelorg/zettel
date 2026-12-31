@@ -13,6 +13,7 @@
 //! list counts: `Nest` in `filled.rs` has one with other readers on each step of the way.
 
 mod asked;
+mod assistant;
 mod databases;
 mod filled;
 mod forms;
@@ -138,7 +139,7 @@ async fn everything(plans: Plans) -> Result<(BTreeMap<Asked, Work>, BTreeSet<Str
     let [(_, _, owner), _, (_, _, member), _, (_, _, program), _] = &readers[..] else {
         anyhow::bail!("six of them");
     };
-    asked::asks_the_assistant(&mut round, &filled, member).await?;
+    assistant::asks(&mut round, &filled, member).await?;
     for (who, scope) in [("owner", owner), ("member", member), ("program", program)] {
         asked::changes(&mut round, &filled, (who, scope)).await?;
         several::changes(&mut round, &filled, (who, scope)).await?;

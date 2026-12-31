@@ -51,6 +51,7 @@ import type {
   PropertyId,
   ViewId,
   ViewVersion,
+  TextHelpId,
   ThreadId,
   Timestamp,
   TokenActivityId,
@@ -101,6 +102,7 @@ export interface WireIds {
   PropertyId: PropertyId;
   ViewId: ViewId;
   ViewVersion: ViewVersion;
+  TextHelpId: TextHelpId;
   ThreadId: ThreadId;
   TokenActivityId: TokenActivityId;
   TreeItemId: TreeItemId;
@@ -390,10 +392,7 @@ export function restoredTreeHead(saved: unknown): SavedTreeHead | null {
   return whole ? (saved as SavedTreeHead) : null;
 }
 
-/**
- * One part of a saved tree, or `null` when it is no list. Like the rest of a copy, what is inside
- * was a response once, and the head's `buster` drops a tree of another build.
- */
+/** One part of a saved tree, or `null` when it is no list. The head's `buster` drops that of another build. */
 export function restoredPages(saved: unknown): PageNode[] | null {
   return Array.isArray(saved) ? (saved as PageNode[]) : null;
 }

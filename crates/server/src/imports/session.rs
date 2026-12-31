@@ -128,23 +128,15 @@ pub(super) struct Session<R> {
 
 impl<R> Session<R> {
     /// The export, and what its pages depend on beside it. They may take so much memory.
-    pub(super) fn split(&mut self, room: usize) -> (&mut Source<R>, Beside<'_>) {
+    pub(super) fn split(&mut self, (room, is_all): (usize, bool)) -> (&mut Source<R>, Beside<'_>) {
         let beside = Beside {
             places: &self.places,
             max_file_bytes: self.max_file_bytes,
             importer: self.importer,
             room,
+            is_all,
         };
         (&mut self.export, beside)
-    }
-
-    pub(super) fn beside(&self, room: usize) -> Beside<'_> {
-        Beside {
-            places: &self.places,
-            max_file_bytes: self.max_file_bytes,
-            importer: self.importer,
-            room,
-        }
     }
 
     /// So much memory is there for it now. What it does not take itself is for the work on it.

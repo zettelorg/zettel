@@ -183,6 +183,9 @@ export const sentences = {
   public_link_created: ({ actor, page }) =>
     `${actor} made a public link: anybody who has it can read ${page}.`,
   public_link_changed: ({ actor, page }) => `${actor} changed a public link of ${page}.`,
+  // The id of the link, and the name of whoever kept it.
+  public_link_taken: ({ actor, page, detail }) =>
+    `${actor} keeps a public link of ${page} now, which ${detail.slice(detail.indexOf(" ") + 1)} kept before.`,
   public_link_renewed: ({ actor, page }) => `${actor} gave a public link of ${page} a new address.`,
   public_link_address_shown: ({ actor, page }) =>
     `${actor} had the address of a public link of ${page} shown again.`,

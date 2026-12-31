@@ -4,8 +4,9 @@ use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, CreatedPublicLink, PagePublicLinks, PublicLink, PublicLinkAddress,
-    PublicLinksAllowed, PublicPage, PublicReach, ShownAddress, WIRE_LIMITS, WorkspacePublicLinks,
+    ApiErrorCode, ChangedPublicLink, CreatedPublicLink, PagePublicLinks, PublicLink,
+    PublicLinkAddress, PublicLinksAllowed, PublicPage, PublicReach, ShownAddress, WIRE_LIMITS,
+    WorkspacePublicLinks,
 };
 use zettel_server::{Config, PublicLinks as Switch};
 
@@ -37,12 +38,7 @@ async fn a_page_gets_links_that_are_changed_and_ended_one_by_one() -> Result<()>
     let now: PagePublicLinks = ask(Method::GET, &all, Value::Null).await?.json()?;
     assert_eq!((now.allowed, now.items.len()), (PublicLinksAllowed::Yes, 0));
     let nothing = links(a, root, Some((stage.public.link, "")));
-    let none = ask(
-        Method::PUT,
-        &nothing,
-        settings(Value::Null, "page", Value::Null),
-    )
-    .await?;
+    let none = ask(Method::PATCH, &nothing, json!({ "shows": "page" })).await?;
     assert_eq!(none.refused_as()?, (404, ApiErrorCode::NotFound));
     for (body, field) in [
         (
@@ -106,7 +102,8 @@ async fn a_page_gets_links_that_are_changed_and_ended_one_by_one() -> Result<()>
     let it = links(a, root, Some((made.link.id, "")));
     let end = "2126-12-25T00:00:00.000000Z";
     let wish = settings(json!("For the auditors"), "page", json!(end));
-    let changed: PublicLink = ask(Method::PUT, &it, wish.clone()).await?.json()?;
+    let changed: ChangedPublicLink = ask(Method::PATCH, &it, wish.clone()).await?.json()?;
+    let changed = changed.link;
     assert_eq!(serde_json::to_value(&changed.settings)?, wish);
     let read: PublicPage = visit(app, first, "").await?.json()?;
     assert_eq!(read.shows, PublicReach::Page);
@@ -261,8 +258,8 @@ async fn taking_a_link_over_leaves_what_was_decided_about_it_meanwhile() -> Resu
 
     // The owner decides that the pages below are not for everybody after all.
     let one = links(a, root, Some((made.link.id, "")));
-    let narrow = settings(json!("For the club"), "page", Value::Null);
-    let narrowed = send(app, &a.owner, Method::PUT, &one, narrow).await?;
+    let narrow = json!({ "shows": "page", "expected_shows": "page_and_below" });
+    let narrowed = send(app, &a.owner, Method::PATCH, &one, narrow).await?;
     assert_eq!(narrowed.status, StatusCode::OK);
     let hidden = StatusCode::NOT_FOUND;
     assert_eq!(visit(app, &secret, &child).await?.status, hidden);

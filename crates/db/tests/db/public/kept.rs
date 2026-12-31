@@ -3,19 +3,20 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
+use serde_json::json;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, NewPlace, PageDraft,
-    PageMove, ParentRef, PartOf, PublicAbove, PublicLinkEnding, PublicLinkPage, PublicLinkSettings,
-    PublicLinksSwitch, PublicReach, SetGrant,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, ChangePublicLink, GrantChange, Grantee,
+    NewPlace, PageDraft, PageMove, ParentRef, PartOf, PublicAbove, PublicLinkEdit,
+    PublicLinkEnding, PublicLinkPage, PublicLinkSettings, PublicLinksSwitch, PublicReach, SetGrant,
 };
 use zettel_db::{Db, Scope};
 use zettel_test_support::fixtures::{PageWorld, PublicLinks, Tree};
 
 use super::{
-    ALONE, FOR_EVER, address, end, end_all, is_no_page, log, new_address, publish, publish_as,
-    title, visitor,
+    ALONE, FOR_EVER, address, end, end_all, is_no_page, log, new_address, opened, publish,
+    publish_as, title, to, visitor,
 };
-use crate::support::{eventually, refused_as, scope, world};
+use crate::support::{eventually, refusal, refused_as, scope, world};
 
 /// Lets somebody do everything.
 pub(super) fn full(to: &Scope) -> SetGrant {
@@ -42,18 +43,73 @@ async fn whoever_changes_a_link_answers_for_it_from_then_on() -> Result<()> {
 
     // With the settings as they are: that is enough to take it over.
     let it = (page, link.id);
-    let taken = db.change_public_link(&owner, it, &link.settings).await?;
-    assert_eq!(taken.kept_by.user_id, owner.user_id());
-    assert_eq!(taken.made_by, link.made_by);
+    let taken = db
+        .change_public_link(&owner, it, &to(&link.settings))
+        .await?;
+    assert_eq!(taken.was, None);
+    assert_eq!(taken.link.kept_by.user_id, owner.user_id());
+    assert_eq!(taken.link.made_by, link.made_by);
     // Once more changes nothing, and is not logged.
-    db.change_public_link(&owner, it, &link.settings).await?;
+    db.change_public_link(&owner, it, &to(&link.settings))
+        .await?;
     db.remove_member(&owner, member.user_id()).await?;
     assert!(visitor(&db, &address).await?.is_some(), "nobody kept it");
-    let expected = [
-        "member-a public_link_created page_and_below",
-        "owner-a public_link_changed page_and_below",
-    ];
+    // The line names the link and who kept it before: whoever did it keeps it now.
+    let taken = format!("owner-a public_link_taken {} member-a", link.id.0);
+    let expected = ["member-a public_link_created page_and_below", &taken];
     assert_eq!(log(&test_db).await?, expected);
+    test_db.close().await
+}
+
+/// Two people change one link at the same time, each something else: both of it is there afterwards. And what one of them
+/// would replace without having seen it is refused.
+#[tokio::test]
+async fn a_change_leaves_what_somebody_else_has_decided_meanwhile() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let (link, _) = publish(&db, &owner, pages.root).await?;
+    let it = (pages.root, link.id);
+    let edit = |body: serde_json::Value| -> Result<PublicLinkEdit> {
+        let said: ChangePublicLink = serde_json::from_value(body)?;
+        said.try_into()
+            .map_err(|wrong| anyhow::anyhow!("{wrong:?}"))
+    };
+    let narrow = edit(json!({ "shows": "page", "expected_shows": "page_and_below" }))?;
+    let rename = edit(json!({ "name": "Press", "expected_name": "" }))?;
+    let (narrowed, renamed) = tokio::join!(
+        db.change_public_link(&owner, it, &narrow),
+        db.change_public_link(&owner, it, &rename),
+    );
+    let undo = narrowed?.was.context("nothing was there")?;
+    renamed?;
+    let both = async || -> Result<PublicLinkSettings> {
+        let page = db
+            .page_access(&owner, pages.root, AccessLevel::Full)
+            .await?;
+        let links = db.page_public_links(&page).await?;
+        Ok(links.items[0].settings.clone())
+    };
+    let now = both().await?;
+    assert_eq!(now.shows, PublicReach::Page);
+    assert_eq!(now.name.map(String::from).as_deref(), Some("Press"));
+
+    // Somebody whose screen still says that it has no name.
+    let stale = edit(json!({ "name": "Radio", "shows": "page_and_below", "expected_name": "" }))?;
+    let refused = refusal(db.change_public_link(&owner, it, &stale).await)?;
+    assert_eq!(
+        (refused.code, refused.field),
+        (ApiErrorCode::ValueChanged, Some("name"))
+    );
+    assert_eq!(
+        both().await?.shows,
+        PublicReach::Page,
+        "a half of it was stored"
+    );
+    // What was there can be sent back, and only once.
+    let undo = PublicLinkEdit::try_from(undo).map_err(|wrong| anyhow::anyhow!("{wrong:?}"))?;
+    db.change_public_link(&owner, it, &undo).await?;
+    assert_eq!(both().await?.shows, PublicReach::PageAndBelow);
     test_db.close().await
 }
 
@@ -69,20 +125,21 @@ async fn whoever_takes_a_link_over_answers_for_it_and_changes_nothing_else() -> 
     let (link, address) = publish(&db, &member, page).await?;
     db.set_page_grant(&member, page, full(&owner)).await?;
     let it = (page, link.id);
-    let narrowed = db.change_public_link(&member, it, &ALONE).await?;
+    let narrowed = db.change_public_link(&member, it, &to(&ALONE)).await?;
 
     let taken = db.keep_public_link(&owner, it).await?;
     assert_eq!(taken.kept_by.user_id, owner.user_id());
     assert_eq!(taken.settings, ALONE);
-    assert_eq!((taken.id, taken.made_by), (link.id, narrowed.made_by));
+    assert_eq!((taken.id, taken.made_by), (link.id, narrowed.link.made_by));
     // Once more changes nothing, and is not logged.
     db.keep_public_link(&owner, it).await?;
     db.remove_member(&owner, member.user_id()).await?;
     assert!(visitor(&db, &address).await?.is_some(), "nobody kept it");
+    let taken = format!("owner-a public_link_taken {} member-a", link.id.0);
     let expected = [
         "member-a public_link_created page_and_below",
         "member-a public_link_changed page",
-        "owner-a public_link_changed page",
+        &taken,
     ];
     assert_eq!(log(&test_db).await?, expected);
     let other = (pages.root, link.id);
@@ -105,6 +162,8 @@ async fn whoever_gives_a_link_a_new_address_answers_for_it_from_then_on() -> Res
     let (new, opens) = address(&owner, link.id);
     let renewed = db.renew_public_link(&owner, page, &new).await?;
     assert_eq!(renewed.kept_by.user_id, owner.user_id());
+    let taken = format!("owner-a public_link_taken {} member-a", link.id.0);
+    assert!(log(&test_db).await?.contains(&taken));
     db.remove_member(&owner, member.user_id()).await?;
     assert!(visitor(&db, &opens).await?.is_some(), "nobody kept it");
     test_db.close().await
@@ -158,12 +217,16 @@ async fn only_full_access_makes_changes_and_ends_a_link() -> Result<()> {
             .create_public_link(who, page, &FOR_EVER, &new_address(who))
             .await;
         assert_eq!(refused_as(made), Some(code));
-        let changed = db.change_public_link(who, (page, link.id), &FOR_EVER).await;
+        let changed = db
+            .change_public_link(who, (page, link.id), &to(&FOR_EVER))
+            .await;
         assert_eq!(refused_as(changed), Some(code));
         let another = address(who, link.id).0;
         let renewed = db.renew_public_link(who, page, &another).await;
         assert_eq!(refused_as(renewed), Some(code));
-        let shown = db.show_public_link_address(who, page, link.id).await;
+        let shown = db
+            .show_public_link_address(who, page, link.id, &opened)
+            .await;
         assert_eq!(refused_as(shown), Some(code));
         assert_eq!(refused_as(end(&db, who, page, link).await), Some(code));
         assert_eq!(refused_as(end_all(&db, who, page).await), Some(code));

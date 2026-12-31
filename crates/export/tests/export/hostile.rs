@@ -12,7 +12,7 @@ use zettel_export::{Exported, MAX_PATH, PageRecord};
 use zettel_text::FoldedName;
 
 use crate::support::{
-    Setting, Sheet, file_id, page_id, space, tag, tag_id, texts, unpacked, user_id, written,
+    Setting, Sheet, file_id, page_id, space, tag, texts, unpacked, user_id, written,
 };
 
 /// What somebody could type to get out of a text, an attribute, a link or a folder.
@@ -140,7 +140,7 @@ fn sheets() -> Vec<Sheet> {
         contents.into_iter().map(Block::new).collect(),
     );
     page.other_names = vec![HOSTILE.to_owned()];
-    page.tags = vec![tag_id(1)];
+    page.tags = vec![tag(1, &HOSTILE.chars().take(50).collect::<String>())];
     page.files = vec![(file_id(1), HOSTILE.to_owned(), b"bytes".to_vec())];
     let name = DisplayName::try_from(HOSTILE.chars().take(100).collect::<String>()).unwrap();
     page.names.people.insert(user_id(1), name);
@@ -157,7 +157,6 @@ fn setting(format: ExportFormat) -> Setting {
     let mut setting = Setting::new(format);
     setting.workspace = HOSTILE.chars().take(100).collect();
     setting.spaces = vec![space(1, &HOSTILE.chars().take(100).collect::<String>())];
-    setting.tags = vec![tag(1, &HOSTILE.chars().take(50).collect::<String>())];
     setting
 }
 
@@ -394,7 +393,7 @@ fn a_file_of_a_page_is_never_a_page_that_a_browser_runs() {
         assert_eq!(*entry("Host/_files/x.html.txt"), script);
         assert_eq!(*entry("Host/_files/drawing.svg.txt"), drawing);
         let record = format!("zettel/pages/{}.json", page_id(1).0);
-        let record = PageRecord::read(entry(&record)).unwrap();
+        let record = serde_json::from_slice::<PageRecord>(entry(&record)).unwrap();
         let kept: Vec<_> = record
             .files
             .iter()

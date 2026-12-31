@@ -140,6 +140,9 @@ impl Db {
             self.hub.moves.note_text(saved.map(|(batch, _)| &**batch));
             // Whoever asked for a comment about words may be gone: the save says that it is there.
             self.tell_placed(there);
+        } else {
+            // What the outcomes say of a page is what the next save of it will find.
+            ready.undo().await;
         }
         let outcomes = batches.iter().zip(results);
         Ok(outcomes

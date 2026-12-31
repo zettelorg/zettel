@@ -3,6 +3,8 @@
 export type WireLimits = {
   assistant_answer_chars: 200000;
   assistant_part_chars: 200000;
+  assistant_question_chars: 8000;
+  assistant_title_chars: 200;
   body_request_bytes: 8388608;
   cell_chars: 2000;
   cell_things: 100;
@@ -18,6 +20,8 @@ export type WireLimits = {
   document_bytes: 16777216;
   file_name_chars: 255;
   filter_tests: 50;
+  help_before_chars: 4000;
+  help_text_chars: 20000;
   id_alphabet: "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
   id_chars: 200;
   import_bytes: 8589934592;

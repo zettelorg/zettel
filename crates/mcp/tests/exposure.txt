@@ -62,6 +62,9 @@ create_assistant_conversation    Refused  add      no: RefusesTokens  -         
 get_assistant_conversation       Refused  read     no: RefusesTokens  -              -              -
 rename_assistant_conversation    Refused  change   no: RefusesTokens  -              -              -
 delete_assistant_conversation    Refused  destroy  no: RefusesTokens  -              -              -
+start_assistant_turn             Refused  change   no: RefusesTokens  -              -              -
+get_assistant_turn               Refused  read     no: RefusesTokens  -              -              -
+cancel_assistant_turn            Refused  change   no: RefusesTokens  -              -              -
 get_assistant_settings           Refused  read     no: RefusesTokens  -              -              -
 set_assistant_settings           Refused  change   no: RefusesTokens  -              -              -
 list_audit                       Admin    read     listed             run_read_tool  run_read_tool  -
@@ -161,6 +164,9 @@ open_page_socket                 Read     read     no: Socket         -         
 list_tags_on_page                Read     read     listed             run_read_tool  listed         in a space
 tag_page                         Write    change   no: InAnother      -              -              -
 untag_page                       Write    change   no: InAnother      -              -              -
+start_text_help                  Refused  change   no: RefusesTokens  -              -              -
+get_text_help                    Refused  read     no: RefusesTokens  -              -              -
+cancel_text_help                 Refused  change   no: RefusesTokens  -              -              -
 list_threads                     Read     read     core               listed         listed         in a space
 create_thread                    Write    add      no: InAnother      -              -              -
 get_thread                       Read     read     listed             run_read_tool  listed         in a space

@@ -14,19 +14,19 @@ use std::io::{Read, Seek};
 
 use time::OffsetDateTime;
 use zettel_api::{
-    BlockContent, FileId, ImageAlign, ImportWarning, ItemOrdinal, PageEdit, Timestamp,
+    BlockContent, ImageAlign, ImportWarning, ItemOrdinal, PageEdit, Timestamp, WarningCount,
 };
 use zettel_db::imports::{PageTimes, PastTime};
 use zettel_doc::blocks::held;
-use zettel_import::{EntryPath, ImportError, Pieces, Sheet, SheetId, ZettelExport};
+use zettel_import::{EntryPath, ImportError, PageRoom, Pieces, Sheet, SheetId, ZettelExport};
 
 pub(super) use self::listing::{items, report};
 use self::rewrite::Rewrite;
-use super::blocks::{Draft, FileContent, Unfit, WantedFile, with_id};
+use super::blocks::{Draft, Unfit, with_id};
 use super::labels::Labelled;
 use super::parts::Extras;
 use super::session::index;
-use super::source::{Beside, Content};
+use super::source::{Beside, Content, Originals, Said};
 use super::tally::Tally;
 use super::whole::NoPages;
 
@@ -44,6 +44,7 @@ pub(super) fn labelled<R>(export: &ZettelExport<R>, sheet: &Sheet) -> Labelled {
     for tag in export.tags_of(sheet) {
         labelled.add(tag.name.clone(), Some(tag.color));
     }
+    labelled.leave_out(export.unknown_tags(sheet));
     labelled
 }
 
@@ -108,9 +109,14 @@ pub(super) fn content<R: Read + Seek>(
             ..Content::default()
         });
     }
-    let pieces = match export.page(index(ordinal), beside.room / 3) {
+    let room = PageRoom {
+        kept: beside.room / 3,
+        all: beside.room,
+        is_last: beside.is_all,
+    };
+    let pieces = match export.page(index(ordinal), room) {
         Ok(Some(pieces)) => pieces,
-        Ok(None) => return Ok(damaged(export, ordinal, unlinked, beside)?),
+        Ok(None) => return damaged(export, ordinal, unlinked, beside),
         Err(ImportError::NoRoom { .. }) => return Err(NoPages::NoRoom),
         Err(error) => return Err(error.into()),
     };
@@ -120,11 +126,13 @@ pub(super) fn content<R: Read + Seek>(
     let Pieces {
         blocks,
         threads,
-        lacks_threads,
+        comments_left_out,
+        is_damaged,
     } = pieces;
     extras.threads = rewrite.threads(threads);
-    if lacks_threads {
-        rewrite.tally.once(ImportWarning::CommentsLeftOut);
+    rewrite.leave_out(comments_left_out);
+    if is_damaged {
+        rewrite.tally.once(ImportWarning::DamagedContent);
     }
     let is_lost = blocks.is_none();
     let mut draft = Draft::default();
@@ -134,6 +142,7 @@ pub(super) fn content<R: Read + Seek>(
     }
     append(&mut rewrite, sheet, unlinked, &mut draft);
     draft.memory = held(&draft.blocks);
+    draft.was_a_page = true;
     (draft.files, draft.tally) = rewrite.end();
     if draft.memory > beside.room / 3 {
         return Err(NoPages::NoRoom);
@@ -147,25 +156,20 @@ pub(super) fn content<R: Read + Seek>(
 }
 
 /// A page whose file cannot be read. It has that, and what people have read of it, as files.
-fn damaged<R>(
-    export: &ZettelExport<R>,
+fn damaged<R: Read + Seek>(
+    export: &mut ZettelExport<R>,
     ordinal: ItemOrdinal,
     unlinked: &[String],
     beside: Beside<'_>,
-) -> Result<Content, Unfit> {
-    let (mut draft, extras) = without_content(export, ordinal, unlinked, beside)?;
-    draft.tally.once(ImportWarning::DamagedContent);
-    let sheet = sheet(export, ordinal)?;
-    for entry in [&sheet.record, &sheet.text].into_iter().flatten() {
-        let size = export.archive().size_of(entry);
-        if size.is_some_and(|size| size <= beside.max_file_bytes) {
-            draft.begin_with(WantedFile {
-                id: FileId::generate(),
-                name: entry.file_name().to_owned(),
-                content: FileContent::Entry(entry.clone()),
-            });
-        }
-    }
+) -> Result<Content, NoPages> {
+    let (mut draft, extras) = without_content(export, ordinal, unlinked, (Said::Kept, beside))?;
+    // One damaged page is one, also if what was said about it is damaged.
+    draft.tally.remember(&[WarningCount {
+        warning: ImportWarning::DamagedContent,
+        count: 1,
+    }]);
+    let entries = originals(sheet(export, ordinal)?).into_iter().flatten();
+    Originals::among(export.archive(), entries, beside.max_file_bytes).begin(&mut draft);
     Ok(Content {
         draft,
         extras,
@@ -174,20 +178,40 @@ fn damaged<R>(
     })
 }
 
-/// What the list says of a page, with these files of it.
-pub(super) fn without_content<R>(
-    export: &ZettelExport<R>,
+/// The files with all of a page: the one for Zettel, and the one that people read.
+pub(super) fn originals(sheet: &Sheet) -> [Option<&EntryPath>; 2] {
+    [sheet.record.as_ref(), sheet.text.as_ref()]
+}
+
+/// What the list says of a page, with these files of it, and with what was `said` about it. None of the words are there
+/// that a thread was about.
+pub(super) fn without_content<R: Read + Seek>(
+    export: &mut ZettelExport<R>,
     ordinal: ItemOrdinal,
     unlinked: &[String],
-    beside: Beside<'_>,
-) -> Result<(Draft, Extras), Unfit> {
+    (said, beside): (Said, Beside<'_>),
+) -> Result<(Draft, Extras), NoPages> {
+    let room = match said {
+        Said::Kept => beside.room / 3,
+        // They are read all the same, and none is kept.
+        Said::Counted => 0,
+    };
+    let said = export.comments(index(ordinal), room)?;
     let sheet = sheet(export, ordinal)?;
+    let mut extras = extras(sheet);
     let mut rewrite = Rewrite::new(export, beside);
+    if let Some(said) = said {
+        extras.threads = rewrite.threads(said.threads);
+        rewrite.leave_out(said.comments_left_out);
+        if said.is_damaged {
+            rewrite.tally.once(ImportWarning::DamagedContent);
+        }
+    }
     let mut draft = Draft::default();
     append(&mut rewrite, sheet, unlinked, &mut draft);
     draft.memory = held(&draft.blocks);
     (draft.files, draft.tally) = rewrite.end();
-    Ok((draft, extras(sheet)))
+    Ok((draft, extras))
 }
 
 #[cfg(test)]

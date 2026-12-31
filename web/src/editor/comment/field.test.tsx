@@ -31,7 +31,7 @@ function open(props: Partial<CommentFieldProps> = {}) {
       action="Comment"
       pages={null}
       people={() => null}
-      focused
+      opening="asked"
       problem={null}
       onSend={onSend}
       onClose={onClose}

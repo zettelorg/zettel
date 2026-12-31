@@ -5,13 +5,17 @@ use std::sync::Arc;
 use anyhow::Result;
 use uuid::Uuid;
 use zettel_api::{FileId, PageId, UserId};
-use zettel_collab::{Batch, EditMakes, EditName, Output, Plan, Receipt, SaveResult};
+use zettel_collab::{
+    Batch, EditMakes, EditName, Output, Plan, Receipt, SaveResult, StartOverReason,
+};
 use zettel_db::DbError;
-use zettel_db::body::{BodyRef, Damage, DamagedBody, SaveError, start};
+use zettel_db::body::{
+    BodyRef, Damage, DamagedBody, NewBody, PageContent, Restart, SaveError, start,
+};
 use zettel_test_support::fixtures::paragraph;
 use zettel_test_support::open_page::OpenPage;
 
-use super::support::{FIRST, Server, batch, fresh_client};
+use super::support::{FIRST, Server, batch, end, fresh_client};
 
 /// Pages of the fixtures that have a body or none, and that everybody can type on.
 async fn three(server: &Server) -> Result<[(OpenPage, Arc<Batch>); 3]> {
@@ -238,6 +242,42 @@ async fn as_many_other_rows_are_not_taken_for_a_repeat() -> Result<()> {
         )
         .await?;
     assert_eq!(server.save(&[&theirs]).await?, [SaveResult::Conflict]);
+    server.close().await
+}
+
+/// Who asks next finds what the answer has said, and not the page that a save which stored nothing has still locked. The
+/// connection of that one is given back by a task of its own, and until then nothing would be undone.
+#[tokio::test]
+async fn an_answer_that_nothing_is_stored_leaves_no_page_locked() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    let body = server.body(page).await?;
+    let (mut first, mut ana) = server.typist(page, 11).await?;
+    let (mut second, mut bob) = server.typist(page, 12).await?;
+    first.type_line(&mut ana, "Of Ana")?;
+    second.type_line(&mut bob, "Of Bob")?;
+    let (theirs, ours) = (batch(&first)?, batch(&second)?);
+    let before = end(&server.read(page).await?);
+    server.save(&[&theirs]).await?;
+    let content = PageContent::new(vec![paragraph("Of nobody")]);
+    let new = || {
+        let snapshot = zettel_doc::blocks::seed(content.blocks())?;
+        let content = content.clone();
+        anyhow::Ok(NewBody { snapshot, content })
+    };
+    let restart = Restart {
+        reason: StartOverReason::ManyClients,
+        // It is further by now.
+        from: before,
+    };
+    for _ in 0..100 {
+        assert_eq!(server.save(&[&ours]).await?, [SaveResult::Conflict]);
+        let restarted = server
+            .db()
+            .start_over(server.writer(), &body, restart, &new()?)
+            .await?;
+        assert_eq!(restarted, None);
+    }
     server.close().await
 }
 

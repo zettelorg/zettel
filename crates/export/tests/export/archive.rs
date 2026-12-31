@@ -126,13 +126,14 @@ fn the_same_as_markdown_has_no_tree_and_the_same_files_for_zettel() {
     for number in 1..=6 {
         let name = format!("zettel/pages/{}.json", page_id(number).0);
         let read = |archive: &std::collections::BTreeMap<String, String>| {
-            let mut record = PageRecord::read(archive[&name].as_bytes()).unwrap();
+            let mut record =
+                serde_json::from_slice::<PageRecord>(archive[&name].as_bytes()).unwrap();
             record.path = record.path.rsplit_once('.').unwrap().0.to_owned();
             record
         };
         assert_eq!(read(&markdown), read(&html), "{name}");
     }
-    let record = PageRecord::read(
+    let record = serde_json::from_slice::<PageRecord>(
         markdown["zettel/pages/00000000-0000-0000-0000-000000000004.json"].as_bytes(),
     );
     let record = record.unwrap();
@@ -156,7 +157,7 @@ fn the_manifest_is_last_and_says_what_is_in_the_archive() {
     );
     let ben = DisplayName::try_from("Ben".to_owned()).unwrap();
     trip.names.people.insert(user_id(3), ben);
-    trip.tags = vec![tag_id(2)];
+    trip.tags = vec![tag(2, "travel")];
     let picture: Vec<u8> = (0..=255).cycle().take(5000).collect();
     trip.files = vec![
         (file_id(1), "map.png".to_owned(), picture.clone()),
@@ -168,7 +169,6 @@ fn the_manifest_is_last_and_says_what_is_in_the_archive() {
     setting.exported = Exported::Page {
         page_id: page_id(1),
     };
-    setting.tags = vec![tag(1, "unused"), tag(2, "travel")];
     let entries = unpacked(&written(&setting, &[trip, route]));
     let names: Vec<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
     let expected = [
@@ -188,7 +188,7 @@ fn the_manifest_is_last_and_says_what_is_in_the_archive() {
     let page = String::from_utf8(entries[0].1.clone()).unwrap();
     assert!(page.contains("\ntags: [\"travel\"]\n"), "{page}");
 
-    let record = PageRecord::read(&entries[1].1).unwrap();
+    let record = serde_json::from_slice::<PageRecord>(&entries[1].1).unwrap();
     let files: Vec<_> = record
         .files
         .iter()
@@ -205,7 +205,7 @@ fn the_manifest_is_last_and_says_what_is_in_the_archive() {
     assert_eq!(record.files[0].file.kind, FileKind::Image);
     assert_eq!(record.tags, [tag_id(2)]);
 
-    let manifest = Manifest::read(&entries[7].1).unwrap();
+    let manifest = serde_json::from_slice::<Manifest>(&entries[7].1).unwrap();
     assert_eq!(
         manifest.exported,
         Exported::Page {
@@ -314,7 +314,7 @@ fn what_is_missing_is_named_in_the_archive() {
     let note = "This page is not here as Markdown: the tables have more than 100000 places that are merged into \
         a cell or have none. Its content is in `zettel/pages/00000000-0000-0000-0000-000000000005.json`.\n";
     assert!(large.ends_with(note), "{large}");
-    let record = PageRecord::read(
+    let record = serde_json::from_slice::<PageRecord>(
         markdown["zettel/pages/00000000-0000-0000-0000-000000000005.json"].as_bytes(),
     );
     assert_eq!(
@@ -323,12 +323,13 @@ fn what_is_missing_is_named_in_the_archive() {
             blocks: vec![too_large()]
         }
     );
-    let record = PageRecord::read(
+    let record = serde_json::from_slice::<PageRecord>(
         markdown["zettel/pages/00000000-0000-0000-0000-000000000004.json"].as_bytes(),
     );
     assert_eq!(record.unwrap().content, PageContent::Damaged);
 
-    let manifest = Manifest::read(markdown["zettel/export.json"].as_bytes()).unwrap();
+    let manifest =
+        serde_json::from_slice::<Manifest>(markdown["zettel/export.json"].as_bytes()).unwrap();
     let whys: Vec<_> = manifest
         .left_out
         .iter()
@@ -372,6 +373,7 @@ fn an_archive_with_nothing_in_it_is_an_archive() {
     let names: Vec<&str> = archive.keys().map(String::as_str).collect();
     assert_eq!(names, ["index.html", "zettel/export.json"]);
     assert!(archive["index.html"].ends_with("<h1>Family</h1>\n</body></html>\n"));
-    let manifest = Manifest::read(archive["zettel/export.json"].as_bytes()).unwrap();
+    let manifest =
+        serde_json::from_slice::<Manifest>(archive["zettel/export.json"].as_bytes()).unwrap();
     assert_eq!(manifest.counts.pages, 0);
 }

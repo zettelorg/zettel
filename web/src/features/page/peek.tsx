@@ -10,6 +10,7 @@ import { PageBody } from "@/editor";
 import { PageProperties } from "@/features/properties";
 import { atLeastLevel, pageQuery } from "@/features/sharing";
 import { PageTags } from "@/features/tags";
+import { useTextHelp } from "@/features/text-help";
 import { pageRef, useInTree, useTree } from "@/features/tree";
 import { headingLook } from "@/lib/page-heading";
 import { Icon, IconButton, Skeleton } from "@/ui";
@@ -25,6 +26,7 @@ function Row({ node }: { node: PageNode }) {
   const editable = atLeastLevel(node.level, "edit");
   const pages = usePageDirectory(node.id);
   const links = usePageLinks(node.id);
+  const help = useTextHelp(node.id);
   const me = useMe();
   const page = useQuery(pageQuery(workspace.id, node.id)).data;
   const by = page?.created_by?.user_id;
@@ -47,6 +49,7 @@ function Row({ node }: { node: PageNode }) {
           pages={pages}
           links={links}
           comments={null}
+          help={help}
           maker={page === undefined ? null : by === me.user_id ? "me" : "another"}
         />
       </Suspense>

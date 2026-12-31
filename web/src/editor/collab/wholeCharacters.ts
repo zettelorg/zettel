@@ -4,51 +4,79 @@ import * as Y from "yjs";
 import { idOf } from "../flat/model";
 import { aroundWrites, type Written } from "./binding";
 import { blockId, blocksOf } from "./blocks";
-import { charactersOf, isPlain, sizeOf } from "./characters";
+import { commonEnds, commonUnits, type Ends } from "./commonEnds";
 import { liveText } from "./inlineContent";
+import { Origins, type Stretch } from "./origins";
 
-/** What two texts begin with, and what they end with behind that, in units. */
-function commonEnds(old: readonly string[], now: readonly string[]): [number, number] {
-  const most = Math.min(old.length, now.length);
-  let start = 0;
-  while (start < most && old[start] === now[start]) start++;
-  let end = 0;
-  while (end < most - start && old.at(-1 - end) === now.at(-1 - end)) end++;
-  return [sizeOf(old.slice(0, start)), sizeOf(old.slice(old.length - end))];
+const ANY: Ends = [Infinity, Infinity];
+
+/** How much of the text at a place of the page was there before, from its first letter on and up to its last. */
+type Kept = (pos: number, length: number) => Ends;
+
+/** A block as it was, on the page as it was. */
+interface Old {
+  page: Node;
+  node: Node;
+  pos: number;
+}
+
+/**
+ * How much of a text, given the parts of it that were on the page before, stands at the beginning and at the end
+ * of what it was. What has come from another block is new here.
+ */
+function endsIn(
+  parts: readonly Stretch[],
+  { at, length, old }: { at: number; length: number; old: Old },
+): Ends {
+  const [first, last] = [parts[0], parts.at(-1)];
+  const isOwn = ({ from }: Stretch) => from > old.pos && from < old.pos + old.node.nodeSize;
+  const isStart = ({ from }: Stretch) => old.page.resolve(from).nodeBefore?.isText !== true;
+  const isEnd = ({ from, len }: Stretch) => old.page.resolve(from + len).nodeAfter?.isText !== true;
+  return [
+    first?.at === at && isOwn(first) && isStart(first) ? first.len : 0,
+    last && last.at + last.len === at + length && isOwn(last) && isEnd(last) ? last.len : 0,
+  ];
 }
 
 /** Writes the difference, unless the binding would find the same one. Returns whether it did. */
-function writeText(text: Y.XmlText, now: string): boolean {
+function writeText(text: Y.XmlText, now: string, kept: (length: number) => Ends): boolean {
   const old = liveText(text)
     .map((run) => run.text)
     .join("");
-  if (old === now || (isPlain(old) && isPlain(now))) return false;
-  const [oldUnits, units] = [old.split(""), now.split("")];
-  const [start, end] = commonEnds(charactersOf(oldUnits), charactersOf(units));
-  const [unitStart, unitEnd] = commonEnds(oldUnits, units);
-  if (start === unitStart && end === unitEnd) return false;
+  const most = kept(now.length);
+  // Nothing of it was written over, as in every other cell of a table that somebody types in.
+  if (old === now && most[0] + most[1] >= now.length) return false;
+  const [start, end] = commonEnds(old, now, most);
+  const [bindingStart, bindingEnd] = commonUnits(old, now);
+  if (start === bindingStart && end === bindingEnd) return false;
   text.delete(start, old.length - end - start);
   text.insert(start, now.slice(start, now.length - end));
   return true;
 }
 
-/** The nodes in one, where all the text between two others is one part, as in Yjs. */
-function partsOf(node: Node): (Node | Node[])[] {
-  const parts: (Node | Node[])[] = [];
+/** A node in another one, or all the text between two others, which is one part in Yjs. */
+interface Part {
+  is: Node | Node[];
+  /** Where it begins, counted from the start of the node that it is in. */
+  at: number;
+}
+
+function partsOf(node: Node): Part[] {
+  const parts: Part[] = [];
   let text: Node[] | null = null;
-  node.forEach((child) => {
+  node.forEach((child, at) => {
     if (!child.isText) {
       text = null;
-      parts.push(child);
+      parts.push({ is: child, at });
       return;
     }
-    if (!text) parts.push((text = []));
+    if (!text) parts.push({ is: (text = []), at });
     text.push(child);
   });
   return parts;
 }
 
-type Pairs = [Y.XmlElement | Y.XmlText, Node | Node[]][];
+type Pairs = [Y.XmlElement | Y.XmlText, Part][];
 
 /** What is in an element, with the nodes for it, or nothing when they do not go together. */
 function pairsIn(element: Y.XmlElement, node: Node): Pairs {
@@ -57,17 +85,18 @@ function pairsIn(element: Y.XmlElement, node: Node): Pairs {
   return children.flatMap((child, index): Pairs => {
     const part = parts[index];
     if (!part || child instanceof Y.XmlHook) return [];
-    return child instanceof Y.XmlText === Array.isArray(part) ? [[child, part]] : [];
+    return child instanceof Y.XmlText === Array.isArray(part.is) ? [[child, part]] : [];
   });
 }
 
-/** Returns whether there was something to write. */
-function writeTexts(element: Y.XmlElement, node: Node): boolean {
-  const written = pairsIn(element, node).map(([child, part]) => {
+/** Returns whether there was something to write. `start`: where the content of the node begins. */
+function writeTexts(element: Y.XmlElement, node: Node, start: number, kept: Kept): boolean {
+  const written = pairsIn(element, node).map(([child, { is: part, at }]) => {
     if (child instanceof Y.XmlText) {
-      return Array.isArray(part) && writeText(child, part.map(({ text }) => text).join(""));
+      const text = Array.isArray(part) ? part.map((one) => one.text).join("") : null;
+      return text !== null && writeText(child, text, (length) => kept(start + at, length));
     }
-    return !Array.isArray(part) && writeTexts(child, part);
+    return !Array.isArray(part) && writeTexts(child, part, start + at + 1, kept);
   });
   return written.includes(true);
 }
@@ -77,7 +106,7 @@ function writeTexts(element: Y.XmlElement, node: Node): boolean {
  * would show and write that again as soon as somebody else changes the table around it.
  */
 function remember(mapping: Written["mapping"], element: Y.XmlElement, node: Node): void {
-  for (const [child, part] of pairsIn(element, node)) {
+  for (const [child, { is: part }] of pairsIn(element, node)) {
     mapping.set(child, part);
     if (child instanceof Y.XmlElement && !Array.isArray(part)) remember(mapping, child, part);
   }
@@ -88,16 +117,29 @@ function remember(mapping: Written["mapping"], element: Y.XmlElement, node: Node
  * first and the last difference. An accent, a skin colour or the second half of a flag can be the same
  * in both, and then it stays with a letter that is not its own. If somebody else rewrites the line at
  * that moment, it is missing in the end. So such an edit is written here, by whole characters.
+ *
+ * Nor can it tell which of two equal letters is the new one: whoever types "T" in front of "TODO" has typed
+ * the second letter for it, and whoever writes "fog" over "fox" has left two letters of that. The editor
+ * knows, so what is written over is gone, and what was there stays what it was for whoever follows it.
  */
 export const WholeCharacters = aroundWrites("wholeCharacters", (write, written) => {
   const { page, body, changes, mapping } = written;
-  const before = new Map(changes?.[0]?.before.children.map((node) => [idOf(node), node]));
+  const before = new Map<string | null, Old>();
+  const former = changes?.[0]?.before;
+  former?.forEach((node, pos) => before.set(idOf(node), { page: former, node, pos }));
+  let origins: Origins | null = null;
   const blocks = blocksOf(body);
-  const own = page.children.flatMap((node, index): [Y.XmlElement, Node][] => {
-    const block = blocks[index];
-    const isSame = block !== undefined && blockId(block) === idOf(node);
-    const isWritten = isSame && before.get(idOf(node)) !== node && writeTexts(block, node);
-    return isWritten ? [[block, node]] : [];
+  const own: [Y.XmlElement, Node][] = [];
+  page.forEach((node, pos, index) => {
+    const [block, id] = [blocks[index], idOf(node)];
+    const old = before.get(id);
+    if (block === undefined || blockId(block) !== id || old?.node === node) return;
+    const kept: Kept = (at, length) => {
+      if (!changes || !old) return ANY;
+      origins ??= new Origins(changes);
+      return endsIn(origins.of(at, length), { at, length, old });
+    };
+    if (writeTexts(block, node, pos + 1, kept)) own.push([block, node]);
   });
   write();
   for (const [block, node] of own) remember(mapping, block, node);

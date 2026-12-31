@@ -152,7 +152,7 @@ const WORDS_THREADS: usize = 10;
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 57;
+    pub(super) const KINDS: u32 = 58;
     /// Those below this are stored with one `COMMIT`, and need nothing that is stored some time after an
     /// answer. An upload takes room with a `COMMIT` of its own first, and the text of a page is stored by its
     /// room, which does so again until it knows how that went. A thread about words is two: its rows, and
@@ -162,6 +162,8 @@ impl Book {
     pub(super) const COMMENT_WORDS: u32 = 54;
     pub(super) const UNCOMMENT: u32 = 55;
     const WITH_A_FILE: u32 = 56;
+    /// A question to the assistant, which is stored once more when it ends.
+    const ASK: u32 = 57;
     /// From here they are about tags, from there about the assistant, then about rules, and then about databases.
     const OF_TAGS: u32 = 24;
     const OF_THE_ASSISTANT: u32 = 33;
@@ -241,6 +243,9 @@ impl Book {
         if (Self::OF_THE_ASSISTANT..Self::OF_RULES).contains(&kind) {
             let change = self.assistant.think_of(kind - Self::OF_THE_ASSISTANT, dice);
             return change.map(Change::Assistant);
+        }
+        if kind == Self::ASK {
+            return self.assistant.ask(dice).map(Change::Assistant);
         }
         if (Self::OF_TAGS..Self::OF_THE_ASSISTANT).contains(&kind) {
             return self

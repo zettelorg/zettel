@@ -17,9 +17,11 @@ export type Which = "all" | "unread";
 
 export type Told = InfiniteData<NotificationList, NotificationId | null>;
 
-/** Below `keys.inbox`, so the list is asked for again when the server says that the inbox changed. */
+/** Below `keys.inbox`, so the lists are asked for again when the server says that the inbox changed. */
+export const toldLists = (workspace: WorkspaceId) => [...keys.inbox(workspace), "list"] as const;
+
 export const toldKey = (workspace: WorkspaceId, which: Which) =>
-  [...keys.inbox(workspace), "list", which] as const;
+  [...toldLists(workspace), which] as const;
 
 /** The list part by part, the newest first. */
 export const toldQuery = (

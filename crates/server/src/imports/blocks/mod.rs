@@ -60,6 +60,8 @@ pub(super) struct Draft {
     pub(super) tally: Tally,
     /// What it takes in memory, about.
     pub(super) memory: usize,
+    /// It was one page of Zettel before, so it can be one again, however much is on it.
+    pub(super) was_a_page: bool,
 }
 
 /// Why there are no pages with what is in a note.
@@ -109,6 +111,7 @@ pub(super) fn page<'a>(
         blocks: page.blocks,
         files: page.files.wanted,
         tally: page.tally,
+        was_a_page: false,
     })
 }
 
@@ -121,6 +124,16 @@ impl Draft {
         };
         self.blocks.insert(0, with_id(content, 0));
         self.files.push(file);
+    }
+
+    /// Puts the name of a file there that is larger than this server takes.
+    pub(super) fn begin_without(&mut self, name: &str) {
+        let content = BlockContent::File {
+            file_id: None,
+            name: name.to_owned(),
+        };
+        self.blocks.insert(0, with_id(content, 0));
+        self.tally.once(ImportWarning::FilesLeftOut);
     }
 }
 

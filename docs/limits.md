@@ -48,6 +48,14 @@ Each person has an [inbox](comments.md#the-inbox) in each workspace, with what t
 - "All as read" marks a notification and every older one. A notification of a page that was closed to somebody while they looked,
   and is open to them again when the mark arrives, is marked with the rest.
 
+## The assistant
+
+How much of a language model one person and one workspace may use in a day is set at its connection ([assistant.md](assistant.md)). Beside that:
+
+- One question at a time for each person in a workspace, of up to 8,000 characters. The server answers 32 at a time, and the others wait for their turn.
+- For one question the model looks things up at most ten times, gets something of at most 300 pages, and has twelve minutes in all.
+- Each person can keep 500 conversations in a workspace. Nobody deletes them but they themselves, and they go when that person leaves.
+
 ## Bringing notes in
 
 `max_import_bytes` in the same row is the largest export that can be uploaded for an import: 8 GiB at first, changed in the same way.
@@ -56,7 +64,9 @@ An import takes its memory from what is free, so that people who type come first
 1 GiB, a long note can come as a file instead of a page: the report says so before anything is made, and more memory helps. And while people read
 large pages all the time, an import that needs nearly all of that memory may not get on until they stop: smaller ones do.
 
-An export of Zettel itself can have 120,000 pages, and the file for Zettel of one page 256 MiB. A file on a page can be as large as this
+**Whatever Zettel exports, it imports**, if the file is no larger than `max_import_bytes`, also what the releases before this one wrote, with a page of any size and however often it says the
+same. What an export of Zettel may hold beside that is bounded by memory alone: about 1 KiB for each page and 200 bytes for each file, from the same share as
+above, so some 300,000 pages want a server with a few GiB. If there is less, the report says `too_large`, and one space at a time fits. A file on a page can be as large as this
 server takes any other: a larger one is left out, and the report says so. [import.md](import.md) says what comes along.
 
 ## Pages for everybody

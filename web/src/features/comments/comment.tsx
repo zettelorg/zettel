@@ -3,13 +3,16 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { nameOf, UNREADABLE_COMMENT } from "@/api/comment-words";
 import type { Comment, CommentAuthor, Inline, ThreadId } from "@/api/types";
+import type { Opening } from "@/editor";
 import type { BlockSources } from "@/features/blocks";
 import { Confirm, When } from "@/features/settings";
+import { isFocusFree } from "@/lib/focus-free";
 import { Avatar, IconButton, Menu, MenuItem } from "@/ui";
 
-import { type Act, useDesk } from "./desk";
+import { type Act, placeName, useDesk } from "./desk";
 import type { Reader } from "./reader";
 import { Said } from "./said";
+import { useWatched } from "./watched";
 import { throughOf } from "./words";
 import { Writing } from "./write";
 
@@ -105,7 +108,7 @@ function useFocusBack(editing: boolean) {
   const acts = useRef<HTMLDivElement>(null);
   const was = useRef(editing);
   useEffect(() => {
-    if (was.current && !editing && document.activeElement === document.body) {
+    if (was.current && !editing && isFocusFree()) {
       acts.current?.querySelector<HTMLElement>("[aria-haspopup='menu']")?.focus();
     }
     was.current = editing;
@@ -116,15 +119,16 @@ function useFocusBack(editing: boolean) {
 /** One comment: who wrote it and when, what it says, and what its reader may do with it. */
 export function CommentRow({ thread, comment, reader, frozen, lead, more }: CommentRowProps) {
   const desk = useDesk();
-  const [editing, setEditing] = useState(false);
-  const acts = useFocusBack(editing);
+  const [editing, setEditing] = useState<Opening | null>(null);
+  const acts = useFocusBack(editing !== null);
   const place = { at: "comment", thread, comment: comment.id } as const;
+  useWatched(editing === null ? null : placeName(desk.where, place));
   const sending = desk.sending(place);
   const may = mayOf(comment, reader, frozen);
   const failure = desk.failure(comment.id);
   const isPale = sending !== null || desk.isBusy(comment.id);
   const text = comment.said.kind === "text" ? comment.said.text : null;
-  const stop = () => setEditing(false);
+  const stop = () => setEditing(null);
   return (
     <div className="cm-comment" data-pale={isPale ? "" : undefined}>
       <Avatar name={nameOf(comment.by)} size="sm" tone={may.mine ? "ink" : "neutral"} decorative />
@@ -135,14 +139,18 @@ export function CommentRow({ thread, comment, reader, frozen, lead, more }: Comm
           {comment.edited_at !== null && " · edited"}
           {sending !== null && <span role="status"> · Sending…</span>}
         </By>
-        {editing && sending === null ? (
+        {editing !== null && sending === null ? (
           <Writing
             place={place}
             label="Change your comment"
             action="Save"
             initial={text ?? undefined}
             reader={reader}
-            onSend={(written) => desk.send(place, written, stop)}
+            opening={editing}
+            onSend={(written) => {
+              setEditing("returned");
+              desk.send(place, written, stop);
+            }}
             onClose={stop}
           />
         ) : (
@@ -161,7 +169,7 @@ export function CommentRow({ thread, comment, reader, frozen, lead, more }: Comm
           comment={comment}
           more={more}
           may={may}
-          onEdit={() => setEditing(true)}
+          onEdit={() => setEditing("asked")}
         />
       </div>
     </div>

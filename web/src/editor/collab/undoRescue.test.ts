@@ -287,7 +287,7 @@ it("a redo brings text back that was put back before the undo", () => {
 it("text that was put back keeps its marks when it is undone and done again", () => {
   const pair = new Pair([block("x", "one"), block("y", "two")]);
   select(pair.b, 1, 3);
-  pair.b.editor.chain().toggleBold().insertContent(" bold").run();
+  pair.b.editor.chain().toggleMark("bold").insertContent(" bold").run();
   runAt(pair.a, 1, 0, deleteBlocks);
   pair.sync();
   pair.b.editor.commands.undo();

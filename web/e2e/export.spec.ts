@@ -115,11 +115,13 @@ test("4. what was exported is imported again, and the server sees by itself what
   await expect(page.getByText("“Family.zip” holds 4 pages.")).toBeVisible();
   await expect(page.getByText("who could open them, and their public links")).toBeVisible();
   await page.getByRole("button", { name: "Import 4 pages" }).click();
-  await expect(step("Your notes are here")).toBeVisible({ timeout: 60_000 });
+  await expect(step("Your pages are here")).toBeVisible({ timeout: 60_000 });
 
   await page.getByRole("link", { name: "“Imported from Zettel”" }).click();
   await expect(heading(page, "Imported from Zettel")).toBeVisible();
   await row(page, "Imported from Zettel").press("ArrowRight");
-  await row(page, "General").press("ArrowRight");
+  // The page that was made of the space, and not the space, which has the same name and is at the first level.
+  const isBelow = page.locator('[role="treeitem"]:not([aria-level="1"])');
+  await row(page, "General").and(isBelow).press("ArrowRight");
   await expect(row(page, "Elsewhere")).toHaveCount(2);
 });

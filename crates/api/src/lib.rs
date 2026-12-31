@@ -102,6 +102,7 @@ mod previews;
 mod property;
 mod property_option;
 mod public;
+mod public_change;
 mod row_changes;
 mod rows;
 mod said_person;
@@ -119,6 +120,7 @@ mod sso;
 mod sso_rules;
 mod tags;
 mod text;
+mod text_help;
 mod time;
 mod token;
 mod trash;
@@ -151,9 +153,9 @@ pub use admin::{
 pub use ai::{
     AiAddress, AiAgreement, AiAgreementInput, AiCheck, AiCheckInput, AiChoice, AiConnection,
     AiConnectionInput, AiConnectionName, AiDestination, AiFailure, AiKey, AiKeyChange, AiKeyState,
-    AiLongText, AiMaker, AiModel, AiModelCheck, AiModelList, AiModelName, AiModelResult, AiOffer,
-    AiOverview, AiPlace, AiProvider, AiReach, AiSaid, AiSecretKey, AiSettings, AiSettingsInput,
-    AiStanding, AiTools, AiTrouble, AiWorkspace,
+    AiLongText, AiMaker, AiModel, AiModelCheck, AiModelList, AiModelName, AiModelResult, AiOff,
+    AiOffer, AiOverview, AiPlace, AiProvider, AiReach, AiSaid, AiSecretKey, AiSettings,
+    AiSettingsInput, AiStanding, AiTools, AiTrouble, AiWorkspace,
 };
 pub use app_sign_in::{
     AnswerAppSignIn, AppPort, AppSignIn, AppSignInAddress, AppSignInAnswer, AppSignInChallenge,
@@ -180,8 +182,8 @@ pub use comments::{
 pub use conversation::{
     AiBlock, AiContent, AiConversation, AiConversationEdit, AiConversationList,
     AiConversationTitle, AiConversationTurns, AiInline, AiLookup, AiMark, AiPage, AiQuestion,
-    AiSource, AiTableCell, AiTableRow, AiTurn, AiTurnFailure, AiTurnStanding, AiTurnState,
-    NewAiConversation, kept_of_answer,
+    AiRevision, AiRunningTurn, AiSource, AiTableCell, AiTableRow, AiTurn, AiTurnFailure, AiTurnNow,
+    AiTurnStanding, AiTurnState, NewAiConversation, NewAiTurn, kept_of_answer,
 };
 pub use database::{
     ColumnAndPlace, ColumnDraft, Database, DatabaseDraft, DatabaseParts, MoveColumn, MovedColumn,
@@ -205,7 +207,8 @@ pub use ids::{
     AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AppSignInId,
     AuditEntryId, CommentId, ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId,
     NotificationId, OptionId, PageId, PropertyId, PublicLinkId, SessionId, SpaceId, SsoRuleId,
-    TagId, ThreadId, TokenActivityId, UserId, VersionId, ViewId, ViewVersion, WorkspaceId,
+    TagId, TextHelpId, ThreadId, TokenActivityId, UserId, VersionId, ViewId, ViewVersion,
+    WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -274,6 +277,10 @@ pub use public::{
     PublicTableCell, PublicTableRow, SetPublicLinks, ShownAddress, WorkspacePublicLink,
     WorkspacePublicLinks,
 };
+pub use public_change::{
+    ChangePublicLink, ChangedPublicLink, PublicLinkEdit, PublicLinkEnd, PublicLinkField,
+    PublicLinkNameInput,
+};
 pub use row_changes::{
     ChangeRows, ChangedRow, ChangedRows, MoveRow, NewRow, RowDraft, RowMove, RowPage, RowValues,
     RowWas,
@@ -332,6 +339,10 @@ pub use text::{
     PasswordInput, Position, ProviderKey, ProviderName, ReturnPath, SINGLE_LINE,
     SINGLE_LINE_PATTERN, SpaceName, TakeoverReason, TextError, TokenName, WorkspaceName,
     WorkspaceSlug,
+};
+pub use text_help::{
+    HelpAsked, HelpLanguage, HelpWish, NewTextHelp, TextChange, TextHelpNow, TextHelpState,
+    TextTask,
 };
 pub use time::{Day, Timestamp};
 pub use token::{
@@ -393,9 +404,10 @@ pub struct Info {
 }
 
 /// Whether this server has something, as its admin has set it up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum Offered {
+    #[default]
     On,
     Off,
 }
@@ -449,6 +461,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     personal::export(&config)?;
     previews::export(&config)?;
     public::export(&config)?;
+    public_change::export(&config)?;
     sso::export(&config)?;
     sso_rules::export(&config)?;
     app_sign_in::export(&config)?;
@@ -476,5 +489,6 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     search::export(&config)?;
     ai::export(&config)?;
     conversation::export(&config)?;
+    text_help::export(&config)?;
     event::export(&config)
 }

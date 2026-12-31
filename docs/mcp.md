@@ -117,7 +117,8 @@ list: `get_page_blocks`, `write_page_blocks`.
 
 Tell the assistant to undo it: the answer to each of its changes said what was there before. Or do it yourself. Under
 **Settings → API tokens**, "What your tokens did" has every change that your tokens made or tried in the last 90 days, and how
-many pages each read. A change that `run_tool` turned away, because the tool has a line of its own in the list, is there as refused.
+many pages each read. A change that `run_tool` turned away, because the tool has a line of its own in the list, is there as refused, and so is one that
+was tried with `run_read_tool`, which only reads.
 Only you see it.
 
 | What it did                   | How you undo it                                                         |
@@ -151,7 +152,7 @@ assistant that goes wrong can have changed much before you see it. The list says
 
 ## For whoever runs the server
 
-`ZETTEL_MCP=off` takes the endpoint away. A proxy needs no special settings: every call is one POST with one JSON answer within
+`ZETTEL_MCP=off` takes the endpoint away. [`ZETTEL_AI=off`](configuration.md#zettel_ai) does so as well, whatever `ZETTEL_MCP` says, with everything else that has to do with AI: the answer at `/api/mcp` names it then. A proxy needs no special settings: every call is one POST with one JSON answer within
 35 seconds. The server speaks the protocol of 2026-07-28, and 2025-11-25, 2025-06-18 and 2025-03-26 without sessions.
 
 **A change is made once**, also if the database goes away in the middle of it: the server tries again for as long as the call has

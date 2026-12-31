@@ -4,9 +4,10 @@ use std::io::{Cursor, Write as _};
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use zettel_api::{Block, ImportWarning as W, ItemOrdinal, ThreadAnchor, WarningCount};
+use zettel_api::{Block, ImportWarning as W, ItemOrdinal, StartImport, ThreadAnchor, WarningCount};
 use zettel_db::imports::{NewItemState, ResolvedBy};
 
+use super::super::labels::{Labelled, Labels};
 use super::super::testing::{read, session};
 use super::super::whole::{Bounds, Whole, whole};
 
@@ -35,6 +36,10 @@ fn comment(by: Value, text: Value) -> Value {
 
 /// The pages 1, 2 and so on of one space, each with these files, blocks and threads.
 fn export(pages: &[(Value, Value, Value)], files: &[&str]) -> Result<Vec<u8>> {
+    zipped(entries(pages, files))
+}
+
+fn entries(pages: &[(Value, Value, Value)], files: &[&str]) -> Vec<(String, Vec<u8>)> {
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     for (number, (files, blocks, threads)) in (1..).zip(pages) {
         let page = json!({
@@ -62,6 +67,10 @@ fn export(pages: &[(Value, Value, Value)], files: &[&str]) -> Result<Vec<u8>> {
         "zettel/export.json".to_owned(),
         manifest.to_string().into_bytes(),
     ));
+    entries
+}
+
+fn zipped(entries: Vec<(String, Vec<u8>)>) -> Result<Vec<u8>> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, bytes) in entries {
         zip.start_file(name, zip::write::SimpleFileOptions::default())?;
@@ -293,6 +302,19 @@ fn what_was_said_about_a_page_comes_along() -> Result<()> {
     Ok(())
 }
 
+/// Nobody can choose a file that is not there, so it is said before.
+#[test]
+fn a_file_that_the_archive_does_not_have_is_counted() -> Result<()> {
+    let mut outside = file(31, "map.png");
+    outside["path"] = json!("../map.png");
+    let files = json!([file(30, "lost.png"), outside, file(32, "there.png")]);
+    let found = read(export(&[(files, json!([]), json!([]))], &["there.png"])?)?;
+    let told = found.warnings(&found.items[0]).into_iter();
+    let told: Vec<_> = told.map(|it| (it.warning, it.count)).collect();
+    assert_eq!(told, [(W::AttachmentWithoutContent, 2)]);
+    Ok(())
+}
+
 /// Nothing of it is lost: the page has the file that could not be read, and what people have read of it.
 #[test]
 fn a_page_that_cannot_be_read_has_its_original() -> Result<()> {
@@ -305,6 +327,30 @@ fn a_page_that_cannot_be_read_has_its_original() -> Result<()> {
     assert_eq!(files, [format!("{}.json", uuid(1)), "1.md".to_owned()]);
     let found = read(zip)?;
     assert!(found.is_hopeless(&found.items[0]));
+    Ok(())
+}
+
+/// It is said that a file stays out, and which one: nobody else would know.
+#[test]
+fn an_original_that_is_too_large_is_counted_and_named() -> Result<()> {
+    let zip = export(&[(json!([]), json!([{ "id": 1 }]), json!([]))], &[])?;
+    let bounds = Bounds {
+        room: PLENTY,
+        is_over: &|| false,
+    };
+    // More than the text that people read, and less than the file for Zettel.
+    let mut session = session(zip)?;
+    session.max_file_bytes = 50;
+    let whole = whole(&mut session, ItemOrdinal(0), &[], bounds)?;
+    assert_eq!(
+        counts(&whole),
+        [(W::DamagedContent, 1), (W::FilesLeftOut, 1)]
+    );
+    let part = &whole.parts[0];
+    let names: Vec<_> = part.files.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(names, ["1.md"]);
+    let blocks = serde_json::to_string(&part.blocks)?;
+    assert!(blocks.contains(&format!("{}.json", uuid(1))), "{blocks}");
     Ok(())
 }
 
@@ -344,18 +390,19 @@ fn a_thread_goes_with_its_words() -> Result<()> {
 #[test]
 fn only_the_translation_reads_the_ids_of_a_file() -> Result<()> {
     let mut found = Vec::new();
-    let mut open = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut open = vec![sources.clone()];
     while let Some(folder) = open.pop() {
         for entry in std::fs::read_dir(folder)? {
             let path = entry?.path();
-            let name = path.display().to_string();
+            let name = path.strip_prefix(&sources)?.display().to_string();
             if path.is_dir() {
                 open.push(path);
             } else if name.ends_with(".rs")
                 && !name.contains("test")
                 && std::fs::read_to_string(&path)?.contains(".to_translate(")
             {
-                found.push(name.rsplit("src/").next().unwrap_or_default().to_owned());
+                found.push(name);
             }
         }
     }
@@ -367,7 +414,37 @@ fn only_the_translation_reads_the_ids_of_a_file() -> Result<()> {
     Ok(())
 }
 
+/// Whatever was one page of Zettel is one again, however many cells or blocks it has.
+#[test]
+fn the_largest_page_stays_one() -> Result<()> {
+    let cell = json!({ "kind": "data", "columns": 1, "rows": 1, "text": [] });
+    let row = json!({ "cells": vec![cell; 60] });
+    let table = json!({ "id": null, "indent": 0, "content": { "type": "table", "rows": vec![row; 1_000] } });
+    for blocks in [json!([table]), vec![paragraph(json!([])); 20_000].into()] {
+        let count = blocks.as_array().map(Vec::len);
+        let (whole, _) = first(export(&[(json!([]), blocks, json!([]))], &[])?)?;
+        assert_eq!(whole.parts.len(), 1);
+        assert_eq!(Some(whole.parts[0].blocks.len()), count);
+        assert_eq!(counts(&whole), []);
+    }
+    Ok(())
+}
+
+/// A workspace can have 5,000 tags, and all of them can come along.
+#[test]
+fn every_tag_is_offered() {
+    let mut labels = Labels::default();
+    for number in 0..5_000 {
+        let mut labelled = Labelled::default();
+        labelled.add(format!("tag {number}").try_into().unwrap(), None);
+        labels.add(&labelled);
+    }
+    let (tags, left_out) = labels.most_used(StartImport::MAX_TAGS);
+    assert_eq!((tags.len(), left_out), (5_000, 0));
+}
+
 mod again;
+mod said;
 
 /// What an import asks for is what it takes: nobody else would know of the rest.
 #[test]

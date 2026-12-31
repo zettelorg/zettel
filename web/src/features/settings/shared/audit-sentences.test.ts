@@ -210,7 +210,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(80);
+    expect(Object.keys(sentences)).toHaveLength(81);
   });
 
   it.each<[AuditAction, string | null, string | null, string]>([
@@ -228,6 +228,12 @@ describe("what the audit log says", () => {
     ],
     ["page_version_restored", null, "Soup", "Ana put an older version of the page Soup back."],
     ["public_link_changed", "page", "Soup", "Ana changed a public link of the page Soup."],
+    [
+      "public_link_taken",
+      "0198c5a0-0000-7000-8000-000000000004 Ben Okri",
+      "Soup",
+      "Ana keeps a public link of the page Soup now, which Ben Okri kept before.",
+    ],
     ["public_link_renewed", null, "", "Ana gave a public link of a page a new address."],
     [
       "public_link_address_shown",

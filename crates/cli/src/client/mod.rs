@@ -217,7 +217,10 @@ impl<'a> Client<'a> {
         let once = || async { Ok(judged(self.once(outgoing).await?)) };
         let errand = Errand {
             repeat: outgoing.repeat,
-            waits: Waits::Person,
+            waits: match outgoing.body {
+                Payload::File { .. } => Waits::Upload,
+                Payload::Nothing | Payload::Json(_) => Waits::Person,
+            },
             address: &address,
         };
         let end = patiently(errand, once).await;

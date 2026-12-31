@@ -120,6 +120,7 @@ impl ImportRow {
         Ok(ImportLeft::Pages {
             root_page_id: PageId(root),
             made: decode(there(self.left_behind)?)?,
+            record_mib: needed(self.record_bytes)?,
         })
     }
 

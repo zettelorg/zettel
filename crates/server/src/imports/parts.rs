@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use zettel_api::{
     Block, BlockContent, FileId, Icon, ImportWarning, Indent, OtherName, PageId, PageTitle,
+    WIRE_LIMITS,
 };
 use zettel_db::body::NewBody;
 use zettel_db::imports::{ImportedThread, PageTimes};
@@ -48,13 +49,17 @@ pub(super) struct Extras {
 impl Extras {
     /// All of it belongs to the first page, but for the threads about words, which go where these are.
     pub(super) fn put_on(self, parts: &mut [Part]) {
-        let threads = share_threads(parts, self.threads);
+        let threads = self.threads;
         for part in &mut *parts {
             part.extras.times = self.times;
         }
         if let Some(first) = parts.first_mut() {
-            first.extras = Self { threads, ..self };
+            first.extras = Self {
+                threads: Vec::new(),
+                ..self
+            };
         }
+        share_threads(parts, threads);
     }
 }
 
@@ -84,6 +89,7 @@ pub(super) fn parts(
         blocks,
         files,
         memory,
+        was_a_page,
         ..
     } = draft;
     // The parts are copies.
@@ -95,6 +101,22 @@ pub(super) fn parts(
     let is_too_heavy = |block: &Block| weigh(std::slice::from_ref(block)) > most_of_page;
     if blocks.iter().any(is_too_heavy) {
         return Err(Unfit::TooLarge);
+    }
+    let fits_on_one = weigh(&blocks) <= most_of_page
+        && blocks.len() <= WIRE_LIMITS.page_blocks
+        && files.len() <= Weight::PAGE.files;
+    if was_a_page && fits_on_one {
+        let mut found = Tally::default();
+        let mut parts = named(vec![blocks.clone()], title);
+        share_files(&mut parts, &files, &mut found);
+        match can_be_made(&mut parts, room, is_over) {
+            Ok(true) => {
+                tally.add_all(&found);
+                return Ok(parts);
+            }
+            Err(error) if !space.is_all => return Err(error),
+            Ok(false) | Err(_) => {}
+        }
     }
     let page = Weight::page_within(most_of_page);
     for try_number in 0..TRIES {

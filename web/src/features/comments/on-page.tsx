@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
+import type { MarkedWords } from "@/editor";
 import { Button } from "@/ui";
 
 import { type OnWords, useDesk } from "./desk";
@@ -22,16 +23,19 @@ export interface OnPageProps {
   /** The comment on marked words that was begun last, and whether its field is in the panel now. */
   begun: OnWords;
   isWritten: boolean;
+  onGoOn: (words: MarkedWords, draft: string) => void;
 }
 
 /**
  * Under the title of a page: the comments that somebody typed and that have no place any more, and
  * the threads about the page as a whole.
  */
-export function OnPage({ begun, isWritten, ...props }: OnPageProps) {
+export function OnPage({ begun, isWritten, onGoOn, ...props }: OnPageProps) {
+  // Nobody writes on a page in the trash, and whoever may do so elsewhere can again once it is back.
+  const may = props.frozen ? "trashed" : props.who.writes ? "write" : "no_right";
   return (
     <>
-      <LostDrafts writes={props.who.writes} begun={begun} isWritten={isWritten} />
+      <LostDrafts may={may} begun={begun} isWritten={isWritten} onGoOn={onGoOn} />
       <Threads {...props} />
     </>
   );
@@ -41,7 +45,11 @@ export function OnPage({ begun, isWritten, ...props }: OnPageProps) {
  * The open threads about the page as a whole, and the quiet line that begins one. Somebody who may
  * only read gets the threads and a word about it, and with no thread nothing at all.
  */
-function Threads({ who, frozen, writesAtOnce }: Omit<OnPageProps, "begun" | "isWritten">) {
+function Threads({
+  who,
+  frozen,
+  writesAtOnce,
+}: Omit<OnPageProps, "begun" | "isWritten" | "onGoOn">) {
   const desk = useDesk();
   const asked = useInfiniteQuery(threadsQuery(desk.where, "open"));
   const named = useMemo(() => asked.data?.pages.map((part) => part.named), [asked.data]);

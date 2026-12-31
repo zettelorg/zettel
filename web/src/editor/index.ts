@@ -20,6 +20,7 @@ import type { SaveState } from "./session/save-state";
  */
 
 export type { CommentFieldProps } from "./comment/CommentField";
+export type { Opening } from "./comment/opening";
 export { KeptOpen, type Elsewhere, type UnsavedWork } from "./session/board";
 export type { UnsentText } from "./session/copy-offer";
 export type { StopReason } from "./session/machine";
@@ -35,6 +36,7 @@ export type {
   TextComments,
   WordsLook,
 } from "./ui/comments/talk";
+export type { HelpStanding, HelpText, Running, Suggestion, TextHelp, Wish } from "./ui/help/talk";
 export type { PageDirectory, PageEntry } from "./ui/pages/directory";
 export type { PeopleDirectory, PersonEntry } from "./ui/people/directory";
 export type { Asked as AskedOfServer, Followed, LinkSource } from "./ui/shown/link/links";
@@ -109,6 +111,17 @@ export function BodyQuestions(): ReactNode {
 /** What a page says about its own changes. `opening` for a page that is not open. */
 export function useSaveState(page: PageId): SaveState {
   return useSyncExternalStore(board.subscribe, () => board.news(page).save);
+}
+
+/** The same for whoever is no component. */
+export const saveStateOf = (page: PageId): SaveState => board.news(page).save;
+
+/**
+ * Words of the person that are not stored and are in no document of the editor: the browser and the sign-out ask about
+ * them as about unsaved text. `null`: there are none under that name any more.
+ */
+export function holdWork(name: string, words: { page: PageId; text: string } | null): void {
+  board.hold(name, words && { ...words, others: 0 });
 }
 
 /** Who else has the page open, each person once. */

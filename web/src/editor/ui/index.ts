@@ -16,6 +16,7 @@ export type {
   TextComments,
   WordsLook,
 } from "./comments/talk";
+export type { HelpStanding, HelpText, Running, Suggestion, TextHelp, Wish } from "./help/talk";
 export type { PeopleDirectory, PersonEntry } from "./people/directory";
 export type { FileStore } from "./files/store";
 export type { Uploads } from "./files/uploads";

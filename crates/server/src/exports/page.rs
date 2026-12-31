@@ -1,6 +1,6 @@
 //! One page of an export, read when its turn comes, by the functions that every reader of a page goes through.
 
-use zettel_api::{Database, FileId, PageId, PageKind, PartOf, StoredFile, Tag};
+use zettel_api::{Database, FileId, PageId, PageKind, PartOf, StoredFile};
 use zettel_db::{Db, DbError, PageAccess, PagePlace, Refusal, Scope};
 use zettel_doc::markdown::Names;
 use zettel_export::{DatabaseRecord, PageContent, PageData};
@@ -86,7 +86,7 @@ async fn read_live(state: &AppState, access: PageAccess) -> Result<Read, AppErro
     };
     let data = PageData {
         page,
-        tags: tags.iter().map(|tag: &Tag| tag.id).collect(),
+        tags,
         files,
         properties: properties.items,
         database,

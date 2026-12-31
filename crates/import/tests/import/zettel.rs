@@ -5,8 +5,8 @@ use std::io::Cursor;
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 use zettel_import::{
-    Archive, Export, ImportError, Lack, Limits, MetaError, Moved, Program, SheetId, ZettelError,
-    ZettelExport,
+    Archive, Export, ImportError, Lack, Limits, MetaError, Moved, PageRoom, Program, SheetId,
+    ZettelError, ZettelExport,
 };
 
 use crate::support::{Reader, meta, zip};
@@ -183,10 +183,13 @@ fn a_tree_that_cannot_be_is_made_into_one() -> Result<()> {
             (2, Some(1), "a2"),
             (3, Some(3), "a3"),
             (4, Some(77), "a4"),
+            // And one below the circle that comes before it.
+            (5, Some(1), "a0"),
         ]),
     )?;
     let found = tree(&export);
-    assert_eq!(found.len(), 4);
+    assert_eq!(found.len(), 5);
+    assert!(found.contains(&("Page 5", Some("Page 1"))), "{found:?}");
     assert!(found.contains(&("Page 2", Some("Page 1"))), "{found:?}");
     assert!(found.contains(&("Page 3", None)), "{found:?}");
     let moved = export
@@ -195,18 +198,16 @@ fn a_tree_that_cannot_be_is_made_into_one() -> Result<()> {
         .filter(|it| it.moved == Some(Moved::ParentMissing));
     assert_eq!(moved.count(), 2, "{found:?}");
 
-    // 62 levels, and the rest beside the last of them.
-    let deep = (1..=70).map(|number| (number, (number > 1).then(|| number - 1), "a1"));
+    // A thousand levels, and the rest beside the last of them.
+    let deep = (1..=1_010).map(|number| (number, (number > 1).then(|| number - 1), "a1"));
     let export = opened(&whole, &pages(deep))?;
     let sheets = export.sheets();
-    assert_eq!(sheets.len(), 70);
-    let above_the_last = sheets[60].title.as_str();
-    for sheet in &sheets[62..] {
-        assert_eq!(sheet.moved, Some(Moved::TooDeep));
-        let parent = sheet.parent.context("it is at the top")?;
-        assert_eq!(sheets[parent].title.as_str(), above_the_last);
+    assert_eq!(sheets.len(), 1_010);
+    for (at, sheet) in sheets.iter().enumerate() {
+        let expected = (at >= 1_000).then_some(Moved::TooDeep);
+        assert_eq!(sheet.moved, expected, "{at}");
+        assert_eq!(sheet.parent, at.min(999).checked_sub(1), "{at}");
     }
-    assert_eq!(sheets[61].moved, None);
     Ok(())
 }
 
@@ -278,16 +279,11 @@ fn what_is_no_export_or_a_later_one_says_so() -> Result<()> {
     assert_eq!(why(&json!([]), &usual), Some(ZettelError::NotRead));
 
     // And one with more than a server takes.
-    for limits in [
-        Limits {
-            max_notes: 0,
+    for max_held_bytes in [2_000, 1_000] {
+        let limits = Limits {
+            max_held_bytes,
             ..usual
-        },
-        Limits {
-            max_held_bytes: 2_000,
-            ..usual
-        },
-    ] {
+        };
         let refused = open(&workspace(), &limits).err().context("it is taken")?;
         let refused = refused.downcast_ref::<ImportError>();
         assert!(
@@ -303,6 +299,14 @@ fn what_is_no_export_or_a_later_one_says_so() -> Result<()> {
     Ok(())
 }
 
+fn room(bytes: usize) -> PageRoom {
+    PageRoom {
+        kept: bytes,
+        all: bytes,
+        is_last: false,
+    }
+}
+
 /// A page is read from its own file within the memory that there is, and what is damaged is nothing.
 #[test]
 fn a_page_is_read_or_there_is_nothing_of_it() -> Result<()> {
@@ -312,17 +316,142 @@ fn a_page_is_read_or_there_is_nothing_of_it() -> Result<()> {
     found[1].1["content"]["blocks"] = json!([{ "id": null }]);
     let space = manifest(json!({ "what": "space", "space_id": uuid(SPACE) }));
     let mut export = opened(&space, &found)?;
-    let refused = export.page(0, 10_000);
+    let refused = export.page(0, room(10_000));
     assert!(
         matches!(refused, Err(ImportError::NoRoom { .. })),
         "{refused:?}"
     );
-    let pieces = export.page(0, 10 << 20)?.context("nothing of it")?;
+    let pieces = export.page(0, room(10 << 20))?.context("nothing of it")?;
     assert_eq!(
         pieces.blocks.map(|blocks| blocks.to_translate().len()),
         Some(1_000)
     );
-    assert_eq!(export.page(1, 10 << 20)?, None);
-    assert_eq!(export.page(2, 10 << 20)?, None);
+    assert_eq!(export.page(1, room(10 << 20))?, None);
+    assert_eq!(export.page(2, room(10 << 20))?, None);
+    Ok(())
+}
+
+/// The file of a page has one place in an export. The same page once more in a folder there is damage, and not a second one.
+#[test]
+fn a_page_is_there_once() -> Result<()> {
+    let mut pages = pages([(1, None, "a1"), (2, Some(1), "a1")]);
+    let again = name(1).replace("pages/", "pages/old/");
+    pages.push((again, page(1, None, "a1")));
+    let export = opened(&workspace(), &pages)?;
+    assert_eq!(
+        tree(&export),
+        [
+            ("Kitchen", None),
+            ("Page 1", Some("Kitchen")),
+            ("Page 2", Some("Page 1"))
+        ]
+    );
+    let missing: Vec<_> = export.missing().iter().map(|it| it.lack).collect();
+    assert_eq!(missing, [Lack::Damaged]);
+    Ok(())
+}
+
+/// A page whose file is larger than anything that is read is named, as one that is damaged is.
+#[test]
+fn a_page_over_the_limit_is_named() -> Result<()> {
+    let mut found = pages([(1, None, "a1"), (2, None, "a2")]);
+    found[1].1["title"] = "x".repeat(10_000).into();
+    let zip = archive(&workspace(), &found)?;
+    let limits = Limits {
+        max_total_bytes: 9_000,
+        ..Limits::default()
+    };
+    let export = open_with(zip, &limits)?;
+    assert_eq!(export.sheets().len(), 2);
+    let missing: Vec<_> = export
+        .missing()
+        .iter()
+        .map(|it| (&*it.id, it.lack))
+        .collect();
+    assert_eq!(missing, [(&*uuid(2), Lack::TooLarge)]);
+    Ok(())
+}
+
+/// A page whose parent nobody could tell of says so, unless it is the one that was exported.
+#[test]
+fn a_page_that_was_below_a_hidden_one_says_so() -> Result<()> {
+    let mut found = pages([(1, None, "a1"), (2, None, "a2")]);
+    found[0].1["placement"] = json!({ "at": "detached" });
+    let space = manifest(json!({ "what": "space", "space_id": uuid(SPACE) }));
+    let moved = |manifest: &Value| -> Result<Vec<Option<Moved>>> {
+        let export = opened(manifest, &found)?;
+        Ok(export.sheets().iter().map(|sheet| sheet.moved).collect())
+    };
+    assert_eq!(moved(&space)?, [Some(Moved::ParentHidden), None]);
+    let alone = manifest(json!({ "what": "page", "page_id": uuid(1) }));
+    assert_eq!(moved(&alone)?, [None, None]);
+    Ok(())
+}
+
+/// Up to 0.3.0 a tag that was made while an export ran was on a page and nowhere else.
+#[test]
+fn a_tag_without_a_name_is_counted() -> Result<()> {
+    let mut found = pages([(1, None, "a1")]);
+    found[0].1["tags"] = json!([uuid(50), uuid(51)]);
+    let mut of = manifest(json!({ "what": "space", "space_id": uuid(SPACE) }));
+    of["tags"] = json!([{ "id": uuid(50), "name": "travel", "color": "green" }]);
+    let export = opened(&of, &found)?;
+    let sheet = export.sheets().first().context("no page")?;
+    assert_eq!(export.tags_of(sheet).count(), 1);
+    assert_eq!(export.unknown_tags(sheet), 1);
+    Ok(())
+}
+
+/// Whoever writes a file by hand gets no more memory and no more time than anybody else.
+#[test]
+fn a_hostile_export_takes_no_more_than_its_share() -> Result<()> {
+    let junk: serde_json::Map<String, Value> =
+        (0..100_000).map(|it| (it.to_string(), json!(0))).collect();
+    let mut buffered = workspace();
+    buffered["exported"] = json!({ "junk": junk, "what": "workspace" });
+    let mut kinds = workspace();
+    kinds["spaces"][0]["kind"] = json!({ "junk": junk, "kind": "team" });
+    let mut left = workspace();
+    let gone = |number| json!({ "why": "gone", "page_id": uuid(number), "title": "", "path": "", "file": null });
+    left["left_out"] = (1_000..30_000).map(gone).collect::<Vec<_>>().into();
+    let mut file = pages([(1, None, "a1")]);
+    file[0].1["files"] = json!([{ "junk": junk, "id": uuid(5), "name": "a", "kind": "file", "size_bytes": 1, "path": "a" }]);
+    // And 3,000 pages in as many spaces.
+    let mut spaces = workspace();
+    let space = |number| json!({ "id": uuid(number), "kind": { "kind": "team" }, "name": "S", "icon": null, "position": "a1", "folder": null });
+    spaces["spaces"] = (0..40_000).map(space).collect::<Vec<_>>().into();
+    let mut many = pages((1..3_000).map(|number| (number, None, "a1")));
+    for (number, (_, page)) in (0..).zip(&mut many) {
+        page["space_id"] = uuid(number).into();
+    }
+    let few = pages([(1, None, "a1")]);
+    for (name, manifest, pages) in [
+        ("buffered", &buffered, &few),
+        ("kinds", &kinds, &few),
+        ("left out", &left, &few),
+        ("file", &workspace(), &file),
+        ("spaces", &spaces, &many),
+    ] {
+        let zip = archive(manifest, pages)?;
+        for max_held_bytes in [4 << 20, 16 << 20, 64 << 20] {
+            let limits = Limits {
+                max_held_bytes,
+                ..Limits::default()
+            };
+            let (zip, mut opened) = (zip.clone(), None);
+            let taken = allocation_counter::measure(|| opened = Some(open_with(zip, &limits)));
+            // Unpacking has some memory of its own.
+            let most = u64::try_from(max_held_bytes)? + (1 << 20);
+            assert!(
+                taken.bytes_max <= most,
+                "{name}: {taken:?} of {max_held_bytes}"
+            );
+            let opened = opened.context("it was not called")?;
+            assert!(
+                opened.is_ok() || max_held_bytes < 64 << 20,
+                "{name}: {opened:?}"
+            );
+        }
+    }
     Ok(())
 }

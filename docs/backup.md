@@ -54,7 +54,8 @@ The search index needs no backup. It is in a volume of its own, `search-index`, 
 
 **Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there. If it has a `ZETTEL_SECRET_KEY`, keep that copy in
 another place than the backup: whoever has both can read the keys of your providers, gets the address of every public link, which opens its page, and can ask your sign-in
-provider about people as this server does. Without a `ZETTEL_SECRET_KEY` the addresses of public links are in the backup as they are.
+provider about people as this server does. Without a `ZETTEL_SECRET_KEY` the addresses of public links are in the backup as they are. Setting a key later does
+not change those that are there already: each stays readable in every new backup until its link gets a [new address](configuration.md#zettel_secret_key) or ends.
 
 ## Try a backup out
 
@@ -187,9 +188,10 @@ another server. Set the secret key that the server had then, or enter the key of
 no file is lost by it. The nightly job deletes no old backup until one of the two is done. Without any `ZETTEL_SECRET_KEY` the command only counts the keys and says
 that it has not looked at them, and ends with 0.
 
-**If it names a public link:** its address was sealed with another `ZETTEL_SECRET_KEY` than the one that is set now, or what is stored of it is damaged. The link
-still opens its page for everybody who has the address. Only copying the address again is over. Set the secret key that the server had when the link was made, or
-open the page that it names, then **Share**, and give the link a new address there, which ends the old one. Only somebody with full access to that page can do
+**If it names a public link:** its address cannot be copied again, and the link still opens its page for everybody who has the address. The line says why. If the
+address does not open with the `ZETTEL_SECRET_KEY` that is set, it was sealed with another one, or it is damaged: set the secret key that the server had when the link
+was made. If it is not the one of the link, it is damaged, and no key helps. A new address helps in each case: open the page that the line names, then **Share**, and
+give the link a new address there, which ends the old one. Only somebody with full access to that page can do
 that, or end the link. The nightly job deletes no old backup until no such link is left. Without any `ZETTEL_SECRET_KEY` the command only counts the
 addresses that are sealed, as it does with the keys, and still looks at those that are stored as they are.
 

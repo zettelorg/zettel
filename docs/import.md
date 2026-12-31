@@ -41,7 +41,10 @@ each once: a web address, a page or a file. The invisible marks that highlighted
 An address that is not safe, such as one that begins with `javascript:`, is left out and reported.
 
 **PHP that stands between the tags of a note**, from `<?php` or `<?=` to `?>`, becomes a block of code. A browser hides it, and so does Trilium, so you
-may see it for the first time. Without a `?>` it goes to the end of the note.
+may see it for the first time. Without a `?>` it ends before the next tag of the note: words, links and pictures behind it are never taken for code. In
+code that is marked as such it stays a part of that.
+
+**Words that only look like a tag**, such as `if a <b and c`, stay as they were typed. A browser hides everything up to the next `>`.
 
 ### Images
 
@@ -64,16 +67,16 @@ changed on them since is then only in the trash.
 
 ## What comes from Zettel
 
-| Comes along                                                                                    | How                                                                                                                          |
-| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| the tree and its order, titles, icons and other names                                          | as they were                                                                                                                 |
-| when a page was made and edited last                                                           | as it was. A time before 1970 is the beginning of 1970, and one that is still to come is the moment of the import            |
-| every kind of block with all that it says, such as colors, widths, merged cells and long lines | as it was. A block that the other server did not know itself is a paragraph with its text                                    |
-| pictures and files                                                                             | with their names and bytes. For a file that no text shows, you choose whether it goes to the end of its page or stays out    |
-| tags                                                                                           | those that you leave ticked. A tag that the workspace has already is used as it is, and a new one gets the color that it had |
-| links between pages                                                                            | to the new pages. A link to a page that is neither in the file nor here already becomes text                                 |
-| comments, open and resolved, on the page or on some words, with their times                    | **in your name**. One by somebody else begins with the name of who wrote it. Nobody is told of them                          |
-| spaces, in an export of a whole workspace                                                      | each as a page with its pages below it. A space of its own could be open to people whom you did not think of                 |
+| Comes along                                                                                    | How                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| the tree and its order, titles, icons and other names                                          | as they were                                                                                                                                           |
+| when a page was made and edited last                                                           | as it was. A time before 1970 is the beginning of 1970, and one that is still to come is the moment of the import                                      |
+| every kind of block with all that it says, such as colors, widths, merged cells and long lines | as it was. A block that the other server did not know itself is a paragraph with its text                                                              |
+| pictures and files                                                                             | with their names and bytes. For a file that no text shows, you choose whether it goes to the end of its page or stays out                              |
+| tags                                                                                           | those that you leave ticked. A tag that the workspace has already is used as it is, and a new one gets the color that it had                           |
+| links between pages                                                                            | to the new pages. A link to a page that is neither in the file nor here already becomes text                                                           |
+| comments, open and resolved, on the page or on some words, with their times                    | **in your name**. One by somebody else begins with the name of who wrote it, and a long one can become two, each with the name. Nobody is told of them |
+| spaces, in an export of a whole workspace                                                      | each as a page with its pages below it. A space of its own could be open to people whom you did not think of                                           |
 
 | Stays out                                     | Why                                                                                                                |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -82,8 +85,17 @@ changed on them since is then only in the trash.
 | mentions of people                            | They become the name as text, because the same person can have another account here, or none                       |
 | older versions and the trash                  | An export does not have them                                                                                       |
 
+**Comments that you wrote yourself** have no name before them. Whether you did is what the file says, and whoever made the file can write anything into it: the
+report says how many come in as yours, so look at them if the file is from somebody else.
+
+If a page has more comments than your server has memory for, its text comes first, and then as many of them as there is room for. The report says how many are
+missing. A comment whose words are not on the page any more stays, with the words that it was about.
+
 The report names each of these that the file has, with how often, and every page that is not in the file or cannot be read. A page whose
-content is damaged is made with its title, and has its file from the archive on it, so nothing goes without a word.
+file in the archive is damaged is made with its title and as many of its comments as can be read, and has that file on it. If a page could not be read any
+more when the export was made, the archive has none of its content: it is made with its title and its comments, and the report says that its content is
+damaged. A page that was below
+one that whoever made the export could not open goes to the top, and is named as well.
 
 An export of a **newer Zettel** than yours is not read at all, because an older server could get it wrong. Update the server first.
 

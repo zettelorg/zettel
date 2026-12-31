@@ -112,6 +112,10 @@ fn there_is_an_example_of_every_kind_of_property() {
     ));
 }
 
+fn record(json: &[u8]) -> PageRecord {
+    serde_json::from_slice(json).unwrap()
+}
+
 #[test]
 fn a_database_and_the_values_of_its_rows_are_read_back() {
     let mut garden = Sheet::new(1, None, "Garden", Vec::new());
@@ -129,7 +133,7 @@ fn a_database_and_the_values_of_its_rows_are_read_back() {
             let name = format!("zettel/pages/{}.json", page_id(page).0);
             &entries.iter().find(|(entry, _)| *entry == name).unwrap().1
         };
-        let [garden, seeds, beds] = [1, 2, 3].map(|page| PageRecord::read(entry(page)).unwrap());
+        let [garden, seeds, beds] = [1, 2, 3].map(|page| record(entry(page)));
         assert_eq!(
             (garden.database, garden.properties),
             (Some(database()), Vec::new())
@@ -146,6 +150,6 @@ fn a_database_and_the_values_of_its_rows_are_read_back() {
             older.as_object_mut().unwrap().remove(field).unwrap();
         }
         let older = serde_json::to_vec(&older).unwrap();
-        assert_eq!(PageRecord::read(&older).unwrap(), beds);
+        assert_eq!(record(&older), beds);
     }
 }

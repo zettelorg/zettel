@@ -1,6 +1,5 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import type { EditorState } from "@tiptap/pm/state";
-import { FileText } from "lucide-react";
 
 import type { PageId } from "@/api/types";
 import { showToast } from "@/ui";
@@ -28,20 +27,17 @@ const putting =
 const toEntry = ({ id, title, icon, place }: PageEntry): Entry => ({
   id,
   label: title || UNTITLED,
-  hint: place,
   group: "Pages",
-  icon: icon ?? FileText,
+  look: { is: "page", icon, place },
   shortcut: null,
   pick: putting("pageLink", () => ({ type: "pageLink", attrs: { pageId: id } })),
 });
 
-/** The sign beside a person is the one that the mention begins with. */
 const toPerson = ({ id, name, hint }: PersonEntry): Entry => ({
   id,
   label: name,
-  hint,
   group: "People",
-  icon: "@",
+  look: { is: "person", hint },
   shortcut: null,
   // Each mention has a name of its own: the same person twice is two mentions.
   pick: putting("mention", () => ({

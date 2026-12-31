@@ -244,7 +244,7 @@ impl Db {
         // `OFFSET 0`: it is written out once.
         let blocks: Option<(i64, Option<String>)> = sqlx::query_as(
             "SELECT octet_length(written.json)::bigint,
-                    CASE WHEN octet_length(written.json) <= $4 THEN written.json END
+                    CASE WHEN octet_length(written.json) <= $4::bigint THEN written.json END
                FROM (SELECT blocks::text AS json FROM page_revision
                       WHERE workspace_id = $1 AND page_id = $2 AND id = $3 OFFSET 0) written",
         )

@@ -96,6 +96,7 @@ impl AppState {
             content_turns: ContentTurns::default(),
             unread: Unread::with(config.memory),
             db: db
+                .with_ai(config.ai.into())
                 .with_public_links(config.public_links.into())
                 .with_origin(config.public_url.origin()),
             sso: sso.map(Arc::new),

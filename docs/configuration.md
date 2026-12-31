@@ -712,6 +712,20 @@ ZETTEL_OIDC_AUTO_REDIRECT=yes
 Error: ZETTEL_OIDC_AUTO_REDIRECT="yes" must be on or off, or true or false
 ```
 
+### `ZETTEL_AI`
+
+Whether this server has anything to do with AI: `off` turns off the [assistant](assistant.md) that answers questions, and closes `/api/mcp` to AI programs such as Claude Code as well.
+
+- **Default:** `on`. Nothing goes anywhere by itself: a server admin has to connect a provider, a workspace has to switch the assistant on, and each member has to agree and ask.
+- **Values:** `on` or `off`, or `true` or `false`. With `off` nothing is sent to a language model whatever is set up, nobody sees the assistant or help with a text, and `ZETTEL_MCP` is off as well, whatever it says: an AI program that asks at `/api/mcp` is told that `ZETTEL_AI` is off. What was set up and asked before is kept, and there again with `on`.
+- **Example:** `ZETTEL_AI=off`
+- **Depends on:** nothing
+
+```console
+ZETTEL_AI=never
+Error: ZETTEL_AI="never" must be on or off, or true or false
+```
+
 ### `ZETTEL_MCP`
 
 Whether AI assistants can connect, at `/api/mcp`. [mcp.md](mcp.md) says what they can do then.
@@ -719,7 +733,7 @@ Whether AI assistants can connect, at `/api/mcp`. [mcp.md](mcp.md) says what the
 - **Default:** `on`. Nothing connects by itself: somebody has to make an API token for it first.
 - **Values:** `on` or `off`, or `true` or `false`. With `off` there is no such address. API tokens go on working for everything else.
 - **Example:** `ZETTEL_MCP=off`
-- **Depends on:** nothing
+- **Depends on:** [`ZETTEL_AI`](#zettel_ai). Where that is off, so is this
 
 ```console
 ZETTEL_MCP=no
@@ -862,8 +876,8 @@ what leaves your server then. Here is what the server needs to keep the key of s
 ### `ZETTEL_SECRET_KEY`
 
 What the server seals three things with before it stores them: the keys of providers of language models, the address of each public link, and the refresh token of each person who
-signs in through a provider that gives one (`offline_access`). It is not in the database, so a copy of the database, such as a backup, gives nobody these keys, opens no page by a link, and
-asks no provider about anybody.
+signs in through a provider that gives one (`offline_access`). It is not in the database, so a copy of the database, such as a backup, gives nobody these keys, opens no page by a link whose address is
+sealed, and asks no provider about anybody.
 
 - **Default:** none. The server keeps no keys then, and stores the address of a public link as it is. The link and copying its address work the same. A provider that asks for no key, such as a model on your own machine, works without it.
 - **Values:** 64 hexadecimal digits, which `openssl rand -hex 32` makes
@@ -872,10 +886,13 @@ asks no provider about anybody.
 
 With another one, or without it, the server starts, and everything else works. Each connection with a key then says that its key has to be entered again.
 Every public link goes on opening its page, because a visitor is found by a checksum of the address, which needs no key. Only an address that was sealed with
-the other key cannot be copied any more: the share dialog says so when somebody tries it, and offers a new address, which ends the old one. An address that was stored
-without a key can still be copied after the server gets one. It stays as it is until the link gets a new address, which is sealed.
+the other key cannot be copied any more: the share dialog says so when somebody tries it, and offers a new address, which ends the old one.
 What the server asked the sign-in provider with does not open either: it is given up, and each person's next sign-in brings another one.
 [`zettel verify`](#zettel-verify) reads this variable too, and names each connection and each public link whose key or address does not open with it.
+
+**A key that is set later seals no address that is there already.** Such an address can still be copied, and stays readable in the database and in each new backup.
+To have it sealed, open the page, then **Share**, and pick **New address…** in the menu of the link: the new address is sealed, and the old one stops working, so give
+the new one to whoever should read the page. [`zettel verify`](#zettel-verify) says how many addresses are stored as they are.
 
 **Whoever has both the database and this key reads every page that has a public link**, as long as that link works, because the two together give its
 address. Without a key the database alone is enough for that. So keep the two apart: the key in a secret of its own, never in a dump, and never beside the backups of the database. Without the key nobody gets an

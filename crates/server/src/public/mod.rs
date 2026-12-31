@@ -6,6 +6,7 @@
 
 mod address;
 mod answer;
+mod due;
 mod manage;
 mod read;
 mod text;
@@ -14,6 +15,7 @@ mod workspace;
 
 pub(crate) use address::Addresses;
 pub(crate) use answer::Unread;
+pub use due::run_public_links;
 
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;

@@ -22,9 +22,18 @@ export type BlockMakers = Partial<Record<Outside, (editor: Editor) => void>>;
  */
 export type BlockPreparers = Partial<Record<Outside, () => void>>;
 
-/** The kind of block as one that needs something from outside, or `null` for one that the text makes by itself. */
-const outsideOf = (is: Make["is"]): Outside | null =>
-  is === "text" || is === "divider" || is === "table" ? null : is;
+const OUTSIDE: readonly Outside[] = [
+  "image",
+  "file",
+  "pageLink",
+  "subpage",
+  "database",
+  "goOn",
+  "write",
+];
+
+/** The kind of block as one that needs something from outside, or `null` for one that does not. */
+const outsideOf = (is: Make["is"]): Outside | null => OUTSIDE.find((name) => name === is) ?? null;
 
 /** In a table cell there is room for text only. */
 const fitsCell = ({ make }: BlockChoice): boolean => make.is === "pageLink";
@@ -46,14 +55,13 @@ function offered(
 }
 
 const toEntry = (
-  { id, label, hint, group, icon, shortcut, make }: BlockChoice,
+  { id, label, group, look, shortcut, make }: BlockChoice,
   makers: BlockMakers,
 ): Entry => ({
   id,
   label,
-  hint,
   group,
-  icon,
+  look: { is: "block", block: look },
   shortcut,
   pick: (asked, editor) => makeBlock(editor, make, asked, makers),
 });
@@ -83,16 +91,19 @@ export const slashSource = (
   makers: BlockMakers,
   prepare: BlockPreparers = {},
   offersKind: OffersKind = (kind) => linkShowOf(kind) === null,
+  /** What else there is at this moment: it can come and go while a page is open. */
+  more: () => BlockMakers = () => ({}),
 ): Source => ({
   name: "blocks",
   sign: "/",
   label: "Blocks",
   entries: (query, state) => {
-    const found = find(offered(state, makers, offersKind), query);
+    const all = { ...makers, ...more() };
+    const found = find(offered(state, all, offersKind), query);
     for (const { make } of found) {
       const needed = outsideOf(make.is);
       if (needed !== null) prepare[needed]?.();
     }
-    return found.map((choice) => toEntry(choice, makers));
+    return found.map((choice) => toEntry(choice, all));
   },
 });

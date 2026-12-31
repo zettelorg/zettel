@@ -5707,7 +5707,9 @@ name = "zettel-ai"
 version = "0.0.0"
 dependencies = [
  "anthropic",
+ "futures-util",
  "http-body-util",
+ "proptest",
  "rcgen",
  "reqwest",
  "serde",
@@ -5885,6 +5887,7 @@ dependencies = [
  "uuid",
  "zettel-api",
  "zettel-doc",
+ "zettel-import",
  "zettel-text",
  "zip",
 ]

@@ -6,7 +6,9 @@ use zettel_api::{
     AccessLevel, ApiErrorCode, GrantChange, Grantee, PageId, PartOf, PublicLinkAddress,
     PublicLinkId, PublicLinkSecret, PublicLinkSettings, PublicLinksSwitch, SetGrant, TokenScope,
 };
-use zettel_db::public::{KeptAddress, LinksOfPage, SealedAddress};
+use zettel_db::public::{
+    AskedAddress, ClosedAddress, KeptAddress, LinksOfPage, SealedAddress, StoredAddress,
+};
 use zettel_db::{Db, DbError, Refusal, Scope};
 use zettel_test_support::fixtures::AssistantWorld;
 
@@ -14,8 +16,8 @@ use super::consent::{is_public, is_shown};
 use super::kept::full;
 use super::told::{lists, names, told};
 use super::{
-    ALONE, FOR_EVER, address, address_with, end, end_all, log, new_address, publish, publish_as,
-    visitor,
+    ALONE, FOR_EVER, address, address_with, end, end_all, log, new_address, opened, publish,
+    publish_as, to, visitor,
 };
 use crate::support::{refusal, refused_as, scope, session_hash, token_scope};
 use crate::tree::support::Stage;
@@ -91,11 +93,11 @@ async fn a_change_of_what_one_link_shows_is_told_whatever_the_other_shows() -> R
     let (second, _) = publish(db, owner, pages.root).await?;
     let mut signals = db.signals();
     let it = (pages.root, second.id);
-    db.change_public_link(owner, it, &ALONE).await?;
+    db.change_public_link(owner, it, &to(&ALONE)).await?;
     let below = told(&mut signals);
     assert!(names(&below, pages.child), "the other shows them still");
     assert!(is_public(db, owner, pages.child).await?);
-    db.change_public_link(owner, (pages.root, first.id), &ALONE)
+    db.change_public_link(owner, (pages.root, first.id), &to(&ALONE))
         .await?;
     assert_eq!(told(&mut signals), below);
     assert!(!is_public(db, owner, pages.child).await?);
@@ -103,13 +105,13 @@ async fn a_change_of_what_one_link_shows_is_told_whatever_the_other_shows() -> R
     // A link is changed and ended by the page that it is of, and by no other.
     publish(db, owner, pages.extended).await?;
     let other = (pages.extended, first.id);
-    let changed = db.change_public_link(owner, other, &FOR_EVER).await;
+    let changed = db.change_public_link(owner, other, &to(&FOR_EVER)).await;
     assert_eq!(refused_as(changed), Some(ApiErrorCode::NotFound));
     let another = address(owner, first.id).0;
     let renewed = db.renew_public_link(owner, pages.extended, &another).await;
     assert_eq!(refused_as(renewed), Some(ApiErrorCode::NotFound));
     let shown = db
-        .show_public_link_address(owner, pages.extended, first.id)
+        .show_public_link_address(owner, pages.extended, first.id, &opened)
         .await;
     assert_eq!(refused_as(shown), Some(ApiErrorCode::NotFound));
     end(db, owner, pages.extended, &first).await?;
@@ -134,7 +136,7 @@ async fn a_link_ends_with_its_own_keeper_and_the_others_of_the_page_stay() -> Re
     let (_, of_owner) = publish_as(db, owner, page, &ALONE).await?;
     let (taken, of_taken) = publish(db, member, page).await?;
     // The owner changes one of the member's, and answers for it from then on.
-    db.change_public_link(owner, (page, taken.id), &taken.settings)
+    db.change_public_link(owner, (page, taken.id), &to(&taken.settings))
         .await?;
     let before = log(&stage.test_db).await?.len();
 
@@ -190,7 +192,7 @@ async fn a_page_has_at_most_twenty_links() -> Result<()> {
     let (first, _) = &made[0];
     let renewed = address(owner, first.id).0;
     db.renew_public_link(owner, page, &renewed).await?;
-    db.change_public_link(owner, (page, first.id), &ALONE)
+    db.change_public_link(owner, (page, first.id), &to(&ALONE))
         .await?;
 
     // One whose time is over does not count, and is gone when somebody asks.
@@ -238,14 +240,16 @@ async fn no_program_makes_changes_or_ends_a_link_or_gets_its_address() -> Result
             .create_public_link(program, page, &FOR_EVER, &new_address(program))
             .await;
         assert_eq!(refusal(made)?, *said);
-        let changed = db.change_public_link(program, it, &ALONE).await;
+        let changed = db.change_public_link(program, it, &to(&ALONE)).await;
         assert_eq!(refusal(changed)?, *said);
         let taken = db.keep_public_link(program, it).await;
         assert_eq!(refusal(taken)?, *said);
         let another = address(program, link.id).0;
         let renewed = db.renew_public_link(program, page, &another).await;
         assert_eq!(refusal(renewed)?, *said);
-        let shown = db.show_public_link_address(program, page, link.id).await;
+        let shown = db
+            .show_public_link_address(program, page, link.id, &opened)
+            .await;
         assert_eq!(refusal(shown)?, *said);
         assert_eq!(refusal(end(db, program, page, &link).await)?, *said);
         assert_eq!(refusal(end_all(db, program, page).await)?, *said);
@@ -259,6 +263,11 @@ async fn no_program_makes_changes_or_ends_a_link_or_gets_its_address() -> Result
 fn sealed(byte: u8) -> KeptAddress {
     let sealed = SealedAddress::new(vec![byte; SealedAddress::BYTES]);
     sealed.map_or(KeptAddress::ShownOnce, KeptAddress::Sealed)
+}
+
+/// What [`opened`] makes of [`sealed`].
+fn given(byte: u8) -> AskedAddress {
+    AskedAddress::Given(PublicLinkSecret::from_bytes(&[byte; 32]))
 }
 
 /// What is kept of an address goes to whoever has full access to the page, each time with a line in the log.
@@ -284,7 +293,9 @@ async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() 
 
     // An owner and an admin of the workspace who cannot open the page, and whoever may only edit it.
     for other in [&stage.owner, &stage.admin, &stage.guest] {
-        let shown = db.show_public_link_address(other, page, link.id).await;
+        let shown = db
+            .show_public_link_address(other, page, link.id, &opened)
+            .await;
         assert_eq!(refused_as(shown), Some(ApiErrorCode::NotFound));
     }
     let editing = SetGrant {
@@ -297,21 +308,40 @@ async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() 
     };
     db.set_page_grant(&member, page, editing).await?;
     let shown = db
-        .show_public_link_address(&stage.admin, page, link.id)
+        .show_public_link_address(&stage.admin, page, link.id, &opened)
         .await;
     assert_eq!(refused_as(shown), Some(ApiErrorCode::Forbidden));
     assert_eq!(lines().await?.len(), 0);
 
-    let shown = db.show_public_link_address(&member, page, link.id).await?;
-    assert_eq!(shown.kept, sealed(7));
-    assert_eq!((shown.place.link, shown.page), (link.id, page));
-    assert_eq!(&shown.hash.as_bytes(), &first.hash().as_bytes());
+    // A server that cannot open it, with another key or with none, gives nothing out, and no line says otherwise.
+    let shown = db
+        .show_public_link_address(&member, page, link.id, &|_| Err(ClosedAddress::AnotherKey))
+        .await?;
+    assert_eq!(shown, AskedAddress::Closed(ClosedAddress::AnotherKey));
+    assert_eq!(lines().await?.len(), 0);
+    let of_the_link = |stored: &StoredAddress| {
+        let is_it = (stored.place.link, stored.page) == (link.id, page)
+            && stored.hash.as_bytes() == first.hash().as_bytes();
+        opened(stored).and_then(|secret| {
+            if is_it {
+                Ok(secret)
+            } else {
+                Err(ClosedAddress::DamagedSealed)
+            }
+        })
+    };
+    let shown = db
+        .show_public_link_address(&member, page, link.id, &of_the_link)
+        .await?;
+    assert_eq!(shown, given(7));
     // The line says which of the links of the page it was.
     let line = format!("member-a public_link_address_shown {}", link.id.0);
     assert_eq!(lines().await?, [line]);
     // Of one that has none, nothing is handed out, and nothing is written down.
-    let shown = db.show_public_link_address(&member, page, once.id).await?;
-    assert_eq!(shown.kept, KeptAddress::ShownOnce);
+    let shown = db
+        .show_public_link_address(&member, page, once.id, &opened)
+        .await?;
+    assert_eq!(shown, AskedAddress::Closed(ClosedAddress::NotKept));
     assert_eq!(lines().await?.len(), 1);
 
     // A new address is kept in the place of the old one.
@@ -321,9 +351,10 @@ async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() 
     // That hands out a secret too, and its line names the link in the same way.
     let told = format!("member-a public_link_renewed {}", link.id.0);
     assert!(log(&stage.test_db).await?.contains(&told));
-    let shown = db.show_public_link_address(&member, page, link.id).await?;
-    assert_eq!(shown.kept, sealed(8));
-    assert_eq!(&shown.hash.as_bytes(), &second.hash().as_bytes());
+    let shown = db
+        .show_public_link_address(&member, page, link.id, &opened)
+        .await?;
+    assert_eq!(shown, given(8));
     assert_eq!(lines().await?.len(), 2);
     // One without anything kept takes away what was kept.
     let renewed = address(&member, link.id).0;
@@ -332,12 +363,14 @@ async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() 
 
     // A server without a secret key keeps one as it is, in the place of what was sealed and the other way round.
     let secret = PublicLinkSecret::from_bytes(&[9; 32]);
-    let (plain, _) = address_with(&member, link.id, KeptAddress::Plain(secret.clone()));
-    for (another, kept) in [(&second, sealed(8)), (&plain, KeptAddress::Plain(secret))] {
+    let (plain, _) = address_with(&member, link.id, KeptAddress::Plain(secret));
+    for (another, kept) in [(&second, given(8)), (&plain, given(9))] {
         let renewed = db.renew_public_link(&member, page, another).await?;
         assert_eq!(renewed.address, PublicLinkAddress::Kept);
-        let shown = db.show_public_link_address(&member, page, link.id).await?;
-        assert_eq!(shown.kept, kept);
+        let shown = db
+            .show_public_link_address(&member, page, link.id, &opened)
+            .await?;
+        assert_eq!(shown, kept);
     }
     db.renew_public_link(&member, page, &second).await?;
     assert_eq!(lines().await?.len(), 4);
@@ -345,7 +378,9 @@ async fn what_is_kept_of_an_address_is_handed_to_full_access_and_written_down() 
     // One that has ended has no address.
     db.revoke_public_links(&member, page, LinksOfPage::One(link.id))
         .await?;
-    let shown = db.show_public_link_address(&member, page, link.id).await;
+    let shown = db
+        .show_public_link_address(&member, page, link.id, &opened)
+        .await;
     assert_eq!(refused_as(shown), Some(ApiErrorCode::NotFound));
     stage.close().await
 }
@@ -435,7 +470,7 @@ async fn a_link_that_is_over_goes_when_its_address_is_asked_for() -> Result<()> 
     let before = log(&stage.test_db).await?.len();
 
     let shown = db
-        .show_public_link_address(owner, pages.root, link.id)
+        .show_public_link_address(owner, pages.root, link.id, &opened)
         .await;
     assert_eq!(refused_as(shown), Some(ApiErrorCode::NotFound));
     assert_eq!(stage.test_db.texts(ROWS, &[&page]).await?.len(), 0);
@@ -461,14 +496,14 @@ async fn no_address_is_handed_out_while_the_server_has_links_turned_off() -> Res
     let without = db.clone().with_public_links(PublicLinksSwitch::Off);
     let resting = scope(&without, &a.owner, a.id).await?;
     let shown = without
-        .show_public_link_address(&resting, pages.root, link.id)
+        .show_public_link_address(&resting, pages.root, link.id, &opened)
         .await;
     assert_eq!(refusal(shown)?, Refusal::PUBLIC_LINKS_OFF);
     assert_eq!(log(&stage.test_db).await?, before);
     // The link is there all the time, and its address is handed out when they are on again.
     let shown = db
-        .show_public_link_address(owner, pages.root, link.id)
+        .show_public_link_address(owner, pages.root, link.id, &opened)
         .await?;
-    assert!(matches!(shown.kept, KeptAddress::Sealed(_)));
+    assert_eq!(shown, given(7));
     stage.close().await
 }

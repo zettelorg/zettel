@@ -243,13 +243,16 @@ async fn a_table_that_cannot_be_counted_keeps_no_other_from_it() -> Result<()> {
     stage.test_db.run(gone, &[]).await?;
     stage.db.count_new_pages().await;
     let counted = "SELECT relname::text FROM pg_class
-         WHERE relname IN ('pages', 'access_lists', 'property_values', 'page_link_elsewhere', 'page_projection', 'files', 'blobs')
+         WHERE relname IN ('pages', 'access_lists', 'property_values', 'page_link_elsewhere', 'page_projection', 'files', 'blobs',
+                           'comments', 'comment_threads')
            AND reltuples >= 0 ORDER BY relname";
     let counted: Vec<_> = stage.test_db.texts(counted, &[]).await?;
     let counted: Vec<_> = counted.into_iter().flatten().collect();
     let expected = [
         "access_lists",
         "blobs",
+        "comment_threads",
+        "comments",
         "files",
         "page_projection",
         "pages",

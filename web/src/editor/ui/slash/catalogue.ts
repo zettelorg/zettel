@@ -1,28 +1,3 @@
-import {
-  AppWindow,
-  Code,
-  FilePlus,
-  FileText,
-  Heading1,
-  Heading2,
-  Heading3,
-  Image,
-  Info,
-  List,
-  ListOrdered,
-  type LucideIcon,
-  Minus,
-  PanelTop,
-  Paperclip,
-  Play,
-  SquareCheck,
-  SquareChevronRight,
-  Table,
-  TextQuote,
-  Type,
-  Workflow,
-} from "lucide-react";
-
 import type { BlockColor } from "@/api/types";
 
 import type { Target } from "../../flat/turnInto";
@@ -38,14 +13,45 @@ export type Make =
   | { is: "file" }
   | { is: "pageLink" }
   | { is: "subpage" }
-  | { is: "database" };
+  | { is: "database" }
+  /** Help of a language model: it goes on writing, or writes what the person says. */
+  | { is: "goOn" }
+  | { is: "write" };
+
+/** A sign and a few words under the name of a block: all colours of a callout share one. */
+export type BlockLook =
+  | "text"
+  | "h1"
+  | "h2"
+  | "h3"
+  | "bulleted"
+  | "numbered"
+  | "todo"
+  | "toggle"
+  | "quote"
+  | "callout"
+  | "code"
+  | "divider"
+  | "image"
+  | "file"
+  | "html"
+  | "mermaid"
+  | "linkPreview"
+  | "embed"
+  | "table"
+  | "pageLink"
+  | "subpage"
+  | "database"
+  | "goOn"
+  | "write"
+  | "colouredCallout";
 
 export interface BlockChoice {
   id: string;
   label: string;
-  hint: string;
-  group: "Basic blocks" | "Media and links" | "Callout colours";
-  icon: LucideIcon;
+  group: "Basic blocks" | "Media and links" | "Help with writing" | "Callout colours";
+  /** What it is drawn with, once that has been fetched (`looks.ts`). */
+  look: BlockLook;
   /** The Markdown that makes the same block while typing. */
   shortcut: string | null;
   /** Other words people look for it with. */
@@ -53,139 +59,33 @@ export interface BlockChoice {
   make: Make;
 }
 
-type Row = [
-  id: string,
-  label: string,
-  hint: string,
-  icon: LucideIcon,
-  shortcut: string | null,
-  words: string,
-  make: Make,
-];
+type Row = [look: BlockLook, label: string, shortcut: string | null, words: string, make: Make];
 
 const text = (target: Target): Make => ({ is: "text", target, color: null });
 
 const BASIC: Row[] = [
-  ["text", "Text", "Plain paragraph", Type, null, "paragraph plain p", text({ kind: "paragraph" })],
-  [
-    "h1",
-    "Heading 1",
-    "Page section",
-    Heading1,
-    "#",
-    "h1 title big",
-    text({ kind: "heading", level: 1 }),
-  ],
-  [
-    "h2",
-    "Heading 2",
-    "Section heading",
-    Heading2,
-    "##",
-    "h2 subtitle",
-    text({ kind: "heading", level: 2 }),
-  ],
-  ["h3", "Heading 3", "Small heading", Heading3, "###", "h3", text({ kind: "heading", level: 3 })],
-  [
-    "bulleted",
-    "Bulleted list",
-    "A simple list",
-    List,
-    "-",
-    "ul bullet unordered point",
-    text({ kind: "bulleted" }),
-  ],
-  [
-    "numbered",
-    "Numbered list",
-    "A list in order",
-    ListOrdered,
-    "1.",
-    "ol ordered number steps",
-    text({ kind: "numbered" }),
-  ],
-  [
-    "todo",
-    "To-do list",
-    "Track tasks with checkboxes",
-    SquareCheck,
-    "[]",
-    "task checkbox check todo",
-    text({ kind: "todo" }),
-  ],
-  [
-    "toggle",
-    "Toggle",
-    "Hide and show content",
-    SquareChevronRight,
-    ">",
-    "collapse fold details",
-    text({ kind: "toggle" }),
-  ],
-  [
-    "quote",
-    "Quote",
-    "Somebody else's words",
-    TextQuote,
-    '"',
-    "blockquote citation",
-    text({ kind: "quote" }),
-  ],
-  [
-    "callout",
-    "Callout",
-    "Make a note stand out",
-    Info,
-    null,
-    "note info warning tip box",
-    text({ kind: "callout" }),
-  ],
-  [
-    "code",
-    "Code block",
-    "Code with highlighting",
-    Code,
-    "```",
-    "snippet pre source",
-    text({ kind: "code" }),
-  ],
-  [
-    "divider",
-    "Divider",
-    "A line between sections",
-    Minus,
-    "---",
-    "hr rule line separator",
-    { is: "divider" },
-  ],
+  ["text", "Text", null, "paragraph plain p", text({ kind: "paragraph" })],
+  ["h1", "Heading 1", "#", "h1 title big", text({ kind: "heading", level: 1 })],
+  ["h2", "Heading 2", "##", "h2 subtitle", text({ kind: "heading", level: 2 })],
+  ["h3", "Heading 3", "###", "h3", text({ kind: "heading", level: 3 })],
+  ["bulleted", "Bulleted list", "-", "ul bullet unordered point", text({ kind: "bulleted" })],
+  ["numbered", "Numbered list", "1.", "ol ordered number steps", text({ kind: "numbered" })],
+  ["todo", "To-do list", "[]", "task checkbox check todo", text({ kind: "todo" })],
+  ["toggle", "Toggle", ">", "collapse fold details", text({ kind: "toggle" })],
+  ["quote", "Quote", '"', "blockquote citation", text({ kind: "quote" })],
+  ["callout", "Callout", null, "note info warning tip box", text({ kind: "callout" })],
+  ["code", "Code block", "```", "snippet pre source", text({ kind: "code" })],
+  ["divider", "Divider", "---", "hr rule line separator", { is: "divider" }],
 ];
 
 const MEDIA: Row[] = [
-  ["image", "Image", "Upload or paste", Image, null, "picture photo img", { is: "image" }],
-  ["file", "File", "Attach any file", Paperclip, null, "attachment upload pdf", { is: "file" }],
-  [
-    "html",
-    "HTML",
-    "Shows what your HTML makes",
-    AppWindow,
-    null,
-    "web script css javascript embed",
-    text({ kind: "html" }),
-  ],
-  [
-    "mermaid",
-    "Diagram",
-    "Drawn from text, with Mermaid",
-    Workflow,
-    null,
-    "mermaid flowchart chart graph sequence",
-    text({ kind: "mermaid" }),
-  ],
+  ["image", "Image", null, "picture photo img", { is: "image" }],
+  ["file", "File", null, "attachment upload pdf", { is: "file" }],
+  ["html", "HTML", null, "web script css javascript embed", text({ kind: "html" })],
+  ["mermaid", "Diagram", null, "mermaid flowchart chart graph sequence", text({ kind: "mermaid" })],
   [
     "linkPreview",
     "Link preview",
-    "Shows where a link leads",
-    PanelTop,
     null,
     "bookmark card url website",
     text({ kind: "link_preview" }),
@@ -193,51 +93,35 @@ const MEDIA: Row[] = [
   [
     "embed",
     "Embed",
-    "A video, a map or a player",
-    Play,
     null,
     "youtube vimeo loom spotify openstreetmap video iframe",
     text({ kind: "embed" }),
   ],
-  ["table", "Table", "Rows and columns", Table, null, "grid cells", { is: "table" }],
-  [
-    "pageLink",
-    "Link to page",
-    "Reference another page",
-    FileText,
-    "[[",
-    "mention reference",
-    { is: "pageLink" },
-  ],
-  [
-    "subpage",
-    "Sub-page",
-    "A new page inside this one",
-    FilePlus,
-    null,
-    "child new page",
-    { is: "subpage" },
-  ],
-  ["database", "Database", "Table, board or calendar", Table, null, "rows", { is: "database" }],
+  ["table", "Table", null, "grid cells", { is: "table" }],
+  ["pageLink", "Link to page", "[[", "mention reference", { is: "pageLink" }],
+  ["subpage", "Sub-page", null, "child new page", { is: "subpage" }],
+  ["database", "Database", null, "rows", { is: "database" }],
 ];
 
-const COLOURS: Row[] = PALETTE.map((color) => [
-  `callout-${color}`,
+const HELP: Row[] = [
+  ["goOn", "Continue writing", null, "ai assistant generate", { is: "goOn" }],
+  ["write", "Ask for text", null, "ai assistant write generate draft", { is: "write" }],
+];
+
+const COLOURS: Row[] = PALETTE.map((color): Row => [
+  "colouredCallout",
   `${colourName(color)} callout`,
-  "A callout in this colour",
-  Info,
   null,
   "colour color background",
   { is: "text", target: { kind: "callout" }, color },
 ]);
 
 const choices = (group: BlockChoice["group"], rows: readonly Row[]): BlockChoice[] =>
-  rows.map(([id, label, hint, icon, shortcut, words, make]) => ({
-    id,
+  rows.map(([look, label, shortcut, words, make]) => ({
+    id: make.is === "text" && make.color !== null ? `callout-${make.color}` : look,
     label,
-    hint,
     group,
-    icon,
+    look,
     shortcut,
     words: words.split(" "),
     make,
@@ -247,6 +131,7 @@ const choices = (group: BlockChoice["group"], rows: readonly Row[]): BlockChoice
 export const BLOCK_CHOICES: readonly BlockChoice[] = [
   ...choices("Basic blocks", BASIC),
   ...choices("Media and links", MEDIA),
+  ...choices("Help with writing", HELP),
   ...choices("Callout colours", COLOURS),
 ];
 

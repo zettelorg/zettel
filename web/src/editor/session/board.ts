@@ -87,6 +87,8 @@ function sameSave(a: SaveState, b: SaveState): boolean {
 const OPENING: PageNews = { save: { is: "opening" }, present: [] };
 
 const pages = new Map<PageId, PageNews>();
+/** What waits outside of the documents, such as a comment on its way, by a name for each. */
+const held = new Map<string, UnsentPage>();
 const listeners = new Set<() => void>();
 
 /**
@@ -206,6 +208,15 @@ export const board = {
     return one?.offer.why ?? null;
   },
 
+  /** Somebody else holds words of the person that are not stored, or `null`: none under that name any more. */
+  hold: (name: string, words: UnsentPage | null): void => {
+    if (words !== null) held.set(name, words);
+    else if (!held.delete(name)) return;
+    changed();
+  },
+
+  held: (): readonly UnsentPage[] => [...held.values()],
+
   /** Something that counts as unsaved work has changed, which no page says: a file arrived. */
   touch: changed,
 
@@ -220,6 +231,7 @@ export const board = {
   /** The person at this browser changes: nothing of the last one stays on screen. */
   erase: (): void => {
     pages.clear();
+    held.clear();
     leaving?.decide(false);
     show([]);
   },

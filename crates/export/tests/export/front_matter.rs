@@ -4,7 +4,7 @@ use proptest::prelude::*;
 use serde_json::Value;
 use zettel_api::{ExportFormat, OtherName, PageTitle, TagName};
 
-use crate::support::{Setting, Sheet, tag, tag_id, texts, written};
+use crate::support::{Setting, Sheet, tag, texts, written};
 
 /// What YAML allows in a stream: `c-printable`, the first rule of the grammar of YAML 1.2.2. A line ends with
 /// U+000A alone here, so that no reader makes a space of anything else.
@@ -53,11 +53,10 @@ proptest! {
         others in prop::collection::vec(any_text().prop_filter_map("no name", |text| OtherName::try_from(text).ok()), 0..3),
         tags in prop::collection::vec(any_text().prop_filter_map("no tag", |text| TagName::try_from(text).ok()), 0..3),
     ) {
-        let mut setting = Setting::new(ExportFormat::Markdown);
-        setting.tags = (1..).zip(&tags).map(|(number, name)| tag(number, name.as_str())).collect();
+        let setting = Setting::new(ExportFormat::Markdown);
         let mut sheet = Sheet::new(1, None, title.as_str(), Vec::new());
         sheet.other_names = others.iter().map(|name| name.as_str().to_owned()).collect();
-        sheet.tags = (1..).zip(&tags).map(|(number, _)| tag_id(number)).collect();
+        sheet.tags = (1..).zip(&tags).map(|(number, name)| tag(number, name.as_str())).collect();
         let files = texts(&written(&setting, &[sheet]));
         let pages: Vec<&String> = files.iter().filter(|(name, _)| name.ends_with(".md")).map(|(_, text)| text).collect();
         prop_assert_eq!(pages.len(), 1);

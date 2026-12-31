@@ -13,7 +13,7 @@ use zettel_api::{
 use zettel_doc::blocks::seed_again;
 use zettel_doc::engine::{ClientId, DocEngine as _, Element, Node, OctoEngine, Stored};
 use zettel_doc::schema::engine_config;
-use zettel_export::PageContent;
+use zettel_export::{PageContent, PageRecord};
 use zettel_test_support::fixtures::{Actor, Bodies, Comments, Tags, TestSpace, Tree, words};
 use zettel_test_support::until_some;
 
@@ -63,7 +63,7 @@ impl Kitchen {
         let below = ParentRef::Page { page_id: soup };
         let salt = tree.page(below, "Salt").await?;
         let bread = tree.page(below, "Bread").await?;
-        tree.page(space.top(), "").await?;
+        let again = tree.page(space.top(), "").await?;
         db.run(
             "UPDATE pages SET icon = '🍲', other_names = ARRAY['Broth', 'Potage'], created_at = '2001-02-03 04:05:06Z',
                               updated_at = '2004-05-06 07:08:09Z' WHERE id = $1::uuid",
@@ -100,6 +100,11 @@ impl Kitchen {
                 ("application/pdf", b"%PDF-1.7 beside"),
             )
             .await?;
+        // It says the same so often that a reader could take it for a bomb.
+        let content = json!({ "type": "code", "language": null, "text": "x".repeat(3 << 20) });
+        let block =
+            serde_json::from_value(json!({ "id": "long", "indent": 0, "content": content }))?;
+        bodies.write(again, &[block]).await?;
         let golden = GOLDEN
             .replace(PAGE, &salt.0.to_string())
             .replace(FILE, &file.0.to_string())
@@ -220,6 +225,15 @@ fn picture(zip: &[u8], root: Option<PageId>) -> Result<BTreeMap<String, Value>> 
         let titles = way.map(|page| records.get(&page).map_or("", |it| it.title.as_str()));
         titles.collect::<Vec<_>>().join(" < ")
     };
+    // Which of the pages beside it a page is. The positions themselves are others after an import.
+    let above = |page: &PageRecord| page.parent_id.filter(|it| Some(*it) != root);
+    let place = |page: &PageRecord| {
+        let beside = records.values().filter(|it| Some(it.id) != root);
+        let before = beside.filter(|it| {
+            (above(it), it.space_id) == (above(page), page.space_id) && it.position < page.position
+        });
+        before.count()
+    };
     let mut called: Vec<(String, String)> = Vec::new();
     called.extend(
         records
@@ -271,7 +285,7 @@ fn picture(zip: &[u8], root: Option<PageId>) -> Result<BTreeMap<String, Value>> 
             .iter()
             .map(|file| (&file.file.name, &bytes[&file.file.id]));
         let page = json!({
-            "title": record.title, "icon": record.icon, "names": record.other_names, "tags": record.tags,
+            "place": place(record), "title": record.title, "icon": record.icon, "names": record.other_names, "tags": record.tags,
             "created": record.created_at, "edited": record.updated_at, "blocks": blocks, "threads": threads.collect::<Vec<_>>(), "files": files.collect::<Vec<_>>(),
         });
         let text = called
@@ -356,6 +370,7 @@ async fn a_workspace_comes_back_as_it_was() -> Result<()> {
             (W::PeopleAndAccessLeftOut, 1),
             (W::MentionAsText, 1),
             (W::CommentByAnother, 1),
+            (W::CommentAsOwn, 2),
         ]
     );
     let (root, _) = run(&stage, both, &import, empty.top()).await?;

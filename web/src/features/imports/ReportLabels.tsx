@@ -86,7 +86,7 @@ export function Tags({ words, candidates, unticked, onTick, onAll }: TagsProps) 
       </div>
       <ul
         ref={list}
-        aria-label="Labels of the export"
+        aria-label={words.list}
         className="max-h-72 max-w-[36rem] divide-y divide-line overflow-y-auto border-y border-line"
       >
         {listed.map(({ name, pages }) => (
@@ -94,7 +94,7 @@ export function Tags({ words, candidates, unticked, onTick, onAll }: TagsProps) 
         ))}
         {fitting.length === 0 && (
           <li className="py-2 text-sm text-ink-muted">
-            No label has “{wanted.trim()}” in its name.
+            {words.none} “{wanted.trim()}” in its name.
           </li>
         )}
       </ul>

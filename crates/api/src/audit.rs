@@ -117,10 +117,13 @@ pub enum AuditAction {
     PageVersionRestored,
     /// An admin took over content that nobody had full access to.
     AccessTakenOver,
-    /// Anybody who has the address can read a page from now on. This line and the four after it name the page
+    /// Anybody who has the address can read a page from now on. This line and the five after it name the page
     /// to whoever can open it, and to whoever did it.
     PublicLinkCreated,
     PublicLinkChanged,
+    /// Somebody else answers for it from now on. The detail is the id of that link, a space, and the name of whoever kept
+    /// it until then.
+    PublicLinkTaken,
     /// It has another address now, and the one before leads nowhere. The detail is the id of that link: a page
     /// has several.
     PublicLinkRenewed,
@@ -215,6 +218,7 @@ words! {
         AccessTakenOver = "access_taken_over",
         PublicLinkCreated = "public_link_created",
         PublicLinkChanged = "public_link_changed",
+        PublicLinkTaken = "public_link_taken",
         PublicLinkRenewed = "public_link_renewed",
         PublicLinkAddressShown = "public_link_address_shown",
         PublicLinkEnded = "public_link_ended",

@@ -1,35 +1,30 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import type { ThreadId } from "@/api/types";
-import { type SaveState, useSaveState } from "@/editor";
+import type { Opening } from "@/editor";
+import { isFocusFree } from "@/lib/focus-free";
 import { Button } from "@/ui";
 
 import { type OnWords, useDesk, type Written } from "./desk";
 import { BackToAll } from "./one";
 import { useReader, type Who } from "./reader";
+import type { Made } from "./sending";
 import { Said } from "./said";
 import type { Talk } from "./talk";
 import type { PanelView } from "./use-comments";
+import { useWatched } from "./watched";
 import { Pale, Writing } from "./write";
 
-/** Whether the server has everything that was typed on the page: only then it knows every letter. */
-const isStored = ({ is }: SaveState): boolean =>
-  is !== "saving" && is !== "unsaved" && is !== "opening";
-
-/** How far a comment on marked words is, until its thread is there. */
-type Placing =
-  | { is: "writing" }
-  /** It goes as soon as the server has everything that was typed on the page. Nobody writes in it meanwhile. */
-  | { is: "waiting"; written: Written }
-  /** The words were deleted from the text meanwhile. What was typed is in its field. */
-  | { is: "words_gone" };
-
-const GONE =
-  "These words are no longer in the text. Copy your comment, or mark other words for it.";
+/** What stands under the field. What was typed for other words, and sent, may have been refused before. */
+function problemOf(refused: string | null, opening: Opening): string | null {
+  return refused !== null && opening === "asked"
+    ? `When you sent this before: ${refused}`
+    : refused;
+}
 
 /** Takes the focus from the field that has gone, if nobody has gone on to something else. */
 const focused = (place: HTMLElement | null): void => {
-  if (document.activeElement === document.body) place?.focus();
+  if (isFocusFree()) place?.focus();
 };
 
 export interface OnWordsProps {
@@ -47,33 +42,31 @@ export interface OnWordsProps {
  * The field for a comment on words that were marked in the text. They stand out there meanwhile,
  * and are followed: what others write around them, or into them, takes nothing from the comment.
  * It is sent once the page itself is saved, because the server has to know the letters. Until then
- * it is shown as it will be sent, with the way back to its field. Closed without sending, the text
+ * it is shown as it will be sent, with the way back to its field, and goes also when this is closed (`outbox`). Closed without sending, the text
  * has the keyboard again, and what was typed is kept.
  */
 export function WordsField({ view, place, who, talk, onAll, onMade, onClose }: OnWordsProps) {
   const { words } = view;
   const desk = useDesk();
   const reader = useReader(who, undefined);
-  const stored = isStored(useSaveState(desk.where.page_id));
-  const [placing, setPlacing] = useState<Placing>({ is: "writing" });
+  const [opening, setOpening] = useState<Opening>("asked");
   const sending = desk.sending(place);
+  const refused = desk.problem(place);
 
-  const go = (written: Written) => {
-    const between = talk.text?.placesOf(words) ?? null;
-    setPlacing({ is: between === null ? "words_gone" : "writing" });
-    if (between === null) return;
-    desk.send({ ...place, between }, written, (made) => {
+  const waiting = desk.waiting(place.draft);
+  useWatched(place.draft);
+
+  const send = (written: Written) => {
+    setOpening("returned");
+    const onSent = (made: Made) => {
       if (made.at === "begun") onMade(made.thread.id);
-    });
+    };
+    desk.send(place, written, onSent, words);
   };
-  const latest = useRef(go);
-  useEffect(() => {
-    latest.current = go;
-  });
-  useEffect(() => {
-    if (stored && placing.is === "waiting") latest.current(placing.written);
-  }, [stored, placing]);
-
+  const change = () => {
+    setOpening("asked");
+    desk.takeBack(place.draft);
+  };
   const close = () => {
     onClose();
     talk.text?.backTo(words);
@@ -87,25 +80,26 @@ export function WordsField({ view, place, who, talk, onAll, onMade, onClose }: O
           on: <bdi>{words.quote}</bdi>
         </p>
         {sending !== null && <Pale text={sending} reader={reader} />}
-        {sending === null && placing.is === "waiting" && (
+        {waiting !== null && (
           <div ref={focused} tabIndex={-1} className="cm-waits">
-            <Said text={placing.written.said} sources={reader.sources} />
+            <Said text={waiting.said} sources={reader.sources} />
             <p role="status" className="cm-note">
               Your comment is sent as soon as the page is saved.
             </p>
-            <Button size="sm" onClick={() => setPlacing({ is: "writing" })}>
+            <Button size="sm" onClick={change}>
               Change it
             </Button>
           </div>
         )}
-        {sending === null && placing.is !== "waiting" && (
+        {sending === null && waiting === null && (
           <Writing
             place={place}
             label="Comment on the marked words"
             action="Comment"
             reader={reader}
-            problem={placing.is === "words_gone" ? GONE : null}
-            onSend={(written) => (stored ? go(written) : setPlacing({ is: "waiting", written }))}
+            opening={opening}
+            problem={problemOf(refused, opening)}
+            onSend={send}
             onClose={close}
           />
         )}

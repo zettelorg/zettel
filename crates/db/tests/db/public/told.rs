@@ -13,7 +13,7 @@ use zettel_api::{
 use zettel_db::{Committed, Db, PageIds, PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
 
-use super::{ALONE, FOR_EVER, address, end_all, publish, publish_as};
+use super::{ALONE, FOR_EVER, address, end_all, publish, publish_as, to};
 use crate::tree::support::Stage;
 
 pub(super) type Told = BTreeMap<AccessListId, BTreeSet<PageId>>;
@@ -96,17 +96,17 @@ async fn a_link_that_comes_shows_other_pages_or_goes_is_told_to_the_readers_of_t
     let it = (pages.root, link.id);
     assert_eq!(told(&mut signals), all, "made");
     // The pages below lose it, and get it back.
-    db.change_public_link(owner, it, &ALONE).await?;
+    db.change_public_link(owner, it, &to(&ALONE)).await?;
     assert_eq!(told(&mut signals), all, "for the page alone");
     // Neither another day nor another address changes what the link shows.
-    db.change_public_link(owner, it, &dated).await?;
+    db.change_public_link(owner, it, &to(&dated)).await?;
     let another = address(owner, link.id).0;
     db.renew_public_link(owner, pages.root, &another).await?;
     assert_eq!(told(&mut signals), lists([]), "the same pages as before");
-    db.change_public_link(owner, it, &FOR_EVER).await?;
+    db.change_public_link(owner, it, &to(&FOR_EVER)).await?;
     assert_eq!(told(&mut signals), all, "with the pages below again");
 
-    db.change_public_link(owner, it, &ALONE).await?;
+    db.change_public_link(owner, it, &to(&ALONE)).await?;
     told(&mut signals);
     end_all(db, owner, pages.root).await?;
     let only_the_page = lists([(pages.team.list, &[pages.root])]);

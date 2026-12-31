@@ -20,7 +20,7 @@ const PREFIX: &str = "#/components/schemas/";
 const ID: &str = "id";
 
 /// The formats that a type may have. A misspelt `secret` would show what it should hide.
-const FORMATS: [&str; 32] = [
+const FORMATS: [&str; 33] = [
     "base64",
     "block-id",
     "cell-text",
@@ -36,6 +36,7 @@ const FORMATS: [&str; 32] = [
     ID,
     "int32",
     "link-address",
+    "moment-or-never",
     "password",
     "position",
     "property-or-none",

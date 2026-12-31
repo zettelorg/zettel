@@ -4,6 +4,7 @@
 //! HTML beside them. The ids in there mean what they name within the archive, and nothing else: whoever makes pages of it
 //! gives them ids of their own.
 
+mod records;
 mod sheets;
 
 use std::collections::HashMap;
@@ -11,7 +12,7 @@ use std::io::{Read, Seek, Write};
 
 use zettel_api::{Block, DisplayName, FileId, FileName, PageId, Tag, TagId, UserId};
 use zettel_export::{
-    Exported, Manifest, PageNotRead, PagePieces, PageRecord, SpaceRecord, ThreadRecord, Why,
+    EntryPath as ExportPath, Manifest, Metered, PagePieces, PageRecord, PageRoom, ThreadRecord,
 };
 
 use crate::archive::{Archive, ArchiveError, EntryPath};
@@ -20,26 +21,26 @@ use crate::foreign::Foreign;
 use crate::limits::Limits;
 use crate::tree::MetaError;
 
+use self::records::{Records, Unread};
 use self::sheets::{Gathered, sheets};
 pub use self::sheets::{Moved, Sheet, SheetId};
 
-/// The last entry of every export. An archive without it is not whole.
-pub(crate) const MANIFEST: &str = "zettel/export.json";
-
-/// The folder with a file for each page, which is called by its id.
-const PAGES: &str = "zettel/pages/";
-const ENDING: &str = ".json";
-
 /// What stands at the top of an archive for people.
-const FOR_PEOPLE: [&str; 2] = ["index.html", "Left out.txt"];
+const FOR_PEOPLE: [&str; 2] = [ExportPath::INDEX, ExportPath::LEFT_OUT];
 
 /// Whether an entry is a file for Zettel. These are not files that somebody has put on a page, so they can be longer.
 pub(crate) fn is_for_zettel(name: &str) -> bool {
-    name == MANIFEST || (name.starts_with(PAGES) && name.ends_with(ENDING))
+    let is_record =
+        name.starts_with(ExportPath::PAGES) && name.ends_with(ExportPath::RECORD_ENDING);
+    name == ExportPath::MANIFEST || is_record
 }
 
-/// What the manifest takes in memory for each byte of it.
-const PER_BYTE_OF_MANIFEST: usize = 4;
+/// Whether an entry is one of the texts that an export of Zettel is made of, and no file that somebody has put on a page.
+/// Those are never packed.
+pub(crate) fn is_text(name: &str) -> bool {
+    let is_page = name.ends_with(".md") || name.ends_with(".html");
+    is_for_zettel(name) || is_page || FOR_PEOPLE.contains(&name)
+}
 
 /// Why an archive with a manifest is not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -97,8 +98,10 @@ pub struct Pieces {
     pub blocks: Option<Foreign<Vec<Block>>>,
     /// Oldest first.
     pub threads: Foreign<Vec<ThreadRecord>>,
-    /// The file is damaged somewhere in its threads: those before that are here.
-    pub lacks_threads: bool,
+    /// How many comments the file has beside those.
+    pub comments_left_out: usize,
+    /// Something in the file is damaged after the content.
+    pub is_damaged: bool,
 }
 
 impl From<PagePieces> for Pieces {
@@ -106,7 +109,8 @@ impl From<PagePieces> for Pieces {
         Self {
             blocks: read.blocks.map(Foreign::new),
             threads: Foreign::new(read.threads),
-            lacks_threads: read.lacks_threads,
+            comments_left_out: read.comments_left_out,
+            is_damaged: read.is_damaged,
         }
     }
 }
@@ -115,7 +119,7 @@ impl From<PagePieces> for Pieces {
 /// a time.
 #[derive(Debug)]
 pub struct ZettelExport<R> {
-    archive: Archive<R>,
+    records: Records<R>,
     sheets: Vec<Sheet>,
     missing: Vec<Missing>,
     files: Vec<PageFile>,
@@ -134,20 +138,18 @@ impl<R: Read + Seek> ZettelExport<R> {
     ///
     /// [`ImportError::Zettel`], [`ImportError::Meta`] if there are more pages or files than the limits allow, and
     /// [`ImportError::Archive`] if the archive can no longer be read.
-    pub fn of(mut archive: Archive<R>, limits: &Limits) -> Result<Self, ImportError> {
+    pub fn of(archive: Archive<R>, limits: &Limits) -> Result<Self, ImportError> {
         let most_held = limits.max_held_bytes.saturating_sub(archive.held_bytes());
-        let manifest = manifest(&mut archive, most_held)?;
-        let mut records = archive.paths_in(PAGES);
-        records.retain(|path| is_for_zettel(path.as_str()));
-        if records.len() > limits.max_notes {
-            let limit = limits.max_notes;
-            return Err(MetaError::TooManyNotes { limit }.into());
+        let mut records = Records::new(archive);
+        let (manifest, held) = manifest(&mut records, PageRoom::of(most_held))?;
+        let mut gathered = Gathered::within(most_held, (&manifest, held))?;
+        for record in records.too_large() {
+            gathered.missing(&record, Lack::TooLarge)?;
         }
-        let mut gathered = Gathered::within(most_held, &manifest)?;
-        for record in records {
-            let head = archive.stream(&record, |json, _names| PageRecord::read_head(json));
-            match read(&record, head) {
-                Ok(head) => gathered.page(record, head, &archive)?,
+        for record in records.of_pages() {
+            let room = PageRoom::of(gathered.left());
+            match records.json(&record, room, PageRecord::read_head) {
+                Ok(head) => gathered.page(record, head, records.archive())?,
                 Err(Unread::Lack(lack)) => gathered.missing(&record, lack)?,
                 Err(Unread::NoRoom) => return Err(MetaError::TooManyDetails.into()),
                 Err(Unread::Archive(error)) => return Err(error.into()),
@@ -177,31 +179,45 @@ impl<R: Read + Seek> ZettelExport<R> {
             people: (manifest.people.into_iter())
                 .map(|person| (person.user_id, person.display_name))
                 .collect(),
-            archive,
+            records,
             held_bytes,
         })
     }
 
-    /// What is on a page, with what is said about it, in no more memory than `room`. `Ok(None)` if there is nothing of it
+    /// What is on a page, with what is said about it, in the memory that `room` says. `Ok(None)` if there is nothing of it
     /// that can be read.
     ///
     /// # Errors
     ///
     /// [`ImportError::NoRoom`], or [`ImportError::Archive`] if the archive can no longer be read.
-    pub fn page(&mut self, place: usize, room: usize) -> Result<Option<Pieces>, ImportError> {
+    pub fn page(&mut self, place: usize, room: PageRoom) -> Result<Option<Pieces>, ImportError> {
         let Some(record) = self.sheets.get(place).and_then(|it| it.record.clone()) else {
             return Ok(None);
         };
-        let read_pieces = |json: &mut dyn Read| PageRecord::read_pieces(json, room);
-        let pieces = self
-            .archive
-            .stream(&record, |json, _names| read_pieces(json));
-        match read(&record, pieces) {
+        match self.records.json(&record, room, PageRecord::read_pieces) {
             Ok(pieces) => Ok(Some(pieces.into())),
             Err(Unread::Lack(_)) => Ok(None),
             Err(Unread::NoRoom) => Err(ImportError::NoRoom {
-                needs: room.saturating_mul(2),
+                needs: room.all.saturating_mul(2),
             }),
+            Err(Unread::Archive(error)) => Err(error.into()),
+        }
+    }
+
+    /// What was said about a page whose content cannot be on one: as many threads as there is room for, and how many comments
+    /// there are beside those. Nobody waits for more memory for it, and without any it only counts.
+    ///
+    /// # Errors
+    ///
+    /// [`ImportError::Archive`] if the archive can no longer be read.
+    pub fn comments(&mut self, place: usize, room: usize) -> Result<Option<Pieces>, ImportError> {
+        let Some(record) = self.sheets.get(place).and_then(|it| it.record.clone()) else {
+            return Ok(None);
+        };
+        let read = |json: Metered<'_>| Ok(PageRecord::read_comments(json));
+        match self.records.json(&record, PageRoom::of(room), read) {
+            Ok(pieces) => Ok(Some(pieces.into())),
+            Err(Unread::Lack(_) | Unread::NoRoom) => Ok(None),
             Err(Unread::Archive(error)) => Err(error.into()),
         }
     }
@@ -215,7 +231,7 @@ impl<R: Read + Seek> ZettelExport<R> {
         entry: &EntryPath,
         out: &mut impl Write,
     ) -> Result<u64, ArchiveError> {
-        self.archive.copy_to(entry, out)
+        self.records.copy_to(entry, out)
     }
 }
 
@@ -223,7 +239,7 @@ impl<R> ZettelExport<R> {
     /// The archive the export came in.
     #[must_use]
     pub fn archive(&self) -> &Archive<R> {
-        &self.archive
+        self.records.archive()
     }
 
     /// Every page of the export, parents before children and siblings in their order. In an export of a workspace each space
@@ -268,6 +284,13 @@ impl<R> ZettelExport<R> {
         sheet.tags.iter().filter_map(|tag| self.tags.get(tag))
     }
 
+    /// How many tags of a page the export has no name for: one that was made while it ran, for a server up to 0.3.0.
+    #[must_use]
+    pub fn unknown_tags(&self, sheet: &Sheet) -> usize {
+        let tags = sheet.tags.iter();
+        tags.filter(|tag| !self.tags.contains_key(tag)).count()
+    }
+
     /// What somebody is called.
     #[must_use]
     pub fn person(&self, person: Foreign<UserId>) -> Option<&DisplayName> {
@@ -284,69 +307,36 @@ impl<R> ZettelExport<R> {
             let name = path.as_str();
             !known.contains(path) && !is_for_zettel(name) && !FOR_PEOPLE.contains(&name)
         };
-        self.archive.paths().filter(is_unknown).count()
+        self.archive().paths().filter(is_unknown).count()
     }
 
     /// How much memory this takes, about.
     #[must_use]
     pub fn held_bytes(&self) -> usize {
-        self.held_bytes + self.archive.held_bytes()
+        self.held_bytes + self.archive().held_bytes()
     }
-}
-
-/// Why something of a page could not be read.
-enum Unread {
-    Lack(Lack),
-    NoRoom,
-    /// Nothing else of the archive can be read either.
-    Archive(ArchiveError),
-}
-
-/// What came of reading the file of a page.
-fn read<T>(
-    record: &EntryPath,
-    read: Result<Result<T, PageNotRead>, ArchiveError>,
-) -> Result<T, Unread> {
-    let error = match read {
-        Ok(Ok(found)) => return Ok(found),
-        Ok(Err(PageNotRead::Damaged(_))) => return Err(Unread::Lack(Lack::Damaged)),
-        Ok(Err(PageNotRead::NoRoom)) => return Err(Unread::NoRoom),
-        Ok(Err(PageNotRead::Read(error))) => ArchiveError::of_reading(record, error),
-        Err(error) => error,
-    };
-    Err(match error {
-        ArchiveError::Unsupported { .. } => Unread::Lack(Lack::UnknownPacking),
-        ArchiveError::Invalid { .. }
-        | ArchiveError::NotFound { .. }
-        | ArchiveError::Encrypted { .. }
-        | ArchiveError::Corrupt { .. } => Unread::Lack(Lack::Damaged),
-        other @ (ArchiveError::TooManyEntries { .. }
-        | ArchiveError::EntryTooLarge { .. }
-        | ArchiveError::TotalTooLarge { .. }
-        | ArchiveError::ExpansionTooHigh { .. }
-        | ArchiveError::NamesTooLong { .. }
-        | ArchiveError::UnsafePath { .. }
-        | ArchiveError::DuplicateEntry { .. }
-        | ArchiveError::ReadTooMuch
-        | ArchiveError::Read(_)
-        | ArchiveError::Write(_)) => Unread::Archive(other),
-    })
 }
 
 fn manifest<R: Read + Seek>(
-    archive: &mut Archive<R>,
-    most_held: usize,
-) -> Result<Manifest, ImportError> {
-    let path = EntryPath::parse(MANIFEST).map_err(|_problem| ZettelError::NotRead)?;
-    let most = most_held / PER_BYTE_OF_MANIFEST;
-    let json = match archive.read(&path, most.try_into().unwrap_or(u64::MAX)) {
-        // With more memory it is read.
-        Err(ArchiveError::EntryTooLarge { .. }) => return Err(MetaError::TooManyDetails.into()),
-        Err(ArchiveError::Corrupt { .. }) => return Err(ZettelError::NotRead.into()),
-        json => json?,
-    };
-    if Manifest::is_newer(&json) {
+    records: &mut Records<R>,
+    room: PageRoom,
+) -> Result<(Manifest, usize), ImportError> {
+    let path = EntryPath::parse(ExportPath::MANIFEST).map_err(|_problem| ZettelError::NotRead)?;
+    let is_newer = |json: Metered<'_>| Ok(Manifest::is_newer(json));
+    if let Ok(true) = records.json(&path, room, is_newer) {
         return Err(ZettelError::Newer.into());
     }
-    Ok(Manifest::read(&json).map_err(|_not_read| ZettelError::NotRead)?)
+    match records.json(&path, room, Manifest::read) {
+        Ok(read) => Ok(read),
+        Err(Unread::Lack(Lack::UnknownPacking)) => {
+            let detail = path.to_string();
+            Err(ArchiveError::Unsupported { detail }.into())
+        }
+        Err(Unread::Lack(Lack::Gone | Lack::Damaged | Lack::TooLarge)) => {
+            Err(ZettelError::NotRead.into())
+        }
+        // With more memory it is read.
+        Err(Unread::NoRoom) => Err(MetaError::TooManyDetails.into()),
+        Err(Unread::Archive(error)) => Err(error.into()),
+    }
 }

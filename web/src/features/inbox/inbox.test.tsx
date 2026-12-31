@@ -233,6 +233,101 @@ describe("the list of what somebody was told", () => {
     expect(new Set(seen)).toEqual(new Set([0]));
   });
 
+  it("keeps a mark that the server has taken when the list cannot be read again, in every list", async () => {
+    const server = inbox(three());
+    const state = { isDown: false };
+    const { user } = await open(server, {
+      [`GET ${N}`]: (call) => {
+        const answer = server.handlers[`GET ${N}`];
+        return state.isDown || answer === undefined ? apiFailure("internal") : answer(call);
+      },
+    });
+    const press = async (name: string) =>
+      user.click((await screen.findAllByRole("button", { name }))[0] ?? document.body);
+    // Both lists are here.
+    await press("Unread only");
+    await screen.findByRole("list", { name: "Unread" });
+    await press("Unread only");
+    await screen.findByRole("list", { name: "Inbox" });
+    state.isDown = true;
+    await press("Mark as read");
+    expect(await link(/^Inbox 1 unread$/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Mark as read" })).toHaveLength(1),
+    );
+    await press("All as read");
+    expect(await link(/^Inbox$/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Mark as read" })).toBeNull());
+    await press("Unread only");
+    expect(screen.queryByRole("button", { name: "Mark as read" })).toBeNull();
+  });
+
+  it("takes back a mark that the server refuses, also when the list cannot be read again", async () => {
+    const server = inbox(three());
+    const state = { isDown: false };
+    const { user } = await open(server, {
+      [`GET ${N}`]: (call) => {
+        const answer = server.handlers[`GET ${N}`];
+        return state.isDown || answer === undefined ? apiFailure("internal") : answer(call);
+      },
+      [`PUT ${N}/{notification_id}/state`]: () => apiFailure("forbidden"),
+    });
+    const list = within(await screen.findByRole("list", { name: "Inbox" }));
+    const unread = () => list.queryAllByRole("button", { name: "Mark as read" });
+    state.isDown = true;
+    await user.click(unread()[0] ?? document.body);
+    await waitFor(() => expect(unread()).toHaveLength(2));
+  });
+
+  it("leaves what was pressed last, one after the other, however slow the first answer is", async () => {
+    const server = inbox(three());
+    const first = deferred();
+    const waits = [first];
+    const { user, api } = await open(server, {
+      [`PUT ${N}/{notification_id}/state`]: async (call) => {
+        await waits.shift()?.promise;
+        return (
+          server.handlers[`PUT ${N}/{notification_id}/state`]?.(call) ?? apiFailure("internal")
+        );
+      },
+    });
+    const row = (await link(/Look at this/)).closest("li") ?? document.body;
+    const sent = () => api.calls(`PUT ${N}/{notification_id}/state`).length;
+    await user.click(within(row).getByRole("button", { name: "Mark as read" }));
+    await user.click(await within(row).findByRole("button", { name: "Mark as unread" }));
+    await user.click(screen.getByRole("button", { name: "All as read" }));
+    await user.click(await within(row).findByRole("button", { name: "Mark as unread" }));
+    expect(sent()).toBe(1);
+    expect(api.calls(`PUT ${N}/read`)).toHaveLength(0);
+    first.resolve();
+    await waitFor(() => expect(sent()).toBe(3));
+    expect(await link(/^Inbox 1 unread$/)).toBeInTheDocument();
+    expect(server.store.all.map(({ state }) => state)).toEqual(["unread", "read", "read"]);
+  });
+
+  it("shows a mark that is on its way also to whoever has left the inbox and comes back", async () => {
+    const server = inbox(three());
+    const answer = deferred();
+    const { user } = await open(server, {
+      [`PUT ${N}/{notification_id}/state`]: async (call) => {
+        await answer.promise;
+        return (
+          server.handlers[`PUT ${N}/{notification_id}/state`]?.(call) ?? apiFailure("internal")
+        );
+      },
+    });
+    const row = async () => (await link(/Look at this/)).closest("li") ?? document.body;
+    await user.click(within(await row()).getByRole("button", { name: "Mark as read" }));
+    await user.click(await link(/^Home$/));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Inbox" })).toBeNull());
+    await user.click(await link(/^Inbox/));
+    expect(
+      await within(await row()).findByRole("button", { name: "Mark as unread" }),
+    ).toBeInTheDocument();
+    answer.resolve();
+    expect(await link(/^Inbox 1 unread$/)).toBeInTheDocument();
+  });
+
   it("says what it is for while it is empty, and when it could not be loaded", async () => {
     const server = inbox([]);
     let isDown = true;
