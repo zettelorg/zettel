@@ -1,5 +1,6 @@
 import { type Browser, expect, type Page } from "@playwright/test";
 
+import type { AcceptInvite } from "../../src/api/types.ts";
 import {
   at,
   call,
@@ -8,6 +9,7 @@ import {
   ORIGIN,
   pathOf,
   type Person,
+  type Plain,
   read,
   workspaceId,
 } from "./app.ts";
@@ -81,8 +83,12 @@ export async function joinHere(
     pathOf(read(invite.body, "link", "url"))
       .split("#")
       .at(-1) ?? "";
+  const data: Plain<AcceptInvite> = {
+    token,
+    account: { kind: "new", with: { email, display_name: name, password } },
+  };
   const accepted = await joined.request.post("/api/auth/invites/accept", {
-    data: { token, account: { kind: "new", with: { email, display_name: name, password } } },
+    data,
     headers: { origin: ORIGIN },
   });
   expect(accepted.status(), await accepted.text()).toBe(200);

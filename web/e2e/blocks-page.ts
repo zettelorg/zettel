@@ -8,12 +8,14 @@ import {
   type Route,
 } from "@playwright/test";
 
+import type { ApiErrorBody } from "../src/api/types.ts";
 import {
   call,
   claim,
   fillAccount,
   newPerson,
   pathOf,
+  type Plain,
   read,
   signIn,
   workspaceId,
@@ -299,10 +301,13 @@ export async function refuseUploads(page: Page): Promise<void> {
     await page.evaluate("window.zettelFiles.refuse()");
     return;
   }
-  const body = { code: "payload_too_large", message: "The file is too large", field: null };
-  await page.route(/\/files\?name=/, (route) =>
-    route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify(body) }),
-  );
+  const json: Plain<ApiErrorBody> = {
+    code: "payload_too_large",
+    message: "The file is too large",
+    field: null,
+    made: null,
+  };
+  await page.route(/\/files\?name=/, (route) => route.fulfill({ status: 413, json }));
 }
 
 /** Marks so many letters before the caret. */

@@ -94,7 +94,7 @@ test.describe("with answers that the test gives", () => {
     const long = "we book every vacation two weeks ahead, and whoever is away for longer than ";
     await answer(page, () => [
       hit(all.get("Annual leave"), {
-        name: marked("", "Vacation", ""),
+        found_as: marked("", "Vacation", ""),
         path: [{ step: "space", name: "General" }, { step: "hidden" }],
         snippet: { parts: marked(long, "three weeks", " asks first"), start: "cut", end: "cut" },
         reason: { why: "without", words: ["policy"] },
@@ -249,11 +249,13 @@ test.describe("against the server's own search", () => {
   async function searchable(page: Page, text: string, tag_ids: string[] = []) {
     const workspace_id = await workspaceId(page, "family");
     const found = async () => {
-      const { body } = await call(page, `POST ${W}/search`, {
+      const { status, body } = await call(page, `POST ${W}/search`, {
         path: { workspace_id },
         body: searchFor(text, tag_ids),
       });
-      return JSON.stringify(body).includes('"items":[{');
+      // A refusal is no search that has not found it yet.
+      expect(status, JSON.stringify(body)).toBe(200);
+      return itemsIn(body).length > 0;
     };
     await expect.poll(found, { timeout: 15_000 }).toBe(true);
   }

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import type { GroupInput } from "../src/api/types.ts";
 import {
   at,
   call,
@@ -14,6 +15,7 @@ import {
   newPerson,
   ORIGIN,
   pathOf,
+  type Plain,
   read,
   setupLink,
   signIn,
@@ -302,7 +304,8 @@ test("8. Bob's read token reads Family and nothing else, until his account is di
   const readable = await keep(bobHeard, await withToken.get(familyAddress));
   expect(readable.status()).toBe(200);
   expect(await readable.text()).toContain("Family");
-  const group = await withToken.post(`${familyAddress}/groups`, { data: { name: "Parents" } });
+  const parents: Plain<GroupInput> = { name: "Parents" };
+  const group = await withToken.post(`${familyAddress}/groups`, { data: parents });
   expect((await keep(bobHeard, group)).status()).toBe(403);
   const hidden = await keep(bobHeard, await withToken.get(`/api/workspaces/${known.other}`));
   expect(hidden.status()).toBe(404);
