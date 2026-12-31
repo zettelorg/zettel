@@ -30,5 +30,4 @@ export const NAMED_ROWS = {
       await expect(blocks(page).first()).toHaveText(/^see @.+ X$/);
     },
   },
-  // The page is made first: the letter is typed before its block arrives, and stays where it was.
 } satisfies Partial<Record<string, Row>>;

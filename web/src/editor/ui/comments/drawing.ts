@@ -6,16 +6,18 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { parseId } from "@/api/boundary";
 import type { ThreadId } from "@/api/types";
 
+import { guardOf, placeOfLetters } from "../../collab/followed";
 import { causedByYjs } from "../../schema/origin";
 import type { Drawing } from "../drawnLater";
 import type { Range } from "../kept";
 import { putBeside } from "./beside";
-import { placeOf } from "./found";
 import type { Doing, MarkedWords, TextComments, WordsLook } from "./talk";
 import { commentedText, nextThread, threadsAtCaret, threadsOn, writeOnWords } from "./words";
 
 /** Says of a decoration that it is a highlight. */
 const HIGHLIGHT = { is: "highlight" };
+/** The same of the words that a comment is being written about. */
+const ABOUT = { is: "about" };
 
 /** What a highlight is drawn with, by how the words of its thread look. */
 const looks: Record<WordsLook, Record<string, string> | null> = {
@@ -87,10 +89,22 @@ function drawAll(state: EditorState, comments: TextComments, isEditable: boolean
   doc.forEach((block, pos) => {
     if (markedIn(block) !== NONE) found.push(...highlightsOn(block, pos, comments, isEditable));
   });
-  const words = wordsOf(comments.shown().doing);
-  const about = words && placeOf(state, words);
-  if (about) found.push(Decoration.inline(about.from, about.to, { class: "commented-now" }));
+  const about = aboutNow(state, comments);
+  if (about) found.push(Decoration.inline(about.from, about.to, { class: "commented-now" }, ABOUT));
   return DecorationSet.create(doc, found);
+}
+
+/** Where the words are now that a comment is being written about. */
+function aboutNow(state: EditorState, comments: TextComments): Range | null {
+  const words = wordsOf(comments.shown().doing);
+  return words && placeOfLetters(state, words.letters);
+}
+
+/** Whether those words, and no others, are drawn as such. */
+function isAboutRight(state: EditorState, comments: TextComments, now: DecorationSet): boolean {
+  const about = aboutNow(state, comments);
+  const [drawn] = now.find(undefined, undefined, (spec) => spec === ABOUT);
+  return drawn?.from === about?.from && drawn?.to === about?.to;
 }
 
 /** Calls back for the blocks between the first and the last that are other ones than before. */
@@ -201,7 +215,10 @@ export function commentDrawing(editor: Editor, comments: TextComments): Drawing 
       if (!was.tr.docChanged) return was.now;
       return followed(was.tr, was.now, comments, editor.isEditable);
     },
-    begin: (again) => {
+    // An edit that writes the words again takes them away and puts them somewhere: where, the page
+    // knows once it has been written into the document.
+    isRight: (state, now) => isAboutRight(state, comments, now),
+    begin: (again, check) => {
       putBeside(editor, comments);
       const { dom } = editor.view;
       const pressed = (event: KeyboardEvent) => onKey(event, editor, comments);
@@ -211,6 +228,8 @@ export function commentDrawing(editor: Editor, comments: TextComments): Drawing 
       const ends = [
         comments.attach(commentedText(editor, again)),
         comments.subscribe(again),
+        // A change of others is drawn before it is known which text of it is a copy of which.
+        guardOf(editor.state)?.onSettled(check) ?? (() => undefined),
         () => document.removeEventListener("keydown", pressed),
         () => dom.removeEventListener("click", clicked),
       ];

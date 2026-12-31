@@ -1,0 +1,116 @@
+import { Extension } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
+import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import * as Y from "yjs";
+
+import { blocksOf } from "./blocks";
+import { isAlive } from "./changes";
+import { blocksWith, Layout } from "./layout";
+import type { MergeGuard } from "./mergeGuard";
+import { itemsIn, partOf, type Span } from "./spans";
+
+/**
+ * Letters and inline nodes of a page that something open is about, by where they were written. Yjs
+ * cannot move text: an Enter, a join, a move and a program delete it and write it again. What is
+ * written again is tied to what it was in the very change that does so (`Lineage`): here by the steps
+ * of the editor, for others by what their update names. So **these letters are found by themselves and
+ * never by what they say**. The same words somewhere else are other words, and what no change has
+ * written again is gone, until an undo brings it back.
+ */
+export type Letters = readonly Span[];
+
+/** A stretch of the page. */
+interface Stretch {
+  from: number;
+  to: number;
+}
+
+const key = new PluginKey<MergeGuard>("followed");
+
+/** Lets whatever follows letters of the page ask where they are. */
+export const Followed = Extension.create<{ guard: MergeGuard | null }>({
+  name: "followed",
+  // Before whatever asks: a plugin sees only the ones in front of it while the page changes.
+  priority: 1000,
+  addOptions: () => ({ guard: null }),
+  addProseMirrorPlugins() {
+    const { guard } = this.options;
+    if (!guard) throw new Error("Followed needs a guard");
+    return [new Plugin({ key, state: { init: () => guard, apply: () => guard } })];
+  },
+});
+
+/** The guard of the page that an editor shows, or `null` without a shared document. */
+export const guardOf = (state: EditorState): MergeGuard | null => key.getState(state) ?? null;
+
+/** The blocks of the shared document. `null` without one, and while it says something else than the page. */
+function blocksIn(state: EditorState): Y.XmlElement[] | null {
+  const body = ySyncPluginKey.getState(state)?.binding.type;
+  const blocks = body ? blocksOf(body) : [];
+  return blocks.length > 0 && blocks.length === state.doc.childCount ? blocks : null;
+}
+
+/** The letters in a stretch of the page. */
+export function lettersIn(state: EditorState, { from, to }: Stretch): Letters {
+  const blocks = blocksIn(state);
+  if (!blocks) return [];
+  const layout = new Layout(state.doc, blocks, isAlive);
+  const letters: Span[] = [];
+  state.doc.forEach((block, pos, index) => {
+    if (pos + block.nodeSize <= from || pos >= to) return;
+    for (const piece of layout.in(index)) {
+      const start = Math.max(piece.pos, from);
+      const len = Math.min(piece.pos + piece.span.len, to) - start;
+      if (len > 0) letters.push(partOf(piece.span, start - piece.pos, len));
+    }
+  });
+  return letters;
+}
+
+/** Whether another line lies between two stretches: one with text, and with neither of them in it. */
+function areApart(doc: Node, before: Stretch, behind: Stretch): boolean {
+  let isApart = false;
+  doc.nodesBetween(before.to, behind.from, (node, pos) => {
+    if (!node.isTextblock) return !isApart;
+    const isOwn = pos < before.to || pos + node.nodeSize > behind.from;
+    if (!isOwn && node.content.size > 0) isApart = true;
+    return false;
+  });
+  return isApart;
+}
+
+/** Letters that are together, and how many of them there are. */
+interface Together extends Stretch {
+  count: number;
+}
+
+/**
+ * Where the letters are now, from the first to the last of them. `null` once none is left. What
+ * somebody has typed among them, in their line, is inside. A line that has come between them is not: if they
+ * are torn apart, by a move of one of their lines, it is where most of them are.
+ */
+export function placeOfLetters(state: EditorState, letters: Letters): Stretch | null {
+  const [guard, blocks] = [guardOf(state), blocksIn(state)];
+  if (!guard || !blocks) return null;
+  const live = guard.liveOf(letters);
+  const store = blocks[0]?.doc?.store;
+  const items = live
+    .spans()
+    .flatMap((span) => (store ? [...itemsIn(store, span)] : []))
+    .flatMap(({ struct }) => (struct instanceof Y.Item ? [struct] : []));
+  const layout = new Layout(state.doc, blocks, isAlive);
+  const parts: Together[] = [];
+  const pieces = blocksWith(items, blocks).flatMap((index) => layout.in(index));
+  for (const { pos, span } of pieces) {
+    for (const { clock, len } of live.within(span)) {
+      const from = pos + clock - span.clock;
+      const last = parts.at(-1);
+      if (!last || areApart(state.doc, last, { from, to: from + len })) {
+        parts.push({ from, to: from + len, count: len });
+      } else Object.assign(last, { to: from + len, count: last.count + len });
+    }
+  }
+  const [most] = parts.toSorted((a, b) => b.count - a.count);
+  return most ? { from: most.from, to: most.to } : null;
+}

@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { hasDraft, keepDraft } from "@/lib/drafts";
 import { PERSON, writeStored } from "@/lib/storage";
 import { apiFailure } from "@/test/api-mock";
-import { testId } from "@/test/ids";
-import { addressOf } from "@/test/workspace";
+import { testId, testTime } from "@/test/ids";
+import { addressOf, aPage } from "@/test/workspace";
 
 import {
   aComment,
@@ -107,6 +107,46 @@ describe("words for a comment whose place is gone", () => {
     expect(await screen.findByText(/^You wrote the comment/)).toHaveTextContent(
       "You wrote the comment “Shall we meet?”, which was not sent. You can no longer comment on this page.",
     );
+  });
+
+  it("are shown on a page in the trash, where nobody has lost the right to comment", async () => {
+    typed(`page:${plan.id}`, "Shall we meet?");
+    typed(`thread:${testId("ThreadId", 1)}`, "On Monday", 1);
+    typed(`comment:${testId("CommentId", 40)}`, "Or the 16th?", 1);
+    const inTrash = {
+      ...aPage(plan),
+      state: { state: "trashed" as const, at: testTime("2026-12-22T10:00:00Z"), by: ben },
+    };
+    await openPlan(threadServer([asked()]), {
+      pages: [],
+      at: addressOf(plan),
+      more: { [`GET ${P}`]: () => inTrash },
+    });
+    const all = await screen.findAllByText(/The page is in the trash\.$/);
+    expect(all.map((one) => one.textContent).toSorted()).toEqual([
+      "You changed a comment to “Or the 16th?”, which was not saved. The page is in the trash.",
+      "You wrote the answer “On Monday”, which was not sent. The page is in the trash.",
+      "You wrote the comment “Shall we meet?”, which was not sent. The page is in the trash.",
+    ]);
+    expect(screen.queryByText(/no longer comment/)).not.toBeInTheDocument();
+  });
+
+  it("say why an answer came back whose thread is gone since: nobody knows whether it was sent", async () => {
+    const one = asked();
+    const server = threadServer([one]);
+    const { user, told } = await openPlan(server);
+    await user.click(await screen.findByRole("button", { name: "Answer…" }));
+    await waitFor(async () => expect(await field("Answer")).toHaveFocus());
+    server.refuse("internal");
+    await user.keyboard("The 15th{Enter}");
+    await screen.findByText(/We don't know if your comment was sent/);
+    server.drop(one);
+    told();
+    const said = await screen.findByText(/^You wrote the answer/);
+    expect(said).toHaveTextContent(
+      /“The 15th” to a thread that is gone\. We don't know if your comment was sent\./,
+    );
+    expect(said).not.toHaveTextContent("was not sent");
   });
 
   it("are shown if they were about marked words, which nobody knows after a reload", async () => {
