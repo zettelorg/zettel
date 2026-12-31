@@ -46,8 +46,9 @@ use zettel_server::auth::random_bytes;
 use zettel_server::collab::WriterDb;
 use zettel_server::sso::{SsoConfig, run_sso_questions};
 use zettel_server::{
-    AppState, Collab, Config, Cpu, PublicUrl, Search, VERSION, follow_the_list,
-    log_filter_from_env, run_imports, run_previews, run_public_links,
+    AppState, Collab, Config, Cpu, PublicUrl, SealAgain, Search, VERSION, follow_the_list,
+    log_filter_from_env, run_imports, run_previews, run_public_links, run_sealing,
+    settle_secret_keys,
 };
 
 use crate::serve::Patience;
@@ -242,6 +243,7 @@ async fn run_server() -> anyhow::Result<()> {
         listener,
         config,
         started: Started { db, lock, writer },
+        to_seal,
     } = started;
     let mib = config.memory.bytes() >> 20;
     tracing::info!(mib, "memory that this server may use");
@@ -264,6 +266,9 @@ async fn run_server() -> anyhow::Result<()> {
     jobs.spawn(run_public_links(db.clone(), state.shutdown().clone()));
     jobs.spawn(run_sso_questions(state.clone(), state.shutdown().clone()));
     jobs.spawn(follow_the_list(state.clone(), state.shutdown().clone()));
+    if let Some(to_seal) = to_seal {
+        jobs.spawn(run_sealing(db.clone(), to_seal, state.shutdown().clone()));
+    }
     // Until the last save.
     let has_saved = CancellationToken::new();
     let mut keeping = JoinSet::new();
@@ -309,6 +314,8 @@ struct Ready {
     listener: TcpListener,
     config: Config,
     started: Started,
+    /// What another secret key has sealed.
+    to_seal: Option<SealAgain>,
 }
 
 /// Everything before the first request. It can be given up at any point: what a transaction has not
@@ -318,6 +325,8 @@ async fn start() -> anyhow::Result<Ready> {
     let addr = config.bind;
     let started = zettel_db::body::start(config.database_url.expose()).await?;
     tracing::info!("database connected and migrated");
+    // Before anything is written: a wrong old key changes nothing.
+    let to_seal = settle_secret_keys(&started.db, config.secret_key.as_ref()).await?;
     settle_sso(&started.db, &config).await?;
     print_setup_link(&started.db, &config.public_url).await?;
     // This is the only server on the database, so nobody is answering a question that is stored as running.
@@ -336,6 +345,7 @@ async fn start() -> anyhow::Result<Ready> {
         listener,
         config,
         started,
+        to_seal,
     })
 }
 

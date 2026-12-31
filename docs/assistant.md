@@ -184,7 +184,7 @@ In the database, sealed with `ZETTEL_SECRET_KEY`, which is not in there. The ser
 It belongs to the address that it was entered for: with another one it has to be entered again, so that nobody can have it sent to themselves.
 
 **After a backup is put back onto a server with another `ZETTEL_SECRET_KEY`**, or with none, the keys in it do not open. The connection says so on its page, and
-_Check_ does nothing until the key is entered again. [`zettel verify`](backup.md#is-everything-whole) names each such connection. Nothing else is lost: the
+_Check_ does nothing until the key is entered again, or the server has the old secret key in [`ZETTEL_SECRET_KEY_BEFORE`](configuration.md#zettel_secret_key_before). [`zettel verify`](backup.md#is-everything-whole) names each such connection. Nothing else is lost: the
 workspaces keep their choice, and nobody is asked again.
 
 ## Without any of it

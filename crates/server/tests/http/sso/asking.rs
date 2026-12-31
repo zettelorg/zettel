@@ -14,7 +14,7 @@ use zettel_api::{
 };
 use zettel_oidc_mock::{Ended, Endpoint, Misbehaviour, Persona, Trouble};
 use zettel_server::sso::run_sso_questions;
-use zettel_server::{Config, SecretKey};
+use zettel_server::{Config, SecretKey, SecretKeys, run_sealing, settle_secret_keys};
 use zettel_test_support::until;
 
 use super::join::{roles, workspaces};
@@ -26,7 +26,9 @@ const FAMILY: (&str, WorkspaceRole) = ("family", WorkspaceRole::Member);
 
 /// `family=family:member:follow`, and whoever the provider lets in gets an account.
 fn setup(config: &mut Config) {
-    config.secret_key = SecretKey::parse("ZETTEL_SECRET_KEY", &"5e".repeat(32)).ok();
+    config.secret_key = SecretKey::parse("ZETTEL_SECRET_KEY", &"5e".repeat(32))
+        .ok()
+        .map(Into::into);
     let Some(sso) = &mut config.sso else { return };
     sso.new_accounts = NewAccounts::Anyone;
     let family = "family".to_owned().try_into().ok();
@@ -510,5 +512,31 @@ async fn whoever_connected_their_account_gets_what_their_groups_give() -> Result
         .await?;
     let me = it.0.me(&mut ana).await?.context("signed out")?;
     assert_eq!(roles(&me), []);
+    it.close().await
+}
+
+/// The secret key is another one, and the one from before is beside it. Nobody has to sign in for that, not even once the old
+/// one is gone.
+#[tokio::test]
+async fn a_changed_secret_key_costs_nobody_a_sign_in() -> Result<()> {
+    let it = Asking::new().await?;
+    let mut cleo = it.signs_in("cleo", &["family"]).await?;
+    let key = |digits: &str| SecretKey::parse("ZETTEL_SECRET_KEY", &digits.repeat(32));
+    let both = SecretKeys::from(key("6f")?).after(vec![key("5e")?]);
+    let both = both.context("the same key twice")?;
+    let db = it.0.state.db().clone();
+    let sealed = it.stored().await?;
+    let again = settle_secret_keys(&db, Some(&both)).await?;
+    let again = again.context("nothing to do")?;
+    run_sealing(db, again, CancellationToken::new()).await;
+    assert_ne!(it.stored().await?, sealed);
+
+    let new = key("6f")?.into();
+    let it = Asking(it.0.started_again(|config| config.secret_key = Some(new)));
+    it.regroup("cleo", &["others"]);
+    it.asks_until("she has left", async || {
+        Ok(roles(&it.0.me(&mut cleo).await?.context("signed out")?).is_empty())
+    })
+    .await?;
     it.close().await
 }

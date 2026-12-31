@@ -21,7 +21,7 @@ mod run;
 mod talk;
 mod texts;
 mod turns;
-mod vault;
+pub(crate) mod vault;
 mod way;
 mod wording;
 mod workspace;
@@ -40,7 +40,7 @@ use self::checks::Checks;
 use self::help::Standing;
 use self::live::{AllLive, LiveTurns};
 use crate::AppState;
-use crate::vault::{SecretKey, Vault};
+use crate::vault::{SecretKeys, Vault};
 
 /// What the handlers share.
 #[derive(Debug)]
@@ -59,7 +59,7 @@ pub(crate) struct Assistant {
 const ANSWERED_AT_ONCE: usize = 32;
 
 impl Assistant {
-    pub(crate) fn new(secret_key: Option<&SecretKey>) -> Self {
+    pub(crate) fn new(secret_key: Option<&SecretKeys>) -> Self {
         Self {
             vault: secret_key.map(Vault::new),
             checks: Checks::default(),
@@ -71,7 +71,7 @@ impl Assistant {
 }
 
 /// Whether `secret_key` opens a key as it is stored: what `zettel verify` asks of each one.
-pub(crate) fn opens(secret_key: &SecretKey, stored: &KeyOfConnection) -> bool {
+pub(crate) fn opens(secret_key: &SecretKeys, stored: &KeyOfConnection) -> bool {
     let vault = Vault::new(secret_key);
     vault::open(&vault, &stored.key, stored.into()).is_some()
 }

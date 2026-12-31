@@ -884,7 +884,9 @@ sealed, and asks no provider about anybody.
 - **Example:** `ZETTEL_SECRET_KEY=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7`
 - **Depends on:** nothing. Make one of your own, and keep a copy outside of the backup of the database.
 
-With another one, or without it, the server starts, and everything else works. Each connection with a key then says that its key has to be entered again.
+**To change it,** put the old key into [`ZETTEL_SECRET_KEY_BEFORE`](#zettel_secret_key_before) at the same time: nobody notices anything then, and nothing has to be entered again.
+
+With another one and nothing said about the old one, or without any, the server starts, and everything else works. Each connection with a key then says that its key has to be entered again.
 Every public link goes on opening its page, because a visitor is found by a checksum of the address, which needs no key. Only an address that was sealed with
 the other key cannot be copied any more: the share dialog says so when somebody tries it, and offers a new address, which ends the old one.
 What the server asked the sign-in provider with does not open either: it is given up, and each person's next sign-in brings another one.
@@ -925,6 +927,63 @@ Caused by:
 ZETTEL_SECRET_KEY=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7
 ZETTEL_SECRET_KEY_FILE=/run/secrets/zettel-key
 Error: set ZETTEL_SECRET_KEY or ZETTEL_SECRET_KEY_FILE, not both
+```
+
+### `ZETTEL_SECRET_KEY_BEFORE`
+
+The secret key that the server had before, for as long as something in the database is sealed with it. It only opens: whatever is new is sealed with `ZETTEL_SECRET_KEY`.
+
+- **Default:** none
+- **Values:** the 64 digits that were in `ZETTEL_SECRET_KEY`. Several keys have a space between them.
+- **Example:** `ZETTEL_SECRET_KEY_BEFORE=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7`
+- **Depends on:** `ZETTEL_SECRET_KEY`, which has the new key.
+
+**Another secret key,** in three steps:
+
+1. Move the old key to `ZETTEL_SECRET_KEY_BEFORE`, put a new one into `ZETTEL_SECRET_KEY`, and start the server again.
+2. Wait for the line `ZETTEL_SECRET_KEY_BEFORE can go` in the log. It takes some seconds, or minutes on a server with a hundred thousand public links.
+3. Take `ZETTEL_SECRET_KEY_BEFORE` away, and start the server again when it suits you. The old key opens nothing in the database any more.
+
+Everything works in the meantime. The server opens what the old key has sealed, seals it again with the new one in the background, and goes on where it was if it is stopped or
+killed. Each start with the variable says once more that it can go, and so does [`zettel verify`](#zettel-verify), which also counts what is left.
+An address of a public link that is stored as it is, because it was made before the server had any key, stays as it is.
+
+**Keep the old key as long as you keep backups from before the change:** what is in them is sealed with it. [backup.md](backup.md#a-backup-from-before-another-secret-key) says how to put one back.
+
+If the key has got out, a new one protects what is sealed from now on, and not what somebody has copied already: enter new keys of the providers, and give the public links new addresses.
+
+```console
+ZETTEL_SECRET_KEY_BEFORE=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7
+Error: ZETTEL_SECRET_KEY_BEFORE is set, and ZETTEL_SECRET_KEY is not. Put the new key there: what the old one has sealed is sealed again with it
+```
+
+```console
+ZETTEL_SECRET_KEY=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7
+ZETTEL_SECRET_KEY_BEFORE=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7
+Error: ZETTEL_SECRET_KEY_BEFORE has the same key as ZETTEL_SECRET_KEY. It is for the one that was there before, and the new one belongs into ZETTEL_SECRET_KEY
+```
+
+A key that this server has never had stops the start as well, if there is something that opens with no key. Nothing is changed then:
+
+```text
+Error: ZETTEL_SECRET_KEY_BEFORE is not a key that this server has had: it opens nothing here. Of what is sealed in this database, 3 open with no key that is set. …
+```
+
+### `ZETTEL_SECRET_KEY_BEFORE_FILE`
+
+A file that has the key from before in it, or several, for whoever does not want them in a variable.
+
+- **Default:** none
+- **Values:** the path of a file with the 64 digits. Several keys have a space or a line break between them.
+- **Example:** `ZETTEL_SECRET_KEY_BEFORE_FILE=/run/secrets/zettel-key-before`
+- **Depends on:** `ZETTEL_SECRET_KEY_BEFORE` must not be there. The user of the server has to be able to read the file, which in the container is 65532.
+
+```console
+ZETTEL_SECRET_KEY_BEFORE_FILE=/run/secrets/zettel-key-before
+Error: ZETTEL_SECRET_KEY_BEFORE_FILE does not name a file that can be read
+
+Caused by:
+    No such file or directory (os error 2)
 ```
 
 ## Pages for everybody
@@ -1260,7 +1319,7 @@ If it says `nobody is connected under`, the old address is not written as it was
 
 Opens every page and reads every file, and says what is damaged. With the [`ZETTEL_SECRET_KEY`](#zettel_secret_key) of the server it also tries to open the key of
 every connection to a provider of language models and the address of every public link that is sealed, and prints nothing of a key or an address. It changes
-nothing, and people can go on working.
+nothing, and people can go on working. With a [`ZETTEL_SECRET_KEY_BEFORE`](#zettel_secret_key_before) it says how much is still sealed with that key, and when it can go.
 [backup.md](backup.md#is-everything-whole) says what to do with what it says.
 
 ```sh
