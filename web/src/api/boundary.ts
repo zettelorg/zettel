@@ -38,6 +38,7 @@ import type {
   PublicLinkId,
   PublicLinkSecret,
   ResetToken,
+  RowPlace,
   ScimSecret,
   SearchCursor,
   SessionId,
@@ -49,6 +50,7 @@ import type {
   OptionId,
   PropertyId,
   ViewId,
+  ViewVersion,
   ThreadId,
   Timestamp,
   TokenActivityId,
@@ -98,6 +100,7 @@ export interface WireIds {
   OptionId: OptionId;
   PropertyId: PropertyId;
   ViewId: ViewId;
+  ViewVersion: ViewVersion;
   ThreadId: ThreadId;
   TokenActivityId: TokenActivityId;
   TreeItemId: TreeItemId;
@@ -141,6 +144,7 @@ interface WireTexts {
   Position: Position;
   PublicLinkSecret: PublicLinkSecret;
   ResetToken: ResetToken;
+  RowPlace: RowPlace;
   ScimSecret: ScimSecret;
   SearchCursor: SearchCursor;
   SetupToken: SetupToken;
@@ -172,7 +176,8 @@ const shapes = {
   PublicLinkSecret: token,
   ResetToken: token,
   ScimSecret: token,
-  // The server makes every one, and reads its own. Here it is only what a test's server answers with.
+  // The server makes these, and reads its own. Here they are only what a test's server answers with.
+  RowPlace: /^[0-9A-Za-z_=-]{1,200}$/,
   SearchCursor: /^[0-9A-Za-z_=-]{1,200}$/,
   SetupToken: token,
   // Microseconds and the id of a page, as a test or a saved answer holds a place in the trash.

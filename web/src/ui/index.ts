@@ -60,6 +60,7 @@ export {
 export { Palette, type PaletteGroup, type PaletteProps, type PaletteTarget } from "./Palette";
 export { PasswordField, type PasswordFieldProps } from "./PasswordField";
 export { Popover, PopoverClose, type PopoverCloseProps, type PopoverProps } from "./Popover";
+export { PopoverAt, type PopoverAtProps } from "./PopoverAt";
 export type { ChoiceChromeProps, ChoiceState } from "./choice";
 export type { ControlledOpen, DialogOpening, OpenState, UncontrolledOpen } from "./open";
 export { sidebarRow, type PopupAlign, type PopupSide } from "./recipes";

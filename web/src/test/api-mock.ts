@@ -167,7 +167,7 @@ const PAGE = `${WORKSPACE}/pages/{page_id}`;
  * What a test need not say. A browser that belongs to nobody asks for the ways to sign in next to
  * the question of who is signed in, whatever the test is about, and a server without a provider
  * is what most tests mean. So is a workspace without tags and a page that nothing links to: every
- * open page asks for its tags, for those it could get, for the pages that link to it, and for the
+ * open page asks for its tags and its properties, for those it could get, for the pages that link to it, and for the
  * threads of comments on it, of which most pages in a test have none. The share dialog of a page
  * asks for its public links, which most pages do not have. Every workspace shows how much its reader has not read, which is
  * nothing, and an open page asks who could be mentioned on it, which is nobody. A page that is open for writing also
@@ -185,6 +185,7 @@ const byDefault: MockHandlers = {
   }),
   [`GET ${WORKSPACE}/tags`]: () => listOf([]),
   [`GET ${PAGE}/tags`]: () => listOf([]),
+  [`GET ${PAGE}/properties`]: () => listOf([]),
   [`GET ${PAGE}/backlinks`]: () => ({ items: [], next: null }),
   [`GET ${PAGE}/public-links`]: () => ({ allowed: "yes", items: [], next: null, above: [] }),
   [`GET ${PAGE}/threads`]: () => ({

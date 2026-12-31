@@ -7,6 +7,7 @@ import {
   useId,
   useMemo,
   useRef,
+  type CSSProperties,
   type FocusEvent,
   type ReactNode,
 } from "react";
@@ -24,6 +25,11 @@ export interface AppShellState {
   /** Closes the drawer. Call it after navigating from the sidebar. It does nothing when wide. */
   closeSidebar: () => void;
 }
+
+/** Nearly as wide as the main area, for a page beside a page. */
+const WIDE_PANEL: CSSProperties & { "--panel-w": string } = {
+  "--panel-w": "clamp(340px, 40vw, 640px)",
+};
 
 const AppShellContext = createContext<AppShellState>({
   sidebarIsDrawer: false,
@@ -57,6 +63,8 @@ export type AppShellProps = SidebarState & {
   panel?: ReactNode;
   sidebarLabel?: string;
   panelLabel?: string;
+  /** `wide` leaves the panel nearly as much room as the main area. */
+  panelWidth?: "usual" | "wide";
   /** Remembers the sidebar's width in this browser under this key. */
   sidebarStorageKey?: string;
 };
@@ -108,6 +116,7 @@ export function AppShell({
   panel,
   sidebarLabel = "Sidebar",
   panelLabel = "Details",
+  panelWidth = "usual",
   sidebarOpen,
   onSidebarOpenChange,
   sidebarStorageKey,
@@ -152,6 +161,8 @@ export function AppShell({
           paneLabel={sidebarLabel}
           pane={<div className={sidebarSurface}>{sidebar}</div>}
           // The main area keeps 360px, and the panel its own width beside it.
+          // The token that every width of the panel comes from.
+          {...(panelWidth === "wide" && { style: WIDE_PANEL })}
           className={cx(
             "h-full bg-canvas text-ink [--split-min-content:360px]",
             panel != null && "wide:[--split-min-content:calc(360px+var(--panel-w))]",
