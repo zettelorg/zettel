@@ -7,6 +7,7 @@ mod comments;
 mod copies;
 mod editors;
 mod flat;
+mod headings;
 mod history;
 mod markdown;
 mod parts;

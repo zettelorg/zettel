@@ -33,7 +33,9 @@ use super::memory::{
     Claim, Size, Work, check_page, claim, most_of_page, replacing, turn_of, whose,
 };
 use super::names::NameBook;
-use super::refused::{BODY_CHANGED, Reached, cannot_write, refused, unwritable};
+use super::refused::{
+    BODY_CHANGED, HeadingFor, Reached, cannot_write, no_heading, refused, unwritable,
+};
 use super::stored::{self, Content};
 use crate::app_error::AppError;
 use crate::collab::{BodyStore, OpenPage};
@@ -411,9 +413,7 @@ impl<'a> Writing<'a> {
         };
         match (told.await, refusal) {
             (Ok(Planned::Unwritable(error)), _) => Err(unwritable(&error)),
-            (Ok(Planned::NoSection(error)), _) => {
-                Err(AppError::bad_request("heading", error.to_string()))
-            }
+            (Ok(Planned::NoSection(error)), _) => Err(no_heading(&error, HeadingFor::Writing)),
             (_, EditRefused::Changed) => Ok(None),
             (Ok(Planned::Made), refusal) => Err(refused(refusal, Reached::Save)),
             // Nobody will say anything any more: the plan was never made.

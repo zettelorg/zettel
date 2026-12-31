@@ -1,6 +1,7 @@
 //! What stands under a heading, by what the heading says.
 
 use std::fmt;
+use std::ops::Range;
 
 use zettel_api::{Block, HeadingLevel, Indent, Inline};
 
@@ -108,10 +109,10 @@ impl fmt::Display for Headings {
 pub enum HeadingError {
     #[error("no heading of the page says this. {headings}")]
     Missing { headings: Headings },
+    /// What else there is to do depends on what the heading was named for, so whoever asked for the place says it.
     #[error(
         "{found} headings of the page say this, so it is not clear which one is meant. The number of # can tell \
-         them apart. Where it is the same, exchange a piece of the section that is meant, for that piece with the new \
-         text behind it. {headings}"
+         them apart. {headings}"
     )]
     Ambiguous { found: usize, headings: Headings },
 }
@@ -126,24 +127,81 @@ pub enum HeadingError {
 ///
 /// When there is not exactly one such heading.
 pub fn section(tree: &Tree, names: &Names, heading: &str) -> Result<Section, HeadingError> {
-    let blocks = placed(tree);
-    let headings: Vec<Heading> = blocks
-        .iter()
-        .enumerate()
-        .filter_map(|(index, (_, block))| Heading::of(index, block, names))
-        .collect();
-    let found = find(&headings, names, heading)?;
+    let (places, blocks): (Vec<usize>, Vec<Block>) = placed(tree).into_iter().unzip();
+    let Stretch(blocks_of_it) = under(&blocks, names, heading)?;
+    let indent = blocks.get(blocks_of_it.start).map(|block| block.indent);
+    let next = places.get(blocks_of_it.end);
+    Ok(Section {
+        end: next.copied().unwrap_or(tree.children.len()),
+        indent: indent.unwrap_or(Indent::MIN),
+    })
+}
 
-    let is_after = |(_, block): &&(usize, Block)| {
+/// A heading and all that stands under it, among the blocks of a page. Only [`under()`] finds one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stretch(Range<usize>);
+
+impl Stretch {
+    pub(crate) fn has(&self, block: usize) -> bool {
+        self.0.contains(&block)
+    }
+
+    /// Its blocks among those that it was found in.
+    #[must_use]
+    pub fn of<'a>(&self, blocks: &'a [Block]) -> &'a [Block] {
+        blocks.get(self.0.clone()).unwrap_or_default()
+    }
+}
+
+/// The same for somebody who reads it: the heading with everything up to the place that [`section()`] finds.
+///
+/// # Errors
+///
+/// As [`section()`].
+pub fn under(blocks: &[Block], names: &Names, heading: &str) -> Result<Stretch, HeadingError> {
+    let headings = all_of(blocks, names);
+    let found = find(&headings, names, heading)?;
+    let is_after = |block: &Block| {
         block.indent < found.indent
             || block.indent == found.indent
                 && level_of(block).is_some_and(|level| level.number() <= found.level.number())
     };
-    let next = blocks.iter().skip(found.index + 1).find(is_after);
-    Ok(Section {
-        end: next.map_or(tree.children.len(), |(place, _)| *place),
-        indent: found.indent,
-    })
+    let begin = found.index + 1;
+    let length = blocks.iter().skip(begin).position(is_after);
+    let end = length.map_or(blocks.len(), |length| begin + length);
+    Ok(Stretch(found.index..end))
+}
+
+/// The most headings that [`headings()`] gives.
+pub const MOST_HEADINGS: usize = 100;
+
+/// What there is to ask for with [`under()`]: the headings of some blocks in their order, each with its `#`. If there are more
+/// than [`MOST_HEADINGS`], those of the highest levels are there.
+///
+/// Each finds itself, but for one of several that are alike. So one without a word is left out, and so is one that is longer
+/// than a line which is shown whole.
+#[must_use]
+pub fn headings(blocks: &[Block], names: &Names) -> Vec<String> {
+    let mut all = all_of(blocks, names);
+    all.retain(|heading| {
+        !heading.text.is_empty() && heading.text.chars().count() <= Excerpt::MAX_CHARS
+    });
+    all.sort_by_key(|heading| heading.level.number());
+    all.truncate(MOST_HEADINGS);
+    all.sort_by_key(|heading| heading.index);
+    let line = |heading: Heading| {
+        let marker = "#".repeat(heading.level.number().into());
+        // The line of the page can have ends of lines in it.
+        let words: Vec<&str> = heading.text.split('\n').collect();
+        format!("{marker} {}", words.join(" "))
+    };
+    all.into_iter().map(line).collect()
+}
+
+fn all_of(blocks: &[Block], names: &Names) -> Vec<Heading> {
+    let blocks = blocks.iter().enumerate();
+    let headings = blocks.filter_map(|(index, block)| Heading::of(index, block, names));
+    headings.collect()
 }
 
 /// A heading of a page, with all that it says.
@@ -185,9 +243,11 @@ fn find<'a>(
         text: wanted.trim().to_owned(),
         level: None,
     };
+    // Last, the words behind the `#` to the letter: a list of the headings has them so, whatever they mean in Markdown.
     let readings: Vec<Reading> = [plain]
         .into_iter()
         .chain(as_markdown(wanted, names))
+        .chain(behind_marker(wanted))
         .collect();
     for how in [Likeness::Exact, Likeness::Lenient] {
         for reading in &readings {
@@ -209,5 +269,19 @@ fn find<'a>(
     }
     Err(HeadingError::Missing {
         headings: Headings::of(headings),
+    })
+}
+
+/// `None` for words without a `#` in front of them.
+fn behind_marker(wanted: &str) -> Option<Reading> {
+    let wanted = wanted.trim();
+    let text = wanted.trim_start_matches('#');
+    let marker = wanted.len() - text.len();
+    let mut levels = [HeadingLevel::One, HeadingLevel::Two, HeadingLevel::Three].into_iter();
+    let level = levels.find(|level| usize::from(level.number()) == marker)?;
+    let text = text.strip_prefix(' ')?.trim().to_owned();
+    Some(Reading {
+        text,
+        level: Some(level),
     })
 }
