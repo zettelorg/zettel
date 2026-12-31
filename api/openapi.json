@@ -1643,6 +1643,15 @@
           }
         ]
       },
+      "AiOff": {
+        "description": "Why a workspace has no assistant, which is also who can change that.",
+        "enum": [
+          "on_server",
+          "not_offered",
+          "not_chosen"
+        ],
+        "type": "string"
+      },
       "AiOffer": {
         "description": "A connection that a workspace may choose.",
         "properties": {
@@ -1828,6 +1837,13 @@
           }
         ]
       },
+      "AiRevision": {
+        "description": "Which state of a question somebody has seen: it is another one whenever more of the answer has come. The one of a\nquestion that has ended is 0. Send it back as it came.",
+        "format": "int32",
+        "maximum": 9999,
+        "minimum": 0,
+        "type": "integer"
+      },
       "AiSaid": {
         "description": "What a provider says about a refusal, for a screen: a single line. Nobody knows what a provider writes, so\nonly [`AiSaid::nearest`] makes one.",
         "maxLength": 300,
@@ -1924,9 +1940,13 @@
                   "off"
                 ],
                 "type": "string"
+              },
+              "why": {
+                "$ref": "#/components/schemas/AiOff"
               }
             },
             "required": [
+              "why",
               "state"
             ],
             "type": "object"
@@ -2027,7 +2047,7 @@
         "description": "One question and its answer. `Debug` shows how much there is of it, and none of its text: an answer says what\nis on pages.",
         "properties": {
           "answer": {
-            "description": "Empty while the question is `running`: it is stored when that ends. Also empty when the model said\nnothing, when the question was `interrupted`, or when its end could not be stored.",
+            "description": "Empty in a list while the question is `running`: it is stored when that ends. Also empty when the model said\nnothing, when the question was `interrupted`, or when its end could not be stored.",
             "items": {
               "$ref": "#/components/schemas/AiBlock"
             },
@@ -2101,6 +2121,24 @@
         "format": "id",
         "type": "string"
       },
+      "AiTurnNow": {
+        "description": "A question as far as its answer has come.",
+        "properties": {
+          "revision": {
+            "$ref": "#/components/schemas/AiRevision",
+            "description": "Send it as `seen` to hear of the next that comes."
+          },
+          "turn": {
+            "$ref": "#/components/schemas/AiTurn",
+            "description": "While it is `running` its `answer` has what the model has written so far, which can be taken back: the\nmodel may look something up and begin anew."
+          }
+        },
+        "required": [
+          "turn",
+          "revision"
+        ],
+        "type": "object"
+      },
       "AiTurnStanding": {
         "description": "Whether a question still counts in its conversation.",
         "enum": [
@@ -2142,7 +2180,7 @@
             "type": "object"
           },
           {
-            "description": "Whoever asked went away, and nothing more was asked of the model.",
+            "description": "Whoever asked stopped it, or went away, and nothing more was asked of the model.",
             "properties": {
               "state": {
                 "enum": [
@@ -8720,6 +8758,10 @@
       "Me": {
         "description": "The signed-in account.",
         "properties": {
+          "ai": {
+            "$ref": "#/components/schemas/Offered",
+            "description": "`off`: the admin of the server has turned every AI feature off (`ZETTEL_AI`), and there is nothing to show of\none."
+          },
           "display_name": {
             "$ref": "#/components/schemas/DisplayName"
           },
@@ -8749,7 +8791,8 @@
           "display_name",
           "instance_role",
           "workspaces",
-          "new_workspaces"
+          "new_workspaces",
+          "ai"
         ],
         "type": "object"
       },
@@ -9158,6 +9201,23 @@
         },
         "required": [
           "title"
+        ],
+        "type": "object"
+      },
+      "NewAiTurn": {
+        "additionalProperties": false,
+        "description": "A question for the assistant, in a conversation.",
+        "properties": {
+          "instead_of": {
+            "$ref": "#/components/schemas/AiTurnId",
+            "description": "The last question of the conversation, to ask this in its place. The model is not reminded of that one."
+          },
+          "question": {
+            "$ref": "#/components/schemas/AiQuestion"
+          }
+        },
+        "required": [
+          "question"
         ],
         "type": "object"
       },
@@ -23937,6 +23997,261 @@
           }
         },
         "summary": "Gives one of the caller's conversations another title.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "change",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}/turns": {
+      "post": {
+        "description": "The answer comes afterwards: read the question again and again with `seen` until it is not `running` any more. If\nnobody does that for a while it is stopped. Only by this anything goes to a provider: the question, the earlier ones\nof the conversation with their answers, and what the assistant reads for it.\n\n`forbidden`: AI is turned off on this server, the workspace has no assistant, or the caller has not agreed to where\ntheir text goes. `conflict`: a question of the caller is still being answered in this workspace, or `instead_of` is\nnot the last one. `rate_limited`: the caller or the workspace has used what they may in a day, and `Retry-After`\nsays when there is more.",
+        "operationId": "start_assistant_turn",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AiConversationId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAiTurn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTurnNow"
+                }
+              }
+            },
+            "description": "The question is being answered"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Asks the assistant something in a conversation, and says that it is being answered.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "change",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}/turns/{turn_id}": {
+      "get": {
+        "description": "While it is `running`, send the `revision` of the last answer as `seen`: then the next one comes as soon as there is\nmore. Each has all of the answer so far. What is `running` is watched by whoever reads it, and one that nobody reads\nfor 90 seconds is stopped.",
+        "operationId": "get_assistant_turn",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AiConversationId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "turn_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AiTurnId"
+            }
+          },
+          {
+            "description": "The `revision` of the last answer: this one comes when there is something new, or after ten seconds. Without\nit the answer comes at once.",
+            "in": "query",
+            "name": "seen",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AiRevision"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTurnNow"
+                }
+              }
+            },
+            "description": "The question"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets a question with its answer, as far as that has come.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}/turns/{turn_id}/stop": {
+      "post": {
+        "description": "What the model has written until then stays. Nothing more is asked of the provider. One that has ended already\nstays as it is.",
+        "operationId": "cancel_assistant_turn",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AiConversationId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "turn_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AiTurnId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is not being answered any more"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Stops a question that is being answered.",
         "tags": [
           "assistant"
         ],

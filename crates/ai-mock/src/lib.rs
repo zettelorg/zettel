@@ -9,6 +9,7 @@ mod reads;
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context as _, Result};
@@ -19,6 +20,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use serde_json::Value;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 /// The key that it asks for.
@@ -86,6 +88,8 @@ struct Shared {
     misbehaviour: Mutex<Option<Misbehaviour>>,
     got: Mutex<Vec<Got>>,
     script: Mutex<VecDeque<Step>>,
+    door: Mutex<Option<Arc<Semaphore>>>,
+    held: AtomicUsize,
 }
 
 /// A running provider. Dropping it stops it.
@@ -125,6 +129,8 @@ impl MockModels {
             misbehaviour: Mutex::default(),
             got: Mutex::default(),
             script: Mutex::default(),
+            door: Mutex::default(),
+            held: AtomicUsize::new(0),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.context("no port")?;
         let address = listener.local_addr()?;
@@ -162,6 +168,31 @@ impl MockModels {
         lock(&self.shared.script).extend(steps);
     }
 
+    /// From now on it writes down what it is asked, and answers only when it is [let go](MockModels::let_go).
+    pub fn hold(&self) {
+        *lock(&self.shared.door) = Some(Arc::new(Semaphore::new(0)));
+    }
+
+    /// Answers one request, the one that is held or the next one.
+    pub fn let_go(&self) {
+        if let Some(door) = &*lock(&self.shared.door) {
+            door.add_permits(1);
+        }
+    }
+
+    /// Answers whatever is held, and holds nothing from now on.
+    pub fn let_go_of_all(&self) {
+        if let Some(door) = lock(&self.shared.door).take() {
+            door.close();
+        }
+    }
+
+    /// How many requests are held at this moment.
+    #[must_use]
+    pub fn held(&self) -> usize {
+        self.shared.held.load(Ordering::SeqCst)
+    }
+
     /// Every request so far.
     #[must_use]
     pub fn got(&self) -> Vec<Got> {
@@ -179,6 +210,14 @@ async fn answer(State(shared): State<Arc<Shared>>, request: Request) -> Response
         headers: parts.headers.clone(),
         body: body.clone(),
     });
+    let door = lock(&shared.door).clone();
+    if let Some(door) = door {
+        shared.held.fetch_add(1, Ordering::SeqCst);
+        if let Ok(place) = door.acquire().await {
+            place.forget();
+        }
+        shared.held.fetch_sub(1, Ordering::SeqCst);
+    }
     let how = lock(&shared.misbehaviour).clone();
     let step = || lock(&shared.script).pop_front();
     answers::answer(&route, &parts.headers, &body, shared.needs_key, how, step).await

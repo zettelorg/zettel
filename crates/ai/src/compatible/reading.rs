@@ -183,7 +183,7 @@ impl Reading {
     pub(super) fn take(&mut self, data: &str) -> Result<String, Option<Value>> {
         if data == "[DONE]" {
             self.is_over = true;
-            return Ok(String::new());
+            return Ok(self.rest());
         }
         let chunk: Chunk = serde_json::from_str(data).map_err(|_error| None)?;
         if let Some(error) = chunk.error.filter(|error| !error.is_null()) {
@@ -196,8 +196,18 @@ impl Reading {
         if let Some(choice) = chunk.choices.into_iter().next() {
             self.finish = choice.finish_reason.or(self.finish.take());
             new = self.add(choice.delta)?;
+            if self.finish.is_some() {
+                new += &self.rest();
+            }
         }
         Ok(new)
+    }
+
+    /// What was held back because it could have been a thought, now that nothing more comes.
+    fn rest(&mut self) -> String {
+        let rest = self.thoughts.end();
+        self.text += &rest;
+        rest
     }
 
     fn add(&mut self, delta: Delta) -> Result<String, Option<Value>> {
@@ -221,11 +231,10 @@ impl Reading {
     }
 
     /// Half an answer is none.
-    pub(super) fn heard(mut self) -> Result<Heard, Broken> {
+    pub(super) fn heard(self) -> Result<Heard, Broken> {
         if !self.has_begun || !(self.finish.is_some() || self.is_over) {
             return Err(Trouble::BadAnswer.into());
         }
-        self.text += &self.thoughts.end();
         let end = match self.finish.as_deref() {
             _ if self.has_refused => End::Declined,
             Some("content_filter") => End::Declined,

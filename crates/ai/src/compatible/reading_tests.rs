@@ -1,4 +1,7 @@
+use proptest::prelude::*;
+
 use super::*;
+use crate::events::Lines;
 
 fn read_all(events: &[&str]) -> Result<Heard, Broken> {
     let mut reading = Reading::default();
@@ -144,4 +147,79 @@ fn an_answer_says_why_it_ended_and_what_it_took() {
     };
     assert_eq!(read_all(&[said, usage]).unwrap().used, Some(used));
     assert_eq!(read_all(&[said]).unwrap().used, None);
+}
+
+/// The answer as a provider sends it: each piece of the text and a call in an event of its own.
+fn stream(text: &[String], input: &Value) -> String {
+    let event = |choice: Value| format!("data: {}\n\n", json!({ "choices": [choice] }));
+    let mut all: String = text
+        .iter()
+        .map(|piece| event(json!({ "delta": { "content": piece } })))
+        .collect();
+    let arguments = input.to_string();
+    let half = arguments.floor_char_boundary(arguments.len() / 2);
+    for (id, name, part) in [
+        ("a", "search_pages", &arguments[..half]),
+        ("", "", &arguments[half..]),
+    ] {
+        let function = json!({ "name": name, "arguments": part });
+        let call = json!({ "index": 0, "id": id, "function": function });
+        all += &event(json!({ "delta": { "tool_calls": [call] } }));
+    }
+    all += &event(json!({ "delta": {}, "finish_reason": "tool_calls" }));
+    all + "data: [DONE]\n\n"
+}
+
+/// Reads bytes as they arrive, and says what was heard on the way.
+fn arrive<'a>(pieces: impl Iterator<Item = &'a [u8]>) -> Result<(String, Heard), Broken> {
+    let (mut lines, mut reading) = (Lines::default(), Reading::default());
+    let mut heard = String::new();
+    let mut take = |reading: &mut Reading, data: String| {
+        let new = reading.take(&data);
+        heard += &new.map_err(|_failure| Broken::from(Trouble::BadAnswer))?;
+        Ok::<_, Broken>(())
+    };
+    for piece in pieces {
+        for data in lines.take(piece)? {
+            take(&mut reading, data)?;
+        }
+    }
+    if let Some(data) = lines.end()? {
+        take(&mut reading, data)?;
+    }
+    Ok((heard, reading.heard()?))
+}
+
+proptest! {
+    /// A connection cuts an answer wherever it likes, also in the middle of a letter. It is the same answer, and
+    /// what was heard piece by piece is all of it. One that ends too early is none, whatever was heard of it.
+    #[test]
+    fn an_answer_is_the_same_wherever_it_is_cut(
+        text in prop::collection::vec("[a-zé \\n<>\\[\\]👩]{0,8}", 0..8),
+        words in ".{0,20}",
+        sizes in prop::collection::vec(1_usize..40, 1..60),
+        end in any::<prop::sample::Index>(),
+    ) {
+        let input = json!({ "words": words });
+        let whole = stream(&text, &input);
+        let bytes = whole.as_bytes();
+        let mut rest = bytes;
+        let mut sizes = sizes.iter().cycle();
+        let cut = std::iter::from_fn(|| {
+            let size = rest.len().min(*sizes.next()?);
+            let (piece, more) = rest.split_at_checked(size)?;
+            rest = more;
+            (!piece.is_empty()).then_some(piece)
+        });
+        let (heard, answer) = arrive(cut).unwrap();
+        let expected = arrive([bytes].into_iter()).unwrap();
+        prop_assert_eq!(&heard, &text.concat());
+        prop_assert_eq!(answer.text(), &expected.0);
+        prop_assert_eq!(answer.calls(), &[call("a", "search_pages", input)]);
+
+        // Up to the event that says it is over: before it, nobody takes it for an answer.
+        let over = whole.find("finish_reason").unwrap();
+        let early = &bytes[..end.index(over)];
+        prop_assert!(arrive([early].into_iter()).is_err());
+    }
 }

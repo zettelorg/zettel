@@ -111,7 +111,7 @@ pub struct Used {
 }
 
 /// What a model wrote in one call, to give it back. Only the provider that sent it reads all of it.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Round {
     pub(crate) text: String,
     pub(crate) calls: Vec<Call>,
@@ -124,6 +124,12 @@ pub struct Round {
 pub(crate) enum Native {
     Claude(Box<claude::Written>),
     Compatible(compatible::Extra),
+}
+
+impl Default for Native {
+    fn default() -> Self {
+        Self::Compatible(compatible::Extra::default())
+    }
 }
 
 impl fmt::Debug for Round {

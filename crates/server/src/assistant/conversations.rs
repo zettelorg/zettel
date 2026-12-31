@@ -22,7 +22,7 @@ use crate::{ApiError, AppState, Lane};
 /// `{conversation_id}` in the path, with the workspace left to `Scoped`.
 #[derive(Debug, Deserialize)]
 pub(crate) struct ConversationPath {
-    conversation_id: AiConversationId,
+    pub(super) conversation_id: AiConversationId,
 }
 
 /// Lists the caller's conversations with the assistant in this workspace, the one that was used last first.
@@ -172,6 +172,7 @@ pub(crate) async fn delete_assistant_conversation(
 ) -> Result<StatusCode, AppError> {
     let db = state.db();
     db.delete_ai_conversation(&scope, conversation_id).await?;
+    state.assistant().live.stop_in(conversation_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -203,7 +204,7 @@ impl Readable {
     }
 
     /// A turn as its person gets it.
-    pub(super) fn turn(&self, turn: StoredTurn) -> AiTurn {
+    fn turn(&self, turn: StoredTurn) -> AiTurn {
         let sources = turn.sources.iter().map(|(number, page)| AiSource {
             number: *number,
             page: self.page(*page),
@@ -225,9 +226,20 @@ impl Readable {
     }
 }
 
+impl From<Vec<PageNode>> for Readable {
+    fn from(pages: Vec<PageNode>) -> Self {
+        Self(pages.into_iter().map(|page| (page.id, page)).collect())
+    }
+}
+
+/// One question for its person, who can read `pages`. Reading Markdown takes the processor a while when an answer is
+/// long.
+pub(super) fn shown_turn(turn: StoredTurn, pages: Vec<PageNode>) -> AiTurn {
+    Readable::from(pages).turn(turn)
+}
+
 fn shown(stored: StoredConversation) -> AiConversationTurns {
-    let pages = stored.pages.into_iter().map(|page| (page.id, page));
-    let readable = Readable(pages.collect());
+    let readable = Readable::from(stored.pages);
     AiConversationTurns {
         conversation: stored.conversation,
         items: (stored.turns.into_iter())

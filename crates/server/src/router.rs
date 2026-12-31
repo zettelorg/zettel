@@ -14,9 +14,10 @@ use crate::openapi::{
     close_requests, describe, describe_layers, describe_single_lines, describe_what_is_not_built,
 };
 use crate::{
-    ApiError, AppState, Mcp, activity, assistant, audience, collab, comments, content, databases,
-    docs, events, exports, files, http, identity, imports, inbox, mcp, meta, pages, personal,
-    previews, properties, public, sandbox, scim, search, sharing, spa, spaces, sso, tags, tenancy,
+    Ai, ApiError, AppState, Mcp, activity, assistant, audience, collab, comments, content,
+    databases, docs, events, exports, files, http, identity, imports, inbox, mcp, meta, pages,
+    personal, previews, properties, public, sandbox, scim, search, sharing, spa, spaces, sso, tags,
+    tenancy,
 };
 
 /// Builds the full application router.
@@ -33,9 +34,10 @@ pub fn router(state: AppState) -> Router {
         .fallback(no_route)
         .with_state(state.clone());
     let app = http::layers(app, state.clone());
-    let app = match state.config().mcp {
-        Mcp::On => mcp::around(app, &state),
-        Mcp::Off => app,
+    let app = assistant::around(app);
+    let app = match (state.config().ai, state.config().mcp) {
+        (Ai::On, Mcp::On) => mcp::around(app, &state),
+        (Ai::Off, _) | (_, Mcp::Off) => app,
     };
     // Outermost, so only what comes from outside is written out.
     http::without_workspace(app, state)

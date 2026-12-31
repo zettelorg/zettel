@@ -223,6 +223,14 @@ fn defaults() -> BTreeMap<String, String> {
         ("RUST_LOG", "info".to_owned()),
         ("ZETTEL_BIND", bare.bind.to_string()),
         (
+            "ZETTEL_AI",
+            match bare.ai {
+                Ai::On => "on",
+                Ai::Off => "off",
+            }
+            .to_owned(),
+        ),
+        (
             "ZETTEL_CACHE_DIR",
             Path::new("/tmp").join(cache).display().to_string(),
         ),

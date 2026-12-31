@@ -2,8 +2,9 @@
 import type { AiAgreement } from "./AiAgreement";
 import type { AiDestination } from "./AiDestination";
 import type { AiModelName } from "./AiModelName";
+import type { AiOff } from "./AiOff";
 
 /**
  * The assistant of a workspace, for one of its members.
  */
-export type AiStanding = { "state": "off" } | { "state": "on", model: AiModelName, destination: AiDestination, agreement: AiAgreement, };
+export type AiStanding = { "state": "off", why: AiOff, } | { "state": "on", model: AiModelName, destination: AiDestination, agreement: AiAgreement, };
