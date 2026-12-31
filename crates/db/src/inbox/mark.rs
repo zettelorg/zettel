@@ -3,7 +3,7 @@
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, NotificationId, NotificationState, Unread};
 
-use super::read::{count_for, counted, inbox_cte};
+use super::read::{count_for, counted, inbox_cte, of_entry};
 use crate::access::as_reader;
 use crate::comments::TO_READ_COMMENTS;
 use crate::write::{WorkspaceTx, retry};
@@ -24,7 +24,7 @@ const STATE: &str = concat!(
 /// Marks those of the inbox that `$which` names with `$6`, and that are unread if `$7` and read if not, as
 /// the other: `$which` says both, for `inbox_cte!`. Only what `inbox_cte!` gives: nobody marks what they cannot see.
 macro_rules! mark {
-    ($which:literal) => {
+    ($which:expr) => {
         concat!(
             inbox_cte!($which),
             " UPDATE notifications n SET read_at = CASE WHEN $7 THEN now() END
@@ -38,6 +38,8 @@ macro_rules! mark {
 /// Which notifications of the caller's inbox are marked. These are all the ways that there are.
 #[derive(Debug, Clone, Copy)]
 enum Which {
+    /// An entry of the list: a notification, and for a mention in the text of a page the older ones that the entry stands
+    /// for (`is_entry!`), by the same writer on the same page. One that came after it is not marked unseen.
     One(NotificationId),
     /// A notification and every older one.
     Through(NotificationId),
@@ -53,7 +55,7 @@ impl Which {
     const fn sql(self) -> &'static str {
         /// Ids are in the order in which a workspace wrote them (`notify.rs`).
         const THROUGH: &str = mark!("n.id <= $6 AND (n.read_at IS NULL) = $7");
-        const ONE: &str = mark!("n.id = $6 AND (n.read_at IS NULL) = $7");
+        const ONE: &str = mark!(concat!(of_entry!(), " AND (n.read_at IS NULL) = $7"));
         match self {
             Self::One(_) => ONE,
             Self::Through(_) => THROUGH,

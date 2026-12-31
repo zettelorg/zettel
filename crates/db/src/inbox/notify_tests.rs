@@ -162,7 +162,7 @@ async fn what_is_told_of_a_thread_that_is_not_there_takes_nothing_out_of_an_inbo
 }
 
 /// **What is told without a thread is in its inbox like everything else.** A mention in the text of a page is
-/// about no thread that could be there or not. It is one of those that a person keeps of its writer, and of
+/// about no thread that could be there or not. While it stands there it is one of those that a person keeps of its writer, and of
 /// those that an inbox holds, and goes when they are too many: here three of one writer at once, and then
 /// with the hour what an inbox holds too much.
 #[tokio::test]
@@ -176,10 +176,14 @@ async fn what_is_told_without_a_thread_is_kept_and_thinned_like_the_rest() -> Re
         .await?;
     // Of one writer three more than a person keeps of one, and then of others as many as an inbox holds.
     sqlx::query(
-        "INSERT INTO notifications (workspace_id, id, user_id, kind, page_id, mention_id, actor_id)
-         SELECT $1, uuidv7(), $2, 'page_mention', gen_random_uuid(), nth::text,
-                CASE WHEN nth <= $4 THEN $3 ELSE gen_random_uuid() END
-           FROM generate_series(1, $4 + $5) nth",
+        "WITH stands AS (
+           INSERT INTO page_mentions (workspace_id, page_id, mention_id, user_id, state, author_id)
+           SELECT $1, gen_random_uuid(), nth::text, $2, 'told', CASE WHEN nth <= $4 THEN $3 ELSE gen_random_uuid() END
+             FROM generate_series(1, $4 + $5) nth
+           RETURNING *
+         ) INSERT INTO notifications (workspace_id, id, user_id, kind, page_id, mention_id, actor_id)
+           SELECT $1, uuidv7(), $2, 'page_mention', page_id, mention_id, author_id FROM stands
+            ORDER BY mention_id::int",
     )
     .bind(workspace)
     .bind(person)

@@ -99,6 +99,7 @@ impl<E: DocEngine> Room<E> {
             make,
             receipt,
             signed,
+            brings,
             bytes: _,
         } = plan;
         match document.edit(|tree| make(tree, at)) {
@@ -116,6 +117,7 @@ impl<E: DocEngine> Room<E> {
                     update,
                     author: author_of_rows,
                     through,
+                    brings,
                     origin,
                 };
                 let along = Along {

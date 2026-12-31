@@ -48,7 +48,7 @@ use zettel_server::sso::{SsoConfig, run_sso_questions};
 use zettel_server::{
     AppState, Collab, Config, Cpu, PublicUrl, SealAgain, Search, VERSION, follow_the_list,
     log_filter_from_env, run_imports, run_previews, run_public_links, run_sealing,
-    settle_secret_keys,
+    settle_secret_keys, tell_of_mentions,
 };
 
 use crate::serve::Patience;
@@ -264,6 +264,7 @@ async fn run_server() -> anyhow::Result<()> {
     jobs.spawn(run_imports(state.clone(), writer.clone(), cpu, stopping));
     jobs.spawn(run_previews(state.clone(), state.shutdown().clone()));
     jobs.spawn(run_public_links(db.clone(), state.shutdown().clone()));
+    jobs.spawn(tell_of_mentions(db.clone(), state.shutdown().clone()));
     jobs.spawn(run_sso_questions(state.clone(), state.shutdown().clone()));
     jobs.spawn(follow_the_list(state.clone(), state.shutdown().clone()));
     if let Some(to_seal) = to_seal {

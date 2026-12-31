@@ -59,7 +59,7 @@ pub use tree::{
     NoteTree, NoteType, RejectedNote, RejectedProblem,
 };
 pub use warning::{ContentLoss, Counted, CountedWarning, LossKind, NoteWarning, Warning};
-pub use zettel_export::{PageRoom, ThreadRecord};
+pub use zettel_export::{DatabasePieces, PageRoom, ThreadRecord};
 
 pub use zettel::{
     Lack, Missing, Moved, PageFile, Pieces, Sheet, SheetId, ZettelError, ZettelExport,

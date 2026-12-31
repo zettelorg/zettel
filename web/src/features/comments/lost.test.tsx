@@ -163,7 +163,7 @@ describe("words for a comment whose place is gone", () => {
     server.drop(one);
     told();
     const said = await screen.findByText(/^You wrote the answer/);
-    expect(said).toHaveTextContent(/or later” to a thread that is gone, which was not sent\./);
+    expect(said).toHaveTextContent(/or later.*” to a thread that is gone, which was not sent\./);
     expect(said).not.toHaveTextContent("We don't know");
   });
 

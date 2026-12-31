@@ -40,6 +40,7 @@ describe("the buttons of a row", () => {
     const buttons = () => screen.queryAllByRole("button", { name: /^(More for|New page in) / });
     // The row Tab stops on has its own, for whoever comes by keyboard.
     expect(buttons().map((button) => button.getAttribute("aria-label"))).toEqual([
+      "More for Engineering",
       "New page in Engineering",
     ]);
     await user.hover(row("Plan"));

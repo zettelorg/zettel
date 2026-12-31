@@ -5,6 +5,6 @@
  */
 export type TypeCount = { 
 /**
- * As Trilium calls it, such as `text` or `mindMap`. In an export of Zettel `page` or `space`.
+ * As Trilium calls it, such as `text` or `mindMap`. In an export of Zettel `page`, `database` or `space`.
  */
 note_type: string, importable: number, skipped: number, };

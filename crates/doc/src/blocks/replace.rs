@@ -7,6 +7,7 @@ use zettel_api::{Block, BlockContent, BlockId, Indent};
 use super::align::{Alignment, adopt_mention_ids, align};
 use super::change_line::{Changes, MAX_STEPS, is_sound_code};
 use super::change_table::NewRows;
+use super::mentioned::adopt_moved_mentions;
 use super::one_link::{OneLink, ShownAs};
 use super::outline::canonical;
 use super::read::{placed, stored_indent, stored_kind};
@@ -121,6 +122,7 @@ fn changes_to(
             adopt_mention_ids(&mut want.content, &have.content);
         }
     }
+    adopt_moved_mentions(&mut want, &have);
 
     // What the page has stays, whatever it names. A thread that is stored can be named anew.
     let mut threads = threads(&have);

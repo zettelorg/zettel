@@ -44,6 +44,15 @@ use crate::words::words;
 /// that comment, so it has no name before it. `comments_left_out`: a comment that could not be read, or one of more than a
 /// page can have, or than there is memory for. An export says `damaged_content` also of a page whose text is there, if its
 /// file is damaged after that.
+///
+/// And about properties. `people_in_values_left_out`: a value or a filter names somebody, and no file can say who that is here.
+/// Only whoever imports it stays, if the file says that it is them. `relations_left_out`: a relation leads to a page that is not
+/// in the export, or that whoever made it could not open. `property_taken`: the workspace has a property with this name and
+/// of another kind, so the value or the column stays out. `property_without_database`: the export does not have the database
+/// that the property of a value belongs to, so it is a property of the workspace. `option_added`: an existing property has
+/// one more option now. `properties_left_out`: a value, a column, a view or an option that could not be read, one of more
+/// than there can be, or an option for a database that whoever imports it may not edit. `view_parts_left_out`: a filter, a sort or the like of a view that names something of these. A report that is ready
+/// says `property_taken` and `option_added` as they are at that moment.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
 )]
@@ -116,6 +125,13 @@ pub enum ImportWarning {
     CommentByAnother,
     CommentAsOwn,
     CommentsLeftOut,
+    PeopleInValuesLeftOut,
+    RelationsLeftOut,
+    PropertyTaken,
+    PropertyWithoutDatabase,
+    OptionAdded,
+    PropertiesLeftOut,
+    ViewPartsLeftOut,
 }
 words!(ImportWarning {
     MalformedEntry = "malformed_entry",
@@ -185,4 +201,11 @@ words!(ImportWarning {
     CommentByAnother = "comment_by_another",
     CommentAsOwn = "comment_as_own",
     CommentsLeftOut = "comments_left_out",
+    PeopleInValuesLeftOut = "people_in_values_left_out",
+    RelationsLeftOut = "relations_left_out",
+    PropertyTaken = "property_taken",
+    PropertyWithoutDatabase = "property_without_database",
+    OptionAdded = "option_added",
+    PropertiesLeftOut = "properties_left_out",
+    ViewPartsLeftOut = "view_parts_left_out",
 });

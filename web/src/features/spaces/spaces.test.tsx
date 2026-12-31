@@ -83,7 +83,7 @@ describe("the list of spaces", () => {
     renderApp(path);
     await row("General");
     expect(screen.queryByRole("button", { name: "New space" })).not.toBeInTheDocument();
-    expect(screen.getByText(/Admins of Family make new spaces\./)).toBeInTheDocument();
+    expect(screen.getByText(/The admins of Family make new spaces\./)).toBeInTheDocument();
   });
 
   it("says that the spaces could not be loaded, and offers to try again", async () => {

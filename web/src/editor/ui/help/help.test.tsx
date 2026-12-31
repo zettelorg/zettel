@@ -31,9 +31,14 @@ describe("help with marked text", () => {
     expect(card.getByRole("group", { name: "The suggestion" })).toHaveTextContent("The");
     expect(card.queryByRole("button", { name: "Replace" })).not.toBeInTheDocument();
     say({ is: "whole", blocks: [paragraph("The plan", "b0")] });
-    expect(card.getByText("The suggestion is there.")).toHaveAttribute("role", "status");
+    const status = card.getByText("The suggestion is there. Alt and F10 lead to it.");
+    expect(status).toHaveAttribute("role", "status");
     expect(lines(page)).toEqual(["Teh plan is good"]);
-    // Whoever has waited goes on with Enter.
+    // Whoever has waited reads it first, and a key that comes too late for "Stop" does nothing.
+    expect(card.getByRole("group", { name: "The suggestion" })).toHaveFocus();
+    await user.keyboard("{Enter} ");
+    expect(lines(page)).toEqual(["Teh plan is good"]);
+    await user.tab();
     expect(card.getByRole("button", { name: "Replace" })).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(lines(page)).toEqual(["The plan is good"]);
@@ -188,6 +193,29 @@ describe("the menu of blocks", () => {
     say({ is: "whole", blocks: [paragraph("and came home.")] });
     await userEvent.click(card.getByRole("button", { name: "Insert" }));
     expect(lines(page)).toEqual(["We left at noon and came home."]);
+  });
+
+  it("has something else to ask for after going on", async () => {
+    const { help, asked, say } = fakeHelp();
+    const page = helpedPage(["We left at noon "], help);
+    type(page, "/conti");
+    await userEvent.click(await screen.findByRole("option", { name: /Continue writing/ }));
+    const card = within(await screen.findByRole("dialog", { name: "Help with the text" }));
+    await waitFor(() => expect(asked).toHaveLength(1));
+    say({ is: "whole", blocks: [paragraph("and came home.")] });
+    await userEvent.click(card.getByRole("button", { name: "Ask for something else" }));
+    const field = card.getByRole("textbox", { name: "What should be written here?" });
+    await userEvent.type(field, "A poem{Enter}");
+    expect(asked[1]?.wish).toEqual({ task: "own", instruction: "A poem" });
+  });
+
+  it("offers it as soon as it is known that there is help, whatever is typed already", async () => {
+    const { help, become } = fakeHelp({ is: "off" });
+    const page = helpedPage([""], help);
+    type(page, "/conti");
+    await screen.findByText("Nothing found");
+    become({ is: "ready" });
+    expect(await screen.findByRole("option", { name: /Continue writing/ })).toBeInTheDocument();
   });
 
   it("offers nothing of it without a language model", async () => {

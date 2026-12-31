@@ -2,7 +2,7 @@ import type { PageId, ParentRef } from "@/api/types";
 import { Dialog } from "@/ui";
 
 import { movesTo } from "./drop-several";
-import { countedPages, UNTITLED } from "./names";
+import { countedPages, PLACE_DECIDES, UNTITLED } from "./names";
 import { PagePicker } from "./PagePicker";
 import { useTree } from "./tree";
 import { useTreeActions } from "./use-tree-actions";
@@ -35,7 +35,7 @@ export function MoveDialog({ pages, onMoved, onClose }: MoveDialogProps) {
       }}
       size="sm"
       title={`Move ${named} to`}
-      description={`Choose the space or the page to put ${more.length > 0 ? "them" : "it"} in.`}
+      description={`Choose the space or the page to put ${more.length > 0 ? "them" : "it"} in. ${PLACE_DECIDES}`}
     >
       <PagePicker
         exclude={pages}

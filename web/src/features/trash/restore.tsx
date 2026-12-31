@@ -65,6 +65,8 @@ export function ChoosePlace({ page, why, restore, onClose }: ChoosePlaceProps) {
   const pending = restore.pending(page.id);
   const failure = restore.failures.find(({ row }) => row === page.id);
   const submit = (event: SyntheticEvent) => {
+    // Not the form of a dialog above this one: React tells this one of it as well.
+    if (event.target !== event.currentTarget) return;
     event.preventDefault();
     if (parent === null || pending) return;
     restore.mutate({ page, to: { to: "into", parent, access_change: "ask" } });

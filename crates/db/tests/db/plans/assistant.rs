@@ -38,10 +38,15 @@ pub(super) async fn asks(round: &mut Round, filled: &Filled, member: &Scope) -> 
         ("the assistant", "help with a text"),
         db.begin_text_help(&page, |_| 100),
     );
-    let (helping, _may) = match help.await? {
+    let helping = match help.await? {
         Some(Ok(begun)) => begun,
         other => bail!("no help: {other:?}"),
     };
+    let may = round.ask(
+        ("the assistant", "the go-ahead for help"),
+        db.go_on_with_text_help(&helping, 100),
+    );
+    ensure!(may.await?.is_some_and(|may| may.is_ok()));
     round
         .ask(
             ("the assistant", "whether help goes on"),

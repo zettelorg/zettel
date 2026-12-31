@@ -9,7 +9,7 @@ import type { CommentAuthor, Inline, PageId, Person, UserId } from "./types";
 const LEFT = "Somebody who left";
 
 /** The name of somebody who did something, or what stands for it once they have left. */
-export const nameOrLeft = (person: Person | null): string => person?.display_name ?? LEFT;
+const nameOrLeft = (person: Person | null): string => person?.display_name ?? LEFT;
 
 /** The name of who wrote a comment, without the program that wrote it for them. */
 export const nameOf = (by: CommentAuthor): string =>

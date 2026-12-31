@@ -26,6 +26,7 @@ import { type HelpDesk, helpWithMarked } from "../help/desk";
 import { TEXT_CHOICES } from "../slash/catalogue";
 import { BLOCK_LOOKS } from "../slash/looks";
 import { runAsStep } from "../steps";
+import type { Range } from "../kept";
 import { useStore } from "../store";
 import { useEditorValue } from "../useEditorValue";
 import { colourName, COLOURS } from "./colours";
@@ -203,9 +204,21 @@ function HelpButton({ editor, desk }: { editor: Editor; desk: HelpDesk }) {
 
 const nothing = () => () => undefined;
 
-/** Whether the card with help is open, in place of the bar. */
-const useIsHelping = (desk: HelpDesk | null): boolean =>
-  useSyncExternalStore(desk?.open.subscribe ?? nothing, () => (desk?.open.get() ?? null) !== null);
+/**
+ * Whether the card with help is in place of the bar: while the person is in it, and until they mark something else. Then
+ * they can ask for help with that, or give it another look.
+ */
+function useIsHelping(editor: Editor, desk: HelpDesk | null, marked: Range | null): boolean {
+  const press = useSyncExternalStore(
+    desk?.open.subscribe ?? nothing,
+    () => desk?.open.get() ?? null,
+  );
+  if (press === null) return false;
+  const { place } = press;
+  const isSame =
+    place.is === "marked" && place.range.from === marked?.from && place.range.to === marked.to;
+  return isSame || !editor.isFocused;
+}
 
 export interface FormatBarProps {
   editor: Editor;
@@ -220,8 +233,8 @@ export interface FormatBarProps {
  * may comment on the page and not change it gets that button alone, and who may only read no bar.
  */
 export function FormatBar({ editor, state, desk = null }: FormatBarProps) {
-  const isHelping = useIsHelping(desk);
   const { marked } = useEditorValue(editor, formattingOf);
+  const isHelping = useIsHelping(editor, desk, marked);
   const isMarking = useStore(state.isMarking);
   const editing = useStore(state.editing);
   const focusAsked = useStore(state.focusBar);

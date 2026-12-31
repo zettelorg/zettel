@@ -62,7 +62,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   server asks it about them again; the comment of `asking/mod.rs` says when a refusal disables somebody; `scim/` is the list that it
   sends by itself, and its comment says who wins when the two differ; nobody loses anything by its silence, and whatever takes something
   from many people waits for an admin (`scim/hold.rs`)), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now. A mention in the text of a page has a row in `page_mentions` for as long as the page is there, which holds that it tells once: `mentions.rs` stores it with the projection and finds who wrote it in the log, and `telling.rs` tells, a minute later, or within an hour of the page being shared. What one writer mentions somebody for on one page is told one by one, and is one entry where the inbox is read (`is_entry!`). Whatever stores a text without an entry of the log says with `Begins` whether its mentions are new), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
   `properties/`, `rows/` and `databases/` are for what pages have values of (`docs/databases.md` says it for people). `KnownProperties` (`properties/known.rs`) is the
   one place that says which properties somebody knows and which one a name means, and `change_values` the one that writes a value, but for tags: it takes a `Cell`, typed by the kind of the
@@ -113,7 +113,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   new. Four types say what is allowed, and a test keeps every other way out: `AiOn` (the switch `ZETTEL_AI` is on), `MaySend` (the database lets this one call go,
   for a person who has agreed), `to_provider` (`way.rs`, the one place that makes an `Endpoint`), and `ReadPage` (`inside.rs`, a page of which a route has said
   something: only such a one becomes a source). `inside.rs` alone makes a request `Channel::Assistant`. Help with a marked text (`texts.rs`, `help.rs`) goes through the same `Under` in `zettel-db`, which alone makes a `MaySend`, and
-  the same `call.rs`; nothing of it is stored. `Masked` in `zettel-doc` puts a number in the place of each address before the text goes out, and takes no other back. Whatever of a result does not fit is not given: `look.rs`
+  the same `course.rs`; nothing of it is stored. A `Course` is a place among those that are answered now: whoever has one asks for the go-ahead then and not before. `Masked` in `zettel-doc` puts a number in the place of each address before the text goes out, and takes no other back. Whatever of a result does not fit is not given: `look.rs`
   notes a page as given when it is written down for the model, and `talk.rs` forgets what it has looked up when one of those is gone. A question ends once: every statement that ends one asks for
   `running`, and the trigger `ai_turns_end_once` holds it. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
   (`Sealing`): the keys of those providers, the addresses of public links, and the refresh tokens of people. `Vault::try_open` says with which key a thing
@@ -542,8 +542,9 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **Errors:** `errorBehaviour` in `api/errors.ts` says who shows each code: `sign_in`, `toast`, `page`,
   or `inline`, which the form shows itself with `errorCode`, `errorMessage` and `error.body.field`. Put
   `meta: { handles: ["conflict"] }` on a mutation that explains a `toast` code itself.
-- **Copies:** whatever makes a second piece of content in the editor, such as "Duplicate", a paste or a drop, makes it
-  with `asCopy` (`web/src/editor/schema/copy.ts`): a copy has no comment on it, and each of its mentions is a new one.
+- **Copies:** whatever makes a second piece of content in the editor, such as "Duplicate", makes it with `asCopy`
+  (`web/src/editor/schema/copy.ts`): a copy has no comment on it, and each of its mentions is a new one. A paste or a drop goes through
+  `asArrived` there: a mention keeps its id if the page does not have it any more, as after a cut, and is a new one otherwise.
   Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
 - **Text goes where its neighbours go.** Yjs cannot move text: an Enter, a join, a page link in a line and a program delete it and write
   it again. What somebody types into it meanwhile follows the letters that it was typed beside: `leftBehind.ts` and
@@ -563,8 +564,10 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   `format/formatParts.ts`. Tables and the simple marks are our own (`schema/table.ts`, `schema/simpleMarks.ts`), because Tiptap's bring
   Markdown and column widths along.
 - **Help with a text** is in the editor (`editor/ui/help`, a file of its own that the first help fetches), which knows only `TextHelp`: `features/text-help` asks the server.
-  A suggestion is on the page only after a press, as the step `help`. `apply.ts` changes a line word by word (`pieces.ts`), so that a word that stays is the same
-  letters, with its comment and its colour. It belongs to the letters that were marked (`followed.ts`).
+  A suggestion is on the page only after a press, as the step `help`. **After Replace the page is what was before the marked letters, exactly the suggestion, and what was
+  behind them**: `plan.ts` decides the final blocks first, and `apply.ts` changes the page from the end to the beginning. `replaced.test.ts` holds it with what `Masked::changed` really
+  gives (`text-help.json` of `gen`). `line.ts` changes a line word by word (`pieces.ts`), and a table by its rows, so that a word that stays is the same
+  letters; what changes its place is built from what it was (`rebuilt`). It belongs to the letters that were marked (`followed.ts`), and only `focus.ts` moves the keyboard: never from the page.
 - **The assistant** (`features/assistant`) is loaded when somebody opens it first. An answer is `AiBlock`s, drawn by `answer.tsx` as characters: nothing there makes a
   link, a picture or a frame of what a model wrote, but links to the pages that the server names. The shell has one panel (`PanelSlot`): of several the last one asked for is shown.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks

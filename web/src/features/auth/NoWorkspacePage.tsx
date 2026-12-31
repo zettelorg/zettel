@@ -16,10 +16,10 @@ type State = NewWorkspaces["state"];
 const leads = {
   allowed: (
     <>
-      <p>Make one for your pages: for a group, such as a family or a team, or only for you.</p>
+      <p>A workspace is a group of people and their pages: a family, a team, or only you.</p>
       <p>
-        If you were to join one that is there, ask somebody in it for an invite link instead, and
-        open it in this browser.
+        Make one here. To join one that is there already, ask somebody in it for an invite link
+        instead, and open it in this browser.
       </p>
     </>
   ),

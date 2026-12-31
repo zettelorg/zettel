@@ -28,6 +28,15 @@
     white-space: nowrap;
   }
 
+  /* The one that somebody was led to, until they do something. */
+  .ProseMirror .mention[data-led] {
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    outline: 2px solid var(--accent-text);
+    outline-offset: 1px;
+    color: var(--ink);
+  }
+
   .page-link-icon {
     display: inline-block;
     inline-size: 0.95em;

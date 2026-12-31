@@ -96,6 +96,10 @@ impl Batch {
             let (comments, said) = said_on(part);
             self.blocks += comments;
             self.bytes += (body + said) as u64;
+            let (rows, bytes) = part.extras.properties.weight();
+            self.blocks += rows;
+            self.bytes += bytes as u64;
+            self.memory += 3 * bytes;
             // The blocks are there twice, and are written down once more on their way to the database.
             self.memory += 3 * held(&part.blocks) + weigh(&part.blocks) / 2 + body + 3 * said;
         }
@@ -271,6 +275,8 @@ pub(super) fn imported(
     let mut arrived: HashMap<FileId, Arrived> = arrived.map(|file| (file.id, file)).collect();
     let mut pages = Vec::with_capacity(drafted.len());
     for mut note in drafted {
+        let first = note.parts.first_mut();
+        let properties = first.map(|part| std::mem::take(&mut part.extras.properties));
         let mut texts = Vec::with_capacity(note.parts.len());
         for part in note.parts {
             let id = part.id.unwrap_or(note.page);
@@ -284,6 +290,7 @@ pub(super) fn imported(
             text: texts.next().context("a note without a page")?,
             goes_on: texts.collect(),
             tags: note.tags,
+            properties: properties.unwrap_or_default(),
             outcome: note.outcome,
             warnings: note.tally.counts(),
         });

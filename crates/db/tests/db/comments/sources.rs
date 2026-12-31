@@ -43,7 +43,6 @@ fn the_tables_of_comments_are_named_in_these_files_alone() -> Result<()> {
         "comments/write.rs",
         "imports/pages.rs",
         "inbox/notify.rs",
-        "inbox/thin.rs",
         "removal.rs",
     ];
     assert_eq!(found, listed.map(str::to_owned).into());

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 import { hasTabs } from "@/lib/desktop";
-import { MenuItem, MenuSeparator } from "@/ui";
+import { MenuItem, MenuNote, MenuSeparator } from "@/ui";
 
 import type { Step } from "./drop-target";
 import { canEdit, countedPages } from "./names";
@@ -112,11 +112,16 @@ export function SeveralMenu({ keys, rows, on }: SeveralMenuProps) {
   );
 }
 
+/** One menu serves every row, so there is one of it at a time. */
+const PRIVATE_NOTE = "private-means";
+
 export interface RowMenuProps {
   row: ItemRow | null;
   on: MenuEvents;
   /** Whether the reader may see who a page is shared with: everyone but a guest. */
   sharing: boolean;
+  /** Asks for a new space, for whoever may make one. */
+  newSpace: (() => void) | null;
 }
 
 /**
@@ -124,14 +129,33 @@ export interface RowMenuProps {
  * button on the row. A reader who may not change the page still gets its link, and who it is
  * shared with.
  */
-export function RowMenu({ row, on, sharing }: RowMenuProps) {
+export function RowMenu({ row, on, sharing, newSpace }: RowMenuProps) {
   // The menu was open when somebody took the page away: nothing in it would still work.
   if (row === null) return <MenuItem disabled>This page is no longer there</MenuItem>;
   if (row.kind === "group") {
     return (
-      <MenuItem icon={Plus} onClick={() => on.add(row)}>
-        New page
-      </MenuItem>
+      <>
+        {row.isOwn && (
+          <MenuNote>
+            <span id={PRIVATE_NOTE} className="block max-w-56 text-pretty whitespace-normal">
+              For your own pages. Nobody else can open them, unless you share one.
+            </span>
+          </MenuNote>
+        )}
+        {/* Words in a menu are not read out by themselves: they are read with what can be chosen. */}
+        <MenuItem
+          icon={Plus}
+          aria-describedby={row.isOwn ? PRIVATE_NOTE : undefined}
+          onClick={() => on.add(row)}
+        >
+          New page
+        </MenuItem>
+        {row.group === "team" && newSpace !== null && (
+          <MenuItem icon={Plus} onClick={newSpace}>
+            New space…
+          </MenuItem>
+        )}
+      </>
     );
   }
   return (

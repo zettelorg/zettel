@@ -175,6 +175,8 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "imports/job.rs: Machine",
         "imports/links.rs: Machine",
         "imports/over.rs: Machine",
+        // Whoever is mentioned in the text of a page is told of it a while after it was written.
+        "inbox/telling.rs: Machine",
         "previews/work.rs: Machine",
         "public/ends.rs: Machine",
         // Which secret key a server has, at its start.

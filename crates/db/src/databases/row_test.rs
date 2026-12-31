@@ -39,7 +39,7 @@ pub(crate) enum Subject {
 }
 
 impl Subject {
-    pub(super) fn said(self) -> (Option<PropertyRef>, Option<RowField>) {
+    pub(crate) fn said(self) -> (Option<PropertyRef>, Option<RowField>) {
         match self {
             Self::Field(field) => RowSubject::Field(field),
             Self::Property(id, _) => RowSubject::Property(id.into()),
@@ -143,6 +143,11 @@ pub(super) fn is_sorted_by(subject: Subject) -> bool {
 pub(super) enum Compared<'a> {
     With(Operand),
     WithThings(&'a [String]),
+}
+
+/// The same for a test that is to be stored, whatever its subject was called.
+pub(crate) fn goes_together(subject: Subject, test: &RowTest) -> bool {
+    compared(subject, test.is, test.value.as_ref()).is_ok()
 }
 
 /// Whether a comparison goes with its subject and with what is said beside it.

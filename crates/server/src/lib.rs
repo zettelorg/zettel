@@ -60,6 +60,7 @@ pub use exports::Exports;
 pub use files::Files;
 pub use http::{Haste, Hurry, Taking};
 pub use imports::run_imports;
+pub use inbox::tell_of_mentions;
 pub use log_filter::log_filter_from_env;
 pub use memory::Memory;
 pub use meta::VERSION;

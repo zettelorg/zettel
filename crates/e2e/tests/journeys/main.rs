@@ -20,6 +20,7 @@ mod harness;
 mod imports;
 mod mcp;
 mod memory;
+mod mentions;
 mod new_server;
 mod once;
 mod operator;

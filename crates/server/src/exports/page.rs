@@ -75,6 +75,15 @@ async fn read_live(state: &AppState, access: PageAccess) -> Result<Read, AppErro
             Some(DatabaseRecord { columns, views })
         }
     };
+    let named = database.as_ref().map(DatabaseRecord::tags_in_filters);
+    let filter_tags = match named.filter(|named| !named.is_empty()) {
+        Some(named) => {
+            let mut known = db.tags(access.scope()).await?;
+            known.retain(|tag| named.contains(&tag.id));
+            known
+        }
+        None => Vec::new(),
+    };
     let (content, names, claim) = match read_for_export(state, &access).await? {
         Found::Whole((Content { blocks, .. }, claim)) => {
             let mut book = NameBook::new(db, access.scope());
@@ -90,6 +99,7 @@ async fn read_live(state: &AppState, access: PageAccess) -> Result<Read, AppErro
         files,
         properties: properties.items,
         database,
+        filter_tags,
         content,
         names,
         threads: match threads {

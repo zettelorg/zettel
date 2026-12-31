@@ -29,6 +29,8 @@ export interface LabelRow {
   kind: "label";
   key: string;
   text: string;
+  /** What stands above other rows, or in the place of rows that are not there yet. */
+  is: "heading" | "nothing_yet";
 }
 
 export interface GroupRow extends Listed {
@@ -37,6 +39,8 @@ export interface GroupRow extends Listed {
   /** What a page is created or dropped in here. */
   self: TreeParent;
   name: string;
+  /** The reader's own private space. */
+  isOwn: boolean;
   icon: Icon | null;
   /** What the reader may do at the top of it. `null` where nothing can be put. */
   access: AccessLevel | null;
@@ -71,6 +75,10 @@ export interface Sections {
   /** The spaces the reader can open. */
   spaces: readonly Space[];
   me: UserId;
+  /** Whether the reader may make spaces: their heading is there before the first one is. */
+  makesSpaces?: boolean;
+  /** Some pages are not in the tree, because there are too many. */
+  isCut?: boolean;
 }
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -84,6 +92,7 @@ function spaceGroup(space: Space, me: UserId): Group {
     group: space.kind.kind,
     self,
     name: spaceLabel(space, me),
+    isOwn: isOwnSpace(space, me),
     icon: space.icon,
     access: space.level,
   };
@@ -94,6 +103,7 @@ const sharedGroup: Group = {
   group: "shared",
   self: { in: "shared" },
   name: SHARED_WITH_ME,
+  isOwn: false,
   icon: null,
   access: null,
 };
@@ -173,8 +183,8 @@ function listPages(rows: Row[], tree: Tree, toggled: ReadonlySet<string>, first:
 export function flatten(tree: Tree, sections: Sections, toggled: ReadonlySet<string>): Row[] {
   const rows: Row[] = [];
   const groups = groupsOf(tree, sections);
-  if (groups.some(({ group }) => group === "team")) {
-    rows.push({ kind: "label", key: "label:spaces", text: "Spaces" });
+  if (sections.makesSpaces === true || groups.some(({ group }) => group === "team")) {
+    rows.push({ kind: "label", key: "label:spaces", text: "Spaces", is: "heading" });
   }
   groups.forEach((group, index) => {
     const pages = tree.childrenOf(group.self);
@@ -187,6 +197,11 @@ export function flatten(tree: Tree, sections: Sections, toggled: ReadonlySet<str
       posinset: index + 1,
       setsize: groups.length,
     });
+    // Under its heading alone nobody new would know what it is for.
+    if (group.isOwn && twist === "none" && sections.isCut !== true) {
+      const text = "No pages yet. Only you see them.";
+      rows.push({ kind: "label", key: "label:private", text, is: "nothing_yet" });
+    }
     if (twist !== "open") return;
     // The pages of a team space stand below its name, moved in. Private and shared pages stand
     // below a heading, at the edge.

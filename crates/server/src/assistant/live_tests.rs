@@ -152,3 +152,26 @@ async fn what_somebody_has_one_of_ends_when_they_ask_for_another() {
     first.is_forgotten().await;
     assert_eq!(began.elapsed(), GONE_AFTER);
 }
+
+/// Two presses at the same moment: whichever comes second ends the other one, and never do both go on.
+#[test]
+fn of_several_at_the_same_moment_one_goes_on() {
+    let whose = (WorkspaceId::generate(), UserId::generate());
+    for _ in 0..200 {
+        let turns = Arc::new(LiveTurns::default());
+        let together = std::sync::Barrier::new(4);
+        let seats: Vec<_> = std::thread::scope(|scope| {
+            let ask = || {
+                let new = Live::new(whose, AiConversationId::generate(), turn());
+                together.wait();
+                turns.put_alone(new.now().turn.id, Arc::new(new))
+            };
+            let asked: Vec<_> = (0..4).map(|_| scope.spawn(ask)).collect();
+            asked.into_iter().map(|it| it.join().unwrap()).collect()
+        });
+        let going = seats
+            .iter()
+            .filter(|seat| !seat.live.stopped.is_cancelled());
+        assert_eq!(going.count(), 1);
+    }
+}
