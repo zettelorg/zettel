@@ -47,7 +47,7 @@ async function noteOf(page: Page, title: string): Promise<string | null> {
   const [workspace] = listOf(part(part(await ask(page, "/api/session"), "me"), "workspaces"));
   const id = String(part(workspace, "id"));
   const tree = await ask(page, `/api/workspaces/${id}/tree`);
-  const node = listOf(part(tree, "pages")).find((one) => part(one, "title") === title);
+  const node = listOf(part(tree, "items")).find((one) => part(one, "title") === title);
   if (node === undefined) return null;
   const body = await ask(page, `/api/workspaces/${id}/pages/${String(part(node, "id"))}/body`);
   return JSON.stringify(part(body, "blocks"));
