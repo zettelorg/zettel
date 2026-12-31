@@ -35,27 +35,30 @@ pub(super) const MARKS: [&str; 15] = [
     "SAID-", "PROP-", "OPTION-", "VIEW-", "CELL-",
 ];
 
-/// The words in a text that belong to one thing and to nothing else: `SECRET-12.`, `ROOM-3.`, `FILE-1.` and so
-/// on. In one go for all of [`MARKS`]: this reads everything that anybody is told.
-pub(super) fn marks(text: &str) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
-    for (hyphen, _) in text.match_indices('-') {
-        let (before, rest) = text.split_at(hyphen + 1);
+/// Where each of [`MARKS`] stands in a text: its beginning and its end. In one go for all of them: this reads everything that
+/// anybody is told.
+pub(super) fn beginnings(text: &str) -> impl Iterator<Item = (usize, usize)> {
+    text.match_indices('-').filter_map(|(hyphen, _)| {
+        let word = &text[..=hyphen];
         // Most of them are in ids.
-        let is_after_a_word = before.as_bytes()[..hyphen]
+        let is_after_a_word = text.as_bytes()[..hyphen]
             .last()
             .is_some_and(u8::is_ascii_uppercase);
-        if !is_after_a_word {
-            continue;
-        }
-        for word in MARKS.iter().filter(|word| before.ends_with(**word)) {
-            let end = rest
-                .find('.')
-                .map_or(text.len(), |dot| before.len() + dot + 1);
-            found.insert(text[before.len() - word.len()..end].to_owned());
-        }
-    }
-    found
+        let mark = is_after_a_word.then(|| MARKS.iter().find(|mark| word.ends_with(**mark)))??;
+        Some((word.len() - mark.len(), word.len()))
+    })
+}
+
+/// The words in a text that belong to one thing and to nothing else: `SECRET-12.`, `ROOM-3.`, `FILE-1.` and so
+/// on.
+pub(super) fn marks(text: &str) -> BTreeSet<String> {
+    let whole = |(start, number)| {
+        let end = text[number..]
+            .find('.')
+            .map_or(text.len(), |dot| number + dot + 1);
+        text[start..end].to_owned()
+    };
+    beginnings(text).map(whole).collect()
 }
 
 /// Every id in a text, whatever is around it.

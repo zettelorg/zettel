@@ -1,6 +1,6 @@
 //! The columns of a database.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 use zettel_api::{
     ApiErrorCode, ColumnAndPlace, ListPlace, NewColumn, PageId, Property, PropertyHome,
@@ -50,10 +50,25 @@ async fn columns_are_added_moved_and_taken_out() -> Result<()> {
         .db
         .move_column(member, (reading, stars.id), ListPlace::After(made.priority))
         .await?;
-    assert_eq!(
-        columns(&moved),
-        ["Genre", "Motto", "Priority", "Stars", "Tags"]
-    );
+    let names = moved.columns.iter().map(|column| column.name.as_str());
+    let names: Vec<_> = names.collect();
+    assert_eq!(names, ["Genre", "Motto", "Priority", "Stars", "Tags"]);
+    // It stood before all others, and goes back there.
+    let was = moved.was.context("it was moved")?;
+    let back = |was| stage.db.move_column(member, (reading, stars.id), was);
+    let back = back(ListPlace::try_from(was)?).await?;
+    assert_eq!(back.columns[0].id, stars.id);
+    let was = back.was.context("it was moved")?;
+    assert_eq!(was.after_property_id, Some(made.priority));
+    let there = stage
+        .db
+        .move_column(member, (reading, stars.id), ListPlace::try_from(was)?);
+    let there = there.await?.was;
+    assert!(there.is_some());
+    let same = stage
+        .db
+        .move_column(member, (reading, stars.id), ListPlace::After(made.priority));
+    assert_eq!(same.await?.was, None);
     let left = stage
         .db
         .remove_column(member, (reading, made.priority))

@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use sqlx::types::Uuid;
 use zettel_api::{
     AccessLevel, AccessListId, BlockColor, Grantee, OptionId, PageId, ParentRef, PropertyId,
-    RowGroup, ShownColumn, UserId, ViewId, ViewLayout, ViewSetup, WorkspaceId,
+    RowGroup, UserId, ViewId, ViewLayout, ViewSetup, WorkspaceId,
 };
 
 use super::pages::{PageWorld, Tree, position};
@@ -160,6 +160,34 @@ impl<'a> Databases<'a> {
         Ok(id)
     }
 
+    /// An option that was deleted a day ago, and that this page had.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a statement does.
+    pub async fn scrap(
+        &self,
+        property: PropertyId,
+        name: &str,
+        page: PageId,
+    ) -> anyhow::Result<OptionId> {
+        let id = OptionId::generate();
+        sqlx::query(
+            "WITH gone AS (
+               INSERT INTO deleted_options (workspace_id, id, property_id, name, color, deleted_at)
+               VALUES ($1, $2, $3, $4, 'grey', now() - interval '1 day'))
+             INSERT INTO deleted_option_pages (workspace_id, option_id, page_id) VALUES ($1, $2, $5)",
+        )
+        .bind(self.workspace.0)
+        .bind(id.0)
+        .bind(property.0)
+        .bind(name)
+        .bind(page.0)
+        .execute(self.pool)
+        .await?;
+        Ok(id)
+    }
+
     /// A view after the others of its database.
     ///
     /// # Errors
@@ -254,12 +282,8 @@ impl<'a> Databases<'a> {
 
 /// A table that shows `columns`, and a board by `status`.
 fn views(columns: &[PropertyId], status: PropertyId) -> (ViewSetup, ViewSetup) {
-    let shown = |id: &PropertyId| ShownColumn {
-        property: (*id).into(),
-        width: None,
-    };
     let table = ViewSetup {
-        columns: columns.iter().map(shown).collect(),
+        column_order: columns.iter().map(|id| (*id).into()).collect(),
         ..ViewSetup::default()
     };
     let board = ViewSetup {
@@ -312,6 +336,8 @@ pub struct DatabaseWorld {
     pub waiting: OptionId,
     /// On `dropped` alone.
     pub finished: OptionId,
+    /// Deleted a day ago. `beds` had it.
+    pub scrapped: OptionId,
     /// Several of a list.
     pub kind: PropertyId,
     pub garden: OptionId,
@@ -332,7 +358,7 @@ pub struct DatabaseWorld {
     pub low: OptionId,
     /// A text of the workspace that no page has a value of.
     pub unused: PropertyId,
-    /// A select of `reading`.
+    /// A select of `reading`. One of its options was deleted a day ago.
     pub genre: PropertyId,
     pub fiction: OptionId,
     /// A number of `ledger`.
@@ -420,6 +446,7 @@ impl DatabaseWorld {
             make.value(page, property, value).await?;
         }
         make.delete(removed).await?;
+        let scrapped = make.scrap(status, "Scrapped", beds).await?;
         tree.by(member).trash(dropped).await?;
         sqlx::query("UPDATE properties SET points_at = $2 WHERE workspace_id = $1 AND id = $3")
             .bind(workspace.id.0)
@@ -441,6 +468,7 @@ impl DatabaseWorld {
         let fiction = make.option(genre, "Fiction", BlockColor::Violet).await?;
         make.column(reading, priority).await?;
         make.value(novel, genre, Stored::Option(fiction)).await?;
+        make.scrap(genre, "Poetry", novel).await?;
         make.value(novel, priority, Stored::Option(low)).await?;
         let (all, _) = views(&[genre, priority], genre);
         let shelf = make.view(reading, "Shelf", &all).await?;
@@ -468,6 +496,7 @@ impl DatabaseWorld {
             doing,
             waiting,
             finished,
+            scrapped,
             kind,
             garden,
             house,

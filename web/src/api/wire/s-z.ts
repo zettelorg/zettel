@@ -133,7 +133,6 @@ export type { WriteBody } from "../generated/WriteBody";
 export type { WriteMarkdown } from "../generated/WriteMarkdown";
 export type { WrittenBody } from "../generated/WrittenBody";
 export type { WrittenMarkdown } from "../generated/WrittenMarkdown";
-export type { ShownColumn } from "../generated/ShownColumn";
 export type { View } from "../generated/View";
 export type { ViewId } from "../generated/ViewId";
 export type { ViewLayout } from "../generated/ViewLayout";

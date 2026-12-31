@@ -230,9 +230,9 @@ except that an admin may appoint one when no owner's account is enabled.
 === change_option
 Gives an option another name, colour or place, on every page that has it.
 
-What is left out stays. It takes what making one takes. `conflict`: the property has another option with this name, whatever
-its case (`field` is `name`). `bad_request`: `after_option_id` is no option of this
-property.
+What is left out stays. The answer has `was`: send it as a request to undo the change. It takes what making one takes.
+`conflict`: the property has another option with this name, whatever its case (`field` is `name`). `bad_request`:
+`after_option_id` is no option of this property. `value_changed`: it is not what `expected_name` or `expected_color` says.
 
 {"readOnlyHint":false,"openWorldHint":false}
 {
@@ -252,6 +252,24 @@ property.
         "rose",
         "violet"
       ],
+      "type": "string"
+    },
+    "expected_color": {
+      "description": "The same for `color`.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
+    },
+    "expected_name": {
+      "description": "From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed.",
+      "maxLength": 100,
+      "minLength": 1,
       "type": "string"
     },
     "name": {
@@ -481,15 +499,28 @@ as it is. `page_trashed`: the page is in the trash.
 === change_property
 Gives a property another name, or has a relation offer the rows of another database, wherever the property stands.
 
-What is left out stays. For a column of a database it takes `edit` on the database. A property of the workspace is changed by
-everybody but guests. `conflict`: its home has another one with this name, whatever its case and its
-accents, or it is of the workspace and the name is "Tags" (`field` is `name`); or it is the tags of the
-workspace, which cannot be changed. `bad_request`: `relates_to` for a property that is no relation, or that names no database.
+What is left out stays. The answer has `was`: send it as a request to undo the change. For a column of a database it takes
+`edit` on the database. A property of the workspace is changed by everybody but guests. `conflict`: its home has another one
+with this name, whatever its case and its accents, or a database would have two columns called so, or it is of the workspace
+and the name is "Tags" (`field` is `name`); or it is the tags of the workspace, which cannot be changed. `value_changed`: it is
+not what `expected_name` or `expected_relates_to` says. `bad_request`: `relates_to` for a property that is no relation, or that names no database.
 
 {"readOnlyHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
+    "expected_name": {
+      "description": "From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "expected_relates_to": {
+      "description": "The same for `relates_to`.",
+      "format": "database-or-none",
+      "maxLength": 2048,
+      "type": "string"
+    },
     "name": {
       "description": "What a property is called: a single line. White space around it is removed. Two properties of one home\nmay not have the same name but for case, accents and the width of letters.",
       "maxLength": 100,
@@ -517,7 +548,7 @@ workspace, which cannot be changed. `bad_request`: `relates_to` for a property t
 Changes the values of up to 100 rows of one database: all of them, or none.
 
 `{"page_id": "…", "rows": [{"page_id": "…", "values": {"Status": "Done"}}]}`, where the first `page_id` is the database. To undo
-it, send each `was` of the answer with the `id` that it is beside as `page_id`.
+it, send `was` of the answer as it is.
 
 It takes `edit` on each row. `not_found`: a page is no row of this database that the caller can see. `bad_request`: a value does
 not fit its property. `value_changed`: something has another value by now than `expected` says.
@@ -801,29 +832,13 @@ name something that the caller cannot see, so they cannot replace them, and can 
       "description": "Directly after this view.",
       "type": "string"
     },
-    "columns": {
-      "description": "The columns to show, in this order. Without one, all columns of the database.",
+    "column_order": {
+      "description": "The columns that come first, in this order. All others come after them as the database has them, also a new one.",
       "items": {
-        "description": "A column that a view shows.",
-        "properties": {
-          "property": {
-            "description": "By its name or its id.",
-            "maxLength": 100,
-            "minLength": 1,
-            "type": "string"
-          },
-          "width": {
-            "description": "Left out, it is as wide as its kind usually is.",
-            "format": "int32",
-            "maximum": 2000,
-            "minimum": 40,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "property"
-        ],
-        "type": "object"
+        "description": "A property by its name, whatever its case and its accents, or by its id.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
       },
       "maxItems": 100,
       "type": "array"
@@ -902,6 +917,17 @@ name something that the caller cannot see, so they cannot replace them, and can 
       "maxLength": 100,
       "type": "string"
     },
+    "hidden": {
+      "description": "The columns that are not shown.",
+      "items": {
+        "description": "A property by its name, whatever its case and its accents, or by its id.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
     "layout": {
       "enum": [
         "table",
@@ -966,6 +992,43 @@ name something that the caller cannot see, so they cannot replace them, and can 
     "view_id": {
       "description": "A view of a database.",
       "type": "string"
+    },
+    "widths": {
+      "description": "Of the columns and of the title: `[{\"field\": \"title\", \"width\": 320}]`. Any other is as wide as its kind usually is.",
+      "items": {
+        "description": "How wide a view shows one column.",
+        "properties": {
+          "field": {
+            "description": "Instead of a property: `title`.",
+            "enum": [
+              "title",
+              "created_at",
+              "updated_at",
+              "created_by"
+            ],
+            "type": "string"
+          },
+          "property": {
+            "description": "A column of the database, by its name or its id.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "width": {
+            "description": "How wide a column is, in pixels: 40 to 2,000.",
+            "format": "int32",
+            "maximum": 2000,
+            "minimum": 40,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width"
+        ],
+        "type": "object"
+      },
+      "maxItems": 101,
+      "type": "array"
     }
   },
   "required": [
@@ -1620,29 +1683,13 @@ than a filter, a sort or a group needs. `conflict`: the database has 50 views, w
       "description": "Directly after this view.",
       "type": "string"
     },
-    "columns": {
-      "description": "The columns to show, in this order. Without one, all columns of the database.",
+    "column_order": {
+      "description": "The columns that come first, in this order. All others come after them as the database has them, also a new one.",
       "items": {
-        "description": "A column that a view shows.",
-        "properties": {
-          "property": {
-            "description": "By its name or its id.",
-            "maxLength": 100,
-            "minLength": 1,
-            "type": "string"
-          },
-          "width": {
-            "description": "Left out, it is as wide as its kind usually is.",
-            "format": "int32",
-            "maximum": 2000,
-            "minimum": 40,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "property"
-        ],
-        "type": "object"
+        "description": "A property by its name, whatever its case and its accents, or by its id.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
       },
       "maxItems": 100,
       "type": "array"
@@ -1716,6 +1763,17 @@ than a filter, a sort or a group needs. `conflict`: the database has 50 views, w
       "maxLength": 100,
       "type": "string"
     },
+    "hidden": {
+      "description": "The columns that are not shown.",
+      "items": {
+        "description": "A property by its name, whatever its case and its accents, or by its id.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
     "layout": {
       "enum": [
         "table",
@@ -1775,6 +1833,43 @@ than a filter, a sort or a group needs. `conflict`: the database has 50 views, w
         "type": "object"
       },
       "maxItems": 3,
+      "type": "array"
+    },
+    "widths": {
+      "description": "Of the columns and of the title: `[{\"field\": \"title\", \"width\": 320}]`. Any other is as wide as its kind usually is.",
+      "items": {
+        "description": "How wide a view shows one column.",
+        "properties": {
+          "field": {
+            "description": "Instead of a property: `title`.",
+            "enum": [
+              "title",
+              "created_at",
+              "updated_at",
+              "created_by"
+            ],
+            "type": "string"
+          },
+          "property": {
+            "description": "A column of the database, by its name or its id.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "width": {
+            "description": "How wide a column is, in pixels: 40 to 2,000.",
+            "format": "int32",
+            "maximum": 2000,
+            "minimum": 40,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "width"
+        ],
+        "type": "object"
+      },
+      "maxItems": 101,
       "type": "array"
     }
   },
@@ -1842,9 +1937,9 @@ by an admin of the server in the browser.
 === delete_option
 Deletes an option and takes it off every page, also off those that the caller cannot see.
 
-For a column of a database it takes full access to the database. An option of a property of the
-workspace is deleted by an admin. One that is not there stays away. `conflict`: the property is the tags of the workspace, and a tag
-is deleted with `delete_tag`.
+It can be brought back for 30 days, with `restore_option`. For a column of a database it takes full access to the database. An
+option of a property of the workspace is deleted by an admin. One that is not there stays away. `conflict`: the property is
+the tags of the workspace, and a tag is deleted with `delete_tag`, for good.
 
 {"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
 {
@@ -2251,6 +2346,30 @@ ask from the beginning.
   "type": "object"
 }
 
+=== get_property
+Reads one property, with its options and with those that were deleted.
+
+`{"property_id": "…"}`. The id is in `get_database` for a column, in `list_page_properties` for a page and in
+`list_properties` for the workspace.
+
+Whoever can read a page that has a value of it, or the database that it belongs to, knows it. `deleted_options` are those of
+the last 30 days, for `restore_option`: only for somebody who can bring them back.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id"
+  ],
+  "type": "object"
+}
+
 === get_search_state
 Shows the state of the search index of the workspace.
 
@@ -2574,9 +2693,10 @@ Lists the people in this workspace by name, each with the `user_id` that others 
 === list_notifications
 Lists what the caller was told in the workspace, newest first.
 
-Somebody is told when a comment mentions them, when somebody answers in a thread that they wrote in, and
-when somebody starts a thread on a page that they made. Each notification has its page as it is called now
-and its comment as it is now. Only what is about a page that the caller can open now is listed, and nothing
+Somebody is told when a comment or the text of a page mentions them, when somebody answers in a thread that they
+wrote in, and when somebody starts a thread on a page that they made. Each notification has its page as it is
+called now and its comment as it is now. A mention in the text (`page_mention`) is told about a minute after it was
+written, and is listed for as long as it stands there. Only what is about a page that the caller can open now is listed, and nothing
 about a page in the trash. `named` is as for a thread.
 
 {"readOnlyHint":true,"openWorldHint":false}
@@ -2990,7 +3110,8 @@ newest one and those with a name. A page in the trash is `not_found` here.
 === move_column
 Moves a column of a database among the others, for everybody.
 
-`bad_request`: `after_property_id` is no column of this database. `page_trashed`: the database is in the trash.
+A view that says an order of its own with `column_order` keeps it. The answer has `was`, the place where the column stood:
+send it as a request to undo the change. `bad_request`: `after_property_id` is no column of this database. `page_trashed`: the database is in the trash.
 
 {"readOnlyHint":false,"openWorldHint":false}
 {
@@ -3436,6 +3557,33 @@ Its address stays the same.
   "type": "object"
 }
 
+=== restore_option
+Brings a deleted option back, to every page that had it.
+
+It comes back as the last one of its property. `get_property` has those that can be brought back. It takes what deleting it
+takes. A page that has another option of a `select` by now keeps that. `conflict`: the property has another option with this
+name by now (`field` is `name`), or 500 of them. `not_found`: it was deleted more than 30 days ago, or never.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "option_id": {
+      "description": "One of the values that a select can have. A tag is one: an option of the tags of a workspace.",
+      "type": "string"
+    },
+    "property_id": {
+      "description": "Something that pages can have a value of.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
+    "option_id"
+  ],
+  "type": "object"
+}
+
 === restore_pages
 Takes up to 100 pages out of the trash, with what went there with them: all, or none.
 
@@ -3762,8 +3910,8 @@ Finds rows of a database with their values, by filters and in an order, or as a 
 `next` goes in `after` for more.
 
 A POST, so that no address says what somebody filters by. A row that the caller cannot open is not there, and nothing says
-so. With `group_by`, or by a view that is a board, the answer has the first rows of each group, and `groups` how many each has.
-A row changes its place in the list with its values, and the next part goes on after the last row of the one before all the
+so. With `group_by`, or by a view that has one, the answer has the first rows of each group, and `groups` how many each has, and
+the `value` that a row has there. A calendar is in no groups. With `page_ids` it says where these rows stand now. A row changes its place in the list with its values, and the next part goes on after the last row of the one before all the
 same. `bad_request`: a filter or a sort names something that the caller does not know or does not fit its kind, or `after`
 is from another list. `not_found`: the page is no database, or there is no such view.
 
@@ -3851,28 +3999,12 @@ is from another list. `not_found`: the page is no database, or there is no such 
       "type": "string"
     },
     "columns": {
-      "description": "The columns to show, in this order. Without one, all columns of the database.",
+      "description": "The values to have of each row, in this order, by the names of the columns. Left out, all that the view shows.",
       "items": {
-        "description": "A column that a view shows.",
-        "properties": {
-          "property": {
-            "description": "By its name or its id.",
-            "maxLength": 100,
-            "minLength": 1,
-            "type": "string"
-          },
-          "width": {
-            "description": "Left out, it is as wide as its kind usually is.",
-            "format": "int32",
-            "maximum": 2000,
-            "minimum": 40,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "property"
-        ],
-        "type": "object"
+        "description": "A property by its name, whatever its case and its accents, or by its id.",
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string"
       },
       "maxItems": 100,
       "type": "array"
@@ -3928,18 +4060,6 @@ is from another list. `not_found`: the page is no database, or there is no such 
       ],
       "type": "string"
     },
-    "folded": {
-      "description": "The groups that are folded away.",
-      "items": {
-        "description": "What a row is put under when rows are in groups: the id of an option or of a person, `true` or `false` for a checkbox,\nand `none` for the rows without a value.",
-        "format": "row-group",
-        "maxLength": 36,
-        "minLength": 4,
-        "type": "string"
-      },
-      "maxItems": 100,
-      "type": "array"
-    },
     "from": {
       "description": "Only rows whose `date_property` touches this day or a later one.",
       "format": "date",
@@ -3958,14 +4078,6 @@ is from another list. `not_found`: the page is no database, or there is no such 
       "maxLength": 100,
       "type": "string"
     },
-    "layout": {
-      "enum": [
-        "table",
-        "board",
-        "calendar"
-      ],
-      "type": "string"
-    },
     "limit": {
       "description": "1 to 1000 rows; 100 by default.",
       "format": "int32",
@@ -3978,7 +4090,7 @@ is from another list. `not_found`: the page is no database, or there is no such 
       "type": "string"
     },
     "page_ids": {
-      "description": "Only those of these rows that belong to the list: for whoever hears that they have changed.",
+      "description": "Only these rows, as far as the list has them, each with where it stands: `after_page_id`, the row right before it, or\n`position` for the first. In groups that is within its group, and `count` and `groups` say how many there are now of\nall rows. For whoever hears that some have changed. It goes with neither `after` nor `limit`.",
       "items": {
         "description": "From `search_pages` or `get_page_tree`.",
         "format": "id",

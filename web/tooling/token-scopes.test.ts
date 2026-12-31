@@ -86,6 +86,7 @@ const writtenFrom = {
     "delete_thread",
     "delete_view",
     "inherit_page_access",
+    "restore_option",
     "restore_property",
     "restrict_page",
     "set_page_access",

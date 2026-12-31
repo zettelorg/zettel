@@ -15,6 +15,7 @@ use crate::access::list_in;
 use crate::body::{FirstBody, Writer, seed_bodies};
 use crate::editor::{EditedBy, edit_columns, edit_values};
 use crate::files::{WaitsForPage, put_on_new_page};
+use crate::inbox::Begins;
 use crate::tags::{TagsBefore, put_on_a_new_page};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
@@ -169,7 +170,7 @@ impl Db {
         }) = text
         {
             put_on_new_page(&mut tx, id, files).await?;
-            seed_bodies(&mut tx, writer, &[(id, body)]).await?;
+            seed_bodies(&mut tx, writer, Begins::Written, &[(id, body)]).await?;
         }
         let tags = put_on_a_new_page(&mut tx, seen, id, &new.tags).await?;
         announce_new(&mut tx, [(id, list)]);

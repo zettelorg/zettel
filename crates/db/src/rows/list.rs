@@ -7,14 +7,15 @@ use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
 use zettel_api::{
     ApiErrorCode, Day, GroupKey, PageId, PageNode, Property, PropertyId, PropertyKind, Row,
-    RowGroup, RowList, RowPlace, RowsGroup, SearchRows, ShownDays, UserId, ViewId,
+    RowGroup, RowList, RowPlace, RowStands, RowsGroup, SaidSetup, SearchRows, ShownDays, UserId,
+    ViewId, ViewLayout,
 };
 
 use super::facts::{self, Facts};
 use super::judge::{Asker, is_shown, is_tick};
 use super::order::{ListName, Sorting, Standing, groups_of};
 use crate::access::{as_reader, named, readable_cte};
-use crate::databases::{Resolved, Resolver, Structure};
+use crate::databases::{Reading, Resolved, Resolver, Structure};
 use crate::properties::Values;
 use crate::tree::read_nodes;
 use crate::{Db, DbError, PageAccess, Refusal, Scope};
@@ -30,6 +31,11 @@ impl Refusal {
         "say with `date_property` which date the days are about",
     )
     .in_field("date_property");
+    const TOO_MANY_PLACES: Self = Self::new(
+        ApiErrorCode::BadRequest,
+        "these rows are in too many groups for one answer: ask for fewer of them",
+    )
+    .in_field("page_ids");
     const WHICH_GROUP: Self = Self::new(
         ApiErrorCode::BadRequest,
         "these rows are in groups, and each goes on by itself: say with `group` which one",
@@ -37,33 +43,26 @@ impl Refusal {
     .in_field("after");
 }
 
-/// The setup that a request means: that of a view, or a table of everything, with what else it says in its place.
+/// The setup that a request means: that of a view, or a table of everything, with what else it says in its place. A calendar
+/// is in no groups, whatever it keeps for when it is a board again.
 pub(super) async fn asked_for(
     conn: &mut PgConnection,
     scope: &Scope,
     structure: &Structure,
-    (view, said): (Option<ViewId>, &zettel_api::SaidSetup),
+    (view, said): (Option<ViewId>, &SaidSetup),
 ) -> Result<Resolved, DbError> {
-    let base = match view {
-        Some(view) => {
-            let setup = &structure.view(view)?.setup;
-            structure.resolved(&mut *conn, scope, setup).await?
-        }
-        None => Resolved::default(),
-    };
-    let resolver = Resolver::new(scope, &structure.columns);
-    resolver.said(conn, base, said).await
-}
-
-/// The columns that a setup shows: those that it names, or all of them.
-pub(super) fn shown_columns<'a>(structure: &'a Structure, setup: &Resolved) -> Vec<&'a Property> {
-    if setup.columns.is_empty() {
-        return structure.columns.columns().collect();
+    let view = view.map(|view| structure.view(view)).transpose()?;
+    let setups = view.iter().map(|view| &view.setup);
+    let resolver = Resolver::find(conn, scope, &structure.columns, (setups, said)).await?;
+    let mut base = view.map_or_else(Resolved::default, |view| resolver.stored(&view.setup));
+    if base.layout == ViewLayout::Calendar && base.missing().is_none() {
+        base.group_by = None;
     }
-    let named = setup.columns.iter();
-    named
-        .filter_map(|(id, _)| structure.columns.get(*id))
-        .collect()
+    let mut now = resolver.said_rows(base, &said.rows)?;
+    if let Some(columns) = &said.column_order {
+        now.column_order = resolver.named(columns, Reading::Said("columns"))?;
+    }
+    Ok(now)
 }
 
 /// The day that it is in UTC, for whoever does not say which one it is for them.
@@ -75,15 +74,13 @@ fn today() -> Day {
 struct Which<'a> {
     asker: Asker,
     days: Option<ShownDays>,
-    only: Option<BTreeSet<PageId>>,
     setup: &'a Resolved,
 }
 
 impl Which<'_> {
     fn has(&self, row: &Facts) -> bool {
-        let is_named = self.only.as_ref().is_none_or(|only| only.contains(&row.id));
         let is_shown = self.days.is_none_or(|days| is_shown(self.setup, days, row));
-        is_named && is_shown && self.asker.fits(self.setup, row)
+        is_shown && self.asker.fits(self.setup, row)
     }
 }
 
@@ -109,18 +106,17 @@ pub(super) async fn every_row(
     conn: &mut PgConnection,
     (scope, database): (&Scope, PageId),
     structure: &Structure,
-    setup: &Resolved,
+    (setup, on): (&Resolved, Option<Day>),
 ) -> Result<Vec<PageId>, DbError> {
     let which = Which {
         asker: Asker {
             me: scope.user_id().0,
-            today: today(),
+            today: on.unwrap_or_else(today),
         },
         days: None,
-        only: None,
         setup,
     };
-    let sorting = Sorting::new(setup, structure.columns.columns());
+    let sorting = Sorting::new(setup, structure.columns.places_of_options());
     let rows = sorted(conn, (scope, database), &which, &sorting).await?;
     Ok(rows.into_iter().map(|(_, row)| row.id).collect())
 }
@@ -128,7 +124,7 @@ pub(super) async fn every_row(
 /// Some rows one after the other, and where they go on.
 #[derive(Debug, Default)]
 struct Part {
-    rows: Vec<(PageId, Option<GroupKey>)>,
+    rows: Vec<(PageId, RowStands)>,
     next: Option<RowPlace>,
 }
 
@@ -145,11 +141,33 @@ fn part(
     let rows = rest.get(..most.min(rest.len())).unwrap_or_default();
     let last = rows.last().filter(|_| rest.len() > rows.len());
     let next = last.map(|(standing, _)| name.after(standing));
-    let key = group.map(GroupKey::from);
+    let stands = RowStands {
+        group: group.map(GroupKey::from),
+        after: None,
+    };
     Ok(Part {
-        rows: rows.iter().map(|(_, row)| (row.id, key)).collect(),
+        rows: rows.iter().map(|(_, row)| (row.id, stands)).collect(),
         next: next.transpose()?,
     })
+}
+
+/// Where these rows are in a list, or in one group of it, each with the row before it.
+fn standing_in(
+    list: &[&(Standing, Facts)],
+    only: &BTreeSet<PageId>,
+    group: Option<RowGroup>,
+) -> Vec<(PageId, RowStands)> {
+    let ids = || list.iter().map(|(_, row)| row.id);
+    let before = std::iter::once(None).chain(ids().map(Some));
+    let rows = ids().zip(before).filter(|(id, _)| only.contains(id));
+    rows.map(|(id, before)| {
+        let stands = RowStands {
+            group: group.map(GroupKey::from),
+            after: Some(before),
+        };
+        (id, stands)
+    })
+    .collect()
 }
 
 /// A group with the rows of a list that are under it.
@@ -234,7 +252,7 @@ async fn people(
 async fn show(
     conn: &mut PgConnection,
     scope: &Scope,
-    chosen: Vec<(PageId, Option<GroupKey>)>,
+    chosen: Vec<(PageId, RowStands)>,
     columns: &[&Property],
 ) -> Result<Vec<Row>, DbError> {
     let ids: BTreeSet<PageId> = chosen.iter().map(|(id, _)| *id).collect();
@@ -242,10 +260,10 @@ async fn show(
     let pages = read_nodes(&mut *conn, scope, crate::codec::uuids(&ids)).await?;
     let pages: BTreeMap<PageId, PageNode> = pages.into_iter().map(|page| (page.id, page)).collect();
     let values = Values::read(conn, scope, &ids, columns.iter().copied()).await?;
-    let rows = chosen.into_iter().filter_map(|(id, group)| {
+    let rows = chosen.into_iter().filter_map(|(id, stands)| {
         let page = pages.get(&id)?.clone();
         let values = values.of_page(id, columns.iter().copied());
-        Some(Row::new(page, values, group))
+        Some(Row::new(page, values, stands))
     });
     Ok(rows.collect())
 }
@@ -282,13 +300,21 @@ async fn rows_of(
     asked: &SearchRows,
 ) -> Result<RowList, DbError> {
     let structure = Structure::read(&mut *conn, scope, database).await?;
-    let said = (asked.view_id, &asked.said_setup());
-    let setup = asked_for(&mut *conn, scope, &structure, said).await?;
+    let said = SaidSetup {
+        rows: asked.said_rows(),
+        column_order: asked.columns.clone(),
+        ..SaidSetup::default()
+    };
+    let mut setup = asked_for(&mut *conn, scope, &structure, (asked.view_id, &said)).await?;
     let days = asked.days().map_err(|wrong| {
         Refusal::new(ApiErrorCode::BadRequest, wrong.message).in_field(wrong.field)
     })?;
-    if days.is_some() && setup.date_property.is_none() {
-        return Err(Refusal::NO_DAYS_TO_SHOW.into());
+    if days.is_some() {
+        // Every row of the days is asked for, and none of them twice.
+        setup.group_by = None;
+        if setup.date_property.is_none() {
+            return Err(Refusal::NO_DAYS_TO_SHOW.into());
+        }
     }
     let group = asked.group.map(GroupKey::group);
     if group.is_some() && setup.group_by.is_none() {
@@ -300,54 +326,148 @@ async fn rows_of(
             today: asked.today.unwrap_or_else(today),
         },
         days,
-        only: asked
-            .page_ids
-            .as_ref()
-            .map(|pages| pages.iter().copied().collect()),
         setup: &setup,
     };
-    let sorting = Sorting::new(&setup, structure.columns.columns());
+    let sorting = Sorting::new(&setup, structure.columns.places_of_options());
     let name = ListName::new(&setup, group, days)?;
     let after = asked.after.as_ref();
     let after = after.map(|place| name.read(place, setup.sorts.len()));
     let after = after.transpose()?;
     let rows = sorted(&mut *conn, (scope, database), &which, &sorting).await?;
-    let limit = asked.limit.map(|limit| usize::from(limit.get()));
+    let list = List {
+        setup: &setup,
+        sorting: &sorting,
+        days,
+        rows: &rows,
+    };
     let found = match (setup.group_by, group) {
         (Some(_), None) if after.is_some() => return Err(Refusal::WHICH_GROUP.into()),
         (Some((property, kind)), None) => {
             let property = structure.columns.get(property);
             let property = property.ok_or(Refusal::NO_GROUPS)?;
             let names = names_of_groups(&mut *conn, scope, (property, kind), &rows).await?;
-            let most = limit.unwrap_or(RowList::OF_EACH_GROUP);
-            let grouped = in_groups(&rows, &setup, &names);
-            let groups = overview_of(grouped, most, (&setup, &sorting, days))?;
-            Chosen {
-                count: rows.len(),
-                ..groups
-            }
+            list.in_all_groups(&names, asked)?
         }
-        (_, group) => {
-            let is_in = |(_, row): &&(Standing, Facts)| {
-                group.is_none_or(|group| groups_of(&setup, row).contains(&group))
-            };
-            let list: Vec<&(Standing, Facts)> = rows.iter().filter(is_in).collect();
-            let from = (after.as_ref(), limit.unwrap_or(USUAL));
-            let part = part(&list, from, (&name, &sorting, group))?;
-            Chosen {
-                count: list.len(),
-                groups: Vec::new(),
-                part,
-            }
-        }
+        (_, group) => list.in_one(group, (&name, after), asked)?,
     };
-    let columns = shown_columns(&structure, &setup);
+    if found.part.rows.len() > MOST {
+        return Err(Refusal::TOO_MANY_PLACES.into());
+    }
+    let columns = match &asked.columns {
+        Some(_) => {
+            let named = setup.column_order.iter();
+            named.filter_map(|id| structure.columns.get(*id)).collect()
+        }
+        None => setup.columns(&structure.columns),
+    };
     Ok(RowList {
         items: show(conn, scope, found.part.rows, &columns).await?,
         count: count(found.count),
         groups: found.groups,
         next: found.part.next,
     })
+}
+
+/// All rows that fit what somebody asks for, in their order.
+struct List<'a> {
+    setup: &'a Resolved,
+    sorting: &'a Sorting<'a>,
+    days: Option<ShownDays>,
+    rows: &'a Sorted,
+}
+
+impl List<'_> {
+    /// Where the last row of the part before stands now. Its place by hand can be another one, if only because all rows have got
+    /// new ones in the same order.
+    fn now(&self, before: Standing) -> Standing {
+        let before = self.sorting.now(before);
+        let there = self.rows.iter().find(|(_, row)| before.is_of(row.id));
+        match there {
+            Some((standing, _)) if standing.is_beside(&before) => standing.clone(),
+            Some(_) | None => before,
+        }
+    }
+
+    /// The first rows of each group, or those that are asked for by their ids.
+    fn in_all_groups(
+        &self,
+        names: &[(RowGroup, Option<String>)],
+        asked: &SearchRows,
+    ) -> Result<Chosen, DbError> {
+        let grouped = in_groups(self.rows, self.setup, names);
+        let found = match &asked.page_ids {
+            Some(only) => places_in(&grouped, &only.iter().copied().collect()),
+            None => {
+                let limit = asked.limit.map(|limit| usize::from(limit.get()));
+                let most = limit.unwrap_or(RowList::OF_EACH_GROUP);
+                overview_of(grouped, most, (self.setup, self.sorting, self.days))?
+            }
+        };
+        Ok(Chosen {
+            count: self.rows.len(),
+            ..found
+        })
+    }
+
+    /// The rows of one group, or of the whole list.
+    fn in_one(
+        &self,
+        group: Option<RowGroup>,
+        (name, after): (&ListName, Option<Standing>),
+        asked: &SearchRows,
+    ) -> Result<Chosen, DbError> {
+        let is_in = |(_, row): &&(Standing, Facts)| {
+            group.is_none_or(|group| groups_of(self.setup, row).contains(&group))
+        };
+        let list: Vec<&(Standing, Facts)> = self.rows.iter().filter(is_in).collect();
+        let part = match &asked.page_ids {
+            Some(only) => Part {
+                rows: standing_in(&list, &only.iter().copied().collect(), group),
+                next: None,
+            },
+            None => {
+                let limit = asked.limit.map(|limit| usize::from(limit.get()));
+                let after = after.map(|after| self.now(after));
+                let from = (after.as_ref(), limit.unwrap_or(USUAL));
+                part(&list, from, (name, self.sorting, group))?
+            }
+        };
+        Ok(Chosen {
+            count: list.len(),
+            groups: Vec::new(),
+            part,
+        })
+    }
+}
+
+/// How many rows one answer has at most.
+const MOST: usize = <RowList as zettel_api::InParts>::MOST as usize;
+
+/// Every group with how many rows it has now, and where the rows are that somebody asks about.
+fn places_in(grouped: &[Grouped<'_>], only: &BTreeSet<PageId>) -> Chosen {
+    let rows = grouped
+        .iter()
+        .flat_map(|it| standing_in(&it.rows, only, Some(it.group)));
+    Chosen {
+        part: Part {
+            rows: rows.collect(),
+            next: None,
+        },
+        count: 0,
+        groups: grouped.iter().map(|it| it.head(None)).collect(),
+    }
+}
+
+impl Grouped<'_> {
+    fn head(&self, next: Option<RowPlace>) -> RowsGroup {
+        RowsGroup {
+            group: self.group.into(),
+            value: self.group.value(),
+            name: self.name.clone(),
+            count: count(self.rows.len()),
+            next,
+        }
+    }
 }
 
 /// The rows to show, and what there is besides.
@@ -368,19 +488,15 @@ fn overview_of(
 ) -> Result<Chosen, DbError> {
     let most = most.min(RowList::OF_EACH_GROUP);
     let (mut chosen, mut groups, mut with_rows) = (Vec::new(), Vec::new(), 0);
-    for Grouped { group, name, rows } in grouped {
-        let of_group = ListName::new(setup, Some(group), days)?;
+    for one in grouped {
+        let of_group = ListName::new(setup, Some(one.group), days)?;
         let has_room = with_rows < RowList::GROUPS_WITH_ROWS;
-        with_rows += usize::from(!rows.is_empty());
+        with_rows += usize::from(!one.rows.is_empty());
         let shown = if has_room { most } else { 0 };
-        let part = part(&rows, (None, shown), (&of_group, sorting, Some(group)))?;
+        let of_one = (&of_group, sorting, Some(one.group));
+        let part = part(&one.rows, (None, shown), of_one)?;
         chosen.extend(part.rows);
-        groups.push(RowsGroup {
-            group: group.into(),
-            name,
-            count: count(rows.len()),
-            next: part.next,
-        });
+        groups.push(one.head(part.next));
     }
     Ok(Chosen {
         part: Part {

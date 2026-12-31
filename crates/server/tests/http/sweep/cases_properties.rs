@@ -50,10 +50,20 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::CREATED,
         },
         Case {
+            op: "GET /api/workspaces/{workspace_id}/properties/{property_id}",
+            // The guest reads it as well.
+            path: |w| with_property(in_workspace(w), w.databases.genre),
+            query: no_query,
+            body: no_body,
+            // With an option that was deleted, which only whoever has full access is told of.
+            caller: Caller::Owner,
+            success: StatusCode::OK,
+        },
+        Case {
             op: "PATCH /api/workspaces/{workspace_id}/properties/{property_id}",
             path: column,
             query: no_query,
-            body: |_| json!({ "name": "State" }),
+            body: |_| json!({ "name": "State", "expected_name": "Status" }),
             caller: Caller::Member,
             success: StatusCode::OK,
         },
@@ -92,7 +102,7 @@ pub(super) fn cases() -> Vec<Case> {
             op: "PATCH /api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}",
             path: option,
             query: no_query,
-            body: |_| json!({ "name": "Under way", "position": "last" }),
+            body: |_| json!({ "name": "Under way", "color": "rose", "position": "last", "expected_color": "blue" }),
             caller: Caller::Member,
             success: StatusCode::OK,
         },
@@ -103,6 +113,14 @@ pub(super) fn cases() -> Vec<Case> {
             body: no_body,
             caller: Caller::Owner,
             success: StatusCode::NO_CONTENT,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/properties/{property_id}/options/{option_id}/restore",
+            path: |w| with_option(column(w), w.databases.scrapped),
+            query: no_query,
+            body: no_body,
+            caller: Caller::Owner,
+            success: StatusCode::OK,
         },
         Case {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/properties",

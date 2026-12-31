@@ -4,11 +4,11 @@ import { type LucideIcon, Mail, MailOpen } from "lucide-react";
 import type { NamedInComments, Notification, NotificationState } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { When } from "@/features/settings";
-import { pageRef, threadHash, UNTITLED } from "@/features/tree";
+import { pageRef, UNTITLED } from "@/features/tree";
 import { Avatar, cx, IconButton, VisuallyHidden } from "@/ui";
 
 import type { Mark } from "./marking";
-import { happened, saidIn, threadOf } from "./words";
+import { happened, placeOf, saidIn } from "./words";
 
 /** What the button of a row does, by how its notification stands. */
 const marks: Record<NotificationState, { to: NotificationState; icon: LucideIcon; label: string }> =
@@ -31,9 +31,8 @@ export interface RowProps {
 export function Row({ told, named, onMark }: RowProps) {
   const { slug } = useWorkspace();
   const { page, about, at, id } = told;
-  const { who, did } = happened(about);
+  const { who, through, did } = happened(about);
   const said = saidIn(about, named);
-  const thread = threadOf(told);
   const isUnread = told.state === "unread";
   const { to, icon, label } = marks[told.state];
   return (
@@ -41,7 +40,7 @@ export function Row({ told, named, onMark }: RowProps) {
       <Link
         to="/w/$slug/p/$pageRef"
         params={{ slug, pageRef: pageRef({ id: page.page_id, title: page.title }) }}
-        {...(thread !== null && { hash: threadHash(thread) })}
+        hash={placeOf(told)}
         onClick={() => {
           if (isUnread) onMark({ mark: "one", id, state: "read" });
         }}
@@ -50,7 +49,8 @@ export function Row({ told, named, onMark }: RowProps) {
         <Avatar name={who} tone={isUnread ? "ink" : "neutral"} decorative />
         <span className="min-w-0 wrap-anywhere">
           {isUnread && <VisuallyHidden>Unread:</VisuallyHidden>}{" "}
-          <bdi className={cx("text-ink", isUnread && "font-semibold")}>{who}</bdi> {did}{" "}
+          <bdi className={cx("text-ink", isUnread && "font-semibold")}>{who}</bdi>
+          {through} {did}{" "}
           <bdi className={cx("text-ink", isUnread && "font-semibold")}>
             {page.icon !== null && `${page.icon} `}
             {page.title || UNTITLED}

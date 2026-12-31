@@ -1,26 +1,29 @@
 //! The inbox of one person in a workspace, and how much of it they have not read.
 
 use futures_util::future::try_join_all;
-use sqlx::postgres::{PgArguments, PgExecutor};
+use sqlx::postgres::{PgArguments, PgExecutor, PgRow};
 use sqlx::query::QueryAs;
 use sqlx::types::time::OffsetDateTime;
-use sqlx::{FromRow, Postgres};
+use sqlx::{FromRow, Postgres, Row as _};
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, CommentNames, Notification, NotificationAbout, NotificationId, NotificationKind,
-    NotificationList, NotificationState, NotifiedPage, PageId, PartOf, ThreadId, Unread,
-    UnreadWorkspace, WorkspaceId,
+    AccessLevel, BlockId, CommentNames, Notification, NotificationAbout, NotificationId,
+    NotificationKind, NotificationList, NotificationState, NotifiedPage, PageId, PartOf, ThreadId,
+    Unread, UnreadWorkspace, UserId, WorkspaceId,
 };
+use zettel_doc::markdown::Names;
 
 use crate::access::{as_person, as_reader};
 use crate::codec::decode;
-use crate::comments::{SaidRow, Stored, TO_READ_COMMENTS, shown};
+use crate::comments::{SaidRow, Stored, TO_READ_COMMENTS, author, shown};
+use crate::editor::How;
 use crate::tree::part;
 use crate::{Db, DbError, Scope, SessionPrincipal};
 
 /// `inbox`: what the caller of [`as_reader`] was told in the workspace `$1`, each with its page as it is called
-/// now and with its comment, of the pages that are not in the trash and on which they have the level `$5`,
-/// which is [`TO_READ_COMMENTS`]. A statement goes on after it with `SELECT`, with values from `$6`.
+/// now and with its comment or its mention, of the pages that are not in the trash and on which they have the level `$5`,
+/// which is [`TO_READ_COMMENTS`]: that of whoever can open the page. A statement goes on after it with `SELECT`, with
+/// values from `$6`.
 ///
 /// `$which` is what follows the `WHERE` of their notifications `n`, up to an `ORDER BY`. These are found first, and then
 /// what each is about, one by one: the two `OFFSET 0` keep Postgres to that, and a `LIMIT` ends it. Otherwise it reads
@@ -29,7 +32,8 @@ use crate::{Db, DbError, Scope, SessionPrincipal};
 /// This is the one way to the notifications of a person: the list, the count and whoever marks one begin with
 /// it. Its comments come by `readable_comments!`, which is what lets anybody at a comment, so nothing is shown
 /// or counted of a page that the caller cannot open at this moment, whatever they could do when the row was
-/// written.
+/// written. A mention in the text of a page is there as long as it stands in the text (`mentions.rs`), and has the
+/// columns of a comment: who wrote it, and through what. Its `mention_id` says that it is one.
 macro_rules! inbox_cte {
     ($which:literal) => {
         concat!(
@@ -46,12 +50,22 @@ macro_rules! inbox_cte {
             $crate::access::readable_level!("p.access_list_id"),
             " AS reader, ",
             $crate::comments::said_columns!(),
-            "
+            ", NULL::text AS mention_id
                      FROM ",
             $crate::comments::readable_comments!("$5"),
             "
                     WHERE p.workspace_id = $1 AND p.id = n.page_id AND p.trashed_at IS NULL
-                      AND t.id = n.thread_id AND c.id = n.comment_id OFFSET 0
+                      AND t.id = n.thread_id AND c.id = n.comment_id
+                   UNION ALL
+                   SELECT p.id, p.title, p.icon, NULL::uuid, ",
+            $crate::access::readable_level!("p.access_list_id"),
+            ", NULL::uuid, m.author_id, m.via, m.token_name, NULL::text, n.created_at, NULL::timestamptz, m.mention_id
+                     FROM pages p
+                     JOIN page_mentions m ON m.workspace_id = $1 AND m.page_id = p.id AND ",
+            $crate::access::has_level!("p.access_list_id", "$5"),
+            "
+                    WHERE p.workspace_id = $1 AND p.id = n.page_id AND p.trashed_at IS NULL
+                      AND m.mention_id = n.mention_id AND m.stands OFFSET 0
                  ) about
              )"
         )
@@ -81,22 +95,128 @@ struct Row {
     page_id: Uuid,
     title: String,
     icon: Option<String>,
-    thread_id: Uuid,
     reader: i16,
     #[sqlx(flatten)]
-    said: SaidRow,
+    about: AboutRow,
 }
 
-/// A notification before anybody in its comment is named.
+/// What a row of the inbox is about.
+enum AboutRow {
+    Comment { thread: Uuid, said: SaidRow },
+    Mention(MentionRow),
+}
+
+/// A mention in the text of a page.
+#[derive(FromRow)]
+struct MentionRow {
+    mention_id: String,
+    author_id: Uuid,
+    via: Option<String>,
+    token_name: Option<String>,
+}
+
+impl<'r> FromRow<'r, PgRow> for AboutRow {
+    fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {
+        if row.try_get::<Option<&str>, _>("mention_id")?.is_some() {
+            return Ok(Self::Mention(MentionRow::from_row(row)?));
+        }
+        Ok(Self::Comment {
+            thread: row.try_get("thread_id")?,
+            said: SaidRow::from_row(row)?,
+        })
+    }
+}
+
+/// What a notification is about, before anybody in it is named.
+enum About {
+    Comment { thread: ThreadId, said: Stored },
+    Mention { id: BlockId, by: UserId, how: How },
+}
+
+/// A notification before anybody in it is named.
 struct Told {
     id: NotificationId,
     kind: NotificationKind,
     state: NotificationState,
     at: OffsetDateTime,
     page: NotifiedPage,
-    thread: ThreadId,
     reader: AccessLevel,
-    said: Stored,
+    about: About,
+}
+
+impl AboutRow {
+    fn read(self) -> Result<About, DbError> {
+        Ok(match self {
+            Self::Comment { thread, said } => About::Comment {
+                thread: ThreadId(thread),
+                said: said.read()?,
+            },
+            Self::Mention(MentionRow {
+                mention_id,
+                author_id,
+                via,
+                token_name,
+            }) => About::Mention {
+                id: decode(mention_id)?,
+                by: UserId(author_id),
+                how: How::read(via, token_name)?,
+            },
+        })
+    }
+}
+
+impl About {
+    /// Adds everybody and every page that it names.
+    fn name_into(&self, all: &mut CommentNames) {
+        match self {
+            Self::Comment { said, .. } => said.name_into(all),
+            Self::Mention { by, .. } => {
+                all.people.insert(*by);
+            }
+        }
+    }
+
+    /// For a reader who may do `reader` on the page.
+    fn told(
+        self,
+        kind: NotificationKind,
+        names: &Names,
+        reader: AccessLevel,
+    ) -> Result<NotificationAbout, DbError> {
+        match (kind, self) {
+            (NotificationKind::PageMention, Self::Mention { id, by, how }) => {
+                Ok(NotificationAbout::PageMention {
+                    mention_id: id,
+                    by: author(names, by, how, reader),
+                })
+            }
+            (NotificationKind::CommentMention, Self::Comment { thread, said }) => {
+                Ok(NotificationAbout::CommentMention {
+                    thread_id: thread,
+                    comment: said.comment(names, reader),
+                })
+            }
+            (NotificationKind::Reply, Self::Comment { thread, said }) => {
+                Ok(NotificationAbout::Reply {
+                    thread_id: thread,
+                    comment: said.comment(names, reader),
+                })
+            }
+            (NotificationKind::PageComment, Self::Comment { thread, said }) => {
+                Ok(NotificationAbout::PageComment {
+                    thread_id: thread,
+                    comment: said.comment(names, reader),
+                })
+            }
+            (NotificationKind::PageMention, Self::Comment { .. })
+            | (
+                NotificationKind::CommentMention
+                | NotificationKind::Reply
+                | NotificationKind::PageComment,
+                Self::Mention { .. },
+            ) => Err(of_another_kind()),
+        }
+    }
 }
 
 impl Row {
@@ -114,9 +234,8 @@ impl Row {
                 title: decode(self.title)?,
                 icon: self.icon.map(decode).transpose()?,
             },
-            thread: ThreadId(self.thread_id),
             reader: decode(self.reader)?,
-            said: self.said.read()?,
+            about: self.about.read()?,
         })
     }
 }
@@ -174,22 +293,12 @@ impl Db {
             .collect::<Result<Vec<_>, _>>()?;
         let (told, next) = part::cut(told, wanted.limit, |told| told.id);
         let mut named = CommentNames::default();
-        told.iter().for_each(|told| told.said.name_into(&mut named));
+        told.iter()
+            .for_each(|told| told.about.name_into(&mut named));
         let names = self.names(scope, &named.pages, &named.people).await?;
         let items = told.into_iter().map(|told| {
-            let comment = told.said.comment(&names, told.reader);
-            let thread_id = told.thread;
-            let about = match told.kind {
-                NotificationKind::CommentMention => {
-                    NotificationAbout::CommentMention { thread_id, comment }
-                }
-                NotificationKind::Reply => NotificationAbout::Reply { thread_id, comment },
-                NotificationKind::PageComment => {
-                    NotificationAbout::PageComment { thread_id, comment }
-                }
-                NotificationKind::PageMention => return Err(not_of_a_comment()),
-            };
-            Ok(Notification {
+            let about = told.about.told(told.kind, &names, told.reader)?;
+            Ok::<_, DbError>(Notification {
                 id: told.id,
                 state: told.state,
                 at: told.at.into(),
@@ -255,9 +364,9 @@ impl Db {
     }
 }
 
-/// `inbox_cte!` has only what is about a comment.
-fn not_of_a_comment() -> DbError {
+/// The checks of the table hold it.
+fn of_another_kind() -> DbError {
     DbError::Internal(anyhow::anyhow!(
-        "a notification about a comment is of a kind that has none"
+        "a notification is of a kind that says something else than what it is about"
     ))
 }

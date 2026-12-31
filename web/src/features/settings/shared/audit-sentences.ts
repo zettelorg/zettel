@@ -17,11 +17,12 @@ interface Told {
   space: string;
   /** The page an entry is about, as it is called now. */
   page: string;
-  /** Whether the reader may not know which space it was: the server then sends neither id nor name. */
+  /** Whether the reader may not know which space or database it was: the server then sends neither id nor name. */
   isHidden: boolean;
 }
 
 const hiddenSpace = "a space you cannot open";
+const hiddenDatabase = "a database you cannot open";
 
 /** Why a public link ended, by the word that the server gives. */
 const linkEnds: Record<string, string> = {
@@ -171,6 +172,11 @@ export const sentences = {
   private_space_returned: ({ actor, subject }) =>
     `${actor} gave ${subject} their private space back. Nobody else can open it any more.`,
   tag_deleted: ({ actor, detail }) => `${actor} deleted the tag ${detail}.`,
+  property_deleted: ({ actor, detail, isHidden }) =>
+    `${actor} deleted ${isHidden ? `a property of ${hiddenDatabase}` : `the property ${detail}`}.`,
+  // The detail names the property and then the option: "Status: Doing".
+  option_deleted: ({ actor, detail, isHidden }) =>
+    `${actor} deleted ${isHidden ? `an option of a property of ${hiddenDatabase}` : `an option of a property, ${detail}`}.`,
   page_version_restored: ({ actor, page }) => `${actor} put an older version of ${page} back.`,
   access_taken_over: ({ actor, detail }) =>
     `${actor} took over pages that nobody could manage any more. Reason given: ${detail}`,

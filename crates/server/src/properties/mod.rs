@@ -27,10 +27,15 @@ pub(crate) struct OptionPath {
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(manage::list_properties, manage::create_property))
-        .routes(routes!(manage::change_property, manage::delete_property))
+        .routes(routes!(
+            manage::get_property,
+            manage::change_property,
+            manage::delete_property
+        ))
         .routes(routes!(manage::restore_property))
         .routes(routes!(options::create_option))
         .routes(routes!(options::change_option, options::delete_option))
+        .routes(routes!(options::restore_option))
         .routes(routes!(
             values::list_page_properties,
             values::change_page_properties

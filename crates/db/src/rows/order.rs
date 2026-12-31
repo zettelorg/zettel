@@ -1,6 +1,7 @@
 //! In what order rows come, in what groups, and where a part of them begins. No input and output here.
 
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
 use anyhow::anyhow;
 use base64::Engine as _;
@@ -8,7 +9,9 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use sqlx::types::Uuid;
-use zettel_api::{ApiErrorCode, Direction, Property, PropertyKind, RowField, RowGroup, RowPlace};
+use zettel_api::{
+    ApiErrorCode, Direction, OptionId, PageId, PropertyKind, RowField, RowGroup, RowPlace,
+};
 
 use super::facts::Facts;
 use crate::databases::{Resolved, Subject};
@@ -29,6 +32,12 @@ pub(super) enum Key {
     Whole(i64),
     Number(f64),
     Text(String),
+    /// An option, by where it stands among those of its property. Not by its number in that list: with that, another option
+    /// which comes or goes would move all rows beside a place that somebody has already.
+    Option {
+        at: String,
+        id: Uuid,
+    },
     None(()),
 }
 
@@ -42,7 +51,16 @@ impl Key {
             (Self::Whole(one), Self::Whole(other)) => one.cmp(other),
             (Self::Number(one), Self::Number(other)) => one.total_cmp(other),
             (Self::Text(one), Self::Text(other)) => one.cmp(other),
-            (Self::Whole(_) | Self::Number(_) | Self::Text(_), _) => Ordering::Equal,
+            (
+                Self::Option { at, id },
+                Self::Option {
+                    at: other,
+                    id: that,
+                },
+            ) => (at, id).cmp(&(other, that)),
+            (Self::Whole(_) | Self::Number(_) | Self::Text(_) | Self::Option { .. }, _) => {
+                Ordering::Equal
+            }
         };
         match direction {
             Direction::Ascending => ordering,
@@ -59,11 +77,23 @@ pub(super) struct Standing {
     id: Uuid,
 }
 
-/// How the rows of one setup are sorted. The properties are the columns of the database.
+impl Standing {
+    pub(super) fn is_of(&self, row: PageId) -> bool {
+        self.id == row.0
+    }
+
+    /// Whether the other one is sorted by the same values: then only its place by hand can differ.
+    pub(super) fn is_beside(&self, other: &Self) -> bool {
+        self.keys == other.keys
+    }
+}
+
+/// How the rows of one setup are sorted.
 #[derive(Debug, Clone)]
 pub(super) struct Sorting<'a> {
     setup: &'a Resolved,
-    columns: Vec<&'a Property>,
+    /// Where each option stands among those of its property.
+    options: BTreeMap<OptionId, String>,
 }
 
 fn whole(number: i128) -> Key {
@@ -72,15 +102,30 @@ fn whole(number: i128) -> Key {
 }
 
 impl<'a> Sorting<'a> {
-    pub(super) fn new(setup: &'a Resolved, columns: impl Iterator<Item = &'a Property>) -> Self {
-        Self {
-            setup,
-            columns: columns.collect(),
-        }
+    pub(super) fn new(setup: &'a Resolved, options: BTreeMap<OptionId, String>) -> Self {
+        Self { setup, options }
     }
 
-    fn property(&self, id: zettel_api::PropertyId) -> Option<&'a Property> {
-        self.columns.iter().copied().find(|it| it.id == id)
+    fn option(&self, id: Uuid) -> Key {
+        let place = self.options.get(&OptionId(id)).cloned();
+        place.map_or(Key::None(()), |at| Key::Option { at, id })
+    }
+
+    /// Where a row stands now that stood there when somebody read it. An option can have been moved meanwhile, or all of them
+    /// have new places in the order that they had. One that was deleted leaves its place behind, between the others.
+    pub(super) fn now(&self, before: Standing) -> Standing {
+        let keys = before.keys.into_iter().map(|key| {
+            let now = if let Key::Option { id, .. } = &key {
+                Some(self.option(*id)).filter(|now| *now != Key::None(()))
+            } else {
+                None
+            };
+            now.unwrap_or(key)
+        });
+        Standing {
+            keys: keys.collect(),
+            ..before
+        }
     }
 
     fn key(&self, subject: Subject, row: &Facts) -> Key {
@@ -112,11 +157,7 @@ impl<'a> Sorting<'a> {
             return Key::Text(first.to_string());
         }
         if let Some(option) = fact.things.first() {
-            let options = self.property(id).and_then(|it| it.options.as_ref());
-            let at = options.and_then(|all| all.iter().position(|it| it.id.0 == *option));
-            return at
-                .and_then(|at| i128::try_from(at).ok())
-                .map_or(Key::None(()), whole);
+            return self.option(*option);
         }
         fact.key.clone().map_or(Key::None(()), Key::Text)
     }

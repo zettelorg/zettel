@@ -139,7 +139,9 @@ pub(super) fn cases() -> Vec<Case> {
                     "group_by": w.databases.status,
                     "filters": filters,
                     "sorts": [{ "property": w.databases.due }],
-                    "columns": [{ "property": "Who", "width": 240 }],
+                    "column_order": ["Who"],
+                    "hidden": ["Shop"],
+                    "widths": [{ "property": "Who", "width": 240 }, { "field": "title", "width": 320 }],
                     "after_view_id": w.databases.table,
                 })
             },

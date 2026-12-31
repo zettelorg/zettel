@@ -234,5 +234,7 @@ describe("a new link that the server has made before", () => {
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(await row("No name")).toBeInTheDocument();
     expect(api.calls(`DELETE ${L}`)).toEqual([]);
+    // The one that got lost, and the same once more.
+    expect(api.calls(`POST ${P}/public-links`)).toHaveLength(2);
   });
 });

@@ -4,7 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{
-    ChangeProperty, NewProperty, Property, PropertyDraft, PropertyId, PropertyList, WorkspaceId,
+    ChangeProperty, ChangedProperty, NewProperty, Property, PropertyDetails, PropertyDraft,
+    PropertyId, PropertyList, WorkspaceId,
 };
 
 use super::PropertyPath;
@@ -45,6 +46,40 @@ pub(crate) async fn list_properties(
     Ok(Json(state.db().properties(&scope).await?))
 }
 
+/// Reads one property, with its options and with those that were deleted.
+///
+/// `{"property_id": "…"}`. The id is in `get_database` for a column, in `list_page_properties` for a page and in
+/// `list_properties` for the workspace.
+///
+/// Whoever can read a page that has a value of it, or the database that it belongs to, knows it. `deleted_options` are those of
+/// the last 30 days, for `restore_option`: only for somebody who can bring them back.
+#[utoipa::path(
+    get,
+    path = "/api/workspaces/{workspace_id}/properties/{property_id}",
+    tag = "properties",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("read")),
+        ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("property_id" = PropertyId, Path),
+    ),
+    responses(
+        (status = 200, description = "The property", body = PropertyDetails),
+        Refusals,
+    )
+)]
+pub(crate) async fn get_property(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PropertyPath { property_id }): PathParams<PropertyPath>,
+) -> Result<Json<PropertyDetails>, AppError> {
+    Ok(Json(state.db().property(&scope, property_id).await?))
+}
+
 /// Makes a property of the workspace, which any page can have a value of.
 ///
 /// `{"name": "Priority", "kind": "select", "options": ["High", "Low"]}`. A column of a database alone is made with `add_column`.
@@ -83,10 +118,11 @@ pub(crate) async fn create_property(
 
 /// Gives a property another name, or has a relation offer the rows of another database, wherever the property stands.
 ///
-/// What is left out stays. For a column of a database it takes `edit` on the database. A property of the workspace is changed by
-/// everybody but guests. `conflict`: its home has another one with this name, whatever its case and its
-/// accents, or it is of the workspace and the name is "Tags" (`field` is `name`); or it is the tags of the
-/// workspace, which cannot be changed. `bad_request`: `relates_to` for a property that is no relation, or that names no database.
+/// What is left out stays. The answer has `was`: send it as a request to undo the change. For a column of a database it takes
+/// `edit` on the database. A property of the workspace is changed by everybody but guests. `conflict`: its home has another one
+/// with this name, whatever its case and its accents, or a database would have two columns called so, or it is of the workspace
+/// and the name is "Tags" (`field` is `name`); or it is the tags of the workspace, which cannot be changed. `value_changed`: it is
+/// not what `expected_name` or `expected_relates_to` says. `bad_request`: `relates_to` for a property that is no relation, or that names no database.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/properties/{property_id}",
@@ -104,7 +140,7 @@ pub(crate) async fn create_property(
     ),
     request_body = ChangeProperty,
     responses(
-        (status = 200, description = "The changed property", body = Property),
+        (status = 200, description = "The changed property, and what it was", body = ChangedProperty),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -114,7 +150,7 @@ pub(crate) async fn change_property(
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PropertyPath { property_id }): PathParams<PropertyPath>,
     Body(change): Body<ChangeProperty>,
-) -> Result<Json<Property>, AppError> {
+) -> Result<Json<ChangedProperty>, AppError> {
     change.check()?;
     let changed = state.db().change_property(&scope, property_id, &change);
     Ok(Json(changed.await?))

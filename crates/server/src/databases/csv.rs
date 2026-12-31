@@ -8,8 +8,8 @@ use bytes::Bytes;
 use futures_util::stream;
 use serde::Deserialize;
 use zettel_api::{
-    AccessLevel, FileDisposition, FileName, NamedValue, PageId, Property, PropertyValue, ViewId,
-    WorkspaceId,
+    AccessLevel, Day, FileDisposition, FileName, NamedValue, PageId, Property, PropertyValue,
+    ViewId, WorkspaceId,
 };
 use zettel_db::Db;
 use zettel_db::rows::{RowsToSave, SavedRow};
@@ -22,10 +22,11 @@ use crate::error::Refusals;
 use crate::files::content_disposition;
 use crate::http::{PathParams, Query};
 
-/// `?view_id=`.
+/// `?view_id=&today=`.
 #[derive(Debug, Deserialize)]
 pub(crate) struct OfView {
     view_id: Option<ViewId>,
+    today: Option<Day>,
 }
 
 /// Downloads the rows of a view that the caller can open as CSV, with the names of options, people and
@@ -48,6 +49,7 @@ pub(crate) struct OfView {
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
         ("view_id" = Option<ViewId>, Query, description = "The view whose filter, order and columns the file has. Left out, it has all rows and all columns"),
+        ("today" = Option<Day>, Query, description = "The day that the filters of the view mean by `today`, for whoever asks. Left out, it is the day in UTC"),
     ),
     responses(
         (status = 200, description = "The rows", content(("text/csv"))),
@@ -58,11 +60,11 @@ pub(crate) async fn download_rows(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(DatabasePath { page_id }): PathParams<DatabasePath>,
-    Query(OfView { view_id }): Query<OfView>,
+    Query(OfView { view_id, today }): Query<OfView>,
 ) -> Result<Response, AppError> {
     let db = state.db();
     let page = db.page_access(&scope, page_id, AccessLevel::View).await?;
-    let file = db.rows_to_save(&page, view_id).await?;
+    let file = db.rows_to_save(&page, (view_id, today)).await?;
     let title = db.page(&page).await?.title;
     let name = content_disposition(FileDisposition::Attachment, &file_name(title.as_str())?);
     let name = HeaderValue::try_from(name).map_err(|error| AppError::Internal(error.into()))?;

@@ -16,7 +16,9 @@ describe("a page that is gone", () => {
     app.known.delete(plan.id);
     app.server.closeAll(4404);
     await settle(app);
-    expect(await screen.findByRole("heading", { name: /not found/i })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: /not found/i })).toBeInTheDocument(),
+    );
     expect(screen.queryByRole("textbox", { name: "Page text" })).not.toBeInTheDocument();
     // All that the tab had of it is there to copy, and the page says what became of it.
     const offer = await screen.findByRole("region", { name: NO_PAGE });

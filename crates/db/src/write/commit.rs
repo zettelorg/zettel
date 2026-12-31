@@ -7,7 +7,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 use zettel_api::{Made, UserId, WorkspaceId};
 
-use super::lasting::{Ready, Unstored};
+use super::lasting::{Ready, Unstored, undo};
 use super::places::{Entrance, Lane, Place};
 use crate::once::{By, Naming};
 use crate::public::Ended;
@@ -90,6 +90,11 @@ impl Open {
     pub(super) async fn is_by(&mut self, user: UserId) -> Result<(), DbError> {
         self.asked_by = AskedBy::Somebody(Author::at_browser(user));
         self.naming.is_by(&mut self.tx, user).await
+    }
+
+    /// See [`undo`].
+    pub(super) async fn undo(self) {
+        undo(self.tx).await;
     }
 
     pub(super) fn conn(&mut self) -> &mut PgConnection {

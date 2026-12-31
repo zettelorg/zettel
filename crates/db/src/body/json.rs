@@ -11,6 +11,7 @@ use zettel_doc::blocks::{count_letters, links};
 use super::PageContent;
 use crate::DbError;
 use crate::comments::Standing;
+use crate::inbox::Mentions;
 use crate::previews::life::link_key;
 
 /// Up to this size it takes less than a millisecond, and is done at once.
@@ -31,6 +32,8 @@ pub(super) struct ContentColumns {
     pub(super) letters: usize,
     /// The comment threads whose marks it has.
     pub(super) standing: Standing,
+    /// The people whom it mentions, each with the id of the mention.
+    pub(super) mentions: Mentions,
 }
 
 impl ContentColumns {
@@ -52,6 +55,7 @@ impl ContentColumns {
             web_links: links.web.iter().map(link_key).collect(),
             letters: count_letters(content.blocks()),
             standing: Standing::of(content.blocks()),
+            mentions: Mentions::of(content.blocks()),
         })
     }
 }
@@ -64,7 +68,7 @@ pub(crate) async fn read_blocks(json: String) -> Result<Vec<Block>, DbError> {
     .await
 }
 
-pub(super) async fn beside_others<T: Send + 'static>(
+pub(crate) async fn beside_others<T: Send + 'static>(
     size: usize,
     work: impl FnOnce() -> Result<T, DbError> + Send + 'static,
 ) -> Result<T, DbError> {

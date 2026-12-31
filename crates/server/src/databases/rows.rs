@@ -18,8 +18,8 @@ use crate::http::{Body, PathParams};
 /// `next` goes in `after` for more.
 ///
 /// A POST, so that no address says what somebody filters by. A row that the caller cannot open is not there, and nothing says
-/// so. With `group_by`, or by a view that is a board, the answer has the first rows of each group, and `groups` how many each has.
-/// A row changes its place in the list with its values, and the next part goes on after the last row of the one before all the
+/// so. With `group_by`, or by a view that has one, the answer has the first rows of each group, and `groups` how many each has, and
+/// the `value` that a row has there. A calendar is in no groups. With `page_ids` it says where these rows stand now. A row changes its place in the list with its values, and the next part goes on after the last row of the one before all the
 /// same. `bad_request`: a filter or a sort names something that the caller does not know or does not fit its kind, or `after`
 /// is from another list. `not_found`: the page is no database, or there is no such view.
 #[utoipa::path(

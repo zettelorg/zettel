@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 use zettel_api::{
-    ApiErrorCode, ChangeView, ChangedView, NewView, PageId, View, ViewId, ViewLayout,
+    ApiErrorCode, ChangeView, ChangedView, MissingInView, NewView, PageId, View, ViewId, ViewLayout,
 };
 use zettel_db::{DbError, Scope};
 
@@ -45,7 +45,9 @@ fn week(stage: &Stage) -> Value {
             { "property": "Goes with", "is": "none_of", "value": [stage.pages.extended] },
         ] }],
         "sorts": [{ "property": "Estimate", "direction": "descending" }, { "field": "title" }],
-        "columns": [{ "property": "Paid", "width": 80 }, { "property": "Priority" }],
+        "column_order": ["Paid", "Priority"],
+        "hidden": ["Shop"],
+        "widths": [{ "property": "Paid", "width": 80 }, { "field": "title", "width": 320 }],
         "after_view_id": stage.made.table,
     })
 }
@@ -98,7 +100,12 @@ async fn a_view_names_everything_by_its_id_and_a_change_of_it_can_be_undone() ->
     let same = change(&stage, member, view.id, json!({ "name": "This week" })).await?;
     assert_eq!((same.was, same.view.version), (None, version));
     let first = change(&stage, member, view.id, json!({ "position": "first" })).await?;
-    assert_eq!((first.was, first.view.version), (None, version));
+    assert_eq!(first.view.version, version, "its place is not what it says");
+    let back = first.was.context("it stood elsewhere")?;
+    assert_eq!(
+        (back.after_view_id, back.expected_version),
+        (Some(made.table), Some(version))
+    );
     assert_eq!(
         found(&stage, member, made.tasks).await?.views[0].id,
         view.id
@@ -138,8 +145,12 @@ async fn a_view_that_cannot_be_is_refused_with_what_can() -> Result<()> {
             "one of `property` and `field`",
         ),
         (
-            json!({ "name": "A", "columns": [{ "property": "Genre" }] }),
+            json!({ "name": "A", "hidden": ["Genre"] }),
             "you can see no property",
+        ),
+        (
+            json!({ "name": "A", "widths": [{ "field": "created_at", "width": 80 }] }),
+            "a view has widths of",
         ),
         (
             test("Estimate", "contains", json!("3")),
@@ -249,8 +260,17 @@ async fn a_view_outlives_what_it_names() -> Result<()> {
         .context("it is there")?;
     assert_eq!((left.date_property, left.in_part), (None, false));
     assert_eq!(
-        (left.filters.len(), left.sorts.len(), left.columns.len()),
-        (1, 1, 1)
+        (left.layout, left.missing),
+        (ViewLayout::Table, Some(MissingInView::DateProperty))
+    );
+    assert_eq!(
+        (
+            left.filters.len(),
+            left.sorts.len(),
+            left.column_order.len(),
+            left.widths.len()
+        ),
+        (1, 1, 1, 1)
     );
     stage.db.restore_property(owner, made.due).await?;
     let views = found(&stage, member, made.tasks).await?.views;

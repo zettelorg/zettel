@@ -12,11 +12,12 @@ use crate::blocks::small_number;
 use crate::lists::{a_few, a_few_if_any};
 use crate::newtypes::branded;
 use crate::parts::wire_list;
+use crate::setup::rows_body;
 use crate::text::wire_text;
 use crate::tree::{as_page_line, page_line};
-use crate::view::setup_body;
 use crate::{
-    ChangeRows, Day, NamedValue, PageId, PageNode, PropertyRef, SaidValue, ViewId, WrongField,
+    ChangeRows, Day, ListEnd, NamedValue, PageId, PageNode, PropertyOrNone, PropertyRef, SaidValue,
+    ViewId, WrongField,
 };
 
 /// Whether a row has to fit all of some tests, or any one of them.
@@ -211,6 +212,19 @@ pub enum RowGroup {
 #[ts(type = "string")]
 pub struct GroupKey(RowGroup);
 
+impl RowGroup {
+    /// What a row has that is under it and under nothing else, in the words of a request.
+    #[must_use]
+    pub fn value(self) -> SaidValue {
+        match self {
+            Self::None => SaidValue::none(),
+            Self::Thing(id) => SaidValue::Text(id.to_string()),
+            Self::Ticked => SaidValue::Ticked(true),
+            Self::Unticked => SaidValue::Ticked(false),
+        }
+    }
+}
+
 /// Why a text is no [`GroupKey`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("a group is the id of an option or of a person, `true`, `false` or `none`")]
@@ -258,9 +272,10 @@ small_number! {
     RowLimit(u16, "u16"), "the limit of a list of rows", 1..=1000
 }
 
-setup_body! {
+rows_body! {
     /// Which rows of a database, and in what order. Without any of it: all rows, in the order that people gave them by hand.
     /// With `view_id` it is what that view shows, and whatever else is said here stands in place of what the view says.
+    /// With `from` or `to` the rows are in no groups.
     pub struct SearchRows {
         /// One of the views in `get_database`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -287,7 +302,9 @@ setup_body! {
         #[schema(nullable = false)]
         #[ts(optional)]
         pub to: Option<Day>,
-        /// Only those of these rows that belong to the list: for whoever hears that they have changed.
+        /// Only these rows, as far as the list has them, each with where it stands: `after_page_id`, the row right before it, or
+        /// `position` for the first. In groups that is within its group, and `count` and `groups` say how many there are now of
+        /// all rows. For whoever hears that some have changed. It goes with neither `after` nor `limit`.
         #[serde(
             default,
             deserialize_with = "some_rows",
@@ -306,6 +323,11 @@ setup_body! {
         #[schema(nullable = false)]
         #[ts(optional)]
         pub limit: Option<RowLimit>,
+        /// The values to have of each row, in this order, by the names of the columns. Left out, all that the view shows.
+        #[serde(default, deserialize_with = "crate::setup::some_columns", skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false, max_items = 100)]
+        #[ts(optional)]
+        pub columns: Option<Vec<PropertyRef>>,
     }
 }
 
@@ -325,8 +347,30 @@ impl SearchRows {
     ///
     /// # Errors
     ///
-    /// If they end before they begin.
+    /// If they end before they begin, and for what does nothing beside something else that is said.
     pub fn days(&self) -> Result<Option<ShownDays>, WrongField> {
+        let wrong = |field, message| Err(WrongField { field, message });
+        if self.page_ids.is_some() && self.after.is_some() {
+            return wrong(
+                "after",
+                "`page_ids` gives all of these rows at once: leave `after` out",
+            );
+        }
+        if self.page_ids.is_some() && self.limit.is_some() {
+            return wrong(
+                "limit",
+                "`page_ids` gives all of these rows at once: leave `limit` out",
+            );
+        }
+        let is_grouped = |by: &PropertyOrNone| by.property().is_some();
+        if (self.from.is_some() || self.to.is_some())
+            && (self.group.is_some() || self.group_by.as_ref().is_some_and(is_grouped))
+        {
+            return wrong(
+                "from",
+                "the rows of some days are in no groups: leave out `from` and `to`, or `group` and `group_by`",
+            );
+        }
         let (from, to) = (self.from, self.to);
         if from.zip(to).is_some_and(|(from, to)| from > to) {
             return Err(WrongField {
@@ -349,13 +393,34 @@ page_line! {
         #[schema(nullable = false)]
         #[ts(optional)]
         pub group: Option<GroupKey>,
+        /// The row right before it in the list, or in its group. Only for `page_ids`, and left out for the first.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub after_page_id: Option<PageId>,
+        /// `first`, if none is before it. Only for `page_ids`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub position: Option<ListEnd>,
     }
+}
+
+/// Where a row is in a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RowStands {
+    pub group: Option<GroupKey>,
+    /// The row before it, for whoever has asked where it is. `Some(None)`: there is none.
+    pub after: Option<Option<PageId>>,
 }
 
 impl Row {
     #[must_use]
-    pub fn new(page: PageNode, values: Vec<NamedValue>, group: Option<GroupKey>) -> Self {
-        as_page_line!(PageNode {} = page; Row { values, group })
+    pub fn new(page: PageNode, values: Vec<NamedValue>, stands: RowStands) -> Self {
+        let RowStands { group, after } = stands;
+        let position = (after == Some(None)).then_some(ListEnd::First);
+        let after_page_id = after.flatten();
+        as_page_line!(PageNode {} = page; Row { values, group, after_page_id, position })
     }
 }
 
@@ -363,12 +428,14 @@ impl Row {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct RowsGroup {
     pub group: GroupKey,
+    /// What a row has of the property when it is in this group: the value to send with `move_row` for a row that is dragged here.
+    pub value: SaidValue,
     /// What the option or the person is called. `null` for a checkbox and for the rows without a value.
     pub name: Option<String>,
     /// How many rows it has that you can open.
     pub count: u32,
     /// Where the group goes on: send it as `after`, together with this `group`. `null` if all of its rows are here, and for a
-    /// group after the first 40 with rows, of which none are: ask for that `group` alone.
+    /// group after the first 40 with rows, of which none are: ask for that `group` alone. Always `null` for `page_ids`.
     pub next: Option<RowPlace>,
 }
 

@@ -12,7 +12,6 @@ use zettel_api::ImportItemFilter;
 use zettel_db::Db;
 use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
 use zettel_server::{Cpu, Search};
-use zettel_test_support::TestDb;
 
 use super::complete::complete;
 use super::facts;
@@ -53,19 +52,21 @@ struct Question {
     body: Value,
 }
 
-/// How much one server is asked before another takes its place. It counts what a program asks for, and lets it
-/// wait after some hundred requests.
+/// How much one server is asked by a program before another takes its place. It counts what a program asks for, and lets it
+/// wait after some hundred requests. To make one takes as long as fifty of them.
 const ONE_SERVER: usize = 300;
 
 /// One reading of everything by one caller.
 struct Reading<'a> {
-    db: &'a TestDb,
+    db: &'a Db,
     /// Made for this reading of the database. All callers search in it, each as they may.
     search: &'a Search,
     app: App,
     /// How often this server was asked.
     asked: usize,
     truth: &'a Truth,
+    /// The things that are asked about: all of them, or some.
+    about: &'a Truth,
     /// What is said about the pages, at this moment.
     threads: &'a [Thread],
     caller: &'a Caller,
@@ -77,7 +78,7 @@ struct Reading<'a> {
 impl Reading<'_> {
     async fn ask(&mut self, operation: &Operation, question: &Question) -> Result<Answer> {
         let Question { uri, body, .. } = question;
-        if self.asked == ONE_SERVER {
+        if self.asked == ONE_SERVER && self.caller.token().is_some() {
             let app = App::with_search(self.db, self.search);
             (self.app, self.asked) = (app, 0);
         }
@@ -148,7 +149,7 @@ impl Reading<'_> {
     /// Everything that a path can be about, each with the ids that go into it: the first of them decides who
     /// may know of it. `None` for a path that names nothing.
     fn things(&self, path: &str) -> Option<Vec<Vec<(&'static str, Uuid)>>> {
-        let truth = self.truth;
+        let truth = self.about;
         let page = |id: Uuid| ("{page_id}", id);
         Some(if path.contains("{file_id}") {
             let files = truth.files.iter();
@@ -160,7 +161,9 @@ impl Reading<'_> {
                 .flat_map(|(file, other)| [named(file.page, file), named(other.id, file)])
                 .collect()
         } else if path.contains("{thread_id}") {
-            said::addresses(self.threads, &truth.pages)
+            let of_these = |it: &&Thread| truth.pages.iter().any(|page| page.id == it.page);
+            let threads = self.threads.iter().filter(of_these).cloned();
+            said::addresses(&threads.collect::<Vec<_>>(), &truth.pages)
         } else if path.contains("{version_id}") {
             // One of each page: another one of it says the same to everybody.
             let versions: BTreeMap<_, _> = truth.versions.iter().map(|it| (it.page, it)).collect();
@@ -181,6 +184,9 @@ impl Reading<'_> {
             let turns = talks.flat_map(|it| it.turns.iter().map(|turn| (it.id, *turn)));
             let named = |(talk, turn)| vec![("{conversation_id}", talk), ("{turn_id}", turn)];
             turns.map(named).collect()
+        } else if path.contains("{property_id}") {
+            let all = truth.properties.properties.iter();
+            all.map(|it| vec![("{property_id}", it.id)]).collect()
         } else if path.contains("{conversation_id}") {
             let talks = truth.talks.iter();
             talks.map(|it| vec![("{conversation_id}", it.id)]).collect()
@@ -210,7 +216,7 @@ impl Reading<'_> {
             match (parameter.place, parameter.name.as_str()) {
                 (Place::Path, _) => {}
                 (Place::Query, "ids") => {
-                    let ids: Vec<_> = (self.truth.pages.iter())
+                    let ids: Vec<_> = (self.about.pages.iter())
                         .map(|page| page.id.to_string())
                         .collect();
                     let parts = ids
@@ -251,7 +257,7 @@ impl Reading<'_> {
                 // Of a tag. Nobody finds one by its name that they do not know of.
                 (Place::Query, "name") => {
                     let names = self
-                        .truth
+                        .about
                         .tags
                         .iter()
                         .map(|tag| tag.name.replace(' ', "%20"));
@@ -260,10 +266,12 @@ impl Reading<'_> {
                 }
                 // Of a database, by the address of every database and of every other page.
                 (Place::Query, "view_id") => {
-                    let views = self.truth.databases.views.iter().map(|(_, view)| *view);
+                    let views = self.about.databases.views.iter().map(|(_, view)| *view);
                     let views = views.chain([Uuid::now_v7()]);
                     queries.extend(views.map(|view| format!("?view_id={view}")));
                 }
+                // It says which rows are in the file, and nothing about anybody.
+                (Place::Query, "today") => queries.push("?today=2026-05-01".to_owned()),
                 (Place::Query, name) => bail!("teach this test what {name} is"),
             }
         }
@@ -282,8 +290,8 @@ impl Reading<'_> {
             Body::Bytes => bail!("a file is no question"),
         };
         Ok(match schema {
-            "SearchRequest" => searched::questions(self.truth),
-            "SearchRows" => rows::questions(self.truth),
+            "SearchRequest" => searched::questions(self.about),
+            "SearchRows" => rows::questions(self.about),
             // Only for an admin of the server, who may know which workspaces there are, and not what is in them.
             "SsoRuleEdit" => ["a", "b", "nowhere"]
                 .map(|workspace| {
@@ -301,7 +309,7 @@ impl Reading<'_> {
     fn questions(&self, operation: &Operation) -> Result<Vec<Question>> {
         let bodies = self.bodies(operation)?;
         let queries = if page_tree::is_asked(operation) {
-            page_tree::queries(self.truth)
+            page_tree::queries(self.about)
         } else {
             let plain = |text| page_tree::Query {
                 about: None,
@@ -310,7 +318,7 @@ impl Reading<'_> {
             };
             self.queries(operation)?.into_iter().map(plain).collect()
         };
-        let databases = &self.truth.databases;
+        let databases = &self.about.databases;
         let mut questions = Vec::new();
         for (id, address) in self.addresses(operation)?.into_iter().rev() {
             for query in &queries {
@@ -384,11 +392,11 @@ impl Tally {
     }
 }
 
-/// How many callers read at the same time, each on a thread of its own.
-const AT_ONCE: usize = 8;
+/// How many callers read at the same time, each on a thread of its own. Two thirds of the time they wait for Postgres.
+const AT_ONCE: usize = 12;
 
 /// Runs these on [`AT_ONCE`] threads, each of which takes the next one when it is done with one, and waits for them all.
-/// Most of the time goes into working out what an answer may say, so readers that take turns on one thread wait for each
+/// The other third goes into working out what an answer may say, so readers that take turns on one thread wait for each
 /// other. The test that calls this has a runtime with several threads: it is that one which goes on with what the
 /// readers wait for.
 fn side_by_side<T: Send>(readings: Vec<impl Future<Output = T> + Send>) -> Vec<T> {
@@ -409,25 +417,40 @@ fn side_by_side<T: Send>(readings: Vec<impl Future<Output = T> + Send>) -> Vec<T
     })
 }
 
-/// Reads every route as each of these and fails with everything that is wrong. `workspace` is in every path.
+/// Reads every route about all that there is: see [`everything_about`].
 pub(super) async fn everything(
+    asked: (&Stage, Readers),
+    workspace: Uuid,
+    truth: &Truth,
+    tally: &mut Tally,
+) -> Result<()> {
+    everything_about(truth, asked, workspace, truth, tally).await
+}
+
+/// Reads every route about the things of `about`, which are some of those in `truth`, as each of these, and fails with
+/// everything that is wrong. `workspace` is in every path.
+pub(super) async fn everything_about(
+    about: &Truth,
     (stage, readers): (&Stage, Readers),
     workspace: Uuid,
     truth: &Truth,
     tally: &mut Tally,
 ) -> Result<()> {
     let mut problems = Vec::new();
-    let search = Search::in_memory(Db::from_pool(stage.db.pool().clone()), Cpu::default());
+    // With as many connections as a server has: those of the test are fewer than its readers.
+    let db = zettel_db::connect_to_change(&stage.db.url()).await?;
+    let search = Search::in_memory(db.clone(), Cpu::default());
     let threads = said::threads(&stage.db).await?;
     let readings = stage.readers(readers).map(|caller| {
-        let truth = (truth, threads.as_slice());
-        read_as((stage, &search), workspace, truth, caller)
+        let truth = (truth, about, threads.as_slice());
+        read_as((stage, &db, &search), workspace, truth, caller)
     });
     for read in side_by_side(readings.collect()) {
         let (counted, found) = read?;
         tally.add(counted);
         problems.extend(found);
     }
+    db.close().await;
     ensure!(
         problems.is_empty(),
         "{} problems:\n{}",
@@ -439,18 +462,19 @@ pub(super) async fn everything(
 
 /// What one caller reads, and what is wrong with it.
 async fn read_as(
-    (stage, search): (&Stage, &Search),
+    (stage, db, search): (&Stage, &Db, &Search),
     workspace: Uuid,
-    (truth, threads): (&Truth, &[Thread]),
+    (truth, about, threads): (&Truth, &Truth, &[Thread]),
     caller: &Caller,
 ) -> Result<(Tally, Vec<String>)> {
     let mut problems = Vec::new();
     let mut reading = Reading {
-        db: &stage.db,
+        db,
         search,
-        app: App::with_search(&stage.db, search),
+        app: App::with_search(db, search),
         asked: 0,
         truth,
+        about,
         threads,
         caller,
         known: truth
@@ -510,6 +534,7 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/pages/{page_id}/threads",
         "/pages/{page_id}/threads/{thread_id}",
         "/properties",
+        "/properties/{property_id}",
         "/public-links",
         "/pages/{page_id}/versions",
         "/pages/{page_id}/versions/{version_id}",

@@ -100,6 +100,7 @@ mod personal;
 mod place;
 mod previews;
 mod property;
+mod property_option;
 mod public;
 mod public_change;
 mod row_changes;
@@ -110,6 +111,7 @@ mod scim;
 mod search;
 mod secret;
 mod sent_file;
+mod setup;
 mod several;
 mod sharing;
 mod signs;
@@ -184,8 +186,8 @@ pub use conversation::{
     AiTurnStanding, AiTurnState, NewAiConversation, NewAiTurn, kept_of_answer,
 };
 pub use database::{
-    ColumnAndPlace, ColumnDraft, Database, DatabaseDraft, DatabaseParts, MoveColumn, NewColumn,
-    NewDatabase, PageKind,
+    ColumnAndPlace, ColumnDraft, Database, DatabaseDraft, DatabaseParts, MoveColumn, MovedColumn,
+    NewColumn, NewDatabase, PageKind,
 };
 pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode, WrongBody, WrongField};
@@ -260,9 +262,12 @@ pub use previews::{
     LinkPreviewState, LinkPreviewUse, PreviewDescription, PreviewHost, PreviewTitle,
 };
 pub use property::{
-    ChangeOption, ChangeProperty, DatabaseOrNone, DeletedProperty, ListPlace, NewOption,
-    NewProperty, NewPropertyKind, OptionEdit, OptionName, Property, PropertyDraft, PropertyHome,
-    PropertyKind, PropertyList, PropertyName, PropertyOption, PropertyRef,
+    ChangeProperty, ChangedProperty, DatabaseOrNone, DeletedProperty, ListPlace, NewProperty,
+    NewPropertyKind, Property, PropertyDetails, PropertyDraft, PropertyHome, PropertyKind,
+    PropertyList, PropertyName, PropertyRef,
+};
+pub use property_option::{
+    ChangeOption, ChangedOption, DeletedOption, NewOption, OptionEdit, OptionName, PropertyOption,
 };
 pub use public::{
     CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
@@ -277,11 +282,13 @@ pub use public_change::{
     PublicLinkNameInput,
 };
 pub use row_changes::{
-    ChangeRows, ChangedRows, MoveRow, NewRow, RowDraft, RowMove, RowPage, RowValues, RowWas,
+    ChangeRows, ChangedRow, ChangedRows, MoveRow, NewRow, RowDraft, RowMove, RowPage, RowValues,
+    RowWas,
 };
 pub use rows::{
     Comparison, Direction, FilterGroup, Fits, GroupKey, MAX_FILTERS, Row, RowField, RowGroup,
-    RowLimit, RowList, RowPlace, RowSort, RowSubject, RowTest, RowsGroup, SearchRows, ShownDays,
+    RowLimit, RowList, RowPlace, RowSort, RowStands, RowSubject, RowTest, RowsGroup, SearchRows,
+    ShownDays,
 };
 pub use said_person::{PersonByWord, SaidPerson};
 pub use saying::{
@@ -302,6 +309,7 @@ pub use secret::{
     ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, ScimSecret, SecretUrl, SetupToken,
 };
 pub use sent_file::{AndFiles, FileContent, FileContentError, FileSource, NewFile, SentFile};
+pub use setup::{ColumnWidth, Pixels, PropertyOrNone, SaidRows, SaidSetup, WrongWidth};
 pub use several::{
     MovePages, MovedPages, PagesMove, PagesNow, PagesRestore, PagesTagging, PagesWere, PlacedPage,
     ReadersOfPages, SeveralPages, TagPages, TaggedPages, TagsOfPage, TrashPages, TrashedPages,
@@ -354,8 +362,8 @@ pub use version::{
     VersionNameInput,
 };
 pub use view::{
-    ChangeView, ChangedView, NewView, Pixels, PropertyOrNone, SaidSetup, ShownColumn, View,
-    ViewLayout, ViewName, ViewSeen, ViewSetup, WrongWidth,
+    ChangeView, ChangedView, MissingInView, NewView, View, ViewLayout, ViewName, ViewSeen,
+    ViewSetup,
 };
 pub use words::UnknownWord;
 pub use workspace::{NewWorkspace, UpdateWorkspace, WorkspaceRole, WorkspaceSummary};
@@ -468,6 +476,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     sent_file::export(&config)?;
     tags::export(&config)?;
     property::export(&config)?;
+    property_option::export(&config)?;
     value::export(&config)?;
     view::export(&config)?;
     row_changes::export(&config)?;

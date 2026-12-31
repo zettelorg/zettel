@@ -74,6 +74,12 @@ impl TestPostgres {
     /// not 4,096 times: a build without optimizations took 50 ms of the
     /// processor for each connection, and a test opens a dozen.
     ///
+    /// Postgres does not clear away and count by itself (`autovacuum`): it would
+    /// whenever it has a moment, and a test that looks at a plan, or at how much
+    /// a statement reads, would depend on that. While it works on a table it
+    /// also sees every row that was there before, so an index leads everybody
+    /// past the ones that are gone. A test that needs counts says `ANALYZE`.
+    ///
     /// # Errors
     ///
     /// Fails if Docker is unreachable or the container does not become ready.
@@ -89,6 +95,8 @@ impl TestPostgres {
                 "full_page_writes=off",
                 "-c",
                 "max_connections=300",
+                "-c",
+                "autovacuum=off",
             ])
             .with_env_var("POSTGRES_INITDB_ARGS", "-c scram_iterations=1")
             .with_label(LABEL_KEY, LABEL_VALUE)

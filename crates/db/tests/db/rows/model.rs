@@ -1,11 +1,11 @@
 //! Filters and orders beside a simple model in memory: some hundred random questions about rows with random values, each
-//! answered a second time here, by going through the rows as a person would.
+//! answered a second time here, by going through the rows as a person would. Between two parts of a list others are at work.
 
 use std::cmp::Ordering;
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use zettel_api::PageId;
+use zettel_api::{ListPlace, NewColumn, PageId, RowDraft};
 
 use super::ask;
 use crate::properties::{Stage, set};
@@ -41,12 +41,49 @@ struct Line {
     ticked: bool,
     status: Option<usize>,
     kinds: Vec<&'static str>,
+    /// Which of the people, of the tags and of the pages.
+    who: Vec<usize>,
+    tags: Vec<usize>,
+    pages: Vec<usize>,
 }
 
 const TITLES: [&str; 5] = ["", "Seeds", "seeds and beds", "Résumé", "Zebra"];
 const TEXTS: [&str; 5] = ["Ask Ana", "ask ana first", "RESUME", "straße", "10"];
 const STATUS: [&str; 3] = ["Doing", "Waiting", "Finished"];
 const KINDS: [&str; 2] = ["Orchard", "House"];
+
+const TAGS: [&str; 3] = ["Spring", "Summer", "Winter"];
+
+/// Some of three things.
+fn some_of_three(chance: &mut Chance) -> Vec<usize> {
+    (0..3).filter(|_| chance.below(3) == 0).collect()
+}
+
+/// The things that rows name, as a request says them: people, tags and pages.
+struct Things {
+    people: [String; 3],
+    pages: [PageId; 3],
+}
+
+impl Things {
+    /// In the order of their names, as groups are.
+    fn of(stage: &Stage) -> Self {
+        let a = &stage.world.a;
+        Self {
+            people: [&a.admin, &a.member, &a.owner].map(|actor| actor.id.0.to_string()),
+            pages: [stage.pages.root, stage.pages.extended, stage.made.novel],
+        }
+    }
+
+    fn said(&self, of: &str, some: &[usize]) -> Value {
+        let all = some.iter().map(|at| match of {
+            "Who" => self.people[*at].clone(),
+            "Tags" => TAGS[*at].to_owned(),
+            _ => self.pages[*at].0.to_string(),
+        });
+        all.collect()
+    }
+}
 
 /// Case and the marks on letters make no difference, for the letters that are used here.
 fn folded(text: &str) -> String {
@@ -62,6 +99,12 @@ async fn fill(stage: &Stage, chance: &mut Chance) -> Result<Vec<Line>> {
     for old in [stage.made.seeds, stage.made.beds, stage.made.payroll] {
         stage.db.trash_page(member, old).await?;
     }
+    let tags: NewColumn = serde_json::from_value(json!({ "property": "Tags" }))?;
+    stage
+        .db
+        .add_column(member, tasks, &tags.try_into()?)
+        .await?;
+    let things = Things::of(stage);
     let mut lines = Vec::new();
     for at in 0..40 {
         let first = 1 + chance.below(9);
@@ -81,6 +124,9 @@ async fn fill(stage: &Stage, chance: &mut Chance) -> Result<Vec<Line>> {
                 .filter(|(n, _)| kinds >> n & 1 == 1)
                 .map(|(_, it)| it)
                 .collect(),
+            who: some_of_three(chance),
+            tags: some_of_three(chance),
+            pages: some_of_three(chance),
         };
         let days = line
             .days
@@ -92,6 +138,9 @@ async fn fill(stage: &Stage, chance: &mut Chance) -> Result<Vec<Line>> {
             "Paid": line.ticked,
             "Status": line.status.map(|at| STATUS[at]).unwrap_or_default(),
             "Kind": line.kinds,
+            "Who": things.said("Who", &line.who),
+            "Tags": things.said("Tags", &line.tags),
+            "Goes with": things.said("Goes with", &line.pages),
         });
         let draft = zettel_api::RowDraft {
             title: line.title.to_owned().try_into()?,
@@ -108,8 +157,8 @@ async fn fill(stage: &Stage, chance: &mut Chance) -> Result<Vec<Line>> {
 type Judge = Box<dyn Fn(&Line) -> bool>;
 
 /// A test as a request says it, and as the model does.
-fn test(chance: &mut Chance) -> (Value, Judge) {
-    match chance.below(6) {
+fn test(chance: &mut Chance, things: &Things) -> (Value, Judge) {
+    match chance.below(7) {
         0 => {
             let words = chance.one(&[
                 "seed", "RÉS", "ask ana", "Strasse", "10", "resume", "nowhere",
@@ -203,6 +252,29 @@ fn test(chance: &mut Chance) -> (Value, Judge) {
                 Box::new(judge),
             )
         }
+        5 => {
+            let of = chance.one(&["Who", "Tags", "Goes with"]);
+            let is = chance.one(&["any_of", "none_of", "empty", "filled"]);
+            let some = some_of_three(chance);
+            let has = move |line: &Line| match of {
+                "Who" => line.who.clone(),
+                "Tags" => line.tags.clone(),
+                _ => line.pages.clone(),
+            };
+            let value = (!matches!(is, "empty" | "filled")).then(|| things.said(of, &some));
+            let judge = move |line: &Line| {
+                let has = has(line);
+                match is {
+                    "empty" => has.is_empty(),
+                    "filled" => !has.is_empty(),
+                    is => has.iter().any(|at| some.contains(at)) == (is == "any_of"),
+                }
+            };
+            (
+                json!({ "property": of, "is": is, "value": value }),
+                Box::new(judge),
+            )
+        }
         _ => {
             let (kind, is) = (
                 chance.one(&KINDS),
@@ -260,17 +332,146 @@ fn compare(sorts: &[(&str, bool)], one: &Line, other: &Line) -> Ordering {
     one.at.cmp(&other.at)
 }
 
+/// The groups of the model by this property, in their order, each with whether a row is under it.
+fn groups(by: &str) -> Vec<(Option<&'static str>, Judge)> {
+    let named = |names: [&'static str; 3], of: fn(&Line) -> Vec<usize>| {
+        let named = names.into_iter().enumerate().map(move |(at, name)| {
+            let judge: Judge = Box::new(move |line: &Line| of(line).contains(&at));
+            (Some(name), judge)
+        });
+        let none: Judge = Box::new(move |line: &Line| of(line).is_empty());
+        named.chain([(None, none)]).collect()
+    };
+    match by {
+        "Paid" => vec![
+            (None, Box::new(|line: &Line| !line.ticked)),
+            (None, Box::new(|line: &Line| line.ticked)),
+        ],
+        "Who" => named(["admin-a", "member-a", "owner-a"], |line| line.who.clone()),
+        _ => named(STATUS, |line| line.status.into_iter().collect()),
+    }
+}
+
+/// What people do meanwhile that moves no row beside another one.
+async fn meddle(stage: &Stage, chance: &mut Chance) -> Result<()> {
+    let (made, member) = (&stage.made, &stage.member);
+    match chance.below(4) {
+        0 => {
+            // An option comes, and may go again.
+            let new = json!({ "name": format!("Option {}", chance.below(1_000_000)) });
+            let new = serde_json::from_value(new)?;
+            let to = chance.one(&[
+                ListPlace::First,
+                ListPlace::After(made.doing),
+                ListPlace::Last,
+            ]);
+            let option = stage
+                .db
+                .create_option(member, made.status, (&new, to))
+                .await?;
+            stage
+                .db
+                .delete_option(&stage.owner, (made.status, option.id))
+                .await?;
+        }
+        1 => {
+            // All options and all rows get other places, in the order that they have.
+            for renumber in [
+                "UPDATE property_options o SET position = 'c' || lpad(n.nth::text, 2, '0') || '1'
+                   FROM (SELECT id, 10 + $1::int + row_number() OVER (ORDER BY position, id) AS nth FROM property_options) n WHERE n.id = o.id",
+                "UPDATE pages p SET position = 'd' || lpad(n.nth::text, 3, '0') || '1'
+                   FROM (SELECT id, 100 + $1::int + row_number() OVER (ORDER BY position, id) AS nth FROM pages
+                          WHERE parent_id = (SELECT id FROM pages WHERE title = 'Tasks')) n WHERE n.id = p.id",
+            ] {
+                let by = chance.below(20).to_string();
+                stage.test_db.run(renumber, &[&by]).await?;
+            }
+        }
+        2 => {
+            let row =
+                json!({ "title": "Seeds", "values": { "Shop": "https://example.org/hidden" } });
+            let row = RowDraft::read(serde_json::from_value(row)?, made.tasks)?;
+            let row = stage.db.create_row(member, made.tasks, &row).await?;
+            stage.db.trash_page(member, row.id).await?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// All rows of a list, one part after the other, while others are at work.
+async fn in_parts(
+    stage: &Stage,
+    chance: &mut Chance,
+    mut body: Value,
+) -> Result<(Vec<PageId>, u32)> {
+    let (mut found, mut count) = (Vec::new(), None);
+    loop {
+        let part = ask(stage, &stage.member, stage.made.tasks, body.clone()).await?;
+        assert_eq!(*count.get_or_insert(part.count), part.count, "{body}");
+        found.extend(part.items.iter().map(|row| row.id));
+        let Some(next) = part.next else { break };
+        body["after"] = json!(next);
+        assert!(found.len() < 50, "it has no end: {body}");
+        if chance.below(3) == 0 {
+            meddle(stage, chance).await?;
+        }
+    }
+    Ok((found, count.unwrap_or_default()))
+}
+
+/// The same question in groups: what each is called, how many rows it has, and all of these, one part after the other.
+async fn in_groups(
+    stage: &Stage,
+    chance: &mut Chance,
+    (body, expected): (&Value, &[&Line]),
+) -> Result<()> {
+    let by = chance.one(&["Status", "Who", "Paid"]);
+    let mut body = body.clone();
+    body["group_by"] = by.into();
+    let whole = ask(stage, &stage.member, stage.made.tasks, body.clone()).await?;
+    assert_eq!(usize::try_from(whole.count)?, expected.len(), "{body}");
+    let mut of_model = groups(by);
+    if by == "Who" {
+        // Of people there are those whom some row names.
+        of_model.retain(|(name, judge)| name.is_none() || expected.iter().any(|line| judge(line)));
+    }
+    let names: Vec<_> = whole.groups.iter().map(|it| it.name.as_deref()).collect();
+    let expected_names: Vec<_> = of_model.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, expected_names, "{body}");
+    for (group, (_, judge)) in whole.groups.iter().zip(&of_model) {
+        let rows = expected.iter().filter(|line| judge(line));
+        let rows: Vec<PageId> = rows.map(|line| line.id).collect();
+        let mut of_one = body.clone();
+        of_one["group"] = json!(group.group);
+        let (found, count) = in_parts(stage, chance, of_one.clone()).await?;
+        assert_eq!(found, rows, "{of_one}");
+        assert_eq!((count, group.count), (u32::try_from(rows.len())?, count));
+        // Each row knows the one before it.
+        of_one["page_ids"] = json!(rows.iter().take(3).collect::<Vec<_>>());
+        of_one.as_object_mut().context("a body")?.remove("limit");
+        let stands = ask(stage, &stage.member, stage.made.tasks, of_one).await?;
+        let stands = stands.items.iter().map(|row| (row.id, row.after_page_id));
+        let before = std::iter::once(None).chain(rows.iter().copied().map(Some));
+        let expected: Vec<_> = rows.iter().copied().zip(before).take(3).collect();
+        assert_eq!(stands.collect::<Vec<_>>(), expected);
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn every_question_has_the_rows_that_a_person_would_find() -> Result<()> {
     let stage = Stage::new().await?;
     let chance = &mut Chance(20_261_230);
     let lines = fill(&stage, chance).await?;
+    let things = Things::of(&stage);
     let mut found_some = 0;
     for round in 0..150 {
         let (any, any_inside) = (chance.below(2) == 0, chance.below(2) == 0);
-        let (said, judges): (Vec<_>, Vec<_>) = (0..chance.below(4)).map(|_| test(chance)).unzip();
+        let (said, judges): (Vec<_>, Vec<_>) =
+            (0..chance.below(4)).map(|_| test(chance, &things)).unzip();
         let (inside, judges_inside): (Vec<_>, Vec<_>) =
-            (0..chance.below(3)).map(|_| test(chance)).unzip();
+            (0..chance.below(3)).map(|_| test(chance, &things)).unzip();
         let sorts: Vec<(&str, bool)> = (0..chance.below(4))
             .map(|_| {
                 let by = chance.one(&["title", "Remarks", "Estimate", "Due", "Paid", "Status"]);
@@ -297,27 +498,15 @@ async fn every_question_has_the_rows_that_a_person_would_find() -> Result<()> {
         }
         let mut expected: Vec<&Line> = lines.iter().filter(|line| fits(any, &all, line)).collect();
         expected.sort_by(|one, other| compare(&sorts, one, other));
+        if round % 3 == 0 {
+            in_groups(&stage, chance, (&body, &expected)).await?;
+        }
         let expected: Vec<PageId> = expected.iter().map(|line| line.id).collect();
 
         // In parts, which together have every row once and in its place.
-        let mut found = Vec::new();
-        loop {
-            let part = ask(&stage, &stage.member, stage.made.tasks, body.clone()).await;
-            let part = part.with_context(|| format!("round {round}: {body}"))?;
-            assert_eq!(
-                usize::try_from(part.count)?,
-                expected.len(),
-                "round {round}: {body}"
-            );
-            found.extend(part.items.iter().map(|row| row.id));
-            let Some(next) = part.next else { break };
-            body["after"] = json!(next);
-            assert!(
-                found.len() <= expected.len(),
-                "round {round}: it has no end"
-            );
-        }
+        let (found, count) = in_parts(&stage, chance, body.clone()).await?;
         assert_eq!(found, expected, "round {round}: {body}");
+        assert_eq!(usize::try_from(count)?, expected.len());
         found_some += usize::from(!found.is_empty());
     }
     assert!(

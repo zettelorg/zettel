@@ -7,8 +7,9 @@ use uuid::Uuid;
 
 use super::known::Known;
 use super::people::Caller;
+use super::properties::Choice;
 use super::steps::{Gain, Step, Steps};
-use super::truth::{EDIT, Truth};
+use super::truth::{EDIT, FULL, Truth};
 
 /// A refusal of one of these lists the names of the properties and the options that there are, for whoever may know them.
 pub(super) fn choices(truth: &Truth, caller: &Caller, step: &Step) -> Known {
@@ -17,7 +18,8 @@ pub(super) fn choices(truth: &Truth, caller: &Caller, step: &Step) -> Known {
         return Known {
             marks: known.marks,
             ..Known::default()
-        };
+        }
+        .and(truth.properties.names_to_put_back(caller));
     }
     Known::default()
 }
@@ -57,12 +59,73 @@ impl Steps {
         Some(json!({ name: value }))
     }
 
+    /// A property or an option goes, or comes back. The log says so to admins, and names a column to nobody but its readers.
+    fn on_a_property<'a>(
+        &mut self,
+        truth: &Truth,
+        callers: &'a [Caller],
+    ) -> Option<(&'a Caller, Step)> {
+        let property = self.chance.of(&truth.properties.properties)?;
+        let workspace = self.workspace;
+        let caller = self.caller(callers, |it| match property.home {
+            Some(database) => truth
+                .page(database)
+                .is_some_and(|page| truth.on_page(it, page) == FULL),
+            None => matches!(truth.role(workspace, it.user), Some("admin" | "owner")),
+        });
+        let mut at = format!("/properties/{}", property.id);
+        let all = &truth.properties;
+        let of_it = |option: &&Choice| option.property == property.id;
+        let options: Vec<_> = all.options.iter().filter(of_it).collect();
+        let scrapped: Vec<_> = all.scrapped.iter().filter(of_it).collect();
+        let step = if property.is_deleted {
+            at += "/restore";
+            self.step(
+                "restore a property",
+                Method::POST,
+                &at,
+                Value::Null,
+                Gain::Nobody,
+            )
+        } else if let Some(option) = self.chance.of(&scrapped) {
+            at += &format!("/options/{}/restore", option.id);
+            self.step(
+                "restore an option",
+                Method::POST,
+                &at,
+                Value::Null,
+                Gain::Nobody,
+            )
+        } else if let Some(option) = self.chance.of(&options).filter(|_| self.chance.one_in(2)) {
+            at += &format!("/options/{}", option.id);
+            self.step(
+                "delete an option",
+                Method::DELETE,
+                &at,
+                Value::Null,
+                Gain::Nobody,
+            )
+        } else {
+            self.step(
+                "delete a property",
+                Method::DELETE,
+                &at,
+                Value::Null,
+                Gain::Nobody,
+            )
+        };
+        Some((caller, step))
+    }
+
     pub(super) fn on_values<'a>(
         &mut self,
         truth: &Truth,
         callers: &'a [Caller],
     ) -> Option<(&'a Caller, Step)> {
-        let what = self.chance.below(6);
+        let what = self.chance.below(8);
+        if what > 5 {
+            return self.on_a_property(truth, callers);
+        }
         let values = self.a_value(truth, callers)?;
         if what < 3 {
             let page = self.page(truth, |page| page.trash_root.is_none())?;
