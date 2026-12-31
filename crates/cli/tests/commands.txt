@@ -92,13 +92,13 @@ pages list-trashed [--after <AFTER>] [--limit <LIMIT>]
 pages list-tree [--after <ID>] [--limit <LIMIT>]
 pages move <PAGE> [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
 pages move-several [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] --page-ids <ID>... [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
-pages read <PAGE> [--part <PART>] [--expected <EXPECTED>]
+pages read <PAGE> [--part <PART>] [--heading <HEADING>] [--expected <EXPECTED>]
 pages record-visit <PAGE>
 pages recover <PAGE> (--from <FROM> | --no-from)
 pages recovery <PAGE>
 pages restore <PAGE> [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
 pages restore-several [--public <ask|accept>] [--access-change <ask|accept>] [--after-page-id <AFTER_PAGE>] [--before-page-id <BEFORE_PAGE>] --page-ids <ID>... [--parent-page-id <PARENT_PAGE>] [--position <first|last>] [--space-id <SPACE>]
-pages search [--after <AFTER>] [--below-page-ids <ID>...] [--created-by-ids <ID>...] [--created-from <CREATED_FROM>] [--created-to <CREATED_TO>] [--edited-from <EDITED_FROM>] [--edited-to <EDITED_TO>] [--limit <LIMIT>] [--sort <best|edited_newest|edited_oldest|created_newest|created_oldest>] [--space-ids <ID>...] [--tag-ids <ID>...] [--tags <TAGS>...] [--text <TEXT>] [--title-only <true|false>] [--typing <in_progress|complete>]
+pages search [--after <AFTER>] [--below-page-ids <ID>...] [--created-by <CREATED_BY>...] [--created-by-ids <ID>...] [--created-from <CREATED_FROM>] [--created-to <CREATED_TO>] [--edited-from <EDITED_FROM>] [--edited-to <EDITED_TO>] [--limit <LIMIT>] [--sort <best|edited_newest|edited_oldest|created_newest|created_oldest>] [--space-ids <ID>...] [--tag-ids <ID>...] [--tags <TAGS>...] [--text <TEXT>] [--title-only <true|false>] [--typing <in_progress|complete>]
 pages trash <PAGE>
 pages trash-several --page-ids <ID>...
 pages tree [--page-ids <ID>...] [--space-id <SPACE>] [--depth <DEPTH>] [--after <AFTER>] [--limit <LIMIT>]

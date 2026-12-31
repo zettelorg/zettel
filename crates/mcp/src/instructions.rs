@@ -9,8 +9,8 @@ const ABOUT: &str = "Zettel holds the notes of a person, a family or a team: pag
 
 const FINDING: &str = "\
 Finding
-- `search_pages` finds pages by words, tag, place or date. `get_page_tree` shows what is in a space or below a page, and \
-without arguments all spaces.
+- `search_pages` finds pages by words, tag, place, person or date, and names spaces that are called so. `get_page_tree` shows \
+what is in a space or below a page, and without arguments all spaces with the pages at their top.
 - Ids come from these answers. The address of a page does as well as its id.";
 
 const WRITING: &str = "\
@@ -42,26 +42,28 @@ Answers
 - Give the person the `url` of a page that you name.
 - If `next` is not null, or `parts` is more than 1, there is more.
 - An error says what to change: correct it and call again.
-- `find_tools` finds everything else: versions, files, access, people, groups, notifications.";
+- `find_tools` finds everything else: versions, files, access, groups, notifications";
+
+/// Behind that, for a token that knows of people: one for a space does not.
+const PEOPLE: &str = ", and people, who are in `list_members`";
 
 pub(crate) fn instructions(caller: &Caller) -> String {
+    let people = match caller.reach {
+        None => PEOPLE,
+        Some(_) => "",
+    };
+    let answers = format!("{ANSWERS}{people}.");
     let writes = [WRITING, UNDO, MARKDOWN].map(str::to_owned);
     let [writing, undo, markdown] = writes;
     let parts = match caller.scope {
-        TokenScope::Read => vec![FINDING.to_owned(), ANSWERS.to_owned()],
-        TokenScope::Write => vec![
-            FINDING.to_owned(),
-            writing,
-            undo,
-            markdown,
-            ANSWERS.to_owned(),
-        ],
+        TokenScope::Read => vec![FINDING.to_owned(), answers],
+        TokenScope::Write => vec![FINDING.to_owned(), writing, undo, markdown, answers],
         TokenScope::Full | TokenScope::Admin => vec![
             FINDING.to_owned(),
             format!("{writing}\n{READERS}"),
             undo,
             markdown,
-            ANSWERS.to_owned(),
+            answers,
         ],
     };
     format!("{ABOUT}\n{}\n\n{}", token(caller), parts.join("\n\n"))
@@ -103,12 +105,12 @@ mod tests {
     #[test]
     fn they_are_short_and_say_first_what_the_token_may() {
         let tools = Tools::read(&catalog_of_the_api()).unwrap();
-        let confined = |scope| Caller {
+        let in_a_space = |scope| Caller {
             reach: Some(SpaceId::generate()),
             ..caller(scope)
         };
         let everywhere = TokenScope::ALL.iter().map(|scope| caller(*scope));
-        let confined = [TokenScope::Read, TokenScope::Write].map(confined);
+        let confined = [TokenScope::Read, TokenScope::Write].map(in_a_space);
         let mut all = String::new();
         for caller in everywhere.chain(confined) {
             let (text, reads) = (instructions(&caller), caller.scope == TokenScope::Read);
@@ -137,8 +139,8 @@ mod tests {
         }
         is_as_committed("instructions.txt", &all);
         // What looks like the name of a tool is one that this token has.
-        for scope in TokenScope::ALL {
-            let caller = caller(*scope);
+        let everywhere = TokenScope::ALL.iter().map(|scope| caller(*scope));
+        for caller in everywhere.chain([TokenScope::Read, TokenScope::Write].map(in_a_space)) {
             for name in instructions(&caller).split('`').skip(1).step_by(2) {
                 let is_a_name = name.contains('_')
                     && name.bytes().all(|it| it == b'_' || it.is_ascii_lowercase());

@@ -17,19 +17,19 @@ export type NewPage = {
  */
 title: PageTitle, 
 /**
- * Goes into this page: its id or address.
+ * Into this page: its id or address.
  */
 parent_page_id?: PageId, 
 /**
- * Goes to the top of this space.
+ * At the top of this space.
  */
 space_id?: SpaceId, 
 /**
- * Goes directly before this page.
+ * Directly before this page.
  */
 before_page_id?: PageId, 
 /**
- * Goes directly after this page.
+ * Directly after this page.
  */
 after_page_id?: PageId, 
 /**

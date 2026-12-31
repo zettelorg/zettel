@@ -55,7 +55,7 @@ pub struct WriteMarkdown {
     #[schema(nullable = false, max_length = 8_388_608)]
     #[ts(optional)]
     pub markdown: Option<String>,
-    /// For `append`: the words of a heading, to add it under that.
+    /// For `append`: add it under this heading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]
@@ -74,7 +74,7 @@ pub struct WriteMarkdown {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub files: Vec<SentFile>,
-    /// The `version` that you have read: refused if it is another one by now.
+    /// The `version` that you have read: refused if the page has changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     #[ts(optional)]

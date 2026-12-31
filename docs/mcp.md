@@ -72,6 +72,7 @@ services that offer nothing else (ChatGPT) cannot connect.
 ## 3. What you can ask for
 
 - "What is on my shopping list?" "Which notes about taxes did I write last week?" "What is there under Work?"
+- "What does the long page about the house say about 1955?" It reads the headings of a long page, and then the one that it needs.
 - "Add milk to the shopping list." "The meeting is at 10, not at 9: change it." "Make a page with this picture and a plan."
 - "Move these twenty notes to the archive and tag them 2026." "Put the empty pages in the trash."
 - "Comment on the sentence about the budget." "Share the trip with Bob." (with the scope `full`)

@@ -50,18 +50,27 @@ url: string,
 tags: Array<TagName>, edited_at: Timestamp, subpages: Subpages, 
 /**
  * Parts belong together if they have the same version: send it as `expected` with the next one. That of one part among
- * several does for `exchange` and not for `replace`.
+ * several, or of what stands under a `heading`, does for `exchange` and not for `replace`.
  */
-version: MarkdownVersion, markdown: string, 
+version: MarkdownVersion, 
 /**
- * Which part of the text `markdown` is.
+ * The text of the page, or the `heading` that was asked for with all that stands under it.
+ */
+markdown: string, 
+/**
+ * Which part of that text `markdown` is.
  */
 part: PartNumber, 
 /**
- * How many parts the text has. 1 if `markdown` is all of it, as for whoever asked for no part.
+ * How many parts that text has. 1 if `markdown` is all of it, as for whoever asked for no part.
  */
 parts: PartNumber, 
 /**
- * What this page has and Markdown cannot say, in all of its parts. It stays on every block that is not changed.
+ * The headings in that text if it has several parts, at most 100, those of the highest levels: each can be asked for as
+ * `heading`. Left out if there are none.
+ */
+headings?: Array<string>, 
+/**
+ * What this page has and Markdown cannot say, in all of its text. It stays on every block that is not changed.
  */
 loses: Array<MarkdownLoss>, };

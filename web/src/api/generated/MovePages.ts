@@ -10,23 +10,23 @@ import type { SpaceId } from "./SpaceId";
  */
 export type MovePages = { 
 /**
- * 1 to 100 ids or addresses of pages.
+ * 1 to 100 ids or addresses.
  */
 page_ids: Array<PageId>, 
 /**
- * They go into this page: its id or address.
+ * Into this page: its id or address.
  */
 parent_page_id?: PageId, 
 /**
- * They go to the top of this space.
+ * At the top of this space.
  */
 space_id?: SpaceId, 
 /**
- * They go directly before this page.
+ * Directly before this page.
  */
 before_page_id?: PageId, 
 /**
- * They go directly after this page.
+ * Directly after this page.
  */
 after_page_id?: PageId, 
 /**

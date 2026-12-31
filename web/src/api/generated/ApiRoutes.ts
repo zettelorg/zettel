@@ -74,6 +74,7 @@ import type { Group } from "./Group";
 import type { GroupId } from "./GroupId";
 import type { GroupInput } from "./GroupInput";
 import type { GroupList } from "./GroupList";
+import type { HeadingWords } from "./HeadingWords";
 import type { Health } from "./Health";
 import type { Import } from "./Import";
 import type { ImportId } from "./ImportId";
@@ -333,7 +334,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; file_id: FileId }; query: { disposition: FileDisposition | null }; body: null; response: Blob };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: InviteList };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/link-previews": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { after: LinkPreviewId | null; limit?: ListLimit | null }; body: null; response: LinkPreviewList };
-  "GET /api/workspaces/{workspace_id}/pages/{page_id}/markdown": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { part: PartNumber | null; expected: MarkdownVersion | null }; body: null; response: MarkdownBody };
+  "GET /api/workspaces/{workspace_id}/pages/{page_id}/markdown": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { part: PartNumber | null; heading: HeadingWords | null; expected: MarkdownVersion | null }; body: null; response: MarkdownBody };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/properties": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: PagePropertyList };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/public-links": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: PagePublicLinks };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/recovery": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: LastGoodBody };

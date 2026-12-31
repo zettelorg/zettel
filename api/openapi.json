@@ -5599,6 +5599,22 @@
           }
         ]
       },
+      "FoundSpace": {
+        "description": "A space whose name was found. Its pages are not in the results for that.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SpaceId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/SpaceName"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "GivenLevel": {
         "description": "What somebody may do with a page or a space, `none` included. Each level includes the ones before it.",
         "enum": [
@@ -8539,6 +8555,13 @@
           "edited_at": {
             "$ref": "#/components/schemas/Timestamp"
           },
+          "headings": {
+            "description": "The headings in that text if it has several parts, at most 100, those of the highest levels: each can be asked for as\n`heading`. Left out if there are none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "icon": {
             "oneOf": [
               {
@@ -8564,13 +8587,14 @@
             ]
           },
           "loses": {
-            "description": "What this page has and Markdown cannot say, in all of its parts. It stays on every block that is not changed.",
+            "description": "What this page has and Markdown cannot say, in all of its text. It stays on every block that is not changed.",
             "items": {
               "$ref": "#/components/schemas/MarkdownLoss"
             },
             "type": "array"
           },
           "markdown": {
+            "description": "The text of the page, or the `heading` that was asked for with all that stands under it.",
             "type": "string"
           },
           "parent_page_id": {
@@ -8586,11 +8610,11 @@
           },
           "part": {
             "$ref": "#/components/schemas/PartNumber",
-            "description": "Which part of the text `markdown` is."
+            "description": "Which part of that text `markdown` is."
           },
           "parts": {
             "$ref": "#/components/schemas/PartNumber",
-            "description": "How many parts the text has. 1 if `markdown` is all of it, as for whoever asked for no part."
+            "description": "How many parts that text has. 1 if `markdown` is all of it, as for whoever asked for no part."
           },
           "path": {
             "description": "From the space down, without the page itself.",
@@ -8633,7 +8657,7 @@
           },
           "version": {
             "$ref": "#/components/schemas/MarkdownVersion",
-            "description": "Parts belong together if they have the same version: send it as `expected` with the next one. That of one part among\nseveral does for `exchange` and not for `replace`."
+            "description": "Parts belong together if they have the same version: send it as `expected` with the next one. That of one part among\nseveral, or of what stands under a `heading`, does for `exchange` and not for `replace`."
           }
         },
         "required": [
@@ -8834,14 +8858,14 @@
           },
           "after_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "They go directly after this page."
+            "description": "Directly after this page."
           },
           "before_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "They go directly before this page."
+            "description": "Directly before this page."
           },
           "page_ids": {
-            "description": "1 to 100 ids or addresses of pages.",
+            "description": "1 to 100 ids or addresses.",
             "items": {
               "$ref": "#/components/schemas/PageId"
             },
@@ -8849,7 +8873,7 @@
           },
           "parent_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "They go into this page: its id or address."
+            "description": "Into this page: its id or address."
           },
           "position": {
             "$ref": "#/components/schemas/ListEnd",
@@ -8857,7 +8881,7 @@
           },
           "space_id": {
             "$ref": "#/components/schemas/SpaceId",
-            "description": "They go to the top of this space."
+            "description": "At the top of this space."
           }
         },
         "required": [
@@ -9301,11 +9325,11 @@
         "properties": {
           "after_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "Goes directly after this page."
+            "description": "Directly after this page."
           },
           "before_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "Goes directly before this page."
+            "description": "Directly before this page."
           },
           "files": {
             "description": "Up to 10. The text shows each by its place here, as `![a map](file:0)`, and the others at its end.",
@@ -9325,7 +9349,7 @@
           },
           "parent_page_id": {
             "$ref": "#/components/schemas/PageId",
-            "description": "Goes into this page: its id or address."
+            "description": "Into this page: its id or address."
           },
           "position": {
             "$ref": "#/components/schemas/ListEnd",
@@ -9333,7 +9357,7 @@
           },
           "space_id": {
             "$ref": "#/components/schemas/SpaceId",
-            "description": "Goes to the top of this space."
+            "description": "At the top of this space."
           },
           "tags": {
             "description": "Names of tags. A new name makes a tag.",
@@ -10765,7 +10789,7 @@
         "type": "object"
       },
       "PageId": {
-        "description": "A page, from `search_pages` or `get_page_tree`.",
+        "description": "From `search_pages` or `get_page_tree`.",
         "format": "id",
         "type": "string"
       },
@@ -14946,6 +14970,14 @@
           }
         ]
       },
+      "SaidPerson": {
+        "description": "`me`, an email address, or the whole name of a person.",
+        "format": "single-line",
+        "maxLength": 254,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
       "ScimAccess": {
         "properties": {
           "groups": {
@@ -15493,7 +15525,7 @@
       },
       "SearchRequest": {
         "additionalProperties": false,
-        "description": "What to search for, and where. Nothing of it is needed: without any of it, it is a list of the pages that were edited\nlast. A page has to fit everything that is said. Of the things in one list it has to fit one, and `tags` and `tag_ids`\nare one list. One that names something the reader cannot see fits no page.",
+        "description": "What to search for, and where. Nothing of it is needed: without any of it, it is a list of the pages that were edited\nlast. A page has to fit everything that is said. Of the things in one list it has to fit one, and `tags` and `tag_ids`\nare one list, as are `created_by` and `created_by_ids`. One that names something the reader cannot see fits no page.",
         "properties": {
           "after": {
             "$ref": "#/components/schemas/SearchCursor",
@@ -15503,6 +15535,14 @@
             "description": "Below one of these pages, at any depth.",
             "items": {
               "$ref": "#/components/schemas/PageId"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "created_by": {
+            "description": "Made by one of these: `me`, email addresses or whole names.",
+            "items": {
+              "$ref": "#/components/schemas/SaidPerson"
             },
             "maxItems": 20,
             "type": "array"
@@ -15604,6 +15644,13 @@
           "read_as": {
             "items": {
               "$ref": "#/components/schemas/ReadAs"
+            },
+            "type": "array"
+          },
+          "spaces": {
+            "description": "Spaces whose name fits the words, the best first, at most 5. Only in the first part of a search that is limited to\nnothing, and left out if there are none.",
+            "items": {
+              "$ref": "#/components/schemas/FoundSpace"
             },
             "type": "array"
           }
@@ -17327,7 +17374,7 @@
             "type": "array"
           },
           "page_ids": {
-            "description": "1 to 100 ids or addresses of pages.",
+            "description": "1 to 100 ids or addresses.",
             "items": {
               "$ref": "#/components/schemas/PageId"
             },
@@ -18136,7 +18183,7 @@
         "description": "Pages to put in the trash together: all of them, or none.",
         "properties": {
           "page_ids": {
-            "description": "1 to 100 ids or addresses of pages.",
+            "description": "1 to 100 ids or addresses.",
             "items": {
               "$ref": "#/components/schemas/PageId"
             },
@@ -19689,7 +19736,7 @@
         "properties": {
           "expected": {
             "$ref": "#/components/schemas/MarkdownVersion",
-            "description": "The `version` that you have read: refused if it is another one by now."
+            "description": "The `version` that you have read: refused if the page has changed."
           },
           "files": {
             "description": "Up to 10. The text shows each by its place here, as `![a map](file:0)`, and the others at its end.",
@@ -19700,7 +19747,7 @@
           },
           "heading": {
             "$ref": "#/components/schemas/HeadingWords",
-            "description": "For `append`: the words of a heading, to add it under that."
+            "description": "For `append`: add it under this heading."
           },
           "markdown": {
             "description": "The text to add, or all of the new text.",
@@ -27624,7 +27671,7 @@
     },
     "/api/workspaces/{workspace_id}/page-tree": {
       "get": {
-        "description": "It has a few levels, in the order that people see. Without `page_ids` and `space_id` it has every space that the\ncaller can open, with the pages in it. `subpages` says how many pages are directly below an item, and they are in the\nanswer all together or not at all. So to read on, ask for every item that has `subpages` and none of them behind it:\nup to 100 pages in one request, as `page_ids`, and a space as `space_id`. Every page of `page_ids` is in the answer,\nin that order, with what is below it as far as there is room, the shortest lists first. One that is missing is in the\ntrash, or the caller cannot open it. `limit` does not count what you name yourself. Only a list that is too long for\nany answer is cut: `next` says where it goes on, and is sent as `after`, without `page_ids` and `space_id` if you\nlike: it says by itself which list that is. The rows of a database are counted as its `subpages`, and shown only if\nthe database itself is in `page_ids`. Pages in something that the caller cannot open come last, as `detached`, but not\nwith `page_ids`. What is in the trash is left out. `bad_request`: `after` is in a list that is not here any more, so\nask from the beginning.",
+        "description": "It has a few levels, in the order that people see. Without `page_ids` and `space_id` it has every space that the\ncaller can open, with the pages at its top, and further down only for a `depth`. For everything in few requests, send\n`depth` 5 and `limit` 500 each time. `subpages` says how many pages are directly below an item, and they are in the\nanswer all together or not at all. So to read on, ask for every item that has `subpages` and none of them behind it:\nup to 100 pages in one request, as `page_ids`, and a space as `space_id`. Every page of `page_ids` is in the answer,\nin that order, with what is below it as far as there is room, the shortest lists first. One that is missing is in the\ntrash, or the caller cannot open it. `limit` does not count what you name yourself. Only a list that is too long for\nany answer is cut: `next` says where it goes on, and is sent as `after`, without `page_ids` and `space_id` if you\nlike: it says by itself which list that is. The rows of a database are counted as its `subpages`, and shown only if\nthe database itself is in `page_ids`. Pages in something that the caller cannot open come last, as `detached`, but not\nwith `page_ids`. What is in the trash is left out. `bad_request`: `after` is in a list that is not here any more, so\nask from the beginning.",
         "operationId": "get_page_tree",
         "parameters": [
           {
@@ -27659,7 +27706,7 @@
             }
           },
           {
-            "description": "1 to 5 levels below the first; 3 by default",
+            "description": "1 to 5 levels below the first; 2 by default, 1 for all spaces",
             "in": "query",
             "name": "depth",
             "required": false,
@@ -30674,7 +30721,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/markdown": {
       "get": {
-        "description": "Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller can see. `loses`\nnames what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut between blocks, of\nabout 40,000 characters each. A `count` of 1000 `subpages` stands for that many or more: `get_page_tree` has all of\nthem. The `version` of one of them does for `exchange`, not for `replace`. Send it as `expected` with the next one:\n`body_changed` says then that the page has changed since, and that the parts do not fit together. `page_damaged`: the\ncontent cannot be read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.",
+        "description": "Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller can see. `loses`\nnames what the page has and Markdown cannot say. A long page can be read in `parts`, which are cut between blocks, of\nabout 40,000 characters each. With `heading` the text is that heading and all that stands under it, in parts of its own if\nit is long. A `count` of 1000 `subpages` stands for that many or more: `get_page_tree` has all of\nthem. The `version` of a part, or of a heading, does for `exchange`, not for `replace`. Send it as `expected` with the next\npart: `body_changed` says then that the page has changed since, and that the parts do not fit together. `bad_request`: the\npage has no such `heading`, or several, and the message lists those that it has. `page_damaged`: the\ncontent cannot be read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.",
         "operationId": "read_page",
         "parameters": [
           {
@@ -30700,6 +30747,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PartNumber"
+            }
+          },
+          {
+            "description": "For only what stands under this heading",
+            "in": "query",
+            "name": "heading",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/HeadingWords"
             }
           },
           {
@@ -34673,7 +34729,7 @@
     },
     "/api/workspaces/{workspace_id}/search": {
       "post": {
-        "description": "It finds only pages that the caller can see. Every field may be left out, and a page has to fit all that are there.\nWithout `text` it lists the pages that were edited last. Of the things in one list a page has to fit one: `{\"text\":\n\"invoice\", \"tags\": [\"Taxes\", \"2026\"], \"edited_from\": \"2026-12-01\"}` finds pages with either tag. Something that the\ncaller cannot see fits no page, but a name in `tags` that is none is refused. A day is one in UTC, and either end may\nstand alone. A POST, so that no address says what somebody looks for. To go on, send the same search with the `next`\nof the answer as its `after`. `bad_request`: there is no tag of that name, a list names more than 20 things, or\n`after` is from another search. `search_too_broad`: it matches too much to look through.",
+        "description": "It finds only pages that the caller can see. Every field may be left out, and a page has to fit all that are there.\nWithout `text` it lists the pages that were edited last. Of the things in one list a page has to fit one: `{\"text\":\n\"invoice\", \"tags\": [\"Taxes\", \"2026\"], \"edited_from\": \"2026-12-01\"}` finds pages with either tag. Something that the\ncaller cannot see fits no page, but a name in `tags` or `created_by` that is none is refused. `spaces` in the answer are\nspaces that are called so: `get_page_tree` shows what is in one. A day is one in UTC, and either end may\nstand alone. A POST, so that no address says what somebody looks for. To go on, send the same search with the `next`\nof the answer as its `after`. `bad_request`: there is no tag of that name, several people are called that, a list names\nmore than 20 things, or `after` is from another search. `not_found`: nobody is called that. `search_too_broad`: it matches too much to look through.",
         "operationId": "search_pages",
         "parameters": [
           {
