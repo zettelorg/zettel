@@ -13,12 +13,13 @@ interface HeaderRowProps {
   columns: readonly Column[];
   height: number;
   at: Cell | null;
+  onReach: (cell: Cell) => void;
   events: ReturnType<typeof useColumnEvents>;
   pull: (column: { id: string; width: number } | null) => void;
 }
 
 /** The names of the columns, which stay above the rows. */
-export function HeaderRow({ columns, height, at, events, pull }: HeaderRowProps) {
+export function HeaderRow({ columns, height, at, onReach, events, pull }: HeaderRowProps) {
   const { database, view, own, editable } = useShown();
   const sorts = own.sorts ?? view.sorts;
   const isAt = ({ id }: Column) => at?.line === HEADER && at.column === id;
@@ -54,6 +55,7 @@ export function HeaderRow({ columns, height, at, events, pull }: HeaderRowProps)
             if (isDone && editable) events.resize(column.id, width);
           }}
           onDrop={events.reorder}
+          onReach={() => onReach({ line: HEADER, column: column.id })}
         />
       ))}
       {editable && <AddColumnMenu />}

@@ -72,7 +72,7 @@ export function TableView() {
     rows: sheet.rows,
   });
   const [isInside, setInside] = useState(false);
-  useHeldRow(activeLine, isInside);
+  useHeldRow(activeLine, isInside && grid.isUsed);
   const known = useKnown(seen);
   const paste = usePaste({ workspace, desk, sheet, grid, lines, columns, known, placeOf });
   const events = useColumnEvents(columns);
@@ -117,7 +117,14 @@ export function TableView() {
           style={{ width, minWidth: "100%" }}
           className="relative outline-none"
         >
-          <HeaderRow columns={columns} height={height} at={at} events={events} pull={table.pull} />
+          <HeaderRow
+            columns={columns}
+            height={height}
+            at={at}
+            onReach={actions.onReach}
+            events={events}
+            pull={table.pull}
+          />
           <div style={{ height: totalHeight }} className="relative">
             {drawn.map(({ index, top }) => {
               const line = lines[index];

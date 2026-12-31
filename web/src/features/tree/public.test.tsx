@@ -8,13 +8,13 @@ import { testId } from "@/test/ids";
 import { atTop } from "@/test/pages";
 import { aPublicLink } from "@/test/sharing";
 
-import { drag } from "./drag-testing";
+import { drag } from "@/test/drag";
 import { linkedFrom } from "./PublicConfirm";
 import { aChild, aNode } from "./testing";
 import { aPage, mine, openTree, P, row } from "./view-testing";
 
 vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
-  const { fakeAdapter } = await import("./drag-testing");
+  const { fakeAdapter } = await import("@/test/drag");
   return fakeAdapter;
 });
 

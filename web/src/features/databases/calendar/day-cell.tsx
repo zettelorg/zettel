@@ -81,6 +81,12 @@ export function DayCell(props: DayCellProps) {
       <span aria-hidden="true" className="db-date">
         {text}
       </span>
+      {children}
+      {more > 0 && (
+        <button type="button" data-more tabIndex={-1} onClick={onMore} className="db-more">
+          {more} more
+        </button>
+      )}
       {onAdd !== null && (
         <button
           type="button"
@@ -91,12 +97,6 @@ export function DayCell(props: DayCellProps) {
           className="db-add db-offer"
         >
           <Icon icon={Plus} size="sm" />
-        </button>
-      )}
-      {children}
-      {more > 0 && (
-        <button type="button" data-more tabIndex={-1} onClick={onMore} className="db-more">
-          {more} more
         </button>
       )}
     </div>

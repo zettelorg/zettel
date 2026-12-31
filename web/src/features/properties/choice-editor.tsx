@@ -88,6 +88,12 @@ const askFor = (kind: string): string =>
     ? placeholders[kind]
     : "Find or make an option";
 
+/** Gives a field the keyboard when it is drawn, with the caret behind what is in it. */
+function focusFirst(field: HTMLInputElement | null): void {
+  if (field === null || document.activeElement === field) return;
+  field.focus({ preventScroll: true });
+}
+
 interface ChoiceEditorProps extends Omit<Editing, "onTyped" | "onWrong"> {
   anchor: Element | null;
 }
@@ -172,6 +178,8 @@ export function ChoiceEditor({
   return (
     <PopoverAt anchor={anchor} aria-label={label} onClose={() => onEnd("stay")} className="w-64">
       <input
+        // At once, and not when the list has been placed: what is typed meanwhile belongs in here.
+        ref={focusFirst}
         type="text"
         role="combobox"
         aria-label={label}

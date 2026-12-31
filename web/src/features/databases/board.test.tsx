@@ -1,0 +1,147 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { valueIn } from "@/api/values";
+import { apiFailure } from "@/test/api-mock";
+import { drag } from "@/test/drag";
+
+import { openTasks } from "./testing/open";
+import { people } from "./testing/server";
+import {
+  aRow,
+  aView,
+  amount,
+  doing,
+  done,
+  inOption,
+  points,
+  status,
+  todo,
+  who,
+} from "./testing/things";
+
+vi.mock("@atlaskit/pragmatic-drag-and-drop/element/adapter", async () => {
+  const { fakeAdapter } = await import("@/test/drag");
+  return fakeAdapter;
+});
+
+const MOVE = "PATCH /api/workspaces/{workspace_id}/databases/{page_id}/rows/{row_page_id}";
+const board = aView(1, { name: "Board", layout: "board", group_by: status.id });
+const cards = () => [
+  aRow(1, { [status.id]: inOption(todo), [points.id]: amount(3) }),
+  aRow(2, { [status.id]: inOption(todo) }),
+  aRow(3, { [status.id]: inOption(doing) }),
+];
+const row = (n: number) => aRow(n).id;
+
+const column = (name: string) => screen.findByRole("region", { name: new RegExp(`^${name}`) });
+const card = (name: string) => screen.findByRole("button", { name: new RegExp(`^${name}`) });
+const inColumn = async (name: string) =>
+  within(await column(name))
+    .queryAllByRole("button", { name: /^Row/ })
+    .map(({ textContent }) => textContent.slice(0, 5));
+
+const open = (changes = {}) =>
+  openTasks(cards(), { columns: [status, points], views: [board], ...changes });
+
+describe("a board", () => {
+  it("has a column for each option, also an empty one, and one for the rows without", async () => {
+    await open();
+    expect(await inColumn("To do")).toEqual(["Row 1", "Row 2"]);
+    expect(await inColumn("Doing")).toEqual(["Row 3"]);
+    expect(await inColumn("Done")).toEqual([]);
+    expect(await column("No Status")).toBeInTheDocument();
+    expect(await card("Row 1")).toHaveTextContent("Row 1Points3");
+  });
+
+  it("takes a dragged card to its new column and place with one request, and back with one undo", async () => {
+    const { api, server } = await open();
+    const held = drag(await card("Row 1"));
+    held?.over(await card("Row 3"), { part: 1 });
+    held?.drop();
+    expect(await inColumn("Doing")).toEqual(["Row 3", "Row 1"]);
+    await waitFor(() => expect(api.calls(MOVE)).toHaveLength(1));
+    expect(api.calls(MOVE)[0]).toMatchObject({
+      path: { row_page_id: row(1) },
+      body: { values: { [status.id]: doing.id }, after_page_id: row(3) },
+    });
+    await waitFor(() =>
+      expect(valueIn(server.row(row(1)).values, status.id)).toEqual(inOption(doing)),
+    );
+    expect(await inColumn("Doing")).toEqual(["Row 3", "Row 1"]);
+    expect(await inColumn("To do")).toEqual(["Row 2"]);
+  });
+
+  it("puts a card back that the server does not let go, and says so", async () => {
+    const { api } = await openTasks(
+      cards(),
+      { columns: [status], views: [board] },
+      { more: { [MOVE]: () => apiFailure("forbidden", { message: "you may not" }) } },
+    );
+    const held = drag(await card("Row 1"));
+    held?.over(await column("Done"), { part: 1 });
+    held?.drop();
+    await waitFor(() => expect(api.calls(MOVE)).toHaveLength(1));
+    expect((await screen.findAllByText("“Row 1” was not moved")).length).toBeGreaterThan(0);
+    await waitFor(async () => expect(await inColumn("To do")).toEqual(["Row 1", "Row 2"]));
+  });
+
+  it("is moved with the keys as well, and says where the card is", async () => {
+    const { user, api } = await open();
+    const first = await card("Row 1");
+    act(() => first.focus());
+    await user.keyboard(" {ArrowRight}{ArrowDown}");
+    expect(await inColumn("Doing")).toEqual(["Row 3", "Row 1"]);
+    expect(await screen.findByText("Doing, place 2.")).toBeInTheDocument();
+    expect(document.activeElement).toHaveTextContent("Row 1");
+    expect(api.calls(MOVE)).toHaveLength(0);
+    await user.keyboard(" ");
+    await waitFor(() => expect(api.calls(MOVE)).toHaveLength(1));
+    expect(api.calls(MOVE)[0]).toMatchObject({ body: { after_page_id: row(3) } });
+  });
+
+  it("puts a card back with Escape", async () => {
+    const { user, api } = await open();
+    const first = await card("Row 1");
+    act(() => first.focus());
+    await user.keyboard(" {ArrowRight}{Escape}");
+    expect(await inColumn("To do")).toEqual(["Row 1", "Row 2"]);
+    expect(api.calls(MOVE)).toHaveLength(0);
+  });
+
+  it("does not move under a card that is carried, and has what others changed when it is let go", async () => {
+    const { server, say } = await open();
+    const held = drag(await card("Row 1"));
+    held?.over(await card("Row 2"), { part: 1 });
+    server.setValue(row(2), status, inOption(done));
+    act(() => say({ type: "values_changed", page_ids: [row(2)] }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(await inColumn("To do")).toEqual(["Row 1", "Row 2"]);
+    held?.cancel();
+    await waitFor(async () => expect(await inColumn("Done")).toEqual(["Row 2"]));
+  });
+
+  it("takes one person off a card with several, and leaves the others", async () => {
+    const [ana, ben] = people;
+    if (ana === undefined || ben === undefined) throw new Error("two people");
+    const both = aRow(1, { [who.id]: { kind: "person", people: [ana, ben] } });
+    const byPerson = aView(1, { layout: "board", group_by: who.id });
+    const { api } = await openTasks([both, aRow(2)], { columns: [who], views: [byPerson] });
+    const ofAna = await column("Ana");
+    const held = drag(within(ofAna).getByRole("button", { name: /^Row 1/ }));
+    held?.over(await column("No Who"), { part: 1 });
+    held?.cancel();
+    expect(await inColumn("Ben")).toEqual(["Row 1"]);
+    expect(api.calls(MOVE)).toHaveLength(0);
+  });
+
+  it("has nothing to carry for somebody who only reads", async () => {
+    const { user, api } = await open({ level: "view" });
+    const first = await card("Row 1");
+    expect(drag(first)).toBeNull();
+    act(() => first.focus());
+    await user.keyboard(" ");
+    expect(api.calls(MOVE)).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "New card" })).toBeNull();
+  });
+});

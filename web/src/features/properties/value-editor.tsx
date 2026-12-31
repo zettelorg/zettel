@@ -24,6 +24,8 @@ export function ValueEditor(props: ValueEditorProps) {
     case "url":
       return <TextEditor {...props} lines="one" mode="url" read={read} />;
     case "date":
+      // Whoever begins to type a date goes on typing it. Whoever opens the cell gets a calendar.
+      if (props.start !== null) return <TextEditor {...props} lines="one" read={read} />;
       return <DateEditor {...props} />;
     case "select":
     case "multi_select":

@@ -53,6 +53,8 @@ export interface HeaderCellProps extends ResizeProps {
   menu: ReactNode;
   mayMove: boolean;
   onDrop: (dragged: PropertyId, before: PropertyId) => void;
+  /** The focus has come here, with a press or in another way. */
+  onReach: () => void;
 }
 
 const face = "flex h-full w-full min-w-0 items-center gap-1.5 px-2.5 text-left outline-none";
@@ -80,6 +82,7 @@ export function HeaderCell({
   mayMove,
   onWidth,
   onDrop,
+  onReach,
 }: HeaderCellProps) {
   const cell = useRef<HTMLDivElement>(null);
   const [isOver, setOver] = useState(false);
@@ -112,6 +115,9 @@ export function HeaderCell({
       role="columnheader"
       aria-colindex={index + 1}
       aria-sort={sort?.direction}
+      onFocus={() => {
+        if (!isActive) onReach();
+      }}
       // Without a menu in it, it is itself where the keyboard goes.
       {...(menu === null && { tabIndex: isActive ? 0 : -1, "data-active": isActive || undefined })}
       style={{ width }}
