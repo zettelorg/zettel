@@ -41,7 +41,7 @@ use zettel_test_support::fixtures::{
     PublicWorld, TagWorld, Tree,
 };
 
-use self::people::Stage;
+use self::people::{Readers, Stage};
 use self::random::{Changes, world};
 use self::reads::{Tally, everything, routes_with_titles};
 use self::truth::{EDIT, Truth};
@@ -174,8 +174,8 @@ async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
     Ok(pages)
 }
 
-/// Asks every route about everything there is, in the workspace whose number this is.
-async fn nobody_is_told(workspace: usize) -> Result<()> {
+/// Both workspaces with all there is, each thing with its mark.
+async fn furnished() -> Result<(Stage, Truth)> {
     let mut stage = Stage::new().await?;
     let pages = furnish(&stage.db, &stage.world.a).await?;
     let elsewhere = furnish(&stage.db, &stage.world.b).await?;
@@ -193,22 +193,25 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
     let truth = Truth::read(&stage.db).await?;
     truth.properties.is_marked()?;
     truth.databases.has_a_row_alone(&truth, &stage.callers)?;
+    Ok((stage, truth))
+}
+
+/// Asks every route about everything there is, in the workspace whose number this is, as everybody at a browser. Between
+/// them they can read something at every route.
+async fn nobody_is_told(workspace: usize) -> Result<()> {
+    let (stage, truth) = furnished().await?;
     let mut tally = Tally::default();
     let workspace = [stage.world.a.id.0, stage.world.b.id.0][workspace];
-    everything(&stage, workspace, &truth, &mut tally).await?;
+    everything((&stage, Readers::People), workspace, &truth, &mut tally).await?;
     for route in routes_with_titles(&tally) {
         let shown = tally.shown.get(&route).copied().unwrap_or(0);
         ensure!(shown > 0, "nobody read anything at {route}: {tally:?}");
     }
     ensure!(tally.refusals > 500, "{tally:?}");
-    let handed = links::everybody_asks(&stage, workspace, &truth).await?;
-    ensure!(handed > 0, "nobody was shown the address of a link again");
-    let commented = visitors::everything(&stage, &truth).await?;
-    ensure!(commented > 0, "no visitor was asked after a comment");
     stage.db.close().await
 }
 
-// Two tests, because one takes a while.
+// Several tests, because one takes a while.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_route_names_what_its_reader_cannot_open() -> Result<()> {
     nobody_is_told(0).await
@@ -217,6 +220,32 @@ async fn no_route_names_what_its_reader_cannot_open() -> Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nor_does_one_when_it_is_asked_in_another_workspace() -> Result<()> {
     nobody_is_told(1).await
+}
+
+/// In the workspace of their tokens, and in another one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_route_names_to_a_program_what_its_owner_cannot_open() -> Result<()> {
+    let (stage, truth) = furnished().await?;
+    for (workspace, is_theirs) in [(stage.world.a.id.0, true), (stage.world.b.id.0, false)] {
+        let mut tally = Tally::default();
+        everything((&stage, Readers::Programs), workspace, &truth, &mut tally).await?;
+        let shown: usize = tally.shown.values().sum();
+        ensure!(shown > 500 || !is_theirs, "{tally:?}");
+        ensure!(tally.refusals > 500, "{tally:?}");
+    }
+    stage.db.close().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_public_link_shows_more_than_it_says() -> Result<()> {
+    let (stage, truth) = furnished().await?;
+    for workspace in [stage.world.a.id.0, stage.world.b.id.0] {
+        let handed = links::everybody_asks(&stage, workspace, &truth).await?;
+        ensure!(handed > 0, "nobody was shown the address of a link again");
+    }
+    let commented = visitors::everything(&stage, &truth).await?;
+    ensure!(commented > 0, "no visitor was asked after a comment");
+    stage.db.close().await
 }
 
 /// A number from the environment, for a longer run by hand.

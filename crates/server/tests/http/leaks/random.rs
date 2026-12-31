@@ -10,9 +10,9 @@ use uuid::Uuid;
 use zettel_test_support::fixtures::AssistantWorld;
 
 use super::chance::Chance;
-use super::known::{ids_in, marks};
-use super::people::{Caller, Stage};
-use super::reads::{Tally, everything, names_only};
+use super::known::{ids_in, marks, names_only};
+use super::people::{Caller, Readers, Stage};
+use super::reads::{Tally, everything};
 use super::steps::{Gain, Step, Steps};
 use super::together::repeated;
 use super::truth::{FULL, Truth};
@@ -255,7 +255,13 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
             // machine.
             stage.close_rooms().await?;
             truth = truth.next(&stage.db).await?;
-            let read = everything(&stage, steps.workspace, &truth, &mut tally).await;
+            let read = everything(
+                (&stage, Readers::Everybody),
+                steps.workspace,
+                &truth,
+                &mut tally,
+            )
+            .await;
             read.with_context(|| format!("world {seed}, after step {number}"))?;
             let asked = super::links::everybody_asks(&stage, steps.workspace, &truth).await;
             asked.with_context(|| format!("world {seed}, addresses after step {number}"))?;
