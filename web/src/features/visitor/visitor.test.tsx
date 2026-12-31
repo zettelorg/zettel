@@ -300,6 +300,27 @@ describe("a database behind a public link", () => {
     expect(screen.queryByText("Nothing is written on this page.")).toBeNull();
   });
 
+  it("says when its rows could not be loaded, and lets the visitor try again", async () => {
+    const user = userEvent.setup();
+    const client = visitorClient();
+    client.setDefaultOptions({ queries: { retry: false } });
+    whenTestEnds(() => client.clear());
+    const ROWS = `GET ${S}/pages/{page_id}/below` as const;
+    const api = mockApi({ [`GET ${S}`]: empty, [ROWS]: () => apiFailure("rate_limited") });
+    render(
+      <QueryClientProvider client={client}>
+        <Reading secret={secret} page={null} arrived={false} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The pages inside could not be loaded.",
+    );
+    api.mock({ [ROWS]: () => ({ items: [ref(costs, "Costs")], next: null }) });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("link", { name: "Costs" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("is empty like any page when there are none", async () => {
     mockApi({
       [`GET ${S}`]: empty,

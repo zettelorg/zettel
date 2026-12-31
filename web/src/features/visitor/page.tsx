@@ -126,6 +126,16 @@ interface BelowProps {
 function Below({ secret, page }: BelowProps) {
   const below = useInfiniteQuery(belowQuery(secret, page));
   const pages = below.data ?? [];
+  if (below.isLoadingError) {
+    return (
+      <div role="alert" className="mt-8 text-sm">
+        <p className="mb-3">The pages inside could not be loaded.</p>
+        <Button loading={below.isFetching} onClick={() => void below.refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
   if (pages.length === 0) return null;
   return (
     <nav aria-labelledby="pages-inside" className="mt-8 border-t border-line pt-5">
