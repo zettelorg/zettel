@@ -21,7 +21,7 @@ pub(crate) enum Repeat {
 /// Changes that the server does twice if they arrive twice, or of which it does not say that they were done: whoever
 /// asks for one is known only afterwards, or there is no transaction. The document does not have them. They are in two
 /// lists of the tests in `crates/server/tests/http/sweep`, where the reasons are, and a test compares.
-const NOT_TOLD: [&str; 9] = [
+const NOT_TOLD: [&str; 10] = [
     "start_session",
     "end_current_session",
     "drop_connection",
@@ -31,6 +31,7 @@ const NOT_TOLD: [&str; 9] = [
     "claim_app_session",
     "record_page_visit",
     "start_assistant_check",
+    "cancel_text_help",
 ];
 
 impl Repeat {

@@ -1,4 +1,5 @@
-//! The questions that this server is answering at the moment, as far as each has come.
+//! What this server has a model write at the moment, as far as each has come: the answers to questions, and help with
+//! texts, of which nothing is stored.
 //!
 //! An answer is written by a task of its own, and whoever asked reads it by asking again and again what is new.
 //! So a page that is loaded anew, or a connection that breaks, loses nothing. What is here is in memory only: the
@@ -9,6 +10,8 @@
 //! stopped, so that nothing is read and sent for somebody who closed the browser.
 
 use std::collections::HashMap;
+use std::fmt;
+use std::hash::Hash;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -38,41 +41,56 @@ const MARK: &str = "[[";
 /// The most of an answer that is kept while it comes, in bytes: more than is stored, however many of them a character has.
 const LONGEST: usize = AnswerText::MAX_CHARS * 4;
 
-/// One question that is being answered.
+/// Something that a model writes for somebody, as much of it as its reader is told beside the text.
+pub(super) trait Written: Clone + fmt::Debug + Send + Sync {
+    /// What it is known by.
+    type Id: Copy + Eq + Hash + fmt::Debug;
+    /// What it belongs to. Whoever asks for it has to name that as well.
+    type Of: Copy + PartialEq + fmt::Debug + Send + Sync;
+}
+
+impl Written for StoredTurn {
+    type Id = AiTurnId;
+    type Of = AiConversationId;
+}
+
+/// One of them, while it is being written.
 #[derive(Debug)]
-pub(super) struct Live {
+pub(super) struct Live<W: Written> {
     workspace: WorkspaceId,
     person: UserId,
-    conversation: AiConversationId,
-    now: Mutex<Now>,
+    of: W::Of,
+    now: Mutex<Now<W>>,
     /// Another one whenever something changes in `now`.
     revision: watch::Sender<AiRevision>,
     watchers: Semaphore,
     asked_at: Mutex<Instant>,
     /// Its person has stopped it, or has deleted its conversation.
     stopped: CancellationToken,
+    /// Its person has asked for another one in its place.
+    replaced: CancellationToken,
     /// Its task is done.
     out: CancellationToken,
 }
 
 #[derive(Debug)]
-struct Now {
-    /// All of it but the answer.
-    turn: StoredTurn,
+struct Now<W> {
+    /// All of it but the text.
+    turn: W,
     /// What the model writes, as far as it has come.
     text: String,
 }
 
 /// A question as it is at one moment.
 #[derive(Debug)]
-pub(super) struct Seen {
-    turn: StoredTurn,
+pub(super) struct Seen<W> {
+    pub(super) turn: W,
     /// What the model wrote, as it came.
     pub(super) text: String,
     pub(super) revision: AiRevision,
 }
 
-impl Seen {
+impl Seen<StoredTurn> {
     /// It as its reader may have it. Going through a long text takes the processor a while.
     pub(super) fn shown(self) -> StoredTurn {
         StoredTurn {
@@ -80,27 +98,18 @@ impl Seen {
             ..self.turn
         }
     }
-
-    /// The pages that it names, for whoever looks them up before that.
-    pub(super) fn turn(&self) -> &StoredTurn {
-        &self.turn
-    }
 }
 
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-impl Live {
-    fn new(
-        (workspace, person): (WorkspaceId, UserId),
-        conversation: AiConversationId,
-        turn: StoredTurn,
-    ) -> Self {
+impl<W: Written> Live<W> {
+    fn new((workspace, person): (WorkspaceId, UserId), of: W::Of, turn: W) -> Self {
         Self {
             workspace,
             person,
-            conversation,
+            of,
             now: Mutex::new(Now {
                 turn,
                 text: String::new(),
@@ -109,12 +118,13 @@ impl Live {
             watchers: Semaphore::new(WATCHERS),
             asked_at: Mutex::new(Instant::now()),
             stopped: CancellationToken::new(),
+            replaced: CancellationToken::new(),
             out: CancellationToken::new(),
         }
     }
 
     /// Changes what whoever asks is told.
-    pub(super) fn change(&self, change: impl FnOnce(&mut StoredTurn)) {
+    pub(super) fn change(&self, change: impl FnOnce(&mut W)) {
         change(&mut lock(&self.now).turn);
         self.tell();
     }
@@ -140,7 +150,7 @@ impl Live {
     }
 
     /// The question as it is now, and which state of it that is.
-    pub(super) fn now(&self) -> Seen {
+    pub(super) fn now(&self) -> Seen<W> {
         // Before the look: whatever changes in between is news to whoever sends this number back.
         let revision = *self.revision.borrow();
         let now = lock(&self.now);
@@ -182,6 +192,15 @@ impl Live {
 
     /// Returns when nobody wants the answer any more.
     pub(super) async fn is_not_wanted(&self) {
+        tokio::select! {
+            () = self.stopped.cancelled() => {}
+            () = self.is_forgotten() => {}
+        }
+    }
+
+    /// Returns when nobody has asked for it for a while, or its person has asked for another one in its place: for
+    /// something that is kept nowhere else, also after its end.
+    pub(super) async fn is_forgotten(&self) {
         let gone = async {
             loop {
                 let until = *lock(&self.asked_at) + GONE_AFTER;
@@ -192,14 +211,14 @@ impl Live {
             }
         };
         tokio::select! {
-            () = self.stopped.cancelled() => {}
+            () = self.replaced.cancelled() => {}
             () = gone => {}
         }
     }
 }
 
 /// What a model writes comes in pieces, and nobody is shown half of a mark such as `[[s3`.
-fn without_half_a_mark(text: &str) -> &str {
+pub(super) fn without_half_a_mark(text: &str) -> &str {
     let at = text
         .rfind(MARK)
         .or_else(|| text.ends_with('[').then(|| text.len() - 1));
@@ -211,27 +230,67 @@ fn without_half_a_mark(text: &str) -> &str {
     }
 }
 
-/// All of them.
-#[derive(Debug, Default)]
-pub(super) struct LiveTurns {
-    by_id: Mutex<HashMap<AiTurnId, Arc<Live>>>,
+/// All of a kind.
+#[derive(Debug)]
+pub(super) struct AllLive<W: Written> {
+    by_id: Mutex<HashMap<W::Id, Arc<Live<W>>>>,
 }
 
-impl LiveTurns {
-    /// Puts a question in that has just begun. It is there until what this returns is dropped.
+/// The questions to the assistant.
+pub(super) type LiveTurns = AllLive<StoredTurn>;
+
+impl<W: Written> Default for AllLive<W> {
+    fn default() -> Self {
+        Self {
+            by_id: Mutex::default(),
+        }
+    }
+}
+
+impl<W: Written> AllLive<W> {
+    /// Puts one in that has just begun. It is there until what this returns is dropped.
     pub(super) fn enter(
         self: &Arc<Self>,
         scope: &Scope,
-        conversation: AiConversationId,
-        turn: StoredTurn,
-    ) -> Seat {
-        let id = turn.id;
+        (id, of): (W::Id, W::Of),
+        turn: W,
+    ) -> Seat<W> {
         let whose = (scope.workspace_id(), scope.user_id());
-        self.put(id, Arc::new(Live::new(whose, conversation, turn)))
+        self.put(id, Arc::new(Live::new(whose, of, turn)))
     }
 
-    fn put(self: &Arc<Self>, id: AiTurnId, live: Arc<Live>) -> Seat {
+    /// The same for a kind of which somebody has one at a time in a workspace: the one before ends by it.
+    pub(super) fn enter_alone(
+        self: &Arc<Self>,
+        scope: &Scope,
+        (id, of): (W::Id, W::Of),
+        turn: W,
+    ) -> Seat<W> {
+        let whose = (scope.workspace_id(), scope.user_id());
+        self.put_alone(id, Arc::new(Live::new(whose, of, turn)))
+    }
+
+    /// All under one lock: of two that come at the same moment the second one finds the first.
+    fn put_alone(self: &Arc<Self>, id: W::Id, new: Arc<Live<W>>) -> Seat<W> {
+        let whose = (new.workspace, new.person);
+        let mut all = lock(&self.by_id);
+        for live in all.values() {
+            if (live.workspace, live.person) == whose {
+                live.stop();
+                live.replaced.cancel();
+            }
+        }
+        all.insert(id, Arc::clone(&new));
+        drop(all);
+        self.seat(id, new)
+    }
+
+    fn put(self: &Arc<Self>, id: W::Id, live: Arc<Live<W>>) -> Seat<W> {
         lock(&self.by_id).insert(id, Arc::clone(&live));
+        self.seat(id, live)
+    }
+
+    fn seat(self: &Arc<Self>, id: W::Id, live: Arc<Live<W>>) -> Seat<W> {
         Seat {
             all: Arc::clone(self),
             id,
@@ -239,39 +298,32 @@ impl LiveTurns {
         }
     }
 
-    /// A question of the caller. Nobody finds one of somebody else.
-    pub(super) fn find(
-        &self,
-        scope: &Scope,
-        conversation: AiConversationId,
-        id: AiTurnId,
-    ) -> Option<Arc<Live>> {
+    /// One of the caller. Nobody finds one of somebody else.
+    pub(super) fn find(&self, scope: &Scope, of: W::Of, id: W::Id) -> Option<Arc<Live<W>>> {
         let live = lock(&self.by_id).get(&id).cloned()?;
         let is_theirs = live.workspace == scope.workspace_id()
             && live.person == scope.user_id()
-            && live.conversation == conversation;
+            && live.of == of;
         is_theirs.then_some(live)
     }
 
-    /// Stops what is being answered in a conversation that is gone.
-    pub(super) fn stop_in(&self, conversation: AiConversationId) {
+    /// Stops what belongs to something that is gone.
+    pub(super) fn stop_in(&self, of: W::Of) {
         let live = lock(&self.by_id);
-        let there = live
-            .values()
-            .filter(|live| live.conversation == conversation);
+        let there = live.values().filter(|live| live.of == of);
         there.for_each(|live| live.stop());
     }
 }
 
-/// The place of a question among those that are being answered. Whoever waits for news of it is told when this is
+/// The place of one among those that are being written. Whoever waits for news of it is told when this is
 /// dropped, however the task ends.
-pub(super) struct Seat {
-    all: Arc<LiveTurns>,
-    id: AiTurnId,
-    pub(super) live: Arc<Live>,
+pub(super) struct Seat<W: Written> {
+    all: Arc<AllLive<W>>,
+    id: W::Id,
+    pub(super) live: Arc<Live<W>>,
 }
 
-impl Drop for Seat {
+impl<W: Written> Drop for Seat<W> {
     fn drop(&mut self) {
         lock(&self.all.by_id).remove(&self.id);
         self.live.out.cancel();

@@ -302,6 +302,19 @@ fn what_was_said_about_a_page_comes_along() -> Result<()> {
     Ok(())
 }
 
+/// Nobody can choose a file that is not there, so it is said before.
+#[test]
+fn a_file_that_the_archive_does_not_have_is_counted() -> Result<()> {
+    let mut outside = file(31, "map.png");
+    outside["path"] = json!("../map.png");
+    let files = json!([file(30, "lost.png"), outside, file(32, "there.png")]);
+    let found = read(export(&[(files, json!([]), json!([]))], &["there.png"])?)?;
+    let told = found.warnings(&found.items[0]).into_iter();
+    let told: Vec<_> = told.map(|it| (it.warning, it.count)).collect();
+    assert_eq!(told, [(W::AttachmentWithoutContent, 2)]);
+    Ok(())
+}
+
 /// Nothing of it is lost: the page has the file that could not be read, and what people have read of it.
 #[test]
 fn a_page_that_cannot_be_read_has_its_original() -> Result<()> {
@@ -314,6 +327,30 @@ fn a_page_that_cannot_be_read_has_its_original() -> Result<()> {
     assert_eq!(files, [format!("{}.json", uuid(1)), "1.md".to_owned()]);
     let found = read(zip)?;
     assert!(found.is_hopeless(&found.items[0]));
+    Ok(())
+}
+
+/// It is said that a file stays out, and which one: nobody else would know.
+#[test]
+fn an_original_that_is_too_large_is_counted_and_named() -> Result<()> {
+    let zip = export(&[(json!([]), json!([{ "id": 1 }]), json!([]))], &[])?;
+    let bounds = Bounds {
+        room: PLENTY,
+        is_over: &|| false,
+    };
+    // More than the text that people read, and less than the file for Zettel.
+    let mut session = session(zip)?;
+    session.max_file_bytes = 50;
+    let whole = whole(&mut session, ItemOrdinal(0), &[], bounds)?;
+    assert_eq!(
+        counts(&whole),
+        [(W::DamagedContent, 1), (W::FilesLeftOut, 1)]
+    );
+    let part = &whole.parts[0];
+    let names: Vec<_> = part.files.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(names, ["1.md"]);
+    let blocks = serde_json::to_string(&part.blocks)?;
+    assert!(blocks.contains(&format!("{}.json", uuid(1))), "{blocks}");
     Ok(())
 }
 
@@ -348,30 +385,35 @@ fn a_thread_goes_with_its_words() -> Result<()> {
     Ok(())
 }
 
-/// Whatever a file names is a [`Foreign`](zettel_import::Foreign) to everybody but these two, which put ids of this server
+/// Whatever a file names is a [`Foreign`](zettel_import::Foreign) to everybody but these three, which put ids of this server
 /// in its place. Whoever adds a line here decides that one more place may read an id of a file as it is.
 #[test]
 fn only_the_translation_reads_the_ids_of_a_file() -> Result<()> {
     let mut found = Vec::new();
-    let mut open = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut open = vec![sources.clone()];
     while let Some(folder) = open.pop() {
         for entry in std::fs::read_dir(folder)? {
             let path = entry?.path();
-            let name = path.display().to_string();
+            let name = path.strip_prefix(&sources)?.display().to_string();
             if path.is_dir() {
                 open.push(path);
             } else if name.ends_with(".rs")
                 && !name.contains("test")
                 && std::fs::read_to_string(&path)?.contains(".to_translate(")
             {
-                found.push(name.rsplit("src/").next().unwrap_or_default().to_owned());
+                found.push(name);
             }
         }
     }
     found.sort_unstable();
     assert_eq!(
         found,
-        ["imports/zettel/rewrite.rs", "imports/zettel/threads.rs"]
+        [
+            "imports/zettel/properties.rs",
+            "imports/zettel/rewrite.rs",
+            "imports/zettel/threads.rs"
+        ]
     );
     Ok(())
 }
@@ -406,6 +448,7 @@ fn every_tag_is_offered() {
 }
 
 mod again;
+mod of_properties;
 mod said;
 
 /// What an import asks for is what it takes: nobody else would know of the rest.
@@ -423,6 +466,13 @@ fn a_page_takes_no_more_memory_than_it_may() -> Result<()> {
         );
         json!({ "id": uuid(number), "anchor": { "kind": "page" }, "status": { "state": "open" }, "comments": vec![said; 20] })
     };
+    // As many properties as there is place for, each with its options, beside a short text.
+    let options: Vec<_> = (0..40).map(|nth| json!({ "id": uuid(1_000 + nth), "name": format!("Option {nth}"), "color": "blue" })).collect();
+    let select = |number: u32| {
+        json!({ "id": uuid(number), "name": format!("Select {number}"), "kind": "select", "home": "workspace",
+        "options": options, "value": { "kind": "select", "option": options[0] } })
+    };
+    let selects: Vec<Value> = (100..600).map(select).collect();
     for (blocks, threads) in [
         (vec![short; 6_000], json!([])),
         (
@@ -441,9 +491,20 @@ fn a_page_takes_no_more_memory_than_it_may() -> Result<()> {
             Vec::new(),
             (100..400).map(thread).collect::<Vec<_>>().into(),
         ),
+        (Vec::new(), json!("properties")),
     ] {
         let start: String = json!(blocks.first()).to_string().chars().take(80).collect();
-        let mut session = session(export(&[(json!([]), blocks.into(), threads)], &[])?)?;
+        let has_properties = threads == "properties";
+        let threads = if has_properties { json!([]) } else { threads };
+        let mut entries = entries(&[(json!([]), blocks.into(), threads)], &[]);
+        for (name, json) in &mut entries {
+            if has_properties && name.starts_with("zettel/pages/") {
+                let mut page: Value = serde_json::from_slice(json)?;
+                page["properties"] = json!(selects);
+                *json = page.to_string().into_bytes();
+            }
+        }
+        let mut session = session(zipped(entries)?)?;
         let mut room = 1 << 20;
         let taken = loop {
             let bounds = Bounds {

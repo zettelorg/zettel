@@ -27,11 +27,11 @@ const status: Property = {
 const other: Property = { ...status, id: testId("PropertyId", 4), name: "Kind" };
 
 describe("a change to a property that the server has made before", () => {
-  it("answers with the property that it made, among those of the workspace", async () => {
+  it("answers with the property that it made", async () => {
     mockApi({
       [`POST ${W}/properties`]: () =>
         apiFailure("already_done", { made: { kind: "property", property_id } }),
-      [`GET ${W}/properties`]: () => ({ ...listOf([other, status]), deleted: [] }),
+      [`GET ${W}/properties/{property_id}`]: () => ({ ...status, deleted_options: [] }),
     });
     const body = { name: "Status", kind: "select" } as const;
     expect(await request(`POST ${W}/properties`, { path: { workspace_id }, body })).toEqual(status);
@@ -41,13 +41,25 @@ describe("a change to a property that the server has made before", () => {
     mockApi({
       [`POST ${W}/properties/{property_id}/options`]: () =>
         apiFailure("already_done", { made: { kind: "option", option_id: doing.id } }),
-      [`GET ${W}/properties`]: () => ({ ...listOf([other, status]), deleted: [] }),
+      [`GET ${W}/properties/{property_id}`]: () => ({ ...status, deleted_options: [] }),
     });
     const path = { workspace_id, property_id };
     const body = { name: "Doing" } as const;
     expect(await request(`POST ${W}/properties/{property_id}/options`, { path, body })).toEqual(
       doing,
     );
+  });
+
+  // One that belongs to a database is not among the properties of the workspace.
+  it("answers with a column that was changed as it is now", async () => {
+    const column = { ...status, home: "database", database_id: page_id } as const;
+    mockApi({
+      [`PATCH ${W}/properties/{property_id}`]: () => apiFailure("already_done"),
+      [`GET ${W}/properties/{property_id}`]: () => ({ ...column, deleted_options: [] }),
+    });
+    const path = { workspace_id, property_id };
+    const body = { name: "Status" } as const;
+    expect(await request(`PATCH ${W}/properties/{property_id}`, { path, body })).toEqual(column);
   });
 
   it("answers with the column of a property that was there before, which nothing made", async () => {
@@ -79,14 +91,19 @@ describe("a change to a property that the server has made before", () => {
     });
   });
 
-  it("says that it was done when the property is not among those that are read again", async () => {
+  it("says that it was done when the option is gone by now", async () => {
     mockApi({
-      [`POST ${W}/properties/{property_id}/restore`]: () => apiFailure("already_done"),
-      [`GET ${W}/properties`]: () => ({ ...listOf([other]), deleted: [] }),
+      [`POST ${W}/properties/{property_id}/options/{option_id}/restore`]: () =>
+        apiFailure("already_done"),
+      [`GET ${W}/properties/{property_id}`]: () => ({
+        ...status,
+        options: [],
+        deleted_options: [],
+      }),
     });
-    const path = { workspace_id, property_id };
+    const path = { workspace_id, property_id, option_id: doing.id };
     const failure = await failureOf(
-      request(`POST ${W}/properties/{property_id}/restore`, { path }),
+      request(`POST ${W}/properties/{property_id}/options/{option_id}/restore`, { path }),
     );
     expect(failure).toBeInstanceOf(DoneBefore);
   });

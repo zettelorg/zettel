@@ -9,31 +9,30 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use time::OffsetDateTime;
-use tokio::time::{interval, sleep};
-use zettel_ai::chat::{Calls, Chat, End, Heard, Used};
-use zettel_ai::took::{Meter, Piece};
-use zettel_ai::{Address, Broken, Endpoint, Side, Trouble};
+use tokio::time::sleep;
+use zettel_ai::chat::{Calls, Chat, End, Heard};
+use zettel_ai::took::Meter;
+use zettel_ai::{Address, Side};
 use zettel_api::{AiQuestion, AiTurnFailure, PageId};
 use zettel_db::DbError;
 use zettel_db::assistant::{
-    AnswerText, Destination, Earlier, Ended, FOR_THE_ANSWER, GoOn, MaySend, Over, RunningTurn,
+    AnswerText, Earlier, Ended, FOR_THE_ANSWER, GoOn, MaySend, Over, RunningTurn, StoredTurn,
     Tokens, TurnEnd,
 };
 
+use super::call::{Call, Unheard, took};
+use super::course::Course;
 use super::inside::ForPerson;
 use super::live::{Live, Seat};
 use super::look::Looking;
 use super::talk::Talk;
-use super::way::{AiOn, NoWay, Reason, to_provider};
+use super::way::AiOn;
 use crate::{AppState, Lane};
 
 /// For one question from its beginning to its end, waiting for its turn included. The database takes one that is
 /// older than `LONGEST_TURN` for lost.
 const LONGEST: Duration = Duration::from_secs(12 * 60);
 const _: () = assert!(LONGEST.as_secs() < zettel_db::assistant::LONGEST_TURN.as_secs());
-
-/// How often it is asked while a model writes whether the question may still be answered.
-const LOOK_AGAIN: Duration = Duration::from_secs(5);
 
 /// How often the end of a question is stored if the database does not take it, and how long after each other.
 const TRIES: u32 = 5;
@@ -46,13 +45,6 @@ const fn failed(why: AiTurnFailure) -> TurnEnd {
     TurnEnd::Failed { why }
 }
 
-/// Why there is no answer of a provider.
-enum Unheard {
-    Broke(AiTurnFailure),
-    /// Nobody waited for its end.
-    Over(WhyOver),
-}
-
 /// A question with all that it takes to answer it.
 pub(super) struct Asked {
     pub(super) state: AppState,
@@ -63,7 +55,7 @@ pub(super) struct Asked {
 }
 
 /// Answers it, and stores how it ended.
-pub(super) async fn answer(mut asked: Asked, seat: Seat) {
+pub(super) async fn answer(mut asked: Asked, seat: Seat<StoredTurn>) {
     let live = &seat.live;
     let mut used = Tokens::default();
     let end = asked.work(live, &mut used).await;
@@ -94,22 +86,11 @@ pub(super) async fn answer(mut asked: Asked, seat: Seat) {
 
 impl Asked {
     /// Asks until it is over.
-    async fn work(&mut self, live: &Live, used: &mut Tokens) -> WhyOver {
+    async fn work(&mut self, live: &Live<StoredTurn>, used: &mut Tokens) -> WhyOver {
         let state = self.state.clone();
-        let halted = async {
-            tokio::select! {
-                () = live.is_not_wanted() => TurnEnd::Stopped,
-                () = state.shutdown().cancelled() => TurnEnd::Interrupted,
-                () = sleep(LONGEST) => failed(AiTurnFailure::NotReached),
-            }
-        };
-        let mut halted = std::pin::pin!(halted);
-        let place = tokio::select! {
-            place = state.assistant().places.acquire() => place,
-            end = &mut halted => return Some(end),
-        };
-        let Ok(_place) = place else {
-            return Some(TurnEnd::Interrupted);
+        let mut course = match Course::begin(&state, live, LONGEST).await {
+            Ok(course) => course,
+            Err(end) => return Some(end),
         };
         let side = Address::parse(self.turn.used().origin.as_str());
         let side = side.map_or(Side::Outside, |address| address.side());
@@ -126,26 +107,16 @@ impl Asked {
             self.tell(live, &may);
             let sent = talk.weight(may.earlier());
             let meter = Meter::default();
-            let heard = tokio::select! {
-                heard = self.ask(&talk, &may, (live, &meter)) => heard,
-                end = &mut halted => Err(Unheard::Over(Some(end))),
-            };
-            let took = tokens(took(&heard, &meter, sent));
+            let heard = self.ask(&mut course, &talk, &may, (live, &meter)).await;
+            let took = took(&heard, &meter, sent);
             *used = used.and(took);
             let from_before = may.from_before().to_vec();
             self.settle(*may, took).await;
-            let heard = match heard {
+            let heard = match calls_in(heard) {
                 Ok(heard) => heard,
-                Err(Unheard::Broke(why)) => return Some(failed(why)),
-                Err(Unheard::Over(over)) => return over,
+                Err(over) => return over,
             };
             talk.writes_at_most(heard.most_tokens);
-            match heard.end {
-                End::Done => return Some(TurnEnd::Done),
-                End::CutOff => return Some(TurnEnd::CutOff),
-                End::Declined => return Some(TurnEnd::Declined),
-                End::Calls => {}
-            }
             // What a model says before it looks something up is not the answer, which begins anew.
             live.begin_anew();
             if talk.calls() == Calls::NotNow && talk.take_the_tools() {
@@ -156,9 +127,9 @@ impl Asked {
                 // It calls what it does not have, or it wants something and does not say what.
                 return Some(failed(AiTurnFailure::BadAnswer));
             }
-            tokio::select! {
-                () = self.look_up(heard, &mut talk, (live, &from_before)) => {}
-                end = &mut halted => return Some(end),
+            let look_up = self.look_up(heard, &mut talk, (live, &from_before));
+            if let Err(end) = course.unless_halted(look_up).await {
+                return Some(end);
             }
         }
     }
@@ -199,11 +170,11 @@ impl Asked {
     /// Asks the model once.
     async fn ask(
         &self,
+        course: &mut Course<'_>,
         talk: &Talk,
         may: &MaySend,
-        (live, meter): (&Live, &Meter),
-    ) -> Result<Heard, Unheard> {
-        let endpoint = self.endpoint(may).map_err(Unheard::Broke)?;
+        (live, meter): (&Live<StoredTurn>, &Meter),
+    ) -> Result<Heard, Unheard<WhyOver>> {
         let said = talk.said(may.earlier());
         let system = talk.system(may.earlier(), may.left_out());
         let chat = Chat {
@@ -214,51 +185,27 @@ impl Asked {
             calls: talk.calls(),
             most_tokens: talk.most_written(),
         };
-        let mut hear = |piece: Piece<'_>| {
-            meter.hear(piece);
-            if let Piece::Text(text) = piece {
-                live.write(text);
-            }
+        let call = Call {
+            assistant: self.state.assistant(),
+            on: self.on,
+            may,
+            meter,
         };
-        tokio::select! {
-            heard = endpoint.chat(&chat, &mut hear) => {
-                heard.map_err(|broken| Unheard::Broke(reason(&broken, may.to())))
-            }
-            over = self.is_over() => Err(Unheard::Over(over)),
-        }
-    }
-
-    fn endpoint(&self, may: &MaySend) -> Result<Endpoint, AiTurnFailure> {
-        let way = to_provider(self.state.assistant(), self.on, Reason::Question(may));
-        way.map_err(|why| match why {
-            NoWay::KeyClosed => AiTurnFailure::KeyRefused,
-            NoWay::NoAddress(_) => AiTurnFailure::NotReached,
-            NoWay::Broken(broken) => reason(&broken, may.to()),
-        })
-    }
-
-    /// Returns as soon as the question may not be answered any more.
-    async fn is_over(&self) -> WhyOver {
-        let mut again = interval(LOOK_AGAIN);
-        // The first one is at once, and that was asked just now.
-        again.tick().await;
-        loop {
-            again.tick().await;
-            match self.state.db().is_ai_turn_over(&self.turn).await {
-                Ok(None) => {}
-                Ok(Some(Over::End(end))) => return Some(end),
-                Ok(Some(Over::NotThere)) => return None,
-                // The next call asks again, and so does the end.
-                Err(error) => tracing::warn!(%error, "nobody can say whether a question may go on"),
-            }
-        }
+        let look = async || match self.state.db().is_ai_turn_over(&self.turn).await? {
+            None => Ok(None),
+            Some(Over::End(end)) => Ok(Some(Some(end))),
+            Some(Over::NotThere) => Ok(Some(None)),
+        };
+        course
+            .ask(&call, &chat, |text| live.write(text), look)
+            .await
     }
 
     async fn look_up(
         &mut self,
         heard: Heard,
         talk: &mut Talk,
-        (live, from_before): (&Live, &[(u32, PageId)]),
+        (live, from_before): (&Live<StoredTurn>, &[(u32, PageId)]),
     ) {
         let mut results = Vec::with_capacity(heard.calls().len());
         let most = talk.room_of_each(heard.calls().len());
@@ -280,7 +227,7 @@ impl Asked {
     }
 
     /// Tells whoever reads along which pages the answer that begins now can name.
-    fn tell(&self, live: &Live, may: &MaySend) {
+    fn tell(&self, live: &Live<StoredTurn>, may: &MaySend) {
         let mut sources = self.turn.numbered();
         let own = self.turn.given();
         let before = may.from_before().iter();
@@ -330,49 +277,21 @@ impl Asked {
     }
 }
 
+/// What the model wants to look up, or how the question is over with what it has written.
+fn calls_in(heard: Result<Heard, Unheard<WhyOver>>) -> Result<Heard, WhyOver> {
+    let heard = heard.map_err(|unheard| match unheard {
+        Unheard::Broke(why) => Some(failed(why)),
+        Unheard::Over(over) => over,
+    })?;
+    match heard.end {
+        End::Calls => Ok(heard),
+        End::Done => Err(Some(TurnEnd::Done)),
+        End::CutOff => Err(Some(TurnEnd::CutOff)),
+        End::Declined => Err(Some(TurnEnd::Declined)),
+    }
+}
+
 fn unknown(error: &DbError) -> TurnEnd {
     tracing::error!(%error, "a question to the assistant ends without the database");
     failed(AiTurnFailure::Other)
-}
-
-fn tokens(used: Used) -> Tokens {
-    Tokens {
-        input: used.input,
-        cached: used.cached,
-        output: used.output,
-    }
-}
-
-/// What a call took: what the provider says of it. If it broke off or was given up, it is what came of it, whether anybody
-/// saw that or not. A call that the provider never began to answer took nothing, so whoever tries again and again while it is
-/// away does not use up their day. Only of one that was given up before that nobody knows: the provider has it.
-fn took(heard: &Result<Heard, Unheard>, meter: &Meter, sent: u32) -> Used {
-    let sent_alone = Used {
-        input: sent,
-        ..Used::default()
-    };
-    match heard {
-        Ok(heard) => heard.used.or(meter.took(sent)).unwrap_or(sent_alone),
-        Err(Unheard::Broke(_)) => meter.took(sent).unwrap_or_default(),
-        Err(Unheard::Over(_)) => meter.took(sent).unwrap_or(sent_alone),
-    }
-}
-
-/// The reason for whoever asked. The words of the provider go into no log and to nobody: an admin of the server gets
-/// them when they check the connection.
-fn reason(broken: &Broken, to: &Destination) -> AiTurnFailure {
-    let trouble = broken.trouble;
-    tracing::warn!(connection = %to.connection().0, ?trouble, "a provider did not answer a question");
-    match trouble {
-        Trouble::NotReached | Trouble::AddressNotAllowed | Trouble::LeadsOutside => {
-            AiTurnFailure::NotReached
-        }
-        Trouble::KeyRefused => AiTurnFailure::KeyRefused,
-        Trouble::NoCredit => AiTurnFailure::NoCredit,
-        Trouble::Busy => AiTurnFailure::Busy,
-        Trouble::ModelUnknown => AiTurnFailure::ModelUnknown,
-        Trouble::TooLong => AiTurnFailure::TooLong,
-        Trouble::BadAnswer => AiTurnFailure::BadAnswer,
-        Trouble::Refused => AiTurnFailure::Other,
-    }
 }

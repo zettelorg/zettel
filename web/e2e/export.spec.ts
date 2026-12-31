@@ -115,7 +115,7 @@ test("4. what was exported is imported again, and the server sees by itself what
   await expect(page.getByText("“Family.zip” holds 4 pages.")).toBeVisible();
   await expect(page.getByText("who could open them, and their public links")).toBeVisible();
   await page.getByRole("button", { name: "Import 4 pages" }).click();
-  await expect(step("Your notes are here")).toBeVisible({ timeout: 60_000 });
+  await expect(step("Your pages are here")).toBeVisible({ timeout: 60_000 });
 
   await page.getByRole("link", { name: "“Imported from Zettel”" }).click();
   await expect(heading(page, "Imported from Zettel")).toBeVisible();

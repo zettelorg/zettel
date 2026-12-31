@@ -18,6 +18,7 @@
 //! | the mark of a comment thread on its words  | [`comment_mark()`], [`COMMENT_RANGE`] |
 //! | a range of text as a thread names it       | [`thread_target()`]                   |
 //! | the words that each thread is about        | [`marked()`]                          |
+//! | the mentions of people, by their ids       | [`mentioned()`]                       |
 //! | the threads that a write may name          | [`KnownThreads`]                      |
 //! | how long the text is, for a person         | [`count_letters()`]                   |
 //! | how much memory blocks take                | [`held()`]                            |
@@ -70,6 +71,7 @@ mod line;
 mod lines;
 mod links;
 mod marked;
+mod mentioned;
 mod numbers;
 mod one_link;
 mod outline;
@@ -104,6 +106,7 @@ pub use line::canonical_line;
 pub use lines::lines_mut;
 pub use links::{Links, links};
 pub use marked::{MarkedWords, marked};
+pub use mentioned::{Mentioned, mentioned};
 pub use numbers::{ListNumber, ListNumbers, ListPlace};
 pub use one_link::{OneLink, ShownAs};
 pub use people::{SOMEBODY, without_people};

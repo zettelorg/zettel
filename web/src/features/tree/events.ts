@@ -176,10 +176,13 @@ function handlers(
       for (const id of page_ids) outdated(keys.pageProperties(workspace, id));
       rowsOutdated();
     },
-    // A property, an option, a column or a view is another one, or more values changed than an
-    // event names: everything about properties is asked for again.
-    properties_changed: () => {
-      outdated(keys.properties(workspace));
+    // A property, an option, a column or a view is another one: what is called so, what pages have
+    // of it, and the databases that show it. If the event cannot say which, that is everything.
+    properties_changed: ({ database_ids }) => {
+      outdated(keys.properties(workspace), database_ids !== null);
+      if (database_ids === null) return;
+      outdated(keys.valued(workspace));
+      for (const id of database_ids) outdated(keys.database(workspace, id));
     },
     closed: (why) => {
       // Who is signed in is asked again, and the owner is told at once: it opens the sign-in

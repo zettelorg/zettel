@@ -221,6 +221,9 @@ impl World {
         // Whoever has asked something has agreed to where it went.
         assistant.agree(db, &people.a, member).await?;
         assistant_of_b.agree(db, &people.b, member_of_b).await?;
+        // The text of a page may go there.
+        AssistantWorld::open(db, pages.team.id).await?;
+        AssistantWorld::open(db, pages_of_b.team.id).await?;
         let comments = CommentWorld::create(db, &people.a, &pages).await?;
         let comments_of_b = CommentWorld::create(db, &people.b, &pages_of_b).await?;
         let talk = Talk::create(db, &people.a, &pages, &people.both).await?;

@@ -288,6 +288,7 @@ describe("an import that failed", () => {
     expect(screen.getByText(/did not get through\./)).toBeInTheDocument();
     expect(screen.queryByText(/nothing in the workspace was changed/)).not.toBeInTheDocument();
     expect(screen.getByText(/^25 pages had been made until then\./)).toBeInTheDocument();
+    expect(screen.getByText(/It takes up 9 MiB of the workspace\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "“Imported from Trilium”" })).toBeInTheDocument();
   });
 

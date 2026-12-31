@@ -8,7 +8,7 @@ use zettel_api::{
     WIRE_LIMITS,
 };
 use zettel_db::body::NewBody;
-use zettel_db::imports::{ImportedThread, PageTimes};
+use zettel_db::imports::{ImportedProperties, ImportedThread, PageTimes};
 use zettel_doc::blocks::{ListNumbers, links, weigh};
 
 use super::blocks::{Draft, Unfit, WantedFile, Weight, change_files, line_to};
@@ -44,6 +44,7 @@ pub(super) struct Extras {
     pub(super) times: Option<PageTimes>,
     /// Oldest first.
     pub(super) threads: Vec<ImportedThread>,
+    pub(super) properties: ImportedProperties,
 }
 
 impl Extras {
@@ -102,7 +103,10 @@ pub(super) fn parts(
     if blocks.iter().any(is_too_heavy) {
         return Err(Unfit::TooLarge);
     }
-    if was_a_page && weigh(&blocks) <= most_of_page && blocks.len() <= WIRE_LIMITS.page_blocks {
+    let fits_on_one = weigh(&blocks) <= most_of_page
+        && blocks.len() <= WIRE_LIMITS.page_blocks
+        && files.len() <= Weight::PAGE.files;
+    if was_a_page && fits_on_one {
         let mut found = Tally::default();
         let mut parts = named(vec![blocks.clone()], title);
         share_files(&mut parts, &files, &mut found);

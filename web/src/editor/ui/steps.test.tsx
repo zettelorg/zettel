@@ -22,7 +22,8 @@ import { applyLink, paintText, toggleMark } from "./format/marks";
 import { addBelow, onBlock, paint } from "./handle/actions";
 import { dropBlocks } from "./handle/dragged";
 import type { PageDirectory } from "./pages/directory";
-import { STEPS, type StepName } from "./steps";
+import { replaceMarked } from "./help/apply";
+import { runAsStep, STEPS, type StepName } from "./steps";
 import { runTableAction, TABLE_ACTIONS } from "./table/actions";
 import {
   caretAt,
@@ -337,6 +338,20 @@ const ROWS: Record<StepName, Row> = {
     },
   },
   dropText: { open: ["a"], typed: "b", act: (page) => byBrowser(page, "drop", " dropped") },
+  help: {
+    open: ["a"],
+    typed: "b",
+    act: (page) =>
+      run(page, () => {
+        const { editor } = page;
+        runAsStep(editor, "help", (state, dispatch) => {
+          const line = editor.schema.node("textBlock", null, editor.schema.text("suggested"));
+          const tr = replaceMarked(state, { from: 1, to: 3 }, [line]);
+          if (tr) dispatch?.(tr);
+          return tr !== null;
+        });
+      }),
+  },
 };
 
 async function opened({ open, at }: Row): Promise<OpenPage> {

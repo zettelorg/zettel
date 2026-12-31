@@ -29,7 +29,7 @@ const Label = memo(function Label({ name, pages, ticked, onTick }: LabelProps) {
         className="min-w-0"
       />
       <span className="shrink-0 text-sm text-ink-muted tabular-nums">
-        {many(pages, "page", "pages")}
+        {pages === 0 ? "only in a filter" : many(pages, "page", "pages")}
       </span>
     </li>
   );
@@ -86,7 +86,7 @@ export function Tags({ words, candidates, unticked, onTick, onAll }: TagsProps) 
       </div>
       <ul
         ref={list}
-        aria-label="Labels of the export"
+        aria-label={words.list}
         className="max-h-72 max-w-[36rem] divide-y divide-line overflow-y-auto border-y border-line"
       >
         {listed.map(({ name, pages }) => (
@@ -94,7 +94,7 @@ export function Tags({ words, candidates, unticked, onTick, onAll }: TagsProps) 
         ))}
         {fitting.length === 0 && (
           <li className="py-2 text-sm text-ink-muted">
-            No label has “{wanted.trim()}” in its name.
+            {words.none} “{wanted.trim()}” in its name.
           </li>
         )}
       </ul>

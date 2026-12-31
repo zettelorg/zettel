@@ -2,7 +2,10 @@
 
 use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, Property, PropertyHome, PropertyId, PropertyList, TokenScope};
+use zettel_api::{
+    ApiErrorCode, AuditAction, ChangedProperty, PartOf, Property, PropertyHome, PropertyId,
+    PropertyList, TokenScope,
+};
 use zettel_db::{DbError, Scope};
 
 use super::{Stage, set};
@@ -22,7 +25,7 @@ async fn change(
     by: &Scope,
     id: PropertyId,
     body: Value,
-) -> Result<Property, DbError> {
+) -> Result<ChangedProperty, DbError> {
     let change = serde_json::from_value(body).unwrap();
     stage.db.change_property(by, id, &change).await
 }
@@ -253,6 +256,63 @@ async fn a_deleted_property_comes_back_with_its_values() -> Result<()> {
     stage.end().await
 }
 
+/// `was` undoes a change, and nothing that somebody has made of it since.
+#[tokio::test]
+async fn a_change_of_a_property_is_undone_with_its_answer() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (made, member) = (&stage.made, &stage.member);
+    let new = json!({ "name": "Belongs to", "relates_to": made.reading });
+    let changed = change(&stage, member, made.related, new).await?;
+    assert_eq!(changed.name.as_str(), "Belongs to");
+    let was = serde_json::to_value(changed.was.context("it was another one")?)?;
+    let back = change(&stage, member, made.related, was.clone()).await?;
+    assert_eq!(
+        (back.name.as_str(), back.relates_to),
+        ("Goes with", Some(made.tasks))
+    );
+    // It says so twice as well as once: what is asked for is there.
+    let again = change(&stage, member, made.related, was.clone()).await?;
+    assert_eq!(again.was, None);
+    change(&stage, member, made.related, json!({ "name": "Of" })).await?;
+    let late = change(&stage, member, made.related, was).await;
+    assert_eq!(refused_as(late), Some(ApiErrorCode::ValueChanged));
+    stage.end().await
+}
+
+/// An admin reads who has deleted what. The name of a column is for whoever can open its database.
+#[tokio::test]
+async fn who_deletes_a_property_or_an_option_is_written_down() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (made, owner, admin) = (&stage.made, &stage.owner, &stage.admin);
+    stage.db.delete_property(owner, made.unused).await?;
+    stage
+        .db
+        .delete_option(owner, (made.status, made.doing))
+        .await?;
+    stage.db.delete_property(owner, made.status).await?;
+    stage.db.delete_property(admin, made.amount).await?;
+    let lines = async |by: &Scope| {
+        let log = stage.db.audit(by, PartOf::default()).await?.items;
+        let lines = log
+            .into_iter()
+            .map(|line| (line.action, line.subject_name, line.detail));
+        anyhow::Ok(lines.collect::<Vec<_>>())
+    };
+    let some = |text: &str| Some(text.to_owned());
+    let (tasks, ledger) = (some("Tasks"), some("Ledger"));
+    let mut expected = vec![
+        (AuditAction::PropertyDeleted, ledger, some("Amount")),
+        (AuditAction::PropertyDeleted, tasks.clone(), some("Status")),
+        (AuditAction::OptionDeleted, tasks, some("Status: Doing")),
+        (AuditAction::PropertyDeleted, None, some("Motto")),
+    ];
+    assert_eq!(lines(admin).await?, expected);
+    // The owner cannot open the ledger.
+    expected[0] = (AuditAction::PropertyDeleted, None, None);
+    assert_eq!(lines(owner).await?, expected);
+    stage.end().await
+}
+
 #[tokio::test]
 async fn a_name_that_is_taken_by_now_keeps_a_property_away() -> Result<()> {
     let stage = Stage::new().await?;
@@ -297,6 +357,33 @@ async fn nothing_is_left_of_a_property_after_thirty_days() -> Result<()> {
     // The other one waits for its time, with its values.
     assert_eq!(left(made.priority).await?, [Some("1 4 2 0".to_owned())]);
     stage.db.restore_property(owner, made.priority).await?;
+    stage.end().await
+}
+
+/// Whoever can name a property somewhere reads it by itself. An option that was deleted is shown to whoever can bring it back.
+#[tokio::test]
+async fn a_property_is_read_by_whoever_knows_it() -> Result<()> {
+    let stage = Stage::new().await?;
+    let made = &stage.made;
+    let read = async |by: &Scope, id| stage.db.property(by, id).await;
+    let status = read(&stage.owner, made.status).await?;
+    assert_eq!(status.name.as_str(), "Status");
+    let deleted: Vec<_> = status.deleted_options.iter().map(|it| it.id).collect();
+    assert_eq!(deleted, [made.scrapped]);
+    assert_eq!(read(&stage.member, made.status).await?.deleted_options, []);
+    // The guest has a page with a value of the one, and reads the database of the other.
+    for known in [made.priority, made.genre] {
+        assert_eq!(read(&stage.guest, known).await?.id, known);
+    }
+    for (by, unknown) in [
+        (&stage.guest, made.unused),
+        (&stage.guest, made.status),
+        (&stage.member, made.amount),
+        (&stage.owner, made.removed),
+    ] {
+        let refused = read(by, unknown).await;
+        assert_eq!(refused_as(refused), Some(ApiErrorCode::NotFound));
+    }
     stage.end().await
 }
 

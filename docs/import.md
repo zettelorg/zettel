@@ -41,7 +41,10 @@ each once: a web address, a page or a file. The invisible marks that highlighted
 An address that is not safe, such as one that begins with `javascript:`, is left out and reported.
 
 **PHP that stands between the tags of a note**, from `<?php` or `<?=` to `?>`, becomes a block of code. A browser hides it, and so does Trilium, so you
-may see it for the first time. Without a `?>` it goes to the end of the note.
+may see it for the first time. Without a `?>` it ends before the next tag of the note: words, links and pictures behind it are never taken for code. In
+code that is marked as such it stays a part of that.
+
+**Words that only look like a tag**, such as `if a <b and c`, stay as they were typed. A browser hides everything up to the next `>`.
 
 ### Images
 
@@ -72,6 +75,8 @@ changed on them since is then only in the trash.
 | pictures and files                                                                             | with their names and bytes. For a file that no text shows, you choose whether it goes to the end of its page or stays out                              |
 | tags                                                                                           | those that you leave ticked. A tag that the workspace has already is used as it is, and a new one gets the color that it had                           |
 | links between pages                                                                            | to the new pages. A link to a page that is neither in the file nor here already becomes text                                                           |
+| databases, with their columns, options, views and rows                                         | as they were: names, kinds, colors, order, filters, sorts, groups, hidden columns and widths                                                           |
+| what pages have values of, also outside of a database                                          | as it was. A property of the workspace is found by its name: see [below](#properties-and-databases)                                                    |
 | comments, open and resolved, on the page or on some words, with their times                    | **in your name**. One by somebody else begins with the name of who wrote it, and a long one can become two, each with the name. Nobody is told of them |
 | spaces, in an export of a whole workspace                                                      | each as a page with its pages below it. A space of its own could be open to people whom you did not think of                                           |
 
@@ -80,6 +85,7 @@ changed on them since is then only in the trash.
 | who can open a page, groups, and public links | An import gives nobody access and publishes nothing. Whoever can open the place that you choose can open the pages |
 | who made and changed a page                   | They are yours now. A file cannot say that somebody else did                                                       |
 | mentions of people                            | They become the name as text, because the same person can have another account here, or none                       |
+| people in properties and in filters           | For the same reason, and a name is no value there. You stay in them yourself, if the file says that it is you      |
 | older versions and the trash                  | An export does not have them                                                                                       |
 
 **Comments that you wrote yourself** have no name before them. Whether you did is what the file says, and whoever made the file can write anything into it: the
@@ -88,8 +94,36 @@ report says how many come in as yours, so look at them if the file is from someb
 If a page has more comments than your server has memory for, its text comes first, and then as many of them as there is room for. The report says how many are
 missing. A comment whose words are not on the page any more stays, with the words that it was about.
 
+### Properties and databases
+
+**Nothing that your workspace has already is changed or renamed.**
+
+- A property that the workspace has under the same name and of the same kind is used as it is, whatever its case and accents. Its options are found by
+  their names too, and keep their colors and their order. Where a value or a filter needs an option that it does not have, the option is added after the
+  others, and the report says so.
+- If the workspace has a property of that name and of **another kind**, the values and the column stay out. The report says so **before you start**, and
+  so it does of options that would be added: give yours another name, look at the report again, and they come along.
+- A property that belongs to a database comes with it, and the columns of two databases never get mixed up. If a page has a value of a property whose
+  database is not in the file, or if whoever made the export was not told where it belongs, it becomes a property of the workspace. If its name is that of
+  another property, in the file or here, it gets one of its own, such as "Status (2)".
+- A relation leads to the new pages. A page that is not in the file, or that whoever made it could not open, is left out of it and counted.
+- A filter comes along whole or not at all. Without one of the options, tags, pages or people that it names it would show rows that it hid, so it stays out
+  and is counted. Sorts and groups by something that did not come along stay out too, and the rest of the view is there.
+- An option is only added to a database that was there before if you may edit that. Otherwise the value stays out and is counted.
+- If the text of a database is too long for one page, it goes on in pages below the page of the import, because what is below a database is a row.
+- What is more than [there can be](databases.md) stays out and is counted: 500 properties in a workspace, 100 columns and 50 views in a database, 500
+  options, and 100 things in one value.
+
+A tag that only a filter names is among those that you can tick. If you leave it out, the filter stays out as well.
+
+**Rows that an earlier import has brought stay as they are**, with their values. A new row in a later export of the same database becomes a row of the
+database that is there. Its columns and views stay as they are too, so a value in a column that is new in the later export stays out and is counted. An export
+that you imported with a version of Zettel before databases came without them: move those pages to the trash and import it again.
+
 The report names each of these that the file has, with how often, and every page that is not in the file or cannot be read. A page whose
-content is damaged is made with its title and its comments, and has its file from the archive on it, so nothing goes without a word. A page that was below
+file in the archive is damaged is made with its title and as many of its comments as can be read, and has that file on it. If a page could not be read any
+more when the export was made, the archive has none of its content: it is made with its title and its comments, and the report says that its content is
+damaged. A page that was below
 one that whoever made the export could not open goes to the top, and is named as well.
 
 An export of a **newer Zettel** than yours is not read at all, because an older server could get it wrong. Update the server first.

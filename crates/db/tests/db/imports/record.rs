@@ -1,7 +1,7 @@
 //! What is kept of an export, and what it counts.
 
 use anyhow::Result;
-use zettel_api::{ApiErrorCode, ImportStatus};
+use zettel_api::{ApiErrorCode, ImportLeft, ImportStatus};
 use zettel_db::imports::Progress;
 
 use super::support::{Stage, note};
@@ -75,4 +75,34 @@ async fn nothing_is_kept_of_what_was_not_started() -> Result<()> {
     stage.db.cancel_import(&scope, import).await?;
     assert_eq!(stage.texts(CHARGED).await?, ["0"]);
     stage.end().await
+}
+
+/// Of an export of Zettel nothing is kept, and nobody is asked to delete it.
+#[tokio::test]
+async fn one_that_was_stopped_says_whether_something_is_kept_of_it() -> Result<()> {
+    for (raw, mib) in [(Some("{\"x\": 1}"), 1), (None, 0)] {
+        let stage = Stage::new().await?;
+        let member = &stage.world.a.member;
+        let mut items = [note(0, "a", None)];
+        items[0].raw = raw.map(str::to_owned);
+        let import = stage.ready(member, &items).await?;
+        stage.started(member, import).await?;
+        let scope = stage.scope(member).await?;
+        stage.db.cancel_import(&scope, import).await?;
+        let kept = async || {
+            let status = stage.import(member, import).await?.status;
+            let ImportStatus::Cancelled {
+                left: ImportLeft::Pages { record_mib, .. },
+            } = status
+            else {
+                anyhow::bail!("{status:?}");
+            };
+            Ok(record_mib)
+        };
+        assert_eq!(kept().await?, mib, "{raw:?}");
+        stage.db.delete_import_record(&scope, import).await?;
+        assert_eq!(kept().await?, 0);
+        stage.end().await?;
+    }
+    Ok(())
 }

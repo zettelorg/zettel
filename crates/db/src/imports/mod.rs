@@ -26,6 +26,7 @@ mod list;
 mod over;
 mod pages;
 mod past;
+mod properties;
 mod record;
 mod start;
 mod upload;
@@ -43,7 +44,13 @@ pub use job::{
 };
 pub use pages::{ImportedFile, ImportedPage, PageOutcome, PageText};
 pub use past::{PageTimes, PastTime};
+pub use properties::{
+    ImportedCell, ImportedColumn, ImportedDatabase, ImportedGroup, ImportedOption,
+    ImportedProperties, ImportedProperty, ImportedValue, ImportedView, Need, Origin, ValueOf,
+};
 pub use upload::ImportUpload;
+
+pub use crate::properties::MOST_OPTIONS;
 
 /// Whether an import still goes on when something was to be stored for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

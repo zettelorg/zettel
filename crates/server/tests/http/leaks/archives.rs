@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use uuid::Uuid;
 use zip::ZipArchive;
 
-use super::known::MARKS;
+use super::known::beginnings;
 
 /// Where an export keeps each page as Zettel reads it.
 const PAGES: &str = "zettel/pages/";
@@ -34,23 +34,17 @@ fn entries(body: &[u8]) -> Option<Result<Vec<Entry>>> {
 /// mark is found wherever it is.
 fn with_dots(text: &str) -> String {
     let mut whole = String::with_capacity(text.len());
-    let mut rest = text;
-    let next = |rest: &str| {
-        MARKS
-            .iter()
-            .filter_map(|word| Some((rest.find(word)?, word.len())))
-            .min()
-    };
-    while let Some((at, length)) = next(rest) {
-        let number = rest[at + length..].bytes();
-        let end = at + length + number.take_while(u8::is_ascii_digit).count();
-        whole.push_str(&rest[..end]);
-        if !rest[end..].starts_with('.') {
+    let mut copied = 0;
+    for (_, number) in beginnings(text) {
+        let digits = text[number..].bytes().take_while(u8::is_ascii_digit);
+        let end = number + digits.count();
+        if !text[end..].starts_with('.') {
+            whole.push_str(&text[copied..end]);
             whole.push('.');
+            copied = end;
         }
-        rest = &rest[end..];
     }
-    whole.push_str(rest);
+    whole.push_str(&text[copied..]);
     whole
 }
 

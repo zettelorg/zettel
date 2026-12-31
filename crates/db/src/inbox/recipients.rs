@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{CommentId, NotificationKind, ThreadId, UserId};
 
@@ -93,16 +94,28 @@ pub(super) async fn readers_among(
     people: impl IntoIterator<Item = UserId>,
 ) -> Result<BTreeSet<UserId>, DbError> {
     page.belongs_to(tx)?;
-    let people: Vec<Uuid> = people.into_iter().map(|person| person.0).collect();
+    let place = (tx.scope().workspace_id().0, page.list().effective().0);
+    let people = people.into_iter().map(|person| person.0);
+    readers_of(tx.conn(), place, people).await
+}
+
+/// The same for the pages that the access list `list` of the workspace decides about. Whoever reads the comments of a page is
+/// whoever can open it.
+pub(super) async fn readers_of(
+    conn: &mut PgConnection,
+    (workspace, list): (Uuid, Uuid),
+    people: impl IntoIterator<Item = Uuid>,
+) -> Result<BTreeSet<UserId>, DbError> {
+    let people: Vec<Uuid> = people.into_iter().collect();
     if people.is_empty() {
         return Ok(BTreeSet::new());
     }
     let readers: Vec<Uuid> = sqlx::query_scalar(READERS)
-        .bind(tx.scope().workspace_id().0)
-        .bind(page.list().effective().0)
+        .bind(workspace)
+        .bind(list)
         .bind(people)
         .bind(TO_READ_COMMENTS.as_i16())
-        .fetch_all(tx.conn())
+        .fetch_all(conn)
         .await?;
     Ok(readers.into_iter().map(UserId).collect())
 }

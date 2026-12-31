@@ -191,10 +191,7 @@ impl Writer {
         db: &TestDb,
         (wire, commit): (&Wire, Commit),
     ) -> Result<Vec<Fate>> {
-        self.member.name_changes();
-        if let Some((root, _)) = &mut self.root {
-            root.name_changes();
-        }
+        self.name_changes();
         self.connect().await?;
         let mut dice = dice(0);
         let mut fates = Vec::new();
@@ -228,6 +225,14 @@ impl Writer {
             fates.extend(self.compare(db).await?);
         }
         Ok(fates)
+    }
+
+    /// From now on each change of theirs has a name of its own.
+    fn name_changes(&mut self) {
+        self.member.name_changes();
+        if let Some((root, _)) = &mut self.root {
+            root.name_changes();
+        }
     }
 
     /// A comment that says `title` and mentions the one who only reads.

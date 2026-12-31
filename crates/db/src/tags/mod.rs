@@ -9,7 +9,7 @@ mod read;
 mod several;
 mod write;
 
-pub(crate) use by_name::{NamesOfTags, TagsBefore, known_tags, tags_to_find};
+pub(crate) use by_name::{NamesOfTags, TagsBefore, known_tags, tags_meant};
 pub(crate) use read::{seen_tags, with_tag};
 pub(crate) use several::put_on_a_new_page;
 pub use write::ensure_tags;

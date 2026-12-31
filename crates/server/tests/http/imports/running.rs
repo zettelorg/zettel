@@ -211,7 +211,9 @@ type Failure = (ImportProblem, u32);
 fn failure(status: &ImportStatus, root: PageId) -> Result<Failure> {
     let ImportStatus::Failed {
         problem,
-        left: ImportLeft::Pages { root_page_id, made },
+        left: ImportLeft::Pages {
+            root_page_id, made, ..
+        },
     } = status
     else {
         anyhow::bail!("{status:?}");

@@ -1,4 +1,4 @@
-import type { AnyExtension, Editor } from "@tiptap/core";
+import { type AnyExtension, type Editor, Extension } from "@tiptap/core";
 
 import { BlockSteps } from "./blocks/blockSteps";
 import { CaretBlockMark } from "./blocks/caretBlock";
@@ -23,10 +23,14 @@ import { createHandleState } from "./handle/held";
 import { HandleHover } from "./handle/hover";
 import { type LoadHandle, sharedHandle } from "./handle/lazy";
 import { HandleShown } from "./handle/shown";
+import { createHelpDesk, helpBelow, type HelpDesk } from "./help/desk";
+import { type LazyHelp, type LoadHelp, sharedHelp } from "./help/lazy";
+import { HelpShown } from "./help/shown";
+import type { TextHelp } from "./help/talk";
 import { OneHistory } from "./history";
 import { drawnLater } from "./drawnLater";
 import { Layer, type LayerPart } from "./layer";
-import { lazily } from "./lazy";
+import { type Lazy, lazily } from "./lazy";
 import type { PageDirectory } from "./pages/directory";
 import { PasteCleaning } from "./paste/paste";
 import { pageBlockView, PageLinks } from "./pages/pageViews";
@@ -79,6 +83,10 @@ export interface BlockUiOptions {
   links?: LinkShows | null;
   /** The comments on the page. Without them no words stand out and none can be commented on. */
   comments?: TextComments | null;
+  /** Whoever helps with the text. Without them nothing of it is offered. */
+  help?: TextHelp | null;
+  /** Fetches what draws that help, a file of its own that is asked for with the first help. */
+  loadHelp?: LoadHelp;
 }
 
 type Part = LayerPart["Part"];
@@ -100,10 +108,65 @@ const commented = (comments: TextComments | null, lazy: LazyFormat): AnyExtensio
         }),
       ];
 
+/** What the menu of blocks has besides, while there is help with the text. */
+const helpMakers = (desk: HelpDesk | null) => (): BlockMakers => {
+  if (desk === null) return {};
+  desk.help.want();
+  if (desk.help.standing().is === "off") return {};
+  return {
+    goOn: (editor) => void helpBelow(editor, desk, "continue"),
+    write: (editor) => void helpBelow(editor, desk, null),
+  };
+};
+
+/** A part that is fetched in the way that a page says, or in that of every page. */
+const lazyOf = <Parts,>(load: (() => Promise<Parts>) | undefined, shared: Lazy<Parts>) =>
+  load ? lazily(load) : shared;
+
+/** Help with the text of one page, and its card. */
+function helpWith(help: TextHelp | null, load: LoadHelp | undefined, names: PageDirectory | null) {
+  const desk = help && createHelpDesk(help, names);
+  const helpLazy = lazyOf(load, sharedHelp);
+  const drawnHelp: Record<string, Part> = desk
+    ? { help: ({ editor }) => <HelpShown editor={editor} desk={desk} lazy={helpLazy} /> }
+    : {};
+  return { desk, helpLazy, drawnHelp };
+}
+
+/** An open card is beside the text, as the bar is, and the same key leads to it: it is there in place of the bar. */
+const cardKey = (desk: HelpDesk): AnyExtension =>
+  Extension.create({
+    name: "helpKey",
+    // Before the bar.
+    priority: 110,
+    addKeyboardShortcuts: () => ({
+      "Alt-F10": () => {
+        const enter = desk.enter.get();
+        enter?.();
+        return enter !== null;
+      },
+    }),
+  });
+
+/** The marked words stand out while somebody has help with them. */
+const helped = (desk: HelpDesk | null, lazy: LazyHelp): AnyExtension[] =>
+  desk === null
+    ? []
+    : [
+        cardKey(desk),
+        drawnLater("help", {
+          wanted: () => true,
+          load: (editor) =>
+            new Promise((resolve) => {
+              lazy.whenHere(({ helpDrawing }) => resolve(helpDrawing(editor)));
+            }),
+        }),
+      ];
+
 /** Every extension of this folder, and what each of them draws over the page. */
 export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
-  const { pages = null, files = null, links = null, comments = null } = options;
-  const { loadFiles, loadFormat, loadHandle, loadShown } = options;
+  const { pages = null, files = null, links = null, comments = null, help = null } = options;
+  const { loadFiles, loadFormat, loadHandle, loadShown, loadHelp } = options;
   const uploads: FilesContext = { files };
   const lazy = loadFiles ? lazyFiles(loadFiles) : sharedFiles;
   const makers: BlockMakers = {
@@ -117,24 +180,27 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     }),
   };
   // The menu of blocks begins to fetch what its entries for pictures and files open.
-  const blocks = slashSource(makers, { image: lazy.want, file: lazy.want }, offersKind(links));
+  const { desk, helpLazy, drawnHelp } = helpWith(help, loadHelp, pages);
+  const prepare = { image: lazy.want, file: lazy.want, goOn: helpLazy.want, write: helpLazy.want };
+  const blocks = slashSource(makers, prepare, offersKind(links), helpMakers(desk));
   const sources: readonly Source[] = [blocks, ...(pages ? pageSources(pages) : [])];
   const handle = createHandleState();
   const portals = createPortals();
   const format = createFormatState();
   const formatLazy = loadFormat ? lazyFormat(loadFormat) : sharedFormat;
-  const handleLazy = loadHandle ? lazily(loadHandle) : sharedHandle;
+  const handleLazy = lazyOf(loadHandle, sharedHandle);
   const drawn: Record<string, Part> = {
     blocks: () => <BlockPortals portals={portals} />,
     handle: ({ editor }) => (
       <HandleShown editor={editor} state={handle} lazy={handleLazy} menu={formatLazy} />
     ),
-    format: ({ editor }) => <Bar editor={editor} state={format} lazy={formatLazy} />,
+    format: ({ editor }) => <Bar editor={editor} state={format} lazy={formatLazy} desk={desk} />,
     link: ({ editor }) => <Links editor={editor} state={format} lazy={formatLazy} links={links} />,
+    ...drawnHelp,
     suggest: ({ editor }) => <SuggestMenu editor={editor} sources={sources} lazy={formatLazy} />,
   };
   const parts = Object.entries(drawn).map(([name, Part]) => ({ name, Part }));
-  const shown = loadShown ? lazily(loadShown) : sharedShown;
+  const shown = lazyOf(loadShown, sharedShown);
   const showing = links && linkShowing(portals, shown, links);
   const views: Record<string, MakeBlockView> = {
     pageBlock: pageBlockView(pages),
@@ -145,6 +211,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     BlockViews.configure({ more: views }),
     PageLinks.configure({ pages }),
     ...commented(comments, formatLazy),
+    ...helped(desk, helpLazy),
     CaretBlockMark,
     TodoKey,
     BlockSteps,

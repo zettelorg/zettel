@@ -28,17 +28,17 @@ const RENT: &str = "The rent is due on the third of each month.";
 
 /// A server with rooms and a search index, in whose first workspace the member has the assistant. The provider is a
 /// made-up one that asks for no key.
-struct Stage {
-    db: TestDb,
-    world: World,
-    pages: PageWorld,
-    app: App,
-    provider: MockModels,
+pub(super) struct Stage {
+    pub(super) db: TestDb,
+    pub(super) world: World,
+    pub(super) pages: PageWorld,
+    pub(super) app: App,
+    pub(super) provider: MockModels,
     conversation: AiConversationId,
 }
 
 impl Stage {
-    async fn new() -> Result<Self> {
+    pub(super) async fn new() -> Result<Self> {
         let db = TestDb::new().await?;
         let world = World::create(&db).await?;
         let pages = PageWorld::create(&db, &world.a).await?;
@@ -68,17 +68,22 @@ impl Stage {
     }
 
     /// Whether the provider speaks the Messages API or chat completions.
-    async fn speaks(&self, provider: &str) -> Result<()> {
+    pub(super) async fn speaks(&self, provider: &str) -> Result<()> {
         let sql = "UPDATE ai_connections SET provider = $1";
         ensure!(self.db.run(sql, &[provider]).await? == 1, "no connection");
         Ok(())
     }
 
-    fn uri(&self, rest: &str) -> String {
+    pub(super) fn uri(&self, rest: &str) -> String {
         uri(&self.world.a, rest)
     }
 
-    async fn as_member(&self, method: Method, rest: &str, body: Value) -> Result<Answer> {
+    pub(super) async fn as_member(
+        &self,
+        method: Method,
+        rest: &str,
+        body: Value,
+    ) -> Result<Answer> {
         let member = &self.world.a.member;
         send(&self.app, member, method, &self.uri(rest), body).await
     }
@@ -124,7 +129,7 @@ impl Stage {
         .await
     }
 
-    fn turns(&self) -> String {
+    pub(super) fn turns(&self) -> String {
         format!("/assistant/conversations/{}/turns", self.conversation.0)
     }
 
@@ -164,7 +169,7 @@ impl Stage {
     }
 
     /// The questions that the provider was asked, each with all that came with it, as text.
-    fn sent(&self) -> Vec<String> {
+    pub(super) fn sent(&self) -> Vec<String> {
         let got = self.provider.got().into_iter();
         got.map(|got| got.body.to_string()).collect()
     }
@@ -178,7 +183,7 @@ impl Stage {
     }
 
     /// Nothing is left behind that says a question is running.
-    async fn close(self) -> Result<()> {
+    pub(super) async fn close(self) -> Result<()> {
         let running = "SELECT id::text FROM ai_turns WHERE state = 'running'";
         let running = self.db.texts(running, &[]).await?;
         ensure!(running.is_empty(), "these never ended: {running:?}");

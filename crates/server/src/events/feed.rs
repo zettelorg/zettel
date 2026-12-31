@@ -8,8 +8,8 @@
 //! its beginning and where it is at its end is certain, and only that gives the page a name. For anything
 //! that might have been readable in between, the client is told to fetch the tree, without a name.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use zettel_api::{AccessListId, PageId, WorkspaceEvent, WorkspaceId, WorkspaceRole};
@@ -194,9 +194,13 @@ pub(super) fn tell(
             WorkspaceSignal::Values { list, page_ids } => {
                 values.follow_all(Some(*list), Some(*list), page_ids);
             }
-            WorkspaceSignal::PropertiesChanged { known, lists } => {
-                // Whoever has lost what showed it since is told that access changed, and asks again too.
-                others.properties |= known.includes(is_told_as_member) || after.reads_any(lists);
+            WorkspaceSignal::PropertiesChanged {
+                known,
+                lists,
+                databases,
+            } => {
+                let is_known = known.includes(is_told_as_member) || after.reads_any(lists);
+                others.properties.changed(is_known, databases, after);
             }
             WorkspaceSignal::SpacesChanged(list) => {
                 others.spaces |= before.reads(*list) || after.reads(*list);
@@ -232,7 +236,9 @@ pub(super) fn tell(
     // Too many to name, or one that must not be named: ask again for what is on the screen. Whoever is told
     // that access changed does that anyway, and is not told how many they were: they may have been gone
     // before the reader could see the list they were on.
-    others.properties |= values.is_none() && !others.access;
+    if values.is_none() && !others.access {
+        others.properties = OfProperties::Any;
+    }
     events.extend(values.and_then(Named::values_changed));
     if others.access {
         // The client fetches the tree anyway, and this would tell the same of the pages of the tree.
@@ -252,7 +258,54 @@ struct Others {
     favorites: bool,
     inbox: bool,
     tags: bool,
-    properties: bool,
+    properties: OfProperties,
+}
+
+/// Which databases show the properties that changed, as far as the reader can open them.
+#[derive(Debug, Default)]
+enum OfProperties {
+    #[default]
+    Nothing,
+    These(BTreeSet<PageId>),
+    /// It can be any of them, or they are too many to name.
+    Any,
+}
+
+impl OfProperties {
+    /// One has changed that `databases` show. Nobody is told that who does not know of it: whoever has lost what
+    /// showed it since is told that access changed, and asks again too.
+    fn changed(&mut self, is_known: bool, databases: &[(PageId, AccessListId)], after: &Access) {
+        if is_known {
+            let seen = databases.iter().filter(|(_, list)| after.reads(*list));
+            self.shown_by(seen.map(|(page, _)| *page));
+        }
+    }
+
+    fn shown_by(&mut self, databases: impl Iterator<Item = PageId>) {
+        let mut all = match std::mem::take(self) {
+            Self::Nothing => BTreeSet::new(),
+            Self::These(all) => all,
+            Self::Any => {
+                *self = Self::Any;
+                return;
+            }
+        };
+        all.extend(databases);
+        *self = if all.len() > PageIds::MAX {
+            Self::Any
+        } else {
+            Self::These(all)
+        };
+    }
+
+    fn event(&self) -> Option<WorkspaceEvent> {
+        let database_ids = match self {
+            Self::Nothing => return None,
+            Self::These(all) => Some(all.iter().copied().collect()),
+            Self::Any => None,
+        };
+        Some(WorkspaceEvent::PropertiesChanged { database_ids })
+    }
 }
 
 impl Others {
@@ -265,10 +318,10 @@ impl Others {
             (self.favorites, WorkspaceEvent::FavoritesChanged),
             (self.inbox, WorkspaceEvent::InboxChanged),
             (self.tags, WorkspaceEvent::TagsChanged),
-            (self.properties, WorkspaceEvent::PropertiesChanged),
         ]
         .into_iter()
         .filter_map(|(has_changed, event)| has_changed.then_some(event))
+        .chain(self.properties.event())
     }
 }
 

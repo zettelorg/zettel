@@ -1,5 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
@@ -40,36 +39,45 @@ export const withMarks = (told: Told, marks: readonly Mark[]): Told =>
         })),
       };
 
-const NONE: readonly Mark[] = [];
+/** The query client keeps what is on its way when its screen has gone, and does not know what it is. */
+const pressed = new WeakMap<object, Mark>();
+
+const markOf = (sent: unknown): Mark | null =>
+  typeof sent === "object" && sent !== null ? (pressed.get(sent) ?? null) : null;
 
 /**
  * Marks what was told as read, or as unread again. **A mark is shown from the press on, until a list
  * that was asked for after the answer says how it is**: `marks` are those on their way, in the order
- * in which they were pressed, and lie over whatever list arrives meanwhile. So no older answer takes
+ * in which they were pressed, also from this screen before it was left, and lie over whatever list arrives meanwhile. So no older answer takes
  * one back, however many are pressed, and a refusal shows what is true. **What the server has taken is written
  * into the lists that are here**, so that it stands too if they cannot be read again. That a notification is not
  * there any more is no failure of it: its comment or its page has gone meanwhile.
  */
 export function useMark(workspace: WorkspaceId) {
   const client = useQueryClient();
-  const [marks, setMarks] = useState(NONE);
+  const mutationKey = [...keys.inbox(workspace), "mark"];
+  const marks = useMutationState({
+    filters: { mutationKey, status: "pending" },
+    select: ({ state }) => markOf(state.variables),
+  }).filter((mark) => mark !== null);
   const { mutate } = useMutation({
+    mutationKey,
+    // One after the other, in the order in which they were pressed: the last press is what stays.
+    scope: { id: `inbox ${workspace}` },
     mutationFn: (mark: Mark) => send(workspace, mark),
-    onMutate: (mark) => setMarks((now) => [...now, mark]),
     onSuccess: (_answer, mark) => {
       client.setQueriesData<Told>(
         { queryKey: toldLists(workspace) },
         (told) => told && withMarks(told, [mark]),
       );
     },
-    onSettled: async (_answer, _error, mark) => {
-      try {
-        await client.invalidateQueries({ queryKey: keys.inbox(workspace) });
-      } finally {
-        setMarks((now) => now.filter((one) => one !== mark));
-      }
-    },
+    // It is on its way until the lists were read again.
+    onSettled: () => client.invalidateQueries({ queryKey: keys.inbox(workspace) }),
     meta: { handles: ["not_found"] },
   });
-  return { marks, mark: mutate };
+  const mark = (one: Mark) => {
+    pressed.set(one, one);
+    mutate(one);
+  };
+  return { marks, mark };
 }

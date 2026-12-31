@@ -80,7 +80,7 @@ slow-timeout = { period = "60s", terminate-after = 4 }
 
 # Worlds with random changes. With fewer of them some kinds of change never happen.
 [[profile.default.overrides]]
-filter = "package(zettel-server) and test(=leaks::whatever_happens_nobody_learns_what_they_cannot_open)"
+filter = "package(zettel-server) and test(/^leaks::whatever_happens::/)"
 slow-timeout = { period = "60s", terminate-after = 4 }
 
 # It fills a database twice, and asks everything that this crate asks for a reader: 14 seconds with a machine to itself.
@@ -119,7 +119,7 @@ setup = "programs"
 
 # The overrides of the default profile hold here too, and what they allow is less than what a runner needs.
 [[profile.ci.overrides]]
-filter = "(package(zettel-server) and (binary(search) or test(=leaks::whatever_happens_nobody_learns_what_they_cannot_open))) or (package(zettel-db) and test(/^plans::/))"
+filter = "(package(zettel-server) and (binary(search) or test(/^leaks::whatever_happens::/))) or (package(zettel-db) and test(/^plans::/))"
 slow-timeout = { period = "60s", terminate-after = 12 }
 
 # These say that nobody has to wait while hundreds of connections are open. With other tests beside them they would

@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { testId } from "@/test/ids";
 import { Toaster } from "@/ui";
 
 import {
@@ -13,6 +14,7 @@ import {
   typeText,
   type OpenPage,
 } from "../testing";
+import type { PageDirectory } from "../pages/directory";
 import * as formatParts from "./formatParts";
 import { sharedFormat } from "./lazy";
 import { UNFETCHED } from "./range";
@@ -268,6 +270,39 @@ describe("a menu that opens while typing, before what draws its lines has come",
     typeText(page, "/quote");
     act(() => screen.getByRole("option").click());
     expect(shown(page)).toEqual(["heading:Plan", "quote:"]);
+  });
+
+  it("keeps the line that Enter would take in sight", () => {
+    const { page } = typing("/");
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    press(page, "ArrowUp");
+    const last = screen.getByRole("option", { selected: true });
+    expect(last).toBe(screen.getAllByRole("option").at(-1));
+    expect(scrolled.mock.contexts.at(-1)).toBe(last);
+    scrolled.mockRestore();
+  });
+
+  it("tells two pages of one name apart by where they are", () => {
+    const slow = slowFormat();
+    const [one, other] = ["Garden", "Work"].map((place, index) => ({
+      id: testId("PageId", index),
+      title: "Plan",
+      icon: null,
+      place,
+    }));
+    if (!one || !other) throw new Error("There are two");
+    const pages: PageDirectory = {
+      find: () => one,
+      subscribe: () => () => undefined,
+      search: () => [one, other],
+      href: () => "",
+      open: () => undefined,
+      createSubpage: () => Promise.reject(new Error("No page is made here")),
+    };
+    const page = openPage([""], { ui: [{ loadFormat: slow.load, pages }] });
+    caretAt(page, [0, 0]);
+    typeText(page, "[[");
+    expect(options()).toEqual(["Plan Garden", "Plan Work"]);
   });
 
   it("asks for it at the first sign, and shows the same list with its signs then", async () => {

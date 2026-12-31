@@ -149,6 +149,7 @@ impl Sheet {
         PageData {
             properties: self.properties.clone(),
             database: self.database.clone(),
+            filter_tags: Vec::new(),
             page: Page::new(
                 node,
                 AboutPage {

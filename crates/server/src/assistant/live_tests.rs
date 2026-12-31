@@ -18,7 +18,7 @@ fn turn() -> StoredTurn {
     }
 }
 
-fn live() -> Arc<Live> {
+fn live() -> Arc<Live<StoredTurn>> {
     Arc::new(Live::new(
         (WorkspaceId::generate(), UserId::generate()),
         AiConversationId::generate(),
@@ -119,7 +119,7 @@ fn deleting_a_conversation_stops_what_is_answered_in_it() {
     let turns = Arc::new(LiveTurns::default());
     let (one, other) = (live(), live());
     let _seats = [&one, &other].map(|live| turns.put(live.now().turn.id, Arc::clone(live)));
-    turns.stop_in(one.conversation);
+    turns.stop_in(one.of);
     assert!(one.stopped.is_cancelled() && !other.stopped.is_cancelled());
 }
 
@@ -137,4 +137,41 @@ fn an_answer_is_kept_up_to_what_can_be_stored() {
     assert_eq!(kept.as_str().chars().count(), AnswerText::MAX_CHARS);
     live.begin_anew();
     assert_eq!(live.now().text, "");
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_somebody_has_one_of_ends_when_they_ask_for_another() {
+    let (first, second) = (live(), live());
+    let began = Instant::now();
+    first.stop();
+    first.is_not_wanted().await;
+    // Stopped, it is still there to be read, and nobody else has asked for another one.
+    second.replaced.cancel();
+    second.is_forgotten().await;
+    assert_eq!(began.elapsed(), Duration::ZERO);
+    first.is_forgotten().await;
+    assert_eq!(began.elapsed(), GONE_AFTER);
+}
+
+/// Two presses at the same moment: whichever comes second ends the other one, and never do both go on.
+#[test]
+fn of_several_at_the_same_moment_one_goes_on() {
+    let whose = (WorkspaceId::generate(), UserId::generate());
+    for _ in 0..200 {
+        let turns = Arc::new(LiveTurns::default());
+        let together = std::sync::Barrier::new(4);
+        let seats: Vec<_> = std::thread::scope(|scope| {
+            let ask = || {
+                let new = Live::new(whose, AiConversationId::generate(), turn());
+                together.wait();
+                turns.put_alone(new.now().turn.id, Arc::new(new))
+            };
+            let asked: Vec<_> = (0..4).map(|_| scope.spawn(ask)).collect();
+            asked.into_iter().map(|it| it.join().unwrap()).collect()
+        });
+        let going = seats
+            .iter()
+            .filter(|seat| !seat.live.stopped.is_cancelled());
+        assert_eq!(going.count(), 1);
+    }
 }

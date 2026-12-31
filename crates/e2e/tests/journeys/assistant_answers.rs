@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use zettel_ai_mock::{Misbehaviour, MockModels, Step};
 use zettel_api::{
     AiConversation, AiConversationId, AiOff, AiStanding, AiTurnFailure, AiTurnNow, AiTurnState,
-    ApiErrorCode, PageId, TokenScope,
+    ApiErrorCode, PageId, TextHelpNow, TextHelpState, TokenScope,
 };
 use zettel_e2e::{Assistant, Member, Speaks, Stage, refused, until};
 use zettel_test_support::fixtures::AssistantWorld;
@@ -248,5 +248,71 @@ async fn a_server_without_ai_sends_nothing_and_keeps_what_there_was() -> Result<
     desk.stage.server.ends().await?;
     desk.stage.server = settings.start().await?;
     desk.is_answered(question()).await?;
+    desk.end().await
+}
+
+impl Desk {
+    async fn ask_help(&self, body: &Value) -> Result<TextHelpNow> {
+        let (member, page) = (self.member()?, self.stage.pages.root);
+        let ask = member.call("start_text_help", &[&page]).body(body);
+        Ok(ask.get().await?)
+    }
+
+    async fn read_help(&self, help: &TextHelpNow) -> Result<TextHelpNow> {
+        let (member, page) = (self.member()?, self.stage.pages.root);
+        let read = member.call("get_text_help", &[&page, &help.id]);
+        Ok(read.get().await?)
+    }
+
+    async fn page(&self) -> Result<Value> {
+        let page = self.stage.pages.root;
+        Ok(self.member()?.call("read_page", &[&page]).get().await?)
+    }
+}
+
+/// Somebody marks a text and has it corrected, and the server is killed while the model writes. Nothing of it was on the
+/// page or is kept anywhere, and it can be asked for again.
+#[tokio::test]
+async fn help_with_a_text_is_a_suggestion_and_goes_with_its_server() -> Result<()> {
+    let mut desk = Desk::new().await?;
+    let text = json!([{ "type": "text", "text": "Teh rent is due", "marks": [] }]);
+    let block = json!({ "id": "a", "indent": 0, "content": { "type": "paragraph", "text": text } });
+    let body = json!({ "task": "correct", "blocks": [block] });
+    let before = desk.page().await?;
+
+    desk.provider.misbehave(Misbehaviour::Pause);
+    let help = desk.ask_help(&body).await?;
+    until("the provider writes", async || {
+        Ok(!desk.provider.got().is_empty())
+    })
+    .await?;
+    desk.stage.server.kill().await?;
+    desk.stage.server = desk.stage.server.settings().clone().start().await?;
+    let page = desk.stage.pages.root;
+    let member = desk.member()?;
+    let gone = member.call("get_text_help", &[&page, &help.id]);
+    let gone = gone.get::<TextHelpNow>().await;
+    assert_eq!(refused(gone)?, ApiErrorCode::NotFound);
+
+    desk.provider.misbehave(None);
+    desk.provider
+        .script([Step::Say("The rent is due".to_owned())]);
+    let help = desk.ask_help(&body).await?;
+    until("the suggestion is there", async || {
+        Ok(desk.read_help(&help).await?.state != TextHelpState::Running)
+    })
+    .await?;
+    let help = desk.read_help(&help).await?;
+    assert_eq!(help.state, TextHelpState::Done);
+    ensure!(serde_json::to_string(&help.blocks)?.contains("The rent is due"));
+    assert_eq!(desk.page().await?, before);
+    let turns = desk
+        .stage
+        .db
+        .texts("SELECT id::text FROM ai_turns", &[])
+        .await?;
+    ensure!(turns.is_empty(), "something is kept: {turns:?}");
+    let log = desk.stage.server.log();
+    ensure!(!log.contains("rent is due"), "{log}");
     desk.end().await
 }

@@ -73,7 +73,7 @@ use zettel_api::{
 use crate::access::{open_general, welcome};
 use crate::audit::record_apart;
 use crate::codec::decode;
-use crate::public::{end_dead_links, may_end_links};
+use crate::public::{Ended, end_dead_links, may_end_links};
 use crate::tenancy::{LetInBy, keep_let_in};
 use crate::{
     AccountSignal, Actor, Committed, DbError, InstanceAudit, Readers, Refusal, Scope,
@@ -83,7 +83,7 @@ pub(crate) use apart::ApartTx;
 pub(crate) use attempts::retry;
 use commit::Open;
 pub use commit::WRITE_LIMIT;
-pub(crate) use lasting::{Ready, waits_for_nothing};
+pub(crate) use lasting::{Ready, undo, waits_for_nothing};
 #[cfg(test)]
 pub(crate) use places::MOST_LEFT_BEHIND;
 pub(crate) use places::{Lane, Places};
@@ -118,6 +118,11 @@ impl WriteTx {
     pub(crate) fn signal_in(&mut self, id: WorkspaceId, signal: WorkspaceSignal) {
         let signals = vec![signal];
         self.open.also.push(Committed::Workspace { id, signals });
+    }
+
+    /// Has these workspaces looked at once more after the commit, with their locks: see `public/due.rs`.
+    pub(crate) fn look_again_at_links(&mut self, ended: Ended) {
+        self.open.links = ended;
     }
 
     /// Says what is new on the server, for whoever asks for the same change a second time.
@@ -350,6 +355,11 @@ impl TxId {
 }
 
 impl WorkspaceTx {
+    /// Changes nothing, and has let go of all that it locked when this is over: see [`undo`].
+    pub(crate) async fn undo(self) {
+        self.locked.open.undo().await;
+    }
+
     pub(crate) fn id(&self) -> TxId {
         self.id
     }

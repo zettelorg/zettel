@@ -144,7 +144,7 @@ impl Plan {
         known: KnownThreads,
         tell: impl FnOnce(Planned) + Send + 'static,
     ) -> Self {
-        Self::become_with(put_back_among, read, (wanted, known), tell)
+        Self::become_with(put_back_among, read, (wanted, known), tell).of_before()
     }
 
     fn become_with(

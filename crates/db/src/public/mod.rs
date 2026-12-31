@@ -11,7 +11,9 @@
 //!   access to the page makes, changes or ends one, or sees its address again (`manage.rs`, `address.rs`).
 
 mod address;
+mod change;
 mod consent;
+mod due;
 mod ends;
 mod manage;
 mod marks;
@@ -23,12 +25,13 @@ mod switch;
 mod visitor;
 
 pub use address::{
-    AskedAddress, InspectedAddresses, KeptAddress, LinkPlace, NewAddress, OpenAddress,
-    SealedAddress, StoredAddress,
+    AskedAddress, ClosedAddress, InspectedAddresses, KeptAddress, LinkPlace, NewAddress,
+    OpenAddress, SealedAddress, StoredAddress,
 };
 pub(crate) use consent::{Publicities, Publicity};
+pub(crate) use due::{Ended, LinkEnds};
 pub(crate) use ends::{end_dead_links, end_links_of, may_end_links};
 pub use manage::LinksOfPage;
 pub(crate) use opened::Opened;
 pub(crate) use shown::{is_public, not_over, public_pages_cte, shows_page_cte, takes_from};
-pub use visitor::{Visited, Visitor};
+pub use visitor::{SettledBlocks, Visited, Visitor};

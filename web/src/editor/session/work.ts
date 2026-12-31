@@ -11,8 +11,9 @@ import type { Session } from "./session";
  * could take it away asks here: the browser before the tab closes, the pool before it makes room,
  * the question before signing out, and the other tabs of the browser.
  *
- * It is of three kinds: changes in a document that is still in the tab, text on offer whose
- * document was given up, which is nowhere else, and files on their way to the server.
+ * It is of four kinds: changes in a document that is still in the tab, text on offer whose
+ * document was given up, which is nowhere else, files on their way to the server, and what somebody else
+ * holds (`board.hold`), such as a comment that waits for its page.
  */
 
 /**
@@ -46,7 +47,8 @@ export function unsentOf(sessions: readonly Session[]): UnsentPage[] {
     const unsent = session.late.unsent ?? (hasUnsent(session) ? session.unsent : null);
     return unsent === null ? [] : [{ page: session.page, ...unsent }];
   });
-  return [...open, ...kept().map(({ page, text, others }) => ({ page, text, others }))];
+  const offered = kept().map(({ page, text, others }) => ({ page, text, others }));
+  return [...open, ...offered, ...board.held()];
 }
 
 /** Words of a page that are not stored, as they are written down in case the tab goes. */
@@ -71,8 +73,10 @@ export function wordsToKeep(sessions: readonly Session[]): { page: PageId; words
 
 /** How much the tab has, in numbers, as another tab is told. */
 export function workOf(sessions: readonly Session[]): UnsavedWork {
+  const unsent = new Set(sessions.filter(hasUnsent).map(({ page }) => page));
+  const others = new Set(board.held().flatMap(({ page }) => (unsent.has(page) ? [] : [page])));
   return {
-    pages: sessions.filter(hasUnsent).length + kept().length,
+    pages: unsent.size + kept().length + others.size,
     uploads: sessions.reduce((sum, session) => sum + uploading(session), 0),
   };
 }
@@ -82,6 +86,12 @@ export function workOf(sessions: readonly Session[]): UnsavedWork {
  * changes and a page view that may yet send them. Text on offer and a stopped page never get there.
  */
 export function mayStillSave(sessions: readonly Session[]): boolean {
+  const isOpen = ({ page }: { page: PageId }) => {
+    const session = sessions.find((one) => one.page === page);
+    // A page that is still unsaved says below whether it ever will be.
+    return session === undefined || !hasUnsent(session);
+  };
+  if (board.held().some(isOpen)) return true;
   return sessions.some((session) => {
     const { phase, save } = session.view;
     const sends = hasUnsent(session) && phase.is !== "stopped" && save.is !== "signed_out";

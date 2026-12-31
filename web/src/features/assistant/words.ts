@@ -19,6 +19,8 @@ const failures: Record<AiTurnFailure, string> = {
   other: "The language model could not answer this.",
 };
 
+export const failureWords = (why: AiTurnFailure): string => failures[why];
+
 /** Those that an admin of the server can do something about. */
 const forAdmins: ReadonlySet<AiTurnFailure> = new Set<AiTurnFailure>([
   "not_reached",

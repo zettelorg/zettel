@@ -12,11 +12,12 @@ use zettel_db::imports::{
 use zettel_doc::blocks::{held, links, weigh};
 use zettel_import::ImportError;
 
-use super::blocks::{FileContent, WantedFile, change_files};
+use super::blocks::{WantedFile, change_files};
 use super::care::Care;
 use super::files::{Arrivals, Arrived};
 use super::parts::Part;
 use super::session::{Session, Wishes};
+use super::source::Said;
 use super::tally::Tally;
 use super::whole::{Bounds, NoPages, Whole, divided, whole};
 use crate::content::first_document_with_threads;
@@ -95,6 +96,10 @@ impl Batch {
             let (comments, said) = said_on(part);
             self.blocks += comments;
             self.bytes += (body + said) as u64;
+            let (rows, bytes) = part.extras.properties.weight();
+            self.blocks += rows;
+            self.bytes += bytes as u64;
+            self.memory += 3 * bytes;
             // The blocks are there twice, and are written down once more on their way to the database.
             self.memory += 3 * held(&part.blocks) + weigh(&part.blocks) / 2 + body + 3 * said;
         }
@@ -243,23 +248,17 @@ fn with_original<R: Read + Seek>(
     unlinked: &[String],
     (care, bounds): (Care, Bounds<'_>),
 ) -> Result<Whole, NoPages> {
-    let room = match care {
-        Care::None | Care::OneByOne => bounds.room,
+    let said = match care {
+        Care::None | Care::OneByOne => Said::Kept,
         // It could be what was said about it that cannot be stored.
-        Care::WithoutContent => 0,
+        Care::WithoutContent => Said::Counted,
     };
-    let (export, beside) = session.split((room, session.is_all));
-    let (mut draft, extras) = export.without_content(ordinal, unlinked, beside)?;
+    let (export, beside) = session.split((bounds.room, session.is_all));
+    let (mut draft, extras) = export.without_content(ordinal, unlinked, (said, beside))?;
+    let originals = session.export.originals(ordinal, session.max_file_bytes);
+    originals.begin(&mut draft);
     let mut tally = std::mem::take(&mut draft.tally);
     tally.once(ImportWarning::PageTooLarge);
-    let export = &session.export;
-    for entry in export.originals(ordinal, session.max_file_bytes) {
-        draft.begin_with(WantedFile {
-            id: FileId::generate(),
-            name: entry.file_name().to_owned(),
-            content: FileContent::Entry(entry.clone()),
-        });
-    }
     Ok(Whole {
         parts: divided(session, ordinal, (draft, extras), (&mut tally, bounds))?,
         is_lost: true,
@@ -276,6 +275,8 @@ pub(super) fn imported(
     let mut arrived: HashMap<FileId, Arrived> = arrived.map(|file| (file.id, file)).collect();
     let mut pages = Vec::with_capacity(drafted.len());
     for mut note in drafted {
+        let first = note.parts.first_mut();
+        let properties = first.map(|part| std::mem::take(&mut part.extras.properties));
         let mut texts = Vec::with_capacity(note.parts.len());
         for part in note.parts {
             let id = part.id.unwrap_or(note.page);
@@ -289,6 +290,7 @@ pub(super) fn imported(
             text: texts.next().context("a note without a page")?,
             goes_on: texts.collect(),
             tags: note.tags,
+            properties: properties.unwrap_or_default(),
             outcome: note.outcome,
             warnings: note.tally.counts(),
         });

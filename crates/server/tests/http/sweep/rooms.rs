@@ -58,10 +58,13 @@ const WITHOUT_THEIR_SNAPSHOT: &str = "SELECT DISTINCT d.page_id::text FROM page_
        AND u.generation = d.generation AND u.seq > d.snapshot_seq
      WHERE d.damage IS NULL";
 
-/// Waits until no question to the assistant is being answered: its end is stored after the answer to the request, and
-/// comes at once in these tests, where nobody is at the address of the provider.
+/// Waits until no question to the assistant is being answered, and nobody helps with a text: the end of either is stored
+/// after the answer to the request, and comes at once in these tests, where nobody is at the address of the provider.
+/// Of help with a text only the day of its person says so: more is counted there than was used, until it has ended.
 async fn until_answered(db: &TestDb) -> Result<()> {
-    let running = "SELECT id::text FROM ai_turns WHERE state = 'running'";
+    let running = "SELECT id::text FROM ai_turns WHERE state = 'running'
+                   UNION ALL SELECT user_id::text FROM ai_usage
+                    WHERE counted <> input_tokens + cached_tokens + output_tokens";
     until("no question is being answered", async || {
         Ok(db.texts(running, &[]).await?.is_empty())
     })

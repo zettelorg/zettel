@@ -42,11 +42,22 @@ curl -X PATCH "$ZETTEL/api/pages/$PAGE/properties" -H "Authorization: Bearer $TO
 - The answer has `was`: what was there before, with `expected`, what the change made of it. Sent back as it is, it undoes the change,
   and is refused with `value_changed` if somebody has written something else since. Send `expected` yourself to replace only what you
   have read.
+- What you have taken out of a value you can put back for 30 days, also if you cannot see it any more: a page in the trash, somebody who
+  has left, or, for a guest, people whom only the page has named. Whatever else you cannot see is refused, whether it is there or not.
 - Of a relation, a page that you cannot open is never named. `has_hidden` says that there are some, and they stay whatever you change.
+- A changed value is an edit of its page: the page says when and by whom. A tag is none.
 
-A page that is moved out of its database keeps its values. Whoever deletes a property takes it off every page, also off those that
-they cannot see, so that takes full access to its database, or an admin for one of the workspace. For 30 days `restore_property`
-brings it back with every value. An option that is deleted does not come back.
+A page has values of the columns of the database that it is a row of, of the properties of the workspace, and of whatever it has a value
+of already. So a page that is moved out of its database keeps its values, and no other page can get one there.
+
+`get_property` reads one property by its id. Whoever changes a property, an option, a view or the place of a column gets `was` as well,
+which undoes that.
+
+Whoever deletes a property takes it off every page, also off those that they cannot see, so that takes full access to its database, or an
+admin for one of the workspace. For 30 days `restore_property` brings it back with every value. The same goes for an option and
+`restore_option`: a page that has another option of a `select` by then keeps that one. `get_database` and `list_properties` have the
+properties that can be brought back in `deleted`, and `get_property` the options in `deleted_options`. The log of the workspace says who
+has deleted what.
 
 ## Databases
 
@@ -103,17 +114,32 @@ options, views and rows that nobody shares with the original.
 - A row that you cannot open is not there, in no list and in no count.
 
 With `group_by`, a select, a person or a checkbox, the answer has the first 25 rows of each of the first 40 groups, each row with
-its `group`, and `groups` has every group with its `count` and its own `next`. For more of one, send its `group`, and its `next` as
-`after`. A calendar asks with `date_property`, `from` and `to`.
+its `group`, and `groups` has every group with its `count`, its `value` and its own `next`. For more of one, send its `group`, and its
+`next` as `after`.
+
+A calendar asks with `date_property`, `from` and `to`. Its rows are in no groups: every row that touches one of the days is there once, and
+`next` says if there are more, 1,000 at most in one answer.
+
+`columns` says which values to have of each row, and in which order.
 
 ### Views
 
 A view keeps all of this under a name, for everybody who can open the database: `layout` (`table`, `board` or `calendar`), `group_by`,
-`date_property`, filters, sorts, and `columns` with their widths. `search_rows` with its `view_id` gives its rows, and whatever else
-the request says stands in place of what the view says. A view without `columns` shows all of them, also those that are added later.
-What a view names and is gone is left out, and is back when a deleted column is restored.
+`date_property`, filters and sorts. `search_rows` with its `view_id` gives its rows, and whatever else the request says stands in place of
+what the view says. How it shows them are three things that say nothing about each other:
 
-`GET …/databases/{page_id}/csv?view_id=…` gives the rows of a view as a file for a spreadsheet.
+| Field          | What it says                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `column_order` | the columns that come first; all others come after them as the database has them, also one that is made later            |
+| `hidden`       | the columns that are not shown                                                                                           |
+| `widths`       | `[{ "property": "Who", "width": 240 }, { "field": "title", "width": 320 }]`; any other is as wide as its kind usually is |
+
+**What a view names and is gone** is left out, and is back when somebody restores it. A board whose `group_by` was deleted, and a calendar
+without its `date_property`, are shown as a `table`, and `missing` says which of the two is gone. A change replaces what it names and keeps
+everything else, also what nobody sees at the moment.
+
+`GET …/databases/{page_id}/csv?view_id=…&today=2026-05-01` gives the rows of a view as a file for a spreadsheet, with the columns that it
+shows. `today` is the day that its filters mean by that, or else the one in UTC.
 
 ## With `ztl`
 
@@ -128,14 +154,28 @@ ztl properties change-page <PAGE> --values '{ "Status": "Done" }'
 curl -H "Authorization: Bearer $TOKEN" "$ZETTEL/api/databases/$DATABASE/csv" > tasks.csv
 ```
 
-## For whoever writes an app
+## For whoever builds a screen
 
-- `get_database` has the columns with their kinds and options, and the views. `search_rows` has the rows, each with the values of the
-  columns that were asked for.
-- The socket of the workspace says `values_changed` with the pages of which only values changed, `pages_changed` for rows that are
-  new, moved or called something else, and `properties_changed` for columns, options and views. After `values_changed`, ask
-  `search_rows` with the same search and the pages as `page_ids`: those that come back belong to the list still.
-- One change of a row that is dragged says its new value and its new place together: `move_row`.
+- **What to read:** `get_database` has the columns with their kinds and options, and the views. `search_rows` with a `view_id` has the
+  rows, each with the values of the columns that the view shows. Send `today`, the day where the person is.
+- **A table** shows the columns of `column_order`, then the other ones of the database, without those in `hidden`.
+- **A board** is a view with `group_by`. Draw a column for each of `groups`, also for an empty one. For a card that is dragged there send
+  one `move_row` with `values`, the property of the board with the `value` of the group, and with `after_page_id` or `position` for its
+  place. If the view has `sorts`, the place by hand shows nothing: leave it out.
+- **A calendar** asks for the days that it shows with `from` and `to`, and a `limit` of 1000.
+- **Undo** is one request: `was` of the answer, as it is, to the route that gave it. `was` of `change_rows` has every row in it.
+- **Saving a view:** send only the fields that the person has changed, with the `version` that you read as `expected_version`. A change of
+  its place alone leaves the version as it is.
+- **`in_part`** says that filters of a view name something which this person cannot see. They cannot replace the filters, and can save theirs
+  as a new view.
+
+| The socket says                      | What it means                                                         | What to do                                                                                                                                                                                                                     |
+| ------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `values_changed`, `page_ids`         | these pages have other values, and other dates of their last edit     | `search_rows` as before, with these pages as `page_ids`: a row that is missing left the list, the others say with `after_page_id` or `position` and `group` where they are now, and `count` and `groups` are those of all rows |
+| `pages_changed`, `pages_removed`     | pages are new, called something else, moved or gone; one can be a row | the same, or take the row away                                                                                                                                                                                                 |
+| `properties_changed`, `database_ids` | a column, an option or a view of these databases is another one       | `get_database` again and its rows, if it is one of them. `null` can be any database, or a page that is no row                                                                                                                  |
+
+A row with two people is under both, so `page_ids` gives it once for each group.
 
 ## Limits
 

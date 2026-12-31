@@ -23,6 +23,7 @@ pub(crate) use copy::copy_with_values;
 #[cfg(test)]
 pub(crate) use days::read_span;
 pub use inspect::{DamagedDatabase, InspectedDatabases};
+pub(crate) use make::{FIRST_VIEW, insert_view};
 pub(crate) use read::Structure;
-pub(crate) use row_test::{Operand, Subject, Test, Tests, Things};
-pub(crate) use setup::{Resolved, Resolver};
+pub(crate) use row_test::{Operand, Subject, Test, Tests, Things, goes_together};
+pub(crate) use setup::{Reading, Resolved, Resolver};

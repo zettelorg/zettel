@@ -43,7 +43,7 @@ pub(crate) struct SeenTurn {
     /// The `revision` of the last answer: this one comes when there is something new, or after ten seconds. Without
     /// it the answer comes at once.
     #[serde(default)]
-    seen: Option<AiRevision>,
+    pub(super) seen: Option<AiRevision>,
 }
 
 /// Asks the assistant something in a conversation, and says that it is being answered.
@@ -134,15 +134,19 @@ async fn begin(
         turn,
     };
     // What waits for the last sockets when the server stops waits for this as well.
-    let seat = state.assistant().live.enter(&scope, conversation, begun);
+    let seat = state
+        .assistant()
+        .live
+        .enter(&scope, (begun.id, conversation), begun);
     state.sockets().spawn(answer(asked, seat));
     Ok(now)
 }
 
-fn refused(why: NotBegun) -> AppError {
+pub(super) fn refused(why: NotBegun) -> AppError {
     match why {
         NotBegun::Off => Refusal::ASSISTANT_OFF.into(),
         NotBegun::NotAgreed => Refusal::ASSISTANT_NOT_AGREED.into(),
+        NotBegun::LimitTooSmall => Refusal::LIMIT_TOO_SMALL.into(),
         NotBegun::OverLimit { resets_at, limit } => {
             tracing::info!(
                 whose = limit.whose(),
@@ -204,7 +208,7 @@ pub(crate) async fn get_assistant_turn(
         Some(live) => {
             let now = live.now();
             let revision = now.revision;
-            let pages = db.pages_of_ai_turn(&scope, now.turn()).await?;
+            let pages = db.pages_of_ai_turn(&scope, &now.turn).await?;
             let shown = move || shown_turn(now.shown(), pages);
             let turn = state.cpu().run(Lane::Interactive, shown).await?;
             return Ok(Json(AiTurnNow { turn, revision }));

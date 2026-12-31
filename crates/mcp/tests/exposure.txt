@@ -164,6 +164,9 @@ open_page_socket                 Read     read     no: Socket         -         
 list_tags_on_page                Read     read     listed             run_read_tool  listed         in a space
 tag_page                         Write    change   no: InAnother      -              -              -
 untag_page                       Write    change   no: InAnother      -              -              -
+start_text_help                  Refused  change   no: RefusesTokens  -              -              -
+get_text_help                    Refused  read     no: RefusesTokens  -              -              -
+cancel_text_help                 Refused  change   no: RefusesTokens  -              -              -
 list_threads                     Read     read     core               listed         listed         in a space
 create_thread                    Write    add      no: InAnother      -              -              -
 get_thread                       Read     read     listed             run_read_tool  listed         in a space
@@ -182,11 +185,13 @@ restore_version                  Write    change   core               listed    
 record_page_visit                Refused  change   no: RefusesTokens  -              -              -
 list_properties                  Read     read     listed             run_read_tool  run_read_tool  in a space
 create_property                  Write    add      listed             run_tool       run_tool       -
+get_property                     Read     read     listed             run_read_tool  run_read_tool  in a space
 change_property                  Write    change   listed             run_tool       run_tool       in a space
 delete_property                  Full     destroy  listed             run_tool       run_tool       -
 create_option                    Write    add      listed             run_tool       run_tool       in a space
 change_option                    Write    change   listed             run_tool       run_tool       in a space
 delete_option                    Full     destroy  listed             run_tool       run_tool       -
+restore_option                   Full     change   listed             run_tool       run_tool       -
 restore_property                 Full     change   listed             run_tool       run_tool       -
 list_public_links                Refused  read     no: RefusesTokens  -              -              -
 set_public_links                 Refused  share    no: RefusesTokens  -              -              -

@@ -161,6 +161,34 @@ fn what_another_note_renders_is_a_link_to_that() -> Result<()> {
     Ok(())
 }
 
+/// A note keeps what was typed into it when it becomes one of these.
+#[test]
+fn what_a_note_had_before_it_showed_something_else_is_a_file() -> Result<()> {
+    for (kind, name, value) in [
+        ("webView", "webViewSrc", "https://a.example/"),
+        ("render", "renderNote", "text"),
+        ("render", "other", "text"),
+    ] {
+        let attribute = if kind == "webView" {
+            "label"
+        } else {
+            "relation"
+        };
+        let attributes = json!([{"type": attribute, "name": name, "value": value}]);
+        let files = |note: &ConvertedNote| {
+            let blocks = note.document.blocks.iter();
+            let files = blocks.filter(|it| matches!(it, Block::File(_)));
+            files.count()
+        };
+        let note = special(kind, "<p>typed</p>", attributes.clone())?;
+        assert_eq!(files(&note), 1, "{kind} {name}");
+        for empty in ["", "{}"] {
+            assert_eq!(files(&special(kind, empty, attributes.clone())?), 0);
+        }
+    }
+    Ok(())
+}
+
 /// The original is on the page as well, so nothing of it is lost.
 #[test]
 fn drawings_have_their_words_and_the_original() -> Result<()> {

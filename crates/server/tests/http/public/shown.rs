@@ -307,6 +307,14 @@ async fn a_visitor_reads_what_is_settled() -> Result<()> {
     assert!(read(&page(new)).await?.blocks.is_empty());
     bodies.log(new, &["Not settled"]).await?;
     assert!(read(&page(new)).await?.blocks.is_empty());
+
+    // One that is longer than most is asked for again, with memory for it.
+    let long = tree.page(ParentRef::Page { page_id }, "Long").await?;
+    let words = zettel_test_support::fixtures::paragraph(&"long ".repeat(100_000));
+    bodies.write(long, std::slice::from_ref(&words)).await?;
+    let blocks = read(&page(long)).await?.blocks;
+    assert_eq!(blocks.len(), 1);
+    assert!(serde_json::to_string(&blocks)?.len() > 500_000);
     stage.db.close().await
 }
 

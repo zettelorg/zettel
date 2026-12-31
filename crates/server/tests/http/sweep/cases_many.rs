@@ -27,7 +27,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/databases/{page_id}/csv",
             path: read_by_all,
-            query: |w| format!("?view_id={}", w.databases.shelf.0),
+            query: |w| format!("?view_id={}&today=2026-05-01", w.databases.shelf.0),
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,

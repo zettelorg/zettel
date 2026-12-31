@@ -87,7 +87,7 @@ use zettel_api::{Offered, PublicLinksSwitch};
 use crate::body::Told;
 use crate::last_used::LastUsed;
 use crate::previews::StoredPreviews;
-use crate::public::Opened;
+use crate::public::{LinkEnds, Opened};
 use crate::queue::Queue;
 use crate::removal::Removals;
 use crate::signal::Hub;
@@ -125,6 +125,8 @@ pub struct Db {
     last_used: LastUsed,
     /// How often public links were opened, until it is stored.
     opened: Opened,
+    /// Public links that end by themselves, or need a second look.
+    link_ends: LinkEnds,
     /// Whether they open anything on this server, whatever the workspaces say.
     public_links: PublicLinksSwitch,
     /// Where browsers find this server, such as `https://notes.example.org`.
@@ -168,6 +170,7 @@ impl Db {
             places: Places::default(),
             last_used: LastUsed::default(),
             opened: Opened::default(),
+            link_ends: LinkEnds::default(),
             public_links: PublicLinksSwitch::On,
             // The addresses of pages are paths for a handle that nobody has told of its server.
             origin: Arc::default(),

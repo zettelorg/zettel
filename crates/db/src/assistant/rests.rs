@@ -22,13 +22,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use sqlx::PgConnection;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{AiQuestion, PageId};
+use zettel_api::{AiQuestion, PageId, UserId, WorkspaceId};
 
 use super::stored::{AnswerText, SourceRow};
 use super::turns::RunningTurn;
-use crate::access::{as_assistant_of, readable_cte};
+use crate::access::{as_assistant_of, list_of, readable_cte};
 use crate::codec::decode;
 use crate::write::WorkspaceTx;
 use crate::{Db, DbError};
@@ -62,8 +63,8 @@ pub struct Earlier {
     pub answer: AnswerText,
 }
 
-/// What of a conversation goes along with the next call for a turn.
-#[derive(Debug)]
+/// What of a conversation goes along with the next call for a turn. Nothing does without a conversation.
+#[derive(Debug, Default)]
 pub(super) struct HandedOut {
     /// The oldest first.
     pub(super) earlier: Vec<Earlier>,
@@ -202,6 +203,25 @@ async fn gone(tx: &mut WorkspaceTx, turn: &RunningTurn) -> Result<Vec<PageId>, D
     .bind(turn.id.0);
     let gone = rows.fetch_all(tx.conn()).await?;
     Ok(gone.into_iter().map(|(page,)| PageId(page)).collect())
+}
+
+/// Whether this page is there for the assistant of `person` now, by the same rule.
+pub(super) async fn is_there_now(
+    conn: &mut PgConnection,
+    (workspace, person): (WorkspaceId, UserId),
+    page: PageId,
+) -> Result<bool, DbError> {
+    let row = as_assistant_of::<(bool,)>(
+        concat!(
+            readable_cte!(among list_of!("$5")),
+            "SELECT ",
+            is_there!("$5")
+        ),
+        workspace,
+        person,
+    )
+    .bind(page.0);
+    Ok(row.fetch_one(conn).await?.0)
 }
 
 impl Db {

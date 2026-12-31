@@ -9,7 +9,9 @@ use utoipa::ToSchema;
 use crate::lists::a_few_if_any;
 use crate::newtypes::wire_name;
 use crate::parts::wire_list;
-use crate::{BlockColor, ListEnd, OptionId, PageId, PropertyId, Timestamp, WrongField};
+use crate::{
+    DeletedOption, ListEnd, OptionName, PageId, PropertyId, PropertyOption, Timestamp, WrongField,
+};
 
 wire_name! {
     /// What a property is called: a single line. White space around it is removed. Two properties of one home
@@ -20,12 +22,6 @@ wire_name! {
 wire_name! {
     /// A property by its name, whatever its case and its accents, or by its id.
     PropertyRef, "name or id of a property", max = 100
-}
-
-wire_name! {
-    /// What an option of a property is called: a single line. White space around it is removed. Two options
-    /// of a property may not differ in case only.
-    OptionName, "option", max = 100
 }
 
 impl PropertyRef {
@@ -83,14 +79,6 @@ pub enum PropertyHome {
     NotTold,
 }
 
-/// One of the values that a select can have.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct PropertyOption {
-    pub id: OptionId,
-    pub name: OptionName,
-    pub color: BlockColor,
-}
-
 /// Something that pages can have a value of.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Property {
@@ -124,6 +112,90 @@ pub struct DeletedProperty {
     pub deleted_at: Timestamp,
     /// From then on it cannot be brought back.
     pub goes_at: Timestamp,
+}
+
+/// Declares an answer that has the fields of a [`Property`], which are those of the property itself, and more.
+macro_rules! of_a_property {
+    ($(#[$about:meta])* pub struct $name:ident { $($more:tt)* }) => {
+        $(#[$about])*
+        #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema, ts_rs::TS)]
+        pub struct $name {
+            pub id: $crate::PropertyId,
+            pub name: $crate::PropertyName,
+            pub kind: $crate::PropertyKind,
+            /// The options of a select, in their order. Left out for other kinds.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[schema(nullable = false)]
+            #[ts(optional)]
+            pub options: Option<Vec<$crate::PropertyOption>>,
+            /// Of a relation: the database whose rows it offers first. Left out if there is none that you can open.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[schema(nullable = false)]
+            #[ts(optional)]
+            pub relates_to: Option<$crate::PageId>,
+            pub home: $crate::PropertyHome,
+            /// The database that it belongs to, with the `home` `database`. Left out otherwise.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[schema(nullable = false)]
+            #[ts(optional)]
+            pub database_id: Option<$crate::PageId>,
+            $($more)*
+        }
+    };
+}
+
+/// Makes one of them. It leaves out nothing.
+macro_rules! as_of_a_property {
+    ($property:expr; $name:ident { $($more:ident),* }) => {{
+        let $crate::Property { id, name, kind, options, relates_to, home, database_id } = $property;
+        $name { id, name, kind, options, relates_to, home, database_id, $($more),* }
+    }};
+}
+pub(crate) use {as_of_a_property, of_a_property};
+
+of_a_property! {
+    /// A property by itself.
+    pub struct PropertyDetails {
+        /// Its options that were deleted in the last 30 days, the newest first. Only for whoever can bring them back.
+        pub deleted_options: Vec<DeletedOption>,
+    }
+}
+
+impl PropertyDetails {
+    #[must_use]
+    pub fn new(property: Property, deleted_options: Vec<DeletedOption>) -> Self {
+        as_of_a_property!(property; PropertyDetails { deleted_options })
+    }
+}
+
+of_a_property! {
+    /// A property after a change of it.
+    pub struct ChangedProperty {
+        /// What was there before, of what the change made another one. Send it as a request to undo the change. Left out if nothing
+        /// was changed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(nullable = false)]
+        #[ts(optional)]
+        pub was: Option<ChangeProperty>,
+    }
+}
+
+impl ChangedProperty {
+    /// `before` is the property as whoever has changed it knew it.
+    #[must_use]
+    pub fn new(before: &Property, now: Property) -> Self {
+        let mut was = ChangeProperty::default();
+        if before.name != now.name {
+            was.name = Some(before.name.clone());
+            was.expected_name = Some(now.name.clone());
+        }
+        if before.relates_to != now.relates_to {
+            was.relates_to = Some(DatabaseOrNone(before.relates_to));
+            was.expected_relates_to = Some(DatabaseOrNone(now.relates_to));
+        }
+        let was = (was != ChangeProperty::default()).then_some(was);
+        as_of_a_property!(now; ChangedProperty { was })
+    }
 }
 
 wire_list! {
@@ -295,6 +367,16 @@ pub struct ChangeProperty {
     #[schema(nullable = false)]
     #[ts(optional)]
     pub relates_to: Option<DatabaseOrNone>,
+    /// From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub expected_name: Option<PropertyName>,
+    /// The same for `relates_to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
+    pub expected_relates_to: Option<DatabaseOrNone>,
 }
 
 impl ChangeProperty {
@@ -338,77 +420,22 @@ impl<Id> ListPlace<Id> {
             (None, None) => Ok(None),
         }
     }
-}
 
-/// An option to make. It is the last one if nothing says where it goes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct NewOption {
-    pub name: OptionName,
-    /// Left out, it goes by the name: the same name always gets the same one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub color: Option<BlockColor>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub position: Option<ListEnd>,
-    /// Directly after this option.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub after_option_id: Option<OptionId>,
-}
-
-/// Changes of an option, on every page that has it: all of them, or none. What is left out stays.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema, TS)]
-pub struct ChangeOption {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub name: Option<OptionName>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub color: Option<BlockColor>,
-    /// Among the other options.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub position: Option<ListEnd>,
-    /// Directly after this option.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    #[ts(optional)]
-    pub after_option_id: Option<OptionId>,
-}
-
-/// What is to change about an option. There is always something.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OptionEdit {
-    pub name: Option<OptionName>,
-    pub color: Option<BlockColor>,
-    pub place: Option<ListPlace<OptionId>>,
-}
-
-impl TryFrom<ChangeOption> for OptionEdit {
-    type Error = WrongField;
-
-    fn try_from(said: ChangeOption) -> Result<Self, WrongField> {
-        let ChangeOption {
-            name,
-            color,
-            position,
-            after_option_id,
-        } = said;
-        let place = ListPlace::read(position, after_option_id)?;
-        if name.is_none() && color.is_none() && place.is_none() {
-            return Err(WrongField {
-                field: "name",
-                message: "say what to change, with `name`, `color`, `position` or `after_option_id`",
-            });
+    /// The two fields that say it.
+    #[must_use]
+    pub fn said(place: Option<Self>) -> (Option<ListEnd>, Option<Id>) {
+        match place {
+            None => (None, None),
+            Some(Self::First) => (Some(ListEnd::First), None),
+            Some(Self::Last) => (Some(ListEnd::Last), None),
+            Some(Self::After(id)) => (None, Some(id)),
         }
-        Ok(Self { name, color, place })
+    }
+
+    /// Right after that one, or first if there is none.
+    #[must_use]
+    pub fn behind(before: Option<Id>) -> Self {
+        before.map_or(Self::First, Self::After)
     }
 }
 
@@ -417,8 +444,8 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     PropertyRef::export_all(config)?;
     NewProperty::export_all(config)?;
     ChangeProperty::export_all(config)?;
-    NewOption::export_all(config)?;
-    ChangeOption::export_all(config)
+    PropertyDetails::export_all(config)?;
+    ChangedProperty::export_all(config)
 }
 
 #[cfg(test)]
@@ -470,20 +497,6 @@ mod tests {
     }
 
     #[test]
-    fn a_place_is_said_in_one_way() {
-        let option = OptionId::generate();
-        let read =
-            |body| OptionEdit::try_from(serde_json::from_value::<ChangeOption>(body).unwrap());
-        let after = read(json!({ "after_option_id": option })).unwrap();
-        assert_eq!(after.place, Some(ListPlace::After(option)));
-        let first = read(json!({ "position": "first", "name": null })).unwrap();
-        assert_eq!(first.place, Some(ListPlace::First));
-        let both = read(json!({ "position": "first", "after_option_id": option }));
-        assert_eq!(both.unwrap_err().field, "position");
-        assert_eq!(read(json!({})).unwrap_err().field, "name");
-    }
-
-    #[test]
     fn a_relation_leads_to_a_database_or_to_none() {
         let page = PageId::generate();
         let read = |body| serde_json::from_value::<ChangeProperty>(body).unwrap();
@@ -496,5 +509,25 @@ mod tests {
         assert!(
             serde_json::from_value::<ChangeProperty>(json!({ "relates_to": "Tasks" })).is_err()
         );
+    }
+
+    #[test]
+    fn what_a_property_was_undoes_its_change_and_nothing_else() {
+        let property = |name: &str, relates_to| Property {
+            id: PropertyId(uuid::Uuid::nil()),
+            name: name.to_owned().try_into().unwrap(),
+            kind: PropertyKind::Relation,
+            options: None,
+            relates_to,
+            home: PropertyHome::Workspace,
+            database_id: None,
+        };
+        let page = PageId::generate();
+        let before = property("Of", Some(page));
+        assert_eq!(ChangedProperty::new(&before, before.clone()).was, None);
+        let was = ChangedProperty::new(&before, property("Part of", None)).was;
+        let was = serde_json::to_value(was.unwrap()).unwrap();
+        let said = json!({ "name": "Of", "expected_name": "Part of", "relates_to": page, "expected_relates_to": "" });
+        assert_eq!(was, said);
     }
 }

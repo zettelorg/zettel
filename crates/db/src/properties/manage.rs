@@ -5,13 +5,13 @@ use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
 use sqlx::{FromRow, PgExecutor};
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ChangeProperty, DeletedProperty, Made, OptionName, PageId, Property,
-    PropertyDraft, PropertyId, PropertyKind, PropertyName, WorkspaceRole,
+    AccessLevel, ApiErrorCode, ChangeProperty, ChangedProperty, DeletedProperty, Made, OptionName,
+    PageId, Property, PropertyDraft, PropertyId, PropertyKind, PropertyName, WorkspaceRole,
 };
 
 use super::known::{
-    Here, KnownProperties, is_known_by_a_page, kind_of, known_to, knows_all, lists_showing,
-    stored_kind,
+    Here, KnownProperties, databases_showing, is_known_by_a_page, kind_of, known_to, knows_all,
+    lists_showing, stored_kind,
 };
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
@@ -19,10 +19,10 @@ use crate::databases::{add_as_column, has_room_for};
 use crate::tags::color_of;
 use crate::tree::position::sequence;
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, Refusal, Scope, WorkspaceSignal};
+use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
 
 /// How many properties a workspace has at most, not counting the columns of its databases.
-const MOST: i64 = 500;
+pub(crate) const MOST: i64 = 500;
 
 impl Refusal {
     const TOO_MANY_PROPERTIES: Self = Self::new(
@@ -34,6 +34,16 @@ impl Refusal {
         "there is a property with this name already",
     )
     .in_field("name");
+    /// It says nothing of which database that is: whoever renames a property of the workspace may not see it.
+    pub(crate) const IS_A_COLUMN: Self = Self::new(
+        ApiErrorCode::Conflict,
+        "a database would have two columns with this name",
+    )
+    .in_field("name");
+    const PROPERTY_CHANGED: Self = Self::new(
+        ApiErrorCode::ValueChanged,
+        "somebody has changed the property since: it is not what was expected",
+    );
     /// For the property that holds the tags.
     pub(crate) const THESE_ARE_TAGS: Self = Self::new(
         ApiErrorCode::Conflict,
@@ -163,8 +173,13 @@ pub(crate) async fn tell_of(
 ) -> Result<(), DbError> {
     let workspace = tx.scope().workspace_id();
     let lists = lists_showing(tx.conn(), workspace, id).await?;
+    let databases = databases_showing(tx.conn(), workspace, id).await?;
     let known = known_to(home);
-    tx.signal(WorkspaceSignal::PropertiesChanged { known, lists });
+    tx.signal(WorkspaceSignal::PropertiesChanged {
+        known,
+        lists,
+        databases,
+    });
     Ok(())
 }
 
@@ -189,6 +204,31 @@ async fn name_is_free(
     .await?;
     if taken {
         return Err(Refusal::PROPERTY_NAME_TAKEN.into());
+    }
+    Ok(())
+}
+
+/// Refuses a transaction after which a database would have two columns that are called alike: a name would mean only one of them.
+/// **The one place that says so**, for whatever gives a property a name or a database a column, after it has done that.
+pub(crate) async fn columns_are_told_apart(
+    tx: &mut WorkspaceTx,
+    property: PropertyId,
+) -> Result<(), DbError> {
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM database_columns mine
+             JOIN properties t ON t.workspace_id = $1 AND t.id = $2
+             JOIN database_columns other
+               ON other.workspace_id = $1 AND other.database_id = mine.database_id AND other.property_id <> $2
+             JOIN properties o ON o.workspace_id = $1 AND o.id = other.property_id
+            WHERE mine.workspace_id = $1 AND mine.property_id = $2 AND folded(o.name) = folded(t.name))",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(property.0)
+    .fetch_one(tx.conn())
+    .await?;
+    if taken {
+        return Err(Refusal::IS_A_COLUMN.into());
     }
     Ok(())
 }
@@ -295,6 +335,27 @@ pub(crate) async fn read_again(
     found.ok_or_else(|| DbError::Internal(anyhow::anyhow!("a property is not where it was put")))
 }
 
+/// Refuses to put something back over what somebody has changed since. To ask for what is there already is no change.
+fn is_as_expected(before: &Property, change: &ChangeProperty) -> Result<(), DbError> {
+    let is_other = |new: bool, expected: bool| !new && !expected;
+    let name = (
+        change.name.as_ref().is_none_or(|it| *it == before.name),
+        (change.expected_name.as_ref()).is_none_or(|it| *it == before.name),
+    );
+    let target = (
+        (change.relates_to).is_none_or(|it| it.page_id() == before.relates_to),
+        (change.expected_relates_to).is_none_or(|it| it.page_id() == before.relates_to),
+    );
+    if is_other(name.0, name.1) {
+        return Err(Refusal::PROPERTY_CHANGED.in_field("expected_name").into());
+    }
+    if is_other(target.0, target.1) {
+        let refusal = Refusal::PROPERTY_CHANGED.in_field("expected_relates_to");
+        return Err(refusal.into());
+    }
+    Ok(())
+}
+
 #[derive(FromRow)]
 struct DeletedRow {
     id: Uuid,
@@ -381,7 +442,7 @@ impl Db {
         scope: &Scope,
         id: PropertyId,
         change: &ChangeProperty,
-    ) -> Result<Property, DbError> {
+    ) -> Result<ChangedProperty, DbError> {
         retry(|| self.change_property_once(scope, id, change)).await
     }
 
@@ -390,9 +451,11 @@ impl Db {
         scope: &Scope,
         id: PropertyId,
         change: &ChangeProperty,
-    ) -> Result<Property, DbError> {
+    ) -> Result<ChangedProperty, DbError> {
         let mut tx = self.write_in(scope).await?;
         let property = property_to_change(&mut tx, id, Doing::Changing).await?;
+        let before = read_again(&mut tx, (id, property.home)).await?;
+        is_as_expected(&before, change)?;
         if let Some(name) = &change.name {
             name_is_free(&mut tx, property.home, (name, Some(id))).await?;
         }
@@ -414,10 +477,11 @@ impl Db {
         .bind(target.map(|page| page.0))
         .execute(tx.conn())
         .await?;
+        columns_are_told_apart(&mut tx, id).await?;
         tell_of(&mut tx, (id, property.home)).await?;
         let changed = read_again(&mut tx, (id, property.home)).await?;
         tx.commit().await?;
-        Ok(changed)
+        Ok(ChangedProperty::new(&before, changed))
     }
 
     /// Deletes a property: no page shows it any more, and no database has a column of it. For 30 days it can be brought back
@@ -442,6 +506,9 @@ impl Db {
         .bind(id.0)
         .execute(tx.conn())
         .await?;
+        let (home, name) = (property.home, &property.name);
+        tx.audit(&WorkspaceAudit::PropertyDeleted { home, name })
+            .await?;
         tx.commit().await
     }
 
@@ -468,7 +535,9 @@ impl Db {
         let property = allowed(&mut tx, id, Doing::Deleting).await?;
         let home = property.home;
         if !property.is_deleted {
-            return read_again(&mut tx, (id, home)).await;
+            let there = read_again(&mut tx, (id, home)).await?;
+            tx.commit().await?;
+            return Ok(there);
         }
         name_is_free(&mut tx, home, (&property.name, None)).await?;
         match home {

@@ -9,6 +9,12 @@ fn values(page_ids: Vec<PageId>) -> WorkspaceEvent {
     WorkspaceEvent::ValuesChanged { page_ids }
 }
 
+fn shown_by(databases: Vec<PageId>) -> WorkspaceEvent {
+    WorkspaceEvent::PropertiesChanged {
+        database_ids: Some(databases),
+    }
+}
+
 impl Rig {
     fn valued(&self, list: List, page_ids: Vec<PageId>) -> WorkspaceSignal {
         let list = self.id(list);
@@ -106,7 +112,7 @@ async fn more_than_100_values_are_properties_that_changed() -> Result<()> {
     assert!(
         matches!(&told[..], [WorkspaceEvent::ValuesChanged { page_ids }] if page_ids.len() == 100)
     );
-    let all = [WorkspaceEvent::PropertiesChanged];
+    let all = [WorkspaceEvent::PropertiesChanged { database_ids: None }];
     let told = rig.told(vec![vec![rig.valued(List::Always, pages(101))]]);
     assert_eq!(told, all);
     let in_parts = vec![
@@ -163,15 +169,10 @@ async fn whoever_gets_a_list_later_hears_nothing_of_what_had_left_it() -> Result
     let column = WorkspaceSignal::PropertiesChanged {
         known: KnownTo::Readers,
         lists: vec![rig.id(List::AfterOnly)],
+        databases: vec![],
     };
     let told = rig.told_after(vec![vec![column], vec![touching(&rig)]]);
-    assert_eq!(
-        told,
-        [
-            WorkspaceEvent::AccessChanged,
-            WorkspaceEvent::PropertiesChanged
-        ]
-    );
+    assert_eq!(told, [WorkspaceEvent::AccessChanged, shown_by(vec![])]);
     rig.test_db.close().await
 }
 
@@ -183,7 +184,7 @@ async fn other_properties_are_told_to_whoever_knows_them() -> Result<()> {
     let guest = access(&db, &listener(&db, &a.guest, a.id).await?).await?;
     let program = program(&rig, &db, &a.owner).await?;
     let (team, extended, empty) = (pages.team.list, pages.extended_list, pages.empty.list);
-    let event = vec![WorkspaceEvent::PropertiesChanged];
+    let event = vec![shown_by(vec![])];
     // Whether the member, the guest and a program of the owner for the team space are told.
     for (known, lists, member, for_guest, for_program) in [
         // Of the workspace: members see the names of all of them.
@@ -202,6 +203,7 @@ async fn other_properties_are_told_to_whoever_knows_them() -> Result<()> {
         let signal = WorkspaceSignal::PropertiesChanged {
             known,
             lists: lists.clone(),
+            databases: vec![],
         };
         let twice = rig.heard(vec![vec![signal.clone()], vec![signal]]);
         for (who, access, is_told) in [
@@ -221,6 +223,7 @@ async fn other_properties_are_told_to_whoever_knows_them() -> Result<()> {
     let of = |list| WorkspaceSignal::PropertiesChanged {
         known: KnownTo::Readers,
         lists: vec![rig.id(list)],
+        databases: vec![],
     };
     for (list, is_told) in [
         (List::BeforeOnly, false),
@@ -228,11 +231,7 @@ async fn other_properties_are_told_to_whoever_knows_them() -> Result<()> {
         (List::Never, false),
     ] {
         let told = rig.told_after(vec![vec![touching(&rig), of(list)]]);
-        assert_eq!(
-            told.contains(&WorkspaceEvent::PropertiesChanged),
-            is_told,
-            "{list:?}"
-        );
+        assert_eq!(told.contains(&shown_by(vec![])), is_told, "{list:?}");
     }
     rig.test_db.close().await
 }
@@ -270,13 +269,21 @@ async fn nobody_hears_of_a_database_or_a_row_that_they_cannot_read() -> Result<(
         (made.entry, made.ledger, [true, true, false, false]),
     ] {
         let (of_row, of_database) = (list_of(row).await?, list_of(database).await?);
+        let other = if database == made.tasks {
+            made.reading
+        } else {
+            made.tasks
+        };
+        let of_other = list_of(other).await?;
         let value = WorkspaceSignal::Values {
             list: of_row,
             page_ids: vec![row],
         };
         let column = WorkspaceSignal::PropertiesChanged {
             known: KnownTo::Readers,
-            lists: vec![of_database],
+            lists: vec![of_database, of_other],
+            // Also shown by another one, of which only its own readers hear.
+            databases: vec![(database, of_database), (other, of_other)],
         };
         let people = [&member, &admin, &guest, &program];
         for (who, reads) in people.into_iter().zip(readers) {
@@ -290,10 +297,13 @@ async fn nobody_hears_of_a_database_or_a_row_that_they_cannot_read() -> Result<(
             // A column is the business of whoever opens the database, also with a row of their own.
             let reads_database = who.reads(of_database);
             let told = tell(who, None, &rig.heard(vec![vec![column.clone()]]));
-            let expected = if reads_database {
-                vec![WorkspaceEvent::PropertiesChanged]
-            } else {
+            let seen = [(database, reads_database), (other, who.reads(of_other))];
+            let seen = seen.into_iter().filter(|(_, reads)| *reads);
+            let seen: BTreeSet<PageId> = seen.map(|(page, _)| page).collect();
+            let expected = if seen.is_empty() {
                 vec![]
+            } else {
+                vec![shown_by(seen.into_iter().collect())]
             };
             assert_eq!(told, expected, "a column of {database:?}");
         }

@@ -5960,6 +5960,8 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "unicode-normalization",
+ "uuid",
  "zettel-api",
  "zettel-export",
  "zip",

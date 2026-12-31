@@ -5,17 +5,17 @@ import type { Fits } from "./Fits";
 import type { GroupKey } from "./GroupKey";
 import type { PageId } from "./PageId";
 import type { PropertyOrNone } from "./PropertyOrNone";
+import type { PropertyRef } from "./PropertyRef";
 import type { RowLimit } from "./RowLimit";
 import type { RowPlace } from "./RowPlace";
 import type { RowSort } from "./RowSort";
 import type { RowTest } from "./RowTest";
-import type { ShownColumn } from "./ShownColumn";
 import type { ViewId } from "./ViewId";
-import type { ViewLayout } from "./ViewLayout";
 
 /**
  * Which rows of a database, and in what order. Without any of it: all rows, in the order that people gave them by hand.
  * With `view_id` it is what that view shows, and whatever else is said here stands in place of what the view says.
+ * With `from` or `to` the rows are in no groups.
  */
 export type SearchRows = { 
 /**
@@ -39,7 +39,9 @@ from?: Day,
  */
 to?: Day, 
 /**
- * Only those of these rows that belong to the list: for whoever hears that they have changed.
+ * Only these rows, as far as the list has them, each with where it stands: `after_page_id`, the row right before it, or
+ * `position` for the first. In groups that is within its group, and `count` and `groups` say how many there are now of
+ * all rows. For whoever hears that some have changed. It goes with neither `after` nor `limit`.
  */
 page_ids?: Array<PageId>, 
 /**
@@ -49,7 +51,11 @@ after?: RowPlace,
 /**
  * 1 to 1000 rows; 100 by default.
  */
-limit?: RowLimit, layout?: ViewLayout, 
+limit?: RowLimit, 
+/**
+ * The values to have of each row, in this order, by the names of the columns. Left out, all that the view shows.
+ */
+columns?: Array<PropertyRef>, 
 /**
  * A select, a person or a checkbox, by which the rows are in groups; `""` for none.
  */
@@ -73,12 +79,4 @@ filter_groups?: Array<FilterGroup>,
 /**
  * At most 3. Without one, the rows are in the order that people gave them by hand.
  */
-sorts?: Array<RowSort>, 
-/**
- * The columns to show, in this order. Without one, all columns of the database.
- */
-columns?: Array<ShownColumn>, 
-/**
- * The groups that are folded away.
- */
-folded?: Array<GroupKey>, };
+sorts?: Array<RowSort>, };

@@ -155,12 +155,16 @@ declare module "@tiptap/core" {
   }
 }
 
-/** With every cell of the table selected, the keys that delete take the table and not only what is in it. */
+/**
+ * With every cell of the table selected, the keys that delete take the table and not only what is in it. The cells
+ * are counted: a row can be empty, and a cell can say that it reaches below the last row.
+ */
 const deleteWhole = ({ editor }: { editor: Editor }): boolean => {
   const { selection } = editor.state;
-  const isWhole =
-    selection instanceof CellSelection && selection.isColSelection() && selection.isRowSelection();
-  return isWhole && editor.commands.deleteTable();
+  if (!(selection instanceof CellSelection)) return false;
+  const table = findTable(selection.$anchorCell);
+  const cells = table?.node.children.reduce((sum, row) => sum + row.childCount, 0);
+  return cells === selection.ranges.length && editor.commands.deleteTable();
 };
 
 /** The next cell. Behind the last one a row is added, to go on in. */

@@ -44,7 +44,10 @@ fn named(commit: &Committed) -> Option<BTreeSet<String>> {
                 PageSet::Appeared { page_ids, .. }
                 | PageSet::Disappeared { page_ids, .. }
                 | PageSet::Changed { page_ids, .. },
-            ) => pages.extend(page_ids.iter().map(|page| page.0.to_string())),
+            )
+            | WorkspaceSignal::Values { page_ids, .. } => {
+                pages.extend(page_ids.iter().map(|page| page.0.to_string()))
+            }
             WorkspaceSignal::WorkspaceChanged
             | WorkspaceSignal::MembersChanged
             | WorkspaceSignal::AccessChanged(_)
@@ -53,7 +56,6 @@ fn named(commit: &Committed) -> Option<BTreeSet<String>> {
             | WorkspaceSignal::InboxChanged(_)
             | WorkspaceSignal::TagsChanged(_)
             | WorkspaceSignal::SearchedLater(_)
-            | WorkspaceSignal::Values { .. }
             | WorkspaceSignal::PropertiesChanged { .. }
             | WorkspaceSignal::TokenEnded(_) => {}
         }

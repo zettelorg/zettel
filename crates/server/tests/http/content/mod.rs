@@ -10,6 +10,7 @@ mod flat;
 mod headings;
 mod history;
 mod markdown;
+mod mentions;
 mod parts;
 mod reading;
 mod recovery;

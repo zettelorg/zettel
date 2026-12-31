@@ -13,7 +13,7 @@ use zettel_api::{
 use zettel_doc::blocks::seed_again;
 use zettel_doc::engine::{ClientId, DocEngine as _, Element, Node, OctoEngine, Stored};
 use zettel_doc::schema::engine_config;
-use zettel_export::PageContent;
+use zettel_export::{PageContent, PageRecord};
 use zettel_test_support::fixtures::{Actor, Bodies, Comments, Tags, TestSpace, Tree, words};
 use zettel_test_support::until_some;
 
@@ -141,13 +141,18 @@ async fn call(
     Ok(answer.body)
 }
 
-async fn export(stage: &Stage, who: &Actor, workspace: WorkspaceId, of: &str) -> Result<Vec<u8>> {
+pub(super) async fn export(
+    stage: &Stage,
+    who: &Actor,
+    workspace: WorkspaceId,
+    of: &str,
+) -> Result<Vec<u8>> {
     let uri = format!("/api/workspaces/{}{of}/export", workspace.0);
     Ok(call(stage, who, (Method::GET, &uri), None).await?.to_vec())
 }
 
 /// Sends an export to the second workspace, and waits for the report.
-async fn upload(stage: &Stage, who: &Actor, zip: Vec<u8>) -> Result<Import> {
+pub(super) async fn upload(stage: &Stage, who: &Actor, zip: Vec<u8>) -> Result<Import> {
     let b = stage.world.b.id;
     let uri = format!("/api/workspaces/{}/imports?name=kitchen.zip", b.0);
     let sent = stage
@@ -161,7 +166,7 @@ async fn upload(stage: &Stage, who: &Actor, zip: Vec<u8>) -> Result<Import> {
     settled(stage, who, sent.json::<Import>()?.id).await
 }
 
-async fn settled(stage: &Stage, who: &Actor, import: ImportId) -> Result<Import> {
+pub(super) async fn settled(stage: &Stage, who: &Actor, import: ImportId) -> Result<Import> {
     let uri = format!(
         "/api/workspaces/{}/imports/{}",
         stage.world.b.id.0, import.0
@@ -179,7 +184,7 @@ async fn settled(stage: &Stage, who: &Actor, import: ImportId) -> Result<Import>
 }
 
 /// Starts it with all of its tags, and waits for its end. Returns the page that everything is under.
-async fn run(
+pub(super) async fn run(
     stage: &Stage,
     who: &Actor,
     import: &Import,
@@ -206,7 +211,7 @@ async fn run(
     Ok((root_page_id, done))
 }
 
-async fn items(stage: &Stage, who: &Actor, import: ImportId) -> Result<Vec<ImportItem>> {
+pub(super) async fn items(stage: &Stage, who: &Actor, import: ImportId) -> Result<Vec<ImportItem>> {
     let uri = format!(
         "/api/workspaces/{}/imports/{}/items",
         stage.world.b.id.0, import.0
@@ -224,6 +229,15 @@ fn picture(zip: &[u8], root: Option<PageId>) -> Result<BTreeMap<String, Value>> 
         let way = std::iter::successors(Some(page), above);
         let titles = way.map(|page| records.get(&page).map_or("", |it| it.title.as_str()));
         titles.collect::<Vec<_>>().join(" < ")
+    };
+    // Which of the pages beside it a page is. The positions themselves are others after an import.
+    let above = |page: &PageRecord| page.parent_id.filter(|it| Some(*it) != root);
+    let place = |page: &PageRecord| {
+        let beside = records.values().filter(|it| Some(it.id) != root);
+        let before = beside.filter(|it| {
+            (above(it), it.space_id) == (above(page), page.space_id) && it.position < page.position
+        });
+        before.count()
     };
     let mut called: Vec<(String, String)> = Vec::new();
     called.extend(
@@ -276,7 +290,7 @@ fn picture(zip: &[u8], root: Option<PageId>) -> Result<BTreeMap<String, Value>> 
             .iter()
             .map(|file| (&file.file.name, &bytes[&file.file.id]));
         let page = json!({
-            "title": record.title, "icon": record.icon, "names": record.other_names, "tags": record.tags,
+            "place": place(record), "title": record.title, "icon": record.icon, "names": record.other_names, "tags": record.tags,
             "created": record.created_at, "edited": record.updated_at, "blocks": blocks, "threads": threads.collect::<Vec<_>>(), "files": files.collect::<Vec<_>>(),
         });
         let text = called

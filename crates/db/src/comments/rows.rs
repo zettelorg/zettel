@@ -208,6 +208,18 @@ fn person(names: &Names, id: UserId) -> Option<Person> {
     })
 }
 
+/// Who wrote something and through what, for a reader who may do `reader` on its page. Whoever `names` does not have has
+/// left.
+pub(crate) fn author(names: &Names, id: UserId, how: How, reader: AccessLevel) -> CommentAuthor {
+    match person(names, id) {
+        Some(person) => CommentAuthor::Person {
+            person,
+            through: how.told_to(reader),
+        },
+        None => CommentAuthor::Gone,
+    }
+}
+
 impl Stored {
     /// Adds whoever wrote it, whoever it mentions and the pages that it links to.
     pub(crate) fn name_into(&self, all: &mut CommentNames) {
@@ -223,16 +235,9 @@ impl Stored {
     /// The comment for a reader who may do `reader` on its page. Whoever `names` does not have is not named.
     /// This is the one place that makes a comment of what is stored.
     pub(crate) fn comment(&self, names: &Names, reader: AccessLevel) -> Comment {
-        let by = match person(names, self.author) {
-            Some(person) => CommentAuthor::Person {
-                person,
-                through: self.how.clone().told_to(reader),
-            },
-            None => CommentAuthor::Gone,
-        };
         Comment {
             id: self.id,
-            by,
+            by: author(names, self.author, self.how.clone(), reader),
             said: told(self.said.as_ref(), names),
             created_at: self.created_at,
             edited_at: self.edited_at,

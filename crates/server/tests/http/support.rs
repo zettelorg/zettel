@@ -121,10 +121,9 @@ impl App {
         Self::with_config(db, config())
     }
 
-    /// One of several that have their search indexes in common.
-    pub(crate) fn with_search(db: &TestDb, search: &Search) -> Self {
-        let db = Db::from_pool(db.pool().clone());
-        let state = AppState::new(db, config());
+    /// One of several that have their search indexes and their connections in common.
+    pub(crate) fn with_search(db: &Db, search: &Search) -> Self {
+        let state = AppState::new(db.clone(), config());
         Self::with_state(state.with_search(search.clone()))
     }
 

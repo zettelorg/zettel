@@ -10,14 +10,18 @@ use uuid::Uuid;
 use super::people::{Caller, Stage};
 use super::truth::Truth;
 
-/// A question for rows: for all of them, by each view there is in either workspace, by one that is not there, and in groups. No id
+/// A question for rows: for all of them, by each view there is in either workspace, by one that is not there, in groups, and where each page is. No id
 /// goes with a question, though it names a view: who may know of that is decided by the database in the path, which the question
 /// is asked of as well.
 pub(super) fn questions(truth: &Truth) -> Vec<(Option<Uuid>, Value)> {
     let views = truth.databases.views.iter().map(|(_, view)| *view);
     let by_view = views.chain([Uuid::now_v7()]);
     let by_view = by_view.map(|view| json!({ "view_id": view, "limit": 1000 }));
-    [json!({ "sorts": [{ "field": "title" }] })]
+    // Where all pages are that there are, rows or not, in each group: an answer has the row before one as well.
+    let pages = truth.pages.iter().map(|page| page.id).take(100);
+    let pages: Vec<Uuid> = pages.collect();
+    let all = json!({ "sorts": [{ "field": "title" }] });
+    [all, json!({ "page_ids": pages })]
         .into_iter()
         .chain(by_view)
         .map(|it| (None, it))

@@ -4,8 +4,8 @@
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, CreatedPublicLink, MarkdownBody, MarkdownWrite, Page, PageId, PagePublicLinks,
-    PublicContent, PublicInline, PublicLink, PublicLinkAddress, PublicLinkSecret,
+    ApiErrorCode, ChangedPublicLink, CreatedPublicLink, MarkdownBody, MarkdownWrite, Page, PageId,
+    PagePublicLinks, PublicContent, PublicInline, PublicLink, PublicLinkAddress, PublicLinkSecret,
     PublicLinkSettings, PublicPage, PublicPageList, PublicReach, SecretUrl, ShownAddress,
     StoredFile, WriteMarkdown, WrittenMarkdown,
 };
@@ -163,6 +163,41 @@ async fn a_link_outlives_the_server_and_rests_while_links_are_turned_off() -> Re
     db.close().await
 }
 
+/// In three seconds, as a request says it.
+const SOON: &str = r#"SELECT to_char((now() + interval '3 seconds') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')"#;
+
+/// The time of a link comes while nobody does anything. It is gone then, with its line in the log, whether the server has run
+/// since it got that end or was started again before.
+#[tokio::test]
+async fn a_link_goes_at_the_moment_at_which_its_time_is_over() -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let owner = stage.member(&stage.world.a.owner)?;
+    let page = stage.pages.root;
+    for again in [false, true] {
+        let made = make(&owner, page, PublicReach::Page).await?;
+        let soon = stage.db.texts(SOON, &[]).await?.pop().flatten();
+        let end = serde_json::json!({ "ends_at": soon.context("no time")? });
+        let change = owner.call("change_public_link", &[&page, &made.link.id]);
+        let changed: ChangedPublicLink = change.body(&end).get().await?;
+        ensure!(changed.link.settings.ends_at.is_some(), "{changed:?}");
+        if again {
+            let settings = stage.server.settings().clone();
+            stage.server.stop().await?;
+            stage.server = settings.start().await?;
+        }
+        let row = "SELECT id::text FROM public_links WHERE id = $1::uuid";
+        let id = made.link.id.0.to_string();
+        until("the link is gone", async || {
+            Ok(stage.db.texts(row, &[&id]).await?.is_empty())
+        })
+        .await?;
+    }
+    let ended =
+        "SELECT id::text FROM audit_log WHERE action = 'public_link_ended' AND detail = 'expired'";
+    ensure!(stage.db.texts(ended, &[]).await?.len() == 2);
+    stage.end().await
+}
+
 /// Made up, and used by nothing else.
 const SECRET_KEY: &str = "4f8a1c6e0b3d59722ad6f09c3be81574c6a0d2f18e4b7953a1c6e0d4b8f2a735";
 const OTHER_KEY: &str = "b17e3a9c5d0f28461ce4a7b93f05d8621a4c7e0b39d5f1824e6a0c3b7d91f5e2";
@@ -287,7 +322,7 @@ async fn an_address_is_kept_for_its_people_with_a_key_and_without_one() -> Resul
     server.stop().await?;
     let ran = elsewhere.run(&["verify"]).await?;
     let one = format!(
-        "Public link {} of page {}: its address does not open.\n",
+        "Public link {} of page {}: its address does not open with the ZETTEL_SECRET_KEY that is set here.\n",
         below.link.id.0, pages.root.0
     );
     ensure!(ran.code == 1 && ran.out.contains(&one), "{ran:?}");
@@ -338,10 +373,32 @@ async fn an_address_is_kept_for_its_people_with_a_key_and_without_one() -> Resul
         ran.code == 0 && ran.out.contains(all_open) && ran.out.contains(plain_opens),
         "{ran:?}"
     );
-    let server = with_key.start().await?;
+    let server = with_key.clone().start().await?;
     let owner = Person::signed_in(server.url(), &world.a.owner)?.member_of(world.a.id);
     let asked = shown(&owner, pages.child, &plain.link).await?;
     ensure!(is_same(&asked), "it is lost with a key");
     server.stop().await?;
+
+    // One address of each kind is damaged under the right key. No other key is asked for.
+    let damage =
+        "UPDATE public_links SET secret_sha256 = sha256(secret_sha256) WHERE id = $1::uuid";
+    for link in [&below.link, &plain.link] {
+        db.run(damage, &[&link.id.0.to_string()]).await?;
+    }
+    let ran = with_key.run(&["verify"]).await?;
+    for (link, page, wrong) in [
+        (&below.link, pages.root, "its address opens, and"),
+        (
+            &plain.link,
+            pages.child,
+            "its address is stored as it is, and",
+        ),
+    ] {
+        let (link, page) = (link.id.0, page.0);
+        let line =
+            format!("Public link {link} of page {page}: {wrong} is not the one of the link.\n");
+        ensure!(ran.code == 1 && ran.out.contains(&line), "{ran:?}");
+    }
+    ensure!(!ran.out.contains("Set the secret key"), "{ran:?}");
     db.close().await
 }

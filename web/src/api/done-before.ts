@@ -182,6 +182,13 @@ const answers: { [Route in Change]: Again<Route> } = {
     );
     return all.find((member) => member.user_id === user_id);
   },
+  "PATCH /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": async ({
+    ask,
+    input: { path },
+  }) => {
+    const link = (await linksOf(ask, path)).find(({ id }) => id === path.link_id);
+    return link && { link };
+  },
   "PATCH /api/workspaces/{workspace_id}/pages/{page_id}": editedPage,
   "PATCH /api/workspaces/{workspace_id}/spaces/{space_id}": ({ ask, input: { path } }) =>
     space(ask, path.workspace_id, path.space_id),
@@ -215,6 +222,9 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/invites": secret,
   "POST /api/workspaces/{workspace_id}/invites/{invite_id}/link": link,
   "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": nothing,
+  // Nobody knows which one it was, and what it says is gone with that. Asking again is another one.
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/text-help": never,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/text-help/{help_id}/stop": nothing,
   "POST /api/workspaces/{workspace_id}/pages": ({ ask, input, made }) =>
     page(ask, input.path.workspace_id, idOf.page(made)),
   // Several pages are moved, brought back and tagged at once by programs alone.
@@ -303,10 +313,6 @@ const answers: { [Route in Change]: Again<Route> } = {
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": never,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown": never,
-  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/public-links/{link_id}": async ({
-    ask,
-    input: { path },
-  }) => (await linksOf(ask, path)).find((link) => link.id === path.link_id),
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": ({ ask, input }) =>
     tagsOf(ask, input.path),
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":

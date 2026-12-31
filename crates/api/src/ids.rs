@@ -103,6 +103,11 @@ wire_id! {
 }
 
 wire_id! {
+    /// Help with a text that somebody has asked for. The server knows it while somebody waits for it.
+    TextHelpId
+}
+
+wire_id! {
     /// A version of a page: an `undo_version_id`, or one of `list_versions`.
     VersionId
 }
@@ -201,6 +206,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     AiConnectionId::export_all(config)?;
     AiConversationId::export_all(config)?;
     AiTurnId::export_all(config)?;
+    TextHelpId::export_all(config)?;
     PublicLinkId::export_all(config)?;
     ThreadId::export_all(config)?;
     CommentId::export_all(config)?;

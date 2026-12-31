@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type {
   Comment,
+  EditedThrough,
   Notification,
   NotificationAbout,
   NotificationState,
@@ -10,7 +11,7 @@ import type {
 } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
-import { testId, testTime } from "@/test/ids";
+import { testBlockId, testId, testTime } from "@/test/ids";
 import { aNode } from "@/test/pages";
 import { openApp, W } from "@/test/workspace";
 
@@ -48,6 +49,16 @@ const told = (
   at: testTime("2026-12-20T10:00:00Z"),
   page: { page_id: plan.id, title: "Plan", icon: null },
   about: { kind, thread_id, comment: comment(text) },
+});
+
+/** A mention in the text of the page, which has no words of its own to show. */
+const mentioned = (n: number, through: EditedThrough | null): Notification => ({
+  ...told(n, "reply", ""),
+  about: {
+    kind: "page_mention",
+    mention_id: testBlockId("m-1"),
+    by: { kind: "person", person: { user_id: testId("UserId", 2), display_name: "Ben" }, through },
+  },
 });
 
 /** A server with an inbox, newest first, that does what it is told with it. */
@@ -123,6 +134,13 @@ describe("the list of what somebody was told", () => {
     expect(mention.getAttribute("href")).toMatch(new RegExp(`/p/plan-\\w+#thread=${thread_id}$`));
     expect(await link(/answered on Plan/)).toBeInTheDocument();
     expect(await link(/^Ben commented on Plan/)).toBeInTheDocument();
+  });
+
+  it("leads to a mention in the text, and says which program wrote it", async () => {
+    await open(inbox([mentioned(2, { kind: "mcp", token: null }), mentioned(1, null)]));
+    const byProgram = await link(/^Unread: Ben through an AI assistant mentioned you on Plan/);
+    expect(byProgram.getAttribute("href")).toMatch(/\/p\/plan-\w+#mention=m-1$/);
+    expect(await link(/^Unread: Ben mentioned you on Plan/)).toBeInTheDocument();
   });
 
   it("marks one as read, and as unread again, where it stands", async () => {
@@ -277,6 +295,55 @@ describe("the list of what somebody was told", () => {
     state.isDown = true;
     await user.click(unread()[0] ?? document.body);
     await waitFor(() => expect(unread()).toHaveLength(2));
+  });
+
+  it("leaves what was pressed last, one after the other, however slow the first answer is", async () => {
+    const server = inbox(three());
+    const first = deferred();
+    const waits = [first];
+    const { user, api } = await open(server, {
+      [`PUT ${N}/{notification_id}/state`]: async (call) => {
+        await waits.shift()?.promise;
+        return (
+          server.handlers[`PUT ${N}/{notification_id}/state`]?.(call) ?? apiFailure("internal")
+        );
+      },
+    });
+    const row = (await link(/Look at this/)).closest("li") ?? document.body;
+    const sent = () => api.calls(`PUT ${N}/{notification_id}/state`).length;
+    await user.click(within(row).getByRole("button", { name: "Mark as read" }));
+    await user.click(await within(row).findByRole("button", { name: "Mark as unread" }));
+    await user.click(screen.getByRole("button", { name: "All as read" }));
+    await user.click(await within(row).findByRole("button", { name: "Mark as unread" }));
+    expect(sent()).toBe(1);
+    expect(api.calls(`PUT ${N}/read`)).toHaveLength(0);
+    first.resolve();
+    await waitFor(() => expect(sent()).toBe(3));
+    expect(await link(/^Inbox 1 unread$/)).toBeInTheDocument();
+    expect(server.store.all.map(({ state }) => state)).toEqual(["unread", "read", "read"]);
+  });
+
+  it("shows a mark that is on its way also to whoever has left the inbox and comes back", async () => {
+    const server = inbox(three());
+    const answer = deferred();
+    const { user } = await open(server, {
+      [`PUT ${N}/{notification_id}/state`]: async (call) => {
+        await answer.promise;
+        return (
+          server.handlers[`PUT ${N}/{notification_id}/state`]?.(call) ?? apiFailure("internal")
+        );
+      },
+    });
+    const row = async () => (await link(/Look at this/)).closest("li") ?? document.body;
+    await user.click(within(await row()).getByRole("button", { name: "Mark as read" }));
+    await user.click(await link(/^Home$/));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Inbox" })).toBeNull());
+    await user.click(await link(/^Inbox/));
+    expect(
+      await within(await row()).findByRole("button", { name: "Mark as unread" }),
+    ).toBeInTheDocument();
+    answer.resolve();
+    expect(await link(/^Inbox 1 unread$/)).toBeInTheDocument();
   });
 
   it("says what it is for while it is empty, and when it could not be loaded", async () => {

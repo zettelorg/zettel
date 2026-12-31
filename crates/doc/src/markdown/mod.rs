@@ -47,11 +47,13 @@
 //!
 //! Text never is. For everything else, both directions say what they could not keep: see [`MarkdownLoss`].
 
+mod addresses;
 mod escape;
 mod exchange;
 mod fence;
 mod files;
 mod inline;
+mod masked;
 mod merge;
 mod names;
 mod pairs;
@@ -76,6 +78,7 @@ pub use exchange::{Exchange, Exchanged, Occurs};
 pub use files::{
     Filled, NoSuchFile, WithFiles, file_block, file_line, fill, names_files, uploaded,
 };
+pub use masked::Masked;
 pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
 pub use reading::{NamedThere, OtherWords, Reading, parse_as};

@@ -23,7 +23,7 @@ Finding
 - Ids come from these answers. The address of a page does as well as its id.
 
 Writing
-- Each change takes one call and happens at once.
+- Each change is one call, at once.
 - `create_page` takes title, place, text, tags and files together.
 - `write_page`: `append` adds text at the end or under a heading, `exchange` replaces exact pieces of what `read_page` shows, `replace` rewrites the whole page. Prefer `exchange`.
 - To move, trash, restore or tag several pages, send all ids in one call.
@@ -33,7 +33,7 @@ Undo
 
 Markdown
 - GitHub style: headings 1 to 3, lists, `- [ ]` to-dos, tables, code, `> [!NOTE]` callouts.
-- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links when you change a text.
+- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`, who is told of it. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links in a changed text.
 
 Answers
 - Give the person the `url` of a page that you name.
@@ -51,7 +51,7 @@ Finding
 - Ids come from these answers. The address of a page does as well as its id.
 
 Writing
-- Each change takes one call and happens at once.
+- Each change is one call, at once.
 - `create_page` takes title, place, text, tags and files together.
 - `write_page`: `append` adds text at the end or under a heading, `exchange` replaces exact pieces of what `read_page` shows, `replace` rewrites the whole page. Prefer `exchange`.
 - To move, trash, restore or tag several pages, send all ids in one call.
@@ -62,7 +62,7 @@ Undo
 
 Markdown
 - GitHub style: headings 1 to 3, lists, `- [ ]` to-dos, tables, code, `> [!NOTE]` callouts.
-- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links when you change a text.
+- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`, who is told of it. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links in a changed text.
 
 Answers
 - Give the person the `url` of a page that you name.
@@ -80,7 +80,7 @@ Finding
 - Ids come from these answers. The address of a page does as well as its id.
 
 Writing
-- Each change takes one call and happens at once.
+- Each change is one call, at once.
 - `create_page` takes title, place, text, tags and files together.
 - `write_page`: `append` adds text at the end or under a heading, `exchange` replaces exact pieces of what `read_page` shows, `replace` rewrites the whole page. Prefer `exchange`.
 - To move, trash, restore or tag several pages, send all ids in one call.
@@ -91,7 +91,7 @@ Undo
 
 Markdown
 - GitHub style: headings 1 to 3, lists, `- [ ]` to-dos, tables, code, `> [!NOTE]` callouts.
-- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links when you change a text.
+- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`, who is told of it. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links in a changed text.
 
 Answers
 - Give the person the `url` of a page that you name.
@@ -124,7 +124,7 @@ Finding
 - Ids come from these answers. The address of a page does as well as its id.
 
 Writing
-- Each change takes one call and happens at once.
+- Each change is one call, at once.
 - `create_page` takes title, place, text, tags and files together.
 - `write_page`: `append` adds text at the end or under a heading, `exchange` replaces exact pieces of what `read_page` shows, `replace` rewrites the whole page. Prefer `exchange`.
 - To move, trash, restore or tag several pages, send all ids in one call.
@@ -134,7 +134,7 @@ Undo
 
 Markdown
 - GitHub style: headings 1 to 3, lists, `- [ ]` to-dos, tables, code, `> [!NOTE]` callouts.
-- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links when you change a text.
+- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`, who is told of it. Image, alone in its paragraph: `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. Keep such links in a changed text.
 
 Answers
 - Give the person the `url` of a page that you name.

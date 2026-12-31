@@ -132,6 +132,8 @@ pub enum WorkspaceSignal {
     PropertiesChanged {
         known: KnownTo,
         lists: Vec<AccessListId>,
+        /// The databases that show it, each with its list: only its readers are told which one it is.
+        databases: Vec<(PageId, AccessListId)>,
     },
     /// Its owner revoked it.
     TokenEnded(ApiTokenId),
@@ -148,7 +150,9 @@ impl WorkspaceSignal {
                 PageSet::Appeared { page_ids, .. }
                 | PageSet::Disappeared { page_ids, .. }
                 | PageSet::Changed { page_ids, .. },
-            ) => page_ids,
+            )
+            // A changed value is an edit of its page, by whose date pages are found.
+            | Self::Values { page_ids, .. } => page_ids,
             // What concerns a page is in `Pages` as well.
             Self::WorkspaceChanged
             | Self::WorkspaceDeleted
@@ -159,8 +163,6 @@ impl WorkspaceSignal {
             | Self::InboxChanged(_)
             | Self::TagsChanged(_)
             | Self::SearchedLater(_)
-            // A value that is searched for says so by itself, as a tag does.
-            | Self::Values { .. }
             | Self::PropertiesChanged { .. }
             | Self::TokenEnded(_) => &[],
         }

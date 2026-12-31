@@ -1,15 +1,17 @@
 //! Whatever a value names, found by the words of a request: options and tags by name, people by who they are, pages by their
-//! ids. An id is taken as it is only if the caller may know of what it stands for, or if the cell has it already.
+//! ids. An id is taken as it is only if the caller may know of what it stands for, if the cell has it already, or if they have
+//! taken it out of the cell themselves: an answer has given it to them, to undo that.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::types::Uuid;
 use zettel_api::{
-    ApiErrorCode, IdText, OptionId, Property, PropertyKind, SaidPerson, TagId, TagName,
+    ApiErrorCode, IdText, OptionId, PageId, Property, PropertyId, PropertyKind, SaidPerson, TagId,
+    TagName,
 };
 
 use super::cell::Cell;
-use crate::access::{as_reader, person_by_word, readable_cte};
+use crate::access::{Seen, pages_seen, people_by_words};
 use crate::tags::{NamesOfTags, TagsBefore};
 use crate::write::WorkspaceTx;
 use crate::{DbError, Named, PersonSaid, Refusal};
@@ -28,6 +30,8 @@ impl Refusal {
         "it is neither `me`, an email address, a name nor an id",
     );
     const NO_TAG_NAME: Self = Self::new(ApiErrorCode::BadRequest, "it is no name of a tag");
+    const NO_TAG_HERE: Self =
+        Self::new(ApiErrorCode::BadRequest, "you can see no tag with this id");
     const NO_SUCH_PAGE: Self = Self::new(
         ApiErrorCode::BadRequest,
         "you can see no such page, or it is in the trash: name a page by its id or its address",
@@ -78,173 +82,284 @@ fn about(property: &Property, word: &str, field: &'static str, choices: Vec<Stri
     }
 }
 
-/// Finds what is named in one change, however often the same is named.
+/// The words that a change has for one cell.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SaidOf<'a> {
+    pub(super) words: Words<'a>,
+    pub(super) cell: (PageId, PropertyId),
+    /// What the cell has now.
+    pub(super) there: &'a BTreeSet<Uuid>,
+}
+
+/// Whatever is named in one change, found with one statement for each kind of thing: everybody else in the workspace waits
+/// meanwhile, and a change can have ten thousand names in it.
 #[derive(Debug, Default)]
 pub(super) struct Finder {
+    /// By the words of the request.
     people: BTreeMap<String, Uuid>,
+    members: BTreeSet<Uuid>,
     tags: Option<NamesOfTags>,
-    /// Pages that the caller can see, and others.
-    pages: BTreeMap<Uuid, bool>,
+    /// Pages that the caller can open, and that are not in the trash.
+    pages: BTreeSet<Uuid>,
+    taken: BTreeSet<(PageId, PropertyId, Uuid)>,
+}
+
+/// What has to be looked up.
+#[derive(Debug, Default)]
+struct Wanted {
+    people: BTreeMap<&'static str, Vec<(String, SaidPerson)>>,
+    members: BTreeSet<Uuid>,
+    names_tags: bool,
+    /// New tags as well, by the field that has them.
+    tags: BTreeMap<&'static str, Vec<TagName>>,
+    pages: BTreeSet<Uuid>,
+    /// The pages of the cells that get something new.
+    cells: BTreeSet<PageId>,
+}
+
+impl Wanted {
+    fn add(&mut self, said: &SaidOf<'_>) -> Result<(), DbError> {
+        let SaidOf { words, cell, there } = said;
+        let is_new = |id: &Uuid| words.why == For::Having && !there.contains(id);
+        let ids = words.words.iter().filter_map(|word| words.id(word));
+        let new: Vec<Uuid> = ids.filter(is_new).collect();
+        match words.property.kind {
+            PropertyKind::Tags => {
+                self.names_tags = true;
+                if words.why == For::Having {
+                    let names = words.words.iter().filter(|word| words.id(word).is_none());
+                    let names = names.map(|word| words.tag(word));
+                    let names = names.collect::<Result<Vec<_>, _>>()?;
+                    self.tags.entry(words.field).or_default().extend(names);
+                }
+            }
+            PropertyKind::Person => {
+                self.members.extend(&new);
+                for word in words.words.iter().filter(|word| words.id(word).is_none()) {
+                    let Ok(who) = SaidPerson::try_from(word.clone()) else {
+                        return Err(words.refused(word, Refusal::NO_NAME));
+                    };
+                    let people = self.people.entry(words.field).or_default();
+                    if people.iter().all(|(there, _)| there != word) {
+                        people.push((word.clone(), who));
+                    }
+                }
+            }
+            PropertyKind::Relation => self.pages.extend(&new),
+            PropertyKind::Select
+            | PropertyKind::MultiSelect
+            | PropertyKind::Text
+            | PropertyKind::Number
+            | PropertyKind::Checkbox
+            | PropertyKind::Date
+            | PropertyKind::Url => return Ok(()),
+        }
+        if !new.is_empty() {
+            self.cells.insert(cell.0);
+        }
+        Ok(())
+    }
 }
 
 impl Finder {
-    /// The things that the words mean. `there` are those that the cell has now.
-    pub(super) async fn things(
-        &mut self,
-        tx: &mut WorkspaceTx,
-        words: Words<'_>,
-        there: &BTreeSet<Uuid>,
-    ) -> Result<BTreeSet<Uuid>, DbError> {
-        match words.property.kind {
-            PropertyKind::Select | PropertyKind::MultiSelect => options(words),
-            PropertyKind::Tags => self.tags(tx, words).await,
-            PropertyKind::Person => self.people(tx, words, there).await,
-            PropertyKind::Relation => self.pages(tx, words, there).await,
+    /// Looks up all that these cells are said to have, and makes the tags that are new.
+    ///
+    /// # Errors
+    ///
+    /// `bad_request` about the first word that can mean nothing. As for `people_by_words`, and as for making a tag. Otherwise
+    /// fails if a query fails.
+    pub(super) async fn of(tx: &mut WorkspaceTx, all: &[SaidOf<'_>]) -> Result<Self, DbError> {
+        let mut wanted = Wanted::default();
+        all.iter().try_for_each(|said| wanted.add(said))?;
+        let scope = tx.scope().clone();
+        let mut found = Self {
+            members: members(tx, &wanted.members).await?,
+            taken: taken(tx, &wanted.cells).await?,
+            ..Self::default()
+        };
+        // At most one for each of the fields that can say something: `values`, `add` and so on.
+        for (field, people) in wanted.people {
+            let (words, people): (Vec<String>, Vec<SaidPerson>) = people.into_iter().unzip();
+            let said = (people.as_slice(), PersonSaid::Value(field));
+            let ids = people_by_words(tx.conn(), &scope, said).await?;
+            let ids = ids.into_iter().map(|person| person.0);
+            found.people.extend(words.into_iter().zip(ids));
+        }
+        let pages: Vec<Uuid> = wanted.pages.into_iter().collect();
+        let pages = pages_seen(tx.conn(), &scope, &pages).await?.into_iter();
+        found.pages = pages
+            .filter(|(_, seen)| *seen == Seen::Live)
+            .map(|(id, _)| id)
+            .collect();
+        if wanted.names_tags {
+            let mut tags = NamesOfTags::new(tx, TagsBefore::NotAsked).await?;
+            for (field, names) in wanted.tags {
+                tags.find_or_make(tx, &names, field).await?;
+            }
+            found.tags = Some(tags);
+        }
+        Ok(found)
+    }
+
+    /// The things that the words mean.
+    ///
+    /// # Errors
+    ///
+    /// `bad_request` about the first word that means nothing which the caller may know of, or may put back here.
+    pub(super) fn things(&self, said: &SaidOf<'_>) -> Result<BTreeSet<Uuid>, DbError> {
+        let words = &said.words;
+        let found = words.words.iter().map(|word| match words.property.kind {
+            PropertyKind::Select | PropertyKind::MultiSelect => words.option(word),
+            PropertyKind::Tags => self.tags(said, word),
+            PropertyKind::Person => match words.id(word) {
+                Some(id) => {
+                    let is_known = self.members.contains(&id);
+                    self.by_id(said, (word, id), is_known, Refusal::NO_MEMBER)
+                }
+                None => Ok(self.people.get(word).copied().into_iter().collect()),
+            },
+            PropertyKind::Relation => {
+                let id = words.id(word);
+                let id = id.ok_or_else(|| words.refused(word, Refusal::NO_SUCH_PAGE))?;
+                let is_known = self.pages.contains(&id);
+                self.by_id(said, (word, id), is_known, Refusal::NO_SUCH_PAGE)
+            }
             PropertyKind::Text
             | PropertyKind::Number
             | PropertyKind::Checkbox
             | PropertyKind::Date
-            | PropertyKind::Url => Ok(BTreeSet::new()),
-        }
-    }
-
-    async fn tags(
-        &mut self,
-        tx: &mut WorkspaceTx,
-        words: Words<'_>,
-    ) -> Result<BTreeSet<Uuid>, DbError> {
-        let Words { why, field, .. } = words;
-        let known = match &mut self.tags {
-            Some(known) => known,
-            none => none.insert(NamesOfTags::new(tx, TagsBefore::NotAsked).await?),
-        };
-        let (mut found, mut names) = (BTreeSet::new(), Vec::new());
-        for word in words.words {
-            let id = IdText::Id.read(word).map(TagId);
-            if let Some(id) = id.filter(|id| known.has(*id)) {
-                found.insert(id.0);
-                continue;
-            }
-            let Ok(name) = TagName::try_from(word.clone()) else {
-                let named = about(words.property, word, field, Vec::new());
-                return Err(Refusal::NO_TAG_NAME.about(named));
-            };
-            names.push(name);
-        }
-        let tags = match why {
-            For::Having => known.find_or_make(tx, &names, field).await?,
-            For::Losing => known.to_take(&names),
-        };
-        found.extend(tags.iter().map(|tag| tag.id.0));
-        Ok(found)
-    }
-
-    async fn people(
-        &mut self,
-        tx: &mut WorkspaceTx,
-        words: Words<'_>,
-        there: &BTreeSet<Uuid>,
-    ) -> Result<BTreeSet<Uuid>, DbError> {
-        let mut found = BTreeSet::new();
-        for word in words.words {
-            if let Some(id) = IdText::Id.read(word) {
-                if !there.contains(&id) && words.why == For::Having && !is_member(tx, id).await? {
-                    let named = about(words.property, word, words.field, Vec::new());
-                    return Err(Refusal::NO_MEMBER.about(named));
-                }
-                found.insert(id);
-                continue;
-            }
-            if let Some(id) = self.people.get(word) {
-                found.insert(*id);
-                continue;
-            }
-            let Ok(who) = SaidPerson::try_from(word.clone()) else {
-                let named = about(words.property, word, words.field, Vec::new());
-                return Err(Refusal::NO_NAME.about(named));
-            };
-            let scope = tx.scope().clone();
-            let said = PersonSaid::Value(words.field);
-            let id = person_by_word(tx.conn(), &scope, (&who, said)).await?;
-            self.people.insert(word.clone(), id.0);
-            found.insert(id.0);
-        }
-        Ok(found)
-    }
-
-    async fn pages(
-        &mut self,
-        tx: &mut WorkspaceTx,
-        words: Words<'_>,
-        there: &BTreeSet<Uuid>,
-    ) -> Result<BTreeSet<Uuid>, DbError> {
-        let refused = |word: &str| {
-            let named = about(words.property, word, words.field, Vec::new());
-            Refusal::NO_SUCH_PAGE.about(named)
-        };
-        let ids = words.words.iter().map(|word| {
-            let id = IdText::IdOrAddress.read(word.trim());
-            id.map(|id| (word, id)).ok_or_else(|| refused(word))
+            | PropertyKind::Url => Ok(Vec::new()),
         });
-        let ids: Vec<(&String, Uuid)> = ids.collect::<Result<_, _>>()?;
-        if words.why == For::Having {
-            let is_new = |id: &Uuid| !there.contains(id) && !self.pages.contains_key(id);
-            let new: Vec<Uuid> = ids.iter().map(|(_, id)| *id).filter(is_new).collect();
-            if !new.is_empty() {
-                let seen = live_pages(tx, &new).await?;
-                self.pages
-                    .extend(new.iter().map(|id| (*id, seen.contains(id))));
-            }
-            for (word, id) in &ids {
-                if !there.contains(id) && self.pages.get(id) != Some(&true) {
-                    return Err(refused(word));
-                }
-            }
+        let found = found.collect::<Result<Vec<_>, _>>()?;
+        Ok(found.into_iter().flatten().collect())
+    }
+
+    /// Something that is named by its id: whatever the cell has already, what the caller may know of, and what they have taken
+    /// out of this cell themselves. Whatever else is refused in the same words, whether it exists or not.
+    fn by_id(
+        &self,
+        said: &SaidOf<'_>,
+        (word, id): (&str, Uuid),
+        is_known: bool,
+        refusal: Refusal,
+    ) -> Result<Vec<Uuid>, DbError> {
+        let (page, property) = said.cell;
+        let may_be_said = said.words.why == For::Losing
+            || said.there.contains(&id)
+            || is_known
+            || self.taken.contains(&(page, property, id));
+        if may_be_said {
+            Ok(vec![id])
+        } else {
+            Err(said.words.refused(word, refusal))
         }
-        Ok(ids.into_iter().map(|(_, id)| id).collect())
+    }
+
+    fn tags(&self, said: &SaidOf<'_>, word: &str) -> Result<Vec<Uuid>, DbError> {
+        let words = &said.words;
+        let Some(tags) = &self.tags else {
+            return Ok(Vec::new());
+        };
+        if let Some(id) = words.id(word) {
+            let is_known = tags.has(TagId(id));
+            return self.by_id(said, (word, id), is_known, Refusal::NO_TAG_HERE);
+        }
+        let name = words.tag(word)?;
+        let meant = match words.why {
+            For::Having => tags.meant_by(&[name]),
+            For::Losing => tags.to_take(&[name]),
+        };
+        Ok(meant.iter().map(|tag| tag.id.0).collect())
     }
 }
 
-fn options(words: Words<'_>) -> Result<BTreeSet<Uuid>, DbError> {
-    let property = words.property;
-    let found = words.words.iter().map(|word| {
-        let option = option_called(property, word);
-        option.map(|id| id.0).ok_or_else(|| {
-            let options = property.options.iter().flatten();
-            let names = options.map(|it| it.name.as_str().to_owned()).collect();
-            Refusal::NO_OPTION.about(about(property, word, words.field, names))
-        })
-    });
-    found.collect()
+impl Words<'_> {
+    /// The id that a word is, if it is one. A page can be said by its address as well.
+    fn id(&self, word: &str) -> Option<Uuid> {
+        match self.property.kind {
+            PropertyKind::Relation => IdText::IdOrAddress.read(word.trim()),
+            PropertyKind::Text
+            | PropertyKind::Number
+            | PropertyKind::Checkbox
+            | PropertyKind::Date
+            | PropertyKind::Select
+            | PropertyKind::MultiSelect
+            | PropertyKind::Tags
+            | PropertyKind::Person
+            | PropertyKind::Url => IdText::Id.read(word),
+        }
+    }
+
+    fn refused(&self, word: &str, refusal: Refusal) -> DbError {
+        refusal.about(about(self.property, word, self.field, Vec::new()))
+    }
+
+    fn tag(&self, word: &str) -> Result<TagName, DbError> {
+        let name = TagName::try_from(word.to_owned()).ok();
+        name.ok_or_else(|| self.refused(word, Refusal::NO_TAG_NAME))
+    }
+
+    /// An option. One that is gone does no harm where it is to go, or was there before.
+    fn option(&self, word: &str) -> Result<Vec<Uuid>, DbError> {
+        if let Some(option) = option_called(self.property, word) {
+            return Ok(vec![option.0]);
+        }
+        if let Some(gone) = self.id(word).filter(|_| self.why == For::Losing) {
+            return Ok(vec![gone]);
+        }
+        let options = self.property.options.iter().flatten();
+        let names = options.map(|it| it.name.as_str().to_owned()).collect();
+        Err(Refusal::NO_OPTION.about(about(self.property, word, self.field, names)))
+    }
 }
 
-/// Whether somebody with this id is in the workspace, for whoever may know that. Everybody knows that they are.
-async fn is_member(tx: &mut WorkspaceTx, id: Uuid) -> Result<bool, DbError> {
-    if id == tx.scope().user_id().0 {
-        return Ok(true);
+/// Those of these people who are in the workspace, for whoever may know that. Everybody knows that they are.
+async fn members(tx: &mut WorkspaceTx, ids: &BTreeSet<Uuid>) -> Result<BTreeSet<Uuid>, DbError> {
+    let me = tx.scope().user_id().0;
+    let others: Vec<Uuid> = ids.iter().copied().filter(|id| *id != me).collect();
+    let mut found = BTreeSet::from([me]);
+    if !others.is_empty() && tx.scope().knows_members() {
+        let there: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT user_id FROM memberships WHERE workspace_id = $1 AND user_id = ANY($2)",
+        )
+        .bind(tx.scope().workspace_id().0)
+        .bind(others)
+        .fetch_all(tx.conn())
+        .await?;
+        found.extend(there);
     }
-    if !tx.scope().knows_members() {
-        return Ok(false);
-    }
-    let found = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM memberships WHERE workspace_id = $1 AND user_id = $2)",
-    );
-    let found = found.bind(tx.scope().workspace_id().0).bind(id);
-    Ok(found.fetch_one(tx.conn()).await?)
+    Ok(found)
 }
 
-/// Those of these pages that the caller can see and that are not in the trash.
-async fn live_pages(tx: &mut WorkspaceTx, ids: &[Uuid]) -> Result<BTreeSet<Uuid>, DbError> {
-    let sql = concat!(
-        readable_cte!(among "SELECT access_list_id FROM pages WHERE workspace_id = $1 AND id = ANY($5)"),
-        "SELECT p.id FROM pages p
-          WHERE p.workspace_id = $1 AND p.id = ANY($5) AND p.trashed_at IS NULL
-            AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE"
-    );
-    let scope = tx.scope().clone();
-    let found = as_reader::<(Uuid,)>(sql, &scope).bind(ids);
-    let found = found.fetch_all(tx.conn()).await?;
-    Ok(found.into_iter().map(|(id,)| id).collect())
+/// What the caller has taken out of the cells of these pages and may put back, as far as it is still there: somebody who has
+/// left the workspace, a page in the trash, and whatever they cannot see any more or never could by themselves.
+async fn taken(
+    tx: &mut WorkspaceTx,
+    pages: &BTreeSet<PageId>,
+) -> Result<BTreeSet<(PageId, PropertyId, Uuid)>, DbError> {
+    if pages.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let pages: Vec<Uuid> = pages.iter().map(|page| page.0).collect();
+    let rows: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+        "SELECT t.page_id, t.property_id, t.slot FROM taken_values t
+          WHERE t.workspace_id = $1 AND t.page_id = ANY($2) AND t.user_id = $3
+            AND ($4 = '00000000-0000-0000-0000-000000000000'::uuid OR t.token_id = $4)
+            AND (EXISTS (SELECT 1 FROM pages p WHERE p.workspace_id = $1 AND p.id = t.slot)
+                 OR EXISTS (SELECT 1 FROM users u WHERE u.id = t.slot)
+                 OR EXISTS (SELECT 1 FROM property_options o
+                             WHERE o.workspace_id = $1 AND o.property_id = t.property_id AND o.id = t.slot))",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(pages)
+    .bind(tx.scope().user_id().0)
+    .bind(super::store::taker(tx.scope()))
+    .fetch_all(tx.conn())
+    .await?;
+    let rows = rows.into_iter();
+    Ok(rows
+        .map(|(page, property, slot)| (PageId(page), PropertyId(property), slot))
+        .collect())
 }
 
 /// One option for a select, of the things that somebody has named.

@@ -1,25 +1,30 @@
 //! The assistant: the connections of the server to providers of language models, what a workspace uses of them, who
 //! has agreed, and the conversations that each member keeps with it.
 //!
-//! Something goes to a provider at two moments and no other: a greeting and a made-up text when an admin of the server
-//! checks a connection (`checks.rs`), and a question when somebody asks it, with what the assistant reads for it
-//! (`run.rs`).
+//! Something goes to a provider at three moments and no other: a greeting and a made-up text when an admin of the server
+//! checks a connection (`checks.rs`), a question when somebody asks it, with what the assistant reads for it
+//! (`run.rs`), and a text that somebody has marked when they ask for help with it (`help.rs`).
 //!
 //! Only that admin enters an address. The server connects to it from its own network, so whoever enters one can have
 //! the server reach what they cannot.
 
 mod answer;
+mod call;
 mod checks;
 mod connections;
 mod conversations;
+mod course;
+mod help;
 mod inside;
 mod live;
 mod look;
 mod run;
 mod talk;
+mod texts;
 mod turns;
 mod vault;
 mod way;
+mod wording;
 mod workspace;
 
 use std::sync::Arc;
@@ -33,7 +38,8 @@ use zettel_db::assistant::KeyOfConnection;
 pub(crate) use self::inside::around;
 
 use self::checks::Checks;
-use self::live::LiveTurns;
+use self::help::Standing;
+use self::live::{AllLive, LiveTurns};
 use crate::AppState;
 use crate::vault::{SecretKey, Vault};
 
@@ -44,7 +50,9 @@ pub(crate) struct Assistant {
     vault: Option<Vault>,
     checks: Checks,
     live: Arc<LiveTurns>,
-    /// How many questions are answered at a time. The others wait.
+    /// Help with texts that is being written, or was just now.
+    helps: Arc<AllLive<Standing>>,
+    /// How many questions are answered and texts are written at a time. The others wait.
     places: Semaphore,
 }
 
@@ -57,8 +65,14 @@ impl Assistant {
             vault: secret_key.map(Vault::new),
             checks: Checks::default(),
             live: Arc::default(),
+            helps: Arc::default(),
             places: Semaphore::new(ANSWERED_AT_ONCE),
         }
+    }
+
+    pub(crate) fn with_places(self, places: usize) -> Self {
+        let places = Semaphore::new(places);
+        Self { places, ..self }
     }
 }
 
@@ -99,4 +113,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(turns::start_assistant_turn))
         .routes(routes!(turns::get_assistant_turn))
         .routes(routes!(turns::cancel_assistant_turn))
+        .routes(routes!(texts::start_text_help))
+        .routes(routes!(texts::get_text_help))
+        .routes(routes!(texts::cancel_text_help))
 }
