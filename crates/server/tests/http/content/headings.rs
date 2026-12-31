@@ -24,7 +24,7 @@ async fn a_heading_comes_with_what_stands_under_it_and_nothing_else() -> Result<
     let text = "Intro\n\n# House\n\nOld\n\n## 1955\n\nA new roof.\n\n# Garden\n\n## 1955\n\nPears";
     let written = stage.write(page, replace(text, Value::Null)).await?;
     written.json::<Value>()?;
-    let whole = stage.markdown(page).await?;
+    let whole = stage.settled(page).await?;
     let read: MarkdownBody = under(&stage, page, "heading=House").await?.json()?;
     assert_eq!(read.markdown, "# House\n\nOld\n\n## 1955\n\nA new roof.\n");
     assert_eq!((read.part.get(), read.parts.get()), (1, 1));
@@ -33,9 +33,7 @@ async fn a_heading_comes_with_what_stands_under_it_and_nothing_else() -> Result<
     let version = String::from(whole.version);
     let own = String::from(read.version);
     let with_part = format!("heading=%23%20House&part=1&expected={own}");
-    let mut again: MarkdownBody = under(&stage, page, &with_part).await?.json()?;
-    // The date follows the text a moment later.
-    again.edited_at = read.edited_at;
+    let again: MarkdownBody = under(&stage, page, &with_part).await?.json()?;
     assert_eq!(again, read);
     // It is told from that of the page, so neither goes on from the other.
     assert_ne!(own, version);
