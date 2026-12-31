@@ -5,4 +5,9 @@ import type { PageId } from "./PageId";
  * Something changed in a workspace. An event names pages by id at most: never a title, a name or an
  * access list.
  */
-export type WorkspaceEvent = { "type": "ready" } | { "type": "resync" } | { "type": "pages_changed", page_ids: Array<PageId>, } | { "type": "pages_removed", page_ids: Array<PageId>, } | { "type": "tree_changed" } | { "type": "access_changed" } | { "type": "spaces_changed" } | { "type": "members_changed" } | { "type": "workspace_changed" } | { "type": "favorites_changed" } | { "type": "inbox_changed" } | { "type": "tags_changed" } | { "type": "values_changed", page_ids: Array<PageId>, } | { "type": "properties_changed" };
+export type WorkspaceEvent = { "type": "ready" } | { "type": "resync" } | { "type": "pages_changed", page_ids: Array<PageId>, } | { "type": "pages_removed", page_ids: Array<PageId>, } | { "type": "tree_changed" } | { "type": "access_changed" } | { "type": "spaces_changed" } | { "type": "members_changed" } | { "type": "workspace_changed" } | { "type": "favorites_changed" } | { "type": "inbox_changed" } | { "type": "tags_changed" } | { "type": "values_changed", page_ids: Array<PageId>, } | { "type": "properties_changed", 
+/**
+ * The databases that show it, of those that the reader can open: whoever has one of them on the screen asks for it again.
+ * None for a property that no database shows. `null` if it can be any of them, or a page that is no row.
+ */
+database_ids: Array<PageId> | null, };

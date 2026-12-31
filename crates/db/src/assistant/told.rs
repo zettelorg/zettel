@@ -32,6 +32,11 @@ pub(super) async fn lock(conn: &mut PgConnection, id: AiConnectionId) -> Result<
 
 /// Every workspace that uses the connection, with its model and where its text goes. Only for a connection that is
 /// [`lock`]ed.
+///
+/// Their choices are locked as well. An admin of a workspace who is about to choose something else needs no lock of
+/// this connection for it: without this the choice could go between the two looks at it, and its workspace would be
+/// told that the assistant was taken away, which nobody did. Whoever comes first is waited for: an admin who did is
+/// not among these any more, and one who comes later changes what this transaction leaves.
 pub(super) async fn uses_of(
     conn: &mut PgConnection,
     id: AiConnectionId,
@@ -39,7 +44,7 @@ pub(super) async fn uses_of(
     let uses = sqlx::query_as(
         "SELECT w.workspace_id, w.model, c.origin
            FROM ai_workspaces w JOIN ai_connections c ON c.id = w.connection_id
-          WHERE c.id = $1 ORDER BY w.workspace_id",
+          WHERE c.id = $1 ORDER BY w.workspace_id FOR UPDATE OF w",
     )
     .bind(id.0)
     .fetch_all(conn)

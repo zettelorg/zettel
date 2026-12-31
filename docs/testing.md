@@ -150,7 +150,7 @@ Plain `cargo test` does not run setup scripts, so these tests fail there with a 
 **Another Postgres.** The docker daemon may be a remote one (`DOCKER_HOST`, with TLS), as long as the ports that it publishes can be reached on that host.
 Or set `ZETTEL_TEST_DATABASE_URL` to the address of any Postgres, for a superuser, such as
 `postgres://postgres:postgres@postgres:5432/postgres`: the tests make databases there, and one has Postgres tell how it does each statement, which
-it does for nobody else. No container is started then, and only the template is made anew. Two runs
+it does for nobody else. Turn its `autovacuum` off, as it is in the container: how much a statement reads would depend on when Postgres last cleared away and counted. No container is started then, and only the template is made anew. Two runs
 must not share one such server at the same time.
 
 If a container is ever left behind, because the machine crashed or its watcher was killed, this removes it:

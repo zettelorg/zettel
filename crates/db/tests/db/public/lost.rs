@@ -11,7 +11,7 @@ use zettel_test_support::fixtures::{PageWorld, Tree};
 
 use super::consent::is_public;
 use super::kept::full;
-use super::{log, publish, visitor};
+use super::{log, publish, to, visitor};
 use crate::support::{connect_everybody, group_rules, joins, refused_as, scope, world};
 
 const LINKS: &str = "SELECT id::text FROM public_links";
@@ -52,7 +52,7 @@ async fn a_link_in_a_space_that_is_given_back_never_works_again() -> Result<()> 
     becomes(WorkspaceRole::Member).await?;
     let member = scope(&db, &a.member, a.id).await?;
     let kept = db
-        .change_public_link(&member, (page, link.id), &link.settings)
+        .change_public_link(&member, (page, link.id), &to(&link.settings))
         .await;
     assert_eq!(refused_as(kept), Some(ApiErrorCode::NotFound));
     assert!(visitor(&db, &address).await?.is_none(), "it came back");
@@ -60,7 +60,7 @@ async fn a_link_in_a_space_that_is_given_back_never_works_again() -> Result<()> 
 }
 
 /// Whatever takes the right away without a word to the rule, whoever comes next ends the link: a visitor, or somebody
-/// who looks at their links or wants to change one.
+/// who wants to change one. A list only leaves it out, and changes nothing.
 #[tokio::test]
 async fn whoever_finds_that_nobody_answers_for_a_link_ends_it() -> Result<()> {
     for next in ["a visitor", "the page", "the list", "a change", "a new one"] {
@@ -91,10 +91,15 @@ async fn whoever_finds_that_nobody_answers_for_a_link_ends_it() -> Result<()> {
             ),
             "a change" => {
                 let it = (page, link.id);
-                let kept = db.change_public_link(&owner, it, &link.settings).await;
+                let kept = db.change_public_link(&owner, it, &to(&link.settings)).await;
                 assert_eq!(refused_as(kept), Some(ApiErrorCode::NotFound));
             }
             _ => drop(publish(&db, &owner, page).await?),
+        }
+        if next.starts_with("the ") {
+            assert_eq!(test_db.texts(LINKS, &[]).await?.len(), 2, "{next}");
+            assert_eq!(log(&test_db).await?.len(), 2, "{next}");
+            db.clean_up().await;
         }
         let ended = log(&test_db).await?.into_iter();
         let ended: Vec<_> = ended.filter(|line| line.contains("link_ended")).collect();

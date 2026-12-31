@@ -110,14 +110,15 @@ have set for a tool there holds.
 
 With `ztl mcp --tools all`, or `?tools=all` at the end of the address, nearly every tool has a line of its own, so that you can
 allow each by itself. Claude Code and claude.ai can take so many. Some are only found there as well. Areas whose tools are in
-no list, in this version: audit, invites, previews, search, workspaces. Single tools that are in no list: `get_page_blocks`,
-`write_page_blocks`.
+no list, in this version: audit, databases, invites, previews, properties, search, workspaces. Single tools that are in no
+list: `get_page_blocks`, `write_page_blocks`.
 
 ## 4. Undo
 
 Tell the assistant to undo it: the answer to each of its changes said what was there before. Or do it yourself. Under
 **Settings → API tokens**, "What your tokens did" has every change that your tokens made or tried in the last 90 days, and how
-many pages each read. A change that `run_tool` turned away, because the tool has a line of its own in the list, is there as refused.
+many pages each read. A change that `run_tool` turned away, because the tool has a line of its own in the list, is there as refused, and so is one that
+was tried with `run_read_tool`, which only reads.
 Only you see it.
 
 | What it did                   | How you undo it                                                         |
@@ -128,6 +129,7 @@ Only you see it.
 | Changed a title or an icon    | put it back: the list has a button for it                               |
 | Moved or tagged several pages | ask the assistant: it was told how each was, and the list says how many |
 | Wrote on a page               | restore the version before it, in the history of the page               |
+| Changed values of pages       | ask the assistant: it was told what each value was                      |
 | Changed a comment             | ask the assistant: it was told what the comment said                    |
 | Shared a page                 | in the share dialog. Whoever has read it meanwhile has read it          |
 | Deleted for good              | only from a backup                                                      |
@@ -150,7 +152,7 @@ assistant that goes wrong can have changed much before you see it. The list says
 
 ## For whoever runs the server
 
-`ZETTEL_MCP=off` takes the endpoint away. A proxy needs no special settings: every call is one POST with one JSON answer within
+`ZETTEL_MCP=off` takes the endpoint away. [`ZETTEL_AI=off`](configuration.md#zettel_ai) does so as well, whatever `ZETTEL_MCP` says, with everything else that has to do with AI: the answer at `/api/mcp` names it then. A proxy needs no special settings: every call is one POST with one JSON answer within
 35 seconds. The server speaks the protocol of 2026-07-28, and 2025-11-25, 2025-06-18 and 2025-03-26 without sessions.
 
 **A change is made once**, also if the database goes away in the middle of it: the server tries again for as long as the call has

@@ -59,6 +59,17 @@ pub enum Limit {
     Workspace,
 }
 
+impl Limit {
+    /// Whose it is, for the log.
+    #[must_use]
+    pub const fn whose(self) -> &'static str {
+        match self {
+            Self::Person => "a member",
+            Self::Workspace => "a workspace",
+        }
+    }
+}
+
 /// Why something does not fit into a day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum NoRoom {

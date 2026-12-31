@@ -108,8 +108,8 @@ those eight, **Re-run failed jobs** is still the answer. `mise run test:retry` t
 at the bottom of the page of the run, under _Artifacts_. A failed test of the desktop app leaves what its window showed there too, and its
 log has the lines that the app itself wrote about what went wrong.
 
-**The tests run on dependencies that are optimized a little** (`scripts/ci/nextest-archive.sh`). They take half the time so. The own crates are compiled
-as on your machine, and the image as `[profile.release]` says, no different from one that you build.
+**The tests run on dependencies that are optimized a little** (`[profile.dev.package."*"]` in `Cargo.toml`). They take half the time so, here
+and on your machine. The own crates are compiled without that, and the image as `[profile.release]` says, no different from one that you build.
 
 **Backtraces have no lines.** The tests are compiled without debug information (`CARGO_PROFILE_DEV_DEBUG`), which makes what
 the jobs hand to each other less than half the size. A failed assertion and a panic say their line all the same.

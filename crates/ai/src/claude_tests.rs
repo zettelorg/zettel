@@ -2,9 +2,11 @@ use std::sync::{Arc, Mutex};
 
 use anthropic::transport::{Body, TransportError, client_fn, http};
 use anthropic::types::beta::messages::{BetaMessage, BetaMessageParam, MessageCreateParams};
+use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::took::Piece;
 
 const BASE: &str = "https://models.example.org/of/ours";
 const KEY: &str = "sk-made-up-0123456789";
@@ -257,4 +259,83 @@ async fn half_an_answer_is_none() {
     let text = json!({ "type": "text", "text": "Ana has it" });
     let events: Vec<_> = [begins()].into_iter().chain(block(0, text, &[])).collect();
     assert!(ask(&Provider::streams(&events).client()).await.is_err());
+}
+
+/// The answer to one question, from a provider whose bytes arrive in pieces of these sizes, and end after `end` of them.
+fn cut(text: &str, sizes: &[usize], end: usize) -> Result<(String, crate::chat::Heard), Broken> {
+    let delta = |piece: &str| json!({ "type": "text_delta", "text": piece });
+    let halves = text.split_at(text.floor_char_boundary(text.len() / 2));
+    let call = json!({ "type": "tool_use", "id": "toolu_1", "name": "search_pages", "input": {} });
+    let part = json!({ "type": "input_json_delta", "partial_json": "{\"words\":\"é\"}" });
+    let empty = json!({ "type": "text", "text": "" });
+    let events: Vec<_> = [begins()]
+        .into_iter()
+        .chain(block(0, empty, &[delta(halves.0), delta(halves.1)]))
+        .chain(block(1, call, &[part]))
+        .chain(ends("tool_use"))
+        .collect();
+    let whole = Provider::streams(&events).answer.into_bytes();
+    let whole = whole[..end.min(whole.len())].to_vec();
+    let sizes = sizes.to_vec();
+    let connection = client_fn(move |_: http::Request<Body>, _| {
+        let (whole, sizes) = (whole.clone(), sizes.clone());
+        async move {
+            let mut pieces = Vec::new();
+            let mut rest = whole.as_slice();
+            for size in sizes.into_iter().cycle() {
+                if rest.is_empty() {
+                    break;
+                }
+                let (piece, more) = rest.split_at(size.min(rest.len()));
+                pieces.push(Ok::<_, std::io::Error>(piece.to_vec()));
+                rest = more;
+            }
+            let body = Body::from_stream(futures_util::stream::iter(pieces));
+            let answer = http::Response::builder().header("content-type", "text/event-stream");
+            Ok::<_, TransportError>(answer.body(body).unwrap())
+        }
+    });
+    let claude = Claude {
+        client: client(&Url::parse(BASE).unwrap(), None, connection).unwrap(),
+        key: None,
+        lost: Lost::default(),
+    };
+    let chat = crate::chat::Chat {
+        model: "a-model",
+        system: None,
+        said: &[crate::chat::Said::Question("When?")],
+        tools: &[],
+        calls: crate::chat::Calls::Allowed,
+        most_tokens: 100,
+    };
+    let mut heard = String::new();
+    let mut hear = |piece: Piece<'_>| {
+        if let Piece::Text(text) = piece {
+            heard.push_str(text);
+        }
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    let answer = runtime.unwrap().block_on(claude.chat(&chat, &mut hear))?;
+    Ok((heard, answer))
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// As for chat completions, with the code of the SDK in between.
+    #[test]
+    fn an_answer_is_the_same_wherever_it_is_cut(
+        text in "[a-zé \n👩]{1,40}",
+        sizes in prop::collection::vec(1_usize..60, 1..20),
+        early in 0_usize..600,
+    ) {
+        let (heard, answer) = cut(&text, &sizes, usize::MAX).unwrap();
+        prop_assert_eq!(&heard, &text);
+        prop_assert_eq!(answer.text(), &text);
+        prop_assert_eq!(&answer.calls()[0].input, &json!({ "words": "é" }));
+        // The shortest of these streams has more bytes before its end than this.
+        prop_assert!(cut(&text, &sizes, early).is_err());
+    }
 }

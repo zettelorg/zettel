@@ -10,7 +10,7 @@ use super::world::{self, Credential, all_rows};
 
 /// The routes about one thing of one person, each with the parameter that names the thing. The thing of
 /// their case belongs to the caller of the case.
-const OWN: [(&str, &str); 3] = [
+const OWN: [(&str, &str); 6] = [
     (
         "GET /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}",
         "conversation_id",
@@ -21,6 +21,18 @@ const OWN: [(&str, &str); 3] = [
     ),
     (
         "DELETE /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}",
+        "conversation_id",
+    ),
+    (
+        "POST /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}/turns",
+        "conversation_id",
+    ),
+    (
+        "GET /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}/turns/{turn_id}",
+        "turn_id",
+    ),
+    (
+        "POST /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}/turns/{turn_id}/stop",
         "conversation_id",
     ),
 ];

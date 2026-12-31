@@ -28,7 +28,8 @@ import { NAMED_ROWS } from "./blocks-rows-named.ts";
 const bar = (page: Page) => page.getByRole("toolbar", { name: "Formatting" });
 const firstLink = (page: Page) => blocks(page).first().locator("a");
 
-export const ROWS: Record<StepName, Row> = {
+/** Help with the text needs a language model, which the pages of these rows do not have: `text-help.spec.ts` has it. */
+export const ROWS: Record<Exclude<StepName, "help">, Row> = {
   block: {
     page: ["one", "/quote"],
     late: "at once",

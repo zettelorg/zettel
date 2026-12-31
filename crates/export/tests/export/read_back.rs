@@ -63,6 +63,9 @@ fn a_page_is_the_same_in_pieces() {
         updated_at,
         edited_by: _,
         files,
+        // The import does not take these yet.
+        properties: _,
+        database: _,
         content,
         threads,
     } = serde_json::from_slice(&json).unwrap();

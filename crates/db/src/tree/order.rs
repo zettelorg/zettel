@@ -7,7 +7,8 @@ use anyhow::anyhow;
 use sqlx::FromRow;
 use uuid::Uuid;
 use zettel_api::{
-    AccessListId, ApiErrorCode, PageId, PageOrder, Position, Side, SpaceId, SpaceOrder,
+    AccessListId, ApiErrorCode, ListPlace, OptionId, PageId, PageOrder, Position, PropertyId, Side,
+    SpaceId, SpaceOrder, ViewId,
 };
 
 use super::announce::announce_changed;
@@ -52,6 +53,16 @@ impl From<PageOrder> for Order<PageId> {
             PageOrder::Last => Self::Last,
             PageOrder::Before { page_id } => Self::Before(page_id),
             PageOrder::After { page_id } => Self::After(page_id),
+        }
+    }
+}
+
+impl<Id> From<ListPlace<Id>> for Order<Id> {
+    fn from(place: ListPlace<Id>) -> Self {
+        match place {
+            ListPlace::First => Self::First,
+            ListPlace::Last => Self::Last,
+            ListPlace::After(id) => Self::After(id),
         }
     }
 }
@@ -135,6 +146,107 @@ pub(crate) fn place<Id: Copy + PartialEq>(
         position: the_only(positions)?,
         renumbered,
     })
+}
+
+/// What has a place in such a list: something with an id.
+pub(crate) trait Listed: Copy + PartialEq {
+    fn read(id: Uuid) -> Self;
+    fn id(self) -> Uuid;
+}
+
+macro_rules! listed {
+    ($($id:ident),+) => {
+        $(impl Listed for $id {
+            fn read(id: Uuid) -> Self {
+                Self(id)
+            }
+
+            fn id(self) -> Uuid {
+                self.0
+            }
+        })+
+    };
+}
+listed!(OptionId, PropertyId, ViewId);
+
+/// A list that has its places in a table of its own: the options of a property, the columns of a database or its views.
+/// Nobody else changes it before the end of the transaction.
+pub(crate) struct ListInOrder<Id> {
+    others: Vec<Other<Id>>,
+    /// Gives the things `$3` the positions `$4`, in the list of `$2`.
+    renumber: &'static str,
+    /// Whose list it is.
+    of: Uuid,
+}
+
+impl<Id: Listed> ListInOrder<Id> {
+    /// `read` gives the ids and the positions in the list of `$2`, in order.
+    pub(crate) async fn read(
+        tx: &mut WorkspaceTx,
+        of: Uuid,
+        (read, renumber): (&'static str, &'static str),
+    ) -> Result<Self, DbError> {
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(read)
+            .bind(tx.scope().workspace_id().0)
+            .bind(of)
+            .fetch_all(tx.conn())
+            .await?;
+        let others = rows.into_iter().map(|(id, position)| {
+            Ok(Other {
+                id: Id::read(id),
+                position: decode(position)?,
+                is_shown: true,
+            })
+        });
+        Ok(Self {
+            others: others.collect::<Result<_, DbError>>()?,
+            renumber,
+            of,
+        })
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.others.len()
+    }
+
+    pub(crate) fn has(&self, id: Id) -> bool {
+        self.others.iter().any(|other| other.id == id)
+    }
+
+    /// Takes one out, and says where it stood in the words of a request. `None` if it is not in the list.
+    pub(crate) fn take(&mut self, id: Id) -> Option<ListPlace<Id>> {
+        let at = self.others.iter().position(|other| other.id == id)?;
+        self.others.remove(at);
+        let before = at.checked_sub(1).and_then(|before| self.others.get(before));
+        Some(ListPlace::behind(before.map(|other| other.id)))
+    }
+
+    /// The position for one that goes there. All others get new ones if there is no room.
+    pub(crate) async fn find(
+        &self,
+        tx: &mut WorkspaceTx,
+        to: ListPlace<Id>,
+        unknown: Refusal,
+    ) -> Result<Position, DbError> {
+        let Place {
+            position,
+            renumbered,
+        } = place(&self.others, to, unknown)?;
+        if !renumbered.is_empty() {
+            let (ids, positions): (Vec<Uuid>, Vec<String>) = renumbered
+                .into_iter()
+                .map(|(id, position)| (id.id(), String::from(position)))
+                .unzip();
+            sqlx::query(self.renumber)
+                .bind(tx.scope().workspace_id().0)
+                .bind(self.of)
+                .bind(ids)
+                .bind(positions)
+                .execute(tx.conn())
+                .await?;
+        }
+        Ok(position)
+    }
 }
 
 /// The same for `count` things, which go to that place one behind the other.

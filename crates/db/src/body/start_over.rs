@@ -92,6 +92,7 @@ impl Db {
             let old = Old::Whole { last: restart.from };
             let replaced = replace(tx.conn(), (writer, body, old), new, columns).await?;
             let Some(Replaced { at, page, inboxes }) = replaced else {
+                tx.undo().await;
                 return Ok(None);
             };
             tracing::info!(page = %body.page.0, reason = ?restart.reason, "a page starts over");
@@ -142,6 +143,7 @@ impl Db {
             };
             let replaced = replace(tx.conn(), (writer, &body, old), new, columns).await?;
             let Some(Replaced { at, page, inboxes }) = replaced else {
+                tx.undo().await;
                 return Ok(None);
             };
             tx.signal(WorkspaceSignal::BodyProjected(body.page));

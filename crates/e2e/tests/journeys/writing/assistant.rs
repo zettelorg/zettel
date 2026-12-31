@@ -7,7 +7,8 @@ use anyhow::anyhow;
 use proptest::prelude::Rng;
 use serde_json::{Value, json};
 use zettel_api::{
-    AiConnection, AiConnectionId, AiConversation, AiConversationId, Space, SpaceAssistant, SpaceId,
+    AiConnection, AiConnectionId, AiConversation, AiConversationId, AiConversationTurns, AiTurnNow,
+    AiTurnState, Space, SpaceAssistant, SpaceId,
 };
 use zettel_e2e::{CallError, Member, Person};
 use zettel_test_support::fixtures::AssistantWorld;
@@ -36,6 +37,8 @@ pub(super) enum AiChange {
     Disconnect(Key),
     /// A conversation with the assistant, in which nothing is asked yet.
     Talk,
+    /// A question in it. Nobody answers where the provider should be, so it ends at once, and is there.
+    Ask(Key),
     /// Another title for it.
     Retitle(Key),
     Forget(Key),
@@ -55,7 +58,7 @@ impl AiChange {
             Self::Connect | Self::Reconnect(_) | Self::Disconnect(_) => true,
             Self::Open | Self::Close | Self::Agree | Self::Withdraw | Self::Choose => false,
             // A conversation is its person's, in their workspace.
-            Self::Talk | Self::Retitle(_) | Self::Forget(_) => false,
+            Self::Talk | Self::Ask(_) | Self::Retitle(_) | Self::Forget(_) => false,
         }
     }
 }
@@ -83,6 +86,7 @@ struct Talked {
     /// `None` for one whose id was in an answer that never came. Nobody changes it.
     id: Option<AiConversationId>,
     title: String,
+    questions: u32,
 }
 
 /// What one writer has made of the assistant.
@@ -160,6 +164,15 @@ impl Notes {
         })
     }
 
+    /// A question in one of their conversations, if they have agreed to ask anything.
+    pub(super) fn ask(&self, dice: &mut impl Rng) -> Option<AiChange> {
+        let talks = self.talks.iter().filter(|(_, it)| it.id.is_some());
+        let talks: Vec<Key> = talks.map(|(key, _)| *key).collect();
+        let at = usize::try_from(dice.next_u32()).unwrap();
+        let talk = talks.get(at.checked_rem(talks.len())?)?;
+        self.has_agreed.then_some(AiChange::Ask(*talk))
+    }
+
     /// The notes after a change. `key` and `name` are for a connection or a conversation that is new or gets
     /// another name, and `made` is its id, if the answer says so.
     pub(super) fn change(&mut self, change: AiChange, key: Key, name: String, made: Option<New>) {
@@ -201,7 +214,18 @@ impl Notes {
             }
             AiChange::Talk => {
                 let id = conversation;
-                self.talks.insert(key, Talked { id, title: name });
+                let questions = 0;
+                self.talks.insert(
+                    key,
+                    Talked {
+                        id,
+                        title: name,
+                        questions,
+                    },
+                );
+            }
+            AiChange::Ask(talk) => {
+                self.talks.entry(talk).and_modify(|it| it.questions += 1);
             }
             AiChange::Retitle(talk) => {
                 self.talks.entry(talk).and_modify(|it| it.title = name);
@@ -226,7 +250,8 @@ impl Notes {
             format!("connection {name} with {models} models for 1 workspaces")
         });
         let talks = self.talks.values();
-        let talks = talks.map(|it| format!("conversation {}", it.title));
+        let talks =
+            talks.map(|it| format!("conversation {} with {} questions", it.title, it.questions));
         let lines = [Some(space), agreed, choice].into_iter().flatten();
         lines.chain(connections).chain(talks).collect()
     }
@@ -250,6 +275,24 @@ pub(super) struct Hands<'a> {
     pub(super) space: SpaceId,
 }
 
+/// One question of a person is answered at a time. The last one ends by itself, or has ended with its server.
+async fn until_nothing_runs(notes: &Notes, member: &Member) -> Result<(), CallError> {
+    for talk in notes.talks.values().filter_map(|it| it.id) {
+        loop {
+            let read = member.call("get_assistant_conversation", &[&talk]);
+            let read: AiConversationTurns = read.get().await?;
+            let last = read.items.first();
+            let Some(running) = last.filter(|it| it.state == AiTurnState::Running) else {
+                break;
+            };
+            // It answers when there is something new.
+            let next = member.call("get_assistant_turn", &[&talk, &running.id]);
+            next.query("seen", "1").get::<AiTurnNow>().await?;
+        }
+    }
+    Ok(())
+}
+
 /// Asks the server for a change to a conversation of the writer, and says which one is new with it.
 async fn send_talk(
     notes: &Notes,
@@ -263,6 +306,14 @@ async fn send_talk(
     };
     let title = json!({ "title": title });
     match change {
+        AiChange::Ask(talk) => {
+            let talk = id(talk)?;
+            until_nothing_runs(notes, member).await?;
+            let ask = member.call("start_assistant_turn", &[&talk]);
+            let ask = ask.body(&json!({ "question": "Is it there?" }));
+            ask.get::<AiTurnNow>().await?;
+            Ok(None)
+        }
         AiChange::Retitle(talk) => {
             let rename = member.call("rename_assistant_conversation", &[&id(talk)?]);
             rename.body(&title).get::<AiConversation>().await?;
@@ -349,7 +400,7 @@ pub(super) async fn send(
             let delete = root()?.call("delete_assistant_connection", &[&id(connection)?]);
             delete.done().await?;
         }
-        AiChange::Talk | AiChange::Retitle(_) | AiChange::Forget(_) => {
+        AiChange::Talk | AiChange::Ask(_) | AiChange::Retitle(_) | AiChange::Forget(_) => {
             return send_talk(notes, change, member, name).await;
         }
     }
@@ -393,5 +444,7 @@ pub(super) const PICTURE: &str = "
         || (SELECT count(*) FROM ai_connection_workspaces w WHERE w.connection_id = c.id) || ' workspaces'
       FROM ai_connections c WHERE starts_with(c.name, $2 || '-')
     UNION ALL
-    SELECT 'conversation ' || t.title FROM ai_conversations t
+    SELECT 'conversation ' || t.title || ' with '
+        || (SELECT count(*) FROM ai_turns q WHERE q.conversation_id = t.id) || ' questions'
+      FROM ai_conversations t
      WHERE t.user_id = $3::uuid AND starts_with(t.title, $2 || '-')";

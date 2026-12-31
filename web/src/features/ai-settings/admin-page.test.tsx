@@ -61,6 +61,16 @@ describe("the server's page about the assistant", () => {
     expect(note).toHaveTextContent("ZETTEL_SECRET_KEY");
   });
 
+  it("says that all of it is turned off, by which setting, and offers no new connection", async () => {
+    const root = signedIn({ instance_role: "admin", ai: "off" });
+    open(anOverview(), { "GET /api/session": () => root });
+    const note = await screen.findByRole("note", { name: "AI is turned off on this server" });
+    expect(note).toHaveTextContent("ZETTEL_AI");
+    // What was set up is still there to be seen, and to be deleted.
+    expect(await region("Paid")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New connection" })).not.toBeInTheDocument();
+  });
+
   it("shows no more of a key than its end, and says when it has to be entered again", async () => {
     open(
       anOverview({

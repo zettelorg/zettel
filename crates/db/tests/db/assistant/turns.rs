@@ -2,12 +2,13 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AiTurnFailure, AiTurnId, AiTurnStanding, AiTurnState, ApiErrorCode, PageId, PartOf,
-    WIRE_LIMITS, WorkspaceRole,
+    AiRunningTurn, AiTurnFailure, AiTurnId, AiTurnStanding, AiTurnState, ApiErrorCode, Offered,
+    PageId, PartOf, WIRE_LIMITS, WorkspaceRole,
 };
 use zettel_db::Refusal;
 use zettel_db::assistant::{
-    AnswerText, AskedTurn, Ended, GoOn, LONGEST_TURN, Limit, Lookup, NotBegun, Tokens, TurnEnd,
+    AnswerText, AskedTurn, Ended, GoOn, LONGEST_TURN, Limit, Lookup, NotBegun, Over, Tokens,
+    TurnEnd,
 };
 
 use super::asked::{Asking, answer, question, talk};
@@ -135,7 +136,15 @@ async fn each_way_a_turn_ends_is_read_as_it_was_stored() -> Result<()> {
 async fn one_question_of_a_person_is_answered_at_a_time_in_a_workspace() -> Result<()> {
     let t = Asking::begin().await?;
     let elsewhere = talk(&t.db, &t.member, "Something else").await?;
+    assert_eq!(t.db.running_ai_turn(&t.member).await?, None);
     let running = t.ask("When is the rent due?").await?;
+    // Whoever loads the page anew finds it, and nobody else does.
+    let theirs = AiRunningTurn {
+        conversation_id: t.conversation,
+        turn_id: running.id(),
+    };
+    assert_eq!(t.db.running_ai_turn(&t.member).await?, Some(theirs));
+    assert_eq!(t.db.running_ai_turn(&t.owner).await?, None);
     let again = t.try_ask("And the deposit?").await;
     assert_eq!(refused_as(again), Some(ApiErrorCode::Conflict));
     let text = question("In another conversation of mine")?;
@@ -158,6 +167,7 @@ async fn one_question_of_a_person_is_answered_at_a_time_in_a_workspace() -> Resu
     assert!(theirs.is_ok(), "{theirs:?}");
 
     t.end(running, TurnEnd::Done, "On the third.").await?;
+    assert_eq!(t.db.running_ai_turn(&t.member).await?, None);
     let asked = AskedTurn {
         conversation: elsewhere,
         ..asked
@@ -276,10 +286,17 @@ async fn a_turn_that_the_server_stopped_in_is_said_to_be_interrupted_at_the_next
 async fn a_turn_rests_on_no_more_pages_than_a_row_takes() -> Result<()> {
     let t = Asking::begin().await?;
     let mut turn = t.ask("Everything, please").await?;
+    // Pages that others only name leave room for what is found.
+    let named: Vec<_> = (0..200)
+        .map(|_| turn.give_aside(PageId::generate()))
+        .collect();
+    assert_eq!(named.iter().flatten().count(), 150);
+    let again = *turn.given().last().context("nothing was given")?;
+    assert_eq!(turn.give_aside(again), Some(150));
     let given: Vec<_> = (0..310).map(|_| turn.give(PageId::generate())).collect();
-    assert_eq!(given.iter().flatten().count(), 300);
-    assert_eq!(given[299], Some(300));
-    assert_eq!(given[300], None);
+    assert_eq!(given.iter().flatten().count(), 150);
+    assert_eq!(given[149], Some(300));
+    assert_eq!(given[150], None);
     for _ in 0..210 {
         turn.look_up(Lookup::Tags);
     }
@@ -386,6 +403,7 @@ async fn a_question_that_runs_for_longer_than_one_may_ends_when_its_person_asks_
     // A minute more: nobody is.
     let over = (longest + 60).to_string();
     assert_eq!(t.test_db.run(began, &[&over]).await?, 2);
+    assert_eq!(t.db.running_ai_turn(&t.member).await?, None);
     t.ask("And the deposit?").await?;
     let stored = t.turns().await?;
     let states: Vec<_> = stored.iter().map(|turn| turn.state).collect();
@@ -437,5 +455,132 @@ async fn a_part_of_a_conversation_weighs_no_more_than_it_may() -> Result<()> {
         part(PartOf::behind(Some(last))).await?,
         (vec![ids[2], ids[1]], Some(ids[1]))
     );
+    t.test_db.close().await
+}
+
+/// The task that answered a question is gone and the server is not: whoever asked can say so, of their own.
+#[tokio::test]
+async fn a_question_that_nobody_answers_is_ended_by_its_person_alone() -> Result<()> {
+    let t = Asking::begin().await?;
+    let turn = t.ask("When is the rent due?").await?;
+    assert_eq!(turn.context_tokens(), None);
+    let id = turn.id();
+    let of_owner = talk(&t.db, &t.owner, "Mine").await?;
+    for (by, conversation) in [
+        (&t.owner, t.conversation),
+        (&t.owner, of_owner),
+        (&t.member, of_owner),
+    ] {
+        // Of somebody else, or in another conversation: nothing is changed, and nothing is told.
+        let refused = t.db.interrupt_ai_turn(by, conversation, id).await;
+        if by.user_id() == t.owner.user_id() && conversation == of_owner {
+            refused?;
+        } else {
+            assert_eq!(refusal(refused)?, Refusal::NO_CONVERSATION);
+        }
+        let read = t.db.ai_turn(by, conversation, id).await;
+        assert_eq!(refusal(read)?, Refusal::NO_CONVERSATION);
+    }
+    let stored = t.db.ai_turn(&t.member, t.conversation, id).await?;
+    assert_eq!(stored, t.turns().await?[0]);
+    assert_eq!(stored.state, AiTurnState::Running);
+
+    let end = || t.db.interrupt_ai_turn(&t.member, t.conversation, id);
+    end().await?;
+    let stored = t.db.ai_turn(&t.member, t.conversation, id).await?;
+    assert_eq!(stored.state, AiTurnState::Interrupted);
+    // The next question can be asked, and one that has ended stays as it ended.
+    let known = "UPDATE ai_models SET context_tokens = 32000";
+    assert_eq!(t.test_db.run(known, &[]).await?, 1);
+    let mut next = t.ask("And the deposit?").await?;
+    assert_eq!(next.context_tokens(), Some(32_000));
+    let number = next.give(t.pages.root).context("no number")?;
+    assert_eq!(next.numbered(), [(number, t.pages.root)]);
+    let id = next.id();
+    t.end(next, TurnEnd::Done, "Two months").await?;
+    let done = t.db.ai_turn(&t.member, t.conversation, id).await?;
+    t.db.interrupt_ai_turn(&t.member, t.conversation, id)
+        .await?;
+    assert_eq!(t.db.ai_turn(&t.member, t.conversation, id).await?, done);
+    let pages = t.db.pages_of_ai_turn(&t.member, &done).await?;
+    let pages: Vec<_> = pages.iter().map(|page| page.id).collect();
+    assert_eq!(pages, [t.pages.root]);
+    t.test_db.close().await
+}
+
+/// Its task, its person and whoever cleans up end it at the same moment. One of them does, and how it ended is told
+/// in no other way afterwards, not even by a statement of somebody who knows nothing of all this.
+#[tokio::test]
+async fn a_question_ends_once_whoever_ends_it() -> Result<()> {
+    let t = Asking::begin().await?;
+    for _ in 0..8 {
+        let turn = t.ask("When is the rent due?").await?;
+        let (yes, no, used) = (answer("On the third"), answer("No idea"), Tokens::default());
+        let (one, two, three, four) = tokio::join!(
+            t.db.end_ai_turn(&turn, TurnEnd::Done, &yes, used),
+            t.db.end_ai_turn(&turn, TurnEnd::Stopped, &no, used),
+            t.db.fail_ai_turn(&turn),
+            t.db.interrupt_ai_turn(&t.member, t.conversation, turn.id()),
+        );
+        let ends = [one?, two?, three?].into_iter();
+        let stored = ends.filter(|end| *end == Ended::Stored).count();
+        four?;
+        let now = t.db.ai_turn(&t.member, t.conversation, turn.id()).await?;
+        // The person's own way does not say whether it was the one.
+        let by_person = usize::from(now.state == AiTurnState::Interrupted);
+        assert_eq!(stored + by_person, 1, "{now:?}");
+        let expected = match now.state {
+            AiTurnState::Done => &yes,
+            AiTurnState::Stopped => &no,
+            AiTurnState::Running
+            | AiTurnState::CutOff
+            | AiTurnState::Declined
+            | AiTurnState::OverLimit { .. }
+            | AiTurnState::Failed { .. }
+            | AiTurnState::Interrupted => &AnswerText::default(),
+        };
+        assert_eq!(now.answer, *expected);
+        assert_eq!(t.db.interrupt_ai_turns().await?, 0);
+        let still = t.db.ai_turn(&t.member, t.conversation, turn.id()).await?;
+        assert_eq!(still, now);
+    }
+    for sql in [
+        "UPDATE ai_turns SET state = 'running', failure = NULL, ended_at = NULL",
+        "UPDATE ai_turns SET state = 'declined', failure = NULL",
+        "UPDATE ai_turns SET ended_at = now()",
+    ] {
+        let refused = t.test_db.run(sql, &[]).await.unwrap_err();
+        assert!(
+            format!("{refused:#}").contains("stays as it ended"),
+            "{refused:#}"
+        );
+    }
+    t.test_db.close().await
+}
+
+/// The server without AI is no server that has nobody who agreed: there is no go-ahead at all.
+#[tokio::test]
+async fn there_is_no_go_ahead_on_a_server_without_ai() -> Result<()> {
+    let t = Asking::begin().await?;
+    let turn = t.ask("When is the rent due?").await?;
+    let off = t.db.clone().with_ai(Offered::Off);
+    let end = off.go_on_with_ai_turn(&turn, |_| 100).await?;
+    let why = AiTurnFailure::SwitchedOff;
+    assert!(
+        matches!(end, GoOn::End(TurnEnd::Failed { why: it }) if it == why),
+        "{end:?}"
+    );
+    let over = off.is_ai_turn_over(&turn).await?;
+    assert_eq!(over, Some(Over::End(TurnEnd::Failed { why })));
+    t.end(turn, TurnEnd::Failed { why }, "").await?;
+    let text = question("And the deposit?")?;
+    let asked = AskedTurn {
+        conversation: t.conversation,
+        question: &text,
+        instead_of: None,
+    };
+    let begun = off.begin_ai_turn(&t.member, asked).await?;
+    assert!(matches!(begun, Err(NotBegun::Off)), "{begun:?}");
+    assert_eq!(t.turns().await?.len(), 1);
     t.test_db.close().await
 }

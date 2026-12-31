@@ -7,19 +7,23 @@
 //! silent, and a page would be public and look private. Each of them tells, always (`marks.rs`). Here one of the
 //! two is held in its middle, at a door, until the other is done.
 
+use std::time::Duration;
+
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
-    ApiErrorCode, GrantChange, Grantee, PasswordSignIn, PublicLinkId, SetGrant, UserChange, UserId,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, NewPlace, PageMove,
+    ParentRef, PasswordSignIn, PublicConsent, PublicLinkId, SetGrant, UserChange, UserId,
 };
 use zettel_db::public::{KeptAddress, SealedAddress};
 use zettel_db::{Db, DbError, InstanceAdmin};
+use zettel_test_support::fixtures::Tree;
 
 use super::consent::is_public;
 use super::kept::full;
 use super::told::{names, told, told_by_each};
 use super::{
-    ALONE, FOR_EVER, address_with, log, new_address, opened, publish, publish_as, visitor,
+    ALONE, FOR_EVER, address_with, log, new_address, opened, publish, publish_as, to, visitor,
 };
 use crate::support::{refused_as, session};
 use crate::tree::support::Stage;
@@ -136,7 +140,7 @@ async fn a_link_that_shows_more_while_the_other_ends_with_its_account_is_told() 
     let widening = {
         let (db, owner) = (db.clone(), owner.clone());
         let it = (page, narrow.id);
-        start(async move { db.change_public_link(&owner, it, &FOR_EVER).await })
+        start(async move { db.change_public_link(&owner, it, &to(&FOR_EVER)).await })
     };
     stage.test_db.until_at_door(1).await?;
     disable(db.clone(), instance_admin(&stage).await?, member.user_id()).await?;
@@ -174,7 +178,7 @@ async fn a_link_that_shows_less_while_the_other_ends_with_its_account_is_told() 
     let admin = instance_admin(&stage).await?;
     let ending = start(disable(db.clone(), admin, member.user_id()));
     stage.test_db.until_at_door(1).await?;
-    db.change_public_link(owner, (page, wide.id), &ALONE)
+    db.change_public_link(owner, (page, wide.id), &to(&ALONE))
         .await?;
     // The link of the member is there for everybody else until its end is committed.
     assert!(is_public(db, owner, pages.child).await?);
@@ -211,7 +215,7 @@ async fn a_link_beside_one_whose_time_is_over_is_told_as_well() -> Result<()> {
     // Nobody is told at the moment at which the time of a link is over.
     stage.test_db.run(over, &[&wide.id.0.to_string()]).await?;
     assert!(!is_public(db, owner, pages.child).await?);
-    db.change_public_link(owner, (page, narrow.id), &FOR_EVER)
+    db.change_public_link(owner, (page, narrow.id), &to(&FOR_EVER))
         .await?;
     assert!(is_public(db, owner, pages.child).await?);
     let each = told_by_each(&mut signals);
@@ -234,6 +238,112 @@ async fn a_link_beside_one_whose_time_is_over_is_told_as_well() -> Result<()> {
         "the end of the one, then the new one: {each:?}"
     );
     assert!(each.iter().all(|told| names(told, page)));
+    stage.close().await
+}
+
+/// The member keeps the only link that shows what is below a page, and their account ends. While that is not stored yet,
+/// the owner puts a page there, and everybody is told that it is public. The end of the link knows nothing of that page:
+/// whoever looks at the workspace once more afterwards does, and tells them.
+#[tokio::test]
+async fn a_page_moved_below_a_link_that_ends_with_its_account_is_told() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages) = (&stage.db, &stage.pages);
+    let (owner, member) = (&stage.owner, &stage.member);
+    db.set_page_grant(owner, pages.root, full(member)).await?;
+    publish(db, member, pages.root).await?;
+    let tree = Tree::new(&stage.test_db, &stage.world.a);
+    let beds = tree.page(pages.empty.top(), "Beds").await?;
+    hold(&stage, AN_ACCOUNT_THAT_ENDS).await?;
+    let mut signals = db.signals();
+
+    let ending = start(disable(
+        db.clone(),
+        instance_admin(&stage).await?,
+        member.user_id(),
+    ));
+    stage.test_db.until_at_door(1).await?;
+    let below = PageMove {
+        place: NewPlace::last_in(ParentRef::Page {
+            page_id: pages.root,
+        }),
+        access_change: AccessChangeConsent::Accept,
+    };
+    let agrees = owner.clone().publishing(PublicConsent::Accept);
+    let moved = db.move_page(&agrees, beds, &below).await?;
+    assert!(moved.is_public);
+    told(&mut signals);
+
+    stage.test_db.open_door().await?;
+    outcome(ending).await??;
+    assert!(!is_public(db, owner, beds).await?);
+    let of_the_end = told(&mut signals);
+    assert!(!names(&of_the_end, beds), "it knew: {of_the_end:?}");
+    db.end_links_that_are_due().await?;
+    let then = told(&mut signals);
+    assert!(names(&then, beds), "private, and it looks public: {then:?}");
+    // Once is enough.
+    db.end_links_that_are_due().await?;
+    assert!(told(&mut signals).is_empty());
+    stage.close().await
+}
+
+/// The account of somebody ends who is about to store a link. It waits for that and then ends it, so no page says that it is
+/// public by a link that opens nothing.
+#[tokio::test]
+async fn the_end_of_an_account_waits_for_a_link_that_it_is_storing() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, owner, member) = (&stage.db, &stage.owner, &stage.member);
+    let page = stage.pages.restricted;
+    db.set_page_grant(member, page, full(owner)).await?;
+    hold(&stage, A_NEW_LINK).await?;
+    let address = new_address(member);
+    let making = {
+        let (db, member) = (db.clone(), member.clone());
+        start(async move { db.create_public_link(&member, page, &ALONE, &address).await })
+    };
+    stage.test_db.until_at_door(1).await?;
+    let admin = instance_admin(&stage).await?;
+    let ending = start(disable(db.clone(), admin, member.user_id()));
+    stage.test_db.until_waiting(1).await?;
+    stage.test_db.open_door().await?;
+    outcome(making).await??;
+    outcome(ending).await??;
+    assert!(!is_public(db, owner, page).await?);
+    stage.close().await
+}
+
+/// Nobody does anything when the time of a link comes. Whoever looks then tells the readers of its pages, and says when
+/// there is something to do again.
+#[tokio::test]
+async fn a_link_whose_time_is_over_is_told_without_anybody_asking() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages, owner) = (&stage.db, &stage.pages, &stage.owner);
+    let hour = Duration::from_secs(60 * 60);
+    assert!(db.end_links_that_are_due().await? > hour / 2);
+    let (link, _) = publish(db, owner, pages.root).await?;
+    let ends = "UPDATE public_links SET ends_at = now() + $2::interval WHERE id = $1::uuid";
+    let id = link.id.0.to_string();
+    stage.test_db.run(ends, &[&id, "1 minute"]).await?;
+    let next = db.end_links_that_are_due().await?;
+    assert!(
+        next <= Duration::from_secs(61) && next > Duration::from_secs(30),
+        "{next:?}"
+    );
+
+    stage.test_db.run(ends, &[&id, "-1 second"]).await?;
+    let mut signals = db.signals();
+    // A list leaves it out, and takes nothing away.
+    let root = db.page_access(owner, pages.root, AccessLevel::Full).await?;
+    assert_eq!(db.page_public_links(&root).await?.items, []);
+    assert!(told(&mut signals).is_empty());
+    db.end_links_that_are_due().await?;
+    let then = told(&mut signals);
+    assert!(
+        names(&then, pages.root) && names(&then, pages.child),
+        "{then:?}"
+    );
+    let last = log(&stage.test_db).await?.pop();
+    assert_eq!(last.as_deref(), Some("- public_link_ended expired"));
     stage.close().await
 }
 

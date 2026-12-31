@@ -10,11 +10,12 @@ use std::fmt;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AiConversation, AiConversationId, AiConversationTitle, AiConversationTurns, AiTurnId,
-    ApiErrorCode, Made, NewAiConversation, PageNode, PartOf, WorkspaceRole,
+    AiConversation, AiConversationId, AiConversationTitle, AiConversationTurns, AiRunningTurn,
+    AiTurnId, ApiErrorCode, Made, NewAiConversation, PageNode, PartOf, WorkspaceRole,
 };
 
-use super::stored::{StoredTurn, turns_of};
+use super::stored::{StoredTurn, turn_of, turns_of};
+use super::turns::LONGEST_TURN;
 use crate::codec::decode;
 use crate::tenancy::read_all;
 use crate::write::{WorkspaceTx, retry};
@@ -103,7 +104,7 @@ pub(super) async fn of_caller(
 }
 
 /// A transaction of the caller about their own conversations.
-async fn write_own(db: &Db, scope: &Scope) -> Result<WorkspaceTx, DbError> {
+pub(super) async fn write_own(db: &Db, scope: &Scope) -> Result<WorkspaceTx, DbError> {
     own(scope)?;
     let tx = db.write_in(scope).await?;
     // Their role may be another one by now.
@@ -131,6 +132,32 @@ impl Db {
         read_all(rows)
     }
 
+    /// The question of the caller that is being answered in this workspace, if one is. One that nobody can be answering
+    /// any more is none: it ends when they ask the next.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Db::ai_conversations`].
+    pub async fn running_ai_turn(&self, scope: &Scope) -> Result<Option<AiRunningTurn>, DbError> {
+        own(scope)?;
+        let running: Option<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT t.conversation_id, t.id FROM ai_turns t
+               JOIN ai_conversations c ON c.workspace_id = t.workspace_id AND c.id = t.conversation_id
+              WHERE c.workspace_id = $1 AND c.user_id = $2 AND t.state = 'running'
+                AND t.started_at >= now() - make_interval(secs => $3)
+              ORDER BY t.id DESC LIMIT 1",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(scope.user_id().0)
+        .bind(LONGEST_TURN.as_secs_f64())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(running.map(|(conversation, turn)| AiRunningTurn {
+            conversation_id: AiConversationId(conversation),
+            turn_id: AiTurnId(turn),
+        }))
+    }
+
     /// One of them, with a part of its questions, the last ones first.
     ///
     /// # Errors
@@ -155,6 +182,38 @@ impl Db {
             next,
             pages,
         })
+    }
+
+    /// One question of the caller, as it is stored.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_CONVERSATION`], also if the conversation has no such question, and as for
+    /// [`Db::ai_conversations`].
+    pub async fn ai_turn(
+        &self,
+        scope: &Scope,
+        conversation: AiConversationId,
+        turn: AiTurnId,
+    ) -> Result<StoredTurn, DbError> {
+        own(scope)?;
+        of_caller(&self.pool, scope, conversation).await?;
+        let turn = turn_of(&self.pool, scope.workspace_id(), conversation, turn).await?;
+        Ok(turn.ok_or(Refusal::NO_CONVERSATION)?)
+    }
+
+    /// Those of the pages that `turn` names which the caller can read now, as they see them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn pages_of_ai_turn(
+        &self,
+        scope: &Scope,
+        turn: &StoredTurn,
+    ) -> Result<Vec<PageNode>, DbError> {
+        let named: BTreeSet<Uuid> = turn.pages().map(|page| page.0).collect();
+        self.live_pages(scope, named.into_iter().collect()).await
     }
 
     /// Begins a conversation of the caller. Nothing is asked by that.

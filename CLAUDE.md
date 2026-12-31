@@ -64,7 +64,14 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   from many people waits for an admin (`scim/hold.rs`)), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
   `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `comments/` (threads about a page or about words in its text: whoever reads the page reads them, by `readable_threads!`. One about words is there once its mark is stored, and until then it is `placing`: every statement that names `comment_threads`, `comments` or `notifications` says `there!` or `not_there!`, which `tests/db/comments/there.rs` holds), `inbox/` (who is told of a comment: `recipients` alone says who, for a new comment and for a changed one, and only it makes the `Told` that `notify`, which has the one `INSERT`, and `retell` take; `inbox_cte!` is the one way to what a person was told, of pages that they can open now. A mention in the text of a page has a row in `page_mentions` for as long as the page is there, which holds that it tells once: `mentions.rs` stores it with the projection and finds who wrote it in the log, and `telling.rs` tells, a minute later, or within an hour of the page being shared. What one writer mentions somebody for on one page is told one by one, and is one entry where the inbox is read (`is_entry!`). Whatever stores a text without an entry of the log says with `Begins` whether its mentions are new), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
-  `properties/`, `rows/` and `databases/` are for what pages have values of. A database is a page that the table
+  `properties/`, `rows/` and `databases/` are for what pages have values of (`docs/databases.md` says it for people). `KnownProperties` (`properties/known.rs`) is the
+  one place that says which properties somebody knows and which one a name means, and `change_values` the one that writes a value, but for tags: it takes a `Cell`, typed by the kind of the
+  property. A filter is a `Test` (`databases/row_test.rs`), whose comparison goes with its operand, and a setup that was stored is read as `Resolved`, without whatever is gone or hidden. Which rows
+  a view has is decided in memory (`rows/judge.rs`, `rows/order.rs`), of the few facts that `rows/facts.rs` reads of every row. A new kind of property is an arm in each of these, and in
+  `rows/model.rs` of the tests, which answers random questions a second time. Which page may have a value of which property is
+  `Known::rank`, that no database has two columns of one name `columns_are_told_apart`, and what a change says is looked up for all of its pages at once (`Finder`, `Resolver::find`): one
+  statement for each kind of thing, which `plans/how_many.rs` counts. What somebody takes out of a value is in `taken_values`, so that they can put it back without a word about what they cannot
+  see. An option that was deleted is in `deleted_options`, and no other statement has to know of it. An ordered list with its places in a table is a `ListInOrder`, which says where a thing stood. A database is a page that the table
   `databases` lists, and its rows are the pages directly below it: `Db::tree_page` leaves out the rows of a database that
   the caller can open, and not what is below a row, `Db::every_page` has them, and `Db::pages_by_id` gives the one that
   is named. A row of a database that the caller cannot open is in the tree like any page below something hidden.
@@ -87,8 +94,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `ONLY_FOUND` (`definition.rs`), whose tools are in no list, and are found and run. Which list has a tool under its own name is one
   function, `is_listed` (`docs/mcp.md` says what no list has, and a test compares). `ALWAYS_THERE` are the few that Claude Code loads from the start. `run_tool` runs every tool, and `run_read_tool` only what reads. The tests there go
   over the routes as they are and as they will be once every one is built.
-- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
-  it only checks a connection. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
+- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. It checks a
+  connection, and makes one call of a conversation with tools (`Endpoint::chat`), whose text is heard as it comes. What a model wrote goes
+  back to it as it came (`Round`). A small difference between programs that speak chat completions is a `Dialect` or a case in `compatible/reading.rs`. Where a provider may be is not said there but by `zettel-reach`, which it depends on and on no other app crate but `zettel-tls`. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
   the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
   (`sort_all_objects`) before you write it to a file, a model or a person.
 - `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
@@ -100,7 +108,14 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
-  be in the network of the server. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
+  be in the network of the server. It answers questions as well: `turns.rs` has the routes, `run.rs` asks the model and looks up what it wants to know until there is an
+  end, `talk.rs` says what goes along, `look.rs` has its tools, and `live.rs` what is being answered now, which its person reads by asking again and again what is
+  new. Four types say what is allowed, and a test keeps every other way out: `AiOn` (the switch `ZETTEL_AI` is on), `MaySend` (the database lets this one call go,
+  for a person who has agreed), `to_provider` (`way.rs`, the one place that makes an `Endpoint`), and `ReadPage` (`inside.rs`, a page of which a route has said
+  something: only such a one becomes a source). `inside.rs` alone makes a request `Channel::Assistant`. Help with a marked text (`texts.rs`, `help.rs`) goes through the same `Under` in `zettel-db`, which alone makes a `MaySend`, and
+  the same `call.rs`; nothing of it is stored. `Masked` in `zettel-doc` puts a number in the place of each address before the text goes out, and takes no other back. Whatever of a result does not fit is not given: `look.rs`
+  notes a page as given when it is written down for the model, and `talk.rs` forgets what it has looked up when one of those is gone. A question ends once: every statement that ends one asks for
+  `running`, and the trigger `ai_turns_end_once` holds it. `vault.rs` seals with `ZETTEL_SECRET_KEY` what the server has to read again, each kind with a key of its own
   (`Sealing`): the keys of those providers, and the addresses of public links. `sso/app.rs` signs somebody in to the desktop app through a browser: the browser
   gets a question and then a code, never a session, and the app exchanges the code. There is no way to ask how such an attempt stands, and none may be added: whoever began it could
   have sent its address to somebody else. `scim/` is where a program of the provider writes that list, with a secret that opens nothing else: its routes are in no document, so no tool and no
@@ -454,7 +469,7 @@ may call (`answers_a_change` in `crates/ops/src/rules.rs`).
    the line of the token (`was_…` and `became_…` in `token_activity`): nothing is put back over what somebody has written since.
 7. `mise run gen`, and add a new type to the part of `web/src/api/types.ts` that has its first letter (`web/src/api/wire/`). A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more (one about properties or a database in
-   `done-before-databases.ts`, a part of that table). That shows how things are now: if a screen takes
+   `done-before-databases.ts` and one about the assistant in `done-before-assistant.ts`, parts of that table). That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
    to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
@@ -468,7 +483,10 @@ ends for good as soon as nobody with full access answers for it: a transaction t
 in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on. Whoever can open a page is
 told when a link begins to show it or stops, so that the mark on it is right without a reload: `agree_to_publish` and the end of a link say so
 themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`), always: a page has
-several links, and nobody asks first what the others show, because one of them may be ending at that moment.
+several links, and nobody asks first what the others show, because one of them may be ending at that moment. A link whose time is over is taken away at that moment by
+`run_public_links` (`crates/db/src/public/due.rs`), and never by a list, which only leaves out what is not good. Whatever ends links without the lock of the workspace, as the end of an
+account does, has that worker look once more with the lock (`WriteTx::look_again_at_links`). A change to a link says only what somebody has changed, each beside what they saw there (`sayLinkChange` in
+`web/src/api/link-change.ts`), and `take_in_hand` alone gives a link another keeper, with the line that names both.
 
 **A page has several links, and the address of each is a secret that is kept.** A visitor is found by a hash of it. Beside the hash the server keeps
 the address, sealed with `ZETTEL_SECRET_KEY` or, without that key, as it is (`KeptAddress`), so that a person with full access to the page, with a session, can copy it again: nobody else gets one, no token, no AI client and
@@ -543,6 +561,11 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
   nothing else to do (`editor/ui/lazy.ts`). A menu that opens while typing has its names from the start, and its signs from
   `format/formatParts.ts`. Tables and the simple marks are our own (`schema/table.ts`, `schema/simpleMarks.ts`), because Tiptap's bring
   Markdown and column widths along.
+- **Help with a text** is in the editor (`editor/ui/help`, a file of its own that the first help fetches), which knows only `TextHelp`: `features/text-help` asks the server.
+  A suggestion is on the page only after a press, as the step `help`. `apply.ts` changes a line word by word (`pieces.ts`), so that a word that stays is the same
+  letters, with its comment and its colour. It belongs to the letters that were marked (`followed.ts`).
+- **The assistant** (`features/assistant`) is loaded when somebody opens it first. An answer is `AiBlock`s, drawn by `answer.tsx` as characters: nothing there makes a
+  link, a picture or a frame of what a model wrote, but links to the pages that the server names. The shell has one panel (`PanelSlot`): of several the last one asked for is shown.
 - **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
   (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
   page, is nobody leaving: it navigates with `ignoreBlocker: true`.
@@ -598,7 +621,7 @@ who asks is an enum, never an `Option`: `PublicLinkAddress` (kept, or shown once
 - **Codegen is one-way.** Change the Rust types in `crates/api`, run `mise run gen`, and commit the
   output. Never hand-edit `api/openapi.json`, `web/src/api/generated/**` or
   `web/src/editor/contract/generated/**`; `check:gen` fails on any drift. A limit that the UI has to know is in
-  `WIRE_LIMITS`, and in `web/src/api/limits.ts`, which `tsc` compares with it.
+  `WIRE_LIMITS`, and in `web/src/api/limits.ts` (`assistant-limits.ts` for the assistant), which `tsc` compares with it.
 - **ts-rs is the only source of wire types.** Every type that crosses the HTTP boundary (bodies,
   errors, and everything they contain) lives in `crates/api`, derives serde + `ToSchema` + `TS`,
   and is reachable from `zettel_api::export_typescript`. `crates/server/tests/wire_types.rs` fails

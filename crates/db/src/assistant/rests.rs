@@ -22,16 +22,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use sqlx::PgConnection;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{AiQuestion, PageId};
+use zettel_api::{AiQuestion, PageId, UserId, WorkspaceId};
 
 use super::stored::{AnswerText, SourceRow};
 use super::turns::RunningTurn;
-use crate::DbError;
-use crate::access::{as_assistant_of, readable_cte};
+use crate::access::{as_assistant_of, list_of, readable_cte};
 use crate::codec::decode;
 use crate::write::WorkspaceTx;
+use crate::{Db, DbError};
 
 /// How many earlier questions of a conversation are looked at. Older ones are not sent again.
 const MOST_EARLIER: i64 = 50;
@@ -62,8 +63,8 @@ pub struct Earlier {
     pub answer: AnswerText,
 }
 
-/// What of a conversation goes along with the next call for a turn.
-#[derive(Debug)]
+/// What of a conversation goes along with the next call for a turn. Nothing does without a conversation.
+#[derive(Debug, Default)]
 pub(super) struct HandedOut {
     /// The oldest first.
     pub(super) earlier: Vec<Earlier>,
@@ -202,6 +203,58 @@ async fn gone(tx: &mut WorkspaceTx, turn: &RunningTurn) -> Result<Vec<PageId>, D
     .bind(turn.id.0);
     let gone = rows.fetch_all(tx.conn()).await?;
     Ok(gone.into_iter().map(|(page,)| PageId(page)).collect())
+}
+
+/// Whether this page is there for the assistant of `person` now, by the same rule.
+pub(super) async fn is_there_now(
+    conn: &mut PgConnection,
+    (workspace, person): (WorkspaceId, UserId),
+    page: PageId,
+) -> Result<bool, DbError> {
+    let row = as_assistant_of::<(bool,)>(
+        concat!(
+            readable_cte!(among list_of!("$5")),
+            "SELECT ",
+            is_there!("$5")
+        ),
+        workspace,
+        person,
+    )
+    .bind(page.0);
+    Ok(row.fetch_one(conn).await?.0)
+}
+
+impl Db {
+    /// Those of `pages` that are there for the assistant of whoever asked, by the rule that decides later whether the
+    /// answer may go on resting on them. Only of these the model may be told by a page that names them: a turn that
+    /// rested on another one would be told at once that it is gone.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn pages_for_ai_turn(
+        &self,
+        turn: &RunningTurn,
+        pages: &BTreeSet<PageId>,
+    ) -> Result<BTreeSet<PageId>, DbError> {
+        if pages.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let (workspace, person) = (turn.scope.workspace_id(), turn.scope.user_id());
+        let ids: Vec<Uuid> = pages.iter().map(|page| page.0).collect();
+        let rows = as_assistant_of::<(Uuid,)>(
+            concat!(
+                readable_cte!(),
+                "SELECT named.id FROM unnest($5::uuid[]) AS named(id) WHERE ",
+                is_there!("named.id"),
+            ),
+            workspace,
+            person,
+        )
+        .bind(ids);
+        let rows = rows.fetch_all(&self.pool).await?.into_iter();
+        Ok(rows.map(|(page,)| PageId(page)).collect())
+    }
 }
 
 /// Which of the answers that may go again fit, the newest first: an answer goes along while the pages that

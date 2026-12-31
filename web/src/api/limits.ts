@@ -1,8 +1,9 @@
+import type { AssistantLimits } from "./assistant-limits";
 import type { WireLimits } from "./types";
 
 /**
  * The limits of the server that the UI has to know, as values. The numbers are in the generated type, so
- * `tsc` fails on one that is wrong or missing here.
+ * `tsc` fails on one that is wrong or missing here. Those of the assistant are in `assistant-limits.ts`.
  */
 export const limits = {
   doc_schema_version: 5,
@@ -43,6 +44,4 @@ export const limits = {
   public_links_per_page: 20,
   public_link_name_chars: 100,
   several_pages: 100,
-  assistant_answer_chars: 200_000,
-  assistant_part_chars: 200_000,
-} as const satisfies WireLimits;
+} as const satisfies Omit<WireLimits, keyof AssistantLimits>;

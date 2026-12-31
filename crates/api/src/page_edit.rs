@@ -169,7 +169,7 @@ pub struct Replacement<T, Known = T> {
 
 impl<T, Known> Replacement<T, Known> {
     /// `None` if nothing was said. `alone` is for somebody who has only said what may be replaced.
-    fn read(
+    pub(crate) fn read(
         new: Option<T>,
         expected: Option<Known>,
         alone: WrongField,
@@ -384,6 +384,11 @@ impl<T> Swap<T> {
     #[must_use]
     pub fn became(&self) -> &T {
         &self.became
+    }
+
+    /// What was there, and what is.
+    pub(crate) fn into_parts(self) -> (T, T) {
+        (self.was, self.became)
     }
 }
 

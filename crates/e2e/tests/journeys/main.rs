@@ -2,9 +2,11 @@
 
 mod access_ends;
 mod assistant;
+mod assistant_answers;
 mod command_line;
 mod content;
 mod database_gone;
+mod databases;
 mod deleting;
 #[cfg(test)]
 mod desk;

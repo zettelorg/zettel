@@ -211,6 +211,8 @@ fn whatever_comes_before_a_change_is_listed() -> Result<()> {
     assert_eq!(
         found,
         set([
+            // Asking while a provider writes whether help with a text may go on: its beginning was the change.
+            "assistant/helping.rs",
             // Asking before each call to a provider, for a question whose beginning was the change.
             "assistant/turns.rs",
             // The thread of a comment about words, which is not there until its mark is stored: that is the

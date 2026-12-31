@@ -136,26 +136,87 @@ async fn somebody_new_does_not_wait_twice_for_a_database_that_is_gone() -> Resul
     stage.end().await
 }
 
-/// Whatever a change consists of, its line in the audit log included. A thread of comments about words is
-/// there once its words are marked: one whose rows alone were written is not, however that went.
-#[tokio::test]
-async fn every_kind_of_change_is_stored_as_a_whole_or_not_at_all() -> Result<()> {
-    let (stage, wire) = stage().await?;
-    let mut writers = Writer::several(&stage).await?;
-    // The first one's changes are made by an AI assistant, and those of the second at a browser.
-    for writer in &mut writers[..2] {
-        for (commit, expected) in [
-            (Commit::Lost, Fate::Undone),
-            (Commit::Unanswered, Fate::Stored),
-        ] {
-            let lose = |theirs: &[u8]| wire.set(commit.of(theirs));
-            let fates = writer.lose_every_answer(&stage.db, (&wire, commit)).await?;
-            ensure!(fates.iter().all(|fate| *fate == expected), "{fates:?}");
-            let on_words = writer.lose_a_thread_on_words(&stage.db, lose).await?;
-            ensure!(on_words == [Fate::Undone, expected], "{on_words:?}");
-        }
+/// Who makes the changes: the first of [`Writer::several`] has an AI assistant do it, and the second is at a browser.
+#[derive(Debug, Clone, Copy)]
+enum By {
+    Assistant,
+    Browser,
+}
+
+/// What becomes of a change whose `COMMIT` ends like this.
+fn becomes(commit: Commit) -> Fate {
+    match commit {
+        Commit::Lost => Fate::Undone,
+        Commit::Unanswered => Fate::Stored,
     }
+}
+
+/// A server of their own for one writer, whose `COMMIT`s the wire can lose.
+async fn alone(by: By) -> Result<(Stage, Wire, Writer)> {
+    let (stage, wire) = stage().await?;
+    let mut writers = Writer::several(&stage).await?.into_iter();
+    let writer = match by {
+        By::Assistant => writers.next(),
+        By::Browser => writers.nth(1),
+    };
+    Ok((stage, wire, writer.context("nobody writes")?))
+}
+
+/// Whatever a change consists of, its line in the audit log included.
+async fn is_whole_or_not_at_all(by: By, commit: Commit) -> Result<()> {
+    let (stage, wire, mut writer) = alone(by).await?;
+    let fates = writer.lose_every_answer(&stage.db, (&wire, commit)).await?;
+    let expected = becomes(commit);
+    ensure!(fates.iter().all(|fate| *fate == expected), "{fates:?}");
     stage.end().await
+}
+
+// Several tests, because the server waits a moment before it makes the change of an assistant again, each time.
+#[tokio::test]
+async fn every_change_of_an_assistant_is_undone_as_a_whole_or_made_again() -> Result<()> {
+    is_whole_or_not_at_all(By::Assistant, Commit::Lost).await
+}
+
+#[tokio::test]
+async fn every_change_of_an_assistant_is_stored_as_a_whole_and_once() -> Result<()> {
+    is_whole_or_not_at_all(By::Assistant, Commit::Unanswered).await
+}
+
+#[tokio::test]
+async fn every_kind_of_change_is_undone_as_a_whole() -> Result<()> {
+    is_whole_or_not_at_all(By::Browser, Commit::Lost).await
+}
+
+#[tokio::test]
+async fn every_kind_of_change_is_stored_as_a_whole() -> Result<()> {
+    is_whole_or_not_at_all(By::Browser, Commit::Unanswered).await
+}
+
+/// A thread of comments about words is there once its words are marked: one whose rows alone were written is not,
+/// however that went. For both writers at once: a server looks for the mark that a thread has left after some seconds.
+async fn a_thread_is_there_with_its_words(commit: Commit) -> Result<()> {
+    let of = async |by| {
+        let (stage, wire, mut writer) = alone(by).await?;
+        let lose = |theirs: &[u8]| wire.set(commit.of(theirs));
+        let on_words = writer.lose_a_thread_on_words(&stage.db, lose).await?;
+        ensure!(
+            on_words == [Fate::Undone, becomes(commit)],
+            "{by:?}: {on_words:?}"
+        );
+        stage.end().await
+    };
+    tokio::try_join!(Box::pin(of(By::Assistant)), Box::pin(of(By::Browser)))?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_thread_on_words_that_was_lost_is_not_there() -> Result<()> {
+    a_thread_is_there_with_its_words(Commit::Lost).await
+}
+
+#[tokio::test]
+async fn a_thread_on_words_that_was_not_answered_ends_with_its_mark() -> Result<()> {
+    a_thread_is_there_with_its_words(Commit::Unanswered).await
 }
 
 /// No packet comes back, not even one that says that nobody is there.

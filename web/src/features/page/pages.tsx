@@ -19,6 +19,7 @@ import {
   type Asked,
 } from "@/features/sharing";
 import { PageTags } from "@/features/tags";
+import { useTextHelp } from "@/features/text-help";
 import { mentionIn, pageIdOf, pageRef, useInTree, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
 
@@ -160,6 +161,7 @@ function LivePage({ node, maker }: LivePageProps) {
   if (history && !editable) setHistory(false);
   const save = useSaveState(node.id);
   const comments = usePageComments(node, false);
+  const help = useTextHelp(node.id);
   const mention = mentionIn(useLocation({ select: ({ hash }) => hash }));
   return (
     <>
@@ -190,6 +192,7 @@ function LivePage({ node, maker }: LivePageProps) {
             pages={pages}
             links={links}
             comments={comments.text}
+            help={help}
             maker={maker}
             mention={mention}
           />

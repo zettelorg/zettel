@@ -329,6 +329,8 @@ impl Db {
             ImportItemFilter::Imported,
             ImportItemFilter::Failed,
             ImportItemFilter::Existing,
+            // A note has no page there, and what is said about that place is as true as before.
+            ImportItemFilter::Clone,
         ];
         let warnings = self.warning_totals(job, &made).await?;
         Ok(ImportOutcome {

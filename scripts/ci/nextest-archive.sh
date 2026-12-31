@@ -8,10 +8,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# The tests take longer to run than to compile. With what they depend on optimized a little, and their own code
-# as it is on a developer's machine, they are done sooner, and a change compiles as fast as before.
-optimized=(--config 'profile.dev.package."*".opt-level=1')
-
 nextest() {
   mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest "$@"
 }
@@ -19,10 +15,10 @@ nextest() {
 out=${ZETTEL_TEST_ARCHIVES:?}
 mkdir -p "$out"
 # The same selections as scripts/ci/nextest-run.sh compiles.
-nextest archive "${optimized[@]}" --workspace --all-features --locked --exclude xtask \
+nextest archive --workspace --all-features --locked --exclude xtask \
   --archive-file "${out}/workspace.tar.zst"
 # With --tests, so that cargo chooses the same features again and has nothing else to compile.
-cargo build "${optimized[@]}" --workspace --all-features --locked --exclude xtask --tests --bin nextest-postgres
+cargo build --workspace --all-features --locked --exclude xtask --tests --bin nextest-postgres
 cp "${CARGO_TARGET_DIR:-target}/debug/nextest-postgres" "$out/"
-nextest archive "${optimized[@]}" --workspace --locked --exclude xtask -E 'package(zettel-server)' \
+nextest archive --workspace --locked --exclude xtask -E 'package(zettel-server)' \
   --archive-file "${out}/server.tar.zst"

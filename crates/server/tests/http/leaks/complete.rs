@@ -11,6 +11,7 @@ use super::archives;
 use super::known::{ids_in, names_only};
 use super::page_tree;
 use super::people::{Caller, Stage};
+use super::rows;
 use super::truth::{Truth, VIEW};
 
 /// The id and the level of everything in a list.
@@ -75,6 +76,7 @@ pub(super) async fn complete(
     let listed: BTreeMap<_, _> = listed.map(|(id, level)| (*id, level.clone())).collect();
     ensure!(tree == listed, "the tree is {tree:?} and not {listed:?}");
     page_tree::is_whole(stage, workspace, caller, live.keys().copied()).await?;
+    rows::are_whole(stage, workspace, truth, caller).await?;
     let export = format!("/api/workspaces/{workspace}/export");
     let export = caller.get(&stage.app, &export).await?;
     if caller.is_assistant {

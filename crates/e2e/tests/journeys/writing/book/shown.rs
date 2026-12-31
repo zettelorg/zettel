@@ -24,7 +24,13 @@ pub(in crate::writing) fn with_a_file(title: &str) -> Value {
 impl Book {
     pub(in crate::writing) fn live_pages(&self) -> usize {
         let pages = self.pages.values();
-        pages.filter(|page| page.trashed_with.is_none()).count()
+        // The tree has no rows: their database lists them.
+        let is_row = |page: &super::Written| {
+            let above = page.above.map(|above| &self.pages[&above]);
+            above.is_some_and(|above| above.is_database)
+        };
+        let shown = pages.filter(|page| page.trashed_with.is_none() && !is_row(page));
+        shown.count()
     }
 
     /// The same lines that `PICTURE` makes of the database.
@@ -81,6 +87,7 @@ impl Book {
         let pages = pages.chain(public).chain(versions);
         let lines = pages.chain(groups).chain(tags).chain(files).chain(text);
         let mut lines: Vec<String> = lines
+            .chain(self.picture_of_databases())
             .chain(self.assistant.picture())
             .chain(self.rules.picture())
             .collect();

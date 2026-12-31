@@ -45,6 +45,7 @@ use crate::router::documented;
             zettel_api::PublicConsent,
             zettel_api::TreeDepth,
             zettel_api::ListLimit,
+            zettel_api::AiRevision,
             // In the path of what a visitor asks for.
             zettel_api::PublicLinkSecret,
             // What a token has said about AI clients: the field that has it is for older programs, and names no type.

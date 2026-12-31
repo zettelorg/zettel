@@ -171,7 +171,7 @@ impl Db {
     /// By the rules of the lists that show such a thing. No two things have the same id, so it need not say
     /// what kind it looks for. `$6` is whether a person asks: no program sees an import, an invite, a public link,
     /// a token or a conversation with the assistant, and a guest has no such conversation to read. A thread and
-    /// a comment are for whoever reads the comments of their page.
+    /// a comment are for whoever reads the comments of their page, and a view and a column for whoever reads their database.
     async fn sees(&self, scope: &Scope, made: Made) -> Result<bool, DbError> {
         let (is_visible,) = as_reader(
             concat!(
@@ -224,6 +224,22 @@ impl Db {
                    SELECT 1 FROM ",
                 readable_comments!("$7"),
                 " WHERE p.workspace_id = $1 AND c.id = $5
+                   UNION ALL
+                   SELECT 1 FROM properties q CROSS JOIN me
+                     LEFT JOIN pages p ON p.workspace_id = $1 AND p.id = q.database_id
+                     LEFT JOIN readable r ON r.id = p.access_list_id
+                    WHERE q.workspace_id = $1 AND q.deleted_at IS NULL
+                      AND q.id IN (SELECT $5 UNION ALL SELECT o.property_id FROM property_options o
+                                    WHERE o.workspace_id = $1 AND o.id = $5)
+                      AND CASE WHEN q.database_id IS NOT NULL THEN r.id IS NOT NULL
+                               ELSE me.role <> 'guest' AND ",
+                goes_everywhere!(),
+                " END
+                   UNION ALL
+                   SELECT 1 FROM database_views v
+                     JOIN pages p ON p.workspace_id = $1 AND p.id = v.database_id
+                     JOIN readable r ON r.id = p.access_list_id
+                    WHERE v.workspace_id = $1 AND v.id = $5
                  )"
             ),
             scope,

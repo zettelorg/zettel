@@ -13,7 +13,9 @@ use std::collections::HashSet;
 use std::io::{Read, Seek};
 
 use time::OffsetDateTime;
-use zettel_api::{BlockContent, ImageAlign, ImportWarning, ItemOrdinal, PageEdit, Timestamp};
+use zettel_api::{
+    BlockContent, ImageAlign, ImportWarning, ItemOrdinal, PageEdit, Timestamp, WarningCount,
+};
 use zettel_db::imports::{PageTimes, PastTime};
 use zettel_doc::blocks::held;
 use zettel_import::{EntryPath, ImportError, PageRoom, Pieces, Sheet, SheetId, ZettelExport};
@@ -161,7 +163,11 @@ fn damaged<R: Read + Seek>(
     beside: Beside<'_>,
 ) -> Result<Content, NoPages> {
     let (mut draft, extras) = without_content(export, ordinal, unlinked, (Said::Kept, beside))?;
-    draft.tally.once(ImportWarning::DamagedContent);
+    // One damaged page is one, also if what was said about it is damaged.
+    draft.tally.remember(&[WarningCount {
+        warning: ImportWarning::DamagedContent,
+        count: 1,
+    }]);
     let entries = originals(sheet(export, ordinal)?).into_iter().flatten();
     Originals::among(export.archive(), entries, beside.max_file_bytes).begin(&mut draft);
     Ok(Content {
@@ -197,6 +203,9 @@ pub(super) fn without_content<R: Read + Seek>(
     if let Some(said) = said {
         extras.threads = rewrite.threads(said.threads);
         rewrite.leave_out(said.comments_left_out);
+        if said.is_damaged {
+            rewrite.tally.once(ImportWarning::DamagedContent);
+        }
     }
     let mut draft = Draft::default();
     append(&mut rewrite, sheet, unlinked, &mut draft);

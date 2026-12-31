@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Result, ensure};
 use uuid::Uuid;
+use zettel_server::Config;
 
 use super::known::ids_in;
 use super::people::Caller;
@@ -28,8 +29,10 @@ impl Truth {
             accounts.is_empty(),
             "it has the accounts {accounts:?}: {text}"
         );
+        // Not any address: a person can have written one into a property.
+        let own = Config::for_tests().public_url.link("");
         ensure!(
-            !text.contains("\"url\":\"http"),
+            !text.contains(own.as_str()),
             "it has an address of the server: {text}"
         );
         Ok(())
@@ -134,6 +137,9 @@ impl Truth {
         }
         if let Some(talk) = self.talks.iter().find(|talk| talk.id == id) {
             return talk.workspace != workspace || !self.has_talk(caller, talk);
+        }
+        if self.properties.hides(self, workspace, caller, id) {
+            return true;
         }
         let mut spaces = self.spaces.iter();
         let space = spaces.find(|space| space.id == id);

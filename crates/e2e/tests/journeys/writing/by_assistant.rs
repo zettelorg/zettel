@@ -86,6 +86,8 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
                 json!({ "page_id": book.id(page), "mode": "append", "markdown": line }),
             )
         }
+        // Those tools are found and run by another one, which a journey of its own does.
+        Change::Database(_) => return None,
         // No program may publish a page or take that back, or say anything about another assistant or about the server. A
         // comment here mentions a person whom only the writer knows.
         Change::Comment(_)

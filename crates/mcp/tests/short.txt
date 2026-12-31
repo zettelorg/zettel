@@ -1,3 +1,64 @@
+=== add_column
+Gives a database a column: a new property of its own, or a property of the workspace. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "after_property_id": {
+      "type": "string"
+    },
+    "kind": {
+      "description": "Of a new property.",
+      "enum": [
+        "text",
+        "number",
+        "checkbox",
+        "date",
+        "select",
+        "multi_select",
+        "person",
+        "relation",
+        "url"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "Of a new property.",
+      "type": "string"
+    },
+    "options": {
+      "description": "The names of the options of a `select` or a `multi_select`, in their order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other columns.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "property": {
+      "description": "Instead of a new one: a property of the workspace, by its name or its id.",
+      "type": "string"
+    },
+    "relates_to": {
+      "description": "Of a `relation`: the database whose rows it offers first. Any page can be chosen all the same.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
 === add_group_member
 Puts a member of the workspace in a group, which gives them everything that is shared with it. `find_tools` with this name has the rest.
 
@@ -73,6 +134,182 @@ Changes a member's role; an `admin` manages people, groups, spaces and settings.
   "type": "object"
 }
 
+=== change_option
+Gives an option another name, colour or place, on every page that has it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "after_option_id": {
+      "type": "string"
+    },
+    "color": {
+      "description": "The colours of callouts, text and tags.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
+    },
+    "expected_color": {
+      "description": "The same for `color`.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
+    },
+    "expected_name": {
+      "description": "From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed.",
+      "type": "string"
+    },
+    "name": {
+      "description": "What an option of a property is called: a single line. White space around it is removed. Two options\nof a property may not differ in case only.",
+      "type": "string"
+    },
+    "option_id": {
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other options.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
+    "option_id"
+  ],
+  "type": "object"
+}
+
+=== change_page_properties
+Changes what a page has of its properties: a status, a date, people and whatever else there is. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "add": {
+      "description": "What comes to the values of properties that hold several, and leaves the rest as it is.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "expected": {
+      "description": "From a `was`: what may be replaced, by the names in `values`. If a property has another value by now, nothing is\nchanged. Left out, the last change wins.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "remove": {
+      "description": "What goes from them.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "values": {
+      "description": "By the name of each property, or its id: `{\"Status\": \"Doing\", \"Due\": \"2026-05-01\", \"Who\": [\"me\"]}`. `\"\"` takes a value\naway. What is left out stays.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== change_page_to_database
+Turns a page into a database: the pages right below it become its rows. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== change_property
+Gives a property another name, or has a relation offer the rows of another database, wherever the property stands. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "expected_name": {
+      "description": "From a `was`: the name that the new one may replace. If it has another one by now, nothing is changed.",
+      "type": "string"
+    },
+    "expected_relates_to": {
+      "description": "The same for `relates_to`.",
+      "type": "string"
+    },
+    "name": {
+      "description": "What a property is called: a single line. White space around it is removed. Two properties of one home\nmay not have the same name but for case, accents and the width of letters.",
+      "type": "string"
+    },
+    "property_id": {
+      "type": "string"
+    },
+    "relates_to": {
+      "description": "Of a relation: the database whose rows it offers first; `\"\"` for none.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id"
+  ],
+  "type": "object"
+}
+
+=== change_rows
+Changes the values of up to 100 rows of one database: all of them, or none. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "rows": {
+      "description": "1 to 100, each row once. `find_tools` has its fields.",
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_id",
+    "rows"
+  ],
+  "type": "object"
+}
+
 === change_space
 Renames a space, changes its icon and moves it among the others: one of them, or several at once. `find_tools` with this name has the rest.
 
@@ -143,6 +380,106 @@ Gives a tag another name, another colour, or both, on every page that has it. `f
   "type": "object"
 }
 
+=== change_view
+Changes the name, the place or anything else of a view, for everybody. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "after_view_id": {
+      "type": "string"
+    },
+    "column_order": {
+      "description": "The columns that come first, in this order. All others come after them as the database has them, also a new one.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "date_property": {
+      "description": "The date by which a calendar shows the rows; `\"\"` for none.",
+      "type": "string"
+    },
+    "expected_version": {
+      "description": "The `version` that was read. If the view has another one by now, nothing is changed (`value_changed`). Left out, the\nlast change wins.",
+      "type": "string"
+    },
+    "filter_groups": {
+      "description": "Tests in brackets, each group as one more test. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "filters": {
+      "description": "What a row has to fit. At most 50 tests, those in groups counted. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "fits": {
+      "description": "Whether a row has to fit all of `filters` and `filter_groups`, or any one of them. `all` by default.",
+      "enum": [
+        "all",
+        "any"
+      ],
+      "type": "string"
+    },
+    "folded": {
+      "description": "The groups that are folded away.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "group_by": {
+      "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none.",
+      "type": "string"
+    },
+    "hidden": {
+      "description": "The columns that are not shown.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "layout": {
+      "enum": [
+        "table",
+        "board",
+        "calendar"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "What a view is called: a single line. White space around it is removed.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other views.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "sorts": {
+      "description": "At most 3. Without one, the rows are in the order that people gave them by hand. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "view_id": {
+      "type": "string"
+    },
+    "widths": {
+      "description": "Of the columns and of the title: `[{\"field\": \"title\", \"width\": 320}]`. Any other is as wide as its kind usually is. `find_tools` has its fields.",
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_id",
+    "view_id"
+  ],
+  "type": "object"
+}
+
 === copy_files
 Copies files of another page to this one. `find_tools` with this name has the rest.
 
@@ -171,6 +508,51 @@ Copies files of another page to this one. `find_tools` with this name has the re
   "type": "object"
 }
 
+=== create_database
+Makes a database in a space or below another page, with its columns. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "after_page_id": {
+      "type": "string"
+    },
+    "before_page_id": {
+      "type": "string"
+    },
+    "columns": {
+      "description": "Its columns, in their order, beside the title that every row has. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "icon": {
+      "description": "An emoji.",
+      "type": "string"
+    },
+    "parent_page_id": {
+      "type": "string"
+    },
+    "position": {
+      "description": "`last` by default.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "space_id": {
+      "type": "string"
+    },
+    "title": {
+      "description": "On one line.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "type": "object"
+}
+
 === create_group
 Creates an empty group. `find_tools` with this name has the rest.
 
@@ -184,6 +566,140 @@ Creates an empty group. `find_tools` with this name has the rest.
   },
   "required": [
     "name"
+  ],
+  "type": "object"
+}
+
+=== create_option
+Gives a select one more option. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "after_option_id": {
+      "type": "string"
+    },
+    "color": {
+      "description": "Left out, it goes by the name: the same name always gets the same one.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "What an option of a property is called: a single line. White space around it is removed. Two options\nof a property may not differ in case only.",
+      "type": "string"
+    },
+    "position": {
+      "description": "One end of a list.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
+    "name"
+  ],
+  "type": "object"
+}
+
+=== create_property
+Makes a property of the workspace, which any page can have a value of. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "kind": {
+      "description": "The kind of a property that is made. Tags are there from the start and cannot be made.",
+      "enum": [
+        "text",
+        "number",
+        "checkbox",
+        "date",
+        "select",
+        "multi_select",
+        "person",
+        "relation",
+        "url"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "What a property is called: a single line. White space around it is removed. Two properties of one home\nmay not have the same name but for case, accents and the width of letters.",
+      "type": "string"
+    },
+    "options": {
+      "description": "The names of the options of a `select` or a `multi_select`, in their order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "relates_to": {
+      "description": "Of a `relation`: the database whose rows it offers first. Any page can be chosen all the same.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "name"
+  ],
+  "type": "object"
+}
+
+=== create_row
+Makes a row of a database, with the values that it has from the start. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "after_page_id": {
+      "type": "string"
+    },
+    "before_page_id": {
+      "type": "string"
+    },
+    "icon": {
+      "description": "An emoji.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other rows.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "title": {
+      "description": "On one line.",
+      "type": "string"
+    },
+    "values": {
+      "description": "What it has from the start, by the name of each property or its id: `{\"Status\": \"Doing\", \"Due\": \"2026-05-01\"}`.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "page_id",
+    "title"
   ],
   "type": "object"
 }
@@ -248,6 +764,99 @@ Makes a tag that is on no page yet. `find_tools` with this name has the rest.
   "type": "object"
 }
 
+=== create_view
+Makes a view of a database, for everybody who can open it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "after_view_id": {
+      "type": "string"
+    },
+    "column_order": {
+      "description": "The columns that come first, in this order. All others come after them as the database has them, also a new one.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "date_property": {
+      "description": "The date by which a calendar shows the rows; `\"\"` for none.",
+      "type": "string"
+    },
+    "filter_groups": {
+      "description": "Tests in brackets, each group as one more test. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "filters": {
+      "description": "What a row has to fit. At most 50 tests, those in groups counted. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "fits": {
+      "description": "Whether a row has to fit all of `filters` and `filter_groups`, or any one of them. `all` by default.",
+      "enum": [
+        "all",
+        "any"
+      ],
+      "type": "string"
+    },
+    "folded": {
+      "description": "The groups that are folded away.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "group_by": {
+      "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none.",
+      "type": "string"
+    },
+    "hidden": {
+      "description": "The columns that are not shown.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "layout": {
+      "enum": [
+        "table",
+        "board",
+        "calendar"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "What a view is called: a single line. White space around it is removed.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other views.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "sorts": {
+      "description": "At most 3. Without one, the rows are in the order that people gave them by hand. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "widths": {
+      "description": "Of the columns and of the title: `[{\"field\": \"title\", \"width\": 320}]`. Any other is as wide as its kind usually is. `find_tools` has its fields.",
+      "type": "array"
+    }
+  },
+  "required": [
+    "page_id",
+    "name"
+  ],
+  "type": "object"
+}
+
 === delete_comment
 Deletes a comment: one's own, or anybody's with full access to the page. `find_tools` with this name has the rest.
 
@@ -288,6 +897,26 @@ Deletes a group, and with it the access it gave. `find_tools` with this name has
   "type": "object"
 }
 
+=== delete_option
+Deletes an option and takes it off every page, also off those that the caller cannot see. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "option_id": {
+      "type": "string"
+    },
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
+    "option_id"
+  ],
+  "type": "object"
+}
+
 === delete_page
 Deletes a page in the trash for good, with the pages below it. `find_tools` with this name has the rest.
 
@@ -300,6 +929,22 @@ Deletes a page in the trash for good, with the pages below it. `find_tools` with
   },
   "required": [
     "page_id"
+  ],
+  "type": "object"
+}
+
+=== delete_property
+Deletes a property and its values on every page, also on those that the caller cannot see. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id"
   ],
   "type": "object"
 }
@@ -356,6 +1001,26 @@ Deletes a comment thread with everything that was said in it, whoever said it. `
   "type": "object"
 }
 
+=== delete_view
+Deletes a view of a database, for everybody. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "view_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "view_id"
+  ],
+  "type": "object"
+}
+
 === duplicate_page
 Copies a page with its text and files next to the original, with or without the pages below it. `find_tools` with this name has the rest.
 
@@ -371,6 +1036,22 @@ Copies a page with its text and files next to the original, with or without the 
         "none",
         "all"
       ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== get_database
+Reads the columns and the views of a database. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "page_id": {
       "type": "string"
     }
   },
@@ -465,6 +1146,22 @@ Gets the last content of a damaged page that can still be read. `find_tools` wit
   },
   "required": [
     "page_id"
+  ],
+  "type": "object"
+}
+
+=== get_property
+Reads one property, with its options and with those that were deleted. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id"
   ],
   "type": "object"
 }
@@ -770,6 +1467,26 @@ Lists the pages that link to a page, by id. `find_tools` with this name has the 
   "type": "object"
 }
 
+=== list_page_properties
+Lists the properties of a page with their values. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "after": {
+      "description": "The `next` of an answer.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
 === list_pages
 Gets up to 100 pages by their ids, without their content. `find_tools` with this name has the rest.
 
@@ -817,6 +1534,20 @@ The title and the description of each are words of other sites. `find_tools` wit
   "required": [
     "page_id"
   ],
+  "type": "object"
+}
+
+=== list_properties
+Lists the properties of the workspace, by name. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "after": {
+      "description": "The `next` of an answer.",
+      "type": "string"
+    }
+  },
   "type": "object"
 }
 
@@ -956,6 +1687,99 @@ Lists the older versions of a page, newest first. `find_tools` with this name ha
   "type": "object"
 }
 
+=== move_column
+Moves a column of a database among the others, for everybody. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "after_property_id": {
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "position": {
+      "description": "One end of a list.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "property_id"
+  ],
+  "type": "object"
+}
+
+=== move_row
+Moves a row among the others, and changes the values that put it in another group, as one change. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "add": {
+      "description": "What comes to the values of properties that hold several, and leaves the rest as it is.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "after_page_id": {
+      "type": "string"
+    },
+    "before_page_id": {
+      "type": "string"
+    },
+    "expected": {
+      "description": "From a `was`: what may be replaced, by the names in `values`. If a property has another value by now, nothing is\nchanged. Left out, the last change wins.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "position": {
+      "description": "Among the other rows.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
+    "remove": {
+      "description": "What goes from them.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "row_page_id": {
+      "type": "string"
+    },
+    "values": {
+      "description": "By the name of each property, or its id: `{\"Status\": \"Doing\", \"Due\": \"2026-05-01\", \"Who\": [\"me\"]}`. `\"\"` takes a value\naway. What is left out stays.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "page_id",
+    "row_page_id"
+  ],
+  "type": "object"
+}
+
 === read_version
 Reads an older version of a page as Markdown. `find_tools` with this name has the rest.
 
@@ -982,6 +1806,26 @@ Makes the search index of the workspace anew, in the background. `find_tools` wi
 {"readOnlyHint":false,"openWorldHint":false}
 {
   "properties": {},
+  "type": "object"
+}
+
+=== remove_column
+Takes a property of the workspace out of the columns of a database. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"idempotentHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "property_id"
+  ],
   "type": "object"
 }
 
@@ -1070,6 +1914,42 @@ Its address stays the same.
   "type": "object"
 }
 
+=== restore_option
+Brings a deleted option back, to every page that had it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "option_id": {
+      "type": "string"
+    },
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id",
+    "option_id"
+  ],
+  "type": "object"
+}
+
+=== restore_property
+Brings a deleted property back, with the values that the pages had of it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"openWorldHint":false}
+{
+  "properties": {
+    "property_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "property_id"
+  ],
+  "type": "object"
+}
+
 === restrict_page
 Gives a page an access list that stands alone, so that access to what is above it no longer counts. `find_tools` with this name has the rest.
 
@@ -1085,6 +1965,91 @@ Gives a page an access list that stands alone, so that access to what is above i
       "type": "string"
     },
     "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== search_rows
+Finds rows of a database with their values, by filters and in an order, or as a view shows them. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"openWorldHint":false}
+{
+  "properties": {
+    "after": {
+      "description": "The `next` of an answer.",
+      "type": "string"
+    },
+    "columns": {
+      "description": "The values to have of each row, in this order, by the names of the columns. Left out, all that the view shows.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "date_property": {
+      "description": "The date by which a calendar shows the rows; `\"\"` for none.",
+      "type": "string"
+    },
+    "filter_groups": {
+      "description": "Tests in brackets, each group as one more test. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "filters": {
+      "description": "What a row has to fit. At most 50 tests, those in groups counted. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "fits": {
+      "description": "Whether a row has to fit all of `filters` and `filter_groups`, or any one of them. `all` by default.",
+      "enum": [
+        "all",
+        "any"
+      ],
+      "type": "string"
+    },
+    "from": {
+      "description": "Only rows whose `date_property` touches this day or a later one.",
+      "type": "string"
+    },
+    "group": {
+      "description": "Only the rows of this group, as the `groups` of an answer name it.",
+      "type": "string"
+    },
+    "group_by": {
+      "description": "A select, a person or a checkbox, by which the rows are in groups; `\"\"` for none.",
+      "type": "string"
+    },
+    "limit": {
+      "description": "1 to 1000 rows; 100 by default.",
+      "type": "integer"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "page_ids": {
+      "description": "Only these rows, as far as the list has them, each with where it stands: `after_page_id`, the row right before it, or\n`position` for the first. In groups that is within its group, and `count` and `groups` say how many there are now of\nall rows. For whoever hears that some have changed. It goes with neither `after` nor `limit`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "sorts": {
+      "description": "At most 3. Without one, the rows are in the order that people gave them by hand. `find_tools` has its fields.",
+      "type": "array"
+    },
+    "to": {
+      "description": "Only rows whose `date_property` touches this day or an earlier one.",
+      "type": "string"
+    },
+    "today": {
+      "description": "Which day `today` is for whoever asks. Left out, it is the day in UTC.",
+      "type": "string"
+    },
+    "view_id": {
       "type": "string"
     }
   },

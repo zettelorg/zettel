@@ -40,16 +40,16 @@ Undo
 const MARKDOWN: &str = "\
 Markdown
 - GitHub style: headings 1 to 3, lists, `- [ ]` to-dos, tables, code, `> [!NOTE]` callouts.
-- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`, who is then told of it. Image, alone in its paragraph: \
+- Page: `[Title](zettel:page/<id>)`. Person: `[@Name](zettel:user/<id>)`, who is told of it. Image, alone in its paragraph: \
 `![what it shows](zettel:file/<id>)`. Other file: `[name](zettel:file/<id>)`. \
-Keep such links when you change a text.";
+Keep such links in a changed text.";
 
 const ANSWERS: &str = "\
 Answers
 - Give the person the `url` of a page that you name.
 - If `next` is not null, or `parts` is more than 1, there is more.
 - An error says what to change.
-- `find_tools` finds the rest: versions, files, access, groups, notifications";
+- `find_tools` finds the rest: databases, versions, files, access, groups, notifications";
 
 /// Behind that, for a token that knows of people: one for a space does not.
 const PEOPLE: &str = ", and people, who are in `list_members`";
