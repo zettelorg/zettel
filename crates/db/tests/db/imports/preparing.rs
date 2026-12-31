@@ -201,7 +201,7 @@ async fn an_analysis_goes_on_where_it_was() -> Result<()> {
         &[("x", 7), ("y", 7), ("z", 7), ("w", 7)],
     );
     let mut third = note(2, "c", None);
-    third.state = NewItemState::Skipped(ImportSkip::Script);
+    third.state = NewItemState::Skipped(ImportSkip::UnsupportedType);
     let items = [warned, second, third, note(3, "d", None)];
     for listed in 0..4 {
         let job = stage.job().await?;
