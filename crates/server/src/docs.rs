@@ -121,7 +121,7 @@ fn with_help(mut operation: Operation) -> Operation {
 
 #[cfg(test)]
 mod tests {
-    use zettel_ops::{Audience, Operation as Route, TokenNeed};
+    use zettel_ops::{AFTER, Audience, NEXT, Operation as Route, TokenNeed};
 
     use super::*;
     use crate::openapi::{catalog, document};
@@ -153,6 +153,21 @@ mod tests {
             };
             let operations = catalog().unwrap().operations();
             assert!(operations.iter().any(|it| is_there(&it)), "{path}");
+        }
+    }
+
+    /// A route refuses a name that it does not have, so whoever sends one that the guide made up gets no second part.
+    #[test]
+    fn the_guide_reads_long_lists_as_every_route_does() {
+        let (_, lists) = GUIDE.split_once("### Long lists\n").unwrap();
+        let (lists, _) = lists.split_once("\n###").unwrap();
+        let operations = catalog().unwrap().operations();
+        let named: Vec<_> = lists.split('`').skip(1).step_by(2).collect();
+        assert!(named.contains(&AFTER), "{lists}");
+        for name in named {
+            let mut parameters = operations.iter().flat_map(|route| &route.parameters);
+            let is_known = [NEXT, "null"].contains(&name) || parameters.any(|it| it.name == name);
+            assert!(is_known, "{name}");
         }
     }
 

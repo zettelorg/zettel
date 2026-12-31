@@ -290,10 +290,10 @@ fn the_usual_list_has_the_tools_of_every_day() {
     ];
     for caller in callers() {
         let mut expected = reads.to_vec();
-        if caller.scope >= TokenScope::Write {
+        if caller.scope() >= TokenScope::Write {
             expected.extend(writes);
         }
-        if caller.scope >= TokenScope::Full {
+        if caller.scope() >= TokenScope::Full {
             expected.push("set_page_access");
         }
         expected.sort_unstable();
@@ -348,10 +348,11 @@ fn a_route_that_is_not_built_is_no_tool() {
     assert_eq!(built.all().len() > now.all().len(), stubs.count() > 0);
 }
 
-/// A client reads from that hint whether an answer can have text in it that nobody of the workspace wrote. Such a
-/// tool says so in words too, in every list, and whatever runs it has the hint as well.
+/// A client reads from that hint whether a tool goes further than this server: whether an answer can have text in it that
+/// nobody of the workspace wrote, which such a tool says in words too, in every list, or whether a call can have this server
+/// ask an address that the model chooses. Whatever runs such a tool has the hint as well.
 #[test]
-fn a_tool_that_answers_with_text_of_strangers_says_so() {
+fn a_tool_that_goes_further_than_this_server_says_so() {
     let tools = tools();
     let admin = caller(TokenScope::Admin);
     let mut open = Vec::new();
@@ -362,7 +363,8 @@ fn a_tool_that_answers_with_text_of_strangers_says_so() {
             let is_open = hints.open_world_hint == Some(true);
             let is_one = STRANGERS_SPEAK.contains(&name.as_str());
             let runs_one = ["run_read_tool", "run_tool"].contains(&name.as_str());
-            assert_eq!(is_open, is_one || runs_one, "{name}");
+            let asks = tools.find(&name).is_some_and(Tool::asks_the_web);
+            assert_eq!(is_open, is_one || runs_one || asks, "{name}");
             let text = definition.description.unwrap_or_default();
             assert_eq!(text.contains(OF_STRANGERS), is_one, "{name}: {text}");
             open.extend(is_open.then_some(name));
@@ -370,8 +372,15 @@ fn a_tool_that_answers_with_text_of_strangers_says_so() {
     }
     open.sort();
     open.dedup();
-    // The one tool that does it is in no list.
-    assert_eq!(open, ["run_read_tool", "run_tool"]);
+    // The one tool that answers with words of others is in no list.
+    let (ask, run) = (
+        ["create_page", "upload_file", "write_page"],
+        ["run_read_tool", "run_tool"],
+    );
+    let expected = [ask.as_slice(), &run].concat();
+    let is_expected = |name: &String| expected.contains(&name.as_str());
+    assert!(open.iter().all(is_expected), "{open:?}");
+    assert_eq!(open.len(), expected.len(), "{open:?}");
     for name in STRANGERS_SPEAK {
         let tool = tools.find(name).unwrap();
         assert!(tool.text().contains(OF_STRANGERS), "{name}");
@@ -385,7 +394,7 @@ fn a_tool_that_answers_with_text_of_strangers_says_so() {
 #[test]
 fn hints_follow_the_effect() {
     let hint = |effect| {
-        let hints = hints(effect, false, Words::OfTheWorkspace);
+        let hints = hints(effect, false, World::Closed);
         (
             hints.read_only_hint,
             hints.destructive_hint,

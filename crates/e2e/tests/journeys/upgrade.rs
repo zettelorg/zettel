@@ -4,6 +4,7 @@
 //! its migrations, which never change again, and the data of a small server with their schema.
 
 mod there;
+mod tokens;
 
 use std::collections::BTreeMap;
 

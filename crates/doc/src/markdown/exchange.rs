@@ -9,9 +9,6 @@ use super::rewrite::RewriteError;
 use super::signs::Signs;
 use crate::words::{Likeness, NotOne, Places, Searched, Written, split_ends};
 
-/// The most pieces that are exchanged at once. Each is looked for in the whole page.
-const MAX_PIECES: usize = 50;
-
 /// The most places that are changed at once, for a piece of one letter that is meant wherever it is.
 const MAX_PLACES: usize = 100_000;
 
@@ -107,10 +104,10 @@ struct Plan<'a> {
 impl<'a> Plan<'a> {
     /// Looks for each piece. Whether one that is written in another way means the same there is still to be asked.
     fn of(page: &'a str, pieces: &'a [Exchange]) -> Result<Self, RewriteError> {
-        if pieces.len() > MAX_PIECES {
+        if pieces.len() > TextExchange::MAX_PIECES {
             return Err(RewriteError::TooManyPieces {
                 found: pieces.len(),
-                max: MAX_PIECES,
+                max: TextExchange::MAX_PIECES,
             });
         }
         let page = Page::of(page);

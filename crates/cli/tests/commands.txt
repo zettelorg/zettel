@@ -148,7 +148,7 @@ tags list-tagged-pages <TAG> [--after <ID>] [--limit <LIMIT>]
 tags tag-page <PAGE> <TAG>
 tags tag-pages [--add <ADD>...] --page-ids <ID>... [--remove <REMOVE>...]
 tags untag-page <PAGE> <TAG>
-tokens create --lifetime <week|month|quarter|year> --name <NAME> --reach.kind <space|workspace> [--reach.mcp <refused|allowed>] [--reach.space-id <SPACE>] --scope <read|write|full|admin>
+tokens create --lifetime <week|month|quarter|year> --name <NAME> --reach.kind <space|workspace> [--reach.space-id <SPACE>] --scope <read|write|full|admin>
 tokens get
 tokens list
 tokens list-activity [--after <ID>] [--limit <LIMIT>]

@@ -391,7 +391,7 @@ come, there is no page, and the error says what to do. `page_trashed`: the paren
 before or after. `bad_request`: that page is none that the caller can see, or it is somewhere else.
 `payload_too_large`: the request has over 1 MiB, or the text is too much for one page.
 
-{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":true}
 {"anthropic/alwaysLoad":true}
 {
   "additionalProperties": false,
@@ -2499,7 +2499,7 @@ the workspace has no room for it; every file counts in full, rounded up to 64 Ki
 `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already. `rate_limited`: send
 three files at a time.
 
-{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":true}
 {
   "additionalProperties": false,
   "properties": {
@@ -2554,7 +2554,7 @@ more than once: the message quotes what the page has. `page_trashed`: the page i
 content has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would get too large.
 `page_busy` (429): nothing was changed, and the same can be sent again.
 
-{"readOnlyHint":false,"openWorldHint":false}
+{"readOnlyHint":false,"openWorldHint":true}
 {"anthropic/alwaysLoad":true}
 {
   "additionalProperties": false,

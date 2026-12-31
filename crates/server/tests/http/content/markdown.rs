@@ -140,7 +140,7 @@ async fn a_piece_has_to_be_there_exactly_once() -> Result<()> {
     refused(
         &stage.write(page, many).await?,
         ApiErrorCode::BadRequest,
-        "too many",
+        "at most 50 pieces at once",
     )?;
     assert_eq!(stage.markdown(page).await?, read);
     stage.close().await

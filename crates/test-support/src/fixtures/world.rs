@@ -131,11 +131,13 @@ impl Fixture {
         space: SpaceId,
     ) -> anyhow::Result<String> {
         let (id, secret) = token(db.pool(), self.id, actor, scope).await?;
-        sqlx::query("UPDATE api_tokens SET space_id = $2 WHERE id = $1")
-            .bind(id.0)
-            .bind(space.0)
-            .execute(db.pool())
-            .await?;
+        sqlx::query(
+            "UPDATE api_tokens SET space_id = $2, mcp_writes_everywhere = FALSE WHERE id = $1",
+        )
+        .bind(id.0)
+        .bind(space.0)
+        .execute(db.pool())
+        .await?;
         Ok(secret)
     }
 
@@ -288,8 +290,9 @@ async fn token(
     let secret = ApiTokenSecret::from_bytes(&random_bytes(id.0));
     sqlx::query(
         "INSERT INTO api_tokens
-            (workspace_id, id, user_id, name, token_sha256, last_four, scope, expires_at)
-         VALUES ($1, $2, $3, 'Script', $4, $5, $6, now() + interval '30 days')",
+            (workspace_id, id, user_id, name, token_sha256, last_four, scope, expires_at,
+             mcp_writes_everywhere)
+         VALUES ($1, $2, $3, 'Script', $4, $5, $6, now() + interval '30 days', $6 <> 'read')",
     )
     .bind(workspace.0)
     .bind(id.0)

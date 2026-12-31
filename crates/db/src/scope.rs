@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AccessLevel, ApiTokenId, PublicConsent, PublicLinksSwitch, SessionId, SpaceId, TokenScope,
-    TokenVia, UserId, WorkspaceId, WorkspaceRole,
+    AccessLevel, ApiTokenId, PublicConsent, PublicLinksSwitch, SessionId, SpaceId, TokenPower,
+    TokenScope, TokenVia, UserId, WorkspaceId, WorkspaceRole,
 };
 use zettel_collab::Through;
 
@@ -87,7 +87,7 @@ enum EnteredWith {
     Session(SessionId),
     Token {
         id: ApiTokenId,
-        scope: TokenScope,
+        power: TokenPower,
         space: Option<SpaceId>,
         via: TokenVia,
         /// What is written down about the change it is making.
@@ -140,6 +140,7 @@ impl Scope {
             Authority::Session => WorkspaceRole::Owner,
             Authority::Token(TokenScope::Admin) => WorkspaceRole::Admin,
             Authority::Token(TokenScope::Read | TokenScope::Write | TokenScope::Full)
+            | Authority::HeldToReading
             | Authority::Assistant => WorkspaceRole::Member,
         };
         self.role.min(highest)
@@ -149,7 +150,7 @@ impl Scope {
     pub fn authority(&self) -> Authority {
         match self.entered_with {
             EnteredWith::Session(_) | EnteredWith::Joining => Authority::Session,
-            EnteredWith::Token { scope, .. } => Authority::Token(scope),
+            EnteredWith::Token { power, .. } => power.into(),
             EnteredWith::Assistant(_) => Authority::Assistant,
         }
     }
@@ -241,7 +242,7 @@ impl Scope {
     pub(crate) fn agrees_to_publish(&self) -> bool {
         match self.authority() {
             Authority::Session => self.publishing == PublicConsent::Accept,
-            Authority::Token(_) | Authority::Assistant => false,
+            Authority::Token(_) | Authority::HeldToReading | Authority::Assistant => false,
         }
     }
 
@@ -278,13 +279,13 @@ impl Scope {
         let entered_with = match self.entered_with {
             EnteredWith::Token {
                 id,
-                scope,
+                power,
                 space,
                 via,
                 activity: _,
             } => EnteredWith::Token {
                 id,
-                scope,
+                power,
                 space,
                 via,
                 activity: None,

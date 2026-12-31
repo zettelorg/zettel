@@ -7,6 +7,7 @@
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use zettel_api::{FileContent, FileSource};
+use zettel_ops::{Body, Operation, Schemas};
 
 use crate::JsonObject;
 use crate::failure::Failure;
@@ -14,6 +15,21 @@ use crate::failure::Failure;
 /// The route that is sent a file, whose tool this is about, and the one that fetches it.
 pub(crate) const UPLOAD: &str = "upload_file";
 pub(crate) const FETCH: &str = "fetch_file";
+
+/// The type of every address that this server asks for somebody.
+const WEB_ADDRESS: &str = "WebLink";
+
+/// Whether a call can make this server ask an address that the caller chooses: whether what the route is sent can have one
+/// in it, however deep.
+pub(crate) fn asks_the_web(route: &Operation, schemas: &Schemas) -> bool {
+    match &route.body {
+        Body::Json(sent) => {
+            let mut types = schemas.reachable(sent).into_iter();
+            types.any(|found| found.name() == WEB_ADDRESS)
+        }
+        Body::None | Body::Bytes => false,
+    }
+}
 
 /// The argument that has the file.
 pub(crate) const CONTENT: &str = "content";

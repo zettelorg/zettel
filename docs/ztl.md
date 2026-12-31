@@ -251,6 +251,8 @@ Most others want this in a settings file:
 **Give it a token and a profile of its own,** with `ztl login --profile ai`, and each further client another one: two
 clients on one profile are one token. What an AI client may do is decided by the scope and the reach of
 the token, and by nothing else. For one that should only read, choose the scope _Read only_.
+With a token that Zettel lists with _AI clients only read_, they only read over MCP, whatever its scope
+([why](mcp.md#1-make-a-token-for-it)). The other commands do what the scope says.
 
 At its start `ztl mcp` writes one line to the log of the client: whose token it is, what it may do at most, and where.
 

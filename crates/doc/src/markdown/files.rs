@@ -120,6 +120,8 @@ struct Place {
 struct PictureSign {
     at: usize,
     number: usize,
+    /// Where the picture ends, if it is nothing but its name in brackets: `![map]`, with `[map]: file:0` elsewhere.
+    bare_until: Option<usize>,
 }
 
 /// Markdown whose author has sent files along, and which names none that did not come. So whoever has one of these can
@@ -161,14 +163,22 @@ impl WithFiles {
                 (place.address.clone(), address)
             })
             .collect();
-        for &PictureSign { at, number } in &self.found.pictures {
+        for &PictureSign {
+            at,
+            number,
+            bare_until,
+        } in &self.found.pictures
+        {
             // A block for a picture shows nothing of a file that is none.
             let is_none = |file: &StoredFile| shown_as(file.kind) == Shown::Link;
             if files.get(number).is_some_and(is_none) {
-                // Another `!` before it is text, and must not take the place of this one.
-                let is_after_another = self.markdown[..at].ends_with('!');
-                let between = if is_after_another { SEPARATOR } else { "" };
+                // Another `!` before it is text, and must not take the place of this one. Behind a `]`, what is in its
+                // brackets could be the name of an address, and would be the one of a link.
+                let is_joined = self.markdown[..at].ends_with(['!', ']']);
+                let between = if is_joined { SEPARATOR } else { "" };
                 changes.push((at..at + 1, between.to_owned()));
+                // `[x]` alone can also begin a to-do, or be the name of an address before a `:`. `[x][]` is a link and nothing else.
+                changes.extend(bare_until.map(|end| (end..end, "[]".to_owned())));
             }
         }
         changes.sort_by_key(|(range, _)| range.start);
@@ -328,7 +338,12 @@ impl Open {
     /// Its `!`, if it is a picture of a file that came with the text.
     fn picture(&self) -> Option<PictureSign> {
         let (at, number) = (self.source.start, self.number?);
-        self.is_picture.then_some(PictureSign { at, number })
+        let bare_until = (self.kind == LinkType::Shortcut).then_some(self.source.end);
+        self.is_picture.then_some(PictureSign {
+            at,
+            number,
+            bare_until,
+        })
     }
 }
 

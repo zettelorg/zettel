@@ -348,7 +348,8 @@ list or asks for the next part in another way, and one that is called `list_…`
 (`crates/ops/src/known.rs`, asked by `http/known.rs` and by the tools). Only the routes that monitors and proxies ask take any query
 (`meta::takes_any_query`). No type says `deny_unknown_fields`, and no handler reads JSON but
 through `Body` or `PageText`. A field that is only still taken from an older program has `#[schema(deprecated)]`: no tool, no command and
-no refusal tells anybody of it.
+no refusal tells anybody of it. The document loses that mark on a field whose type has a name of its own:
+`no_longer_said` in `crates/api/src/token.rs` is how such a field keeps it.
 
 **An answer about a page has all of it at the top**, `id` first, and so has every line that is a page. The fields are listed once, in `page_line!`
 (`crates/api/src/tree.rs`), and `page_answer!` (`page.rs`) adds what an answer about one page has, such as `path` and `url`: declare a new answer with one

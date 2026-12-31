@@ -1,5 +1,5 @@
 use tokio_util::sync::CancellationToken;
-use zettel_api::{SpaceId, TokenScope};
+use zettel_api::{SpaceId, TokenPower, TokenScope};
 
 use super::*;
 use crate::testing::{
@@ -146,6 +146,13 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
         );
         assert!(entry["input_schema"].is_null());
     }
+    let held = Caller {
+        power: TokenPower::HeldToReading,
+        ..caller(TokenScope::Read)
+    };
+    let call = &entry("rename_group", &held).await["call"];
+    let why = "AI clients only read with it, and it takes a new one with the scope `admin`";
+    assert!(call.as_str().unwrap().contains(why), "{call}");
     let confined = Caller {
         reach: Some(SpaceId::generate()),
         ..caller(TokenScope::Write)

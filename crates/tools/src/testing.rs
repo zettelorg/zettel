@@ -12,7 +12,7 @@ use axum::response::{IntoResponse as _, Response};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
-use zettel_api::{TokenActivityId, TokenScope, WorkspaceId};
+use zettel_api::{TokenActivityId, TokenPower, TokenScope, WorkspaceId};
 use zettel_ops::Catalog;
 
 use crate::api::Api;
@@ -31,7 +31,7 @@ pub(crate) fn catalog_of_the_api() -> Catalog {
 pub(crate) fn caller(scope: TokenScope) -> Caller {
     Caller {
         workspace_id: WorkspaceId::generate(),
-        scope,
+        power: TokenPower::OfScope(scope),
         reach: None,
         authorization: HeaderValue::from_static("Bearer ztl_pat_test"),
     }

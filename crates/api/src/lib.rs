@@ -322,7 +322,7 @@ pub use text::{
 pub use time::{Day, Timestamp};
 pub use token::{
     ApiToken, ApiTokenList, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime,
-    TokenReach, TokenScope,
+    TokenPower, TokenReach, TokenScope,
 };
 pub use trash::{RestorePlace, TrashCursor, TrashCursorError, TrashPart, TrashedPage};
 pub use tree::{PageNode, PageNodeList, PageOrder, ParentRef, PlaceNow, Placement, TreePage};

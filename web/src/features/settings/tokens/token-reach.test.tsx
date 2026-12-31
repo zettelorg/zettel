@@ -7,7 +7,17 @@ import { testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
 
 import { aToken, queryToast } from "../test-data";
-import { backup, chooseWhere, EVERYWHERE, openForm, path, row, serve, W } from "./tokens-setup";
+import {
+  backup,
+  chooseWhere,
+  EVERYWHERE,
+  openForm,
+  path,
+  row,
+  serve,
+  unused,
+  W,
+} from "./tokens-setup";
 
 describe("what the server says about where a new token may go", () => {
   it("is shown next to that choice", async () => {
@@ -67,5 +77,23 @@ describe("where a token may go", () => {
     const confined = await row("Space bot");
     expect(confined).toHaveTextContent("Recipes");
     expect(confined).toHaveTextContent("This space only");
+  });
+
+  it("says of a token that was refused to AI clients that they only read with it, and of no other", async () => {
+    const { change } = serve("member");
+    change([
+      aToken({ ...unused, reach: { kind: "workspace", mcp: "refused" } }),
+      aToken({ id: testId("ApiTokenId", 4), name: "New one", scope: "write" }),
+      aToken({
+        id: testId("ApiTokenId", 5),
+        name: "Space bot",
+        reach: { kind: "space", space_id: testId("SpaceId", 1) },
+      }),
+    ]);
+    renderApp(path);
+
+    expect(await row("Importer")).toHaveTextContent("AI clients only read");
+    expect(await row("New one")).not.toHaveTextContent("AI clients");
+    expect(await row("Space bot")).not.toHaveTextContent("AI clients");
   });
 });

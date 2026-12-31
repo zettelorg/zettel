@@ -8,7 +8,7 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
-use zettel_api::{TokenScope, WorkspaceId};
+use zettel_api::{TokenPower, TokenScope, WorkspaceId};
 use zettel_ops::{Catalog, NOT_BUILT, NOT_BUILT_YET};
 use zettel_tools::{Api, Caller, Failure, Tools};
 
@@ -47,7 +47,7 @@ pub(crate) fn catalog_once_all_is_built() -> Catalog {
 pub(crate) fn caller(scope: TokenScope) -> Caller {
     Caller {
         workspace_id: WorkspaceId::generate(),
-        scope,
+        power: TokenPower::OfScope(scope),
         reach: None,
         authorization: HeaderValue::from_static("Bearer ztl_pat_test"),
     }

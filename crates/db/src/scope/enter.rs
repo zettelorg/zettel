@@ -56,13 +56,13 @@ impl Db {
             }
             Credential::Token {
                 id,
-                scope,
+                power,
                 space,
                 via,
                 ..
             } => EnteredWith::Token {
                 id: *id,
-                scope: *scope,
+                power: *power,
                 space: *space,
                 via: *via,
                 activity: None,

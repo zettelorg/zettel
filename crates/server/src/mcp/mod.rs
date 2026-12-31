@@ -116,7 +116,7 @@ mod tests {
     use serde_json::{Value, json};
     use tokio::time::Instant;
     use tower::ServiceExt as _;
-    use zettel_api::{TokenScope, WorkspaceId};
+    use zettel_api::{TokenPower, TokenScope, WorkspaceId};
     use zettel_db::Db;
     use zettel_test_support::unreachable_pool;
     use zettel_tools::Caller;
@@ -128,7 +128,7 @@ mod tests {
     fn endpoint(app: Router) -> Router {
         let caller = Caller {
             workspace_id: WorkspaceId::generate(),
-            scope: TokenScope::Read,
+            power: TokenPower::OfScope(TokenScope::Read),
             reach: None,
             authorization: HeaderValue::from_static("Bearer x"),
         };

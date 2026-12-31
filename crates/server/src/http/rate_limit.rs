@@ -33,7 +33,8 @@ const PER_PASSWORD: Rate = Rate {
     refill: Duration::from_secs(90),
 };
 
-/// For the requests with one API token. A program that goes on and on must not hold up the others.
+/// For the requests with one API token. A program that goes on and on must not hold up the others. That is all it is for: what
+/// AI clients change has no limit of its own. Whoever made the token sees every change of theirs, and stops them by revoking it.
 const PER_TOKEN: Rate = Rate {
     size: 600,
     refill: Duration::from_millis(50),

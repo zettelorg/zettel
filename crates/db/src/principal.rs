@@ -6,8 +6,8 @@ use std::net::IpAddr;
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    ApiTokenId, InstanceRole, SessionId, SpaceId, TokenReach, TokenScope, TokenVia, UserId,
-    WorkspaceId,
+    ApiTokenId, InstanceRole, McpWrites, SessionId, SpaceId, TokenPower, TokenReach, TokenScope,
+    TokenVia, UserId, WorkspaceId,
 };
 
 use crate::codec::decode;
@@ -152,7 +152,7 @@ pub enum Credential {
     Token {
         id: ApiTokenId,
         workspace_id: WorkspaceId,
-        scope: TokenScope,
+        power: TokenPower,
         /// The only space that the token is for.
         space: Option<SpaceId>,
         via: TokenVia,
@@ -186,7 +186,7 @@ impl Principal {
     pub(crate) fn authority(&self) -> Authority {
         match self.credential {
             Credential::Session { .. } => Authority::Session,
-            Credential::Token { scope, .. } => Authority::Token(scope),
+            Credential::Token { power, .. } => power.into(),
             Credential::Assistant { .. } => Authority::Assistant,
         }
     }
@@ -276,7 +276,7 @@ macro_rules! token_where {
     };
     ($columns:literal, $joins:literal, $which:literal) => {
         concat!(
-            "SELECT t.id, t.workspace_id, t.user_id, t.scope, t.space_id,
+            "SELECT t.id, t.workspace_id, t.user_id, t.scope, t.space_id, t.mcp_writes_everywhere,
                     coalesce(t.last_used_at, '-infinity') < now() - $1 AS stale",
             $columns,
             " FROM api_tokens t JOIN users u ON u.id = t.user_id ",
@@ -339,6 +339,7 @@ struct TokenRow {
     user_id: Uuid,
     scope: String,
     space_id: Option<Uuid>,
+    mcp_writes_everywhere: bool,
     stale: bool,
 }
 
@@ -355,22 +356,49 @@ impl TryFrom<SessionRow> for SessionPrincipal {
     }
 }
 
-/// Where a token goes, from the column `space_id`.
-pub(crate) fn stored_reach(space_id: Option<Uuid>) -> TokenReach {
-    space_id.map_or(TokenReach::EVERYWHERE, |space| TokenReach::Space {
-        space_id: SpaceId(space),
-    })
+/// Where a token with this scope goes, from the columns `space_id` and `mcp_writes_everywhere`. The second one says
+/// something only beside a scope that writes, for the whole workspace: in every other row it is `FALSE`, by a constraint.
+pub(crate) fn stored_reach(
+    scope: TokenScope,
+    space_id: Option<Uuid>,
+    mcp_writes_everywhere: bool,
+) -> TokenReach {
+    match (space_id, scope) {
+        (Some(space), _) => TokenReach::Space {
+            space_id: SpaceId(space),
+        },
+        (None, TokenScope::Write | TokenScope::Full | TokenScope::Admin)
+            if !mcp_writes_everywhere =>
+        {
+            TokenReach::Workspace {
+                mcp: Some(McpWrites::Refused),
+            }
+        }
+        (None, TokenScope::Read | TokenScope::Write | TokenScope::Full | TokenScope::Admin) => {
+            TokenReach::EVERYWHERE
+        }
+    }
+}
+
+/// How the reach of a new token with this scope is stored, in those two columns.
+pub(crate) fn reach_columns(scope: TokenScope, reach: TokenReach) -> (Option<Uuid>, bool) {
+    match reach {
+        TokenReach::Space { space_id } => (Some(space_id.0), false),
+        TokenReach::Workspace { .. } => (None, scope != TokenScope::Read),
+    }
 }
 
 impl TokenRow {
-    /// Whoever sent a request with this token by `via`. Its scope is the same whichever way it came.
+    /// Whoever sent a request with this token by `via`.
     fn on(self, via: TokenVia) -> Result<Principal, DbError> {
+        let scope = decode(self.scope.as_str())?;
+        let reach = stored_reach(scope, self.space_id, self.mcp_writes_everywhere);
         Ok(Principal {
             user_id: UserId(self.user_id),
             credential: Credential::Token {
                 id: ApiTokenId(self.id),
                 workspace_id: WorkspaceId(self.workspace_id),
-                scope: decode(self.scope.as_str())?,
+                power: reach.power(scope, via),
                 space: self.space_id.map(SpaceId),
                 via,
             },
