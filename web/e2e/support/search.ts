@@ -9,7 +9,7 @@ export const SEARCH = "**/api/workspaces/*/search";
 const W = "/api/workspaces/{workspace_id}";
 
 export const box = (page: Page) => page.getByRole("combobox", { name: "Find a page" });
-export const group = (page: Page, name: string) => page.getByRole("group", { name });
+export const group = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 /** The pages that were found, by this browser and by the server: one list. */
 export const pagesFound = (page: Page) => group(page, "Pages").getByRole("option");
 /** What the server found after everything else was on screen. */

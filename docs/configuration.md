@@ -60,7 +60,7 @@ docker compose up --detach --wait
 This starts Zettel again if anything has changed. Put a value into single quotes if it has a `$` or a `#` in it: without them Compose may leave
 a part of it out.
 
-`compose.yaml` itself decides `DATABASE_URL`, `ZETTEL_BIND` and `ZETTEL_CACHE_DIR`, so these three do nothing in `.env`. Some more names are only for `compose.yaml`:
+`compose.yaml` itself decides `DATABASE_URL`, `ZETTEL_BIND`, `ZETTEL_CACHE_DIR` and `ZETTEL_MEANING_MODEL`, so these four do nothing in `.env`. Some more names are only for `compose.yaml`:
 
 | Name                  | Default          | What it is                                                                                                            |
 | --------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------- |

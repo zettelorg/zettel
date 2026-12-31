@@ -160,7 +160,8 @@ mise run lint:helm
 
 ### Old images
 
-CI deletes none. Every push to `main` adds an image, of which about 14 MB are new each time, and a chart of 180 kB. Public packages cost
+CI deletes none. Every push to `main` adds an image, of which about 14 MB are new each time, and a chart of 180 kB. The model behind search by meaning, 230 MB, is a layer with the same bytes in each of them, so it is
+stored once. Public packages cost
 nothing. Whoever still runs an image that is gone gets no new pod when a machine fails, so if you delete old ones by hand, leave enough
 time for updates.
 

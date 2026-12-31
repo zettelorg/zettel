@@ -22,7 +22,7 @@ test("a page is found by what it means, with none of the words", async ({ page }
     "Phone your manager before nine if you are unwell and cannot come to work.",
   );
   const garden = await makePage(page, "Garden", { in: "space", space_id });
-  await write(page, garden, "Tomatoes need water every evening, and the hedge is cut in March.");
+  await write(page, garden, "Tomatoes need water every evening, and the hedge is cut each March.");
   const workspace = await workspaceId(page, "family");
   await expect
     .poll(() => similarTo(page, workspace, searchFor(ASKED)), {
