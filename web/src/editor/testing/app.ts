@@ -70,6 +70,8 @@ export async function openApp({
     [`GET ${P}/files`]: () => ({ items: [], next: null }),
     // A page that cannot be read asks for its last version. There is none that could be.
     [`GET ${P}/recovery`]: () => apiFailure("not_found"),
+    // Asked when somebody marks text: nobody helps with it here.
+    [`GET ${W}/assistant`]: () => ({ state: "off", why: "not_offered" }),
     ...more,
   });
   const app = renderApp(addressOf(at));

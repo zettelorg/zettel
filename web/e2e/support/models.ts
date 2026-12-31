@@ -3,7 +3,7 @@ import { text } from "node:stream/consumers";
 
 /**
  * A provider of language models on this machine that speaks chat completions, for the browser tests. No
- * model is behind it. Asked something, it searches for it, reads the first page that was found, and
+ * model is behind it. Asked something with tools, it searches for it, reads the first page that was found, and
  * then says what the test has told it to.
  */
 export interface Models {
@@ -45,7 +45,8 @@ function call(name: string, input: object): string {
 }
 
 /** What it looks up next, or `null` when it answers. */
-function lookup(messages: readonly Said[]): string | null {
+function lookup(messages: readonly Said[], hasTools: boolean): string | null {
+  if (!hasTools) return null;
   const question = messages.findLastIndex(({ role }) => role === "user");
   const results = messages.slice(question).filter(({ role }) => role === "tool");
   if (results.length === 0) return call("search_pages", { words: messages[question]?.content });
@@ -78,7 +79,7 @@ export async function startModels(): Promise<Models> {
       }
       models.asked.push(body);
       response.setHeader("content-type", "text/event-stream");
-      const next = lookup(said(body));
+      const next = lookup(said(body), body.includes('"tools"'));
       if (next === null) answer(response, models.says);
       else response.end(next);
     });
