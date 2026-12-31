@@ -53,7 +53,7 @@ fn lines(markdown: &str) -> Vec<&str> {
 /// The people of the first workspace on a later server, and its pages by their titles.
 pub(super) struct There<'a> {
     pub(super) server: &'a Server,
-    db: &'a TestDb,
+    pub(super) db: &'a TestDb,
     pub(super) root: Person,
     pub(super) owner: Member,
     pub(super) member: Member,
@@ -98,7 +98,7 @@ impl<'a> There<'a> {
     /// Every check with what it is about and the first data file that has it: an older file is not asked, since
     /// it never gets those rows. All the others run, so that one run says everything that is gone.
     pub(super) async fn missing(&self, small: Shipped) -> Vec<String> {
-        let checks: [(Shipped, &str, Check<'_>); 24] = [
+        let checks: [(Shipped, &str, Check<'_>); 25] = [
             (Shipped::V0_1, "the text of the plan", Box::pin(self.text())),
             (Shipped::V0_1, "its history", Box::pin(self.history())),
             (Shipped::V0_1, "its file", Box::pin(self.file())),
@@ -111,6 +111,11 @@ impl<'a> There<'a> {
                 Box::pin(self.public_link()),
             ),
             (Shipped::V0_1, "the assistant", Box::pin(self.assistant())),
+            (
+                Shipped::V0_1,
+                "the old mentions",
+                Box::pin(self.old_mentions()),
+            ),
             (Shipped::V0_1, "search", Box::pin(self.search())),
             (Shipped::V0_1, "the import", Box::pin(self.import(small))),
             (

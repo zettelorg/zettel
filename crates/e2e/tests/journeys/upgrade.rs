@@ -3,6 +3,7 @@
 //! `scripts/dev/ship-migrations.sh` writes `crates/e2e/shipped/` once a release is out: the checksums of
 //! its migrations, which never change again, and the data of a small server with their schema.
 
+mod going_on;
 mod since_0_3;
 mod since_0_3_1;
 mod there;
