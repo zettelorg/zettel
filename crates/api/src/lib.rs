@@ -100,6 +100,7 @@ mod place;
 mod previews;
 mod property;
 mod public;
+mod row_changes;
 mod rows;
 mod said_person;
 mod saying;
@@ -179,7 +180,10 @@ pub use conversation::{
     AiSource, AiTableCell, AiTableRow, AiTurn, AiTurnFailure, AiTurnStanding, AiTurnState,
     NewAiConversation, kept_of_answer,
 };
-pub use database::{ColumnMove, ColumnPlace, Database, NewColumn, PageKind};
+pub use database::{
+    ColumnAndPlace, ColumnDraft, Database, DatabaseDraft, DatabaseParts, MoveColumn, NewColumn,
+    NewDatabase, PageKind,
+};
 pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode, WrongBody, WrongField};
 pub use event::WorkspaceEvent;
@@ -251,9 +255,9 @@ pub use previews::{
     LinkPreviewState, LinkPreviewUse, PreviewDescription, PreviewHost, PreviewTitle,
 };
 pub use property::{
-    DeletedColumn, NewOption, NewProperty, NewPropertyKind, OptionColor, OptionEdit, OptionName,
-    OptionPlace, Property, PropertyEdit, PropertyHome, PropertyKind, PropertyList, PropertyName,
-    PropertyOption, RelationOffers,
+    ChangeOption, ChangeProperty, DatabaseOrNone, DeletedProperty, ListPlace, NewOption,
+    NewProperty, NewPropertyKind, OptionEdit, OptionName, Property, PropertyDraft, PropertyHome,
+    PropertyKind, PropertyList, PropertyName, PropertyOption, PropertyRef,
 };
 pub use public::{
     CreatedPublicLink, PagePublicLinks, PublicAbove, PublicBlock, PublicConsent, PublicContent,
@@ -263,12 +267,12 @@ pub use public::{
     PublicTableCell, PublicTableRow, SetPublicLinks, ShownAddress, WorkspacePublicLink,
     WorkspacePublicLinks,
 };
+pub use row_changes::{
+    ChangeRows, ChangedRows, MoveRow, NewRow, RowDraft, RowMove, RowPage, RowValues, RowWas,
+};
 pub use rows::{
-    ChangedRows, ChangedValue, CountRequest, DayRef, DaysTest, Direction, FilterPart, GroupCount,
-    GroupKey, Hold, MAX_AMONG, NewRow, NumberTest, OptionAmong, PageAmong, PartEnd, PartGroup,
-    PartStart, PersonAmong, PersonRef, Row, RowCount, RowEdit, RowFilter, RowMove, RowOrder,
-    RowPlace, RowSort, RowTest, Rows, RowsBy, RowsChange, RowsPart, RowsRequest, RowsWanted,
-    SortBy, TagAmong, TextTest, Today,
+    Comparison, Direction, FilterGroup, Fits, GroupKey, MAX_FILTERS, Row, RowField, RowGroup,
+    RowLimit, RowList, RowPlace, RowSort, RowSubject, RowTest, RowsGroup, SearchRows, ShownDays,
 };
 pub use said_person::{PersonByWord, SaidPerson};
 pub use saying::{
@@ -280,8 +284,8 @@ pub use scim::{
     ScimHeld, ScimHeldAccount, ScimSettings, ScimSilent, ScimWaiting, ScimWaitingFor,
 };
 pub use search::{
-    DateRange, DaySpan, Edge, Emphasis, FoundBy, FoundSpace, IndexProgress, IndexState, PathStep,
-    ReadAs, SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchLimit,
+    DaySpan, Edge, Emphasis, FoundBy, FoundSpace, IndexProgress, IndexState, PathStep, ReadAs,
+    SearchCertainty, SearchCoverage, SearchCursor, SearchHit, SearchIndexInfo, SearchLimit,
     SearchPlace, SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet,
     SearchSort, SearchText, TextPart, Typing,
 };
@@ -327,9 +331,9 @@ pub use token::{
 pub use trash::{RestorePlace, TrashCursor, TrashCursorError, TrashPart, TrashedPage};
 pub use tree::{PageNode, PageNodeList, PageOrder, ParentRef, PlaceNow, Placement, TreePage};
 pub use value::{
-    CellNumber, CellText, Days, NamedEdit, NamedValue, NotFinite, OtherPages, PageProperty,
-    PagePropertyList, PropertyValue, RelatedPage, RelatedState, SeenValue, Tick, ValueEdit,
-    ValueNow,
+    CellNumber, CellText, ChangeValues, ChangedValues, NamedValue, NotFinite, PageProperty,
+    PagePropertyList, PropertyValue, RelatedPage, RelatedState, SaidValue, SaidValues, ValueChange,
+    ValueEdit, ValuesWere,
 };
 pub use version::{
     BlockChange, CompareWith, KeptVersion, RenameVersion, RestoredVersion, VersionBody,
@@ -337,8 +341,8 @@ pub use version::{
     VersionNameInput,
 };
 pub use view::{
-    ColumnWidth, NewView, Pixels, SetupSeen, ShownColumn, TableGroup, View, ViewEdit, ViewLayout,
-    ViewName, ViewPlace, ViewSetup, WrongWidth,
+    ChangeView, ChangedView, NewView, Pixels, PropertyOrNone, SaidSetup, ShownColumn, View,
+    ViewLayout, ViewName, ViewSeen, ViewSetup, WrongWidth,
 };
 pub use words::UnknownWord;
 pub use workspace::{NewWorkspace, UpdateWorkspace, WorkspaceRole, WorkspaceSummary};
@@ -448,6 +452,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     property::export(&config)?;
     value::export(&config)?;
     view::export(&config)?;
+    row_changes::export(&config)?;
     rows::export(&config)?;
     database::export(&config)?;
     comments::export(&config)?;
