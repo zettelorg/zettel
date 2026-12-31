@@ -284,6 +284,18 @@ proptest! {
     }
 }
 
+/// What the test above has found: a formula goes on behind the end of a drawing, and a paragraph ends it.
+#[test]
+fn words_behind_a_formula_are_kept() -> Result<()> {
+    for (html, text) in [
+        ("<math></svg><noframes><b w3x ", "<b w3x"),
+        ("<math>w1x<p><svg></math><noframes><b w3x ", "w1x\n<b w3x"),
+    ] {
+        assert_eq!(convert(html)?.document.plain_text(), text, "{html}");
+    }
+    Ok(())
+}
+
 /// Pieces of markup in any order; an `@` stands for a word.
 fn soup() -> impl Strategy<Value = Vec<String>> {
     let tag = prop::sample::select(vec![
