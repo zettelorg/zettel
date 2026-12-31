@@ -19,6 +19,7 @@ import {
   type UnsavedTitle,
 } from "@/features/tree";
 import { onErase } from "@/lib/erasers";
+import { whenWindowGoes } from "@/lib/window-goes";
 import { showToast } from "@/ui";
 
 import { Kept } from "./kept";
@@ -49,14 +50,7 @@ function watchWindow(): void {
   if (watching) return;
   watching = true;
   const stop = new AbortController();
-  window.addEventListener("pagehide", hideAll, { signal: stop.signal });
-  document.addEventListener(
-    "visibilitychange",
-    () => {
-      if (document.visibilityState === "hidden") hideAll();
-    },
-    { signal: stop.signal },
-  );
+  whenWindowGoes(hideAll, stop.signal);
   onErase(() => {
     stop.abort();
     watching = false;
